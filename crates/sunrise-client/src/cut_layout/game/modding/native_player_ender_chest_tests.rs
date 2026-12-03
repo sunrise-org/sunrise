@@ -285,6 +285,7 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
                 Slots::Ender,
                 vec![None; 27],
                 None,
+                &mut game.server.players,
             );
             let window = hub.guest(13).unwrap().menu.as_ref().unwrap().window;
             assert_eq!(
@@ -305,7 +306,11 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
             );
             let hub = &game.server.lan.as_ref().unwrap().hub;
             let guest = hub.guest(13).unwrap();
-            let shown = Slots::Ender.get(&lp.common.lv.world, guest, 3).unwrap();
+            let view = sunrise_sim::lan::GuestView {
+                row: guest,
+                player: game.server.players.get(guest.player).unwrap().view(),
+            };
+            let shown = Slots::Ender.get(&lp.common.lv.world, view, 3).unwrap();
             assert_eq!(shown.item.as_ref(), "minecraft:written_book");
             assert_eq!(
                 b.with_ender_chest(
@@ -334,12 +339,13 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
                 }),
             );
             let guest = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
+            let record = game.server.players.get(guest.player).unwrap();
             assert_eq!(
-                guest.carried,
+                record.common.carried,
                 Some(shown),
                 "the click picked up the written stack"
             );
-            assert_eq!(guest.ender_items[3], None, "the old stack is gone");
+            assert_eq!(record.server.ender_items[3], None, "the old stack is gone");
         });
     });
 }
@@ -415,16 +421,24 @@ fn an_item_use_opens_the_players_own_ender_chest_and_its_clicks_keep_every_stack
     mod_platform::testing::with_mods(mods, || {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                // The outer state the record holds in the guest's turn: the window's own chest.
+                // The host's own chest, which the guest's window never shows or touches.
                 lp.pl.ender_items = vec![Some(Stack::new("minecraft:dirt", 3)); 27];
-                let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.update_connection(12, |g| {
-                    g.inventory.fill(None);
-                    g.inventory[g.selected] = Some(Stack::new("minecraft:stick", 1));
-                    g.ender_items = vec![None; 27];
-                    g.ender_items[0] = Some(Stack::new("minecraft:stone", 10));
-                    g.ender_items[4] = Some(Stack::new("minecraft:diamond", 2));
-                });
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                let record = game.server.players.get_mut(key).unwrap();
+                record.common.inventory.fill(None);
+                let selected = record.common.selected;
+                record.common.inventory[selected] = Some(Stack::new("minecraft:stick", 1));
+                record.server.ender_items = vec![None; 27];
+                record.server.ender_items[0] = Some(Stack::new("minecraft:stone", 10));
+                record.server.ender_items[4] = Some(Stack::new("minecraft:diamond", 2));
                 game.lan_guest_packet(
                     lp,
                     12,
@@ -449,17 +463,20 @@ fn an_item_use_opens_the_players_own_ender_chest_and_its_clicks_keep_every_stack
                 let (window, kind, pos, slots) = open(game);
                 assert_eq!(kind, "minecraft:generic_9x3");
                 assert_eq!((pos, slots), (None, Slots::Ender));
-                // The client was shown the guest's own chest, not the one their record held in the turn.
+                // The client was shown the guest's own chest, not the host's.
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                 let shown = &guest.menu.as_ref().unwrap().sent;
                 assert_eq!(shown[0], Some(Stack::new("minecraft:stone", 10)));
                 assert_eq!(shown[1], None);
                 let count = |game: &sunrise_gameplay::game::ServerGame<'_>, item: &str| {
                     let g = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                    g.ender_items
+                    let record = game.server.players.get(g.player).unwrap();
+                    record
+                        .server
+                        .ender_items
                         .iter()
-                        .chain(&g.inventory)
-                        .chain(std::iter::once(&g.carried))
+                        .chain(&record.common.inventory)
+                        .chain(std::iter::once(&record.common.carried))
                         .flatten()
                         .filter(|s| s.item.as_ref() == item)
                         .map(|s| s.count)
@@ -491,15 +508,17 @@ fn an_item_use_opens_the_players_own_ender_chest_and_its_clicks_keep_every_stack
                 click(game, lp, 4, 0);
                 click(game, lp, 9, 0);
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                assert_eq!(guest.ender_items[0], None);
-                assert_eq!(guest.ender_items[4], None);
+                let record = game.server.players.get(guest.player).unwrap();
+                assert_eq!(record.server.ender_items[0], None);
+                assert_eq!(record.server.ender_items[4], None);
                 assert_eq!(
-                    guest.ender_items[9],
+                    record.server.ender_items[9],
                     Some(Stack::new("minecraft:diamond", 2))
                 );
-                assert_eq!(guest.carried, None);
+                assert_eq!(record.common.carried, None);
                 assert!(
-                    guest
+                    record
+                        .common
                         .inventory
                         .contains(&Some(Stack::new("minecraft:stone", 10)))
                 );

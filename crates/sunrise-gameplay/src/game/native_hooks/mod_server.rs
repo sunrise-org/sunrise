@@ -162,9 +162,16 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .and_then(|host| host.hub.guests.iter().find(|g| g.entity_id == attacker))
         {
+            let player = self.guest_player_view(lp, guest);
             [
-                main(guest.inventory.get(guest.selected).and_then(Option::as_ref)),
-                listens.then(|| guest.offhand.clone()).flatten(),
+                main(
+                    player
+                        .items
+                        .inventory
+                        .get(player.selected)
+                        .and_then(Option::as_ref),
+                ),
+                listens.then(|| player.items.offhand.clone()).flatten(),
             ]
         } else {
             [None, None]
@@ -271,7 +278,8 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|p| p.entity_id == entity);
         let hub = self.server.lan.as_ref().map(|lan| &lan.hub);
-        let parked = move || HitLend::parked_guest(hub, parked?);
+        let players = &self.server.players;
+        let parked = move || HitLend::parked_guest(hub, parked?, players);
         let (victim, lend) = if player_victim {
             let p = lp.common.pl.player.as_ref().expect("the player victim");
             let body = LivingBody::Player(PlayerBody {

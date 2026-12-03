@@ -158,7 +158,7 @@ pub(crate) mod tests {
                     fake: guest.is_fake(),
                     name: guest.name.as_str().into(),
                 },
-                Default::default(),
+                sunrise_gameplay::game::server_side::PlayerRecord::for_guest(),
             )
             .unwrap();
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
@@ -2062,7 +2062,7 @@ pub(crate) mod tests {
                                 fake: false,
                                 name: format!("guest{id}").into(),
                             },
-                            Default::default(),
+                            sunrise_gameplay::game::server_side::PlayerRecord::for_guest(),
                         )
                         .unwrap();
                     let mut guest = Guest::new(
@@ -2099,7 +2099,8 @@ pub(crate) mod tests {
                             invulnerable_time: 0,
                         });
                     }
-                    guest.inventory[0] = Some(ItemStack::new("minecraft:stone", 1));
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                        Some(ItemStack::new("minecraft:stone", 1));
                     host.hub.guests.push(guest, &mut game.server.players);
                 }
                 let motion = sunrise_sim::motion::PlayerMotion::new(
@@ -2166,8 +2167,13 @@ pub(crate) mod tests {
                         .as_deref(),
                     Some(&saddle)
                 );
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
+                    game.server
+                        .players
+                        .get(key)
+                        .unwrap()
+                        .common
                         .equipment
                         .get(sunrise_items::equipment::BODY)
                         .map(|s| &*s.item),
@@ -2429,7 +2435,12 @@ pub(crate) mod tests {
                         g.game_mode = 1;
                         g.abilities.update_for_mode(1);
                         assert!(g.abilities.may_fly && g.abilities.instabuild);
-                        sunrise_sim::lan::playerdata::save(g, &root, &Default::default());
+                        sunrise_sim::lan::playerdata::save(
+                            g,
+                            game.server.players.get(g.player).unwrap().view(),
+                            &root,
+                            &Default::default(),
+                        );
                     })
                     .unwrap();
                 let joined = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -2684,7 +2695,7 @@ pub(crate) mod tests {
                             fake: true,
                             name: "fake".into(),
                         },
-                        Default::default(),
+                        sunrise_gameplay::game::server_side::PlayerRecord::for_guest(),
                     )
                     .unwrap();
                 let fake =
@@ -2706,7 +2717,7 @@ pub(crate) mod tests {
                             fake: false,
                             name: "real".into(),
                         },
-                        Default::default(),
+                        sunrise_gameplay::game::server_side::PlayerRecord::for_guest(),
                     )
                     .unwrap();
                 let mut real = Guest::new(
@@ -2959,17 +2970,19 @@ pub(crate) mod tests {
                         )
                         .is_none()
                 );
+                let actor_key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .iter()
+                    .find(|g| g.entity_id as u32 == overworld_actor.entity().id())
+                    .unwrap()
+                    .player;
                 assert_eq!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .iter()
-                        .find(|g| g.entity_id as u32 == overworld_actor.entity().id())
-                        .unwrap()
-                        .inventory[0],
+                    game.server.players.get(actor_key).unwrap().common.inventory[0],
                     None
                 );
                 let host: &mut dyn mod_api::ServerHost =
@@ -3290,7 +3303,7 @@ pub(crate) mod tests {
                             fake: false,
                             name: "second".into(),
                         },
-                        Default::default(),
+                        sunrise_gameplay::game::server_side::PlayerRecord::for_guest(),
                     )
                     .unwrap();
                 let mut second = Guest::new(

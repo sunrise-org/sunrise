@@ -103,7 +103,12 @@ pub(crate) mod player_leave_tests {
                 assert_eq!(game.guest_index(12), None);
                 let mut saved = guest(12);
                 saved.uuid = 12;
-                assert!(playerdata::load(&mut saved, &game.server.world_root));
+                let mut record = sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
+                assert!(playerdata::load(
+                    &mut saved,
+                    record.parts(),
+                    &game.server.world_root
+                ));
                 let attachments = Tag::Compound(
                     saved
                         .attachments

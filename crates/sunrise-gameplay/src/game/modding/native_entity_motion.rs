@@ -303,13 +303,19 @@ impl crate::game::ServerGame<'_> {
                         .ok_or(MoveWriteError::Unavailable)?
                 };
                 let [x, y, z] = guest.position;
+                let view = self
+                    .server
+                    .players
+                    .get(guest.player)
+                    .expect("a parked guest's record is at rest")
+                    .view();
                 (
                     world,
                     Vec3::new(x, y, z),
                     guest.bounds(),
                     guest.sneaking,
-                    guest.inventory.get(guest.selected).and_then(Option::as_ref),
-                    &guest.armor,
+                    view.main_hand(),
+                    view.items.armor,
                     Some(conn),
                 )
             }

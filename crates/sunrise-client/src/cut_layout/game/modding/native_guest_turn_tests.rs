@@ -13,7 +13,10 @@ use std::sync::{
 };
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::execution_role::ExecutionRole;
-use sunrise_sim::{lan::PlayerSender, mobs::Mob};
+use sunrise_sim::{
+    lan::{PlayerRecords as _, PlayerSender},
+    mobs::Mob,
+};
 
 pub use sunrise_gameplay::game::native_guest_turn_tests::{
     expire_guest_damage_cooldown, level_uuids, place_host, register_test_menu, summon_stand,
@@ -273,13 +276,16 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             for (conn, selected) in [(12, 2), (13, 6)] {
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(conn, |guest| guest.selected = selected)
-                    .unwrap();
+                    .guest(conn)
+                    .unwrap()
+                    .player;
+                game.server.players.get_mut(key).unwrap().common.selected = selected;
                 game.as_player(lp, conn, |_, _lp| {}).unwrap();
             }
             lp.common.pl.selected = 4;
@@ -688,13 +694,16 @@ fn another_guests_menu_and_push_work_during_a_turn() {
             let a_menu = NativeMenuRefsCommonGameExt1::player_container_menu(game, lp, a).unwrap();
             let b_menu = NativeMenuRefsCommonGameExt1::player_container_menu(game, lp, b).unwrap();
             let stone = ItemStack::new("minecraft:stone", 4);
-            game.server
+            let key13 = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .update_guest(13, |guest| guest.inventory[0] = Some(stone.clone()))
-                .unwrap();
+                .guest(13)
+                .unwrap()
+                .player;
+            game.server.players.get_mut(key13).unwrap().common.inventory[0] = Some(stone.clone());
             game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     NativeMenuRefsCommonGameExt1::player_container_menu(game, lp, a),
@@ -1154,8 +1163,12 @@ fn another_guests_services_work_during_a_turn() {
             );
             let b = host.hub.guest(13).unwrap();
             assert!(b.advancements.has("turns:probe", "seen"));
-            assert_eq!(b.ender_items[0], Some(stone));
-            assert_eq!(b.inventory[0], Some(ItemStack::new("minecraft:diamond", 4)));
+            let record = game.server.players.get(b.player).unwrap();
+            assert_eq!(record.server.ender_items[0], Some(stone));
+            assert_eq!(
+                record.common.inventory[0],
+                Some(ItemStack::new("minecraft:diamond", 4))
+            );
         });
     });
 }
@@ -1181,16 +1194,18 @@ fn nested_guest_turns_restore_each_equipment_store() {
                     "minecraft:leather_horse_armor",
                 ),
             ] {
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(conn, |guest| {
-                        guest.equipment[BODY] = stack(body);
-                        guest.equipment[SADDLE] = stack(saddle);
-                    })
-                    .unwrap();
+                    .guest(conn)
+                    .unwrap()
+                    .player;
+                let common = &mut game.server.players.get_mut(key).unwrap().common;
+                common.equipment[BODY] = stack(body);
+                common.equipment[SADDLE] = stack(saddle);
             }
             game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
@@ -1218,26 +1233,27 @@ fn nested_guest_turns_restore_each_equipment_store() {
                 lp.common.pl.equipment[BODY],
                 stack("minecraft:iron_horse_armor")
             );
+            let key13 = game
+                .server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(13)
+                .unwrap()
+                .player;
             assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(13)
-                    .unwrap()
-                    .equipment[SADDLE],
+                game.server.players.get(key13).unwrap().common.equipment[SADDLE],
                 stack("minecraft:saddle")
             );
         });
     });
 }
 
-/// `with_own_record` exposes a guest's own ender chest during both their active
-/// turn and a nested turn where their inventory is loaned to the inner record.
+/// `with_lan_records` exposes a guest's ender chest in their own turn and in a nested one.
 #[test]
 #[ignore = "daily"]
-fn with_own_record_swaps_ender_items_across_nested_turns() {
+fn with_lan_records_swaps_ender_items_across_nested_turns() {
     use sunrise_items::items::ItemStack;
 
     with_guests(|game| {
@@ -1249,36 +1265,40 @@ fn with_own_record_swaps_ender_items_across_nested_turns() {
 
             lp.pl.ender_items[0] = host_item.clone();
             for (conn, item) in [(12, outer_item.clone()), (13, inner_item.clone())] {
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(conn, |guest| guest.ender_items[0] = item)
-                    .unwrap();
+                    .guest(conn)
+                    .unwrap()
+                    .player;
+                game.server.players.get_mut(key).unwrap().server.ender_items[0] = item;
             }
 
             game.as_player(lp, 12, |game, lp| {
                 let gi12 = game.guest_index(12).unwrap();
-                let active = game.with_own_record(lp, gi12, |host, _, _| {
-                    Some(host.hub.guests[gi12].ender_items[0].clone())
+                let active = game.with_lan_records(lp, |host, players, _, _| {
+                    let key = host.hub.guests[gi12].player;
+                    Some(players.view(key).unwrap().ender[0].clone())
                 });
                 assert_eq!(active, Some(outer_item.clone()));
 
                 game.as_player(lp, 13, |game, lp| {
                     let gi12 = game.guest_index(12).unwrap();
                     let gi13 = game.guest_index(13).unwrap();
-                    let suspended = game.with_own_record(lp, gi12, |host, _, _| {
-                        let seen = host.hub.guests[gi12].ender_items[0].clone();
-                        host.hub
-                            .guests
-                            .update(gi12, |g| g.ender_items[1] = added_item.clone());
+                    let suspended = game.with_lan_records(lp, |host, players, _, _| {
+                        let key = host.hub.guests[gi12].player;
+                        let seen = players.view(key).unwrap().ender[0].clone();
+                        players.parts(key).unwrap().ender[1] = added_item.clone();
                         Some(seen)
                     });
                     assert_eq!(suspended, Some(outer_item.clone()));
 
-                    let inner = game.with_own_record(lp, gi13, |host, _, _| {
-                        Some(host.hub.guests[gi13].ender_items[0].clone())
+                    let inner = game.with_lan_records(lp, |host, players, _, _| {
+                        let key = host.hub.guests[gi13].player;
+                        Some(players.view(key).unwrap().ender[0].clone())
                     });
                     assert_eq!(inner, Some(inner_item.clone()));
                 })
@@ -1292,10 +1312,14 @@ fn with_own_record_swaps_ender_items_across_nested_turns() {
             assert_eq!(lp.pl.ender_items[0], host_item);
             assert_eq!(lp.pl.ender_items[1], None);
             let host = game.server.lan.as_ref().unwrap();
-            assert_eq!(host.hub.guest(12).unwrap().ender_items[0], outer_item);
-            assert_eq!(host.hub.guest(12).unwrap().ender_items[1], added_item);
-            assert_eq!(host.hub.guest(13).unwrap().ender_items[0], inner_item);
-            assert_eq!(host.hub.guest(13).unwrap().ender_items[1], None);
+            let ender = |conn: u32| {
+                let key = host.hub.guest(conn).unwrap().player;
+                &game.server.players.get(key).unwrap().server.ender_items
+            };
+            assert_eq!(ender(12)[0], outer_item);
+            assert_eq!(ender(12)[1], added_item);
+            assert_eq!(ender(13)[0], inner_item);
+            assert_eq!(ender(13)[1], None);
         });
     });
 }
@@ -2160,10 +2184,8 @@ fn set_selected_slot_tells_an_acting_guests_client() {
                 ));
             })
             .unwrap();
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[index].selected,
-                8
-            );
+            let key = game.server.lan.as_ref().unwrap().hub.guests[index].player;
+            assert_eq!(game.server.players.get(key).unwrap().common.selected, 8);
             // Parked again: the write goes to the guest record and is sent the same way.
             let player = NativeServerGameExt1::player(game, lp, 13).unwrap();
             while rx.try_recv().is_ok() {}
@@ -2175,10 +2197,7 @@ fn set_selected_slot_tells_an_acting_guests_client() {
                 rx.try_recv().is_ok(),
                 "SetHeldSlot reaches a parked guest's client"
             );
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[index].selected,
-                0
-            );
+            assert_eq!(game.server.players.get(key).unwrap().common.selected, 0);
         });
     });
 }
@@ -2634,13 +2653,20 @@ fn run_command_runs_as_the_entity_from_where_it_is() {
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap().entity();
             let holds = |game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32, item: &str| {
                 let stack = ItemStack::new(item, 1);
-                game.server
+                let key = game
+                    .server
                     .lan
                     .as_ref()
                     .unwrap()
                     .hub
                     .guest(conn)
                     .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get(key)
+                    .unwrap()
+                    .common
                     .inventory
                     .iter()
                     .flatten()
@@ -2835,13 +2861,20 @@ fn run_command_refuses_a_player_whose_level_is_parked() {
             };
             let has_stick = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                 let stick = ItemStack::new("minecraft:stick", 1);
-                game.server
+                let key = game
+                    .server
                     .lan
                     .as_ref()
                     .unwrap()
                     .hub
                     .guest(13)
                     .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get(key)
+                    .unwrap()
+                    .common
                     .inventory
                     .iter()
                     .flatten()

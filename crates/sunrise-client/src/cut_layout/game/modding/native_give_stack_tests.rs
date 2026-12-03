@@ -209,27 +209,31 @@ fn a_given_stack_fills_the_inventory_then_drops_for_its_player() {
                 r#"{id:"minecraft:stone",count:10,components:{"minecraft:custom_name":"Rock"}}"#;
             let named = api_item(game, lp, rock).unwrap();
             let engine = item_nbt::item_from_snbt(rock).unwrap();
-            game.server
+            let key = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .update_guest(13, |g| {
-                    let dirt = Some(sunrise_items::items::ItemStack::new("minecraft:dirt", 64));
-                    g.inventory.iter_mut().for_each(|s| *s = dirt.clone());
-                    g.inventory[5] = Some(sunrise_items::items::ItemStack {
-                        count: 60,
-                        ..engine.clone()
-                    });
-                })
-                .unwrap();
+                .guest(13)
+                .unwrap()
+                .player;
+            {
+                let common = &mut game.server.players.get_mut(key).unwrap().common;
+                let dirt = Some(sunrise_items::items::ItemStack::new("minecraft:dirt", 64));
+                common.inventory.iter_mut().for_each(|s| *s = dirt.clone());
+                common.inventory[5] = Some(sunrise_items::items::ItemStack {
+                    count: 60,
+                    ..engine.clone()
+                });
+            }
             let before = lp.common.lv.entities.dropped.len();
             assert_eq!(
                 b.give_stack(&mut ServerAt { g: game, lp }, named.clone()),
                 Ok(None)
             );
-            let g = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-            assert_eq!(g.inventory[5].as_ref().map(|s| s.count), Some(64));
+            let common = &game.server.players.get(key).unwrap().common;
+            assert_eq!(common.inventory[5].as_ref().map(|s| s.count), Some(64));
             assert_eq!(lp.common.lv.entities.dropped.len(), before + 1);
             let dropped = lp.common.lv.entities.dropped.last().unwrap();
             assert_eq!(dropped.stack.count, 6);
@@ -240,16 +244,10 @@ fn a_given_stack_fills_the_inventory_then_drops_for_its_player() {
                 Some(sunrise_sim::lan::playerdata::uuid_ints(13)),
                 "only its player picks it up"
             );
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(13, |g| g.inventory[7] = None)
-                .unwrap();
+            game.server.players.get_mut(key).unwrap().common.inventory[7] = None;
             assert_eq!(b.give_stack(&mut ServerAt { g: game, lp }, named), Ok(None));
-            let g = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-            assert_eq!(g.inventory[7].as_ref(), Some(&engine));
+            let common = &game.server.players.get(key).unwrap().common;
+            assert_eq!(common.inventory[7].as_ref(), Some(&engine));
             assert_eq!(lp.common.lv.entities.dropped.len(), before + 2);
             let fake = lp.common.lv.entities.dropped.last().unwrap();
             assert_eq!(

@@ -259,11 +259,18 @@ fn the_answers_are_bounded_to_one_to_ninety_nine_and_the_items_limit() {
                     Slots::Block(pos),
                     vec![None; 27],
                     None,
+                    &mut game.server.players,
                 );
                 let window = host.hub.guests[0].menu.as_ref().unwrap().window;
-                host.hub.guests.update(0, |guest| {
-                    guest.carried = Some(ItemStack::new("minecraft:stone", 64))
-                });
+                let key = host.hub.guests[0].player;
+                *game
+                    .server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .parts()
+                    .items
+                    .carried = Some(ItemStack::new("minecraft:stone", 64));
                 reset(Some(0), false);
                 game.lan_guest_packet(
                     lp,
@@ -279,8 +286,14 @@ fn the_answers_are_bounded_to_one_to_ninety_nine_and_the_items_limit() {
                     }),
                 );
                 assert!(lp.common.lv.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
+                    game.server
+                        .players
+                        .get(key)
+                        .unwrap()
+                        .view()
+                        .items
                         .carried
                         .as_ref()
                         .map(|s| s.count),
@@ -425,11 +438,18 @@ fn a_lan_hub_click_asks_the_same_questions_in_the_same_order() {
                     Slots::Block(pos),
                     vec![None; 27],
                     None,
+                    &mut game.server.players,
                 );
                 let window = host.hub.guests[0].menu.as_ref().unwrap().window;
-                host.hub.guests.update(0, |guest| {
-                    guest.carried = Some(ItemStack::new("minecraft:stone", 8))
-                });
+                let key = host.hub.guests[0].player;
+                *game
+                    .server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .parts()
+                    .items
+                    .carried = Some(ItemStack::new("minecraft:stone", 8));
                 reset(None, false);
                 game.lan_guest_packet(
                     lp,
@@ -546,10 +566,17 @@ fn nested_menu_reads_use_base_slot_rules() {
                             Slots::Block(pos),
                             vec![None; 27],
                             None,
+                            &mut game.server.players,
                         );
-                        host.hub.guests.update(0, |guest| {
-                            guest.carried = Some(ItemStack::new("minecraft:stone", 8));
-                        });
+                        let key = host.hub.guests[0].player;
+                        *game
+                            .server
+                            .players
+                            .get_mut(key)
+                            .unwrap()
+                            .parts()
+                            .items
+                            .carried = Some(ItemStack::new("minecraft:stone", 8));
                         let player = game.player(lp, 12).unwrap();
                         let menu = player.container_menu(&game.at_ref(lp)).unwrap();
                         let stone = test_snapshot(&ItemStack::new("minecraft:stone", 8));
@@ -738,6 +765,7 @@ fn open_live_rules_fixture(
         Slots::Block(pos),
         vec![None; menu_type.slots],
         None,
+        &mut game.server.players,
     );
     host.hub
         .update_guest(12, |guest| {
@@ -908,6 +936,7 @@ fn live_slot_queries_read_live_siblings_limits_acting_armor_and_stale_handles() 
                         Slots::Double(left, right),
                         vec![None; 54],
                         None,
+                        &mut game.server.players,
                     );
                     assert_eq!(menu.slot_holds(&game.at_ref(lp), 0, &stone_api), None);
                     assert_eq!(menu.slot_gives(&game.at_ref(lp), 0), None);
@@ -926,7 +955,12 @@ fn live_slot_queries_read_live_siblings_limits_acting_armor_and_stale_handles() 
                         Some(64)
                     );
 
-                    game.server.lan.as_mut().unwrap().hub.close_container(12);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .close_container(12, &mut game.server.players);
                     assert_eq!(
                         double_menu.slot_holds(&game.at_ref(lp), 0, &stone_api),
                         None
@@ -1123,14 +1157,22 @@ fn cached_machine_menu_unhides_linked_slot_when_storage_binds() {
 
             // First click caches the machine `Menu` while slot 2 is unbound (hidden).
             assert_eq!(game.lan_machine_click(lp, 12, &click_slot(2)), Some(true));
+            let key = game
+                .server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(12)
+                .unwrap()
+                .player;
             assert!(
                 game.server
-                    .lan
-                    .as_ref()
+                    .players
+                    .get(key)
                     .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
+                    .view()
+                    .items
                     .carried
                     .is_none()
             );
@@ -1153,12 +1195,11 @@ fn cached_machine_menu_unhides_linked_slot_when_storage_binds() {
             assert_eq!(game.lan_machine_click(lp, 12, &click_slot(2)), Some(true));
             let carried = game
                 .server
-                .lan
-                .as_ref()
+                .players
+                .get(key)
                 .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
+                .view()
+                .items
                 .carried
                 .as_ref()
                 .expect("slot 2 should unhide on the cached machine menu");

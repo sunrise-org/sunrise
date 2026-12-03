@@ -221,7 +221,7 @@ fn a_dimension_change_uses_the_destination_weather_strengths() {
                                  server_lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                  dimension: &str| {
                                     hub.set_dimension(dimension);
-                                    let ctx = server.server_ctx(server_lp);
+                                    let (ctx, players) = server.server_ctx_and_players(server_lp);
                                     let change = hub.begin_level_change(
                                         0,
                                         [0.5, 64.0, 0.5],
@@ -229,8 +229,9 @@ fn a_dimension_change_uses_the_destination_weather_strengths() {
                                         None,
                                         0,
                                         &ctx,
+                                        players,
                                     );
-                                    hub.finish_level_change(0, change, false, &ctx);
+                                    hub.finish_level_change(0, change, false, &ctx, players);
                                     for out in rx.try_iter() {
                                         let bodies = match out {
                                             Out::Packet(body) => vec![body],

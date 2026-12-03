@@ -239,25 +239,23 @@ impl<'a> Edits<'a> {
     }
     /// Puts `stack` in `conn`'s main hand and selects it.
     fn hold(&mut self, conn: u32, stack: ItemStack) {
-        self.host()
-            .hub
-            .guests
-            .update_connection(conn, |guest| {
-                guest.inventory[0] = Some(stack);
-                guest.selected = 0;
-            })
-            .unwrap();
+        let key = self.host().hub.guest(conn).unwrap().player;
+        let record = self.game.server.players.get_mut(key).unwrap();
+        record.common.inventory[0] = Some(stack);
+        record.common.selected = 0;
     }
     /// The count of the stack `conn` holds.
     fn held(&mut self, conn: u32) -> u32 {
-        let guest = self
+        let key = self
             .host()
             .hub
             .guests
             .iter()
             .find(|g| g.conn == conn)
-            .unwrap();
-        guest.inventory[guest.selected]
+            .unwrap()
+            .player;
+        let common = &self.game.server.players.get(key).unwrap().common;
+        common.inventory[common.selected]
             .as_ref()
             .map_or(0, |s| s.count)
     }

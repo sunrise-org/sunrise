@@ -224,8 +224,9 @@ fn place(
     turn(game, lp);
     play_login(&mut client, 0);
     let hub = &mut game.server.lan.as_mut().unwrap().hub;
-    let conn = hub.guests.iter().find(|g| g.placed).unwrap().conn;
-    hub.update_guest(conn, |guest| guest.selected = 5);
+    let guest = hub.guests.iter().find(|g| g.placed).unwrap();
+    let (conn, key) = (guest.conn, guest.player);
+    *game.server.players.get_mut(key).unwrap().parts().selected = 5;
     (client, conn)
 }
 

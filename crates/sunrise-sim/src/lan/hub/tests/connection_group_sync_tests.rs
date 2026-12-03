@@ -77,8 +77,9 @@ fn hub_with_sunrise_and_vanilla() -> (
     Hub,
     std::sync::mpsc::Receiver<crate::lan::Out>,
     std::sync::mpsc::Receiver<crate::lan::Out>,
+    crate::lan::TestSlab,
 ) {
-    let (mut hub, _old) = hub_with_a_guest();
+    let (mut hub, _old, mut slab) = hub_with_a_guest();
     let (tx_sunrise, rx_sunrise) = std::sync::mpsc::channel();
     let sunrise_sender = crate::lan::PlayerSender::new_with_payload_transport(
         tx_sunrise,
@@ -91,7 +92,7 @@ fn hub_with_sunrise_and_vanilla() -> (
     });
     let (tx_vanilla, rx_vanilla) = std::sync::mpsc::channel();
     let mut vanilla = Guest::new(
-        ThreadSlab::alloc(),
+        slab.alloc(),
         crate::lan::Joined {
             conn: 2,
             uuid: 2,
@@ -111,8 +112,8 @@ fn hub_with_sunrise_and_vanilla() -> (
     vanilla.placed = true;
     vanilla.dimension = "minecraft:overworld".into();
     vanilla.max_unacknowledged = 64;
-    hub.guests.push(vanilla, &mut ThreadSlab);
-    (hub, rx_sunrise, rx_vanilla)
+    hub.guests.push(vanilla, &mut slab);
+    (hub, rx_sunrise, rx_vanilla, slab)
 }
 
 fn grouped_world() -> World {
@@ -157,7 +158,7 @@ fn in_tick(world: &mut World, f: impl FnOnce(&mut TickCtx<'_>)) {
 #[test]
 fn chunk_send_keeps_the_vanilla_body_for_both_kinds_of_unnegotiated_peer() {
     for vanilla in [true, false] {
-        let (mut hub, rx_sunrise, mut rx_plain) = hub_with_sunrise_and_vanilla();
+        let (mut hub, rx_sunrise, mut rx_plain, _slab) = hub_with_sunrise_and_vanilla();
         if !vanilla {
             let (tx, rx) = std::sync::mpsc::channel();
             hub.guests.update(1, |g| {
@@ -198,7 +199,7 @@ fn chunk_send_keeps_the_vanilla_body_for_both_kinds_of_unnegotiated_peer() {
 
 #[test]
 fn corrective_block_update_bundles_its_group_or_clear_only_for_the_negotiated_holder() {
-    let (mut hub, rx_sunrise, rx_vanilla) = hub_with_sunrise_and_vanilla();
+    let (mut hub, rx_sunrise, rx_vanilla, _slab) = hub_with_sunrise_and_vanilla();
     let mut world = grouped_world();
     let pos = [3, 64, 5];
     world.connection_group_log = Some(Default::default());
@@ -219,7 +220,7 @@ fn corrective_block_update_bundles_its_group_or_clear_only_for_the_negotiated_ho
 
 #[test]
 fn group_only_changes_publish_current_blocks_and_never_add_vanilla_traffic() {
-    let (mut hub, rx_groups, rx_plain) = hub_with_sunrise_and_vanilla();
+    let (mut hub, rx_groups, rx_plain, _slab) = hub_with_sunrise_and_vanilla();
     let mut world = grouped_world();
     world.block_log = Some(Vec::new());
     world.connection_group_log = Some(Default::default());
@@ -276,7 +277,7 @@ fn group_only_changes_publish_current_blocks_and_never_add_vanilla_traffic() {
 /// published in between.
 #[test]
 fn an_incremental_broadcast_leaves_a_whole_column_with_its_changes_for_the_full_one() {
-    let (mut hub, rx_groups, rx_plain) = hub_with_sunrise_and_vanilla();
+    let (mut hub, rx_groups, rx_plain, _slab) = hub_with_sunrise_and_vanilla();
     let mut world = grouped_world();
     world.block_log = Some(Vec::new());
     world.connection_group_log = Some(Default::default());
@@ -343,7 +344,7 @@ fn chunk_snapshot_has_at_most_one_payload_for_each_occupied_section() {
 
 #[test]
 fn viewed_group_bundle_keeps_a_normal_scoped_run_first_and_omits_metadata_without_negotiation() {
-    let (mut hub, rx_groups, rx_plain) = hub_with_sunrise_and_vanilla();
+    let (mut hub, rx_groups, rx_plain, mut slab) = hub_with_sunrise_and_vanilla();
     hub.ticks = 10;
     let levels = hub.level_keys();
     for i in 0..2 {
@@ -369,7 +370,7 @@ fn viewed_group_bundle_keeps_a_normal_scoped_run_first_and_omits_metadata_withou
     }
     hub.set_dimension("minecraft:the_nether");
     let mut world = grouped_world();
-    in_tick(&mut world, |ctx| assert!(hub.viewed_pass(ctx)));
+    in_tick(&mut world, |ctx| assert!(hub.viewed_pass(ctx, &mut slab)));
     let scoped = |body: &[u8]| {
         let C::CustomPayload(cp) = decode(body) else {
             return None;

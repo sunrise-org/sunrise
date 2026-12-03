@@ -158,12 +158,13 @@ fn served(
     before: &Held,
     click: (usize, i32, Input),
 ) -> Held {
-    let hub = &mut game.server.lan.as_mut().unwrap().hub;
-    hub.guests.update(0, |guest| {
-        guest.inventory[..36].clone_from_slice(&before.0);
-        guest.carried = before.1.clone();
-    });
-    let state = hub.guests[0].menu_state;
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    {
+        let common = &mut game.server.players.get_mut(key).unwrap().common;
+        common.inventory[..36].clone_from_slice(&before.0);
+        common.carried = before.1.clone();
+    }
+    let state = game.server.lan.as_ref().unwrap().hub.guests[0].menu_state;
     let input = match click.2 {
         Input::Pickup => 0,
         Input::QuickMove => 1,
@@ -183,8 +184,8 @@ fn served(
             carried: None,
         }),
     );
-    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-    (guest.inventory[..36].to_vec(), guest.carried.clone())
+    let common = &game.server.players.get(key).unwrap().common;
+    (common.inventory[..36].to_vec(), common.carried.clone())
 }
 
 /// `click` from `before`, predicted on a real client and served on a real server: both must
@@ -310,8 +311,10 @@ fn an_inventory_part_that_places_nothing_refuses_the_2x2_grid_a_recipe() {
                     guest
                         .recipe_book
                         .add_recipes(&index, &["minecraft:oak_planks".to_owned()]);
-                    guest.inventory[0] = stack("minecraft:oak_log", 3);
                 });
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                stack("minecraft:oak_log", 3);
             game.lan_guest_packet(
                 lp,
                 12,
@@ -321,10 +324,10 @@ fn an_inventory_part_that_places_nothing_refuses_the_2x2_grid_a_recipe() {
                     use_max: false,
                 }),
             );
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(guest.craft_grid, [None, None, None, None]);
-            assert_eq!(guest.craft_result, None);
-            assert_eq!(guest.inventory[0], stack("minecraft:oak_log", 3));
+            let record = game.server.players.get(key).unwrap();
+            assert_eq!(record.server.craft2, [None, None, None, None]);
+            assert_eq!(record.server.craft2_result, None);
+            assert_eq!(record.common.inventory[0], stack("minecraft:oak_log", 3));
         });
     });
 }

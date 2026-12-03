@@ -86,7 +86,7 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
     assert_eq!(through, open);
     assert!(through.last().unwrap().0[0] > 23.3, "past the wall");
 
-    let (mut hub, _rx) = hub_with_a_guest();
+    let (mut hub, _rx, slab) = hub_with_a_guest();
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let ctx = TickCtx {
@@ -120,7 +120,7 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
         .unwrap();
     place(&mut hub, start);
     for &step in &through {
-        let (wrongly, refused, _) = hub.collide(0, step.0, &ctx);
+        let (wrongly, refused, _) = hub.collide(0, step.0, &ctx, &slab);
         assert_eq!(
             (wrongly, refused),
             (false, false),
@@ -136,13 +136,13 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
         .position(|(at, _)| at[0] + 0.3 > 22.0)
         .unwrap();
     place(&mut hub, if into == 0 { start } else { through[into - 1] });
-    let (wrongly, refused, _) = hub.collide(0, through[into].0, &ctx);
+    let (wrongly, refused, _) = hub.collide(0, through[into].0, &ctx, &slab);
     assert_eq!((wrongly, refused), (false, true));
 }
 
 #[test]
 fn a_change_of_level_and_a_respawn_clear_a_guests_exclusions() {
-    let (mut hub, _rx) = hub_with_a_guest();
+    let (mut hub, _rx, mut slab) = hub_with_a_guest();
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
@@ -171,16 +171,16 @@ fn a_change_of_level_and_a_respawn_clear_a_guests_exclusions() {
         .update(0, |g| g.collision_exclusions.set(&OPENING))
         .unwrap();
     assert_eq!(boxes(&hub), 1);
-    let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 0.0, None, 0, &ctx);
+    let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 0.0, None, 0, &ctx, &mut slab);
     hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-    hub.finish_level_change(0, change, false, &ctx);
+    hub.finish_level_change(0, change, false, &ctx, &mut slab);
     assert_eq!(boxes(&hub), 0, "a change of level");
     hub.guests
         .update(0, |g| g.collision_exclusions.set(&OPENING))
         .unwrap();
     hub.remove_player_for_respawn(0);
-    hub.begin_respawn(0, [0.5, 64.0, 0.5], None, false, &ctx);
+    hub.begin_respawn(0, [0.5, 64.0, 0.5], None, false, &ctx, &mut slab);
     hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-    hub.finish_respawn(0);
+    hub.finish_respawn(0, &mut slab);
     assert_eq!(boxes(&hub), 0, "a respawn");
 }

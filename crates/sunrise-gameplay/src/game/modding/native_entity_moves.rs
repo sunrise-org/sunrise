@@ -846,6 +846,11 @@ impl crate::game::ServerGame<'_> {
         } else {
             // The solid entities (boats, shulkers, a still happy ghast) the player may meet.
             let entities = self.entity_collisions(lp, Mover::PlayerAt { feet_y: from[1] });
+            let players = crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            );
             self.server
                 .lan
                 .as_ref()
@@ -859,6 +864,7 @@ impl crate::game::ServerGame<'_> {
                     self.common.collision,
                     lp.common.lv.border.geometry(),
                     &entities,
+                    &players,
                 )
                 .ok_or(MoveWriteError::Unavailable)?
         };

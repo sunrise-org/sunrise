@@ -25,9 +25,9 @@ fn a_guest_crafting_take_teaches_the_recipe_and_counts_what_it_asked_for() {
             !host.hub.guests[0].recipe_book.knows(PLANKS),
             "the book starts without planks"
         );
-        host.hub.guests.update(0, |g| {
-            g.craft_grid[0] = Some(ItemStack::new("minecraft:oak_log", 1));
-        });
+        let key = host.hub.guests[0].player;
+        game.server.players.get_mut(key).unwrap().server.craft2[0] =
+            Some(ItemStack::new("minecraft:oak_log", 1));
         game.lan_guest_packet(
             lp,
             conn,
@@ -44,7 +44,7 @@ fn a_guest_crafting_take_teaches_the_recipe_and_counts_what_it_asked_for() {
         let host = game.server.lan.as_ref().expect("the host back");
         let guest = &host.hub.guests[0];
         assert_eq!(
-            guest.carried,
+            game.server.players.get(key).unwrap().common.carried,
             Some(ItemStack::new(PLANKS, 4)),
             "the whole result"
         );

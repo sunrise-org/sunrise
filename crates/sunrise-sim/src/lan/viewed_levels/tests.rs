@@ -3,7 +3,7 @@
 use super::areas::{ChunkArea, ChunkAreaMode, ChunkAreaRefusal, ChunkCap, ViewedCaps};
 use super::view::LINGER;
 use crate::lan::{
-    Out, ThreadSlab,
+    Out, TestSlab,
     data::SyncData,
     guest::Guest,
     hub::{Hub, HubConfig, TickCtx},
@@ -18,6 +18,25 @@ use sunrise_protocol::{
     viewed_levels::{self, Answer, CHANNEL, Level, Message, ScopedPacket},
 };
 
+/// A hub with the slab its guests' records live in.
+struct Rig {
+    hub: Hub,
+    slab: TestSlab,
+}
+
+impl std::ops::Deref for Rig {
+    type Target = Hub;
+    fn deref(&self) -> &Hub {
+        &self.hub
+    }
+}
+
+impl std::ops::DerefMut for Rig {
+    fn deref_mut(&mut self) -> &mut Hub {
+        &mut self.hub
+    }
+}
+
 const NETHER: &str = "minecraft:the_nether";
 /// The Nether's index in the Login packet's levels (overworld, the_end, the_nether).
 const NETHER_INDEX: i32 = 2;
@@ -26,7 +45,7 @@ const NETHER_INDEX: i32 = 2;
 /// that views up to `max_levels` other levels and a batch quota of 9; each one's packets. The
 /// client is of revision 3, which names a viewed level by its Login index ([`got`] reads that
 /// form); [`hub_bound`] has clients of revision 4.
-fn hub_with(uuids: &[u128], max_levels: u8) -> (Hub, Vec<Receiver<Out>>) {
+fn hub_with(uuids: &[u128], max_levels: u8) -> (Rig, Vec<Receiver<Out>>) {
     hub_answered(
         uuids,
         Answer {
@@ -37,7 +56,7 @@ fn hub_with(uuids: &[u128], max_levels: u8) -> (Hub, Vec<Receiver<Out>>) {
 }
 
 /// [`hub_with`], each client of revision 4, viewing 2 levels: slots and epochs ([`got_bound`]).
-fn hub_bound(uuids: &[u128]) -> (Hub, Vec<Receiver<Out>>) {
+fn hub_bound(uuids: &[u128]) -> (Rig, Vec<Receiver<Out>>) {
     hub_answered(
         uuids,
         Answer {
@@ -48,7 +67,7 @@ fn hub_bound(uuids: &[u128]) -> (Hub, Vec<Receiver<Out>>) {
 }
 
 /// [`hub_with`], each client having given `answer`.
-fn hub_answered(uuids: &[u128], answer: Answer) -> (Hub, Vec<Receiver<Out>>) {
+fn hub_answered(uuids: &[u128], answer: Answer) -> (Rig, Vec<Receiver<Out>>) {
     let config = crate::lan::NetConfig {
         announce: false,
         ..crate::lan::NetConfig::loopback(0, "ViewedLevelsTest".into(), 4)
@@ -91,6 +110,7 @@ fn hub_answered(uuids: &[u128], answer: Answer) -> (Hub, Vec<Receiver<Out>>) {
         crate::test_resources::loop_context(sunrise_world::native_load_context::LoopSide::Server),
     );
     hub.ticks = 10;
+    let mut slab = TestSlab::default();
     let levels = hub.level_keys();
     let mut receivers = Vec::new();
     for &uuid in uuids {
@@ -98,7 +118,7 @@ fn hub_answered(uuids: &[u128], answer: Answer) -> (Hub, Vec<Receiver<Out>>) {
         let mut sender = crate::lan::PlayerSender::new(tx, std::sync::Arc::default());
         sender.viewed_levels = answer;
         let mut g = Guest::new(
-            ThreadSlab::alloc(),
+            slab.alloc(),
             crate::lan::Joined {
                 conn: uuid as u32,
                 uuid,
@@ -120,10 +140,10 @@ fn hub_answered(uuids: &[u128], answer: Answer) -> (Hub, Vec<Receiver<Out>>) {
         g.batch_quota = 9.0;
         g.max_unacknowledged = 10;
         g.viewed.logged_in_with(levels.clone());
-        hub.guests.push(g, &mut ThreadSlab);
+        hub.guests.push(g, &mut slab);
         receivers.push(rx);
     }
-    (hub, receivers)
+    (Rig { hub, slab }, receivers)
 }
 
 fn area(level: &str, center: (i32, i32), radius: u32, mode: ChunkAreaMode) -> ChunkArea {
@@ -180,9 +200,9 @@ fn in_ctx<R>(world: &mut World, f: impl FnOnce(&mut TickCtx) -> R) -> R {
 }
 
 /// One level pass of the level in place.
-fn run_level(hub: &mut Hub, world: &mut World) {
+fn run_level(hub: &mut Rig, world: &mut World) {
     in_ctx(world, |ctx| {
-        let _ = hub.tick_level(ctx, None);
+        let _ = hub.hub.tick_level(ctx, None, &mut hub.slab);
     });
 }
 
@@ -483,7 +503,7 @@ fn disconnect_drops_the_areas_and_their_tickets() {
     let (mut hub, _rx) = hub_with(&[1], 2);
     hub.set_viewed_areas(1, "test:portal", nether(3)).unwrap();
     assert_eq!(hub.viewed_extra(NETHER), vec![((0, 0), 3)]);
-    hub.remove_guest(0, "left", &mut ThreadSlab);
+    hub.hub.remove_guest(0, "left", &mut hub.slab);
     assert!(!hub.viewed.active());
     assert!(hub.viewed_tickets(NETHER).is_empty() && hub.viewed_extra(NETHER).is_empty());
     assert_eq!(hub.viewed_level(NETHER), None);
@@ -717,9 +737,13 @@ fn a_travel_into_a_viewed_level_swaps_it_with_the_level_left() {
         9
     );
     in_ctx(&mut nether_world, |ctx| {
-        let change = hub.begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_level_change(0, change, false, ctx);
+        let change =
+            hub.hub
+                .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
+        hub.hub
+            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub
+            .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
     let g = &hub.guests[0];
     assert_eq!(g.dimension, NETHER);
@@ -781,9 +805,13 @@ fn a_travel_into_a_viewed_level_swaps_it_with_the_level_left() {
     hub.set_dimension("minecraft:the_end");
     let mut end_world = lit_columns(1);
     in_ctx(&mut end_world, |ctx| {
-        let change = hub.begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_level_change(0, change, false, ctx);
+        let change =
+            hub.hub
+                .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
+        hub.hub
+            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub
+            .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
     let g = &hub.guests[0];
     assert!(g.viewed.views.is_empty(), "the Nether left is not kept");
@@ -829,9 +857,13 @@ fn a_swap_forgets_the_views_chunks_past_the_players_view() {
         g.viewed.views.get_mut(NETHER).unwrap().sent.extend(past);
     });
     in_ctx(&mut nether_world, |ctx| {
-        let change = hub.begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_level_change(0, change, false, ctx);
+        let change =
+            hub.hub
+                .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
+        hub.hub
+            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub
+            .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
     while rx[0].try_recv().is_ok() {}
     hub.ticks += 1;
@@ -867,9 +899,13 @@ fn a_revision_1_client_is_not_switched() {
         "a revision-1 client still views levels"
     );
     in_ctx(&mut nether_world, |ctx| {
-        let change = hub.begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_level_change(0, change, false, ctx);
+        let change =
+            hub.hub
+                .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
+        hub.hub
+            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub
+            .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
     let g = &hub.guests[0];
     assert!(g.viewed.views.is_empty(), "no view kept, none taken over");
@@ -1199,9 +1235,13 @@ fn a_travel_out_of_a_level_opened_after_login_does_not_swap_an_older_client() {
         9
     );
     in_ctx(&mut nether_world, |ctx| {
-        let change = hub.begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_level_change(0, change, false, ctx);
+        let change =
+            hub.hub
+                .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
+        hub.hub
+            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub
+            .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
     let g = &hub.guests[0];
     assert_eq!(g.dimension, NETHER);
@@ -1346,7 +1386,7 @@ fn bound_chunks(got: &[Bound], slot: i32, epoch: i32) -> usize {
 }
 
 /// A pass of the level in place `level` with a fresh batch quota.
-fn pass(hub: &mut Hub, level: &str, world: &mut World) {
+fn pass(hub: &mut Rig, level: &str, world: &mut World) {
     hub.set_dimension(level);
     hub.ticks += 1;
     for i in 0..hub.guests.len() {
@@ -1429,9 +1469,13 @@ fn a_travel_is_followed_by_a_swap_from_revision_4() {
     let sent = got_bound(&rx[0]);
     assert_eq!(bound_opens(&sent), vec![(0, 0, 2048, NETHER)]);
     in_ctx(&mut nether_world, |ctx| {
-        let change = hub.begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_level_change(0, change, false, ctx);
+        let change =
+            hub.hub
+                .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
+        hub.hub
+            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub
+            .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
     let sent = got_bound(&rx[0]);
     let respawn = sent.iter().position(|g| *g == Bound::Plain(ids::RESPAWN));
@@ -1470,9 +1514,13 @@ fn a_travel_with_the_epochs_spent_closes_the_view_first() {
     hub.guests
         .update(0, |g| g.viewed.epochs = i64::from(i32::MAX) + 1);
     in_ctx(&mut nether_world, |ctx| {
-        let change = hub.begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_level_change(0, change, false, ctx);
+        let change =
+            hub.hub
+                .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
+        hub.hub
+            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub
+            .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
     let sent = got_bound(&rx[0]);
     let close = sent
@@ -1572,7 +1620,7 @@ fn an_own_level_area_sends_its_columns_though_its_ticket_only_loads_them() {
     }
     in_ctx(&mut world, |ctx| {
         ctx.ticking = Some(levels);
-        let _ = hub.tick_level(ctx, None);
+        let _ = hub.hub.tick_level(ctx, None, &mut hub.slab);
     });
     let mut far: Vec<_> = (got_own(&rx[0]).into_iter())
         .filter_map(|g| match g {

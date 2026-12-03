@@ -38,6 +38,14 @@ fn guest<'a>(
     game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap()
 }
 
+fn items<'a>(
+    game: &'a crate::game::ServerGame<'_>,
+    conn: u32,
+) -> sunrise_sim::lan::PlayerPartsRef<'a> {
+    let key = guest(game, conn).player;
+    game.server.players.get(key).unwrap().view()
+}
+
 // Rollback checks need an owned copy across the intervening write.
 fn snapshot(view: InventoryView<'_>) -> Vec<(u32, ItemStack)> {
     view.iter()
@@ -81,42 +89,45 @@ fn inventory_slots_are_read_and_written_by_vanillas_numbers() {
                 Ok(())
             );
             let g = guest(game, 13);
+            let record = items(game, 13);
             assert_eq!(
-                g.inventory[8].as_ref().map(|s| s.item.as_ref()),
+                record.items.inventory[8].as_ref().map(|s| s.item.as_ref()),
                 Some("minecraft:diamond_sword")
             );
             assert_eq!(
-                g.armor[3].as_ref().map(|s| s.item.as_ref()),
+                record.items.armor[3].as_ref().map(|s| s.item.as_ref()),
                 Some("minecraft:iron_boots"),
                 "36 is the feet"
             );
             assert_eq!(
-                g.offhand.as_ref().map(|s| s.item.as_ref()),
+                record.items.offhand.as_ref().map(|s| s.item.as_ref()),
                 Some("minecraft:shield")
             );
             // The inventory menu's hotbar 8 is slot 44, feet 8, off hand 45: unsent yet.
             for menu in [44, 8, 45] {
-                assert_ne!(g.menu_slot(menu), g.menu_sent[menu], "menu slot {menu}");
+                assert_ne!(
+                    record.menu_slot(menu),
+                    g.menu_sent[menu],
+                    "menu slot {menu}"
+                );
             }
             // Seed extra slots directly, independently of the API's numbered setter.
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(13, |g| {
-                    use sunrise_items::equipment::{BODY, SADDLE};
-                    use sunrise_items::items::ItemStack as EngineStack;
+            {
+                use sunrise_items::equipment::{BODY, SADDLE};
+                use sunrise_items::items::ItemStack as EngineStack;
 
-                    g.inventory[35] = Some(EngineStack::new("minecraft:stone", 12));
-                    g.equipment.set(
-                        BODY,
-                        Some(EngineStack::new("minecraft:iron_horse_armor", 1)),
-                    );
-                    g.equipment
-                        .set(SADDLE, Some(EngineStack::new("minecraft:saddle", 1)));
-                })
-                .unwrap();
+                let key = guest(game, 13).player;
+                let record = game.server.players.get_mut(key).unwrap().parts();
+                record.items.inventory[35] = Some(EngineStack::new("minecraft:stone", 12));
+                record.items.equipment.set(
+                    BODY,
+                    Some(EngineStack::new("minecraft:iron_horse_armor", 1)),
+                );
+                record
+                    .items
+                    .equipment
+                    .set(SADDLE, Some(EngineStack::new("minecraft:saddle", 1)));
+            }
 
             b.with_inventory(&at_ref(game, lp), |view| {
                 assert_eq!(
@@ -164,7 +175,7 @@ fn inventory_slots_are_read_and_written_by_vanillas_numbers() {
                 assert_eq!(b.set_inventory_slot(&mut at(game, lp), 8, None), Ok(()));
             })
             .unwrap();
-            assert_eq!(guest(game, 13).inventory[8], None);
+            assert_eq!(items(game, 13).items.inventory[8], None);
             assert_eq!(
                 a.with_inventory(&at_ref(game, lp), snapshot),
                 Some(vec![(39, blade)]),
@@ -221,7 +232,13 @@ fn each_inventory_refusal_has_its_own_name_and_writes_nothing() {
                 Ok(())
             );
             assert_eq!(
-                guest(game, 13).offhand.as_ref().unwrap().item.as_ref(),
+                items(game, 13)
+                    .items
+                    .offhand
+                    .as_ref()
+                    .unwrap()
+                    .item
+                    .as_ref(),
                 "minecraft:stone"
             );
             let index = game
@@ -264,7 +281,7 @@ fn a_written_slot_is_what_the_open_inventory_menu_shows_and_clicks() {
                 Ok(())
             );
             // The inventory menu's hotbar 8 is menu slot 44.
-            let shown = guest(game, 13).menu_slot(44).unwrap();
+            let shown = items(game, 13).menu_slot(44).unwrap();
             assert_eq!(shown.item.as_ref(), "minecraft:diamond_sword");
             assert_eq!(shown.count, 1);
             game.lan_guest_packet(
@@ -280,14 +297,14 @@ fn a_written_slot_is_what_the_open_inventory_menu_shows_and_clicks() {
                     carried: None,
                 }),
             );
-            let g = guest(game, 13);
+            let record = items(game, 13);
             assert_eq!(
-                g.carried,
-                Some(shown),
+                record.items.carried,
+                &Some(shown),
                 "the click picked up the written stack"
             );
-            assert_eq!(g.menu_slot(44), None);
-            assert_eq!(g.inventory[8], None, "the old stack is gone");
+            assert_eq!(record.menu_slot(44), None);
+            assert_eq!(record.items.inventory[8], None, "the old stack is gone");
         });
     });
 }

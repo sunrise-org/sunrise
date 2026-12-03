@@ -22,9 +22,12 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<Option<&'a Stats>> {
         match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Guest(g)) => {
-                Some(self.server.players.get(g.player).map(|p| &p.common.stats))
-            }
+            Some(PlayerRead::Guest(g)) => Some(
+                self.server
+                    .players
+                    .get(g.row.player)
+                    .map(|p| &p.common.stats),
+            ),
             Some(PlayerRead::Acting { .. }) => Some(Some(&lp.common.pl.stats)),
             None => {
                 let entity = player.entity();
@@ -78,7 +81,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<&'a Progress> {
         match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Guest(g)) => g.advancements_loaded.then_some(&g.advancements),
+            Some(PlayerRead::Guest(g)) => g.advancements_loaded.then_some(&g.row.advancements),
             Some(PlayerRead::Acting { .. }) => lp
                 .common
                 .pl
@@ -431,7 +434,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<&'a sunrise_sim::lan::guest::Guest> {
         match self.player_handle_read(lp, player)? {
-            PlayerRead::Guest(guest) => Some(guest),
+            PlayerRead::Guest(guest) => Some(guest.row),
             PlayerRead::Acting { .. } => None,
         }
     }
@@ -451,7 +454,7 @@ impl crate::game::ServerGame<'_> {
             .player_handle_read(lp, player)
             .ok_or(EntityReadError::Stale)?
         {
-            PlayerRead::Guest(guest) => &guest.recipe_book.recipes,
+            PlayerRead::Guest(guest) => &guest.row.recipe_book.recipes,
             PlayerRead::Acting { .. } => &self.common.level.recipe_book.recipes,
         };
         Ok(book.iter().map(String::as_str).try_for_each(visit))

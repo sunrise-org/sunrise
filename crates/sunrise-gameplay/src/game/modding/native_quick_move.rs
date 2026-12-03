@@ -4,6 +4,7 @@
 use super::BlockStateId;
 use super::slot_changes::{SlotChangedBacking, SlotChangedMenu, SlotSnapshots};
 use crate::game::server_side::native_hooks_server::block_entity_tick::ResidentBlockEntityAccess;
+use crate::game::server_side::players::ServerPlayers;
 use mod_api::{BlockEntityRef, BlockEntityScope, BlockEntityTypeKey};
 use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEngine};
 use sunrise_gameplay_common::game::transactions::After;
@@ -14,7 +15,10 @@ use sunrise_level::{
 };
 use sunrise_protocol::packets::play;
 use sunrise_sim::{
-    lan::menu::{ModCraft, Slots},
+    lan::{
+        PlayerRecords,
+        menu::{ModCraft, Slots},
+    },
     menu::Menu,
 };
 
@@ -127,7 +131,14 @@ impl crate::game::ServerGame<'_> {
         let held = match (live, at) {
             (Some(menu), _) => menu.slot(slot).cloned(),
             (None, MenuSlot::Container(k)) => entity.items.get(k).cloned().flatten(),
-            (None, MenuSlot::Inventory(i)) => g.inventory[i].clone(),
+            (None, MenuSlot::Inventory(i)) => {
+                let players =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                let player = players
+                    .view(g.player)
+                    .expect("a listed guest row has a reachable player record");
+                player.items.inventory[i].clone()
+            }
         };
         let held = held.filter(|s| s.count > 0)?;
         let source = if let Some(live) = live

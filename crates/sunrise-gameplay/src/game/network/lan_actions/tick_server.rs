@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::server_side::players::ServerPlayers;
 
 fn guest_by_hint(
     guests: &sunrise_sim::lan::guest_list::GuestList,
@@ -365,14 +366,10 @@ impl crate::game::ServerGame<'_> {
             }
             // Player.tick: a different main-hand item resets the attack
             // strength (its modifiers come with detectEquipmentUpdates below).
-            let g = &host.hub.guests[gi];
             let held = sunrise_gameplay_common::game::held_items::held_attack_item(
-                &g.inventory,
-                g.selected,
+                &play.common.inventory,
+                play.common.selected,
             );
-            let Some(play) = self.server.players.by_conn_mut(host, conn) else {
-                return;
-            };
             if play.server.attack_item.as_ref() != held {
                 play.server.attack_ticks = 0;
                 play.server.attack_item = held.cloned();
@@ -480,12 +477,12 @@ impl crate::game::ServerGame<'_> {
 
         let Some((entity_id, changed)) = self.server.lan.as_ref().and_then(|host| {
             let g = guest_by_hint(&host.hub.guests, gi, conn).filter(|g| host.hub.here(g))?;
-            let last = self
-                .server
-                .players
-                .get(g.player)
-                .and_then(|play| play.server.last_equipment.as_deref());
-            Some((g.entity_id as u32, guest_equipment_changed(g, last)))
+            let play = self.server.players.get(g.player)?;
+            let last = play.server.last_equipment.as_deref();
+            Some((
+                g.entity_id as u32,
+                guest_equipment_changed(play.view(), last),
+            ))
         }) else {
             return;
         };
@@ -510,7 +507,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(play) = self.server.players.get_mut(g.player) else {
                     return;
                 };
-                let current = guest_equipment_slot(g, slot);
+                let current = guest_equipment_slot(play.view(), slot);
                 let prev = play
                     .server
                     .last_equipment
@@ -654,7 +651,14 @@ impl crate::game::ServerGame<'_> {
                 spans.sim.add_wall_sample(sample);
                 if let Some(host) = self.server.lan.as_mut() {
                     let sample = sunrise_level::spans::SpanTotal::start_wall();
-                    host.hub.sync_guest_after_tick(conn);
+                    host.hub.sync_guest_after_tick(
+                        conn,
+                        &mut ServerPlayers::new(
+                            &mut self.server.players,
+                            &mut lp.common.pl,
+                            &mut lp.pl,
+                        ),
+                    );
                     spans.sync.add_wall_sample(sample);
                 }
             } else {

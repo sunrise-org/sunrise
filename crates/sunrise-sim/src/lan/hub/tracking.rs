@@ -8,9 +8,13 @@ impl Hub {
 
     /// A whole tick with one level: the network, the level, then the
     /// players' latencies.
-    pub fn tick(&mut self, ctx: &mut TickCtx, slab: &mut impl PlayerSlab) -> Vec<HostEvent> {
+    pub fn tick(
+        &mut self,
+        ctx: &mut TickCtx,
+        slab: &mut (impl PlayerSlab + PlayerRecords),
+    ) -> Vec<HostEvent> {
         let mut events = self.poll(ctx, slab);
-        events.extend(self.drain_packets(ctx));
+        events.extend(self.drain_packets(ctx, slab));
         // A caller that consumes raw events must resume the inbox before
         // running level/maintenance work. Game uses the split methods.
         if !self.packets_paused() {
@@ -20,8 +24,8 @@ impl Hub {
                     self.sync_progress(i);
                 }
             }
-            events.extend(self.tick_level(ctx, None));
-            self.finish_tracking_pass();
+            events.extend(self.tick_level(ctx, None, slab));
+            self.finish_tracking_pass(slab);
             self.end_tick();
         }
         events
@@ -30,7 +34,11 @@ impl Hub {
     /// The network since the last tick, once per server tick before any
     /// level ticks: joins (into the level in place), leaves, and each guest's
     /// packets queued for its own level's pass.
-    pub fn poll(&mut self, ctx: &mut TickCtx, slab: &mut impl PlayerSlab) -> Vec<HostEvent> {
+    pub fn poll(
+        &mut self,
+        ctx: &mut TickCtx,
+        slab: &mut (impl PlayerSlab + PlayerRecords),
+    ) -> Vec<HostEvent> {
         self.ticks += 1;
         let mut events = std::mem::take(&mut self.pending_kicks);
         self.finish_fake_kicks(&mut events, slab);
@@ -202,8 +210,9 @@ impl Hub {
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
+        players: &mut impl PlayerRecords,
     ) -> Vec<HostEvent> {
-        self.tick_level_inner(ctx, entity_attachments, true)
+        self.tick_level_inner(ctx, entity_attachments, true, players)
     }
 
     /// The level snapshot when `ServerPlayer.doTick` will run after all levels.
@@ -213,8 +222,9 @@ impl Hub {
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
+        players: &mut impl PlayerRecords,
     ) -> Vec<HostEvent> {
-        self.tick_level_inner(ctx, entity_attachments, false)
+        self.tick_level_inner(ctx, entity_attachments, false, players)
     }
 
     fn tick_level_inner(
@@ -224,6 +234,7 @@ impl Hub {
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
         publish_players: bool,
+        players: &mut impl PlayerRecords,
     ) -> Vec<HostEvent> {
         if !self.guests.simulation_iter().any(|g| self.watches(g)) {
             // ServerTickRateManager broadcasts a change to the players there
@@ -237,7 +248,7 @@ impl Hub {
                 self.ticking = (ctx.tick_rate, ctx.tick_frozen);
                 self.stepping = ctx.tick_steps.revision;
             }
-            if self.viewed_pass(ctx) {
+            if self.viewed_pass(ctx, players) {
                 return Vec::new();
             }
             if !self
@@ -281,38 +292,40 @@ impl Hub {
                 g.send(&C::BlockChangedAck(play::BlockChangedAck { sequence }));
             }
         }
-        let events = crate::spans::time("lan_containers", || self.sync_containers(ctx.world));
+        let events = crate::spans::time("lan_containers", || {
+            self.sync_containers(ctx.world, players)
+        });
         self.sync_hidden();
         crate::spans::time("lan_track_entities", || {
-            self.track_entities(ctx, entity_attachments)
+            self.track_entities(ctx, entity_attachments, players)
         });
         if publish_players {
             if self.native_tracking.iter().any(|b| !b.held.is_empty()) {
                 // The mods hear the pass's pairings first (`finish_tracking_pass`).
                 self.players_after_tracking = true;
             } else {
-                self.sync_players();
+                self.sync_players(players);
             }
         }
         events
     }
 
     /// `ServerPlayer.doTick`'s health, food, experience and effects after a connection tick.
-    pub fn sync_guest_after_tick(&mut self, conn: u32) {
+    pub fn sync_guest_after_tick(&mut self, conn: u32, players: &mut impl PlayerRecords) {
         if let Some(i) = self.guests.connection_index(conn)
             && self.here(&self.guests[i])
         {
-            self.sync_player_state(i);
+            self.sync_player_state(i, players);
             self.sync_effects(i);
         }
     }
 
     /// `ServerPlayer.doTick`'s health, food, experience and effects for the level's players.
-    pub(super) fn sync_players(&mut self) {
+    pub(super) fn sync_players(&mut self, players: &mut impl PlayerRecords) {
         crate::spans::time("lan_player_state", || {
             for i in 0..self.guests.len() {
                 if self.here(&self.guests[i]) {
-                    self.sync_player_state(i);
+                    self.sync_player_state(i, players);
                     self.sync_effects(i);
                 }
             }
@@ -363,7 +376,7 @@ impl Hub {
         &mut self,
         i: usize,
         reason: &str,
-        slab: &mut impl PlayerSlab,
+        slab: &mut (impl PlayerSlab + PlayerRecords),
     ) -> Guest {
         let behind = self.guests.iter().take(i).map(|g| g.conn).collect();
         let mut g = self.guests.remove(i, slab);
@@ -446,7 +459,7 @@ impl Hub {
         uuid: u128,
         id: u128,
         announce: bool,
-        slab: &mut impl PlayerSlab,
+        slab: &mut (impl PlayerSlab + PlayerRecords),
     ) -> Result<(), &'static str> {
         let i = self.handover_of(uuid, id)?;
         self.guests.update(i, |g| {

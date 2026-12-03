@@ -826,8 +826,8 @@ pub(crate) mod builtin_component_delivery_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.selected = 1;
             guest.permission = 2;
+            game.server.players.get_mut(guest_key).unwrap().common.selected = 1;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);
             let clock = game.level_data.game_time;
             let root =
@@ -846,9 +846,9 @@ pub(crate) mod builtin_component_delivery_tests {
                     "{input}"
                 );
             };
-            let capture = |host: &mut LanHost| {
+            let capture = |host: &mut LanHost, players: &mut sunrise_gameplay::game::server_side::Players| {
                 while rx.try_recv().is_ok() {}
-                host.hub.send_inventory(0);
+                host.hub.send_inventory(0, players);
                 let mut packets = Vec::new();
                 for out in rx.try_iter() {
                     match out {
@@ -877,12 +877,12 @@ pub(crate) mod builtin_component_delivery_tests {
                 game,
                 lp, "item replace entity @s inventory.0 with stone[minecraft:custom_name=\"H283 control\"] 3",
             );
-            let control = capture(game.server.lan.as_mut().unwrap());
+            let control = capture(game.server.lan.as_mut().unwrap(), &mut game.server.players);
             assert_eq!(control.item, id("minecraft:item", "minecraft:stone"));
             assert_eq!(control.count, 3);
             assert!(control.component(component::CUSTOM_NAME).is_some());
             command(game, lp, "item replace entity @s inventory.0 with gold_ingot");
-            let plain = capture(game.server.lan.as_mut().unwrap());
+            let plain = capture(game.server.lan.as_mut().unwrap(), &mut game.server.players);
             assert!(
                 plain
                     .component(id(
@@ -926,15 +926,7 @@ pub(crate) mod builtin_component_delivery_tests {
                     game,
                     lp, &format!("item replace entity @s inventory.0 with {item}[{name}={value}]"),
                 );
-                let source: ItemStack = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(2)
-                    .unwrap()
-                    .inventory[9]
+                let source: ItemStack = game.server.players.get(guest_key).unwrap().common.inventory[9]
                     .clone()
                     .unwrap();
                 assert_eq!(source.item.as_ref(), item);
@@ -945,7 +937,7 @@ pub(crate) mod builtin_component_delivery_tests {
                     "actual registered command adoption"
                 );
                 assert!(source.wire_patch().is_none(), "no cached wire fallback");
-                let received = capture(game.server.lan.as_mut().unwrap());
+                let received = capture(game.server.lan.as_mut().unwrap(), &mut game.server.players);
                 assert_eq!(received.item, id("minecraft:item", item));
                 assert_eq!(received.count, 1);
                 assert!(received.removed.is_empty());

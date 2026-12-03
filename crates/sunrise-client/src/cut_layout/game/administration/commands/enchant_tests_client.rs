@@ -124,13 +124,31 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
         with_game(|game| { game.with_turn(|game, lp2| {
             lp2.common.pl.player = None;
             game.build_registries();
+            for at in 0..hub.guests.len() {
+                let (conn, uuid, entity_id, name) = {
+                    let g = &hub.guests[at];
+                    (g.conn, g.uuid, g.entity_id, g.name.as_str().into())
+                };
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity { conn, uuid, entity_id, fake: false, name },
+                )
+                .unwrap();
+                sunrise_sim::lan::PlayerSlab::set_link(
+                    &mut game.server.players,
+                    key,
+                    sunrise_sim::lan::GuestLink::Listed,
+                );
+                hub.guests.update(at, |g| g.player = key);
+            }
+            let key = hub.guests[index].player;
             game.server.lan = Some(LanHost::for_test(hub));
             for packet in outgoing {
                 game.lan_guest_packet(lp2, 1, packet);
             }
-            let player = &game.server.lan.as_ref().unwrap().hub.guests[index];
-            assert_eq!(player.selected, selected);
-            assert_eq!(riptide(player.inventory[selected].as_ref()), 0);
+            let record = game.server.players.get(key).unwrap();
+            assert_eq!(record.common.selected, selected);
+            assert_eq!(riptide(record.common.inventory[selected].as_ref()), 0);
             if console {
                 let (ok, result) = game.recording_command_outcome(lp2, |game, lp2| {
                     game.as_console(lp2, |game, lp2| game.run_command(lp2, &command))
@@ -141,7 +159,7 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
                 game.run_guest_commands(lp2);
             }
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
-            hub.sync_guest_after_tick(1);
+            hub.sync_guest_after_tick(1, &mut game.server.players);
             let mut feedback = Vec::new();
             for out in rx.try_iter() {
                 let bodies = match out {
@@ -171,7 +189,10 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
                     "{target}: {feedback:?}"
                 );
             }
-            assert_eq!(riptide(hub.guests[index].inventory[selected].as_ref()), 3);
+            assert_eq!(
+                riptide(game.server.players.get(key).unwrap().common.inventory[selected].as_ref()),
+                3
+            );
         });});
         client
             .handle_packet(lp, C::ContainerSetSlot(

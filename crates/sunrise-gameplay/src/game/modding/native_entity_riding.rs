@@ -132,10 +132,11 @@ impl crate::game::ServerGame<'_> {
                 let Some(guest) = self.command_guest(conn) else {
                     return false;
                 };
-                (
-                    guest.inventory.get(guest.selected).and_then(Option::as_ref),
-                    guest.offhand.as_ref(),
-                )
+                let Some(record) = self.server.players.get(guest.player) else {
+                    return false;
+                };
+                let items = record.view();
+                (items.main_hand(), items.items.offhand.as_ref())
             }
             _ => return false,
         };
@@ -2189,15 +2190,13 @@ pub mod tests {
                     .unwrap();
                 lp.common.lv.entities.mobs[index].extra.set_saddled(true);
                 assert_eq!(pig.controlling_passenger(&game.at_ref(lp)), None);
+                let host = game.server.lan.as_ref().unwrap();
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .by_conn_mut(host, conn)
                     .unwrap()
-                    .hub
-                    .update_guest(conn, |g| {
-                        g.offhand = Some(ItemStack::new("minecraft:carrot_on_a_stick", 1));
-                    })
-                    .unwrap();
+                    .common
+                    .offhand = Some(ItemStack::new("minecraft:carrot_on_a_stick", 1));
                 let steered = Some(LivingRef::new(player));
                 assert_eq!(pig.controlling_passenger(&game.at_ref(lp)), steered);
 
@@ -2237,15 +2236,13 @@ pub mod tests {
                 let (strider, index) = mount(game, lp, 99, "minecraft:strider");
                 lp.common.lv.entities.mobs[index].extra.set_saddled(true);
                 assert_eq!(strider.controlling_passenger(&game.at_ref(lp)), None);
+                let host = game.server.lan.as_ref().unwrap();
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .by_conn_mut(host, conn)
                     .unwrap()
-                    .hub
-                    .update_guest(conn, |g| {
-                        g.offhand = Some(ItemStack::new("minecraft:warped_fungus_on_a_stick", 1));
-                    })
-                    .unwrap();
+                    .common
+                    .offhand = Some(ItemStack::new("minecraft:warped_fungus_on_a_stick", 1));
                 assert_eq!(strider.controlling_passenger(&game.at_ref(lp)), steered);
                 let (ghast, index) = mount(game, lp, 89, "minecraft:happy_ghast");
                 lp.common.lv.entities.mobs[index]

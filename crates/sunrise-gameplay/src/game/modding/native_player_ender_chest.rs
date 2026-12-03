@@ -2,13 +2,14 @@
 //! or edit it whole (player data sync, `/endersee`), and its menu opened with no block.
 use super::commands::items::Slot;
 use super::native_menus::PendingMenuOpen;
+use crate::game::server_side::players::ServerPlayers;
 use mod_api::{InventoryView, OpenMenuError, PlayerDataRefusal, PlayerRef};
 use sunrise_core::nbt::Tag;
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::api_values::{project_stack, stack_read_metadata};
 use sunrise_gameplay_common::game::native_server::PlayerRead;
 use sunrise_items::items::ItemStack;
-use sunrise_sim::lan::{data::component_nbt, menu::Slots};
+use sunrise_sim::lan::{PlayerRecords, data::component_nbt, menu::Slots};
 
 /// `PlayerEnderChestContainer`'s size.
 const SLOTS: usize = 27;
@@ -24,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return None;
         }
-        let items = match self.player_handle_read(lp, player)? {
+        let items: &[Option<ItemStack>] = match self.player_handle_read(lp, player)? {
             // An open ender chest menu holds the live copy until it closes.
             PlayerRead::Acting { .. } => match lp
                 .pl
@@ -34,7 +35,7 @@ impl crate::game::ServerGame<'_> {
                 Some(sunrise_level::containers::BlockEntity::Chest(items)) => items,
                 _ => &lp.pl.ender_items,
             },
-            PlayerRead::Guest(g) => &g.ender_items,
+            PlayerRead::Guest(g) => g.player.ender,
         };
         let stack_at = |slot| items.get(slot as usize)?.as_ref();
         read(InventoryView::new(
@@ -82,9 +83,9 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ServerPlayer.openMenu` of `ChestMenu.threeRows` over the player's
-    /// `PlayerEnderChestContainer`, with no active chest. Inside the player's own turn their
-    /// ender chest is in `Game` and their record holds the lender's, so the menu waits
-    /// for the turn's end (`open_turn_ender_menus`), as a block's menu the turn opened does.
+    /// `PlayerEnderChestContainer`, with no active chest. Inside the player's own turn the
+    /// menu waits for the turn's end (`open_turn_ender_menus`), as a block's menu the turn
+    /// opened does.
     pub(in crate::game) fn player_open_ender_chest(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -192,9 +193,16 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = game.server.lan.as_mut() else {
                 return false;
             };
-            let Some(mut items) = host.hub.guest(conn).map(|g| g.ender_items.clone()) else {
+            let mut players =
+                ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl);
+            let Some(key) = host.hub.guest(conn).map(|g| g.player) else {
                 return false;
             };
+            let mut items = players
+                .view(key)
+                .expect("a listed guest row has a reachable player record")
+                .ender
+                .to_vec();
             items.resize(SLOTS, None);
             let opened = host
                 .hub
@@ -207,6 +215,7 @@ impl crate::game::ServerGame<'_> {
                     Slots::Ender,
                     items,
                     None,
+                    &mut players,
                 )
                 .is_some();
             if opened {

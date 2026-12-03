@@ -247,10 +247,11 @@ pub(crate) fn lethal_landing(totem: bool) {
         // Land, then report stepping up, with no world or connection tick in between.
         drain_moves(g, lp, [(100.0, 1), (100.5, 0)]);
         let guest = &g.server.lan.as_ref().unwrap().hub.guests[0];
+        let record = g.server.players.get(guest.player).unwrap();
         if totem {
             assert!(!guest.dead);
             assert_eq!(guest.health, 1.0);
-            assert!(guest.offhand.is_none());
+            assert!(record.common.offhand.is_none());
             assert_eq!(guest.position[1], 100.5);
             assert_eq!(fall(&*g), (0.0, None, [true, false, true]));
         } else {
@@ -350,7 +351,8 @@ fn a_mods_protector_from_outside_the_hands_saves_the_guest() {
                     let guest = &g.server.lan.as_ref().unwrap().hub.guests[0];
                     assert!(!guest.dead);
                     assert_eq!(guest.health, 1.0);
-                    assert_eq!(guest.inventory[1].as_ref(), Some(&stick));
+                    let record = g.server.players.get(guest.player).unwrap();
+                    assert_eq!(record.common.inventory[1].as_ref(), Some(&stick));
                 });
             });
             assert_eq!(*asks.lock().unwrap(), 1);
@@ -394,7 +396,8 @@ fn lethal_landing_consumes_one_item_with_death_protection_from_the_selected_slot
                 assert!(!guest.dead);
                 assert_eq!(guest.health, 1.0);
                 item.count = 1;
-                assert_eq!(guest.inventory[1].as_ref(), Some(&item));
+                let record = g.server.players.get(guest.player).unwrap();
+                assert_eq!(record.common.inventory[1].as_ref(), Some(&item));
             });
         },
     );

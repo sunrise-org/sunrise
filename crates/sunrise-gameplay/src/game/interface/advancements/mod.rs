@@ -587,13 +587,12 @@ impl crate::game::ServerGame<'_> {
         let boxes = self.outer_boxes(depth)?;
         let body = self.outer_body(depth)?;
         let host = self.server.lan.as_ref()?;
-        // A suspended guest's items, progress and recipe book are in its own row; the host's or
-        // console's wait in the row of the guest in place.
+        // Items come from the suspended player's boxes; progress and recipes from the row.
         let own = host.hub.guest(self.outer_items_conn(depth)?)?;
         let (inventory, off_hand, armor, effects, progress, recipes) = (
-            &own.inventory,
-            own.offhand.as_ref(),
-            &own.armor,
+            &boxes.common.inventory,
+            boxes.common.offhand.as_ref(),
+            &boxes.common.armor,
             &own.effects,
             &own.advancements,
             &own.recipe_book.recipes,

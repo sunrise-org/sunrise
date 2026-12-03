@@ -219,27 +219,13 @@ pub(crate) mod tests {
             );
             attack(game, lp, 2, far_item);
             assert_eq!(disconnects(&rx), vec![], "an item out of reach");
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| {
-                    guest.inventory[0] = Some(ItemStack::new("minecraft:iron_spear", 1));
-                    guest.selected = 0;
-                });
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            let record = game.server.players.get_mut(key).unwrap();
+            record.common.inventory[0] = Some(ItemStack::new("minecraft:iron_spear", 1));
+            record.common.selected = 0;
             attack(game, lp, 2, item);
             assert_eq!(disconnects(&rx), vec![], "a spear in hand");
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| {
-                    guest.inventory[0] = None;
-                });
+            game.server.players.get_mut(key).unwrap().common.inventory[0] = None;
             let server = &mut game.server;
             server
                 .lan

@@ -33,13 +33,8 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
         let state = |name: &str| registry.default_state(name).unwrap();
         let axe = ItemStack::new("minecraft:iron_axe", 1);
         let value = Some(axe.clone());
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.inventory[0] = value);
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        game.server.players.get_mut(key).unwrap().common.inventory[0] = value;
         let player = game.player(lp, 12).unwrap();
         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         // (block, what the axe makes of it, None for nothing, and whether a part answers)
@@ -280,13 +275,8 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
 
             // Give guest 4 stackable sticks in slot 0.
             let stack = ItemStack::new("minecraft:stick", 4);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.inventory[0] = Some(stack.clone()));
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server.players.get_mut(key).unwrap().common.inventory[0] = Some(stack.clone());
 
             // Place target blocks with a solid stone neighbor to the east (+X).
             lp.common
@@ -351,9 +341,8 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
                 .world
                 .set(0, 64, 0, state("minecraft:dirt"))
                 .unwrap();
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.inventory[0] = Some(ItemStack::new("minecraft:iron_axe", 1))
-            });
+            game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                Some(ItemStack::new("minecraft:iron_axe", 1));
             game.as_player(lp, 12, |game, lp| {
                 let held = lp.common.pl.inventory[0].clone().unwrap();
                 assert!(
@@ -372,9 +361,8 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
                 .world
                 .set(4, 64, 0, state("minecraft:stone"))
                 .unwrap();
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.inventory[0] = Some(ItemStack::new("minecraft:saddle", 1))
-            });
+            game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                Some(ItemStack::new("minecraft:saddle", 1));
             game.as_player(lp, 12, |game, lp| {
                 let held = lp.common.pl.inventory[0].clone().unwrap();
                 assert!(
@@ -402,10 +390,11 @@ fn block_transform_applies_consume_on_use_for_stackable_tool_and_update_from_nei
                 .stack_max_damage(&ItemStack::new("minecraft:iron_axe", 1));
             let mut worn_axe = ItemStack::new("minecraft:iron_axe", 1);
             worn_axe.damage = max_damage.saturating_sub(1);
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.inventory[0] = Some(ItemStack::new("minecraft:stick", 2));
-                g.offhand = Some(worn_axe.clone());
-            });
+            {
+                let record = game.server.players.get_mut(key).unwrap();
+                record.common.inventory[0] = Some(ItemStack::new("minecraft:stick", 2));
+                record.common.offhand = Some(worn_axe.clone());
+            }
             game.as_player(lp, 12, |game, lp| {
                 let prev_hand = game.common.hand;
                 game.common.hand = Hand::Off;

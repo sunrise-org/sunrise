@@ -717,13 +717,8 @@ pub(crate) mod tests {
                 lp.common.lv.world.set(0, 64, 4, lever).unwrap();
                 {
                     let value = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |g| g.inventory[0] = value);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] = value;
                 }
                 *user.answer.lock().unwrap() = Some(Answer::TryWithEmptyHand);
                 *user.empty_answer.lock().unwrap() = Some(Answer::Success);
@@ -804,8 +799,12 @@ pub(crate) mod tests {
                     }),
                 );
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let record = game.server.players.get(guest.player).unwrap();
                 assert_eq!(
-                    &*guest.inventory[guest.selected].as_ref().unwrap().item,
+                    &*record.common.inventory[record.common.selected]
+                        .as_ref()
+                        .unwrap()
+                        .item,
                     "minecraft:diamond"
                 );
                 game.lan_guest_packet(
@@ -816,8 +815,12 @@ pub(crate) mod tests {
                     }),
                 );
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let record = game.server.players.get(guest.player).unwrap();
                 assert_eq!(
-                    &*guest.inventory[guest.selected].as_ref().unwrap().item,
+                    &*record.common.inventory[record.common.selected]
+                        .as_ref()
+                        .unwrap()
+                        .item,
                     "minecraft:stone"
                 );
                 game.lan_guest_packet(
@@ -828,8 +831,12 @@ pub(crate) mod tests {
                     }),
                 );
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let record = game.server.players.get(guest.player).unwrap();
                 assert_eq!(
-                    &*guest.inventory[guest.selected].as_ref().unwrap().item,
+                    &*record.common.inventory[record.common.selected]
+                        .as_ref()
+                        .unwrap()
+                        .item,
                     "minecraft:wheat_seeds"
                 );
                 push_guest(game, make_guest(13, 1300, 130));
@@ -841,8 +848,12 @@ pub(crate) mod tests {
                     }),
                 );
                 let second = &game.server.lan.as_ref().unwrap().hub.guests[1];
+                let record = game.server.players.get(second.player).unwrap();
                 assert_eq!(
-                    &*second.inventory[second.selected].as_ref().unwrap().item,
+                    &*record.common.inventory[record.common.selected]
+                        .as_ref()
+                        .unwrap()
+                        .item,
                     "minecraft:stone"
                 );
                 assert_eq!(
@@ -867,7 +878,10 @@ pub(crate) mod tests {
                     }),
                 );
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                let picked = guest.inventory[guest.selected].as_ref().unwrap();
+                let record = game.server.players.get(guest.player).unwrap();
+                let picked = record.common.inventory[record.common.selected]
+                    .as_ref()
+                    .unwrap();
                 assert_eq!(&*picked.item, "minecraft:diamond");
                 let Some(sunrise_core::nbt::Tag::Compound(components)) =
                     sunrise_items::item_data::component_snapshot(picked)

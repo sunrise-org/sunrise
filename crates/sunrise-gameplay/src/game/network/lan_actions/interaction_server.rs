@@ -1,6 +1,8 @@
 use super::*;
 use crate::game::server_side::levels::LevelId;
+use crate::game::server_side::players::ServerPlayers;
 use crate::game::state_seam::{ActorInLevel, LevelView, PlayerId, PlayerWrite, active_views};
+use sunrise_sim::lan::PlayerRecords;
 
 fn snap_use_item_rotation(yaw: &mut f32, pitch: &mut f32, target_yaw: f32, target_pitch: f32) {
     let target_yaw = sunrise_gameplay_common::game::remote::wrap_degrees(target_yaw);
@@ -25,15 +27,17 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         gi: usize,
     ) {
-        let carried = self.with_own_record(lp, gi, |host, _, _| {
+        let carried = self.with_lan_records(lp, |host, players, _, _| {
             let conn = host.hub.guests[gi].conn;
             let mut stacks = host.hub.take_closed_menu_cursors(conn).collect::<Vec<_>>();
             let (to_return, to_drop) = host.hub.take_closed_processing_inputs(conn);
             stacks.extend(to_return);
             stacks.extend(to_drop);
-            host.hub
-                .guests
-                .update(gi, |g| stacks.extend(g.take_menu_cursors()));
+            let key = host.hub.guests[gi].player;
+            let mut player = players
+                .parts(key)
+                .expect("a listed guest row has a reachable player record");
+            stacks.extend(player.take_menu_cursors());
             Some(stacks)
         });
         if let Some(carried) = carried.filter(|stacks| !stacks.is_empty()) {
@@ -687,14 +691,26 @@ impl crate::game::ServerGame<'_> {
             return Err(ActionRefused::Stale);
         };
         let g = &host.hub.guests[gi];
+        let players = ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let player = players
+            .view(g.player)
+            .expect("a listed guest row has a reachable player record");
         let held = if hand == Hand::Off {
-            g.offhand.as_ref()
+            player.items.offhand.as_ref()
         } else {
-            g.inventory.get(g.selected).and_then(Option::as_ref)
+            player
+                .items
+                .inventory
+                .get(player.selected)
+                .and_then(Option::as_ref)
         };
-        let Some(held) = held.filter(|s| s.count != 0 && s.item.as_ref() != "minecraft:air") else {
+        let Some(held) = held
+            .filter(|s| s.count != 0 && s.item.as_ref() != "minecraft:air")
+            .cloned()
+        else {
             return Ok(false);
         };
+        let held = &held;
         if !self
             .common
             .item_features
@@ -1126,8 +1142,10 @@ mod tests {
                 g.dimension = "minecraft:overworld".into();
                 g.yaw = 15.0;
                 g.pitch = 25.0;
-                g.inventory[0] = Some(ItemStack::new("minecraft:snowball", 4));
             });
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                Some(ItemStack::new("minecraft:snowball", 4));
 
             let cases = [
                 (1, f32::NAN, 120.0_f32, 15.0_f32, 90.0_f32, 3_u32),
@@ -1149,8 +1167,9 @@ mod tests {
                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(guest.yaw, want_yaw, "sequence {sequence}");
                 assert_eq!(guest.pitch, want_pitch, "sequence {sequence}");
+                let held = game.server.players.get(guest.player).unwrap().view();
                 assert_eq!(
-                    guest.inventory[0].as_ref().map(|s| s.count),
+                    held.items.inventory[0].as_ref().map(|s| s.count),
                     Some(want_count),
                     "sequence {sequence} still uses the held snowball"
                 );

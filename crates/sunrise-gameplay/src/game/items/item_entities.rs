@@ -1484,10 +1484,18 @@ impl crate::game::ServerGame<'_> {
     ) {
         let kept = self.as_player(lp, conn, |g, lp| g.drop_held_item(lp, all)) == Some(true);
         if let Some(host) = self.server.lan.as_mut() {
+            let mut players = crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            );
             if kept {
-                host.hub.send_inventory(gi);
+                host.hub.send_inventory(gi, &mut players);
             } else {
-                host.hub.guests.update(gi, |g| g.told_selected());
+                let player = host.hub.guests[gi].player;
+                let view = sunrise_sim::lan::PlayerRecords::view(&players, player)
+                    .expect("a listed guest row has a reachable player record");
+                host.hub.guests.update(gi, |g| g.told_selected(view));
             }
         }
     }

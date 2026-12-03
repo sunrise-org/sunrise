@@ -47,12 +47,16 @@ fn a_lan_hub_click_is_decided_the_same_way() {
                             Slots::Block(pos),
                             vec![None; 27],
                             None,
+                            &mut game.server.players,
                         );
                         let window = host.hub.guests[0].menu.as_ref().unwrap().window;
-                        host.hub.guests.update(0, |guest| {
-                            guest.inventory = vec![None; guest.inventory.len()];
-                            guest.carried = Some(ItemStack::new("minecraft:stone", 3));
-                        });
+                        let record = game
+                            .server
+                            .players
+                            .get_mut(host.hub.guests[0].player)
+                            .unwrap();
+                        record.common.inventory = vec![None; record.common.inventory.len()];
+                        record.common.carried = Some(ItemStack::new("minecraft:stone", 3));
                         window
                     };
                 let click = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -75,7 +79,12 @@ fn a_lan_hub_click_is_decided_the_same_way() {
                         .as_ref()
                         .map_or(0, |s| s.count);
                     let host = game.server.lan.as_ref().unwrap();
-                    let guest = &host.hub.guests[0];
+                    let guest = &game
+                        .server
+                        .players
+                        .get(host.hub.guests[0].player)
+                        .unwrap()
+                        .common;
                     (slot, count(&guest.carried), count(&guest.inventory[20]))
                 };
                 let window = open(game, lp);

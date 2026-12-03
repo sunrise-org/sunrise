@@ -232,7 +232,7 @@ impl crate::game::ServerGame<'_> {
         self.guest_replace_menu(lp, conn, replace == MenuReplace::CloseFirst, |game, lp| {
             let gi = game.guest_index(conn)?;
             // The first contents show the player's own inventory and cursor, in their turn too.
-            let opened = game.with_own_record(lp, gi, |lan, _, _| {
+            let opened = game.with_lan_records(lp, |lan, players, _, _| {
                 if lan.hub.guests[gi].disconnect_pending {
                     return None;
                 }
@@ -246,6 +246,7 @@ impl crate::game::ServerGame<'_> {
                     extra,
                     content.as_ref().map(|c| c.kind),
                     None,
+                    players,
                 )?;
                 if let Some(content) = content {
                     lan.hub.guests.update(gi, |g| {
@@ -419,8 +420,12 @@ impl crate::game::ServerGame<'_> {
             .online_player_record(lp, player)
             .filter(|g| g.conn == conn && !g.dead && !g.disconnect_pending)
             .ok_or(OpenMenuError::PlayerUnavailable)?;
-        let opening_item =
-            opening_hand.map(|hand| (hand, self.held_by(lp, guest, hand).1.cloned()));
+        let opening_item = opening_hand.map(|hand| {
+            (
+                hand,
+                Self::held_by(self.guest_view(lp, guest), hand).1.cloned(),
+            )
+        });
         let pos = pos.map(|[x, y, z]| (x, y, z));
         let opener_block = pos
             .and_then(|pos| self.menu_opener_block(&lp.common, pos, &id))
@@ -514,11 +519,11 @@ impl crate::game::ServerGame<'_> {
                 .guests
                 .update(gi, |g| g.native_menu = items);
         } else {
-            self.with_own_record(lp, gi, |host, _, _| {
+            self.with_lan_records(lp, |host, players, _, _| {
                 host.hub
                     .guests
                     .update(gi, |g| g.native_menu = items.clone());
-                host.hub.send_menu_content(gi, items);
+                host.hub.send_menu_content(gi, items, players);
                 Some(())
             });
         }

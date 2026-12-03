@@ -1898,14 +1898,18 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
         )
         .unwrap();
         let player_entity_id = player.entity_id;
+        let player_key = player.player;
         player.load_timeout = 0;
-        player.inventory[0] = Some(ItemStack::new(item, 1));
-        player.inventory[1] = Some(ItemStack::new("minecraft:ender_pearl", 1));
+        {
+            let common = &mut server.server.players.get_mut(player_key).unwrap().common;
+            common.inventory[0] = Some(ItemStack::new(item, 1));
+            common.inventory[1] = Some(ItemStack::new("minecraft:ender_pearl", 1));
+            if !already_sent {
+                common.offhand = Some(ItemStack::new("minecraft:water_bucket", 1));
+            }
+        }
         player.sneaking = sneaking;
         player.dead = case == "dead";
-        if !already_sent {
-            player.offhand = Some(ItemStack::new("minecraft:water_bucket", 1));
-        }
         server.server.lan.as_mut().unwrap().hub.guests.push(player, &mut server.server.players);
         server.lan_guest_packet(lp, 1, block_use);
         assert_eq!(

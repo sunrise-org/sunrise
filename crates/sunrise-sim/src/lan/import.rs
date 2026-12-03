@@ -22,8 +22,10 @@
 //! What the record holds that no part names (the compound's keys Sunrise does not
 //! model) is taken when every part is.
 use super::{
+    PlayerParts, PlayerPartsRef, PlayerRecords,
     guest::{Guest, SavedBody},
     hub::Hub,
+    player_parts::NO_RECORD,
     playerdata,
 };
 use crate::save::Level;
@@ -373,20 +375,20 @@ struct Kept {
 }
 
 impl Kept {
-    fn of(g: &Guest, parts: &[&str]) -> Self {
+    fn of(g: &Guest, player: PlayerPartsRef<'_>, parts: &[&str]) -> Self {
         let has = |p: &str| parts.contains(&p);
         let all = parts.len() == PARTS.len();
         Kept {
             inventory: (!has("inventory")).then(|| {
                 (
-                    g.inventory.clone(),
-                    g.armor.clone(),
-                    g.offhand.clone(),
-                    g.selected,
+                    player.items.inventory.to_vec(),
+                    player.items.armor.clone(),
+                    player.items.offhand.clone(),
+                    player.selected,
                 )
             }),
-            equipment: (!has("inventory")).then(|| g.equipment.clone()),
-            ender: (!has("ender_chest")).then(|| g.ender_items.clone()),
+            equipment: (!has("inventory")).then(|| player.items.equipment.clone()),
+            ender: (!has("ender_chest")).then(|| player.ender.to_vec()),
             experience: (!has("experience")).then_some((
                 g.xp_level,
                 g.xp_progress,
@@ -434,16 +436,21 @@ impl Kept {
     }
 
     /// Puts back what the import must not have changed.
-    fn restore(self, g: &mut Guest, parts: &[&str]) {
+    fn restore(self, g: &mut Guest, player: PlayerParts<'_>, parts: &[&str]) {
         let has = |p: &str| parts.contains(&p);
         if let Some((inventory, armor, offhand, selected)) = self.inventory {
-            (g.inventory, g.armor, g.offhand, g.selected) = (inventory, armor, offhand, selected);
+            (
+                *player.items.inventory,
+                *player.items.armor,
+                *player.items.offhand,
+                *player.selected,
+            ) = (inventory, armor, offhand, selected);
         }
         if let Some(equipment) = self.equipment {
-            g.equipment = equipment;
+            *player.items.equipment = equipment;
         }
         if let Some(ender) = self.ender {
-            g.ender_items = ender;
+            *player.ender = ender;
         }
         if let Some((level, progress, total, seed)) = self.experience {
             (g.xp_level, g.xp_progress, g.xp_total, g.xp_seed) = (level, progress, total, seed);
@@ -524,6 +531,7 @@ pub fn import_player(
     uuid: u128,
     request: &Value,
     in_place: Option<super::hub::LevelNow<'_>>,
+    players: &mut impl PlayerRecords,
 ) -> Result<Imported, String> {
     if hub.transfers.as_ref().is_some_and(|t| t.stopping) {
         return Err(super::arrivals::STOPPING.into());
@@ -574,7 +582,12 @@ pub fn import_player(
             ));
         }
     }
-    let kept = Kept::of(&hub.guests[i], &request.parts);
+    let guest = &hub.guests[i];
+    let kept = Kept::of(
+        guest,
+        players.view(guest.player).expect(NO_RECORD),
+        &request.parts,
+    );
     // `apply` fills the slots a record holds and leaves the others as they are, which is right
     // for a player loaded into an empty guest and wrong here: the held player holds what its
     // own file gave it on this server, and an imported inventory REPLACES that, a slot the
@@ -583,17 +596,22 @@ pub fn import_player(
     hub.guests.update(i, |g| {
         let previous_effects =
             (!whole && request.parts.contains(&"effects")).then(|| std::mem::take(&mut g.effects));
+        let mut player = players.parts(g.player).expect(NO_RECORD);
         if request.parts.contains(&"inventory") {
-            g.inventory.iter_mut().for_each(|slot| *slot = None);
-            g.armor = Default::default();
-            g.offhand = None;
-            g.equipment = Default::default();
+            player
+                .items
+                .inventory
+                .iter_mut()
+                .for_each(|slot| *slot = None);
+            *player.items.armor = Default::default();
+            *player.items.offhand = None;
+            *player.items.equipment = Default::default();
         }
         if request.parts.contains(&"ender_chest") {
-            g.ender_items.iter_mut().for_each(|slot| *slot = None);
+            player.ender.iter_mut().for_each(|slot| *slot = None);
         }
-        playerdata::apply(g, &level);
-        kept.restore(g, &request.parts);
+        playerdata::apply(g, player.reborrow(), &level);
+        kept.restore(g, player, &request.parts);
         // What the request says of where the player stands wins over the record.
         let a = &request.arrival;
         if let Some(p) = a.position {
@@ -633,7 +651,7 @@ pub fn import_player(
     });
     // Everything the import changed reaches the client now, so that a proxy sees the
     // player as it will be; the player stays held until it is placed or dropped.
-    let recentered = hub.send_arrival_state(i, in_place);
+    let recentered = hub.send_arrival_state(i, in_place, players);
     let recentered = hub.guests.update(i, |g| {
         // A retry of this hand-over's import finds the view already moved: it still answers that
         // the chunks around the new place are on their way, as the first reply did.

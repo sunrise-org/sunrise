@@ -133,21 +133,17 @@ impl crate::game::ServerGame<'_> {
         let mut value = amount as f32;
         for slot in mod_api::EquipmentSlot::ALL {
             let stack = if let Some(depth) = displaced {
-                self.outer_boxes(depth)
-                    .map(|boxes| boxes.common.selected)
-                    .zip(self.outer_items_conn(depth))
-                    .and_then(|(selected, conn)| self.command_guest(conn).map(|g| (selected, g)))
-                    .and_then(|(selected, guest)| {
-                        crate::game::native_living_refs::player_slot(
-                            &guest.inventory,
-                            selected,
-                            &guest.armor,
-                            &guest.offhand,
-                            &guest.equipment,
-                            slot,
-                        )
-                        .map(EquipmentRead::resident)
-                    })
+                self.outer_boxes(depth).and_then(|boxes| {
+                    crate::game::native_living_refs::player_slot(
+                        &boxes.common.inventory,
+                        boxes.common.selected,
+                        &boxes.common.armor,
+                        &boxes.common.offhand,
+                        &boxes.common.equipment,
+                        slot,
+                    )
+                    .map(EquipmentRead::resident)
+                })
             } else {
                 target.and_then(|target| self.equipment_stack_for(lp, target, slot))
             };

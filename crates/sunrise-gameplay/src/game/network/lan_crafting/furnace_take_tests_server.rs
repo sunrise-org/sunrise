@@ -301,8 +301,9 @@ fn quick_move_fires_item_smelted_once_and_swap_awards_xp_without_event() {
                     total_orb_xp(lp) > xp_before,
                     "hotbar swap must still spawn furnace experience orbs"
                 );
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].inventory[1],
+                    game.server.players.get(key).unwrap().common.inventory[1],
                     Some(ItemStack::new("minecraft:iron_ingot", 2))
                 );
             });

@@ -26,9 +26,6 @@ fn a_new_slot_takes_its_items_attributes_at_the_guests_tick() {
             let mut g = guest(1);
             g.loaded = true;
             g.position = [8.5, 64.0, 8.5];
-            g.inventory[0] = Some(ItemStack::new("minecraft:diamond_sword", 1));
-            g.inventory[1] = Some(ItemStack::new("minecraft:iron_spear", 1));
-            g.selected = 0;
             g.player = sunrise_sim::lan::PlayerSlab::allocate(
                 &mut game.server.players,
                 sunrise_sim::lan::ActorIdentity {
@@ -40,6 +37,12 @@ fn a_new_slot_takes_its_items_attributes_at_the_guests_tick() {
                 },
             )
             .unwrap();
+            {
+                let record = game.server.players.get_mut(g.player).unwrap();
+                record.common.inventory[0] = Some(ItemStack::new("minecraft:diamond_sword", 1));
+                record.common.inventory[1] = Some(ItemStack::new("minecraft:iron_spear", 1));
+                record.common.selected = 0;
+            }
             let server = &mut game.server;
             server
                 .lan
@@ -83,10 +86,6 @@ fn gear_swapped_and_swapped_back_before_the_tick_keeps_its_modifiers() {
             let mut g = guest(1);
             g.loaded = true;
             g.position = [8.5, 64.0, 8.5];
-            g.inventory[0] = Some(ItemStack::new("minecraft:diamond_sword", 1));
-            g.inventory[1] = Some(ItemStack::new("minecraft:iron_helmet", 1));
-            g.armor[0] = Some(ItemStack::new("minecraft:diamond_helmet", 1));
-            g.selected = 0;
             g.player = sunrise_sim::lan::PlayerSlab::allocate(
                 &mut game.server.players,
                 sunrise_sim::lan::ActorIdentity {
@@ -98,6 +97,13 @@ fn gear_swapped_and_swapped_back_before_the_tick_keeps_its_modifiers() {
                 },
             )
             .unwrap();
+            {
+                let record = game.server.players.get_mut(g.player).unwrap();
+                record.common.inventory[0] = Some(ItemStack::new("minecraft:diamond_sword", 1));
+                record.common.inventory[1] = Some(ItemStack::new("minecraft:iron_helmet", 1));
+                record.common.armor[0] = Some(ItemStack::new("minecraft:diamond_helmet", 1));
+                record.common.selected = 0;
+            }
             let server = &mut game.server;
             server
                 .lan

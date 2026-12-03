@@ -93,7 +93,7 @@ mod machine_recipe_placement_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.selected = 1;
+            game.server.players.get_mut(key).unwrap().common.selected = 1;
             guest.permission = 2;
             let server = &mut game.server;
             server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
@@ -184,36 +184,15 @@ mod machine_recipe_placement_tests {
             command(game, lp, "item replace entity @s hotbar.0 with oak_log 3");
             place(game, lp, 0, planks);
             assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(2)
-                    .unwrap()
-                    .craft_grid[0],
+                game.server.players.get(key).unwrap().server.craft2[0],
                 Some(ItemStack::new("minecraft:oak_log", 1))
             );
             assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(2)
-                    .unwrap()
-                    .craft_result,
+                game.server.players.get(key).unwrap().server.craft2_result,
                 Some(ItemStack::new("minecraft:oak_planks", 4))
             );
             assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(2)
-                    .unwrap()
-                    .inventory[0]
+                game.server.players.get(key).unwrap().common.inventory[0]
                     .as_ref()
                     .unwrap()
                     .count,
@@ -274,16 +253,7 @@ mod machine_recipe_placement_tests {
                         .knows("minecraft:charcoal"),
                     known
                 );
-                let before = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(2)
-                    .unwrap()
-                    .inventory
-                    .clone();
+                let before = game.server.players.get(key).unwrap().common.inventory.clone();
                 let pos = (10, 200, 8);
                 let Some(BlockEntity::Furnace(f)) = lp.common.lv.world.block_entities.get(&pos) else {
                     panic!("actual furnace missing")
@@ -305,29 +275,12 @@ mod machine_recipe_placement_tests {
                     None
                 };
                 if f.items[0] != input
-                    || game
-                        .server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(2)
-                        .unwrap()
-                        .inventory
-                        != expected
+                    || game.server.players.get(key).unwrap().common.inventory != expected
                 {
                     failures.push((
                         label,
                         f.items.clone(),
-                        game.server
-                            .lan
-                            .as_ref()
-                            .unwrap()
-                            .hub
-                            .guest(2)
-                            .unwrap()
-                            .inventory
-                            .clone(),
+                        game.server.players.get(key).unwrap().common.inventory.clone(),
                     ));
                 }
                 assert_eq!(
@@ -397,12 +350,13 @@ mod recipe_check_tests {
             .remove(&(STATION.0 >> 4, STATION.2 >> 4));
         let host = game.server.lan.as_ref().unwrap();
         let g = &host.hub.guests[0];
+        let record = game.server.players.get(g.player).unwrap();
         format!(
             "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
             lp.common.lv.world.block_entities.get(&STATION),
-            g.inventory,
-            g.craft_grid,
-            g.carried,
+            record.common.inventory,
+            record.server.craft2,
+            record.common.carried,
             g.menu.as_ref().map(|m| (&m.sent, m.state, &m.craft)),
             host.menus
                 .get(&2)
@@ -555,7 +509,8 @@ mod recipe_check_tests {
                 );
                 guest.placed = true;
                 guest.loaded = true;
-                guest.inventory[0] = Some(ItemStack::new("minecraft:oak_planks", 2));
+                game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                    Some(ItemStack::new("minecraft:oak_planks", 2));
                 guest.menu = Some(HubMenu {
                     window: WINDOW,
                     active_chest: None,
@@ -879,8 +834,12 @@ mod empty_ingredient_placement_tests {
                         guest.dimension = "minecraft:overworld".into();
                         guest.placed = true;
                         guest.loaded = true;
-                        guest.inventory[0] = Some(ItemStack::new("minecraft:stone", 16));
-                        guest.craft_grid[0] = Some(ItemStack::new("minecraft:dirt", 3));
+                        {
+                            let record = game.server.players.get_mut(key).unwrap();
+                            record.common.inventory[0] =
+                                Some(ItemStack::new("minecraft:stone", 16));
+                            record.server.craft2[0] = Some(ItemStack::new("minecraft:dirt", 3));
+                        }
                         let ids = ["empty_fixture:tag", "empty_fixture:custom"].map(str::to_owned);
                         let index = &world_stations!(game).recipe_index;
                         for id in [
@@ -945,17 +904,17 @@ mod empty_ingredient_placement_tests {
                                     use_max: true,
                                 }),
                             );
-                            let guest = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
+                            let record = game.server.players.get(key).unwrap();
                             assert_eq!(
-                                guest.inventory[0],
+                                record.common.inventory[0],
                                 Some(ItemStack::new("minecraft:stone", 16))
                             );
                             assert_eq!(
-                                guest.craft_grid[0],
+                                record.server.craft2[0],
                                 Some(ItemStack::new("minecraft:dirt", 3))
                             );
-                            assert!(guest.craft_grid[1..].iter().all(Option::is_none));
-                            assert!(guest.craft_result.is_none());
+                            assert!(record.server.craft2[1..].iter().all(Option::is_none));
+                            assert!(record.server.craft2_result.is_none());
                         }
                         let display = world_stations!(game)
                             .recipe_index
@@ -970,14 +929,14 @@ mod empty_ingredient_placement_tests {
                                 use_max: false,
                             }),
                         );
-                        let guest = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
-                        assert_eq!(guest.inventory[0].as_ref().unwrap().count, 15);
+                        let record = game.server.players.get(key).unwrap();
+                        assert_eq!(record.common.inventory[0].as_ref().unwrap().count, 15);
                         assert_eq!(
-                            guest.craft_grid[0],
+                            record.server.craft2[0],
                             Some(ItemStack::new("minecraft:stone", 1))
                         );
                         assert_eq!(
-                            guest.craft_result,
+                            record.server.craft2_result,
                             Some(ItemStack::new("minecraft:stick", 1))
                         );
                         std::fs::remove_dir_all(dir).unwrap();

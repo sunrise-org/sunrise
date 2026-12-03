@@ -146,7 +146,12 @@ fn game(
         // Its own weapon: a diamond sword with Looting III.
         let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
         sword.data_mut().enchantments = vec![("minecraft:looting".into(), 3)];
-        guest.inventory[0] = Some(sword);
+        game.server
+            .players
+            .get_mut(guest_key)
+            .unwrap()
+            .common
+            .inventory[0] = Some(sword);
         game.server
             .lan
             .as_mut()
@@ -284,15 +289,22 @@ fn an_empty_handed_guest_is_the_killer_and_a_missing_one_is_not() {
     let mut first_resources = None;
     let mut first = game(&mut first_resources);
     first.with_turn(|first, lp| {
-        first
+        let guest_key = first
             .server
             .lan
-            .as_mut()
+            .as_ref()
             .unwrap()
             .hub
-            .guests
-            .update_connection(2, |guest| guest.inventory[0] = None)
-            .unwrap();
+            .guest(2)
+            .unwrap()
+            .player;
+        first
+            .server
+            .players
+            .get_mut(guest_key)
+            .unwrap()
+            .common
+            .inventory[0] = None;
         lp.common.pl.inventory[lp.common.pl.selected] = Some(looting.clone());
         let as_guest = loot_stacks(first, lp, &format!("execute as {GUEST} run {insert}"));
         assert!(
@@ -324,8 +336,13 @@ fn an_empty_handed_guest_is_the_killer_and_a_missing_one_is_not() {
             ([4.5, 100.0, 4.5], Dim::Overworld)
         );
         let g = first.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
+        let record = first.server.players.get(guest_key).unwrap();
         assert_eq!(
-            (g.position, g.selected, g.inventory[0].is_none()),
+            (
+                g.position,
+                record.common.selected,
+                record.common.inventory[0].is_none()
+            ),
             ([22.5, 101.0, 9.5], 0, true)
         );
         // A connected player that is not there: the old rule (no player kill).

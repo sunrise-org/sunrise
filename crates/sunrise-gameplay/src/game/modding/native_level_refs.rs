@@ -698,7 +698,7 @@ impl<'g> ServerGame<'g> {
                 (lp.common.pl.offhand.as_ref(), self.server_acting_sneak(lp))
             }
             PlayerRead::Guest(guest) if guest.dimension == level.dimension_id() => {
-                (guest.offhand.as_ref(), guest.sneaking)
+                (guest.player.items.offhand.as_ref(), guest.sneaking)
             }
             _ => return None,
         };

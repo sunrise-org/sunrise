@@ -4,7 +4,9 @@
 //! container clicks, `ServerboundContainerButtonClickPacket`, the content and
 //! data slot sync after each (`broadcastChanges`), and the inputs back into
 //! the inventory when the menu closes (`AbstractContainerMenu.clearContainer`).
+use super::lan_crafting::{NO_RECORD, record_view};
 use crate::game::ServerGame;
+use crate::game::server_side::players::ServerPlayers;
 use mod_api::item::menu::AnvilCraftInputs;
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::{
@@ -17,6 +19,7 @@ use sunrise_gameplay_common::game::{
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_sim::lan::PlayerRecords as _;
 use sunrise_sim::menu::{GrindstoneTakeEdits, Kind, Menu, QuickCraftDrag};
 
 /// A guest's open lectern: `LecternMenu` over the block entity, made on the
@@ -60,12 +63,15 @@ impl ServerGame<'_> {
         }
         self.guest_replace_menu(lp, conn, false, |game, lp| {
             let title = sunrise_protocol::text::translatable(station.kind.title_key(), &[]);
-            let Some(window) = game
-                .server
-                .lan
-                .as_mut()
-                .and_then(|host| host.hub.open_window(conn, menu_type, title))
-            else {
+            let Some(host) = game.server.lan.as_mut() else {
+                return true;
+            };
+            let Some(window) = host.hub.open_window(
+                conn,
+                menu_type,
+                title,
+                &mut ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl),
+            ) else {
                 return true;
             };
             let mut menu = Box::new(Menu::new(kind));
@@ -102,7 +108,7 @@ impl ServerGame<'_> {
                     last_sound: 0,
                 });
             }
-            game.lan_send_station(conn);
+            game.lan_send_station(lp, conn);
             game.player_menu_opening(lp, conn);
             true
         })
@@ -319,7 +325,7 @@ impl ServerGame<'_> {
         if grindstone {
             self.after_commit(lp, After::StationContent(conn, owner, window));
         } else {
-            self.lan_send_station(conn);
+            self.lan_send_station(lp, conn);
         }
         true
     }
@@ -339,12 +345,15 @@ impl ServerGame<'_> {
         }
         self.guest_replace_menu(lp, conn, false, |game, lp| {
             let title = sunrise_protocol::text::translatable("container.lectern", &[]);
-            let Some(window) = game
-                .server
-                .lan
-                .as_mut()
-                .and_then(|host| host.hub.open_window(conn, "minecraft:lectern", title))
-            else {
+            let Some(host) = game.server.lan.as_mut() else {
+                return;
+            };
+            let Some(window) = host.hub.open_window(
+                conn,
+                "minecraft:lectern",
+                title,
+                &mut ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl),
+            ) else {
                 return;
             };
             if let Some(host) = game.server.lan.as_ref()
@@ -405,7 +414,14 @@ impl ServerGame<'_> {
         {
             gl.sent = now;
             gl.state = (gl.state + 1) & 0x7FFF;
-            host.hub.send_menu_snapshot(gi, window, gl.state, &[book]);
+            let state = gl.state;
+            host.hub.send_menu_snapshot(
+                gi,
+                window,
+                state,
+                &[book],
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
             if all || page_changed {
                 host.hub.send_to(
                     conn,
@@ -890,7 +906,10 @@ impl ServerGame<'_> {
                 },
                 !live.spectator
                     && menu.still_valid_for(&host.hub.loop_context, &lp.common.lv.world, &live),
-                g.carried.clone(),
+                record_view(&self.server.players, lp, g.player)
+                    .items
+                    .carried
+                    .clone(),
                 g.uuid,
                 g.entity_id,
             ))
@@ -935,21 +954,19 @@ impl ServerGame<'_> {
                     && let Some(host) = self.server.lan.as_mut()
                     && let Some(gi) = host.hub.guests.connection_index(conn)
                 {
-                    let changed = host.hub.guests.update(gi, |g| {
-                        if g.menu_generation != menu_generation
-                            || !g
-                                .menu
-                                .as_ref()
-                                .is_some_and(|current| current.window == window)
-                            || g.carried != original_carried
-                        {
-                            return false;
-                        }
-                        g.carried = carried;
-                        true
-                    });
-                    if changed {
-                        host.hub.sync_carried(gi, None);
+                    let guest = &host.hub.guests[gi];
+                    let key = guest.player;
+                    let same_menu = guest.menu_generation == menu_generation
+                        && guest
+                            .menu
+                            .as_ref()
+                            .is_some_and(|current| current.window == window);
+                    let mut players =
+                        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                    let player = players.parts(key).expect(NO_RECORD);
+                    if same_menu && *player.items.carried == original_carried {
+                        *player.items.carried = carried;
+                        host.hub.sync_carried(gi, None, &mut players);
                     }
                 }
             }
@@ -1002,64 +1019,67 @@ impl ServerGame<'_> {
 
     /// The whole station menu and its changed data slots for the client
     /// (`sendAllDataToRemote` / `broadcastChanges`).
-    pub(in crate::game) fn lan_send_station(&mut self, conn: u32) {
-        let Some(host) = self.server.lan.as_mut() else {
-            return;
-        };
-        let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else {
-            return;
-        };
-        let Some(gs) = host.menus.get_mut(&conn).and_then(|p| p.station.as_mut()) else {
-            return;
-        };
-        gs.state = (gs.state + 1) & 0x7FFF;
-        let own = gs.menu.slot_count() - 36;
-        let mut items: Vec<Option<ItemStack>> =
-            (0..own).map(|s| gs.menu.slot(s).cloned()).collect();
-        let g = &host.hub.guests[gi];
-        items.extend((9..36).chain(0..9).map(|i| g.inventory[i].clone()));
-        let state = gs.state;
-        // ContainerSetData's value is a short. An anvil cost outside it
-        // would change sign (`-65535` as `+1`), so the signed cost follows
-        // on `sunrise:anvil_cost` after that short.
-        gs.sent_data.resize(gs.menu.data.len(), None);
-        let mut data = Vec::new();
-        let mut wide_cost = None;
-        let anvil = gs.kind == StationKind::Anvil;
-        let window = gs.window;
-        for (k, &v) in gs.menu.data.iter().enumerate() {
-            if gs.sent_data[k] == Some(v) {
-                continue;
+    pub(in crate::game) fn lan_send_station(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
+        self.with_lan_records(lp, |host, players, _, _| {
+            let gi = host.hub.guests.iter().position(|g| g.conn == conn)?;
+            let gs = host.menus.get_mut(&conn).and_then(|p| p.station.as_mut())?;
+            gs.state = (gs.state + 1) & 0x7FFF;
+            let own = gs.menu.slot_count() - 36;
+            let mut items: Vec<Option<ItemStack>> =
+                (0..own).map(|s| gs.menu.slot(s).cloned()).collect();
+            let key = host.hub.guests[gi].player;
+            let inventory = players.view(key).expect(NO_RECORD).items.inventory;
+            items.extend((9..36).chain(0..9).map(|i| inventory[i].clone()));
+            let state = gs.state;
+            // ContainerSetData's value is a short. An anvil cost outside it
+            // would change sign (`-65535` as `+1`), so the signed cost follows
+            // on `sunrise:anvil_cost` after that short.
+            gs.sent_data.resize(gs.menu.data.len(), None);
+            let mut data = Vec::new();
+            let mut wide_cost = None;
+            let anvil = gs.kind == StationKind::Anvil;
+            let window = gs.window;
+            for (k, &v) in gs.menu.data.iter().enumerate() {
+                if gs.sent_data[k] == Some(v) {
+                    continue;
+                }
+                gs.sent_data[k] = Some(v);
+                let mut value = v as i16;
+                if anvil && k == 0 {
+                    let synced = sunrise_protocol::anvil_cost::sync(v);
+                    value = synced.short;
+                    wide_cost = synced.wide;
+                }
+                data.push(C::ContainerSetData(play::ContainerSetData {
+                    container: window,
+                    id: k as i16,
+                    value,
+                }));
             }
-            gs.sent_data[k] = Some(v);
-            let mut value = v as i16;
-            if anvil && k == 0 {
-                let synced = sunrise_protocol::anvil_cost::sync(v);
-                value = synced.short;
-                wide_cost = synced.wide;
+            host.hub
+                .send_menu_snapshot(gi, window, state, &items, players);
+            let player = players.view(key).expect(NO_RECORD);
+            host.hub.guests.update(gi, |g| g.inventory_told(player));
+            for packet in data {
+                host.hub.send_to(conn, &packet);
             }
-            data.push(C::ContainerSetData(play::ContainerSetData {
-                container: window,
-                id: k as i16,
-                value,
-            }));
-        }
-        host.hub.send_menu_snapshot(gi, window, state, &items);
-        host.hub.guests.update(gi, |g| g.inventory_told());
-        for packet in data {
-            host.hub.send_to(conn, &packet);
-        }
-        if let Some(cost) = wide_cost {
-            host.hub.send_to(
-                conn,
-                &C::CustomPayload(sunrise_protocol::packets::configuration::CustomPayload {
-                    channel: sunrise_protocol::anvil_cost::CHANNEL.into(),
-                    data: sunrise_protocol::anvil_cost::encode(
-                        sunrise_protocol::anvil_cost::Cost { window, cost },
-                    ),
-                }),
-            );
-        }
+            if let Some(cost) = wide_cost {
+                host.hub.send_to(
+                    conn,
+                    &C::CustomPayload(sunrise_protocol::packets::configuration::CustomPayload {
+                        channel: sunrise_protocol::anvil_cost::CHANNEL.into(),
+                        data: sunrise_protocol::anvil_cost::encode(
+                            sunrise_protocol::anvil_cost::Cost { window, cost },
+                        ),
+                    }),
+                );
+            }
+            Some(())
+        });
     }
 
     pub(in crate::game) fn lan_station_removed(
@@ -1292,7 +1312,7 @@ impl ServerGame<'_> {
                 && gs.menu.data[..] != data[..]
             {
                 gs.menu.data.copy_from_slice(&data);
-                self.lan_send_station(conn);
+                self.lan_send_station(lp, conn);
             }
         }
     }

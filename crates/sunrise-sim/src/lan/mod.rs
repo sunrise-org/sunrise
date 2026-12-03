@@ -46,6 +46,7 @@ mod packet_capture;
 #[cfg(test)]
 mod payload_bounds_tests;
 pub mod player_key;
+mod player_parts;
 pub mod player_shown;
 pub mod player_store;
 pub mod playerdata;
@@ -63,11 +64,15 @@ mod weather;
 pub use body::Body;
 pub use conn::{Holding, PlayerSender, flush_all};
 pub use player_key::PlayerKey;
-#[cfg(any(test, feature = "test-support"))]
-pub use player_store::TestSlab;
+pub use player_parts::{
+    ENDER_SLOTS, GuestView, INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerParts, PlayerPartsRef,
+    PlayerRecords,
+};
 #[cfg(test)]
 pub(crate) use player_store::ThreadSlab;
 pub use player_store::{ActorIdentity, GuestLink, PlayerSlab, PlayerStore, SlabFull};
+#[cfg(any(test, feature = "test-support"))]
+pub use player_store::{TestRecord, TestSlab};
 use std::{
     collections::HashMap,
     io,

@@ -200,13 +200,15 @@ fn registered_crafting_remainder_drops_through_server_item_toss() {
                     .unwrap()
                     .hub
                     .guests
-                    .update(0, |guest| {
-                        guest.game_mode = 0;
-                        guest.carried = None;
-                        guest.inventory = vec![Some(ItemStack::new("minecraft:stone", 64)); 36];
-                        guest.craft_grid = Default::default();
-                        guest.craft_grid[0] = Some(ItemStack::new("minecraft:stick", 2));
-                    });
+                    .update(0, |guest| guest.game_mode = 0);
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                {
+                    let record = game.server.players.get_mut(key).unwrap();
+                    record.common.carried = None;
+                    record.common.inventory = vec![Some(ItemStack::new("minecraft:stone", 64)); 36];
+                    record.server.craft2 = Default::default();
+                    record.server.craft2[0] = Some(ItemStack::new("minecraft:stick", 2));
+                }
                 game.lan_guest_packet(
                     lp,
                     12,
@@ -222,12 +224,12 @@ fn registered_crafting_remainder_drops_through_server_item_toss() {
                         },
                     ),
                 );
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let record = game.server.players.get(key).unwrap();
                 assert_eq!(
-                    guest.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    record.common.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 3))
                 );
-                assert_eq!(guest.craft_grid[0].as_ref().map(|s| s.count), Some(1));
+                assert_eq!(record.server.craft2[0].as_ref().map(|s| s.count), Some(1));
                 assert_eq!(tosses.load(Ordering::Relaxed), 1);
             });
         });

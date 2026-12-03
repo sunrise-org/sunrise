@@ -122,9 +122,10 @@ fn server_use_item_packet_fires_once_after_use_item_on_with_block_crosshair() {
                     .unwrap();
                 lp.common.lv.world.set(0, 64, 0, stone).unwrap();
                 game.set_test_forced_hit(Some(hit()));
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.inventory[g.selected] = Some(ItemStack::new("minecraft:apple", 1));
-                });
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                let record = game.server.players.get_mut(key).unwrap();
+                let selected = record.common.selected;
+                record.common.inventory[selected] = Some(ItemStack::new("minecraft:apple", 1));
                 *observer.0.lock().unwrap() = Controls {
                     item_on_answer: Some(Answer::Pass),
                     air_answer: Some(Answer::Fail),

@@ -1587,19 +1587,28 @@ fn hash_guest(
             })
         }),
     );
+    let held =
+        crate::game::server_side::lan_crafting::record_view(&game.server.players, lp, p.player);
     player_items(
         &mut row,
-        (&p.inventory, &p.armor, p.offhand.as_ref(), &p.equipment),
+        (
+            held.items.inventory,
+            held.items.armor,
+            held.items.offhand.as_ref(),
+            held.items.equipment,
+        ),
         items,
     );
     row.component("ender_chest", |h| {
-        bodies::slots(h, p.ender_items.iter(), items)
+        bodies::slots(h, held.ender.iter(), items)
     });
     row.component("craft_grid", |h| {
-        bodies::slots(h, p.craft_grid.iter(), items)
+        bodies::slots(h, held.craft2.iter(), items)
     });
-    row.component("carried", |h| stack(h, p.carried.as_ref(), items));
-    row.component("craft_result", |h| stack(h, p.craft_result.as_ref(), items));
+    row.component("carried", |h| stack(h, held.items.carried.as_ref(), items));
+    row.component("craft_result", |h| {
+        stack(h, held.craft2_result.as_ref(), items)
+    });
     row.value("score_seed", (p.score, p.xp_seed));
     row.value("sleep", (p.sleeping, p.bed, p.sleep_timer));
     row.value("spawn", p.spawn.map(vec_bits));

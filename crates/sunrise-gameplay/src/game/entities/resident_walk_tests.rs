@@ -1760,7 +1760,7 @@ fn guest_key(
         name: name.into(),
     };
     players
-        .allocate_with(identity, PlayerRecord::default())
+        .allocate_with(identity, PlayerRecord::for_guest())
         .expect("a test slab never fills")
 }
 

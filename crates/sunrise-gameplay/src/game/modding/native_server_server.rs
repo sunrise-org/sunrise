@@ -35,7 +35,7 @@ use sunrise_gameplay_common::game::{GameGameExt1 as _, GameGameExt3 as _};
 use sunrise_items::items::ItemStack;
 use sunrise_level::world::World;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::lan::ActorIdentity;
+use sunrise_sim::lan::{ActorIdentity, GuestView, PlayerPartsRef};
 use sunrise_sim::{
     lan::{
         abilities::PlayerAbilities, data::component_nbt, guest::Guest, scoreboard::SidebarContents,
@@ -237,7 +237,7 @@ impl crate::game::ServerGame<'_> {
         let player = self
             .server
             .players
-            .allocate_with(identity, PlayerRecord::default())
+            .allocate_with(identity, PlayerRecord::for_guest())
             .ok()?;
         let mut guest =
             Guest::connectionless(player, conn, uuid, name.into(), entity_id, [0.0; 3], motion);
@@ -542,7 +542,7 @@ impl crate::game::ServerGame<'_> {
         if lp.pl.lan_acting_uuid != Some(uuid) {
             if let Some(guest) = self.native_player_holder(lp, uuid) {
                 return (!guest.dead && !self.server.lan_guest_swaps.contains(&guest.conn))
-                    .then_some(PlayerRead::Guest(guest));
+                    .then(|| PlayerRead::Guest(self.parked_guest_view(guest)));
             }
             if lp.pl.lan_acting_uuid.is_some()
                 || self
@@ -761,7 +761,7 @@ impl crate::game::ServerGame<'_> {
                     && !self.common.spectator(&lp.common)
                     && (lp.common.pl.sleeping.is_some() || !ignored(self))
             }
-            PlayerRead::Guest(guest) => self.guest_counts_for_sleep(guest),
+            PlayerRead::Guest(guest) => self.guest_counts_for_sleep(guest.row),
         })
     }
     /// Server arm for the dimension key of an online player (`ServerPlayer.level().dimension()`).
@@ -875,7 +875,6 @@ impl crate::game::ServerGame<'_> {
         let full_attack_charge = setup.full_attack_charge;
         let mut state = ScopedPlayerState::new(self.common.motion, self.items(), setup)?;
         let host = self.server.lan.as_mut().expect("validated fake's host");
-        host.hub.guests.update(gi, |guest| state.swap(guest));
         let player = host.hub.guests[gi].player;
         let play = std::mem::take(
             self.server
@@ -883,6 +882,14 @@ impl crate::game::ServerGame<'_> {
                 .get_mut(player)
                 .expect("a validated fake keeps its record"),
         );
+        let slot = self
+            .server
+            .players
+            .get_mut(player)
+            .expect("a validated fake keeps its record");
+        host.hub
+            .guests
+            .update(gi, |guest| state.swap(guest, slot.parts()));
         let menus = host.menus.insert(conn, Default::default());
         // This body is created with the setup's equipment and never reaches a body tick.
         // Install its modifiers before the first action or calculation of attack charge.
@@ -902,22 +909,30 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_mut()
             .expect("guest turns retain the host");
+        let slot = self
+            .server
+            .players
+            .get_mut(player)
+            .expect("a validated fake keeps its record");
         let (held, other, position) = host.hub.guests.update(gi, |guest| {
-            let held = guest
+            let parts = slot.parts();
+            let held = parts
+                .items
                 .inventory
-                .get_mut(guest.selected)
+                .get_mut(*parts.selected)
                 .and_then(Option::take)
                 .filter(|s| s.count > 0);
-            let other: Vec<sunrise_items::items::ItemStack> = guest
+            let other: Vec<sunrise_items::items::ItemStack> = parts
+                .items
                 .inventory
                 .iter_mut()
-                .chain([&mut guest.offhand, &mut guest.carried])
-                .chain(guest.armor.iter_mut())
+                .chain([&mut *parts.items.offhand, &mut *parts.items.carried])
+                .chain(parts.items.armor.iter_mut())
                 .filter_map(Option::take)
                 .filter(|s| s.count > 0)
                 .collect();
             let position = guest.position;
-            state.swap(guest);
+            state.swap(guest, parts);
             (held, other, position)
         });
         host.menus.remove(&conn);
@@ -1975,6 +1990,34 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
+    /// The items of a guest's record: in the turn when it acts, else in its slot.
+    pub(in crate::game) fn guest_player_view<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        guest: &Guest,
+    ) -> PlayerPartsRef<'a> {
+        if self.server.players.actor() == Some(guest.player) {
+            crate::game::server_side::players::turn_view(&lp.common.pl, &lp.pl)
+        } else {
+            self.server
+                .players
+                .get(guest.player)
+                .expect("a guest that is not acting has its record in its slot")
+                .view()
+        }
+    }
+
+    /// A guest that is not acting, read with the items of its record.
+    pub(in crate::game) fn parked_guest_view<'a>(&'a self, guest: &'a Guest) -> GuestView<'a> {
+        let player = self
+            .server
+            .players
+            .get(guest.player)
+            .expect("a guest that is not acting has its record in its slot")
+            .view();
+        GuestView { row: guest, player }
+    }
+
     pub(in crate::game) fn native_player_holder(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -2384,7 +2427,7 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        Some(PlayerRead::Guest(guest))
+        Some(PlayerRead::Guest(self.parked_guest_view(guest)))
     }
 
     pub(in crate::game) fn player_lookup<'a>(
@@ -2418,7 +2461,10 @@ impl crate::game::ServerGame<'_> {
                 })
             })
         }) {
-            return Some((PlayerRead::Guest(guest), guest.entity_id as u32));
+            return Some((
+                PlayerRead::Guest(self.parked_guest_view(guest)),
+                guest.entity_id as u32,
+            ));
         }
         if sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp).is_none()
             && self.server.serving.is_some()

@@ -97,7 +97,6 @@ fn scene(
         rider.vehicle = Some(VEHICLE);
         rider
     });
-    guest.inventory[guest.selected] = held.map(|item| ItemStack::new(item, 1));
     // PlayerInput and Interact agree about secondary use. Interact's handling
     // of stale PlayerInput is a different packet-parity problem.
     for packet in [
@@ -132,6 +131,10 @@ fn scene(
         },
     )
     .unwrap();
+    {
+        let common = &mut server.players.get_mut(guest.player).unwrap().common;
+        common.inventory[common.selected] = held.map(|item| ItemStack::new(item, 1));
+    }
     if let Some(rider) = guest_rider.as_mut() {
         rider.player = sunrise_sim::lan::PlayerSlab::allocate(
             &mut server.players,
@@ -172,8 +175,14 @@ fn scene(
         })
         .collect::<Vec<_>>();
     seats.sort_unstable();
+    let held = {
+        let common = &game.server.players.get(guest.player).unwrap().common;
+        common.inventory[common.selected]
+            .as_ref()
+            .map_or(0, |stack| stack.count)
+    };
     json!({"seats": seats, "riding": guest.vehicle == Some(VEHICLE),
-           "held": guest.inventory[guest.selected].as_ref().map_or(0, |stack| stack.count),
+           "held": held,
            "saddled": game.mob_object(&lp.common, VEHICLE).unwrap().saddle_item().is_some()})
 }
 

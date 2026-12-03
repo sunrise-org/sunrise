@@ -127,10 +127,11 @@ fn abort_restores_fake_players_with_the_same_uuid_in_different_levels() {
             let guests = &game.server.lan.as_ref().unwrap().hub.guests;
             for (player, count) in [(outside, 3), (inside, 5)] {
                 let guest = &guests[guests.identity_index(99, player.entity().id()).unwrap()];
+                let record = game.server.players.get(guest.player).unwrap();
                 assert_player_storage(
                     guest.saved.as_ref(),
-                    &guest.inventory,
-                    &guest.ender_items,
+                    &record.common.inventory,
+                    &record.server.ender_items,
                     count,
                 );
             }
@@ -231,10 +232,15 @@ fn assert_everyone_has_their_own(
             ),
             Some(conn) => {
                 let guest = &guests[guests.connection_index(conn).unwrap()];
+                let record = if player.is_none() {
+                    game.server.players.console().unwrap()
+                } else {
+                    game.server.players.get(guest.player).unwrap()
+                };
                 assert_player_storage(
                     guest.saved.as_ref(),
-                    &guest.inventory,
-                    &guest.ender_items,
+                    &record.common.inventory,
+                    &record.server.ender_items,
                     count,
                 );
             }

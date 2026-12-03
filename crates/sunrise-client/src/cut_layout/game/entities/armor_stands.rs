@@ -88,7 +88,6 @@ pub(crate) mod pumpkin_equippable_use_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.selected = 0;
             guest.permission = 2;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);
             let clock = game.level_data.game_time;

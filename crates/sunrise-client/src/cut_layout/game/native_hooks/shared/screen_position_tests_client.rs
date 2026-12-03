@@ -939,7 +939,7 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                     });
                     hub.guests.push(guest, &mut slab);
 
-                    hub.sync_containers(&server_world);
+                    hub.sync_containers(&server_world, &mut slab);
                     let packets: Vec<C> = rx
                         .try_iter()
                         .flat_map(|out| match out {

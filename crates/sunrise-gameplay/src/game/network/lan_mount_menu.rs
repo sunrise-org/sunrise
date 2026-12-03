@@ -7,8 +7,9 @@
 //! written back, and the slots go to the client after each change, as
 //! `broadcastChanges` does.
 use super::lan::LanHost;
+use super::lan_crafting::record_view;
 use crate::game::server_side::levels::LevelId;
-use crate::game::server_side::players::Players;
+use crate::game::server_side::players::{Players, ServerPlayers};
 use sunrise_gameplay_common::game::lan_menu_data::{GuestMenuEffects, MountClickWindow};
 use sunrise_gameplay_common::game::transactions::After;
 use sunrise_gameplay_common::mount_rules::{mount_columns, shows_body};
@@ -69,7 +70,12 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = game.server.lan.as_mut() else {
                 return;
             };
-            let Some(window) = host.hub.open_mount_window(conn, columns as i32, mob as i32) else {
+            let Some(window) = host.hub.open_mount_window(
+                conn,
+                columns as i32,
+                mob as i32,
+                &mut ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl),
+            ) else {
                 return;
             };
             let Some(play) = game.server.players.by_conn_mut(host, conn) else {
@@ -146,12 +152,11 @@ impl crate::game::ServerGame<'_> {
         let (saddle, body, items) = self.mount_contents(lp, index);
         let mut slots = vec![saddle, body.flatten()];
         slots.extend(items.into_iter().take(columns * 3));
-        slots.extend(
-            (9..36)
-                .chain(0..9)
-                .map(|i| host.hub.guests[gi].inventory[i].clone()),
-        );
-        let Some(host) = self.server.lan.as_mut() else {
+        let inventory = record_view(&self.server.players, lp, host.hub.guests[gi].player)
+            .items
+            .inventory;
+        slots.extend((9..36).chain(0..9).map(|i| inventory[i].clone()));
+        let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         let Some(gm) = self
@@ -166,8 +171,21 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         gm.state = (gm.state + 1) & 0x7FFF;
-        host.hub.send_menu_snapshot(gi, gm.window, gm.state, &slots);
-        gm.sent = Some(slots);
+        let (window, state) = (gm.window, gm.state);
+        self.with_lan_records(lp, |host, players, _, _| {
+            host.hub
+                .send_menu_snapshot(gi, window, state, &slots, players);
+            Some(())
+        });
+        if let Some(host) = self.server.lan.as_ref()
+            && let Some(gm) = self
+                .server
+                .players
+                .by_conn_mut(host, conn)
+                .and_then(|p| p.server.mount_window.as_mut())
+        {
+            gm.sent = Some(slots);
+        }
     }
 
     /// A click on the guest's mount window; false for other windows.

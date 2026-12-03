@@ -566,6 +566,7 @@ fn with_pot_parts(
                     Slots::Block(POS),
                     items,
                     None,
+                    &mut game.server.players,
                 );
                 host.hub.guests.update(0, |guest| {
                     guest.menu.as_mut().unwrap().mod_type = Some(menu_type);
@@ -579,6 +580,21 @@ fn with_pot_parts(
             test(game);
         });
     });
+}
+
+/// Guest 12's player record, where its items live.
+fn record<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+) -> &'a sunrise_gameplay::game::server_side::PlayerRecord {
+    let host = game.server.lan.as_ref().unwrap();
+    game.server.players.by_conn(host, 12).unwrap()
+}
+
+fn record_mut<'a>(
+    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+) -> &'a mut sunrise_gameplay::game::server_side::PlayerRecord {
+    let host = game.server.lan.as_ref().unwrap();
+    game.server.players.by_conn_mut(host, 12).unwrap()
 }
 
 /// Sets the pot's slots (`pot`), the guest's inventory (`inventory`, by index) and cursor.
@@ -601,20 +617,13 @@ fn set(
     for (slot, stack) in pot {
         slots[*slot] = stack.clone();
     }
-    game.server
-        .lan
-        .as_mut()
-        .unwrap()
-        .hub
-        .guests
-        .update(0, |guest| {
-            guest.inventory.fill(None);
-            for (slot, stack) in inventory {
-                guest.inventory[*slot] = stack.clone();
-            }
-            guest.carried = carried;
-            guest.offhand = None;
-        });
+    let guest = &mut record_mut(game).common;
+    guest.inventory.fill(None);
+    for (slot, stack) in inventory {
+        guest.inventory[*slot] = stack.clone();
+    }
+    guest.carried = carried;
+    guest.offhand = None;
 }
 /// The guest's click (`input` is `ClickType`'s id), claiming nothing.
 fn click(
@@ -653,7 +662,7 @@ fn in_pot(
 }
 /// The count in the guest's inventory slot `slot`, and on their cursor.
 fn held(game: &sunrise_gameplay::game::ServerGame<'_>, slot: usize) -> (u32, u32) {
-    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+    let guest = &record(game).common;
     let count = |stack: &Option<ItemStack>| stack.as_ref().map_or(0, |s| s.count);
     (count(&guest.inventory[slot]), count(&guest.carried))
 }
@@ -736,7 +745,7 @@ fn a_pending_part_cursor_write_does_not_overwrite_a_take_listeners_transfer() {
                     click(game, lp, 0, 0, sunrise_sim::lan::menu::input::PICKUP);
                     assert_eq!(heard(), [took(0, 1, 3)]);
                     assert_eq!(in_pot(game, lp, 0), 4);
-                    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                    let guest = &record(game).common;
                     assert_eq!(guest.inventory[8], stick);
                     assert_eq!(guest.carried, stick);
                 });
@@ -764,8 +773,10 @@ fn closing_on_the_first_part_take_returns_only_its_owed_cursor() {
                     assert!(lp.common.lv.world.block_entities.get(&POS).is_none());
                     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     assert!(guest.menu.is_none());
-                    assert_eq!(guest.carried, None);
-                    let returned: Vec<_> = guest.inventory.iter().flatten().cloned().collect();
+                    let record = record(game);
+                    assert_eq!(record.common.carried, None);
+                    let returned: Vec<_> =
+                        record.common.inventory.iter().flatten().cloned().collect();
                     assert_eq!(returned, [stone(1).unwrap()]);
                 });
             });
@@ -856,8 +867,7 @@ fn pick_all_respects_the_cursor_items_new_capacity_after_a_take() {
             );
             assert_eq!(heard(), [took(0, 3, 0), took_pearls]);
             assert_eq!(in_pot(game, lp, 3), 8);
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(guest.carried, item(pearls, 16));
+            assert_eq!(record(game).common.carried, item(pearls, 16));
         });
     });
 }
@@ -989,10 +999,7 @@ fn invalid_snapshot_or_failed_offhand_swap_rolls_back_without_publishing() {
             click(game, lp, 0, 40, 2);
             assert_eq!(heard(), [took(0, 5, 0)]);
             assert_eq!(in_pot(game, lp, 0), 0);
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].offhand,
-                stone(5)
-            );
+            assert_eq!(record(game).common.offhand, stone(5));
             assert_eq!(CHANGED.get(), 1);
 
             // A panicking listener aborts the enclosing click transaction without publishing.
@@ -1003,11 +1010,7 @@ fn invalid_snapshot_or_failed_offhand_swap_rolls_back_without_publishing() {
             assert_eq!(heard(), [took(0, 5, 0)]);
             assert_eq!(in_pot(game, lp, 0), 5);
             assert_eq!(held(game, 8), (0, 0));
-            assert!(
-                game.server.lan.as_ref().unwrap().hub.guests[0]
-                    .offhand
-                    .is_none()
-            );
+            assert!(record(game).common.offhand.is_none());
             assert_eq!(
                 CHANGED.get(),
                 0,
@@ -1111,10 +1114,7 @@ fn a_throw_repeat_sees_the_previous_notice_and_oversized_swap_delivers_after_it(
             );
             assert_eq!(in_pot(game, lp, 0), 1);
             assert_eq!(held(game, 0).0, 63);
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].inventory[8],
-                stone(5)
-            );
+            assert_eq!(record(game).common.inventory[8], stone(5));
             assert!(lp.common.lv.entities.dropped.is_empty());
 
             set(game, lp, &[(0, stone(2))], &[], None);
@@ -1149,8 +1149,12 @@ fn an_oversized_swap_delivers_the_displaced_stack_even_when_the_holder_is_remove
                 )]
             );
             assert!(lp.common.lv.world.block_entities.get(&POS).is_none());
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert!(guest.menu.is_none());
+            assert!(
+                game.server.lan.as_ref().unwrap().hub.guests[0]
+                    .menu
+                    .is_none()
+            );
+            let guest = &record(game).common;
             assert_eq!(guest.inventory[0], item(dirt, 63));
             assert_eq!(guest.inventory[8], stone(64));
             let spawned = lp.common.lv.entities.dropped.iter().map(|e| &e.stack);
@@ -1178,8 +1182,12 @@ fn replacing_the_detached_holder_spills_only_the_contents_after_the_take() {
             click(game, lp, 0, 0, 0);
             assert_eq!(heard(), [took(0, 5, 0)]);
             assert!(lp.common.lv.world.block_entities.get(&POS).is_none());
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert!(guest.menu.is_none());
+            assert!(
+                game.server.lan.as_ref().unwrap().hub.guests[0]
+                    .menu
+                    .is_none()
+            );
+            let guest = &record(game).common;
             // A live close returns the stack just taken from the cursor to the inventory.
             assert_eq!(guest.carried, None);
             assert_eq!(guest.inventory[0], stone(5));
@@ -1211,7 +1219,8 @@ fn watch_pot(
         guest.sender = PlayerSender::new(tx, Arc::default())
     });
     let window = host.hub.guests[0].menu.as_ref().unwrap().window;
-    host.hub.resend_menu(12, window, &lp.common.lv.world);
+    host.hub
+        .resend_menu(12, window, &lp.common.lv.world, &mut game.server.players);
     rx.try_iter().for_each(drop);
     let state = host.hub.guests[0].menu.as_ref().unwrap().state;
     (window, state, rx)
@@ -1357,7 +1366,8 @@ fn a_damage_only_repair_reaches_the_open_menu_and_inventory() {
                         .get_mut(&POS)
                         .unwrap()
                         .slots_mut()[RESULT] = Some(repaired.clone());
-                    host.hub.sync_containers(&lp.common.lv.world);
+                    host.hub
+                        .sync_containers(&lp.common.lv.world, &mut game.server.players);
                     zero(
                         slot_replies(&rx)
                             .find(|set| set.container == window && set.slot == RESULT as i16)
@@ -1387,18 +1397,16 @@ fn a_damage_only_repair_reaches_the_open_menu_and_inventory() {
                     zero(correction);
                     assert!(replies.next().is_none());
 
+                    assert_eq!(record(game).common.inventory[0], Some(repaired.clone()));
                     let host = game.server.lan.as_mut().unwrap();
-                    assert_eq!(host.hub.guests[0].inventory[0], Some(repaired.clone()));
-                    host.hub.close_container(12);
-                    host.hub
-                        .guests
-                        .update(0, |guest| guest.inventory[0] = Some(damaged));
-                    host.hub.send_inventory(0);
+                    host.hub.close_container(12, &mut game.server.players);
+                    record_mut(game).common.inventory[0] = Some(damaged);
+                    let host = game.server.lan.as_mut().unwrap();
+                    host.hub.send_inventory(0, &mut game.server.players);
                     rx.try_iter().for_each(drop);
-                    host.hub
-                        .guests
-                        .update(0, |guest| guest.inventory[0] = Some(repaired));
-                    host.hub.sync_guest_after_tick(12);
+                    record_mut(game).common.inventory[0] = Some(repaired);
+                    let host = game.server.lan.as_mut().unwrap();
+                    host.hub.sync_guest_after_tick(12, &mut game.server.players);
                     zero(
                         slot_replies(&rx)
                             .find(|set| set.container == 0 && set.slot == 36)
@@ -1526,11 +1534,10 @@ fn a_partial_mod_craft_keeps_crafting_bookkeeping_but_not_item_crafted() {
                 assert_eq!(CRAFTED.get(), 0);
                 if success {
                     let host = game.server.lan.as_mut().unwrap();
-                    host.hub.close_container(12);
-                    host.hub.guests.update(0, |guest| {
-                        guest.craft_grid[0] = item(LOG, 1);
-                        guest.carried = None;
-                    });
+                    host.hub.close_container(12, &mut game.server.players);
+                    let record = record_mut(game);
+                    record.server.craft2[0] = item(LOG, 1);
+                    record.common.carried = None;
                     game.lan_guest_packet(
                         lp,
                         12,
@@ -1591,10 +1598,11 @@ fn with_owned_processor(
                             guest.sender = PlayerSender::new(tx, Arc::default());
                             guest.sender.menu_extra_rev =
                                 sunrise_protocol::menu_extra::LIVE_DATA_REVISION;
-                            guest.inventory.fill(None);
-                            guest.carried = None;
-                            guest.offhand = None;
                         });
+                        let record = record_mut(game);
+                        record.common.inventory.fill(None);
+                        record.common.carried = None;
+                        record.common.offhand = None;
                         let key =
                             sunrise_gameplay::game::native_guest_turn_tests::register_test_menu(
                                 game, lp, OWNED_MENU,
@@ -1655,23 +1663,11 @@ fn blockless_owned_take_shrinks_inputs_commits_sound_and_repeats_shift_click() {
     with_owned_processor(|game, rx| {
         game.with_turn(|game, lp| {
             // Two inputs through ordinary clicks: the result appears once both are in.
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.carried = item(LOG, 2));
+            record_mut(game).common.carried = item(LOG, 2);
             click(game, lp, 0, 0, 0);
             assert_eq!(OWNED_CHANGED_CALLS.get(), 1);
             assert_eq!(owned_contents(game)[2], None);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.carried = item("minecraft:stick", 2));
+            record_mut(game).common.carried = item("minecraft:stick", 2);
             click(game, lp, 1, 0, 0);
             assert_eq!(
                 OWNED_CHANGED_CALLS.get(),
@@ -1695,10 +1691,7 @@ fn blockless_owned_take_shrinks_inputs_commits_sound_and_repeats_shift_click() {
                 )]
             );
             assert_eq!(OWNED_CHANGED_CALLS.get(), 3);
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].carried,
-                stone(1)
-            );
+            assert_eq!(record(game).common.carried, stone(1));
             assert_eq!(
                 owned_contents(game),
                 [item(LOG, 1), item("minecraft:stick", 1), stone(1)]
@@ -1711,9 +1704,10 @@ fn blockless_owned_take_shrinks_inputs_commits_sound_and_repeats_shift_click() {
             );
 
             // Inputs of three each: a shift-click on the result crafts three times in one click.
+            let owned = record_mut(game);
+            owned.common.carried = None;
+            owned.common.inventory.fill(None);
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.carried = None;
-                g.inventory.fill(None);
                 g.native_menu = vec![item(LOG, 3), item("minecraft:stick", 3), stone(1)];
             });
             OWNED_CHANGED_CALLS.set(0);
@@ -1721,7 +1715,8 @@ fn blockless_owned_take_shrinks_inputs_commits_sound_and_repeats_shift_click() {
             assert_eq!(heard().len(), 3);
             assert_eq!(OWNED_CHANGED_CALLS.get(), 3);
             assert_eq!(owned_contents(game), [None, None, None]);
-            let total_stone: u32 = game.server.lan.as_ref().unwrap().hub.guests[0]
+            let total_stone: u32 = record(game)
+                .common
                 .inventory
                 .iter()
                 .flatten()
@@ -1754,16 +1749,17 @@ fn blockless_owned_take_failure_rolls_back_cursor_inventory_slots_and_effects() 
     ] {
         with_owned_processor(|game, rx| {
             game.with_turn(|game, lp| {
+                let owned = record_mut(game);
+                owned.common.inventory.fill(None);
+                owned.common.carried = None;
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.native_menu = full();
-                    g.inventory.fill(None);
-                    g.carried = None;
                 });
                 let _ = drain_packets(&rx);
                 OWNED_SCRIPT.set(script);
                 click(game, lp, 2, 0, input);
                 assert_eq!(heard().len(), heard_takes);
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let guest = &record(game).common;
                 assert_eq!(guest.carried, None);
                 assert!(guest.inventory.iter().all(Option::is_none));
                 assert_eq!(owned_contents(game), full());

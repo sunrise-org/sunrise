@@ -325,6 +325,7 @@ fn with_pot_mod(
                     Slots::Block(POS),
                     items,
                     None,
+                    &mut game.server.players,
                 );
                 let menu_type = pot_type();
                 host.hub.guests.update(0, |guest| {
@@ -363,11 +364,18 @@ fn predicted(menu: &Menu) -> Shown {
         .chain([shown(menu.carried.as_ref())])
         .collect()
 }
+/// Guest 12's player record, where its items live.
+fn record<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+) -> &'a sunrise_gameplay::game::server_side::PlayerRecord {
+    let host = game.server.lan.as_ref().unwrap();
+    game.server.players.by_conn(host, 12).unwrap()
+}
 fn served(
     game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Shown {
-    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+    let guest = &record(game).common;
     let pot = lp.common.lv.world.block_entities.get(&POS).unwrap().slots();
     pot.iter()
         .map(Option::as_ref)
@@ -393,15 +401,15 @@ fn serve(
     for (s, slot) in pot.iter_mut().enumerate() {
         *slot = menu.slot(s).cloned();
     }
+    let host = game.server.lan.as_ref().unwrap();
+    let window = host.hub.guests[0].menu.as_ref().unwrap().window;
+    let guest = &mut game.server.players.by_conn_mut(host, 12).unwrap().common;
+    for i in 0..36 {
+        guest.inventory[i] = menu.player_item(i).cloned();
+    }
+    guest.carried = menu.carried.clone();
     let hub = &mut game.server.lan.as_mut().unwrap().hub;
-    let window = hub.guests[0].menu.as_ref().unwrap().window;
-    hub.guests.update(0, |guest| {
-        for i in 0..36 {
-            guest.inventory[i] = menu.player_item(i).cloned();
-        }
-        guest.carried = menu.carried.clone();
-    });
-    hub.resend_menu(12, window, &lp.common.lv.world);
+    hub.resend_menu(12, window, &lp.common.lv.world, &mut game.server.players);
 }
 
 /// A client's claim that a slot or the cursor holds `count` stone.
@@ -803,10 +811,7 @@ fn an_unhandled_quick_move_uses_the_live_linked_neighbor_for_its_only_pickup_che
                     .slots()[0],
                 stone(7)
             );
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].inventory[8],
-                stone(5)
-            );
+            assert_eq!(record(game).common.inventory[8], stone(5));
         });
     });
 }
@@ -889,12 +894,7 @@ fn a_quick_move_rolls_back_both_ends_if_its_linked_source_changes() {
                     lp.common.lv.world.block_entities.get(&POS).unwrap().slots()[0],
                     None
                 );
-                assert!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
-                        .inventory
-                        .iter()
-                        .all(Option::is_none)
-                );
+                assert!(record(game).common.inventory.iter().all(Option::is_none));
             }
         })
     });
@@ -951,10 +951,7 @@ fn a_cached_machine_menu_reopens_a_linked_slot_when_its_backing_appears() {
                     .slots()[0],
                 None
             );
-            assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].inventory[8],
-                stone(7)
-            );
+            assert_eq!(record(game).common.inventory[8], stone(7));
         });
     });
 }
@@ -1005,7 +1002,11 @@ fn a_handled_quick_move_reads_and_leaves_the_shown_crafting_result() {
 
             game.lan_mod_crafting_tick(lp);
             let host = game.server.lan.as_ref().unwrap();
-            assert_eq!(host.hub.view_slot(0, &lp.common.lv.world, RESULT), stone(3));
+            assert_eq!(
+                host.hub
+                    .view_slot(0, &lp.common.lv.world, RESULT, &game.server.players),
+                stone(3)
+            );
             // The next shift-click is given what the player still sees, not a recipe lookup on an
             // empty grid. The handler can empty the result without re-consuming an input.
             QUICK_MOVE_LEFT.set(Some(0));
@@ -1019,7 +1020,11 @@ fn a_handled_quick_move_reads_and_leaves_the_shown_crafting_result() {
             );
             assert_eq!(QUICK_MOVE_SOURCE.take(), Some(3));
             let host = game.server.lan.as_ref().unwrap();
-            assert_eq!(host.hub.view_slot(0, &lp.common.lv.world, RESULT), None);
+            assert_eq!(
+                host.hub
+                    .view_slot(0, &lp.common.lv.world, RESULT, &game.server.players),
+                None
+            );
 
             // A subsequent input change invalidates the published result. Even before the next
             // tick, a click reads the newly prepared result (one oak log makes four planks).
@@ -1042,7 +1047,8 @@ fn a_handled_quick_move_reads_and_leaves_the_shown_crafting_result() {
             assert_eq!(QUICK_MOVE_SOURCE.take(), Some(4));
             let host = game.server.lan.as_ref().unwrap();
             assert_eq!(
-                host.hub.view_slot(0, &lp.common.lv.world, RESULT),
+                host.hub
+                    .view_slot(0, &lp.common.lv.world, RESULT, &game.server.players),
                 Some(ItemStack::new("minecraft:oak_planks", 2))
             );
         });
@@ -1112,12 +1118,7 @@ fn quick_move_projection_failures_report_every_time_and_refuse_the_move() {
                 );
             }
             assert!(MOVED.with(|moved| moved.borrow().is_empty()));
-            assert!(
-                game.server.lan.as_ref().unwrap().hub.guests[0]
-                    .inventory
-                    .iter()
-                    .all(Option::is_none)
-            );
+            assert!(record(game).common.inventory.iter().all(Option::is_none));
 
             // With a valid clicked stack, an unread row no longer vetoes a live subject loan.
             lp.common

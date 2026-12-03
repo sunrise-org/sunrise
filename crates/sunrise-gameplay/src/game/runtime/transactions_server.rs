@@ -1,6 +1,7 @@
 //! Server-side transaction close: nested merge, commit in place, physical restore, and journal handlers.
 use super::{BlockEntity, lan_menu_data::MountClickWindow};
 use crate::game::server_side::levels::{LevelGone, LevelId, PhysicalLevel, Switch};
+use crate::game::server_side::players::{PlayerRecord, ServerPlayers, turn_view};
 use mod_api::TransactionLifecycle;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -22,9 +23,21 @@ use sunrise_level::{
 use sunrise_mod_runtime::attachments::Holder;
 use sunrise_sim::{
     join_seq::{JoinSeq, Joined as _},
+    lan::{PlayerPartsRef, PlayerRecords as _},
     mobs::Mob,
 };
 use sunrise_world::registry::BlockStateId;
+
+/// What a transaction keeps of a player's items.
+fn kept_player(view: PlayerPartsRef<'_>) -> KeptPlayer {
+    KeptPlayer {
+        inventory: view.items.inventory.to_vec(),
+        armor: view.items.armor.clone(),
+        offhand: view.items.offhand.clone(),
+        equipment: view.items.equipment.clone(),
+        carried: view.items.carried.clone(),
+    }
+}
 
 /// Takes the commits it pushed, and any a listener's left, off the stack when it ends, however it ends.
 struct Telling<'a, 'g> {
@@ -408,7 +421,7 @@ impl crate::game::ServerGame<'_> {
             outer.trades.refused_clicks.extend(merchant_corrections);
         } else {
             for (conn, window) in merchant_corrections {
-                self.resend_merchant_take(conn, window);
+                self.resend_merchant_take(lp, conn, window);
             }
         }
         self.settle_mount_replies(lp, mount_replies);
@@ -652,13 +665,7 @@ impl crate::game::ServerGame<'_> {
             owner,
             &lp.pl.ender_items,
             self.common.level.player_extra.as_ref(),
-            || KeptPlayer {
-                inventory: lp.common.pl.inventory.clone(),
-                armor: lp.common.pl.armor.clone(),
-                offhand: lp.common.pl.offhand.clone(),
-                equipment: lp.common.pl.equipment.clone(),
-                carried: lp.common.pl.carried.clone(),
-            },
+            || kept_player(turn_view(&lp.common.pl, &lp.pl)),
         );
     }
 
@@ -668,18 +675,37 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let guest = &self.server.lan.as_ref().expect("resolved guest").hub.guests[index];
+        let record = self
+            .server
+            .players
+            .get(guest.player)
+            .expect("a parked guest's record is at rest");
+        let view = record.view();
         frame.keep_player(
             JournaledPlayer::Guest(guest.conn),
-            &guest.ender_items,
+            view.ender,
             guest.saved.as_ref(),
-            || KeptPlayer {
-                inventory: guest.inventory.clone(),
-                armor: guest.armor.clone(),
-                offhand: guest.offhand.clone(),
-                equipment: guest.equipment.clone(),
-                carried: guest.carried.clone(),
-            },
+            || kept_player(view),
         );
+    }
+
+    /// The record `player_storage_home` named `index` for: a guest's own, or the console's under a guest's turn.
+    fn stored_record(&mut self, owner: JournaledPlayer, index: usize) -> &mut PlayerRecord {
+        match owner {
+            JournaledPlayer::Local(_) => self
+                .server
+                .players
+                .console_mut()
+                .expect("the console's record waits under a guest's turn"),
+            JournaledPlayer::Guest(_) => {
+                let key =
+                    self.server.lan.as_ref().expect("resolved guest").hub.guests[index].player;
+                self.server
+                    .players
+                    .get_mut(key)
+                    .expect("a parked guest's record is at rest")
+            }
+        }
     }
 
     /// Save the guest's inventory and current cursor wherever their turn lent them.
@@ -701,23 +727,8 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let kept = match home {
-            PlayerStorageHome::Game => KeptPlayer {
-                inventory: lp.common.pl.inventory.clone(),
-                armor: lp.common.pl.armor.clone(),
-                offhand: lp.common.pl.offhand.clone(),
-                equipment: lp.common.pl.equipment.clone(),
-                carried: lp.common.pl.carried.clone(),
-            },
-            PlayerStorageHome::Guest(index) => {
-                let g = &self.server.lan.as_ref().expect("resolved guest").hub.guests[index];
-                KeptPlayer {
-                    inventory: g.inventory.clone(),
-                    armor: g.armor.clone(),
-                    offhand: g.offhand.clone(),
-                    equipment: g.equipment.clone(),
-                    carried: g.carried.clone(),
-                }
-            }
+            PlayerStorageHome::Game => kept_player(turn_view(&lp.common.pl, &lp.pl)),
+            PlayerStorageHome::Guest(index) => kept_player(self.stored_record(owner, index).view()),
         };
         self.common
             .transactions
@@ -924,6 +935,21 @@ impl crate::game::ServerGame<'_> {
         Some(result)
     }
 
+    /// A listed guest's record: the turn's boxes while it acts, its slot otherwise.
+    pub(in crate::game) fn guest_record<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        key: sunrise_sim::lan::PlayerKey,
+    ) -> PlayerPartsRef<'a> {
+        if self.server.players.actor() == Some(key) {
+            return turn_view(&lp.common.pl, &lp.pl);
+        }
+        self.server
+            .players
+            .view(key)
+            .expect("a listed guest has a record outside its turn")
+    }
+
     /// Keeps `player`'s menu storage as it is if a transaction is open and hasn't yet.
     pub(in crate::game) fn server_tx_journal_menus(
         &mut self,
@@ -940,8 +966,17 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let conn = g.conn;
+        let Some(key) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| crate::game::server_side::players::Players::key_of(host, conn))
+        else {
+            return;
+        };
+        let record = self.guest_record(lp, key);
         let grid = (!frame.menus.contains_key(&conn)).then(|| KeptMenus {
-            craft_grid: g.craft_grid.clone(),
+            craft_grid: record.craft2.clone(),
         });
         let native = (g
             .menu
@@ -953,13 +988,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let owner = JournaledPlayer::Guest(conn);
-        let ender = (!frame.ender_items.contains_key(&owner)).then(|| {
-            if lp.pl.lan_acting == Some(conn) {
-                lp.pl.ender_items.clone()
-            } else {
-                g.ender_items.clone()
-            }
-        });
+        let ender = (!frame.ender_items.contains_key(&owner)).then(|| record.ender.to_vec());
         if let Some(frame) = self.common.transactions.last_mut() {
             if let Some(grid) = grid {
                 frame.menus.insert(conn, grid);
@@ -1246,8 +1275,11 @@ impl crate::game::ServerGame<'_> {
                 .lan
                 .iter()
                 .flat_map(|host| host.hub.guests.iter());
-            let changed =
-                guests.any(|g| g.placed && g.conn == *conn && g.craft_grid != kept.craft_grid);
+            let changed = guests.any(|g| {
+                g.placed
+                    && g.conn == *conn
+                    && self.guest_record(lp, g.player).craft2 != &kept.craft_grid
+            });
             if changed {
                 self.guest_craft_result(lp, *conn);
             }
@@ -2077,9 +2109,10 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             let menus = &frame.menus;
+            let mut grids = Vec::new();
             host.hub.guests.update_all(|g| {
                 if let Some(kept) = menus.get(&g.conn).filter(|_| g.placed) {
-                    g.craft_grid.clone_from(&kept.craft_grid);
+                    grids.push((g.player, kept.craft_grid.clone()));
                 }
                 if g.placed
                     && g.menu.is_some()
@@ -2088,6 +2121,14 @@ impl crate::game::ServerGame<'_> {
                     g.native_menu = before;
                 }
             });
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            for (key, grid) in grids {
+                *players
+                    .parts(key)
+                    .expect("a placed guest has a record")
+                    .craft2 = grid;
+            }
         }
         for (body, kept) in std::mem::take(&mut frame.player_attachments) {
             self.restore_player_attachments(lp, body, kept);
@@ -2136,8 +2177,7 @@ impl crate::game::ServerGame<'_> {
             match self.player_storage_home(owner) {
                 Some(PlayerStorageHome::Game) => lp.pl.ender_items = kept,
                 Some(PlayerStorageHome::Guest(index)) => {
-                    let host = self.server.lan.as_mut().expect("resolved guest");
-                    host.hub.guests.update(index, |g| g.ender_items = kept);
+                    self.stored_record(owner, index).server.ender_items = kept;
                 }
                 None => {}
             }
@@ -2182,14 +2222,12 @@ impl crate::game::ServerGame<'_> {
                     lp.common.pl.carried = kept.carried;
                 }
                 Some(PlayerStorageHome::Guest(index)) => {
-                    let host = self.server.lan.as_mut().expect("resolved guest");
-                    host.hub.guests.update(index, |g| {
-                        g.inventory = kept.inventory;
-                        g.armor = kept.armor;
-                        g.offhand = kept.offhand;
-                        g.equipment = kept.equipment;
-                        g.carried = kept.carried;
-                    });
+                    let record = self.stored_record(owner, index);
+                    record.common.inventory = kept.inventory;
+                    record.common.armor = kept.armor;
+                    record.common.offhand = kept.offhand;
+                    record.common.equipment = kept.equipment;
+                    record.common.carried = kept.carried;
                 }
                 None => {}
             }
@@ -2475,7 +2513,7 @@ impl crate::game::ServerGame<'_> {
                             && menus.station.as_ref().is_some_and(|s| s.window == window)
                     })
                 {
-                    self.lan_send_station(conn);
+                    self.lan_send_station(lp, conn);
                 }
             }
             After::GiveRest {

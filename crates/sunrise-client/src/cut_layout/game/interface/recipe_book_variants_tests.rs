@@ -381,9 +381,9 @@ fn clicked_multi_display_recipe_sends_exact_ghost_and_ordinary_placement_sends_n
             .recipe_index
             .display_ids("minecraft:crafting_table")
             .start;
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.inventory[0] = Some(ItemStack::new("minecraft:oak_planks", 4));
-        });
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        game.server.players.get_mut(key).unwrap().common.inventory[0] =
+            Some(ItemStack::new("minecraft:oak_planks", 4));
         game.lan_guest_packet(
             lp,
             2,
@@ -467,8 +467,10 @@ fn a_recipe_click_listener_replacing_the_menu_stops_the_placement() {
                     g.recipe_book
                         .recipes
                         .insert("minecraft:crafting_table".into());
-                    g.inventory[0] = Some(ItemStack::new("minecraft:oak_planks", 4));
                 });
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                    Some(ItemStack::new("minecraft:oak_planks", 4));
                 game.lan_open_crafting(lp, 12, [3, 64, 6]);
                 let window = game
                     .server
@@ -494,7 +496,7 @@ fn a_recipe_click_listener_replacing_the_menu_stops_the_placement() {
                         use_max: false,
                     }),
                 );
-                let planks = game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0]
+                let planks = game.server.players.get(key).unwrap().common.inventory[0]
                     .as_ref()
                     .map(|s| s.count);
                 assert_eq!(planks, Some(4), "no ingredient left the inventory");

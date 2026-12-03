@@ -376,19 +376,46 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
             let index = hub.guests.connection_index(1).unwrap();
             hub.guests.update(index, |g| {
                 g.game_mode = 1;
-                g.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
             });
             with_game(|server| {
                 server.with_turn(|server, lp| {
                     lp.common.pl.player = None;
                     server.build_registries();
+                    for at in 0..hub.guests.len() {
+                        let (conn, uuid, entity_id, name) = {
+                            let g = &hub.guests[at];
+                            (g.conn, g.uuid, g.entity_id, g.name.as_str().into())
+                        };
+                        let key = sunrise_sim::lan::PlayerSlab::allocate(
+                            &mut server.server.players,
+                            sunrise_sim::lan::ActorIdentity {
+                                conn,
+                                uuid,
+                                entity_id,
+                                fake: false,
+                                name,
+                            },
+                        )
+                        .unwrap();
+                        sunrise_sim::lan::PlayerSlab::set_link(
+                            &mut server.server.players,
+                            key,
+                            sunrise_sim::lan::GuestLink::Listed,
+                        );
+                        hub.guests.update(at, |g| g.player = key);
+                    }
+                    let key = hub.guests[index].player;
+                    server.server.players.get_mut(key).unwrap().common.inventory[0] =
+                        Some(ItemStack::new("minecraft:stone", 3));
                     server.server.lan = Some(LanHost::for_test(hub));
                     for packet in outgoing {
                         server.lan_guest_packet(lp, 1, packet);
                     }
-                    let guest = &server.server.lan.as_ref().unwrap().hub.guests[index];
+                    let record = server.server.players.get(key).unwrap();
                     assert_eq!(
-                        guest.inventory[0].as_ref().map(|s| (&*s.item, s.count)),
+                        record.common.inventory[0]
+                            .as_ref()
+                            .map(|s| (&*s.item, s.count)),
                         Some(("minecraft:stone", 2)),
                         "server must remove exactly one item from the slot"
                     );

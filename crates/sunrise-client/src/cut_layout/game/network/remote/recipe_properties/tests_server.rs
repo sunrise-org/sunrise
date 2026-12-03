@@ -84,15 +84,9 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
             })
         };
         // Opening the station returns anything already on the cursor to inventory.
-        server
-            .server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .update_guest(12, |guest| {
-                guest.carried = Some(ItemStack::new("minecraft:stick", 3));
-            });
+        let operator_key = server.server.lan.as_ref().unwrap().hub.guest(12).unwrap().player;
+        server.server.players.get_mut(operator_key).unwrap().common.carried =
+            Some(ItemStack::new("minecraft:stick", 3));
         server.lan_guest_packet(lp, 12, click(0, 0));
         with_client_game(|client| { client.with_here(|client, lp2| {
             let (mut peer, _writer) = super::super::tests::connect_menu_test(client, lp2);
@@ -191,8 +185,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
             server.lan_guest_packet(lp, 12, click(1, 1)); // Quick-move all three cuts into inventory.
             deliver(client, lp2, false);
             assert_eq!(
-                server.server.lan.as_ref().unwrap().hub.guests[0]
-                    .inventory
+                server.server.players.get(operator_key).unwrap().common.inventory
                     .iter()
                     .flatten()
                     .filter(|s| s.item.as_ref() == "minecraft:emerald")
@@ -201,15 +194,8 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                 6
             );
 
-            server
-                .server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(12, |guest| {
-                    guest.carried = Some(ItemStack::new("minecraft:stick", 1))
-                });
+            server.server.players.get_mut(operator_key).unwrap().common.carried =
+                Some(ItemStack::new("minecraft:stick", 1));
             server.lan_guest_packet(lp, 12, click(0, 0));
             deliver(client, lp2, false);
             press(client, lp2, server, lp, 2);
@@ -245,16 +231,16 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
             lp.common.pl.inventory[19] = Some(ItemStack::new("minecraft:gold_ingot", 4));
             lp.common.pl.carried = Some(ItemStack::new("minecraft:apple", 2));
             let outer = (lp.common.pl.inventory.clone(), lp.common.pl.carried.clone());
-            let hub = &mut server.server.lan.as_mut().unwrap().hub;
-            hub.update_guest(12, |g| {
-                g.carried = Some(ItemStack::new("minecraft:iron_ingot", 3));
-            });
-            hub.update_guest(13, |g| {
-                g.inventory[0] = Some(ItemStack::new("minecraft:bread", 5));
-                g.carried = Some(ItemStack::new("minecraft:carrot", 6));
-            });
-            let other = hub.guest(13).unwrap();
-            let other = (other.inventory.clone(), other.carried.clone());
+            let other_key = server.server.lan.as_ref().unwrap().hub.guest(13).unwrap().player;
+            server.server.players.get_mut(operator_key).unwrap().common.carried =
+                Some(ItemStack::new("minecraft:iron_ingot", 3));
+            {
+                let record = server.server.players.get_mut(other_key).unwrap();
+                record.common.inventory[0] = Some(ItemStack::new("minecraft:bread", 5));
+                record.common.carried = Some(ItemStack::new("minecraft:carrot", 6));
+            }
+            let other = server.server.players.get(other_key).unwrap();
+            let other = (other.common.inventory.clone(), other.common.carried.clone());
             assert!(server.run_guest_command(lp, GuestCommand {
                 conn: 12,
                 command: "reload".into(),
@@ -262,12 +248,12 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                 integrated: true,
                 quiet: false,
             }));
-            let hub = &server.server.lan.as_ref().unwrap().hub;
-            let operator = hub.guest(12).unwrap();
-            assert_eq!(operator.carried, None);
+            let operator = server.server.players.get(operator_key).unwrap();
+            assert_eq!(operator.common.carried, None);
             for (item, count) in [("minecraft:stick", 1), ("minecraft:iron_ingot", 3)] {
                 assert_eq!(
                     operator
+                        .common
                         .inventory
                         .iter()
                         .flatten()
@@ -282,9 +268,9 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                 (&lp.common.pl.inventory, &lp.common.pl.carried),
                 (&outer.0, &outer.1)
             );
-            let other_guest = hub.guest(13).unwrap();
+            let other_guest = server.server.players.get(other_key).unwrap();
             assert_eq!(
-                (&other_guest.inventory, &other_guest.carried),
+                (&other_guest.common.inventory, &other_guest.common.carried),
                 (&other.0, &other.1)
             );
             deliver(client, lp2, true).expect("new server recipe generation");

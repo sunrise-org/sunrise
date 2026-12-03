@@ -139,8 +139,11 @@ pub(in crate::game) mod swing_echo_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.inventory[0] = Some(ItemStack::new("minecraft:stone", 16));
-            guest.selected = 0;
+            {
+                let record = game.server.players.get_mut(player).unwrap();
+                record.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 16));
+                record.common.selected = 0;
+            }
             let mut host = game.server.lan.take().unwrap();
             host.hub.guests.push(guest, &mut game.server.players);
             let id = host.hub.guests[0].entity_id;
@@ -189,13 +192,7 @@ pub(in crate::game) mod swing_echo_tests {
             for _ in 0..8 {
                 game.lan_swings();
             }
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.selected = 1);
+            game.server.players.get_mut(player).unwrap().common.selected = 1;
             // BedBlock.useWithoutItem: SUCCESS_SERVER, the server's swing only.
             game.lan_guest_packet(lp, 2, use_on([6, 200, 4], [0.5, 0.5625, 0.5], 2));
             assert_eq!(swings_back(), 1, "a bed's use is swung back");
@@ -333,8 +330,11 @@ let player = sunrise_sim::lan::PlayerSlab::allocate(
         guest.dimension = "minecraft:overworld".into();
         guest.placed = true;
         guest.loaded = true;
-        guest.inventory[0] = Some(ItemStack::new("minecraft:stone", 16));
-        guest.selected = 0;
+        {
+            let record = game.server.players.get_mut(player).unwrap();
+            record.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 16));
+            record.common.selected = 0;
+        }
 
         game.server
             .lan
@@ -360,13 +360,7 @@ let player = sunrise_sim::lan::PlayerSlab::allocate(
                 ),
             ])),
         );
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |guest| guest.inventory[0] = Some(planks));
+        game.server.players.get_mut(player).unwrap().common.inventory[0] = Some(planks);
         let use_on = |x, sequence| {
             Serverbound::UseItemOn(play::UseItemOn {
                 hand: 0,
@@ -380,19 +374,13 @@ let player = sunrise_sim::lan::PlayerSlab::allocate(
         };
         assert!(lp.common.lv.world.is_air(lp.common.lv.world.block(5, 200, 6)));
         if check_start.is_none() {
-            let mut stick = game.server.lan.as_mut().unwrap().hub.guests[0].inventory[0]
+            let mut stick = game.server.players.get(player).unwrap().common.inventory[0]
                 .as_ref()
                 .unwrap()
                 .clone();
             stick.item = "minecraft:stick".into();
             stick.count = 1;
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| guest.inventory[0] = Some(stick));
+            game.server.players.get_mut(player).unwrap().common.inventory[0] = Some(stick);
             game.lan_guest_packet(lp, 2, use_on(5, 1));
             assert!(
                 lp.common.lv.world.is_air(lp.common.lv.world.block(5, 200, 6)),
@@ -404,19 +392,13 @@ let player = sunrise_sim::lan::PlayerSlab::allocate(
                     .cooldowns
                     .is_on_cooldown("probe:group")
             );
-            let mut planks = game.server.lan.as_mut().unwrap().hub.guests[0].inventory[0]
+            let mut planks = game.server.players.get(player).unwrap().common.inventory[0]
                 .as_ref()
                 .unwrap()
                 .clone();
             planks.item = "minecraft:oak_planks".into();
             planks.count = 5;
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| guest.inventory[0] = Some(planks));
+            game.server.players.get_mut(player).unwrap().common.inventory[0] = Some(planks);
         }
         game.lan_guest_packet(lp, 2, use_on(5, 2));
         let oak = game
@@ -431,7 +413,7 @@ let player = sunrise_sim::lan::PlayerSlab::allocate(
             "actual first placement"
         );
         assert_eq!(
-            game.server.lan.as_mut().unwrap().hub.guests[0].inventory[0]
+            game.server.players.get(player).unwrap().common.inventory[0]
                 .as_ref()
                 .unwrap()
                 .count,
@@ -466,7 +448,7 @@ let player = sunrise_sim::lan::PlayerSlab::allocate(
                 "same-group second placement is rejected"
             );
             assert_eq!(
-                game.server.lan.as_mut().unwrap().hub.guests[0].inventory[0]
+                game.server.players.get(player).unwrap().common.inventory[0]
                     .as_ref()
                     .unwrap()
                     .count,

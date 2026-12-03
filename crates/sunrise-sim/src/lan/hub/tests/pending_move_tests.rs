@@ -55,9 +55,27 @@ pub(super) fn turned(yaw: f32) -> S {
     })
 }
 
+pub(super) struct Standing {
+    pub(super) hub: Hub,
+    pub(super) slab: crate::lan::TestSlab,
+}
+
+impl std::ops::Deref for Standing {
+    type Target = Hub;
+    fn deref(&self) -> &Hub {
+        &self.hub
+    }
+}
+
+impl std::ops::DerefMut for Standing {
+    fn deref_mut(&mut self) -> &mut Hub {
+        &mut self.hub
+    }
+}
+
 /// A hub at tick 10 whose guest 0 stands at `(0, 64, 0)`, entered its level at tick 0 and listens (or not).
-pub(super) fn standing(listened: bool, inbox: Vec<S>) -> Hub {
-    let (mut hub, _rx) = hub_with_a_guest();
+pub(super) fn standing(listened: bool, inbox: Vec<S>) -> Standing {
+    let (mut hub, _rx, slab) = hub_with_a_guest();
     hub.moves_listened = listened;
     // Long after the guest entered its level (tick 0): its first tick there is long past.
     hub.ticks = 10;
@@ -71,11 +89,11 @@ pub(super) fn standing(listened: bool, inbox: Vec<S>) -> Hub {
         g.ticks = 1;
         g.inbox.extend(inbox.into_iter().map(InboxItem::uncredited));
     });
-    hub
+    Standing { hub, slab }
 }
 
-pub(super) fn drain(hub: &mut Hub) -> Vec<HostEvent> {
-    with_input_context(|ctx| hub.drain_packets(ctx))
+pub(super) fn drain(hub: &mut Standing) -> Vec<HostEvent> {
+    with_input_context(|ctx| hub.hub.drain_packets(ctx, &hub.slab))
 }
 
 pub(super) fn moves(events: &[HostEvent]) -> Vec<u32> {

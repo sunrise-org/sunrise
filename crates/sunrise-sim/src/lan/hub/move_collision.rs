@@ -3,8 +3,10 @@
 //! player are the same boxes its client moves it through.
 use super::{Guest, Hub, TickCtx};
 use crate::entity_solids::{Mover as Rule, Side, Solids};
+use crate::lan::{PlayerRecords, player_parts::NO_RECORD};
 use crate::{
     collisions::{EntityCollisions, SceneCollisions},
+    items::ItemStack,
     world::World,
 };
 use std::io;
@@ -24,12 +26,28 @@ use sunrise_world::{
 impl Hub {
     /// Where the guest ends moving from `from` towards `to` through the level as it stands now:
     /// where a carried player is committed. Nowhere to collide (no collision data) it is `to`.
-    pub(super) fn settle(&self, i: usize, from: [f64; 3], to: [f64; 3], ctx: &TickCtx) -> [f64; 3] {
+    pub(super) fn settle(
+        &self,
+        i: usize,
+        from: [f64; 3],
+        to: [f64; 3],
+        ctx: &TickCtx,
+        players: &impl PlayerRecords,
+    ) -> [f64; 3] {
         let Some(binding) = ctx.collision else {
             return to;
         };
-        self.settle_in(i, from, to, ctx.world, binding, ctx.border.geometry(), &[])
-            .unwrap_or(to)
+        self.settle_in(
+            i,
+            from,
+            to,
+            ctx.world,
+            binding,
+            ctx.border.geometry(),
+            &[],
+            players,
+        )
+        .unwrap_or(to)
     }
 
     /// [`Self::settle_in`] for the guest of connection `conn`; `None` for one the hub has no more.
@@ -44,13 +62,14 @@ impl Hub {
         binding: &BlockCollisionRegistry<'_>,
         border: &BorderGeometry,
         entities: &[Aabb],
+        players: &impl PlayerRecords,
     ) -> Option<[f64; 3]> {
         let i = self.guests.connection_index(conn)?;
         // The guest's move, as the entity a moving collider is asked about: the player is never
         // stopped by a collider of its own vehicle stack. `settle`, the carried check's, names
         // the collider that carries the guest instead, so `settle_in` names no one.
         sunrise_world::moving_colliders::as_mover(self.guests[i].entity_id as u32, || {
-            self.settle_in(i, from, to, world, binding, border, entities)
+            self.settle_in(i, from, to, world, binding, border, entities, players)
         })
     }
 
@@ -67,8 +86,10 @@ impl Hub {
         binding: &BlockCollisionRegistry<'_>,
         border: &BorderGeometry,
         entities: &[Aabb],
+        players: &impl PlayerRecords,
     ) -> Option<[f64; 3]> {
         let g = &self.guests[i];
+        let held = players.view(g.player).expect(NO_RECORD).main_hand();
         let movement = Vec3::new(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         let d = g.dimensions();
         let half = f64::from(d.width) / 2.0;
@@ -80,7 +101,7 @@ impl Hub {
                 from[2] + half,
             ),
         );
-        let context = guest_context(g, from[1], g.sneaking);
+        let context = guest_context(g, held, from[1], g.sneaking);
         let mut scene = EntityCollisions {
             blocks: SceneCollisions {
                 world,
@@ -147,8 +168,14 @@ impl Hub {
     /// The collision part of handlePlayerPositionChange: whether the move
     /// counts as moved wrongly (logged), and whether it is refused (the
     /// player is sent back where they were).
-    pub(super) fn collide(&self, i: usize, to: [f64; 3], ctx: &TickCtx) -> (bool, bool, bool) {
-        self.collide_from(i, self.guests[i].position, to, ctx)
+    pub(super) fn collide(
+        &self,
+        i: usize,
+        to: [f64; 3],
+        ctx: &TickCtx,
+        players: &impl PlayerRecords,
+    ) -> (bool, bool, bool) {
+        self.collide_from(i, self.guests[i].position, to, ctx, players)
     }
 
     /// [`Self::collide`] for a move that starts at `from` instead of where the guest stands:
@@ -159,6 +186,7 @@ impl Hub {
         from: [f64; 3],
         to: [f64; 3],
         ctx: &TickCtx,
+        players: &impl PlayerRecords,
     ) -> (bool, bool, bool) {
         let g = &self.guests[i];
         // noPhysics (spectators) and sleepers move freely.
@@ -172,6 +200,7 @@ impl Hub {
         // box: a few tests of the level's few boats and shulkers, no level-wide query, into a
         // buffer the hub keeps. Every guest judged here is in the level in place (the packet
         // drain takes only those), whose entities `move_solids` holds.
+        let held = players.view(g.player).expect(NO_RECORD).main_hand();
         let mut entities = self.move_boxes.lock().unwrap_or_else(|e| e.into_inner());
         self.solid_boxes(g, from, to, &mut entities);
         let mut scene = EntityCollisions {
@@ -204,11 +233,14 @@ impl Hub {
         sunrise_world::moving_colliders::as_mover(g.entity_id as u32, || {
             // A move with no exclusions pays this one check.
             if g.collision_exclusions.is_empty() {
-                return check_move(g, from, to, requested, movement, overridden, &mut scene);
+                return check_move(
+                    g, held, from, to, requested, movement, overridden, &mut scene,
+                );
             }
             let boxes = g.collision_exclusions.boxes();
             check_move(
                 g,
+                held,
                 from,
                 to,
                 requested,
@@ -227,11 +259,13 @@ impl Hub {
 /// holding the item in its selected slot, so a part is asked the same query on both sides. The
 /// identity is the guest's own, whoever the move's collider exemption names (a carried guest's
 /// carrier, say), so a part is asked about the guest in every scan of its moves.
-fn guest_context(g: &Guest, y: f64, descending: bool) -> CollisionContext<'_> {
-    let held = g
-        .inventory
-        .get(g.selected)
-        .and_then(Option::as_ref)
+fn guest_context<'a>(
+    g: &Guest,
+    held: Option<&'a ItemStack>,
+    y: f64,
+    descending: bool,
+) -> CollisionContext<'a> {
+    let held = held
         .filter(|stack| stack.count > 0)
         .map_or(CollisionItem::EMPTY, |stack| CollisionItem {
             item: &stack.item,
@@ -278,6 +312,7 @@ where
 /// [`Hub::collide`] against `world`'s blocks.
 fn check_move<W>(
     g: &Guest,
+    held: Option<&ItemStack>,
     from: [f64; 3],
     to: [f64; 3],
     requested: Vec3,
@@ -303,7 +338,7 @@ where
     // the vertical part: `yDist > -0.5 || yDist < 0.5` always holds).
     // The mover's own sneaking, as CollisionContext.of(player): a sneaking
     // player descends through scaffolding.
-    let context = guest_context(g, from[1], g.sneaking);
+    let context = guest_context(g, held, from[1], g.sneaking);
     let done = settled(g, old, movement, context, world);
     // The gate decides what actually moves: the requested delta, a listener's
     // replacement, or nothing (a cancel). «Moved wrongly» still measures the
@@ -329,7 +364,7 @@ where
             world,
             CollisionCheckRequest {
                 entity: EntityIdentity(0),
-                context: guest_context(g, old.min_position().y, false),
+                context: guest_context(g, held, old.min_position().y, false),
                 bounds: old,
                 candidate_budget: 1_000_000,
             },

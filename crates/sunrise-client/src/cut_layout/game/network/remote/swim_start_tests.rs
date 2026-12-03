@@ -239,7 +239,6 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                                 game.motion,
                                 Vec3::new(position[0], position[1], position[2]),
                             )));
-                            body.armor[3] = Some(ItemStack::new(boots, 1));
                             ids.push(body.entity_id as u32);
                             body.player = sunrise_sim::lan::PlayerSlab::allocate(
                                 &mut game.server.players,
@@ -252,6 +251,12 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                                 },
                             )
                             .unwrap();
+                            game.server
+                                .players
+                                .get_mut(body.player)
+                                .unwrap()
+                                .common
+                                .armor[3] = Some(ItemStack::new(boots, 1));
                             let server = &mut game.server;
                             server
                                 .lan
@@ -282,13 +287,16 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                                 (LogicalSide::Server, SwimmingCheck::Entry, ids[1]),
                             ]
                         );
-                        game.server
+                        let key = game
+                            .server
                             .lan
-                            .as_mut()
+                            .as_ref()
                             .unwrap()
                             .hub
-                            .update_guest(1, |g| g.armor[3] = None)
-                            .unwrap();
+                            .guest(1)
+                            .unwrap()
+                            .player;
+                        game.server.players.get_mut(key).unwrap().common.armor[3] = None;
                         game.guest_server_tick(lp, 1, true);
                         let body = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
                         assert!(body.motion.as_ref().unwrap().swimming);

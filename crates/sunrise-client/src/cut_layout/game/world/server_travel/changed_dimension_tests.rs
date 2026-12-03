@@ -479,17 +479,18 @@ fn a_cross_level_teleport_returns_both_cursors_before_arrival() {
             let inventory_cursor = ItemStack::new("minecraft:iron_ingot", 3);
             let open_cursor = ItemStack::new("minecraft:gold_ingot", 5);
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
-            hub.guests
-                .update(0, |g| g.carried = Some(inventory_cursor.clone()));
+            let key = hub.guests[0].player;
+            game.server.players.get_mut(key).unwrap().common.carried =
+                Some(inventory_cursor.clone());
             hub.open_native_menu(
                 CONN,
                 1,
                 sunrise_protocol::text::literal("fixture"),
                 Vec::new(),
+                &mut game.server.players,
             )
             .unwrap();
-            hub.guests
-                .update(0, |g| g.carried = Some(open_cursor.clone()));
+            game.server.players.get_mut(key).unwrap().common.carried = Some(open_cursor.clone());
             game.server.level_teleports.push(
                 sunrise_gameplay::game::server_side::server_travel::LevelTeleport {
                     conn: CONN,
@@ -505,9 +506,11 @@ fn a_cross_level_teleport_returns_both_cursors_before_arrival() {
             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
             assert_eq!(guest.dimension, Dim::Nether.id());
             assert!(guest.menu.is_none());
-            assert!(guest.carried.is_none());
+            let record = game.server.players.get(guest.player).unwrap();
+            assert!(record.common.carried.is_none());
             assert_eq!(
-                guest
+                record
+                    .common
                     .inventory
                     .iter()
                     .flatten()
@@ -567,17 +570,22 @@ fn a_cross_level_teleport_survives_cursor_overflow_removing_an_earlier_guest() {
                 assert_eq!(hub.guests[1].conn, CONN);
                 let queued = ItemStack::new("minecraft:iron_ingot", 3);
                 let carried = ItemStack::new("minecraft:gold_ingot", 5);
-                hub.guests.update(1, |g| {
-                    g.inventory
-                        .fill(Some(ItemStack::new("minecraft:stone", 64)));
-                });
+                let key = hub.guests[1].player;
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .common
+                    .inventory
+                    .fill(Some(ItemStack::new("minecraft:stone", 64)));
                 let title = sunrise_protocol::text::literal("fixture");
-                hub.open_native_menu(CONN, 1, title.clone(), Vec::new())
+                hub.open_native_menu(CONN, 1, title.clone(), Vec::new(), &mut game.server.players)
                     .unwrap();
-                hub.guests.update(1, |g| g.carried = Some(queued.clone()));
-                hub.close_container(CONN); // A cursor waiting to return when travel starts.
-                hub.open_native_menu(CONN, 1, title, Vec::new()).unwrap();
-                hub.guests.update(1, |g| g.carried = Some(carried.clone()));
+                game.server.players.get_mut(key).unwrap().common.carried = Some(queued.clone());
+                hub.close_container(CONN, &mut game.server.players); // A cursor waiting to return when travel starts.
+                hub.open_native_menu(CONN, 1, title, Vec::new(), &mut game.server.players)
+                    .unwrap();
+                game.server.players.get_mut(key).unwrap().common.carried = Some(carried.clone());
 
                 run_as_player(
                     game,
@@ -591,7 +599,15 @@ fn a_cross_level_teleport_survives_cursor_overflow_removing_an_earlier_guest() {
                 assert_eq!(guests[0].conn, CONN);
                 assert_eq!(guests[0].dimension, Dim::Nether.id());
                 assert!(guests[0].menu.is_none());
-                assert!(guests[0].carried.is_none());
+                assert!(
+                    game.server
+                        .players
+                        .get(guests[0].player)
+                        .unwrap()
+                        .common
+                        .carried
+                        .is_none()
+                );
                 assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 assert_eq!(
                     lp.common

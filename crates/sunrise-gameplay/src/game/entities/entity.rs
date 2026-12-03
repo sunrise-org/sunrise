@@ -2102,6 +2102,7 @@ macro_rules! victim_and_causer {
                         sunrise_sim::health::HitLend::parked_guest(
                             $game.server.lan.as_ref().map(|lan| &lan.hub),
                             parked?,
+                            &$game.server.players,
                         )
                     })
                 } else {
@@ -2134,6 +2135,7 @@ macro_rules! player_victim_causer {
                 sunrise_sim::health::HitLend::parked_guest(
                     $game.server.lan.as_ref().map(|lan| &lan.hub),
                     conn,
+                    &$game.server.players,
                 )
             }),
         }

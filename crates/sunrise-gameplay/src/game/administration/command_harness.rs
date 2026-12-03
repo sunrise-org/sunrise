@@ -1154,6 +1154,10 @@ impl ServerGame<'_> {
                                 return Err("craft fixture: wrong menu kind".into());
                             }
                             let guest = host.hub.guest(conn).ok_or("no guest")?;
+                            let players = crate::game::server_side::players::ServerPlayers::new(
+                                &mut g.server.players, &mut lp.common.pl, &mut lp.pl);
+                            let owner_items = sunrise_sim::lan::PlayerRecords::view(&players, guest.player)
+                                .expect("a listed guest row has a reachable player record").items;
                             let stack = |s: Option<&sunrise_items::items::ItemStack>| {
                                 s.map(|s| json!([&*s.item, s.count,
                                     s.data().and_then(|d| d.map_id),
@@ -1161,10 +1165,10 @@ impl ServerGame<'_> {
                             };
                             // Table's ten slots plus the owner's live inventory in menu order.
                             let slots: Vec<_> = (0..10).map(|i| stack(menu.slot(i)))
-                                .chain((9..36).chain(0..9).map(|i| stack(guest.inventory[i].as_ref())))
+                                .chain((9..36).chain(0..9).map(|i| stack(owner_items.inventory[i].as_ref())))
                                 .collect();
                             Ok(json!({"window": window, "kind": "minecraft:crafting",
-                                "slots": slots, "carried": stack(guest.carried.as_ref()).unwrap_or_else(|| json!([]))}))
+                                "slots": slots, "carried": stack(owner_items.carried.as_ref()).unwrap_or_else(|| json!([]))}))
                         })()
                     })?;
                     if op["op"] == "craft_menu_state" {

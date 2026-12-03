@@ -43,9 +43,9 @@ pub(crate) mod tests {
                     gm.slots[1] = Some(ItemStack::new("minecraft:coal", 2));
                     gm.window
                 };
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(ItemStack::new("minecraft:apple", 3))
-                });
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server.players.get_mut(key).unwrap().common.carried =
+                    Some(ItemStack::new("minecraft:apple", 3));
                 let wheat = ItemStack::new("minecraft:wheat", 1);
                 game.server
                     .lan
@@ -189,7 +189,8 @@ pub(crate) mod tests {
                         .offers,
                     vec![offer]
                 );
-                let inventory = &game.server.lan.as_ref().unwrap().hub.guests[0].inventory;
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                let inventory = &game.server.players.get(key).unwrap().common.inventory;
                 for (id, count) in [
                     ("minecraft:wheat", 1),
                     ("minecraft:coal", 2),

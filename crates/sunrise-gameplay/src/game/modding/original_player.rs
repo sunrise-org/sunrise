@@ -207,7 +207,10 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         destination: Dim,
         was_death: bool,
-        restore_replacement: impl FnOnce(&mut sunrise_sim::lan::guest::Guest),
+        restore_replacement: impl FnOnce(
+            &mut sunrise_sim::lan::guest::Guest,
+            &mut sunrise_sim::lan::PlayerParts<'_>,
+        ),
         after_clone: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
         let Some((uuid, name)) = self.command_guest(conn).map(|g| (g.uuid, g.name.clone())) else {
@@ -257,9 +260,9 @@ impl crate::game::ServerGame<'_> {
         // NeoForge's clone keeps only the `PlayerPersisted` part of a mod's saved compound.
         self.keep_only_player_persisted(conn);
         if self
-            .install_guest_body(conn, |g| {
+            .install_guest_body(conn, |g, player| {
                 g.dimension = destination.id().to_owned();
-                restore_replacement(g);
+                restore_replacement(g, player);
             })
             .is_none()
         {
@@ -303,6 +306,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
+        let items = self.guest_player_view(lp, guest).items;
         Some(RetainedOriginalPlayer {
             uuid: guest.uuid,
             position: guest.position,
@@ -320,10 +324,10 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .map(sunrise_gameplay_common::game::native_living_body::active_effect)
                 .collect(),
-            inventory: guest.inventory.clone(),
-            armor: guest.armor.clone(),
-            offhand: guest.offhand.clone(),
-            equipment: guest.equipment.clone(),
+            inventory: items.inventory.to_vec(),
+            armor: items.armor.clone(),
+            offhand: items.offhand.clone(),
+            equipment: items.equipment.clone(),
             persistent_data: super::native_player_persistent_data::persistent_data_compound(
                 guest.saved.as_ref(),
             )

@@ -39,6 +39,7 @@ fn the_move_stops_at_a_wall() {
             &fixture.collision,
             border.geometry(),
             &[],
+            &side.slab,
         )
         .expect("the level answers");
     // The block at x 23 is the wall: the player's box ends against it.
@@ -55,6 +56,7 @@ fn the_move_stops_at_a_wall() {
             &fixture.collision,
             border.geometry(),
             &[],
+            &side.slab,
         ),
         Some(free)
     );

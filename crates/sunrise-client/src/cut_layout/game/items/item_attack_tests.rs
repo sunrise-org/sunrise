@@ -121,19 +121,22 @@ fn with_probe(probe: &Probe, test: impl FnOnce()) {
 /// Guest 12's held stack.
 fn held(game: &sunrise_gameplay::game::ServerGame<'_>) -> ItemStack {
     let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-    guest.inventory[guest.selected].clone().unwrap()
+    let common = &game.server.players.get(guest.player).unwrap().common;
+    common.inventory[common.selected].clone().unwrap()
 }
 
 fn hold(game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str) {
-    game.server
+    let key = game
+        .server
         .lan
-        .as_mut()
+        .as_ref()
         .unwrap()
         .hub
-        .update_guest(12, |guest| {
-            guest.inventory[guest.selected] = Some(ItemStack::new(item, 1));
-        })
-        .unwrap();
+        .guest(12)
+        .unwrap()
+        .player;
+    let common = &mut game.server.players.get_mut(key).unwrap().common;
+    common.inventory[common.selected] = Some(ItemStack::new(item, 1));
 }
 
 fn health(

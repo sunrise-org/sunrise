@@ -267,6 +267,11 @@ impl crate::game::ServerGame<'_> {
             uuid,
             &request,
             level,
+            &mut crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            ),
         );
         match result {
             Ok(done) => {
@@ -387,6 +392,11 @@ impl crate::game::ServerGame<'_> {
         let g = host.hub.guests.take_for_save(i, &mut self.server.players);
         let written = sunrise_sim::lan::playerdata::save_now_with_context(
             &g,
+            self.server
+                .players
+                .get(g.player)
+                .expect("an arriving guest's record is at rest")
+                .view(),
             &self.server.world_root,
             self.common.res.items(),
             encode_context.as_ref(),
@@ -401,7 +411,15 @@ impl crate::game::ServerGame<'_> {
         let host = self.server.lan.as_mut().expect("server host is present");
         host.hub.guests.insert(i, g, &mut self.server.players);
         written?;
-        let announced = host.hub.confirm_arrival(uuid, id)?;
+        let announced = host.hub.confirm_arrival(
+            uuid,
+            id,
+            &mut crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            ),
+        )?;
         let directory = sunrise_sim::lan::playerdata::directory(&self.server.world_root);
         self.native_player_save_to_file(lp, uuid, &name, &directory);
         self.arrival_placed(lp, uuid, &name, announced);
@@ -476,7 +494,14 @@ impl crate::game::ServerGame<'_> {
             host.hub
                 .send_to(conn, &C::ContainerClose(play::ContainerClose { container }));
         }
-        host.hub.send_inventory(i);
+        host.hub.send_inventory(
+            i,
+            &mut crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            ),
+        );
         let advancements = if self.common.adv.tree.list.is_empty() {
             Value::Null
         } else {
@@ -493,7 +518,18 @@ impl crate::game::ServerGame<'_> {
             advancements,
             stats,
         };
-        match arrivals::export_record(&mut host.hub, i, freeze, records) {
+        let exported = arrivals::export_record(
+            &mut host.hub,
+            i,
+            freeze,
+            records,
+            &mut crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            ),
+        );
+        match exported {
             Ok(record) => {
                 let reply = arrivals::export_reply(&host.hub, i, record);
                 // The player leaves with the record: a menu the close asked for never opens.
@@ -611,8 +647,14 @@ mod tests {
                     g.position = [120.5, 64.0, 8.5];
                     g.dimension = NETHER.into();
                 });
-                let record =
-                    arrivals::export_record(hub, source, true, Default::default()).unwrap();
+                let record = arrivals::export_record(
+                    hub,
+                    source,
+                    true,
+                    Default::default(),
+                    &mut game.server.players,
+                )
+                .unwrap();
                 hub.guests.update(source, |g| {
                     g.uuid = 13;
                     g.dimension = "minecraft:overworld".into();

@@ -202,6 +202,7 @@ pub(crate) mod tests {
                             Slots::Block(pos),
                             vec![None; 9],
                             None,
+                            &mut game.server.players,
                         );
                         game.player_menu_opening(lp, conn);
                     }
@@ -248,6 +249,7 @@ pub(crate) mod tests {
                             slots,
                             vec![None; 9],
                             None,
+                            &mut game.server.players,
                         );
                         game.player_menu_opening(lp, conn);
                     }
@@ -287,6 +289,7 @@ pub(crate) mod tests {
                             Slots::Block(pos),
                             vec![None; 9],
                             None,
+                            &mut game.server.players,
                         );
                         game.player_menu_opening(lp, conn);
                     };
@@ -367,6 +370,7 @@ pub(crate) mod tests {
                         Slots::Double(pos, other),
                         vec![None; 18],
                         None,
+                        &mut game.server.players,
                     );
                     game.player_menu_opening(lp, 13);
                     assert_eq!(&notices.lock().unwrap()[before..], [(0, 1), (0, 1)]);

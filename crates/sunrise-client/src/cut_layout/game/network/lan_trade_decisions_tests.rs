@@ -277,9 +277,9 @@ pub(crate) fn open(
             name: None,
         },
     );
-    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        g.inventory[9] = Some(ItemStack::new("minecraft:wheat", payment));
-    });
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    game.server.players.get_mut(key).unwrap().common.inventory[9] =
+        Some(ItemStack::new("minecraft:wheat", payment));
     game.lan_select_trade(lp, 12, 0);
     let window = game.server.lan.as_ref().unwrap().menus[&12]
         .merchant
@@ -1201,7 +1201,9 @@ pub(crate) fn count(stack: Option<&ItemStack>) -> u32 {
 }
 pub(crate) fn result(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-    guest
+    let record = game.server.players.get(guest.player).unwrap();
+    record
+        .common
         .inventory
         .iter()
         .flatten()
@@ -1209,14 +1211,16 @@ pub(crate) fn result(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
         .map(|s| s.count)
         .sum::<u32>()
         + count(
-            guest
+            record
+                .common
                 .carried
                 .as_ref()
                 .filter(|s| s.item.as_ref() == "minecraft:emerald"),
         )
 }
 pub(crate) fn dirt(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
-    count(game.server.lan.as_ref().unwrap().hub.guests[0].inventory[20].as_ref())
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    count(game.server.players.get(key).unwrap().common.inventory[20].as_ref())
 }
 pub(crate) fn stat(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
     game.server
@@ -1607,17 +1611,16 @@ fn player_writes_refuse_the_frozen_take_without_recomputing() {
                         "the scripted slot writes must succeed before refusal"
                     );
                     unchanged(game, lp, 3);
-                    assert!(
-                        game.server
-                            .lan
-                            .as_ref()
-                            .unwrap()
-                            .hub
-                            .guest(12)
-                            .unwrap()
-                            .inventory[8]
-                            .is_none()
-                    );
+                    let key = game
+                        .server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    assert!(game.server.players.get(key).unwrap().common.inventory[8].is_none());
                     corrected(&rx, click.container, 3);
                 }
             })

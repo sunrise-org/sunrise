@@ -152,9 +152,13 @@ fn six_slot_menu_shift_click_uses_hotbar_zero_before_any_container_write() {
                                 guest.brand = "sunrise".into();
                                 guest.sender.menu_extra_rev =
                                     sunrise_protocol::menu_extra::LIVE_DATA_REVISION;
-                                guest.inventory[0] = Some(stack.clone());
-                                guest.inventory[6] = Some(untouched.clone());
                             });
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        {
+                            let common = &mut game.server.players.get_mut(key).unwrap().common;
+                            common.inventory[0] = Some(stack.clone());
+                            common.inventory[6] = Some(untouched.clone());
+                        }
                         assert_eq!(game.open_block_menu(lp, 12, POS), MenuOpen::Opened);
                         let window = game.server.lan.as_ref().unwrap().hub.guests[0]
                             .menu
@@ -165,11 +169,18 @@ fn six_slot_menu_shift_click_uses_hotbar_zero_before_any_container_write() {
 
                         assert_eq!(CLICK.get(), Some((6, 33)));
                         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                        let inventory = &guest.inventory;
+                        let record = game.server.players.get(key).unwrap();
+                        let inventory = &record.common.inventory;
                         assert_eq!(inventory[0], None, "the clicked hotbar slot must empty");
                         assert_eq!(inventory[6].as_ref(), Some(&untouched));
                         let slots = sunrise_sim::lan::menu::Slots::Block(POS)
-                            .read(&lp.common.lv.world, guest)
+                            .read(
+                                &lp.common.lv.world,
+                                sunrise_sim::lan::GuestView {
+                                    row: guest,
+                                    player: record.view(),
+                                },
+                            )
                             .unwrap();
                         assert_eq!(
                             slots,

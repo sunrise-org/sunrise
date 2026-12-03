@@ -2,6 +2,7 @@
 //! merchant menu as the host's (`sunrise_client::menu`, `Kind::Merchant`),
 //! with vanilla's packets: OpenScreen (`minecraft:merchant`), MerchantOffers,
 //! the select trade packet, container clicks and the content sync after each.
+use super::lan_crafting::{NO_RECORD, record_view};
 use super::stacked_on_other::Pickup;
 use sunrise_gameplay_common::game::{
     lan_actions::guest_within_entity_range,
@@ -11,6 +12,7 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_sim::lan::PlayerRecords as _;
 use sunrise_sim::{
     menu::{Env, Input, Kind, Menu, QuickCraftDrag},
     merchant::{self, TradeFeedback},
@@ -73,7 +75,7 @@ impl crate::game::ServerGame<'_> {
             gm.state,
             json!({"window":gm.window,"merchant":lp.common.lv.persist.uuids.get(&id)?,
             "player":uuid_words(guest.uuid),"slots":gm.slots.iter().map(stack).collect::<Vec<_>>(),
-            "carried":stack(&guest.carried),"xp":session.xp,
+            "carried":stack(record_view(&self.server.players, lp, guest.player).items.carried),"xp":session.xp,
             "sent_offers":gm.sent.iter().map(|o|json!({"uses":o.uses,
                 "special":o.special_price_diff,"demand":o.demand,"cost":o.cost_a_count(self.items())})).collect::<Vec<_>>(),
             "offers":session.offers.iter().map(|o|json!({"uses":o.uses,
@@ -112,12 +114,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.guest_replace_menu(lp, conn, false, |game, lp| {
-            let Some(window) = game
-                .server
-                .lan
-                .as_mut()
-                .and_then(|host| host.hub.open_merchant_window(conn, title))
-            else {
+            let Some(window) = game.with_lan_records(lp, |host, players, _, _| {
+                host.hub.open_merchant_window(conn, title, players)
+            }) else {
                 game.merchant_closed(lp, &mut state);
                 return;
             };
@@ -133,7 +132,7 @@ impl crate::game::ServerGame<'_> {
                 sent_result: None,
             };
             game.lan_send_offers(conn, &mut gm);
-            game.lan_send_merchant_content(conn, &mut gm);
+            game.lan_send_merchant_content(lp, conn, &mut gm);
             if let Some(host) = game.server.lan.as_mut() {
                 host.menus
                     .entry(conn)
@@ -260,20 +259,22 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn lan_send_merchant_content(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         gm: &mut GuestMerchant,
     ) {
-        if let Some(host) = self.server.lan.as_mut() {
-            let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) else {
-                return;
-            };
+        self.with_lan_records(lp, |host, players, _, _| {
+            let gi = host.hub.guests.iter().position(|g| g.conn == conn)?;
             let mut items: Vec<Option<ItemStack>> = gm.slots.to_vec();
-            let g = &host.hub.guests[gi];
-            items.extend((9..36).chain(0..9).map(|i| g.inventory[i].clone()));
+            let key = host.hub.guests[gi].player;
+            let inventory = players.view(key).expect(NO_RECORD).items.inventory;
+            items.extend((9..36).chain(0..9).map(|i| inventory[i].clone()));
             gm.state = (gm.state + 1) & 0x7FFF;
             gm.sent_result.clone_from(&gm.slots[2]);
-            host.hub.send_menu_snapshot(gi, gm.window, gm.state, &items);
-        }
+            host.hub
+                .send_menu_snapshot(gi, gm.window, gm.state, &items, players);
+            Some(())
+        });
     }
     /// Runs `op` on the guest's merchant menu (their inventory copied in and
     /// back), then syncs the client. False when the guest has no such window.
@@ -338,15 +339,15 @@ impl crate::game::ServerGame<'_> {
             menu.slot(2).cloned(),
         ];
         gm.drag = menu.quick_craft_state();
-        if let Some(host) = self.server.lan.as_mut() {
-            host.hub.guests.update(gi, |g| {
-                for i in 0..36 {
-                    g.inventory[i] = menu.player_item(i).cloned();
-                }
-                g.offhand = menu.player_item(40).cloned();
-                g.carried = menu.carried.take();
-            });
-        }
+        self.with_lan_records(lp, |host, players, _, _| {
+            let player = players.parts(host.hub.guests[gi].player).expect(NO_RECORD);
+            for i in 0..36 {
+                player.items.inventory[i] = menu.player_item(i).cloned();
+            }
+            *player.items.offhand = menu.player_item(40).cloned();
+            *player.items.carried = menu.carried.take();
+            Some(())
+        });
         self.register_exploration_maps(lp, made);
         if !crafted_counts.is_empty() {
             self.as_player(lp, conn, |g, lp| {
@@ -387,7 +388,7 @@ impl crate::game::ServerGame<'_> {
         if refresh_offers || offers_refreshed {
             self.lan_send_offers(conn, &mut gm);
         }
-        self.lan_send_merchant_content(conn, &mut gm);
+        self.lan_send_merchant_content(lp, conn, &mut gm);
         if let Some(host) = self.server.lan.as_mut() {
             host.menus
                 .entry(conn)
@@ -458,18 +459,19 @@ impl crate::game::ServerGame<'_> {
             slot_rules: Some(&at),
             stacked: None,
         };
+        let player = record_view(&self.server.players, lp, g.player);
         let mut menu = Menu::new(Kind::Merchant);
         menu.set_registry_id(Some("minecraft:merchant"));
         for i in 0..36 {
-            menu.set_player_item(i, g.inventory[i].clone());
+            menu.set_player_item(i, player.items.inventory[i].clone());
         }
-        for (i, stack) in g.armor.iter().enumerate() {
+        for (i, stack) in player.items.armor.iter().enumerate() {
             menu.set_player_item(39 - i, stack.clone());
         }
-        menu.set_player_item(40, g.offhand.clone());
-        menu.selected = g.selected;
+        menu.set_player_item(40, player.items.offhand.clone());
+        menu.selected = player.selected;
         menu.creative = g.creative();
-        menu.carried = g.carried.clone();
+        menu.carried = player.items.carried.clone();
         for (i, s) in gm.slots.iter().enumerate() {
             menu.set_slot(&env, i, s.clone());
         }
@@ -580,14 +582,10 @@ impl crate::game::ServerGame<'_> {
             lp,
             route,
             frozen,
-            move |game, _| {
-                let now = game
-                    .server
-                    .lan
-                    .as_ref()?
-                    .hub
-                    .guests
-                    .get(gi?)?
+            move |game, lp| {
+                let row = game.server.lan.as_ref()?.hub.guests.get(gi?)?;
+                let now = record_view(&game.server.players, lp, row.player)
+                    .items
                     .carried
                     .clone();
                 (now == carried).then(|| same.clone())
@@ -625,7 +623,7 @@ impl crate::game::ServerGame<'_> {
             },
         );
         if pickup == Pickup::Refused {
-            self.resend_merchant_take(conn, p.container);
+            self.resend_merchant_take(lp, conn, p.container);
             return true;
         }
         handled
@@ -1159,7 +1157,6 @@ pub mod tests {
             10,
         );
         guest.placed = true;
-        let window = guest.next_menu_window();
         guest.player = sunrise_sim::lan::PlayerSlab::allocate(
             &mut game.server.players,
             sunrise_sim::lan::ActorIdentity {
@@ -1171,6 +1168,8 @@ pub mod tests {
             },
         )
         .unwrap();
+        let window =
+            guest.next_menu_window(&mut game.server.players.get_mut(guest.player).unwrap().parts());
         let lan = game.server.lan.as_mut().unwrap();
         lan.hub.guests.push(guest, &mut game.server.players);
 

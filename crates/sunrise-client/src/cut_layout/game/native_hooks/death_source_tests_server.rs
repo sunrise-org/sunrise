@@ -44,16 +44,10 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
                         lp.common.pl.player.is_none(),
                         "the impact runs in the dedicated-server context"
                     );
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.inventory[guest.selected] =
-                                Some(ItemStack::new("minecraft:stick", 1));
-                        });
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let record = game.server.players.get_mut(key).unwrap();
+                    let selected = record.common.selected;
+                    record.common.inventory[selected] = Some(ItemStack::new("minecraft:stick", 1));
                     finish_projectile_death(game, lp, 41);
                     let seen = seen.lock().unwrap();
                     assert_eq!(seen.deaths.len(), 1);

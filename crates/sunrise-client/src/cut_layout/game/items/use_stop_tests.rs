@@ -3,7 +3,7 @@ use super::item_use::interact_vibration_tests::with_game;
 fn push_guest(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     mut guest: sunrise_sim::lan::guest::Guest,
-) {
+) -> sunrise_sim::lan::PlayerKey {
     let server = &mut game.server;
     guest.player = sunrise_sim::lan::PlayerSlab::allocate(
         &mut server.players,
@@ -16,6 +16,7 @@ fn push_guest(
         },
     )
     .unwrap();
+    let key = guest.player;
     server
         .lan
         .as_mut()
@@ -23,6 +24,7 @@ fn push_guest(
         .hub
         .guests
         .push(guest, &mut server.players);
+    key
 }
 
 #[test]
@@ -78,8 +80,9 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
             player.uuid = guest_uuid;
             player.permission = 4;
             player.position = [21.5, 70.0, -8.25];
-            player.inventory[0] = Some(ItemStack::new(item, 1));
-            push_guest(game, player);
+            let key = push_guest(game, player);
+            game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                Some(ItemStack::new(item, 1));
             game.as_player(lp, 1, |g, lp| assert!(g.start_using_item(lp)));
             match action {
                 0 => game.lan_guest_packet(
@@ -250,9 +253,10 @@ fn swap_with_emptied_used_slot_clears_silently() {
     let lines = with_game("minecraft:golden_apple", |game| {
         game.with_turn(|game, lp| {
             open_to_lan(game, lp);
-            let mut player = guest(1);
-            player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
-            push_guest(game, player);
+            let player = guest(1);
+            let key = push_guest(game, player);
+            game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                Some(ItemStack::new("minecraft:golden_apple", 1));
             game.as_player(lp, 1, |g, lp| {
                 assert!(g.start_using_item(lp));
                 *g.held_mut(&mut lp.common) = None;
@@ -338,8 +342,9 @@ fn nether_portal_stops_use_in_target_level() {
                     lp.common.lv.world.set(8, 70, 8, portal).unwrap();
                     let mut player = guest(1);
                     player.position = [8.5, 70.0, 8.5];
-                    player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
-                    push_guest(game, player);
+                    let key = push_guest(game, player);
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                        Some(ItemStack::new("minecraft:golden_apple", 1));
                     game.as_player(lp, 1, |g, lp| assert!(g.start_using_item(lp)))
                         .unwrap();
                     let plan = game.portal_plan(

@@ -92,6 +92,14 @@ fn api(stack: &ItemStack) -> Option<mod_api::ItemStack> {
     Some(stack.try_into_api().unwrap())
 }
 
+/// Guest 12's player record, where its items live.
+fn record<'a>(
+    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+) -> &'a mut sunrise_gameplay::game::server_side::PlayerRecord {
+    let host = game.server.lan.as_ref().unwrap();
+    game.server.players.by_conn_mut(host, 12).unwrap()
+}
+
 fn take(heard: &Mutex<Heard>) -> Heard {
     std::mem::take(&mut *heard.lock().unwrap())
 }
@@ -129,11 +137,9 @@ fn a_players_hotbar_selection_pickup_and_helmet_are_each_one_change() {
             );
 
             // Selecting hotbar slot 1, which holds a sword, moves it into the main hand.
-            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update(0, |g| {
-                g.inventory[1] = Some(sword.clone());
-                g.selected = 1;
-            });
+            let held = record(game);
+            held.common.inventory[1] = Some(sword.clone());
+            held.common.selected = 1;
             game.tick_guests(lp);
             assert_eq!(
                 take(heard),
@@ -141,8 +147,7 @@ fn a_players_hotbar_selection_pickup_and_helmet_are_each_one_change() {
             );
 
             // Back to the empty slot 0, then a stone picked up into it.
-            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update(0, |g| g.selected = 0);
+            record(game).common.selected = 0;
             game.tick_guests(lp);
             assert_eq!(
                 take(heard),
@@ -158,8 +163,7 @@ fn a_players_hotbar_selection_pickup_and_helmet_are_each_one_change() {
                     .is_none()
             );
 
-            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update(0, |g| g.inventory[0] = Some(stone.clone()));
+            record(game).common.inventory[0] = Some(stone.clone());
             game.tick_guests(lp);
             assert_eq!(
                 take(heard),
@@ -167,17 +171,14 @@ fn a_players_hotbar_selection_pickup_and_helmet_are_each_one_change() {
             );
 
             // A helmet put on from the inventory screen (`armor` runs head to feet).
-            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update(0, |g| g.armor[0] = Some(helmet.clone()));
+            record(game).common.armor[0] = Some(helmet.clone());
             game.tick_guests(lp);
             assert_eq!(take(heard), player(EquipmentSlot::Head, None, api(&helmet)));
 
             // Body and saddle slots follow vanilla `PlayerEquipment` / `EquipmentSlot.VALUES`.
-            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update(0, |g| {
-                g.equipment[BODY] = Some(body.clone());
-                g.equipment[SADDLE] = Some(saddle.clone());
-            });
+            let worn = record(game);
+            worn.common.equipment[BODY] = Some(body.clone());
+            worn.common.equipment[SADDLE] = Some(saddle.clone());
             game.tick_guests(lp);
             assert_eq!(
                 take(heard),
@@ -212,11 +213,9 @@ fn item_use_completion_reports_equipment_change_in_same_server_tick() {
     with_counter(true, |game, heard| {
         game.with_turn(|game, lp| {
             let apple = ItemStack::new("minecraft:golden_apple", 1);
-            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update(0, |g| {
-                g.inventory[0] = Some(apple.clone());
-                g.selected = 0;
-            });
+            let held = record(game);
+            held.common.inventory[0] = Some(apple.clone());
+            held.common.selected = 0;
             game.tick_guests(lp);
             assert_eq!(
                 take(heard),
@@ -235,13 +234,13 @@ fn item_use_completion_reports_equipment_change_in_same_server_tick() {
                 game.tick_guests(lp);
             }
             assert_eq!(take(heard), Heard::new());
-            assert!(game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0].is_some());
+            assert!(record(game).common.inventory[0].is_some());
 
             // On the final use tick, `tick_using` finishes consuming the apple and
             // `detect_guest_equipment_updates` reports the emptied MainHand in the
             // same server tick, before dropping the empty history box.
             game.tick_guests(lp);
-            assert!(game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0].is_none());
+            assert!(record(game).common.inventory[0].is_none());
             assert_eq!(
                 take(heard),
                 player(EquipmentSlot::MainHand, api(&apple), None)
@@ -269,11 +268,11 @@ fn spectator_touching_unloaded_chunk_skips_equipment_change_hook() {
         game.with_turn(|game, lp| {
             let helmet = ItemStack::new("minecraft:iron_helmet", 1);
             lp.common.lv.world.chunks.clear();
+            record(game).common.armor[0] = Some(helmet.clone());
             let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
             guests.update(0, |g| {
                 g.game_mode = SPECTATOR;
                 g.position = [8.5, 64.0, 8.5];
-                g.armor[0] = Some(helmet.clone());
             });
 
             // Spectator touching an unloaded chunk skips `ServerPlayer.doTick`'s
@@ -315,12 +314,10 @@ fn spectator_touching_unloaded_chunk_skips_equipment_change_hook() {
 fn players_advance_equipment_history_without_a_subscriber() {
     with_counter(false, |game, heard| {
         game.with_turn(|game, lp| {
-            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update(0, |g| {
-                g.inventory[1] = Some(ItemStack::new("minecraft:iron_sword", 1));
-                g.selected = 1;
-                g.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
-            });
+            let worn = record(game);
+            worn.common.inventory[1] = Some(ItemStack::new("minecraft:iron_sword", 1));
+            worn.common.selected = 1;
+            worn.common.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
             game.tick_guests(lp);
             assert_eq!(take(heard), Heard::new());
             assert!(

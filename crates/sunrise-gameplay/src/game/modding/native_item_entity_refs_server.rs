@@ -689,21 +689,16 @@ mod tests {
                     let guest = game.player(lp, 12).unwrap();
                     let set_first = |game: &mut crate::game::ServerGame<'_>,
                                      first: Option<ItemStack>| {
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .update_guest(12, |g| {
-                                g.inventory.fill(stone());
-                                g.offhand = stone();
-                                g.inventory[0] = first;
-                            })
-                            .unwrap();
+                        let host = game.server.lan.as_ref().unwrap();
+                        let common = &mut game.server.players.by_conn_mut(host, 12).unwrap().common;
+                        common.inventory.fill(stone());
+                        common.offhand = stone();
+                        common.inventory[0] = first;
                     };
                     let first = |game: &crate::game::ServerGame<'_>| {
-                        let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                        guest.inventory[0]
+                        let host = game.server.lan.as_ref().unwrap();
+                        let record = game.server.players.by_conn(host, 12).unwrap();
+                        record.common.inventory[0]
                             .as_ref()
                             .map(|s| (String::from(&*s.item), s.count))
                     };
@@ -782,9 +777,12 @@ mod tests {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let (dead, living) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
                 let held = |game: &crate::game::ServerGame<'_>, conn: u32| {
-                    let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
+                    let host = game.server.lan.as_ref().unwrap();
+                    let guest = host.hub.guest(conn).unwrap();
+                    let record = game.server.players.by_conn(host, conn).unwrap();
                     (
-                        guest
+                        record
+                            .common
                             .inventory
                             .iter()
                             .flatten()

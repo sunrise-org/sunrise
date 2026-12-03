@@ -1,7 +1,9 @@
 //! A remote player: connection, position, chunk and entity views, and the
 //! player state (inventory, health, game mode) that the host's gameplay code
 //! operates on when it acts for them.
-use super::{Joined, PlayerKey, PlayerSender, entity::Tracker};
+use super::{
+    GuestView, Joined, PlayerKey, PlayerParts, PlayerPartsRef, PlayerSender, entity::Tracker,
+};
 use crate::item_sync::net_stack::network_stack_projecting;
 pub use crate::item_sync::net_stack::{
     canonicalize_stack_patch, firework_components, stack_to_network, stack_to_network_projecting,
@@ -431,27 +433,8 @@ pub struct Guest {
         Vec<crate::health::HurtRecord>,
         Vec<crate::health::AttackRecord>,
     )>,
-    /// The 36 inventory slots (hotbar first), armor (head..feet) and off hand.
-    pub inventory: Vec<Option<ItemStack>>,
-    pub armor: [Option<ItemStack>; 4],
-    /// Armor as of this player's last `collectEquipmentChanges` look; swapped
-    /// with `armor` so each player compares against their own snapshot.
-    pub location_armor: [Option<ItemStack>; 4],
-    pub offhand: Option<ItemStack>,
-    /// `EquipmentSlot.BODY` and `SADDLE`, kept and saved like `Game::equipment`.
-    pub equipment: sunrise_items::equipment::Equipment,
     /// Converted tracking stacks, invalidated when their full source stack changes.
     pub equipment_cache: super::equipment_cache::EquipmentCache,
-    pub selected: usize,
-    /// The active menu's cursor. The inventory menu keeps its own while another menu is open.
-    pub carried: Option<ItemStack>,
-    pub(super) inactive_inventory_carried: Option<ItemStack>,
-    /// The inventory menu's crafting grid (2x2) and its result
-    /// (`InventoryMenu.craftSlots`, `resultSlots`), which the game computes.
-    pub craft_grid: [Option<ItemStack>; 4],
-    pub craft_result: Option<ItemStack>,
-    /// The ender chest inventory (`PlayerEnderChestContainer`, 27 slots).
-    pub ender_items: Vec<Option<ItemStack>>,
     /// What a native mod's menu shows (`Slots::Native`), while one is open.
     pub native_menu: Vec<Option<ItemStack>>,
     pub health: f32,
@@ -631,21 +614,20 @@ pub struct LiveGuestView<'a> {
 
 impl<'a> LiveGuestView<'a> {
     /// Read a guest whose body and inventory are not on loan.
-    pub fn from_guest(guest: &'a Guest) -> Self {
-        let motion = guest.motion.as_deref();
+    pub fn from_guest(guest: GuestView<'a>) -> Self {
+        let row = guest.row;
+        let motion = row.motion.as_deref();
         Self {
-            uuid: guest.uuid,
-            position: guest.position,
-            eye_height: motion.map_or_else(
-                || guest.eye_height(),
-                |m| f64::from(m.dimensions.eye_height),
-            ),
-            creative: guest.creative(),
-            spectator: guest.spectator(),
+            uuid: row.uuid,
+            position: row.position,
+            eye_height: motion
+                .map_or_else(|| row.eye_height(), |m| f64::from(m.dimensions.eye_height)),
+            creative: row.creative(),
+            spectator: row.spectator(),
             motion,
-            inventory: &guest.inventory,
-            selected: guest.selected,
-            offhand: guest.offhand.as_ref(),
+            inventory: guest.player.items.inventory,
+            selected: guest.player.selected,
+            offhand: guest.player.items.offhand.as_ref(),
         }
     }
 
@@ -656,11 +638,7 @@ impl<'a> LiveGuestView<'a> {
 
     /// `Player.isWithinBlockInteractionRange(pos, buffer)` with the body's live attribute.
     pub fn within_block_range(&self, pos: [i32; 3], buffer: f64) -> bool {
-        let range = self
-            .motion
-            .and_then(|m| m.attribute("minecraft:block_interaction_range").ok())
-            .unwrap_or(if self.creative { 5.0 } else { 4.5 });
-        within_block_range(self.eye(), range + buffer, pos)
+        block_reach(self.motion, self.creative, self.eye(), pos, buffer)
     }
 
     /// The body's block reach, then a mod's `block_interaction_range` answer.
@@ -724,52 +702,55 @@ impl Guest {
     }
 
     /// Allocate the next protocol window and a non-reusable menu identity.
-    pub fn next_menu_window(&mut self) -> i32 {
+    pub fn next_menu_window(&mut self, player: &mut PlayerParts<'_>) -> i32 {
         self.next_container_counter();
         self.menu_generation = menu_generation();
-        self.inactive_inventory_carried = self.carried.take();
+        *player.inactive_inventory_carried = player.items.carried.take();
         self.open_carried_sent = Some((self.next_window, None));
         self.next_window
     }
 
     /// The wire window and its parked cursor, before a transactional replacement.
     /// The guest's active cursor is saved with their inventory through its loan.
-    pub fn menu_before_replacement(&self) -> impl FnOnce(&mut Self) + use<> {
+    pub fn menu_before_replacement(
+        &self,
+        player: PlayerPartsRef<'_>,
+    ) -> impl FnOnce(&mut Guest, &mut PlayerParts<'_>) + use<> {
         let menu = self.menu.clone();
         let native = self.native_menu.clone();
         let window = self.next_window;
         let generation = self.menu_generation;
-        let inactive = self.inactive_inventory_carried.clone();
+        let inactive = player.inactive_inventory_carried.clone();
         let sent = self.open_carried_sent.clone();
-        move |guest| {
+        move |guest, parts| {
             guest.menu = menu;
             guest.native_menu = native;
             guest.next_window = window;
             guest.menu_generation = generation;
-            guest.inactive_inventory_carried = inactive;
+            *parts.inactive_inventory_carried = inactive;
             guest.open_carried_sent = sent;
         }
     }
 
     /// Retire an open menu, returning its carried stack for `AbstractContainerMenu.removed`.
-    pub fn close_menu_cursor(&mut self, window: i32) -> Option<ItemStack> {
+    pub fn close_menu_cursor(
+        &mut self,
+        player: &mut PlayerParts<'_>,
+        window: i32,
+    ) -> Option<ItemStack> {
         self.open_carried_sent.take_if(|(id, _)| *id == window)?;
-        std::mem::replace(&mut self.carried, self.inactive_inventory_carried.take())
+        std::mem::replace(
+            player.items.carried,
+            player.inactive_inventory_carried.take(),
+        )
     }
 
-    pub fn take_inventory_carried(&mut self) -> Option<ItemStack> {
+    pub fn take_inventory_carried(&self, player: &mut PlayerParts<'_>) -> Option<ItemStack> {
         if self.open_carried_sent.is_some() {
-            self.inactive_inventory_carried.take()
+            player.inactive_inventory_carried.take()
         } else {
-            self.carried.take()
+            player.items.carried.take()
         }
-    }
-
-    /// `Player.remove` removes both menus, dropping both cursors.
-    pub fn take_menu_cursors(&mut self) -> impl Iterator<Item = ItemStack> {
-        [self.inactive_inventory_carried.take(), self.carried.take()]
-            .into_iter()
-            .flatten()
     }
 
     pub(super) fn acknowledge_menu_cursor(&mut self, window: i32, carried: Option<ItemStack>) {
@@ -1041,18 +1022,7 @@ impl Guest {
             carried_hit: None,
             saved_vehicle: None,
             logs_kept: None,
-            inventory: vec![None; 36],
-            armor: [None, None, None, None],
-            location_armor: [None, None, None, None],
-            offhand: None,
-            equipment: Default::default(),
             equipment_cache: Default::default(),
-            selected: 0,
-            carried: None,
-            inactive_inventory_carried: None,
-            craft_grid: Default::default(),
-            craft_result: None,
-            ender_items: vec![None; 27],
             native_menu: Vec::new(),
             health: 20.0,
             saved_absorption: None,
@@ -1466,7 +1436,11 @@ impl Guest {
     /// `Player.isWithinBlockInteractionRange(pos, buffer)` for the guest, using
     /// its body's eye height and current `block_interaction_range` attribute.
     pub fn within_block_range(&self, pos: [i32; 3], buffer: f64) -> bool {
-        LiveGuestView::from_guest(self).within_block_range(pos, buffer)
+        let motion = self.motion.as_deref();
+        let eye_height =
+            motion.map_or_else(|| self.eye_height(), |m| f64::from(m.dimensions.eye_height));
+        let [x, y, z] = self.position;
+        block_reach(motion, self.creative(), [x, y + eye_height, z], pos, buffer)
     }
     /// [`Self::within_block_range`], then a mod's `block_interaction_range` answer.
     /// Menu validity and sign editing use a `buffer` of 4.0; block use and break
@@ -1477,7 +1451,9 @@ impl Guest {
         pos: [i32; 3],
         buffer: f64,
     ) -> bool {
-        LiveGuestView::from_guest(self).within_interaction_range(context, pos, buffer)
+        let mut within = self.within_block_range(pos, buffer);
+        native_block_interaction_range(context, self.uuid, block_pos(pos), buffer, &mut within);
+        within
     }
     /// Where the guest's eyes are: its feet raised by its pose's eye height.
     pub fn eye(&self) -> [f64; 3] {
@@ -1487,64 +1463,58 @@ impl Guest {
             self.position[2],
         ]
     }
-    /// The inventory menu's 46 slots (ServerPlayer.inventoryMenu): 0 crafting
-    /// result, 1..=4 crafting grid, 5..=8 armor, 9..=35 main, 36..=44 hotbar,
-    /// 45 off hand.
-    pub fn menu_slot(&self, slot: usize) -> Option<ItemStack> {
-        match slot {
-            0 => self.craft_result.clone(),
-            1..=4 => self.craft_grid[slot - 1].clone(),
-            5..=8 => self.armor[slot - 5].clone(),
-            9..=35 => self.inventory.get(slot).cloned().flatten(),
-            36..=44 => self.inventory.get(slot - 36).cloned().flatten(),
-            45 => self.offhand.clone(),
-            _ => None,
-        }
-    }
     /// The open menu's packets told the client every inventory slot: the
     /// inventory menu's own sync has nothing to add. Sent again, it could land
     /// on clicks the client has predicted since.
-    pub fn inventory_told(&mut self) {
+    pub fn inventory_told(&mut self, player: PlayerPartsRef<'_>) {
         for slot in 9..45 {
-            self.menu_sent[slot] = self.menu_slot(slot);
+            self.menu_sent[slot] = player.menu_slot(slot);
         }
     }
     /// The same for the armour and off hand, which a mod menu type with
     /// `player_equipment` shows.
-    pub fn equipment_told(&mut self) {
+    pub fn equipment_told(&mut self, player: PlayerPartsRef<'_>) {
         for slot in [5, 6, 7, 8, 45] {
-            self.menu_sent[slot] = self.menu_slot(slot);
+            self.menu_sent[slot] = player.menu_slot(slot);
         }
     }
     /// `ServerPlayer.drop(boolean)`: `setRemoteSlot` on the selected hotbar
     /// slot of the open menu (the inventory menu without one) records what the
     /// dropping client already predicted, so the next broadcast sends the slot
     /// again once it changes back (a pickup refilling the stack).
-    pub fn told_selected(&mut self) {
-        let slot = 36 + self.selected;
-        self.menu_sent[slot] = self.menu_slot(slot);
-        let told = self.inventory.get(self.selected).cloned().flatten();
+    pub fn told_selected(&mut self, player: PlayerPartsRef<'_>) {
+        let slot = 36 + player.selected;
+        self.menu_sent[slot] = player.menu_slot(slot);
+        let told = player
+            .items
+            .inventory
+            .get(player.selected)
+            .cloned()
+            .flatten();
         if let Some(m) = self.menu.as_mut()
             && m.player_slots() != 0
         {
-            let at = m.size + 27 + self.selected;
+            let at = m.size + 27 + player.selected;
             if m.sent.len() <= at {
                 m.sent.resize(at + 1, None);
             }
             m.sent[at] = told;
         }
     }
-    pub fn set_menu_slot(&mut self, slot: usize, item: Option<ItemStack>) {
-        match slot {
-            0 => self.craft_result = item,
-            1..=4 => self.craft_grid[slot - 1] = item,
-            5..=8 => self.armor[slot - 5] = item,
-            9..=35 => self.inventory[slot] = item,
-            36..=44 => self.inventory[slot - 36] = item,
-            45 => self.offhand = item,
-            _ => {}
-        }
-    }
+}
+
+/// `Player.isWithinBlockInteractionRange(pos, buffer)` with the body's live attribute.
+fn block_reach(
+    motion: Option<&PlayerMotion>,
+    creative: bool,
+    eye: [f64; 3],
+    pos: [i32; 3],
+    buffer: f64,
+) -> bool {
+    let range = motion
+        .and_then(|m| m.attribute("minecraft:block_interaction_range").ok())
+        .unwrap_or(if creative { 5.0 } else { 4.5 });
+    within_block_range(eye, range + buffer, pos)
 }
 
 /// Encode a live stack, dropping component patch rows already in its prototype.
@@ -1604,24 +1574,6 @@ pub fn within_block_range(eye: [f64; 3], range: f64, pos: [i32; 3]) -> bool {
         })
         .sum::<f64>()
         < range * range
-}
-
-impl crate::menu::MenuGuest for Guest {
-    fn uuid(&self) -> u128 {
-        self.uuid
-    }
-    fn native_menu(&self) -> &[Option<ItemStack>] {
-        &self.native_menu
-    }
-    fn inventory(&self) -> &[Option<ItemStack>] {
-        &self.inventory
-    }
-    fn armor(&self) -> &[Option<ItemStack>; 4] {
-        &self.armor
-    }
-    fn offhand(&self) -> &Option<ItemStack> {
-        &self.offhand
-    }
 }
 
 #[cfg(test)]
@@ -1951,13 +1903,14 @@ mod tests {
             [0.5, 64.0, 0.5],
             0,
         );
-        guest.selected = 3;
-        guest.inventory[3] = Some(ItemStack::new("minecraft:netherrack", 63));
-        guest.told_selected();
+        let mut record = crate::lan::TestRecord::new();
+        record.selected = 3;
+        record.inventory[3] = Some(ItemStack::new("minecraft:netherrack", 63));
+        guest.told_selected(record.view());
         // Dropping one is already known to the client (63); the pickup that
         // refills the slot must then differ from `menu_sent` and be sent.
         assert_eq!(guest.menu_sent[39].as_ref().map(|s| s.count), Some(63));
-        guest.inventory[3].as_mut().unwrap().count = 64;
-        assert_ne!(guest.menu_sent[39], guest.menu_slot(39));
+        record.inventory[3].as_mut().unwrap().count = 64;
+        assert_ne!(guest.menu_sent[39], record.view().menu_slot(39));
     }
 }

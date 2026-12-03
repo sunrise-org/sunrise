@@ -1041,12 +1041,10 @@ pub(crate) mod tests {
                                 .unwrap();
                             let inventory = game
                                 .server
-                                .lan
-                                .as_ref()
+                                .players
+                                .by_conn(game.server.lan.as_ref().unwrap(), 12)
                                 .unwrap()
-                                .hub
-                                .guest(12)
-                                .unwrap()
+                                .common
                                 .inventory
                                 .clone();
                             game.guest_command(lp, 12, "/set stone", None);
@@ -1064,12 +1062,10 @@ pub(crate) mod tests {
                             assert_eq!(heard[13].1.argument("value"), Some(&Value::Integer(17)));
                             assert_eq!(
                                 game.server
-                                    .lan
-                                    .as_ref()
+                                    .players
+                                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
                                     .unwrap()
-                                    .hub
-                                    .guest(12)
-                                    .unwrap()
+                                    .common
                                     .inventory,
                                 inventory
                             );

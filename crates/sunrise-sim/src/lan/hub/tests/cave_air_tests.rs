@@ -20,7 +20,7 @@ fn a_guest_hovering_in_cave_air_is_kicked_for_flying() {
     let air = registry.default_state("minecraft:air").unwrap();
     let cave_air = registry.default_state("minecraft:cave_air").unwrap();
     let stone = registry.default_state("minecraft:stone").unwrap();
-    let (mut hub, _rx) = hub_with_a_guest();
+    let (mut hub, _rx, slab) = hub_with_a_guest();
     // The hub's state table knows the real air blocks, as the game's does.
     hub.encoder = ChunkEncoder::new(
         facts
@@ -84,6 +84,7 @@ fn a_guest_hovering_in_cave_air_is_kicked_for_flying() {
         Hearing::Heard,
         &ctx,
         &mut events,
+        &slab,
     );
     assert!(hub.guests[0].client_is_floating);
     // getMaximumFlyingTicks(0.08) is 80: the 81st tick is the one that kicks.

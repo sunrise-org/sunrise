@@ -325,7 +325,15 @@ fn player_pong_observes_order_and_sends_typed_ping() {
         let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
         assert_eq!(guest.latency.load(Ordering::Relaxed), 37);
         let respawning = std::env::var(CHILD).as_deref() == Ok("respawning");
-        assert_eq!(guest.selected, if respawning { 0 } else { 4 });
+        assert_eq!(
+            game.server
+                .players
+                .get(guest.player)
+                .unwrap()
+                .common
+                .selected,
+            if respawning { 0 } else { 4 }
+        );
         assert_eq!(guest.last_action_tick, if respawning { 7 } else { 123 });
         assert!(guest.inbox.is_empty());
     });

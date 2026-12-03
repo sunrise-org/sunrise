@@ -2,14 +2,74 @@ use super::lan::LanHost;
 use crate::game::server_side::{ServerPlayer, ServerTurn};
 use std::{marker::PhantomData, num::NonZeroU32};
 use sunrise_gameplay_common::game::CommonPlayer;
+use sunrise_items::{equipment::Equipment, items::ItemStack};
 pub use sunrise_sim::lan::PlayerKey;
-use sunrise_sim::lan::{ActorIdentity, GuestLink, PlayerSlab, SlabFull};
+use sunrise_sim::lan::{
+    ActorIdentity, ENDER_SLOTS, GuestLink, INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerParts,
+    PlayerPartsRef, PlayerRecords, PlayerSlab, SlabFull,
+};
 
 /// A player's two boxes: in its slot between actions, in the turn while it acts.
 #[derive(Default)]
 pub struct PlayerRecord {
     pub common: Box<CommonPlayer>,
     pub server: Box<ServerPlayer>,
+}
+
+impl PlayerRecord {
+    /// A joining guest's record: INVENTORY_SLOTS inventory, ENDER_SLOTS ender chest.
+    pub fn for_guest() -> Self {
+        let mut record = Self::default();
+        record.common.inventory = vec![None; INVENTORY_SLOTS];
+        record.server.ender_items = vec![None; ENDER_SLOTS];
+        record
+    }
+
+    pub fn parts(&mut self) -> PlayerParts<'_> {
+        turn_parts(&mut self.common, &mut self.server)
+    }
+
+    pub fn view(&self) -> PlayerPartsRef<'_> {
+        turn_view(&self.common, &self.server)
+    }
+}
+
+/// A player's item state out of its two boxes, wherever they are.
+pub fn turn_parts<'a>(
+    common: &'a mut CommonPlayer,
+    server: &'a mut ServerPlayer,
+) -> PlayerParts<'a> {
+    PlayerParts {
+        items: ItemsMut {
+            inventory: &mut common.inventory,
+            armor: &mut common.armor,
+            offhand: &mut common.offhand,
+            equipment: &mut common.equipment,
+            carried: &mut common.carried,
+        },
+        selected: &mut common.selected,
+        craft2: &mut server.craft2,
+        craft2_result: &mut server.craft2_result,
+        inactive_inventory_carried: &mut server.inactive_inventory_carried,
+        ender: &mut server.ender_items,
+    }
+}
+
+pub fn turn_view<'a>(common: &'a CommonPlayer, server: &'a ServerPlayer) -> PlayerPartsRef<'a> {
+    PlayerPartsRef {
+        items: ItemsRef {
+            inventory: &common.inventory,
+            armor: &common.armor,
+            offhand: &common.offhand,
+            equipment: &common.equipment,
+            carried: &common.carried,
+        },
+        selected: common.selected,
+        craft2: &server.craft2,
+        craft2_result: &server.craft2_result,
+        inactive_inventory_carried: &server.inactive_inventory_carried,
+        ender: &server.ender_items,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -701,7 +761,7 @@ impl Players {
 
 impl PlayerSlab for Players {
     fn allocate(&mut self, identity: ActorIdentity) -> Result<PlayerKey, SlabFull> {
-        self.allocate_with(identity, PlayerRecord::default())
+        self.allocate_with(identity, PlayerRecord::for_guest())
     }
 
     fn is_live(&self, key: PlayerKey) -> bool {
@@ -716,6 +776,188 @@ impl PlayerSlab for Players {
 
     fn link(&self, key: PlayerKey) -> Option<GuestLink> {
         self.live(key).map(|(_, meta)| meta.link)
+    }
+}
+
+/// Home and suspended records; an acting record is in the turn boxes, so these give none for it.
+impl PlayerRecords for Players {
+    fn parts(&mut self, key: PlayerKey) -> Option<PlayerParts<'_>> {
+        self.get_mut(key).map(PlayerRecord::parts)
+    }
+
+    fn view(&self, key: PlayerKey) -> Option<PlayerPartsRef<'_>> {
+        self.get(key).map(PlayerRecord::view)
+    }
+}
+
+/// Every record, the acting one through the turn boxes.
+pub struct ServerPlayers<'a> {
+    players: &'a mut Players,
+    actor: Option<(PlayerKey, &'a mut CommonPlayer, &'a mut ServerPlayer)>,
+}
+
+impl<'a> ServerPlayers<'a> {
+    /// `common` and `server` are the turn's boxes; they hold the record of `players.actor()`.
+    pub fn new(
+        players: &'a mut Players,
+        common: &'a mut CommonPlayer,
+        server: &'a mut ServerPlayer,
+    ) -> Self {
+        let actor = players.actor().map(|key| (key, common, server));
+        Self { players, actor }
+    }
+
+    /// Outside any player action: `players.actor()` is none.
+    pub fn at_rest(players: &'a mut Players) -> Self {
+        debug_assert!(players.actor().is_none(), "a player is acting");
+        Self {
+            players,
+            actor: None,
+        }
+    }
+}
+
+impl PlayerSlab for ServerPlayers<'_> {
+    fn allocate(&mut self, identity: ActorIdentity) -> Result<PlayerKey, SlabFull> {
+        self.players.allocate(identity)
+    }
+
+    fn is_live(&self, key: PlayerKey) -> bool {
+        self.players.is_live(key)
+    }
+
+    fn set_link(&mut self, key: PlayerKey, link: GuestLink) {
+        self.players.set_link(key, link);
+    }
+
+    fn link(&self, key: PlayerKey) -> Option<GuestLink> {
+        self.players.link(key)
+    }
+}
+
+impl PlayerRecords for ServerPlayers<'_> {
+    fn parts(&mut self, key: PlayerKey) -> Option<PlayerParts<'_>> {
+        match &mut self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_parts(common, server)),
+            _ => self.players.parts(key),
+        }
+    }
+
+    fn view(&self, key: PlayerKey) -> Option<PlayerPartsRef<'_>> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_view(common, server)),
+            _ => self.players.view(key),
+        }
+    }
+}
+
+/// Every record for reading, the acting one through the turn boxes; it lends no mutable parts.
+pub struct ServerPlayersRef<'a> {
+    players: &'a Players,
+    actor: Option<(PlayerKey, &'a CommonPlayer, &'a ServerPlayer)>,
+}
+
+impl<'a> ServerPlayersRef<'a> {
+    /// `common` and `server` are the turn's boxes; they hold the record of `players.actor()`.
+    pub fn new(players: &'a Players, common: &'a CommonPlayer, server: &'a ServerPlayer) -> Self {
+        let actor = players.actor().map(|key| (key, common, server));
+        Self { players, actor }
+    }
+}
+
+impl PlayerRecords for ServerPlayersRef<'_> {
+    fn parts(&mut self, _key: PlayerKey) -> Option<PlayerParts<'_>> {
+        None
+    }
+
+    fn view(&self, key: PlayerKey) -> Option<PlayerPartsRef<'_>> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_view(common, server)),
+            _ => self.players.view(key),
+        }
+    }
+}
+
+/// One record's item state copied out during a click and written back by `land`.
+pub struct ClickRecord {
+    key: PlayerKey,
+    inventory: Vec<Option<ItemStack>>,
+    armor: [Option<ItemStack>; 4],
+    offhand: Option<ItemStack>,
+    equipment: Equipment,
+    carried: Option<ItemStack>,
+    selected: usize,
+    craft2: [Option<ItemStack>; 4],
+    craft2_result: Option<ItemStack>,
+    inactive_inventory_carried: Option<ItemStack>,
+    ender: Vec<Option<ItemStack>>,
+}
+
+impl ClickRecord {
+    pub fn copy_of(key: PlayerKey, record: PlayerPartsRef<'_>) -> Self {
+        Self {
+            key,
+            inventory: record.items.inventory.to_vec(),
+            armor: record.items.armor.clone(),
+            offhand: record.items.offhand.clone(),
+            equipment: record.items.equipment.clone(),
+            carried: record.items.carried.clone(),
+            selected: record.selected,
+            craft2: record.craft2.clone(),
+            craft2_result: record.craft2_result.clone(),
+            inactive_inventory_carried: record.inactive_inventory_carried.clone(),
+            ender: record.ender.to_vec(),
+        }
+    }
+
+    /// Writes the item state back over the record it was copied from.
+    pub fn land(self, record: &mut PlayerParts<'_>) {
+        *record.items.inventory = self.inventory;
+        *record.items.armor = self.armor;
+        *record.items.offhand = self.offhand;
+        *record.items.equipment = self.equipment;
+        *record.items.carried = self.carried;
+        *record.selected = self.selected;
+        *record.craft2 = self.craft2;
+        *record.craft2_result = self.craft2_result;
+        *record.inactive_inventory_carried = self.inactive_inventory_carried;
+        *record.ender = self.ender;
+    }
+}
+
+impl PlayerRecords for ClickRecord {
+    fn parts(&mut self, key: PlayerKey) -> Option<PlayerParts<'_>> {
+        (key == self.key).then_some(PlayerParts {
+            items: ItemsMut {
+                inventory: &mut self.inventory,
+                armor: &mut self.armor,
+                offhand: &mut self.offhand,
+                equipment: &mut self.equipment,
+                carried: &mut self.carried,
+            },
+            selected: &mut self.selected,
+            craft2: &mut self.craft2,
+            craft2_result: &mut self.craft2_result,
+            inactive_inventory_carried: &mut self.inactive_inventory_carried,
+            ender: &mut self.ender,
+        })
+    }
+
+    fn view(&self, key: PlayerKey) -> Option<PlayerPartsRef<'_>> {
+        (key == self.key).then_some(PlayerPartsRef {
+            items: ItemsRef {
+                inventory: &self.inventory,
+                armor: &self.armor,
+                offhand: &self.offhand,
+                equipment: &self.equipment,
+                carried: &self.carried,
+            },
+            selected: self.selected,
+            craft2: &self.craft2,
+            craft2_result: &self.craft2_result,
+            inactive_inventory_carried: &self.inactive_inventory_carried,
+            ender: &self.ender,
+        })
     }
 }
 

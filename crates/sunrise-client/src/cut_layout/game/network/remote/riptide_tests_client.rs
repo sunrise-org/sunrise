@@ -76,9 +76,19 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     g.on_ground = grounded;
                                     g.rests_on_ground = grounded;
                                     g.motion = None;
-                                    g.inventory[0] = Some(stack.clone());
                                 })
                                 .unwrap();
+                                let key = server
+                                    .server
+                                    .lan
+                                    .as_ref()
+                                    .unwrap()
+                                    .hub
+                                    .guest(OWNER)
+                                    .unwrap()
+                                    .player;
+                                server.server.players.get_mut(key).unwrap().common.inventory[0] =
+                                    Some(stack.clone());
                                 server
                                     .as_player(lp, OWNER, |game, lp| {
                                         assert!(

@@ -1,4 +1,4 @@
-use crate::game::server_side::lan::LanSettings;
+use crate::game::server_side::{PlayerRecord, lan::LanSettings};
 use std::sync::{
     Arc,
     atomic::{AtomicI32, AtomicUsize},
@@ -106,7 +106,7 @@ pub fn add_fixture_guest(game: &mut crate::game::ServerGame<'_>, id: u32) {
                 fake: false,
                 name: format!("guest{id}").into(),
             },
-            Default::default(),
+            PlayerRecord::for_guest(),
         )
         .unwrap();
     let mut guest = Guest::new(
@@ -150,7 +150,7 @@ pub fn list_guest(game: &mut crate::game::ServerGame<'_>, mut guest: Guest) {
                 fake: false,
                 name: guest.name.as_str().into(),
             },
-            Default::default(),
+            PlayerRecord::for_guest(),
         )
         .unwrap();
     game.server
@@ -350,7 +350,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
             })
             .unwrap();
             // A new body clears what the body was given, and only that.
-            game.install_guest_body(12, |g| g.motion = None).unwrap();
+            game.install_guest_body(12, |g, _| g.motion = None).unwrap();
             let host = game.server.lan.as_ref().unwrap();
             let play = game.server.players.by_conn(host, 12).unwrap();
             assert_fresh_body(&play.common, &play.server);
@@ -414,7 +414,7 @@ fn a_guests_combat_record_lives_in_its_boxes() {
             })
             .unwrap();
             assert_eq!(credit(game, lp), Some(7));
-            game.install_guest_body(12, |g| g.motion = None).unwrap();
+            game.install_guest_body(12, |g, _| g.motion = None).unwrap();
             assert!(game.guest_combat_record(lp, 12).is_none());
             game.as_player(lp, 12, |_, lp| {
                 assert!(lp.pl.combat.0.player_credit(at).is_none())
@@ -424,8 +424,7 @@ fn a_guests_combat_record_lives_in_its_boxes() {
     });
 }
 
-/// A player a nested turn puts aside keeps its own items in its own hub row, its body in its own
-/// row and its boxes in its own slot; the host's wait in the row of the guest in place.
+/// A player a nested turn puts aside keeps its own items in its own boxes, and its body in its own row.
 #[test]
 #[ignore = "daily"]
 fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
@@ -434,30 +433,32 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
         game.with_turn(|game, lp| {
             let stack = |name: &str| Some(ItemStack::new(name, 1));
             for (conn, name) in [(12, "minecraft:dirt"), (13, "minecraft:stone")] {
+                let host = game.server.lan.as_ref().unwrap();
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .by_conn_mut(host, conn)
                     .unwrap()
-                    .hub
-                    .update_guest(conn, |g| g.inventory[0] = stack(name))
-                    .unwrap();
+                    .common
+                    .inventory[0] = stack(name);
                 game.as_player(lp, conn, |_, _| {}).unwrap();
             }
             lp.common.pl.inventory[0] = stack("minecraft:emerald");
-            let row = |game: &crate::game::ServerGame<'_>, conn: u32| {
+            let rested = |game: &crate::game::ServerGame<'_>, conn: u32| {
+                let host = game.server.lan.as_ref().unwrap();
                 game.server
-                    .lan
-                    .as_ref()
+                    .players
+                    .by_conn(host, conn)
                     .unwrap()
-                    .hub
-                    .guest(conn)
-                    .unwrap()
+                    .common
                     .inventory[0]
                     .clone()
             };
+            let host_items = |game: &crate::game::ServerGame<'_>| {
+                game.outer_boxes(0).unwrap().common.inventory[0].clone()
+            };
             game.as_player(lp, 12, |game, lp| {
                 assert_eq!(lp.common.pl.inventory[0], stack("minecraft:dirt"));
-                assert_eq!(row(game, 12), stack("minecraft:emerald"));
+                assert_eq!(host_items(game), stack("minecraft:emerald"));
                 let before = game
                     .server
                     .lan
@@ -475,17 +476,16 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
                     assert_eq!(guest.motion.as_ref().unwrap().position.x, before[0] + 5.0);
                     assert!(guest.awaiting_teleport.is_none());
                     assert_eq!(lp.common.pl.inventory[0], stack("minecraft:stone"));
-                    // The suspended guest's own row holds its own items, and its body.
-                    assert_eq!(row(game, 12), stack("minecraft:dirt"));
+                    // The suspended guest's own boxes hold its own items, and its row its body.
+                    assert_eq!(rested(game, 12), stack("minecraft:dirt"));
                     let host = game.server.lan.as_ref().unwrap();
                     assert!(host.hub.guest(12).unwrap().motion.is_some());
                     assert!(game.server.players.contains_conn(host, 12));
-                    // The host's wait in the row of the guest in place.
-                    assert_eq!(row(game, 13), stack("minecraft:emerald"));
+                    assert_eq!(host_items(game), stack("minecraft:emerald"));
                 })
                 .unwrap();
                 assert_eq!(lp.common.pl.inventory[0], stack("minecraft:dirt"));
-                assert_eq!(row(game, 12), stack("minecraft:emerald"));
+                assert_eq!(host_items(game), stack("minecraft:emerald"));
                 assert!(
                     game.server
                         .lan
@@ -500,8 +500,8 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
             })
             .unwrap();
             assert_eq!(lp.common.pl.inventory[0], stack("minecraft:emerald"));
-            assert_eq!(row(game, 12), stack("minecraft:dirt"));
-            assert_eq!(row(game, 13), stack("minecraft:stone"));
+            assert_eq!(rested(game, 12), stack("minecraft:dirt"));
+            assert_eq!(rested(game, 13), stack("minecraft:stone"));
             // The turn's own exit saw the move: the guest is told.
             assert!(
                 game.server

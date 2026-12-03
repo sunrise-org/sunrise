@@ -2,14 +2,15 @@ use super::*;
 
 #[test]
 fn players_receive_another_players_initial_main_hand_and_changes() {
-    let (mut hub, viewer) = hub_with_a_guest();
-    let (mut second, _sender_rx) = hub_with_a_guest();
-    let mut sender = second.guests.remove(0, &mut ThreadSlab);
+    let (mut hub, viewer, mut slab) = hub_with_a_guest();
+    let (mut second, _sender_rx, mut second_slab) = hub_with_a_guest();
+    let mut sender = second.guests.remove(0, &mut second_slab);
+    sender.player = slab.alloc();
     sender.conn = 2;
     sender.uuid = 2;
     sender.entity_id = 2;
     sender.info.main_hand = 0; // Initial ClientInformation from configuration.
-    hub.guests.push(sender, &mut ThreadSlab);
+    hub.guests.push(sender, &mut slab);
     hub.guests.update_all(|g| {
         g.sent_chunks.insert((0, 0));
     });
@@ -47,7 +48,7 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
             .collect::<Vec<_>>()
     };
 
-    hub.track_entities(&mut ctx, None);
+    hub.track_entities(&mut ctx, None, &slab);
     assert_eq!(received(), [(15, serializer::HUMANOID_ARM, Value::Id(0))]);
 
     // Update through the play-phase ClientInformation handler. Right is the
@@ -61,8 +62,16 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
             g.inbox
                 .push_back(InboxItem::Packet(S::ClientInformation(info), None));
         });
-        hub.process_inbox(1, &mut ctx, &mut Vec::new(), false, &mut false, &mut None);
-        hub.track_entities(&mut ctx, None);
+        hub.process_inbox(
+            1,
+            &mut ctx,
+            &mut Vec::new(),
+            false,
+            &mut false,
+            &mut None,
+            &slab,
+        );
+        hub.track_entities(&mut ctx, None, &slab);
         assert_eq!(received(), expected);
     }
 }

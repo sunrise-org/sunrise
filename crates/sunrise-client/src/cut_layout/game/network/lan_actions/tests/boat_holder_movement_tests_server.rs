@@ -101,7 +101,8 @@ pub(crate) fn scene<'a>(
         guest.loaded = true;
         guest.load_timeout = 0;
         guest.dimension = "minecraft:overworld".into();
-        guest.inventory[0] = Some(ItemStack::new("minecraft:lead", 1));
+        g.server.players.get_mut(key).unwrap().common.inventory[0] =
+            Some(ItemStack::new("minecraft:lead", 1));
         let server = &mut g.server;
         server
             .lan

@@ -63,8 +63,18 @@ pub mod fake_action_tests {
             g.position = [0.5, 64.0, 0.5];
             g.game_mode = mode;
             g.abilities.update_for_mode(mode);
-            g.inventory[g.selected] = item.map(|i| ItemStack::new(i, 1));
         });
+        let keys: Vec<_> = host.hub.guests.iter().map(|g| g.player).collect();
+        for key in keys {
+            let record = game
+                .server
+                .players
+                .get_mut(key)
+                .expect("a listed guest has a record at rest")
+                .parts();
+            let slot = *record.selected;
+            record.items.inventory[slot] = item.map(|i| ItemStack::new(i, 1));
+        }
         (player, fake, real)
     }
     pub fn place(
@@ -91,7 +101,13 @@ pub mod fake_action_tests {
     pub fn held(game: &crate::game::ServerGame<'_>, uuid: u128) -> Option<ItemStack> {
         let host = game.server.lan.as_ref().unwrap();
         let g = host.hub.guests.iter().find(|g| g.uuid == uuid).unwrap();
-        g.inventory[g.selected].clone()
+        let record = game
+            .server
+            .players
+            .get(g.player)
+            .expect("a listed guest has a record at rest")
+            .view();
+        record.items.inventory[record.selected].clone()
     }
     /// A wandering trader at `at`, entity id `id`, and its handle.
     pub fn trader(

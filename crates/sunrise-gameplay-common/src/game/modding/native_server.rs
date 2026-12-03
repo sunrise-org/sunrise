@@ -55,7 +55,7 @@ use sunrise_items::{
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 #[allow(unused_imports)]
 use sunrise_sim::{
-    lan::{abilities::PlayerAbilities, data::component_nbt, guest::Guest},
+    lan::{GuestView, PlayerParts, abilities::PlayerAbilities, data::component_nbt, guest::Guest},
     motion::PlayerMotion,
 };
 
@@ -506,7 +506,7 @@ pub enum PlayerRead<'a> {
         /// into the level for their turn.
         last_death: Option<&'a (String, [i32; 3])>,
     },
-    Guest(&'a Guest),
+    Guest(GuestView<'a>),
 }
 
 impl PlayerRead<'_> {
@@ -725,7 +725,7 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<usize> {
         Some(match self.player_read_both(lp, player)? {
             PlayerRead::Acting { .. } => lp.common.pl.selected,
-            PlayerRead::Guest(guest) => guest.selected,
+            PlayerRead::Guest(guest) => guest.player.selected,
         })
     }
 
@@ -891,7 +891,7 @@ impl ScopedPlayerState {
         })
     }
 
-    pub fn swap(&mut self, guest: &mut Guest) {
+    pub fn swap(&mut self, guest: &mut Guest, player: PlayerParts<'_>) {
         std::mem::swap(&mut self.motion, &mut guest.motion);
         std::mem::swap(&mut self.position, &mut guest.position);
         std::mem::swap(&mut self.yaw, &mut guest.yaw);
@@ -904,12 +904,12 @@ impl ScopedPlayerState {
         std::mem::swap(&mut self.sneaking, &mut guest.sneaking);
         std::mem::swap(&mut self.sprinting, &mut guest.sprinting);
         std::mem::swap(&mut self.fall_flying, &mut guest.fall_flying);
-        std::mem::swap(&mut self.inventory, &mut guest.inventory);
-        std::mem::swap(&mut self.selected, &mut guest.selected);
-        std::mem::swap(&mut self.armor, &mut guest.armor);
-        std::mem::swap(&mut self.offhand, &mut guest.offhand);
-        std::mem::swap(&mut self.carried, &mut guest.carried);
-        std::mem::swap(&mut self.equipment, &mut guest.equipment);
+        std::mem::swap(&mut self.inventory, player.items.inventory);
+        std::mem::swap(&mut self.selected, player.selected);
+        std::mem::swap(&mut self.armor, player.items.armor);
+        std::mem::swap(&mut self.offhand, player.items.offhand);
+        std::mem::swap(&mut self.carried, player.items.carried);
+        std::mem::swap(&mut self.equipment, player.items.equipment);
         std::mem::swap(&mut self.effects, &mut guest.effects);
         std::mem::swap(&mut self.health, &mut guest.health);
         std::mem::swap(&mut self.food, &mut guest.food);
@@ -1096,12 +1096,17 @@ pub trait NativeServerGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<()> {
         let (inventory, armor, offhand, equipment) = match self.player_read_both(lp, player)? {
             PlayerRead::Acting { .. } => (
-                &lp.common.pl.inventory,
+                lp.common.pl.inventory.as_slice(),
                 &lp.common.pl.armor,
                 &lp.common.pl.offhand,
                 &lp.common.pl.equipment,
             ),
-            PlayerRead::Guest(g) => (&g.inventory, &g.armor, &g.offhand, &g.equipment),
+            PlayerRead::Guest(g) => (
+                g.player.items.inventory,
+                g.player.items.armor,
+                g.player.items.offhand,
+                g.player.items.equipment,
+            ),
         };
         lend_inventory_view(inventory, armor, offhand, equipment, read);
         Some(())
@@ -1190,8 +1195,12 @@ pub mod tests {
     #[test]
     fn player_reads_use_guest_mode_and_abilities() {
         let mut guest = player_guest();
+        let record = sunrise_sim::lan::TestRecord::new();
         guest.abilities.flying_speed = 0.08;
-        let read = PlayerRead::Guest(&guest);
+        let read = PlayerRead::Guest(GuestView {
+            row: &guest,
+            player: record.view(),
+        });
         assert_eq!(read.mode(), Some(0));
         assert_eq!(
             read.food(),
@@ -1215,7 +1224,10 @@ pub mod tests {
         guest.game_mode = 1;
         guest.abilities.update_for_mode(1);
         guest.abilities.flying = true;
-        let read = PlayerRead::Guest(&guest);
+        let read = PlayerRead::Guest(GuestView {
+            row: &guest,
+            player: record.view(),
+        });
         assert_eq!(read.mode(), Some(1));
         assert_eq!(
             read.abilities(),
@@ -1233,7 +1245,12 @@ pub mod tests {
         );
         guest.game_mode = 3;
         guest.abilities.update_for_mode(3);
-        let abilities = PlayerRead::Guest(&guest).abilities().unwrap();
+        let abilities = PlayerRead::Guest(GuestView {
+            row: &guest,
+            player: record.view(),
+        })
+        .abilities()
+        .unwrap();
         assert!(!abilities.may_build && !abilities.instabuild && abilities.may_fly);
     }
 

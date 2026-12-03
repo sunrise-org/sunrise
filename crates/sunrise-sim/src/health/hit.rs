@@ -122,7 +122,7 @@ enum LentBody<'a> {
         equipment: PlayerEquipment<'a>,
     },
     /// A guest not in place, read from its hub record: lent for its reads, not its random.
-    Parked(&'a crate::lan::guest::Guest),
+    Parked(crate::lan::GuestView<'a>),
 }
 /// `ServerPlayer.canHarmPlayer`: whether the player `attacker` may hurt the player `victim`
 /// (entity ids). Never while the `pvp` game rule is off (`isPvpAllowed`), then
@@ -185,16 +185,24 @@ impl<'a> HitLend<'a> {
     }
     /// The guest `conn` of `hub`, which is not in place: its record, for reading only. The caller
     /// names a guest the `LivingRef` reads resolve to its hub record at this moment.
-    pub fn parked_guest(hub: Option<&'a crate::lan::hub::Hub>, conn: u32) -> Option<Self> {
+    pub fn parked_guest(
+        hub: Option<&'a crate::lan::hub::Hub>,
+        conn: u32,
+        players: &'a impl crate::lan::PlayerRecords,
+    ) -> Option<Self> {
+        let row = hub?.guest(conn)?;
         Some(Self {
-            body: LentBody::Parked(hub?.guest(conn)?),
+            body: LentBody::Parked(crate::lan::GuestView {
+                row,
+                player: players.view(row.player)?,
+            }),
         })
     }
     fn id(&self) -> u32 {
         match &self.body {
             LentBody::Mob(mob) => mob.core.id,
             LentBody::Player { motion, .. } => motion.entity_id() as u32,
-            LentBody::Parked(guest) => guest.entity_id as u32,
+            LentBody::Parked(guest) => guest.row.entity_id as u32,
         }
     }
     /// The lent entity's position and own random, for its sounds and draws; none for a parked
@@ -225,7 +233,9 @@ impl<'a> HitLend<'a> {
                 equipment: *equipment,
                 attachments: None,
             }),
-            LentBody::Parked(guest) => LivingBody::Player(PlayerBody::of_record(guest)),
+            LentBody::Parked(guest) => {
+                LivingBody::Player(PlayerBody::of_record(guest.row, guest.player))
+            }
         }
     }
     fn reborrow(&mut self) -> HitLend<'_> {
@@ -241,7 +251,7 @@ impl<'a> HitLend<'a> {
                     effects,
                     equipment: *equipment,
                 },
-                LentBody::Parked(guest) => LentBody::Parked(guest),
+                LentBody::Parked(guest) => LentBody::Parked(*guest),
             },
         }
     }
@@ -402,7 +412,10 @@ impl<'a> PlayerBody<'a> {
     }
     /// A guest's body as its hub record keeps it while the guest is not in place: its stored
     /// health, the attributes of its body, its effects, stacks and attachments.
-    pub fn of_record(g: &'a crate::lan::guest::Guest) -> Self {
+    pub fn of_record(
+        g: &'a crate::lan::guest::Guest,
+        player: crate::lan::PlayerPartsRef<'a>,
+    ) -> Self {
         Self {
             id: g.entity_id,
             uuid: Some(g.uuid),
@@ -414,11 +427,11 @@ impl<'a> PlayerBody<'a> {
             attributes: g.motion.as_deref().map(|m| &m.attributes),
             effects: Some(&g.effects),
             equipment: player_equipment(
-                &g.inventory,
-                g.selected,
-                &g.armor,
-                &g.offhand,
-                &g.equipment,
+                player.items.inventory,
+                player.selected,
+                player.items.armor,
+                player.items.offhand,
+                player.items.equipment,
             ),
             attachments: Some(&g.attachments),
         }

@@ -256,8 +256,35 @@ fn count(stack: &Option<ItemStack>) -> u32 {
     stack.as_ref().map_or(0, |s| s.count)
 }
 
+fn guest_key(game: &sunrise_gameplay::game::ServerGame<'_>) -> sunrise_sim::lan::PlayerKey {
+    game.server.lan.as_ref().unwrap().hub.guests[0].player
+}
+
 fn inventory(game: &sunrise_gameplay::game::ServerGame<'_>, index: usize) -> u32 {
-    count(&game.server.lan.as_ref().unwrap().hub.guests[0].inventory[index])
+    count(
+        &game
+            .server
+            .players
+            .get(guest_key(game))
+            .unwrap()
+            .common
+            .inventory[index],
+    )
+}
+
+fn carried(game: &sunrise_gameplay::game::ServerGame<'_>) -> Option<ItemStack> {
+    game.server
+        .players
+        .get(guest_key(game))
+        .unwrap()
+        .common
+        .carried
+        .clone()
+}
+
+fn set_carried(game: &mut sunrise_gameplay::game::ServerGame<'_>, stack: Option<ItemStack>) {
+    let key = guest_key(game);
+    game.server.players.get_mut(key).unwrap().common.carried = stack;
 }
 
 fn total_orb_xp(
@@ -309,9 +336,7 @@ fn placed(
         place_xp: Some(5),
         ..Script::default()
     });
-    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        g.carried = Some(sword);
-    });
+    set_carried(game, Some(sword));
     click(game, lp, window, 0, 0);
     (window, original)
 }
@@ -324,9 +349,7 @@ fn a_place_listener_sets_the_grindstone_result() {
             game.with_turn(|game, lp| {
                 let window = open_grindstone(game, lp);
                 let sword = enchanted_sword(game, 200);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(sword);
-                });
+                set_carried(game, Some(sword));
                 script(Script {
                     place_output: Some(1),
                     place_xp: Some(5),
@@ -337,10 +360,7 @@ fn a_place_listener_sets_the_grindstone_result() {
                 assert_eq!(slot(game, 2), Some(ItemStack::new("minecraft:dirt", 1)));
                 click(game, lp, window, 2, 0);
                 assert_eq!(TAKE_XP.get(), Some(5));
-                assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].carried,
-                    Some(ItemStack::new("minecraft:dirt", 1))
-                );
+                assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
             });
         });
     });
@@ -366,9 +386,7 @@ fn a_place_answer_does_not_validate_borrowed_inputs() {
                     .unwrap()
                     .menu
                     .load_slot(0, Some(top.clone()));
-                host.hub.guests.update(0, |g| {
-                    g.carried = Some(bottom.clone());
-                });
+                set_carried(game, Some(bottom.clone()));
                 script(Script {
                     place_output: Some(1),
                     place_xp: Some(5),
@@ -395,9 +413,7 @@ fn a_cancelled_place_leaves_no_grindstone_result() {
             game.with_turn(|game, lp| {
                 let window = open_grindstone(game, lp);
                 let sword = enchanted_sword(game, 200);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(sword);
-                });
+                set_carried(game, Some(sword));
                 // Cancel wins before validating edits.output or edits.xp, and keeps listener writes.
                 script(Script {
                     place_output: Some(65),
@@ -424,9 +440,7 @@ fn negative_place_xp_falls_through_to_vanilla_award() {
             game.with_turn(|game, lp| {
                 let window = open_grindstone(game, lp);
                 let sword = enchanted_sword(game, 200);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(sword);
-                });
+                set_carried(game, Some(sword));
                 script(Script {
                     place_output: Some(1),
                     place_xp: Some(-2),
@@ -458,9 +472,7 @@ fn invalid_place_output_keeps_vanilla_result() {
             game.with_turn(|game, lp| {
                 let window = open_grindstone(game, lp);
                 let sword = enchanted_sword(game, 200);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(sword);
-                });
+                set_carried(game, Some(sword));
                 // Dirt stacks to 64, so count 65 is ignored and vanilla's result stays intact.
                 script(Script {
                     place_output: Some(65),
@@ -491,13 +503,9 @@ fn a_grindstone_without_a_listener_keeps_the_vanilla_result() {
                 let window = open_grindstone(game, lp);
                 let a = enchanted_sword(game, 200);
                 let b = enchanted_sword(game, 150);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(a);
-                });
+                set_carried(game, Some(a));
                 click(game, lp, window, 0, 0);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(b);
-                });
+                set_carried(game, Some(b));
                 click(game, lp, window, 1, 0);
                 assert!(
                     game.server
@@ -556,10 +564,7 @@ fn a_take_answer_validates_only_the_remainders() {
                 assert_eq!(slot(game, 0), Some(ItemStack::new("minecraft:dirt", 2)));
                 assert_eq!(slot(game, 1), None);
                 assert_eq!(slot(game, 2), None);
-                assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].carried,
-                    result
-                );
+                assert_eq!(carried(game), result);
                 assert_eq!(total_orb_xp(game, lp), 5);
                 assert!(game.transactions.is_empty());
             });
@@ -586,10 +591,7 @@ fn a_cancelled_take_keeps_the_click_and_listener_writes() {
                 click(game, lp, window, 2, 0);
                 // The result stays taken and listener writes stay; XP, sound and input replacement
                 // are skipped, and cancel runs before validating remainders.
-                assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].carried,
-                    Some(ItemStack::new("minecraft:dirt", 1))
-                );
+                assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
                 assert_eq!(slot(game, 0), Some(original));
                 assert_eq!(inventory(game, 20), 2);
                 assert!(lp.common.lv.entities.orbs.is_empty());
@@ -616,10 +618,7 @@ fn non_positive_take_xp_awards_no_orbs_and_fires_sound() {
                         ..Script::default()
                     });
                     click(game, lp, window, 2, 0);
-                    assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].carried,
-                        Some(ItemStack::new("minecraft:dirt", 1))
-                    );
+                    assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
                     assert!(lp.common.lv.entities.orbs.is_empty());
                     assert_eq!(lp.lv.lan_events.len(), events + 1);
                     assert_eq!(slot(game, 0), Some(ItemStack::new("minecraft:dirt", 1)));
@@ -666,10 +665,7 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                     game.storage_scope(lp, |game, lp, _| {
                         click(game, lp, window, 2, 0);
                         assert_eq!(slot(game, 0), None);
-                        assert_eq!(
-                            game.server.lan.as_ref().unwrap().hub.guests[0].carried,
-                            Some(ItemStack::new("minecraft:dirt", 1))
-                        );
+                        assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
                         assert_eq!(
                             lp.common.lv.entities.orbs
                                 [lp.common.lv.entities.orbs.locate(join).unwrap()]
@@ -690,10 +686,7 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                     if !commit {
                         assert_eq!(slot(game, 0), Some(original.clone()));
                         assert_eq!(slot(game, 2), Some(ItemStack::new("minecraft:dirt", 1)));
-                        assert_eq!(
-                            game.server.lan.as_ref().unwrap().hub.guests[0].carried,
-                            None
-                        );
+                        assert_eq!(carried(game), None);
                         assert_eq!(lp.common.lv.entities.orbs.len(), 1);
                         let orb = &lp.common.lv.entities.orbs
                             [lp.common.lv.entities.orbs.locate(join).unwrap()];
@@ -756,9 +749,7 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
             game.with_turn(|game, lp| {
                 let window = open_grindstone(game, lp);
                 let sword = enchanted_sword(game, 200);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(sword.clone());
-                });
+                set_carried(game, Some(sword.clone()));
                 script(Script {
                     place_output: Some(1),
                     place_xp: Some(5),
@@ -795,10 +786,7 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
                 click(game, lp, window, 2, 0);
                 assert_eq!(DISPATCHES.get(), 1);
                 assert_eq!(TAKE_XP.get(), Some(5));
-                assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].carried,
-                    output
-                );
+                assert_eq!(carried(game), output);
                 assert_eq!(slot(game, 0), None);
                 assert_eq!(slot(game, 1), None);
                 assert_eq!(total_orb_xp(game, lp), 5);
@@ -817,9 +805,7 @@ fn panicking_listener_aborts_scoped_transaction_and_keeps_committed_writes() {
             game.with_turn(|game, lp| {
                 let window = open_grindstone(game, lp);
                 let sword = enchanted_sword(game, 200);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(sword);
-                });
+                set_carried(game, Some(sword));
                 script(Script {
                     place_write: true,
                     place_panicking_write: true,
@@ -861,9 +847,7 @@ fn equal_stack_swap_and_multi_slot_drag_fire_grindstone_place_live() {
                 sticks.set_crafting_enchantments(vec![("minecraft:sharpness".into(), 1)]);
 
                 // Each input in the multi-slot drag triggers a pair of live result notifications.
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(sticks);
-                });
+                set_carried(game, Some(sticks));
                 script(Script::default());
                 game.lan_guest_packet(lp, 12, container_click(window, -999, 0, 5));
                 game.lan_guest_packet(lp, 12, container_click(window, 0, 1, 5));
@@ -894,15 +878,14 @@ fn equal_stack_swap_and_multi_slot_drag_fire_grindstone_place_live() {
                     .unwrap()
                     .menu
                     .load_slot(0, Some(sword.clone()));
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.inventory[0] = Some(sword.clone());
-                });
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server.players.get_mut(key).unwrap().common.inventory[0] = Some(sword.clone());
                 script(Script::default());
                 game.lan_guest_packet(lp, 12, container_click(window, 0, 0, 2));
                 assert_eq!(slot(game, 0).as_ref(), Some(&sword));
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(guest.inventory[0].as_ref(), Some(&sword));
-                assert!(guest.carried.is_none());
+                let common = &game.server.players.get(key).unwrap().common;
+                assert_eq!(common.inventory[0].as_ref(), Some(&sword));
+                assert!(common.carried.is_none());
                 assert_eq!(
                     PLACE_OBSERVED.with(|v| v.borrow().clone()),
                     vec![(Some(1), Some(1)); 3]
@@ -974,13 +957,9 @@ fn place_only_take_awards_xp_and_event_before_replacing_inputs() {
                 let window = open_grindstone(game, lp);
                 let top = enchanted_sword(game, 200);
                 let bottom = enchanted_sword(game, 150);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(top);
-                });
+                set_carried(game, Some(top));
                 click(game, lp, window, 0, 0);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.carried = Some(bottom);
-                });
+                set_carried(game, Some(bottom));
                 click(game, lp, window, 1, 0);
                 seen.lock().unwrap().clear();
 

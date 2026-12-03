@@ -387,7 +387,12 @@ pub trait NativeLivingBodyGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Target::Guest(conn) => {
                 // The guest's hub record, the one read a hit's parked causer makes too; an acting
                 // guest's effects are the game's.
-                let mut body = PlayerBody::of_record(self.command_guest(conn)?);
+                let view = crate::game::side_ops::player::SideOps::side_command_guest_view(
+                    self.side_state(),
+                    lp,
+                    conn,
+                )?;
+                let mut body = PlayerBody::of_record(view.row, view.player);
                 body.effects = self.native_living_player_effects(lp, target);
                 // The holder and its map are a hit's own loan; outside one the record names
                 // none, as before.

@@ -5,6 +5,20 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_command_guest(&self, conn: u32) -> Option<&Guest> {
         self.lan.as_ref()?.hub.guest(conn)
     }
+    fn side_command_guest_view<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> Option<sunrise_sim::lan::GuestView<'a>> {
+        use sunrise_sim::lan::PlayerRecords as _;
+        let row = self.lan.as_ref()?.hub.guest(conn)?;
+        let player = if self.players.actor() == Some(row.player) {
+            crate::game::server_side::players::turn_view(&lp.common.pl, &lp.pl)
+        } else {
+            self.players.view(row.player)?
+        };
+        Some(sunrise_sim::lan::GuestView { row, player })
+    }
     fn side_command_guest_motion(&self, conn: u32) -> Option<&PlayerMotion> {
         <Self as SideOps>::side_command_guest(self, conn)?
             .motion

@@ -22,7 +22,11 @@ impl Hub {
     /// the same tick as a falling block's schedule still sees the support
     /// (#4510). `tick_level` then syncs what those packets (and the block ticks)
     /// changed.
-    pub fn drain_packets(&mut self, ctx: &mut TickCtx) -> Vec<HostEvent> {
+    pub fn drain_packets(
+        &mut self,
+        ctx: &mut TickCtx,
+        players: &impl PlayerRecords,
+    ) -> Vec<HostEvent> {
         let mut events = Vec::new();
         let mut pass = self.packet_drain.take().unwrap_or_else(|| PacketDrain {
             conns: self
@@ -59,6 +63,7 @@ impl Hub {
                     !pass.started,
                     &mut pass.movement_held,
                     &mut pass.spectator_source,
+                    players,
                 ) {
                     pass.started = true;
                     self.packet_drain = Some(pass);

@@ -267,7 +267,8 @@ fn drain_packets(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
     let mut host = game.server.lan.take().unwrap();
-    host.hub.drain_packets(&mut game.server_ctx(lp));
+    let (mut ctx, players) = game.server_ctx_and_players(lp);
+    host.hub.drain_packets(&mut ctx, &*players);
     game.server.lan = Some(host);
 }
 
@@ -540,8 +541,13 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                     lp.common.lv.entities.dropped.is_empty(),
                     "pickups resume after arrival"
                 );
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 assert!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
+                    game.server
+                        .players
+                        .get(key)
+                        .unwrap()
+                        .common
                         .inventory
                         .iter()
                         .flatten()

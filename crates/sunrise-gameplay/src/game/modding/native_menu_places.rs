@@ -19,6 +19,7 @@ use sunrise_gameplay_common::game::api_values::TryIntoEngine;
 use sunrise_gameplay_common::game::native_menu_values::MenuSlotPlaces;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::lan::{
+    GuestView,
     guest::Guest,
     menu::{NativeMenuEvent, Slots},
 };
@@ -39,26 +40,41 @@ fn held_identity(stack: &ItemStack) -> ItemStack {
 }
 
 impl ServerGame<'_> {
-    /// The inventory slot holding `hand`'s stack (the selected hotbar slot, or the offhand's 40) and
-    /// that stack, of `guest`: read from the game in their own turn, when their record holds the
-    /// outer player's.
-    pub(in crate::game::server_side) fn held_by<'a>(
+    /// A guest row with its player record: the turn's boxes while it acts, its slot otherwise.
+    pub(in crate::game) fn guest_view<'a>(
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
-        guest: &'a Guest,
+        row: &'a Guest,
+    ) -> GuestView<'a> {
+        let player = if lp.pl.lan_acting == Some(row.conn) {
+            crate::game::server_side::players::turn_view(&lp.common.pl, &lp.pl)
+        } else {
+            self.server
+                .players
+                .get(row.player)
+                .expect("a listed guest row has a reachable player record")
+                .view()
+        };
+        GuestView { row, player }
+    }
+
+    /// The inventory slot holding `hand`'s stack (selected hotbar slot, or 40) and that stack.
+    pub(in crate::game::server_side) fn held_by<'a>(
+        guest: GuestView<'a>,
         hand: Hand,
     ) -> (usize, Option<&'a ItemStack>) {
-        let (selected, inventory, offhand) = match lp.pl.lan_acting == Some(guest.conn) {
-            true => (
-                lp.common.pl.selected,
-                &lp.common.pl.inventory,
-                &lp.common.pl.offhand,
-            ),
-            false => (guest.selected, &guest.inventory, &guest.offhand),
-        };
+        let selected = guest.player.selected;
         match hand {
-            Hand::Off => (40, offhand.as_ref()),
-            _ => (selected, inventory.get(selected).and_then(Option::as_ref)),
+            Hand::Off => (40, guest.player.items.offhand.as_ref()),
+            _ => (
+                selected,
+                guest
+                    .player
+                    .items
+                    .inventory
+                    .get(selected)
+                    .and_then(Option::as_ref),
+            ),
         }
     }
 
@@ -91,11 +107,11 @@ impl ServerGame<'_> {
         let mut held = [None, None];
         for place in &places {
             if let MenuSlotPlace::HeldItem { hand, .. } = *place {
-                let (index, stack) = self.held_by(lp, guest, hand);
+                let (index, stack) = Self::held_by(guest, hand);
                 held[usize::from(hand == Hand::Off)] = stack.map(|s| (index, held_identity(s)));
             }
         }
-        let selected = self.held_by(lp, guest, Hand::Main).0;
+        let selected = Self::held_by(guest, Hand::Main).0;
         let conn = guest.conn;
         let size = open.size;
         let acting = lp.pl.lan_acting == Some(conn);
@@ -182,7 +198,16 @@ impl ServerGame<'_> {
         if before > count
             && let Some(lan) = self.server.lan.as_mut()
         {
-            lan.hub.resend_menu(conn, window, &lp.common.lv.world);
+            lan.hub.resend_menu(
+                conn,
+                window,
+                &lp.common.lv.world,
+                &mut crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                ),
+            );
         }
         Ok(())
     }
@@ -242,9 +267,10 @@ impl ServerGame<'_> {
         if backed.held.iter().all(Option::is_none) {
             return true;
         }
-        let Some(guest) = self.online_player_record(lp, player) else {
+        let Some(row) = self.online_player_record(lp, player) else {
             return false;
         };
+        let guest = self.guest_view(lp, row);
         [Hand::Main, Hand::Off]
             .into_iter()
             .zip(&backed.held)
@@ -252,7 +278,7 @@ impl ServerGame<'_> {
                 let Some((index, identity)) = bound else {
                     return true;
                 };
-                let (now, stack) = self.held_by(lp, guest, hand);
+                let (now, stack) = Self::held_by(guest, hand);
                 now == *index && stack.is_some_and(|stack| held_identity(stack) == *identity)
             })
     }
@@ -454,6 +480,7 @@ impl ServerGame<'_> {
         let Some(open) = guest.menu.as_ref() else {
             return (false, false, 0);
         };
+        let view = self.guest_view(lp, guest);
         if !self.listens(&open.registry_id) {
             return (true, true, u32::MAX);
         }
@@ -469,7 +496,7 @@ impl ServerGame<'_> {
             native_menu_inventory_slot(size, slot as i32).unwrap_or(slot),
             &stack,
             SlotContext::blockless(
-                guest,
+                &view,
                 open.pos.map(|(x, y, z)| [x, y, z]),
                 if slot < size {
                     MenuContainer::Main

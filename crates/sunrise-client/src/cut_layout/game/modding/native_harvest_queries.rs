@@ -69,16 +69,18 @@ pub(crate) mod tests {
                             conn,
                             main: Option<ItemStack>,
                             off: Option<ItemStack>| {
-                    game.server
+                    let key = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(conn, |guest| {
-                            guest.inventory[guest.selected] = main;
-                            guest.offhand = off;
-                        })
-                        .unwrap();
+                        .guest(conn)
+                        .unwrap()
+                        .player;
+                    let common = &mut game.server.players.get_mut(key).unwrap().common;
+                    common.inventory[common.selected] = main;
+                    common.offhand = off;
                 };
                 hold(game, 12, Some(pickaxe.clone()), None);
                 hold(game, 13, None, Some(pickaxe));
@@ -139,17 +141,20 @@ pub(crate) mod tests {
                         lp: &*lp,
                     })
                     .unwrap();
-                game.server
+                let key = game
+                    .server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .update_guest(12, |guest| {
                         guest.on_ground = true;
-                        guest.inventory[guest.selected] =
-                            Some(ItemStack::new("minecraft:iron_pickaxe", 1));
+                        guest.player
                     })
                     .unwrap();
+                let common = &mut game.server.players.get_mut(key).unwrap().common;
+                common.inventory[common.selected] =
+                    Some(ItemStack::new("minecraft:iron_pickaxe", 1));
                 let (rock, soil) = (6.0 / 1.5 / 30.0, 1.0 / 0.5 / 30.0);
                 assert_eq!(
                     player.destroy_progress(
@@ -214,11 +219,11 @@ pub(crate) mod tests {
                             .guests
                             .identity_index(uuid, player.entity().id())
                             .unwrap();
-                        hub.guests.update(index, |guest| {
-                            guest.selected = 4;
-                            guest.inventory[4] = Some(ItemStack::new(item, 1));
-                            guest.offhand = Some(ItemStack::new("minecraft:iron_pickaxe", 1));
-                        });
+                        let key = hub.guests[index].player;
+                        let common = &mut game.server.players.get_mut(key).unwrap().common;
+                        common.selected = 4;
+                        common.inventory[4] = Some(ItemStack::new(item, 1));
+                        common.offhand = Some(ItemStack::new("minecraft:iron_pickaxe", 1));
                         (player, expected)
                     });
                     for (player, expected) in fakes {
@@ -263,16 +268,18 @@ pub(crate) mod tests {
                             as &dyn mod_api::Host)
                             .block_state_id("minecraft:stone")
                             .unwrap();
-                    game.server
+                    let key = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(12, |guest| {
-                            guest.inventory[guest.selected] =
-                                Some(ItemStack::new("minecraft:iron_pickaxe", 1));
-                        })
-                        .unwrap();
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    let common = &mut game.server.players.get_mut(key).unwrap().common;
+                    common.inventory[common.selected] =
+                        Some(ItemStack::new("minecraft:iron_pickaxe", 1));
                     // The outer query runs all three hooks; each inner query answers None.
                     assert!(
                         player
@@ -374,17 +381,20 @@ pub(crate) mod tests {
                         let torch = state(game, "minecraft:torch");
                         lp.common.lv.world.set(x, 65, 0, torch).unwrap();
                     }
-                    game.server
+                    let key = game
+                        .server
                         .lan
                         .as_mut()
                         .unwrap()
                         .hub
                         .update_guest(12, |guest| {
                             guest.on_ground = true;
-                            guest.inventory[guest.selected] =
-                                Some(ItemStack::new("minecraft:iron_pickaxe", 1));
+                            guest.player
                         })
                         .unwrap();
+                    let common = &mut game.server.players.get_mut(key).unwrap().common;
+                    common.inventory[common.selected] =
+                        Some(ItemStack::new("minecraft:iron_pickaxe", 1));
                     let player = game.player(lp, 12).unwrap();
                     let level = player
                         .level(&sunrise_gameplay::game::server_side::ServerAtRef {

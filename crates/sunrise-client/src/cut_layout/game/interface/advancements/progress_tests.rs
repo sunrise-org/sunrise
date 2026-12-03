@@ -254,7 +254,11 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     {
                         let item = "minecraft:stone";
                         assert_eq!(
-                            guest
+                            game.server
+                                .players
+                                .get(guest.player)
+                                .unwrap()
+                                .common
                                 .inventory
                                 .iter()
                                 .flatten()
@@ -317,7 +321,11 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     {
                         let item = "minecraft:stone";
                         assert_eq!(
-                            guest
+                            game.server
+                                .players
+                                .get(guest.player)
+                                .unwrap()
+                                .common
                                 .inventory
                                 .iter()
                                 .flatten()

@@ -149,12 +149,19 @@ fn a_part_decides_whether_a_worn_piece_counts_as_gold_isolated() {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 let lan = game.server.lan.as_mut().unwrap();
+                let mut wearer = None;
                 lan.hub.guests.update_all(|guest| {
                     guest.loaded = true;
                     if guest.conn == GUEST {
-                        guest.armor = armor(Some("minecraft:leather_helmet"), None);
+                        wearer = Some(guest.player);
                     }
                 });
+                game.server
+                    .players
+                    .get_mut(wearer.unwrap())
+                    .unwrap()
+                    .common
+                    .armor = armor(Some("minecraft:leather_helmet"), None);
                 ASKED.lock().unwrap().clear();
                 let views = game.lan_guest_views(lp);
                 let gold = |conn: u32| views.iter().find(|(c, _)| *c == conn).unwrap().1.gold_armor;

@@ -114,7 +114,7 @@ impl ServerGame<'_> {
         let mut counts = [0; 9];
         for (conn, uuid, moved) in conns {
             let view = if parked {
-                self.parked_guest_view(lp, conn, uuid, moved)
+                self.project_parked_guest(lp, conn, uuid, moved)
             } else {
                 Err(ViewLoan::First)
             };
@@ -148,7 +148,7 @@ impl ServerGame<'_> {
         clippy::needless_arbitrary_self_type,
         reason = "Exclude the helper from replacement without forcing inlining"
     )]
-    fn parked_guest_view(
+    fn project_parked_guest(
         self: &Self,
         lp: &crate::game::server_side::ServerTurn,
         conn: u32,
@@ -261,7 +261,11 @@ impl ServerGame<'_> {
         {
             return Err(ViewLoan::Other);
         }
-        let selected = g.inventory.get(g.selected).and_then(Option::as_ref);
+        let selected = play
+            .common
+            .inventory
+            .get(play.common.selected)
+            .and_then(Option::as_ref);
         if p.main_hand.as_deref() != selected.filter(|s| s.count > 0).map(|s| s.item.as_ref())
             || [
                 "minecraft:entity_interaction_range",
@@ -296,7 +300,7 @@ impl ServerGame<'_> {
         }
 
         if self.common.native_lifecycle.epoch().is_some()
-            && g.armor.iter().flatten().any(|stack| {
+            && play.common.armor.iter().flatten().any(|stack| {
                 mod_api::__private::item_listens(mod_api::HookId::MakesPiglinsNeutral, &stack.item)
             })
         {
@@ -328,21 +332,27 @@ impl ServerGame<'_> {
             sneaking: g.sneaking,
             swimming: p.swimming,
             look: view_vector(g.yaw, g.pitch),
-            main_hand: if self.common.hand == Hand::Off || g.selected == OFFHAND_SLOT {
-                g.offhand.as_ref()
+            main_hand: if self.common.hand == Hand::Off || play.common.selected == OFFHAND_SLOT {
+                play.common.offhand.as_ref()
             } else {
                 selected
             }
             .map(|s| s.item.clone()),
-            off_hand: g.offhand.as_ref().map(|s| s.item.clone()),
-            head: g.armor[0].as_ref().map(|s| s.item.clone()),
-            chest: g.armor[1].as_ref().map(|s| s.item.clone()),
-            legs: g.armor[2].as_ref().map(|s| s.item.clone()),
-            feet: g.armor[3].as_ref().map(|s| s.item.clone()),
-            armor_cover: g.armor.iter().filter(|slot| slot.is_some()).count() as f32 / 4.0,
+            off_hand: play.common.offhand.as_ref().map(|s| s.item.clone()),
+            head: play.common.armor[0].as_ref().map(|s| s.item.clone()),
+            chest: play.common.armor[1].as_ref().map(|s| s.item.clone()),
+            legs: play.common.armor[2].as_ref().map(|s| s.item.clone()),
+            feet: play.common.armor[3].as_ref().map(|s| s.item.clone()),
+            armor_cover: play
+                .common
+                .armor
+                .iter()
+                .filter(|slot| slot.is_some())
+                .count() as f32
+                / 4.0,
             invisible: g.effects.get("invisibility").is_some(),
             spectator: g.spectator(),
-            gold_armor: self.piglin_safe_armor(&g.armor, |_, tagged| tagged),
+            gold_armor: self.piglin_safe_armor(&play.common.armor, |_, tagged| tagged),
             hurt_by: combat.last_hurt_by.as_ref().and_then(|((id, _), at)| {
                 (self.level_data.game_time - at <= 100).then_some((Who::Mob(*id), *at))
             }),

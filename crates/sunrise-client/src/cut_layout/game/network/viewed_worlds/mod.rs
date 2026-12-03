@@ -703,17 +703,25 @@ pub(crate) mod tests {
                         for ((shared_rain, rain, thunder), expected) in ticks {
                             server.level_data.weather.raining = shared_rain;
                             lp.common.lv.world.weather.set_levels(rain, thunder);
-                            let _ = hub.tick_level(&mut server.server_ctx(lp), None);
+                            let (mut ctx, players) = server.server_ctx_and_players(lp);
+                            let _ = hub.tick_level(&mut ctx, None, players);
                             deliver_viewer_packets(game, lp2);
                             let view = &viewed(game, 0).unwrap().weather;
                             assert_eq!((view.rain_level.1, view.thunder_level.1), (rain, thunder));
                             assert_eq!(plain_weather().as_slice(), expected);
                         }
 
-                        let ctx = server.server_ctx(lp);
-                        let change =
-                            hub.begin_level_change(0, [0.5, 64.0, 0.5], 0.0, None, 0, &ctx);
-                        hub.finish_level_change(0, change, false, &ctx);
+                        let (ctx, players) = server.server_ctx_and_players(lp);
+                        let change = hub.begin_level_change(
+                            0,
+                            [0.5, 64.0, 0.5],
+                            0.0,
+                            None,
+                            0,
+                            &ctx,
+                            players,
+                        );
+                        hub.finish_level_change(0, change, false, &ctx, players);
                         deliver_viewer_packets(game, lp2);
                         assert_eq!(game.client.remote.as_ref().unwrap().level, VIEWED);
                         assert_eq!(lp2.common.lv.world.weather.rain_level, (0.0, 0.0));
@@ -728,7 +736,8 @@ pub(crate) mod tests {
                         server.level_data.weather.raining = true;
                         let level = server.level(lp, lp.common.lv.dim().id()).unwrap();
                         assert!(level.set_weather_levels(&mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp }, 0.75, 0.5));
-                        assert!(hub.viewed_pass(&mut server.server_ctx(lp)));
+                        let (mut ctx, players) = server.server_ctx_and_players(lp);
+                        assert!(hub.viewed_pass(&mut ctx, players));
                         deliver_viewer_packets(game, lp2);
                         let slot = game
                             .client
@@ -746,10 +755,17 @@ pub(crate) mod tests {
                         // without another viewed pass or an ordinary level sync.
                         assert!(level.set_weather_levels(&mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp }, 0.0, 0.0));
                         assert!(server.level_data.weather.raining);
-                        let ctx = server.server_ctx(lp);
-                        let change =
-                            hub.begin_level_change(0, [0.5, 64.0, 0.5], 0.0, None, 0, &ctx);
-                        hub.finish_level_change(0, change, false, &ctx);
+                        let (ctx, players) = server.server_ctx_and_players(lp);
+                        let change = hub.begin_level_change(
+                            0,
+                            [0.5, 64.0, 0.5],
+                            0.0,
+                            None,
+                            0,
+                            &ctx,
+                            players,
+                        );
+                        hub.finish_level_change(0, change, false, &ctx, players);
                         deliver_viewer_packets(game, lp2);
                         let remote = game.client.remote.as_ref().unwrap();
                         assert_eq!(remote.level, CLEARED);

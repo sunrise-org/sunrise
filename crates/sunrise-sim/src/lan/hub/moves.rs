@@ -96,6 +96,7 @@ impl Hub {
         begin: bool,
         held: &mut bool,
         spectator_source: &mut Option<String>,
+        players: &impl PlayerRecords,
     ) -> bool {
         let mut credits = Vec::new();
         // ServerGamePacketListenerImpl.tickPlayer ran between the last
@@ -219,7 +220,16 @@ impl Hub {
                         // is: its own position goes through the speed test, the collided
                         // replay and the moved-wrongly test, from the target just snapped to.
                         let (to, rot) = ([p.x, p.y, p.z], (p.yaw, p.pitch));
-                        self.position_change(i, to, rot, 0, Hearing::Confirmation, ctx, events);
+                        self.position_change(
+                            i,
+                            to,
+                            rot,
+                            0,
+                            Hearing::Confirmation,
+                            ctx,
+                            events,
+                            players,
+                        );
                     }
                 }
                 // handlePlayerAbilities: the client flies only if it may.
@@ -234,17 +244,33 @@ impl Hub {
                     });
                 }
                 S::MovePlayerPos(p) => {
-                    self.move_player(i, Some([p.x, p.y, p.z]), None, p.flags, ctx, events);
+                    self.move_player(
+                        i,
+                        Some([p.x, p.y, p.z]),
+                        None,
+                        p.flags,
+                        ctx,
+                        events,
+                        players,
+                    );
                 }
                 S::MovePlayerPosRot(p) => {
                     let (pos, rot) = ([p.x, p.y, p.z], (p.yaw, p.pitch));
-                    self.move_player(i, Some(pos), Some(rot), p.flags, ctx, events);
+                    self.move_player(i, Some(pos), Some(rot), p.flags, ctx, events, players);
                 }
                 S::MovePlayerRot(p) => {
-                    self.move_player(i, None, Some((p.yaw, p.pitch)), p.flags, ctx, events);
+                    self.move_player(
+                        i,
+                        None,
+                        Some((p.yaw, p.pitch)),
+                        p.flags,
+                        ctx,
+                        events,
+                        players,
+                    );
                 }
                 S::MovePlayerStatus(p) => {
-                    self.move_player(i, None, None, p.flags, ctx, events);
+                    self.move_player(i, None, None, p.flags, ctx, events, players);
                 }
                 S::CustomPayload(p) if p.channel == sunrise_protocol::carry_age::CHANNEL => {
                     // A payload that does not decode is no hint: it is only where a search starts.
@@ -256,7 +282,7 @@ impl Hub {
                 S::CustomPayload(p)
                     if p.channel == sunrise_protocol::passage_sync::CROSS_CHANNEL =>
                 {
-                    *held = self.passage_leg(i, p, ctx, events);
+                    *held = self.passage_leg(i, p, ctx, events, players);
                 }
                 // handleDebugSubscriptionRequest.
                 S::DebugSubscriptionRequest(p) => {
@@ -548,6 +574,7 @@ impl Hub {
         flags: u8,
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
+        players: &impl PlayerRecords,
     ) {
         let conn = self.guests[i].conn;
         // containsInvalidValues, on the packet's values (0 where it has none).
@@ -588,7 +615,7 @@ impl Hub {
             return;
         }
         let to = pos.unwrap_or(self.guests[i].position);
-        self.position_change(i, to, rot, flags, Hearing::Heard, ctx, events);
+        self.position_change(i, to, rot, flags, Hearing::Heard, ctx, events, players);
         // handleMovePlayer's `ServerChunkCache.move`: the view follows the accepted move at once.
         self.follow_view(i, &*ctx.world, ctx.streaming, ctx.ticking.as_ref());
     }
@@ -623,6 +650,7 @@ impl Hub {
         hearing: Hearing,
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
+        players: &impl PlayerRecords,
     ) {
         let (frozen, (check, elytra_check)) = (self.ticking.1, self.movement_checks);
         let to = [
@@ -706,9 +734,9 @@ impl Hub {
         // The confirmation of a teleport (a carried player's correction included) is committed in
         // place against the world as it stands.
         let (wrongly, refused, stands) = if hearing == Hearing::Confirmation {
-            self.collide(i, to, ctx)
+            self.collide(i, to, ctx, players)
         } else {
-            self.collide_carried(i, to, ctx, plan)
+            self.collide_carried(i, to, ctx, plan, players)
         };
         if wrongly {
             let line = format!("{} moved wrongly!", self.guests[i].name);

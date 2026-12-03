@@ -223,16 +223,20 @@ pub(crate) mod tests {
                     std::time::SystemTime::now()
                 ));
                 std::fs::create_dir_all(&world).unwrap();
+                let saved = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 playerdata::save(
-                    &game.server.lan.as_ref().unwrap().hub.guests[0],
+                    saved,
+                    game.server.players.get(saved.player).unwrap().view(),
                     &world,
                     &Default::default(),
                 );
 
                 // A fresh record of the same player never died until it loads.
                 let mut fresh = new_guest(2, 123);
+                let mut fresh_record =
+                    sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
                 assert_eq!(fresh.last_death, None);
-                assert!(playerdata::load(&mut fresh, &world));
+                assert!(playerdata::load(&mut fresh, fresh_record.parts(), &world));
                 assert_eq!(
                     fresh.last_death,
                     Some(("minecraft:overworld".into(), [4, 70, -9]))

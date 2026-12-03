@@ -12,6 +12,7 @@ pub(in crate::game) mod viewed_areas;
 
 use super::shield::OFFHAND_SLOT;
 use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
+use crate::game::server_side::players::{Players, ServerPlayers};
 use event_timings::{EventTimings, UseDetail, describe_burst, event_kind, note_event};
 use std::{collections::HashMap, sync::Arc, time::Instant};
 use sunrise_game_data::{Result, text::Text};
@@ -36,7 +37,7 @@ use sunrise_protocol::{
 };
 use sunrise_sim::{
     lan::{
-        self, NetConfig,
+        self, NetConfig, PlayerRecords as _,
         chunks::ChunkEncoder,
         configuration_tasks::{Configured, PreparedSpawn},
         data::{BIOME_REGISTRY, SyncData},
@@ -713,6 +714,11 @@ impl crate::game::ServerGame<'_> {
             if guest.joined() && !guest.released && !self.server.crash_save.excludes(guest.conn) {
                 let _ = self.finish_player_autosaves(lp, true);
                 let encode_context = self.attachment_codec_context(lp);
+                let records =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                let player = records
+                    .view(guest.player)
+                    .expect("a saved guest has a record");
                 if self
                     .server
                     .lan
@@ -722,6 +728,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     playerdata::save_owner_with_context(
                         guest,
+                        player,
                         &mut self.common.level,
                         &self.server.world_root,
                         self.common.res.items(),
@@ -730,6 +737,7 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     playerdata::save_with_context(
                         guest,
+                        player,
                         &self.server.world_root,
                         self.common.res.items(),
                         encode_context.as_ref(),
@@ -1047,10 +1055,15 @@ impl crate::game::ServerGame<'_> {
             // (`guest_turn`); otherwise their record holds it, whoever acts.
             let live = (lp.pl.lan_acting_uuid == Some(uuid))
                 .then(|| lp.common.pl.player_attachments.clone());
+            let key = host.hub.guests[i].player;
+            let records =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            let player = records.view(key).expect("a stored guest has a record");
             host.hub.guests.update(i, |g| {
                 let held = live.map(|a| std::mem::replace(&mut g.attachments, a));
                 playerdata::store_with_context(
                     g,
+                    player,
                     &mut self.common.level,
                     vehicle,
                     encode_context.as_ref(),
@@ -2125,7 +2138,7 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             events.extend(sunrise_level::spans::time("lan_drain", || {
-                host.hub.drain_packets(&mut ctx)
+                host.hub.drain_packets(&mut ctx, &self.server.players)
             }));
             events
         };
@@ -2678,14 +2691,20 @@ impl crate::game::ServerGame<'_> {
                 // entry, before world sync/physics or any scheduled work.
                 let mut events = Vec::new();
                 events.extend(sunrise_level::spans::time("lan_tick_level", || {
+                    let mut players =
+                        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
                     if defer_connections {
                         host.hub.tick_level_before_connections(
                             &mut ctx,
                             Some(&*self.common.entity_attachments),
+                            &mut players,
                         )
                     } else {
-                        host.hub
-                            .tick_level(&mut ctx, Some(&*self.common.entity_attachments))
+                        host.hub.tick_level(
+                            &mut ctx,
+                            Some(&*self.common.entity_attachments),
+                            &mut players,
+                        )
                     }
                 }));
                 (events, pass.last && !defer_connections)
@@ -2694,7 +2713,11 @@ impl crate::game::ServerGame<'_> {
             // the players' own state and the end of the tick (#4522).
             self.run_native_tracking(lp);
             if let Some(host) = self.server.lan.as_mut() {
-                host.hub.finish_tracking_pass();
+                host.hub.finish_tracking_pass(&mut ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                ));
                 if last {
                     sunrise_level::spans::time("lan_end_tick", || host.hub.end_tick());
                 }
@@ -2835,7 +2858,7 @@ impl crate::game::ServerGame<'_> {
         }
         let motion = self.common.motion;
         if self
-            .install_guest_body(conn, |g| {
+            .install_guest_body(conn, |g, _| {
                 let at = prepared.map_or(g.position, |spawn| spawn.position);
                 g.health = g.build_motion(motion, at).health.health();
             })
@@ -2851,13 +2874,19 @@ impl crate::game::ServerGame<'_> {
         let force = host.hub.config.force_game_mode;
         let root = self.server.world_root.clone();
         let in_place = host.hub.config.dimension.clone();
+        let Some(key) = Players::key_of(host, conn) else {
+            return;
+        };
         let owner = host.owner.as_mut();
+        let mut records =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let player = records.parts(key).expect("a joining guest has a record");
         let Some((known, name, cooldown)) = host.hub.update_guest(conn, |g| {
             // PlayerList.loadPlayerData: the owner gets the world's player file,
             // everyone else their own.
             let known = match owner.filter(|o| o.uuid == g.uuid) {
-                Some(o) => playerdata::load_owner(g, &root, o.saved.take().as_deref()),
-                None => playerdata::load(g, &root),
+                Some(o) => playerdata::load_owner(g, player, &root, o.saved.take().as_deref()),
+                None => playerdata::load(g, player, &root),
             };
             // `PrepareSpawnTask.start`: a saved level the world no longer has is the world
             // spawn's (the Overworld when that one is gone too); the saved position and
@@ -3023,19 +3052,23 @@ impl crate::game::ServerGame<'_> {
                 }
                 let joining = {
                     let ctx = join_ctx!();
+                    let mut players =
+                        ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl);
                     game.server
                         .lan
                         .as_mut()
-                        .and_then(|host| host.hub.begin_player_join(conn, &ctx))
+                        .and_then(|host| host.hub.begin_player_join(conn, &ctx, &mut players))
                         .is_some()
                 };
                 if joining {
                     game.send_player_command_tree(lp, conn);
                     let ctx = join_ctx!();
+                    let mut players =
+                        ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl);
                     if let Some(host) = game.server.lan.as_mut()
                         && let Some(i) = host.hub.guests.connection_index(conn)
                     {
-                        host.hub.finish_player_join(i, &ctx);
+                        host.hub.finish_player_join(i, &ctx, &mut players);
                     }
                 }
                 game.bind_player_attachments(lp, conn, false);
@@ -3548,10 +3581,15 @@ impl crate::game::ServerGame<'_> {
             _ => return None,
         };
         let guest = host.hub.guest(*conn)?;
+        let player = self.guest_record(lp, guest.player);
         let held = if hand == 1 {
-            guest.offhand.as_ref()
+            player.items.offhand.as_ref()
         } else {
-            guest.inventory.get(guest.selected).and_then(Option::as_ref)
+            player
+                .items
+                .inventory
+                .get(player.selected)
+                .and_then(Option::as_ref)
         };
         Some(UseDetail {
             item: held.map(|s| Arc::clone(&s.item)),
@@ -6183,7 +6221,12 @@ pub(in crate::game) mod merchant_packet_tests {
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 }
-                guest.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:emerald", 8));
+                game.server
+                    .players
+                    .get_mut(key)
+                    .expect("the allocated record")
+                    .common
+                    .inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:emerald", 8));
                 hub.guests.push(guest, &mut game.server.players);
                 game.server.lan = Some(super::LanHost {
                     hub,
@@ -6399,10 +6442,10 @@ pub(in crate::game) mod merchant_packet_tests {
                     let random = sunrise_sim::merchant::sequence_random(0, &id);
                     session.sequences.insert(id, random);
                 }
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.inventory[0] = Some(ItemStack::new("minecraft:emerald", 8));
-                    g.carried = None;
-                });
+                let buyer = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                let record = game.server.players.get_mut(buyer).unwrap();
+                record.common.inventory[0] = Some(ItemStack::new("minecraft:emerald", 8));
+                record.common.carried = None;
                 game.lan_open_merchant(lp,
                     1,
                     MerchantState {
@@ -6605,7 +6648,8 @@ pub(in crate::game) mod merchant_packet_tests {
                         });
                         let host = game.server.lan.as_ref().unwrap();
                         let buyer = host.hub.guest(1).unwrap();
-                        let emeralds = buyer
+                        let buyer_items = &game.server.players.get(buyer.player).unwrap().common;
+                        let emeralds = buyer_items
                             .inventory
                             .iter()
                             .flatten()
@@ -6623,7 +6667,7 @@ pub(in crate::game) mod merchant_packet_tests {
                                 "aborting did not duplicate the payment into inventory"
                             );
                             assert_eq!(
-                                buyer.carried.as_ref().unwrap().count,
+                                buyer_items.carried.as_ref().unwrap().count,
                                 3,
                                 "the old cursor was restored"
                             );
@@ -6707,7 +6751,14 @@ pub(in crate::game) mod merchant_packet_tests {
                     game.lan_merchant_tick(lp);
                     assert!(record().is_empty(), "an unchanged result is not resent");
                     let hub = &game.server.lan.as_ref().unwrap().hub;
-                    assert_eq!(hub.guests[0].carried.as_ref().unwrap().count, 3);
+                    let carried = &game
+                        .server
+                        .players
+                        .get(hub.guests[0].player)
+                        .unwrap()
+                        .common
+                        .carried;
+                    assert_eq!(carried.as_ref().unwrap().count, 3);
                     let gm = game.server.lan.as_ref().unwrap().menus[&1]
                         .merchant
                         .as_ref()

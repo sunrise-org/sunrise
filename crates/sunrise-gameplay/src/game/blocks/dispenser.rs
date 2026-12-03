@@ -2263,6 +2263,28 @@ impl crate::game::ServerGame<'_> {
         // once, for the entity in front.
         let targets = self.targets_at(lp, front);
         let prepared = self.common.equip_stack(stack);
+        let guest_slots: Vec<(u32, u32, bool)> = {
+            targets
+                .iter()
+                .filter_map(|t| match *t {
+                    Target::Guest(conn) => {
+                        let g = self.server.lan.as_ref()?.hub.guest(conn)?;
+                        let items = crate::game::server_side::lan_crafting::record_view(
+                            &self.server.players,
+                            lp,
+                            g.player,
+                        )
+                        .items;
+                        let free = match slot {
+                            Slot::OffHand => items.offhand.is_none(),
+                            _ => slot.armor_index().is_some_and(|i| items.armor[i].is_none()),
+                        };
+                        Some((conn, g.entity_id as u32, free))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
         let allows = |entity: u32, id: &str| {
             let data = equippable.allows(id);
             self.can_equip(lp, &prepared, equippable.slot, entity, id, data)
@@ -2281,18 +2303,10 @@ impl crate::game::ServerGame<'_> {
                             .is_some_and(|i| lp.common.pl.armor[i].is_none()),
                     }
             }
-            Target::Guest(conn) => self
-                .server
-                .lan
-                .as_ref()
-                .and_then(|h| h.hub.guest(conn))
-                .is_some_and(|g| {
-                    allows(g.entity_id as u32, "minecraft:player")
-                        && match slot {
-                            Slot::OffHand => g.offhand.is_none(),
-                            _ => slot.armor_index().is_some_and(|i| g.armor[i].is_none()),
-                        }
-                }),
+            Target::Guest(conn) => guest_slots
+                .iter()
+                .find(|(c, ..)| *c == conn)
+                .is_some_and(|&(_, entity, free)| allows(entity, "minecraft:player") && free),
             // ArmorStand.canUseSlot: not a locked slot, and a hand needs arms.
             Target::Stand(i) => slot.stand_index().is_some_and(|s| {
                 let stand = &lp.common.lv.entities.armor_stands[i];

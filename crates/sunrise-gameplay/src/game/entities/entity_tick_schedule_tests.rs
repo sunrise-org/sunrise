@@ -1184,6 +1184,17 @@ impl ItemPart for GuestArmourPart {
     }
 }
 
+fn guest_record<'a>(
+    game: &'a mut ServerGame<'_>,
+    index: usize,
+) -> &'a mut crate::game::server_side::PlayerRecord {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[index].player;
+    game.server
+        .players
+        .get_mut(key)
+        .expect("a parked guest's record is at rest")
+}
+
 #[inline(always)]
 fn check_parked_armour_callback() {
     use std::sync::atomic::Ordering::Relaxed;
@@ -1194,9 +1205,7 @@ fn check_parked_armour_callback() {
     ] {
         assert_guest_resume_pair("armour part", loans, |game, _| {
             ARMOUR_WEARER.store(0, Relaxed);
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.armor[3] = Some(ItemStack::new(item, 1));
-            });
+            guest_record(game, 0).common.armor[3] = Some(ItemStack::new(item, 1));
             assert_eq!(ARMOUR_WEARER.load(Relaxed), 0);
         });
         assert_eq!(ARMOUR_WEARER.swap(0, Relaxed), wearer);
@@ -1265,10 +1274,6 @@ fn check_parked_guest_view(
         g.position[2] += 1.0;
         g.yaw += 30.0;
         g.pitch -= 14.0;
-        let mut tool = ItemStack::new("minecraft:iron_pickaxe", 1);
-        tool.damage = 7;
-        g.inventory[g.selected] = Some(tool);
-        g.offhand = Some(ItemStack::new("minecraft:torch", 1));
         g.effects.add(sunrise_level::effects::EffectInstance::new(
             "invisibility",
             100,
@@ -1291,6 +1296,12 @@ fn check_parked_guest_view(
         motion.health.invulnerable_time = 11;
         motion.health.last_hurt_mob = Some((1234, 15));
     });
+    let mut tool = ItemStack::new("minecraft:iron_pickaxe", 1);
+    tool.damage = 7;
+    let record = guest_record(game, 0);
+    let selected = record.common.selected;
+    record.common.inventory[selected] = Some(tool);
+    record.common.offhand = Some(ItemStack::new("minecraft:torch", 1));
     game.server
         .players
         .by_conn_mut(game.server.lan.as_ref().unwrap(), 1)
@@ -1331,11 +1342,9 @@ fn check_parked_guest_view(
         ("minecraft:golden_helmet", true),
         ("minecraft:iron_helmet", false),
     ] {
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            let mut stack = ItemStack::new(item, 1);
-            stack.damage = 1;
-            g.armor[0] = Some(stack);
-        });
+        let mut stack = ItemStack::new(item, 1);
+        stack.damage = 1;
+        guest_record(game, 0).common.armor[0] = Some(stack);
         let n = GUEST_VIEW_LOANS.get();
         let actual = game.resume_guest_views(lp);
         assert_eq!(GUEST_VIEW_LOANS.get(), n);
@@ -1437,6 +1446,11 @@ fn check_parked_guest_regressions() {
                 game.lan_guest_views(lp);
                 let before = guest_table_state(game, lp);
                 receivers[0].try_iter().for_each(drop);
+                if case == "offhand" {
+                    let record = guest_record(game, 0);
+                    record.common.selected = OFFHAND_SLOT;
+                    record.common.offhand = Some(ItemStack::new("minecraft:shield", 1));
+                }
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.guests.update(0, |g| {
                     let p = g.motion.as_mut().unwrap();
@@ -1455,10 +1469,6 @@ fn check_parked_guest_regressions() {
                         }
                         "walking" => g.abilities.walking_speed = f32::NAN,
                         "walking_finite" => g.abilities.walking_speed = 0.2,
-                        "offhand" => {
-                            g.selected = OFFHAND_SLOT;
-                            g.offhand = Some(ItemStack::new("minecraft:shield", 1));
-                        }
                         _ => {}
                     }
                 });
@@ -1558,7 +1568,10 @@ fn check_parked_guest_regressions() {
                         g.previous_position,
                         g.position,
                     ),
-                    (g.selected, body.main_hand.clone()),
+                    (
+                        game.server.players.get(g.player).unwrap().common.selected,
+                        body.main_hand.clone(),
+                    ),
                     packets,
                 );
                 if let Some(expected) = &expected {
@@ -2011,6 +2024,32 @@ fn equip_parked_guests(game: &mut ServerGame<'_>, lp: &mut crate::game::server_s
     let mut boat = Boat::new(20_001, "oak".into(), Vec3::new(2.5, 100.0, 70.5), 0.0);
     boat.no_gravity = true;
     lp.common.lv.entities.boats.push(boat);
+    let keys: Vec<_> = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guests
+        .as_slice()
+        .iter()
+        .map(|g| g.player)
+        .collect();
+    for key in keys {
+        let common = &mut game.server.players.get_mut(key).unwrap().common;
+        common.armor = [
+            "minecraft:iron_helmet",
+            "minecraft:diamond_chestplate",
+            "minecraft:golden_leggings",
+            "minecraft:leather_boots",
+        ]
+        .map(|item| Some(ItemStack::new(item, 1)));
+        let mut tool = ItemStack::new("minecraft:iron_pickaxe", 1);
+        tool.damage = 7;
+        let selected = common.selected;
+        common.inventory[selected] = Some(tool);
+        common.offhand = Some(ItemStack::new("minecraft:shield", 1));
+    }
     game.server
         .lan
         .as_mut()
@@ -2018,17 +2057,6 @@ fn equip_parked_guests(game: &mut ServerGame<'_>, lp: &mut crate::game::server_s
         .hub
         .guests
         .update_all(|g| {
-            g.armor = [
-                "minecraft:iron_helmet",
-                "minecraft:diamond_chestplate",
-                "minecraft:golden_leggings",
-                "minecraft:leather_boots",
-            ]
-            .map(|item| Some(ItemStack::new(item, 1)));
-            let mut tool = ItemStack::new("minecraft:iron_pickaxe", 1);
-            tool.damage = 7;
-            g.inventory[g.selected] = Some(tool);
-            g.offhand = Some(ItemStack::new("minecraft:shield", 1));
             g.effects.add(sunrise_level::effects::EffectInstance::new(
                 "invisibility",
                 -1,
@@ -2507,7 +2535,10 @@ fn guest_packet_bodies(rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>) ->
 }
 
 #[inline(always)]
-fn parked_guest_state(g: &sunrise_sim::lan::guest::Guest) -> String {
+fn parked_guest_state(
+    g: &sunrise_sim::lan::guest::Guest,
+    record: &crate::game::server_side::PlayerRecord,
+) -> String {
     let motion = g.motion.as_deref().map(|p| {
         format!(
             "{:?}",
@@ -2597,10 +2628,10 @@ fn parked_guest_state(g: &sunrise_sim::lan::guest::Guest) -> String {
                 g.awaiting_teleport
             ),
             (
-                g.selected,
-                &g.inventory,
-                &g.armor,
-                &g.offhand,
+                record.common.selected,
+                &record.common.inventory,
+                &record.common.armor,
+                &record.common.offhand,
                 &g.effects.list
             ),
             motion,
@@ -2710,7 +2741,7 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                         .hub
                         .guests
                         .iter()
-                        .map(parked_guest_state)
+                        .map(|g| parked_guest_state(g, game.server.players.get(g.player).unwrap()))
                         .collect::<Vec<_>>();
                     let outcome = ProjectionOutcome::read(game, lp);
                     let views = with_forced_guest_views(forced, || game.resume_guest_views(lp));
@@ -2937,7 +2968,7 @@ fn assert_guest_resume_pair(
             );
             let outcome = (
                 format!("{views:?}"),
-                parked_guest_state(guest),
+                parked_guest_state(guest, game.server.players.get(guest.player).unwrap()),
                 block,
                 score,
                 packets,
@@ -3359,17 +3390,15 @@ fn parked_guest_view_fields_match_full_turns() {
             let edits: &[(&str, GameEdit)] = &[
                 ("off hand", |game, _| {
                     game.common.hand = sunrise_sim::first_person_sim::Hand::Off;
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        g.offhand = Some(ItemStack::new("minecraft:shield", 1));
-                    });
+                    guest_record(game, 0).common.offhand =
+                        Some(ItemStack::new("minecraft:shield", 1));
                 }),
                 ("zero selected count", |game, _| {
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        g.selected = 5;
-                        let mut stack = ItemStack::new("minecraft:stick", 1);
-                        stack.count = 0;
-                        g.inventory[5] = Some(stack);
-                    });
+                    let common = &mut guest_record(game, 0).common;
+                    common.selected = 5;
+                    let mut stack = ItemStack::new("minecraft:stick", 1);
+                    stack.count = 0;
+                    common.inventory[5] = Some(stack);
                 }),
                 ("expired attacker", |game, _lp| {
                     game.server
@@ -3526,7 +3555,7 @@ fn parked_guest_collection_reads_later_guests_after_the_earlier_turn() {
                         .hub
                         .guests
                         .iter()
-                        .map(parked_guest_state)
+                        .map(|g| parked_guest_state(g, game.server.players.get(g.player).unwrap()))
                         .collect::<Vec<_>>();
                     let outcome = (format!("{views:?}"), hooks, state, packets);
                     if let Some(legacy) = &expected {

@@ -131,11 +131,11 @@ impl Host {
         };
         for event in self.hub.tick(&mut ctx, &mut self.slab) {
             if let HostEvent::Joined(conn, _) = event
-                && let Some(i) = self.hub.begin_player_join(conn, &ctx)
+                && let Some(i) = self.hub.begin_player_join(conn, &ctx, &mut self.slab)
             {
                 self.hub
                     .send_commands(i, self.hub.commands_packet(self.hub.guests[i].permission));
-                self.hub.finish_player_join(i, &ctx);
+                self.hub.finish_player_join(i, &ctx, &mut self.slab);
             }
         }
     }

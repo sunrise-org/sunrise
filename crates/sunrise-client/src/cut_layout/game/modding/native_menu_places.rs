@@ -47,9 +47,6 @@ mod tests {
     ) {
         open_to_lan(game, lp);
         let mut player = guest(1);
-        player.selected = 0;
-        player.inventory[0] = Some(ItemStack::new("minecraft:shulker_box", 1));
-        player.inventory[9] = Some(ItemStack::new("minecraft:stone", 64));
         player.player = sunrise_sim::lan::PlayerSlab::allocate(
             &mut game.server.players,
             sunrise_sim::lan::ActorIdentity {
@@ -61,6 +58,10 @@ mod tests {
             },
         )
         .unwrap();
+        let record = game.server.players.get_mut(player.player).unwrap();
+        record.common.selected = 0;
+        record.common.inventory[0] = Some(ItemStack::new("minecraft:shulker_box", 1));
+        record.common.inventory[9] = Some(ItemStack::new("minecraft:stone", 64));
         game.server
             .lan
             .as_mut()
@@ -212,6 +213,23 @@ mod tests {
         let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
         let index = guests.connection_index(1).unwrap();
         guests.update(index, edit);
+    }
+
+    /// The guest's player record, to change their items as a packet or a command would.
+    fn edit_record(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        edit: impl FnOnce(&mut sunrise_gameplay::game::server_side::PlayerRecord),
+    ) {
+        let key = game
+            .server
+            .lan
+            .as_ref()
+            .unwrap()
+            .hub
+            .guest(1)
+            .unwrap()
+            .player;
+        edit(game.server.players.get_mut(key).unwrap());
     }
 
     fn held_places(hand: Hand, slots: std::ops::Range<usize>) -> Vec<MenuSlotPlace> {
@@ -497,9 +515,9 @@ mod tests {
 
                 // The box bound is the one the player held in that turn: another box selected, the
                 // next click closes the menu and moves nothing.
-                edit_guest(game, |g| {
-                    g.inventory[1] = Some(ItemStack::new("minecraft:shulker_box", 1));
-                    g.selected = 1;
+                edit_record(game, |g| {
+                    g.common.inventory[1] = Some(ItemStack::new("minecraft:shulker_box", 1));
+                    g.common.selected = 1;
                 });
                 assert_eq!(game.place_menu_click(lp, 123, window, 27, 0, 1), Some(true));
                 let host: &mut dyn ServerHost =
@@ -588,7 +606,10 @@ mod tests {
 
     /// The bound stack replaced by `replace`, then a shift-click: the menu closes and the click
     /// moves nothing.
-    fn replaced_closes(hand: Hand, replace: impl FnOnce(&mut sunrise_sim::lan::guest::Guest)) {
+    fn replaced_closes(
+        hand: Hand,
+        replace: impl FnOnce(&mut sunrise_gameplay::game::server_side::PlayerRecord),
+    ) {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let menu = backpack_menu(game, lp);
@@ -599,7 +620,7 @@ mod tests {
                     })
                     .unwrap();
                 if hand == Hand::Off {
-                    edit_guest(game, |g| g.offhand = g.inventory[0].take());
+                    edit_record(game, |g| g.common.offhand = g.common.inventory[0].take());
                 }
                 let places = held_places(hand, 0..27);
                 assert_eq!(
@@ -609,7 +630,7 @@ mod tests {
                     ),
                     Ok(())
                 );
-                edit_guest(game, replace);
+                edit_record(game, replace);
                 assert_eq!(game.place_menu_click(lp, 123, window, 27, 0, 1), Some(true));
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
@@ -627,7 +648,7 @@ mod tests {
     #[ignore = "daily"]
     fn another_stack_in_the_hand_closes_the_menu() {
         replaced_closes(Hand::Main, |g| {
-            g.inventory[0] = Some(ItemStack::new("minecraft:red_shulker_box", 1));
+            g.common.inventory[0] = Some(ItemStack::new("minecraft:red_shulker_box", 1));
         });
     }
 
@@ -635,7 +656,7 @@ mod tests {
     #[ignore = "daily"]
     fn another_stack_in_the_offhand_closes_the_menu() {
         replaced_closes(Hand::Off, |g| {
-            g.offhand = Some(ItemStack::new("minecraft:red_shulker_box", 1));
+            g.common.offhand = Some(ItemStack::new("minecraft:red_shulker_box", 1));
         });
     }
 
@@ -643,8 +664,8 @@ mod tests {
     #[ignore = "daily"]
     fn another_hotbar_slot_selected_closes_the_menu() {
         replaced_closes(Hand::Main, |g| {
-            g.inventory[1] = Some(ItemStack::new("minecraft:shulker_box", 1));
-            g.selected = 1;
+            g.common.inventory[1] = Some(ItemStack::new("minecraft:shulker_box", 1));
+            g.common.selected = 1;
         });
     }
 
@@ -948,8 +969,8 @@ mod tests {
                     assert_eq!(stored.load(Ordering::Relaxed), 4);
 
                     // Non-empty cursor swap click refuses when mayPickup is false.
-                    edit_guest(game, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:dirt", 1));
+                    edit_record(game, |guest| {
+                        guest.common.carried = Some(ItemStack::new("minecraft:dirt", 1));
                     });
                     assert_eq!(game.place_menu_click(lp, 123, window, 0, 0, 0), Some(true));
                     assert_eq!(stored.load(Ordering::Relaxed), 4);
@@ -1094,11 +1115,8 @@ mod tests {
             .unwrap();
         open_to_lan(game, lp);
         let mut player = guest(1);
-        player.selected = 0;
         player.brand = "sunrise".into();
         player.sender.menu_extra_rev = 1;
-        player.inventory[0] = Some(ItemStack::new("minecraft:shulker_box", 1));
-        player.inventory[9] = Some(ItemStack::new("minecraft:stone", 64));
         player.player = sunrise_sim::lan::PlayerSlab::allocate(
             &mut game.server.players,
             sunrise_sim::lan::ActorIdentity {
@@ -1110,6 +1128,10 @@ mod tests {
             },
         )
         .unwrap();
+        let record = game.server.players.get_mut(player.player).unwrap();
+        record.common.selected = 0;
+        record.common.inventory[0] = Some(ItemStack::new("minecraft:shulker_box", 1));
+        record.common.inventory[9] = Some(ItemStack::new("minecraft:stone", 64));
         game.server
             .lan
             .as_mut()

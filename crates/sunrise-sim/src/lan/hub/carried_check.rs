@@ -12,6 +12,7 @@
 //! where the server last had the player on the collider, placed under the collider's transform
 //! now. A correction is counted, and never counts toward the floating kick.
 use super::{Hub, TickCtx};
+use crate::lan::PlayerRecords;
 use std::sync::atomic::Ordering;
 use sunrise_core::geometry::{
     Aabb, Vec3,
@@ -148,6 +149,7 @@ impl Hub {
         to: [f64; 3],
         ctx: &TickCtx,
         plan: Option<Plan>,
+        players: &impl PlayerRecords,
     ) -> (bool, bool, bool) {
         self.guests.update(i, |g| {
             g.carry_hint = None;
@@ -159,17 +161,17 @@ impl Hub {
             self.guests.update(i, |g| {
                 g.on_collider = None;
             });
-            return self.collide(i, to, ctx);
+            return self.collide(i, to, ctx, players);
         };
         match plan {
-            Plan::Near { age } => at_age(age, || self.collide(i, to, ctx)),
+            Plan::Near { age } => at_age(age, || self.collide(i, to, ctx, players)),
             Plan::Left { age } => {
                 let from = self.guests[i]
                     .on_collider
                     .map_or(self.guests[i].position, |held| {
                         [held.reported.x, held.reported.y, held.reported.z]
                     });
-                let result = at_age(age, || self.collide_from(i, from, to, ctx));
+                let result = at_age(age, || self.collide_from(i, from, to, ctx, players));
                 if result.1 {
                     self.carry_rejected(i);
                 } else {
@@ -193,7 +195,7 @@ impl Hub {
                     None => self.guests[i].position,
                 };
                 let (wrongly, refused, stands) =
-                    at_age(fit.age, || self.collide_from(i, from, to, ctx));
+                    at_age(fit.age, || self.collide_from(i, from, to, ctx, players));
                 if refused {
                     if attached {
                         self.carry_rejected(i);
@@ -220,8 +222,9 @@ impl Hub {
                         [held.committed.x, held.committed.y, held.committed.z],
                         target,
                         ctx,
+                        players,
                     ),
-                    None => as_mover(collider, || self.settle(i, to, target, ctx)),
+                    None => as_mover(collider, || self.settle(i, to, target, ctx, players)),
                 };
                 // What is saved is the place on the collider that was actually reached, so a
                 // later correction never goes past a wall the commit stopped at.

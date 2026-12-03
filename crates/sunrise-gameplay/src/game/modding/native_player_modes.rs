@@ -21,18 +21,16 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<u8> {
-        let read = self
-            .player_handle_read(lp, player)
-            .or_else(|| self.online_player_record(lp, player).map(PlayerRead::Guest))?;
-        Some(match read {
-            PlayerRead::Guest(g) => g.permission,
+        Some(match self.player_handle_read(lp, player) {
+            Some(PlayerRead::Guest(g)) => g.permission,
             // The command being executed keeps its source snapshot in `ui.registries`.
             // A live handle instead sees the same permission as the outgoing tree.
-            PlayerRead::Acting { .. } => match lp.pl.lan_acting {
+            Some(PlayerRead::Acting { .. }) => match lp.pl.lan_acting {
                 Some(conn) => self.command_guest(conn)?.permission,
                 None if self.common.allow_commands() => 4,
                 None => 0,
             },
+            None => self.online_player_record(lp, player)?.permission,
         })
     }
     /// `Player.hasInfiniteMaterials`: the `instabuild` ability, which

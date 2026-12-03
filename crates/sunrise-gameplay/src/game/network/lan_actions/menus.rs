@@ -1,4 +1,16 @@
 use super::*;
+use crate::game::server_side::players::ServerPlayers;
+use sunrise_sim::lan::{GuestView, PlayerRecords};
+
+fn guest_view<'a>(
+    guest: &'a sunrise_sim::lan::guest::Guest,
+    players: &'a impl PlayerRecords,
+) -> GuestView<'a> {
+    let player = players
+        .view(guest.player)
+        .expect("a listed guest row has a reachable player record");
+    GuestView { row: guest, player }
+}
 
 impl crate::game::ServerGame<'_> {
     /// Finish the menu handoff after the guest's use. As in
@@ -105,10 +117,11 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return MenuOpen::Refused;
         };
+        let players = ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         if host
             .hub
             .guest(conn)
-            .and_then(|g| slots.read(&lp.common.lv.world, g))
+            .and_then(|g| slots.read(&lp.common.lv.world, guest_view(g, &players)))
             .is_none()
         {
             return MenuOpen::Refused;
@@ -124,9 +137,15 @@ impl crate::game::ServerGame<'_> {
         // `sendChestLockedNotifications`: the action bar names it and everyone
         // near hears the locked chest; no menu opens.
         let (spectator, hand) = host.hub.guest(conn).map_or((false, None), |g| {
+            let player = guest_view(g, &players).player;
             (
                 g.spectator(),
-                g.inventory.get(g.selected).cloned().flatten(),
+                player
+                    .items
+                    .inventory
+                    .get(player.selected)
+                    .cloned()
+                    .flatten(),
             )
         });
         let halves = match &slots {
@@ -263,12 +282,14 @@ impl crate::game::ServerGame<'_> {
                         return Err(MenuOpen::Refused);
                     }
                 }
+                let players =
+                    ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl);
                 let Some(items) = game
                     .server
                     .lan
                     .as_ref()
                     .and_then(|host| host.hub.guest(conn))
-                    .and_then(|g| slots.read(&lp.common.lv.world, g))
+                    .and_then(|g| slots.read(&lp.common.lv.world, guest_view(g, &players)))
                 else {
                     return Err(MenuOpen::Refused);
                 };
@@ -311,10 +332,20 @@ impl crate::game::ServerGame<'_> {
                 // Park the opener's window-0 cursor and build the first contents from
                 // their inventory, even when an open through BlockEntityRef runs in their turn.
                 let mut window_refused = false;
-                let Some(menu_generation) = game.with_own_record(lp, gi, |host, _, world| {
+                let Some(menu_generation) = game.with_lan_records(lp, |host, players, _, world| {
                     if host
                         .hub
-                        .open_menu_window(world, conn, menu, title, Some(pos), slots, items, extra)
+                        .open_menu_window(
+                            world,
+                            conn,
+                            menu,
+                            title,
+                            Some(pos),
+                            slots,
+                            items,
+                            extra,
+                            players,
+                        )
                         .is_none()
                     {
                         window_refused = true;
@@ -495,21 +526,19 @@ impl crate::game::ServerGame<'_> {
                 return MenuOpen::Stale;
             }
         }
+        let players = ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         let Some(items) = self
             .server
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
-            .and_then(|g| slots.read(&lp.common.lv.world, g))
+            .and_then(|g| slots.read(&lp.common.lv.world, guest_view(g, &players)))
         else {
             return MenuOpen::Refused;
         };
         self.guest_replace_menu(lp, conn, false, |game, lp| {
-            let Some(gi) = game.guest_index(conn) else {
-                return MenuOpen::Refused;
-            };
             if game
-                .with_own_record(lp, gi, |host, _, world| {
+                .with_lan_records(lp, |host, players, _, world| {
                     host.hub.open_menu_window(
                         world,
                         conn,
@@ -519,6 +548,7 @@ impl crate::game::ServerGame<'_> {
                         slots,
                         items,
                         None,
+                        players,
                     )
                 })
                 .is_none()
@@ -586,7 +616,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> super::super::lan_menus::MenuOpenHold {
-        self.journal_merchant_replacement(conn);
+        self.journal_merchant_replacement(lp, conn);
         let hold = self.hold_menu_opens(conn);
         self.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
         self.lan_crafting_removed(lp, conn, Some(0), MenuRemoval::Live);
@@ -628,7 +658,7 @@ impl crate::game::ServerGame<'_> {
         install: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
         notify: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, T) -> R,
     ) -> R {
-        self.journal_merchant_replacement(conn);
+        self.journal_merchant_replacement(lp, conn);
         let hold = self.hold_menu_opens(conn);
         self.guest_remove_menus(lp, conn, MenuRemoval::Live, tell);
         let installed = install(self, lp);
@@ -724,11 +754,9 @@ impl crate::game::ServerGame<'_> {
             }
             // Returning a cursor and closing a container can call listeners that
             // remove another player, shifting the guest list.
-            if let Some(gi) = self.guest_index(conn)
-                && let Some((closed, removed)) = self.with_own_record(lp, gi, |host, _, _| {
-                    host.hub.remove_container_menu(conn, window)
-                })
-            {
+            if let Some((closed, removed)) = self.with_lan_records(lp, |host, players, _, _| {
+                host.hub.remove_container_menu(conn, window, players)
+            }) {
                 self.settle_closed_hub_menu(lp, conn, closed, removal);
                 if let Some(removed) = removed {
                     self.deliver_menu_removed(lp, removed);

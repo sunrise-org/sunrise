@@ -1,5 +1,6 @@
 use super::{
     decided_action::{DecidedTarget, Epoch},
+    lan_crafting::{NO_RECORD, record_view},
     lan_trading::{MerchantRun, opaque_villager},
     stacked_on_other::Pickup,
 };
@@ -11,6 +12,7 @@ use sunrise_gameplay_common::game::lan_menu_data::{
 };
 use sunrise_gameplay_common::game::transactions::decision::{Identity, Reply, Side};
 use sunrise_protocol::packets::play;
+use sunrise_sim::lan::PlayerRecords as _;
 use sunrise_sim::{
     lan::conn::transaction_packets::Scope,
     menu::{Input, StackedOutcome},
@@ -44,21 +46,24 @@ impl crate::game::ServerGame<'_> {
             Some(mob),
             sunrise_sim::merchant::TradeFeedback::Current,
         );
-        let host = self.server.lan.as_mut().expect("validated merchant host");
-        let gi = host
-            .hub
-            .guests
-            .connection_index(conn)
-            .expect("validated guest");
-        host.hub.guests.update(gi, |guest| {
+        self.with_lan_records(lp, |host, players, _, _| {
+            let gi = host
+                .hub
+                .guests
+                .connection_index(conn)
+                .expect("validated guest");
+            let player = players.parts(host.hub.guests[gi].player).expect(NO_RECORD);
             for (slot, item) in plan.player_slots {
-                guest.inventory[slot] = item;
+                player.items.inventory[slot] = item;
             }
             if let Some(offhand) = plan.offhand {
-                guest.offhand = offhand;
+                *player.items.offhand = offhand;
             }
-            guest.carried = plan.menu.carried.take();
-        });
+            *player.items.carried = plan.menu.carried.take();
+            Some(())
+        })
+        .expect("validated merchant host");
+        let host = self.server.lan.as_mut().expect("validated merchant host");
         let gm = host
             .menus
             .get_mut(&conn)
@@ -148,7 +153,7 @@ impl crate::game::ServerGame<'_> {
             return self.lan_merchant_click_plain(lp, conn, p);
         }
         let Some(actor) = self.guest_actor(conn) else {
-            self.resend_merchant_take(conn, p.container);
+            self.resend_merchant_take(lp, conn, p.container);
             return true;
         };
         let identity = Identity {
@@ -196,8 +201,13 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .any(|frame| frame.menu_click_active.is_some() || frame.trades.active == Some(conn))
     }
-    pub(in crate::game) fn resend_merchant_take(&mut self, conn: u32, window: i32) {
-        self.send_merchant_take(conn, window, true);
+    pub(in crate::game) fn resend_merchant_take(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        window: i32,
+    ) {
+        self.send_merchant_take(lp, conn, window, true);
     }
     pub(in crate::game::server_side) fn run_merchant_take(
         &mut self,
@@ -233,7 +243,7 @@ impl crate::game::ServerGame<'_> {
                     lp,
                     route,
                     frozen,
-                    |game, _| {
+                    |game, lp| {
                         let host = game.server.lan.as_ref()?;
                         let guest = host.hub.guest(conn)?;
                         let gm = host.menus.get(&conn)?.merchant.as_ref()?;
@@ -243,7 +253,10 @@ impl crate::game::ServerGame<'_> {
                             && gm.merchant.mob == Some(mob)
                             && guest.menu_generation == hub_generation
                             && gm.slots[2] == same.clicked
-                            && guest.carried == same.carried)
+                            && *record_view(&game.server.players, lp, guest.player)
+                                .items
+                                .carried
+                                == same.carried)
                             .then(|| same.clone())
                     },
                     |game, lp, carried, clicked| {
@@ -332,11 +345,12 @@ impl crate::game::ServerGame<'_> {
                 Event::Traded(index, offer) => Some((*index, offer.clone())),
                 _ => None,
             });
+            let held = record_view(&self.server.players, lp, guest.player);
             let player_slots = (0..36)
-                .filter(|&slot| menu.player_item(slot) != guest.inventory[slot].as_ref())
+                .filter(|&slot| menu.player_item(slot) != held.items.inventory[slot].as_ref())
                 .map(|slot| (slot, menu.player_item(slot).cloned()))
                 .collect();
-            let offhand = (menu.player_item(40) != guest.offhand.as_ref())
+            let offhand = (menu.player_item(40) != held.items.offhand.as_ref())
                 .then(|| menu.player_item(40).cloned());
             let plan = TakePlan {
                 menu,
@@ -420,11 +434,12 @@ impl crate::game::ServerGame<'_> {
             }
             previous = moved;
         }
-        self.send_merchant_take(conn, p.container, refresh || edited);
+        self.send_merchant_take(lp, conn, p.container, refresh || edited);
         true
     }
     pub(in crate::game::server_side) fn send_merchant_take(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         window: i32,
         offers: bool,
@@ -442,7 +457,7 @@ impl crate::game::ServerGame<'_> {
         if offers {
             self.lan_send_offers(conn, &mut gm);
         }
-        self.lan_send_merchant_content(conn, &mut gm);
+        self.lan_send_merchant_content(lp, conn, &mut gm);
         if let Some(host) = self.server.lan.as_mut() {
             host.menus
                 .entry(conn)
@@ -494,12 +509,16 @@ pub(in crate::game) fn rollback_trade_journal(
             heard,
             owned,
         } = kept;
-        if let Some(host) = game.server.lan.as_mut() {
-            host.hub.guests.update_connection(conn, window);
+        game.with_lan_records(lp, |host, players, _, _| {
+            if let Some(gi) = host.hub.guests.connection_index(conn) {
+                let mut player = players.parts(host.hub.guests[gi].player).expect(NO_RECORD);
+                host.hub.guests.update(gi, |g| window(g, &mut player));
+            }
             let menus = host.menus.entry(conn).or_default();
             menus.menu_heard = heard;
             menus.owned_menu = owned;
-        }
+            Some(())
+        });
     }
     for (id, kept) in journal.mobs {
         let KeptMerchantMob {

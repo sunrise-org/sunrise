@@ -418,16 +418,16 @@ impl ServerGame<'_> {
                 let (inventory, armor, selected, offhand) =
                     match self.native_item_place_player(lp, *player)? {
                         PlayerRead::Acting { .. } => (
-                            &lp.common.pl.inventory,
+                            lp.common.pl.inventory.as_slice(),
                             &lp.common.pl.armor,
                             lp.common.pl.selected,
                             &lp.common.pl.offhand,
                         ),
                         PlayerRead::Guest(guest) => (
-                            &guest.inventory,
-                            &guest.armor,
-                            guest.selected,
-                            &guest.offhand,
+                            guest.player.items.inventory,
+                            guest.player.items.armor,
+                            guest.player.selected,
+                            guest.player.items.offhand,
                         ),
                     };
                 match place {
@@ -448,15 +448,15 @@ impl ServerGame<'_> {
             }
             ItemPlace::PlayerCursor { menu } => {
                 let guest = self.native_menu_guest(lp, *menu)?;
-                if Self::menu_cursor_retired(guest) {
+                if Self::menu_cursor_retired(&guest) {
                     return None;
                 }
-                if lp.pl.lan_acting == Some(guest.conn) {
-                    lp.common.pl.carried.as_ref()
-                } else {
-                    guest.carried.as_ref()
-                }
-                .filter(|stack| stack.count > 0 && stack.item.as_ref() != "minecraft:air")
+                guest
+                    .player
+                    .items
+                    .carried
+                    .as_ref()
+                    .filter(|stack| stack.count > 0 && stack.item.as_ref() != "minecraft:air")
             }
             _ => None,
         }?;
@@ -582,20 +582,21 @@ impl ServerGame<'_> {
                 {
                     PlayerRead::Acting { .. } => (
                         None,
-                        &lp.common.pl.inventory,
+                        lp.common.pl.inventory.as_slice(),
                         &lp.common.pl.armor,
                         lp.common.pl.selected,
                         &lp.common.pl.offhand,
                     ),
                     PlayerRead::Guest(guest) => (
-                        Some(
+                        Some((
                             self.guest_index(guest.conn)
                                 .ok_or(ItemPlaceEditError::NotHeld)?,
-                        ),
-                        &guest.inventory,
-                        &guest.armor,
-                        guest.selected,
-                        &guest.offhand,
+                            guest.row.player,
+                        )),
+                        guest.player.items.inventory,
+                        guest.player.items.armor,
+                        guest.player.selected,
+                        guest.player.items.offhand,
                     ),
                 };
                 let (slot, read) =
@@ -604,19 +605,22 @@ impl ServerGame<'_> {
                 let Some((patch, _)) = prepare(read, world_items!(self))? else {
                     return Ok(());
                 };
-                if let Some(index) = parked {
+                if let Some((index, key)) = parked {
                     self.journal_parked_player(index);
-                    let host = self.server.lan.as_mut().expect("resolved guest");
-                    host.hub.guests.update(index, |guest| {
-                        apply(
-                            slot.stack_mut(
-                                &mut guest.inventory,
-                                &mut guest.armor,
-                                &mut guest.offhand,
-                            ),
-                            patch,
-                        );
-                    });
+                    let common = &mut self
+                        .server
+                        .players
+                        .get_mut(key)
+                        .expect("a parked guest's record is at rest")
+                        .common;
+                    apply(
+                        slot.stack_mut(
+                            &mut common.inventory,
+                            &mut common.armor,
+                            &mut common.offhand,
+                        ),
+                        patch,
+                    );
                 } else {
                     self.journal_player(lp, player);
                     apply(
@@ -635,18 +639,19 @@ impl ServerGame<'_> {
                     .filter(|guest| !Self::menu_cursor_retired(guest))
                     .ok_or(ItemPlaceEditError::NotHeld)?;
                 let player = guest.uuid;
-                let (parked, carried) = if lp.pl.lan_acting == Some(guest.conn) {
-                    (None, &lp.common.pl.carried)
+                let parked = if lp.pl.lan_acting == Some(guest.conn) {
+                    None
                 } else {
-                    (
-                        Some(
-                            self.guest_index(guest.conn)
-                                .ok_or(ItemPlaceEditError::NotHeld)?,
-                        ),
-                        &guest.carried,
-                    )
+                    Some((
+                        self.guest_index(guest.conn)
+                            .ok_or(ItemPlaceEditError::NotHeld)?,
+                        guest.row.player,
+                    ))
                 };
-                let held = carried
+                let held = guest
+                    .player
+                    .items
+                    .carried
                     .as_ref()
                     .filter(|stack| stack.count > 0 && stack.item.as_ref() != "minecraft:air")
                     .ok_or(ItemPlaceEditError::NotHeld)?;
@@ -654,15 +659,19 @@ impl ServerGame<'_> {
                 else {
                     return Ok(());
                 };
-                if let Some(index) = parked {
+                if let Some((index, key)) = parked {
                     self.journal_parked_player(index);
-                    let host = self.server.lan.as_mut().expect("resolved guest");
-                    host.hub.guests.update(index, |guest| {
-                        apply(
-                            guest.carried.as_mut().expect("prepared cursor stack"),
-                            patch,
-                        );
-                    });
+                    apply(
+                        self.server
+                            .players
+                            .get_mut(key)
+                            .expect("a parked guest's record is at rest")
+                            .common
+                            .carried
+                            .as_mut()
+                            .expect("prepared cursor stack"),
+                        patch,
+                    );
                 } else {
                     self.journal_player(lp, player);
                     apply(
@@ -1314,7 +1323,13 @@ pub mod tests {
     /// The guests' inventories, by connection.
     pub fn inventories(game: &crate::game::ServerGame<'_>) -> Vec<Vec<Option<ItemStack>>> {
         let guests = &game.server.lan.as_ref().unwrap().hub.guests;
-        guests.iter().map(|g| g.inventory.clone()).collect()
+        guests
+            .iter()
+            .map(|g| {
+                let record = game.server.players.get(g.player).unwrap();
+                record.common.inventory.clone()
+            })
+            .collect()
     }
 
     pub type Offer = (usize, ItemStack);
@@ -1369,7 +1384,6 @@ pub mod tests {
     ) {
         open_to_lan(game, lp);
         let mut seller = guest(1);
-        seller.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
         seller.player = sunrise_sim::lan::PlayerSlab::allocate(
             &mut game.server.players,
             sunrise_sim::lan::ActorIdentity {
@@ -1382,11 +1396,6 @@ pub mod tests {
         )
         .unwrap();
         let mut buyer = guest(2);
-        buyer.inventory[0] = Some(ItemStack::new("minecraft:emerald", 5));
-        for slot in &mut buyer.inventory[1..36] {
-            *slot = buyer_rest.clone();
-        }
-        buyer.offhand = buyer_rest;
         buyer.player = sunrise_sim::lan::PlayerSlab::allocate(
             &mut game.server.players,
             sunrise_sim::lan::ActorIdentity {
@@ -1398,6 +1407,7 @@ pub mod tests {
             },
         )
         .unwrap();
+        let (seller_key, buyer_key) = (seller.player, buyer.player);
         let server = &mut game.server;
         server
             .lan
@@ -1406,6 +1416,14 @@ pub mod tests {
             .hub
             .guests
             .extend([seller, buyer], &mut server.players);
+        let seller = &mut server.players.get_mut(seller_key).unwrap().common;
+        seller.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
+        let buyer = &mut server.players.get_mut(buyer_key).unwrap().common;
+        buyer.inventory[0] = Some(ItemStack::new("minecraft:emerald", 5));
+        for slot in &mut buyer.inventory[1..36] {
+            *slot = buyer_rest.clone();
+        }
+        buyer.offhand = buyer_rest;
     }
 
     /// A hopper at (0, 64, 0) facing `facing` holding `stack`, in an otherwise empty world.

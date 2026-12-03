@@ -157,14 +157,9 @@ mod tests {
                     lp.common.lv.world.set(pos[0], pos[1], pos[2], log).unwrap();
                     let tool = ItemStack::new("minecraft:iron_axe", 1);
                     {
-                        let value = Some(tool.clone());
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .guests
-                            .update(0, |g| g.inventory[0] = value);
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                            Some(tool.clone());
                     }
                     let player = game.player(lp, 12).unwrap();
                     let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
@@ -188,8 +183,9 @@ mod tests {
                     assert_eq!(preview.state, stripped.try_into_api().unwrap());
                     assert_eq!(preview.durability, 1);
                     assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), log);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0],
+                        game.server.players.get(key).unwrap().common.inventory[0],
                         Some(tool.clone())
                     );
                     assert!(
@@ -219,7 +215,7 @@ mod tests {
                     .unwrap();
                     assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), stripped);
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0]
+                        game.server.players.get(key).unwrap().common.inventory[0]
                             .as_ref()
                             .unwrap()
                             .damage,

@@ -78,7 +78,8 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
         level.player_extra = Some(saved);
         level.singleplayer_file = true;
         let mut g = guest(entity_id);
-        playerdata::load_owner(&mut g, world.path(), Some(&level));
+        let mut record = sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
+        playerdata::load_owner(&mut g, record.parts(), world.path(), Some(&level));
         let seed_at_load = g.xp_seed;
         initialize(&resources, &mut g);
         assert_eq!(g.xp_seed, seed_at_load, "the first body draws no seed");
@@ -298,14 +299,19 @@ fn guest_equipment_changes_powder_snow_support_on_the_same_move() {
                     )));
                     push_guest(game, guest);
                     for boots in [true, false] {
+                        let host = game.server.lan.as_ref().unwrap();
+                        game.server
+                            .players
+                            .by_conn_mut(host, 1)
+                            .unwrap()
+                            .common
+                            .armor[3] = boots.then(|| ItemStack::new("minecraft:leather_boots", 1));
                         game.server
                             .lan
                             .as_mut()
                             .unwrap()
                             .hub
                             .update_guest(1, |guest| {
-                                guest.armor[3] =
-                                    boots.then(|| ItemStack::new("minecraft:leather_boots", 1));
                                 guest.on_ground = true;
                             })
                             .unwrap();
@@ -433,9 +439,11 @@ pub(crate) fn breathing_guest_tick(meddle: bool) -> (Option<String>, i32, i32) {
                         game.motion,
                         Vec3::new(1.5, 64.0, 1.5),
                     )));
-                    guest.armor[0] = Some(ItemStack::new("minecraft:turtle_helmet", 1));
-                    guest.armor[1] = Some(ItemStack::new("minecraft:diamond_chestplate", 1));
                     push_guest(game, guest);
+                    let host = game.server.lan.as_ref().unwrap();
+                    let worn = game.server.players.by_conn_mut(host, 1).unwrap();
+                    worn.common.armor[0] = Some(ItemStack::new("minecraft:turtle_helmet", 1));
+                    worn.common.armor[1] = Some(ItemStack::new("minecraft:diamond_chestplate", 1));
                     game.server
                         .lan
                         .as_mut()
@@ -453,10 +461,12 @@ pub(crate) fn breathing_guest_tick(meddle: bool) -> (Option<String>, i32, i32) {
                         })
                         .unwrap();
                     game.guest_server_tick(lp, 1, true);
-                    let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                    let host = game.server.lan.as_ref().unwrap();
+                    let guest = host.hub.guest(1).unwrap();
+                    let worn = game.server.players.by_conn(host, 1).unwrap();
                     left = (
                         guest.motion.as_ref().unwrap().air,
-                        guest.armor[1].as_ref().unwrap().damage,
+                        worn.common.armor[1].as_ref().unwrap().damage,
                     );
                 });
             });

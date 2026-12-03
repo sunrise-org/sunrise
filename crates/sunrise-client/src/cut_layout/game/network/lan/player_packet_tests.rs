@@ -275,9 +275,15 @@ fn use_item(
                 g.last_action_tick = 0;
                 g.ack_up_to.set(-1);
                 g.game_mode = if kind == "spectator" { 3 } else { 0 };
-                g.offhand = (kind != "empty")
-                    .then(|| sunrise_items::items::ItemStack::new("minecraft:snowball", 3));
             });
+        let host = game.server.lan.as_ref().unwrap();
+        game.server
+            .players
+            .by_conn_mut(host, VIEWER)
+            .unwrap()
+            .common
+            .offhand = (kind != "empty")
+            .then(|| sunrise_items::items::ItemStack::new("minecraft:snowball", 3));
         let saved = game.level.enabled_features.clone();
         if kind == "disabled" {
             game.level.enabled_features = Vec::<String>::new().into();
@@ -294,12 +300,21 @@ fn use_item(
             })],
         );
         let g = guest(game, VIEWER);
+        let offhand = &game
+            .server
+            .players
+            .by_conn(game.server.lan.as_ref().unwrap(), VIEWER);
         rows.insert(
             format!("142/{kind}"),
             json!([
                 g.yaw.to_bits() as i32,
                 g.pitch.to_bits() as i32,
-                g.offhand.as_ref().map_or(0, |s| s.count),
+                offhand
+                    .unwrap()
+                    .common
+                    .offhand
+                    .as_ref()
+                    .map_or(0, |s| s.count),
                 g.ack_up_to.get(),
                 i32::from(g.last_action_tick != 0)
             ]),

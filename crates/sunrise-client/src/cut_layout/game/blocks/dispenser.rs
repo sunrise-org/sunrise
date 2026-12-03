@@ -361,17 +361,16 @@ pub(crate) mod tests {
             let mut stack = helmet_with(Some(fields));
             game.with_turn(|game, lp| {
                 assert!(!game.dispense_equipment(lp, (8, 201, 8), Direction::Down, &mut stack));
-                assert!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(2)
-                        .unwrap()
-                        .armor[0]
-                        .is_none()
-                );
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(2)
+                    .unwrap()
+                    .player;
+                assert!(game.server.players.get(key).unwrap().common.armor[0].is_none());
             });
         }
         let fits = Fits::new("minecraft:armor_stand");
@@ -688,9 +687,19 @@ pub(crate) mod tests {
             let mut stack = ItemStack::new("minecraft:carved_pumpkin", 3);
             assert!(game.dispense_equipment(lp, (8, 201, 8), Direction::Down, &mut stack));
             assert_eq!(stack.count, 2);
-            let guest = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
+            let key = game
+                .server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(2)
+                .unwrap()
+                .player;
             assert_eq!(
-                guest.armor[0].as_ref().map(|s| (&*s.item, s.count)),
+                game.server.players.get(key).unwrap().common.armor[0]
+                    .as_ref()
+                    .map(|s| (&*s.item, s.count)),
                 Some(("minecraft:carved_pumpkin", 1))
             );
             // The head is taken now: a second pumpkin is not dispensed onto them.
@@ -699,8 +708,8 @@ pub(crate) mod tests {
             // A boots piece still has its own empty slot.
             let (done, left) = dispense_at_guest(game, lp, "minecraft:iron_boots");
             assert_eq!((done, left), (true, 1), "boots go on the free feet slot");
-            let guest = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
-            assert!(guest.armor[3].is_some() && guest.armor[1].is_none());
+            let armor = &game.server.players.get(key).unwrap().common.armor;
+            assert!(armor[3].is_some() && armor[1].is_none());
         });
     }
     /// A spectator is not a target (`canEquipWithDispenser`: `!isSpectator()`).
@@ -780,8 +789,18 @@ pub(crate) mod tests {
             });
             let (done, left) = dispense_at_guest(game, lp, "minecraft:iron_helmet");
             assert_eq!((done, left), (true, 1));
-            let guest = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
-            let head = guest.armor[0].as_ref().map(|s| &*s.item);
+            let key = game
+                .server
+                .lan
+                .as_ref()
+                .unwrap()
+                .hub
+                .guest(2)
+                .unwrap()
+                .player;
+            let head = game.server.players.get(key).unwrap().common.armor[0]
+                .as_ref()
+                .map(|s| &*s.item);
             assert_eq!(head, Some("minecraft:iron_helmet"));
         });
     }
@@ -811,9 +830,17 @@ pub(crate) mod tests {
                     .extend(vec![stand_at(stand_id, 8.5, 8.5)]);
                 let (done, _) = dispense_at_guest(game, lp, "minecraft:iron_helmet");
                 assert!(done);
-                let guest = game.server.lan.as_ref().unwrap().hub.guest(2).unwrap();
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(2)
+                    .unwrap()
+                    .player;
                 assert_eq!(
-                    guest.armor[0].is_some(),
+                    game.server.players.get(key).unwrap().common.armor[0].is_some(),
                     guest_first,
                     "stand {stand_id}, guest {guest_id}"
                 );

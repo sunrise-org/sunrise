@@ -11,6 +11,21 @@ use sunrise_gameplay::game::server_side::advancements::block_use_recording::{
     Recording, SEEN, counts,
 };
 
+fn guest_common<'a>(
+    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+) -> &'a mut sunrise_gameplay_common::game::CommonPlayer {
+    let key = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guest(12)
+        .unwrap()
+        .player;
+    &mut game.server.players.get_mut(key).unwrap().common
+}
+
 #[test]
 #[ignore = "daily"]
 fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
@@ -93,17 +108,10 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
                 ] {
                     mode.store(answer, Ordering::SeqCst);
                     lp.common.lv.world.set(3, 64, 4, state).unwrap();
-                    g.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(12, |guest| {
-                            guest.inventory[0] =
-                                (answer == 4).then(|| ItemStack::new("minecraft:stone", 2));
-                            guest.offhand = None;
-                        })
-                        .unwrap();
+                    let player = guest_common(g);
+                    player.inventory[0] =
+                        (answer == 4).then(|| ItemStack::new("minecraft:stone", 2));
+                    player.offhand = None;
                     SEEN.with_borrow_mut(Vec::clear);
                     if packet {
                         let gi = g
@@ -140,15 +148,7 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
                 let initial = g.pack.assets.registry.default_state(block).unwrap();
                 for packet in [false, true] {
                     lp.common.lv.world.set(3, 64, 4, initial).unwrap();
-                    g.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(12, |guest| {
-                            guest.inventory[0] = Some(ItemStack::new(item, 1));
-                        })
-                        .unwrap();
+                    guest_common(g).inventory[0] = Some(ItemStack::new(item, 1));
                     SEEN.with_borrow_mut(Vec::clear);
                     if packet {
                         let gi = g
@@ -194,15 +194,7 @@ fn consuming_cancellation_has_one_outer_on_local_and_packet_routes() {
                     if original_item == "minecraft:water_bucket" {
                         lp.common.lv.world.set(3, 64, 4, cauldron).unwrap();
                     }
-                    g.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(12, |guest| {
-                            guest.inventory[0] = Some(ItemStack::new(original_item, 1));
-                        })
-                        .unwrap();
+                    guest_common(g).inventory[0] = Some(ItemStack::new(original_item, 1));
                     SEEN.with_borrow_mut(Vec::clear);
                     if packet {
                         let gi = g
@@ -286,16 +278,9 @@ fn resource_gated_block_use_order_and_stacks_on_server_and_guest() {
                 let after = ItemStack::new("minecraft:glowstone", 4);
                 SEEN.with_borrow_mut(Vec::clear);
                 if packet {
-                    g.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(12, |guest| {
-                            guest.inventory[guest.selected] = Some(before.clone());
-                            guest.offhand = None;
-                        })
-                        .unwrap();
+                    let player = guest_common(g);
+                    player.inventory[player.selected] = Some(before.clone());
+                    player.offhand = None;
                     let gi = g
                         .server
                         .lan
@@ -386,16 +371,9 @@ fn resource_gated_map_on_banner_fires_once_and_toggles_the_real_marker() {
             );
             let mut stack = ItemStack::new("minecraft:filled_map", 1);
             stack.data_mut().map_id = Some(42);
-            g.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(12, |guest| {
-                    guest.inventory[guest.selected] = Some(stack.clone());
-                    guest.offhand = None;
-                })
-                .unwrap();
+            let player = guest_common(g);
+            player.inventory[player.selected] = Some(stack.clone());
+            player.offhand = None;
             let hit = Hit {
                 pos: [3, 64, 4],
                 face: [0, 1, 0],
@@ -554,17 +532,10 @@ fn block_use_listener_replacements_keep_original_on_both_routes() {
                             .default_state("minecraft:respawn_anchor")
                             .unwrap();
                         lp.common.lv.world.set(3, 64, 4, anchor).unwrap();
-                        g.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .update_guest(12, |guest| {
-                                guest.inventory[guest.selected] =
-                                    Some(ItemStack::new("minecraft:glowstone", 5));
-                                guest.offhand = None;
-                            })
-                            .unwrap();
+                        let player = guest_common(g);
+                        player.inventory[player.selected] =
+                            Some(ItemStack::new("minecraft:glowstone", 5));
+                        player.offhand = None;
                         SEEN.with_borrow_mut(Vec::clear);
                         if packet {
                             let gi = g
@@ -741,16 +712,9 @@ fn run_block_use_regression(
         point: [3.5, 65.0, 4.5],
         inside: false,
     };
-    g.server
-        .lan
-        .as_mut()
-        .unwrap()
-        .hub
-        .update_guest(12, |guest| {
-            guest.inventory[guest.selected] = Some(stack);
-            guest.offhand = None;
-        })
-        .unwrap();
+    let player = guest_common(g);
+    player.inventory[player.selected] = Some(stack);
+    player.offhand = None;
     SEEN.with_borrow_mut(Vec::clear);
     if packet {
         let gi = g

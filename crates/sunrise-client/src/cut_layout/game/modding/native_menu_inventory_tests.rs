@@ -98,26 +98,40 @@ fn exercise(reopen: bool) {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 let root = tempfile::tempdir().unwrap();
+                let players = &mut game.server.players;
                 game.server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .update_guest(12, |g| {
-                        g.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
-                        g.inventory[9] = Some(ItemStack::new("minecraft:stone", 10));
-                        g.inventory[11] = Some(ItemStack::new("minecraft:ender_pearl", 12));
+                        let record = players.get_mut(g.player).unwrap();
+                        record.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
+                        record.common.inventory[9] = Some(ItemStack::new("minecraft:stone", 10));
+                        record.common.inventory[11] =
+                            Some(ItemStack::new("minecraft:ender_pearl", 12));
                         if reopen {
                             let mut level = sunrise_sim::save::Level {
                                 player_uuid: Some(playerdata::uuid_ints(g.uuid)),
                                 ..Default::default()
                             };
-                            playerdata::store(g, &mut level, None);
+                            playerdata::store(g, record.view(), &mut level, None);
                             level.write(root.path(), &Default::default()).unwrap();
-                            playerdata::save_now(g, root.path(), &Default::default()).unwrap();
-                            g.inventory.fill(None);
+                            playerdata::save_now(
+                                g,
+                                record.view(),
+                                root.path(),
+                                &Default::default(),
+                            )
+                            .unwrap();
+                            record.common.inventory.fill(None);
                             let reopened = sunrise_sim::save::Level::read(root.path()).unwrap();
-                            assert!(playerdata::load_owner(g, root.path(), Some(&reopened)));
+                            assert!(playerdata::load_owner(
+                                g,
+                                record.parts(),
+                                root.path(),
+                                Some(&reopened)
+                            ));
                             assert_eq!(g.uuid, 12);
                         }
                     })
@@ -128,7 +142,13 @@ fn exercise(reopen: bool) {
                     .as_mut()
                     .unwrap()
                     .hub
-                    .open_native_menu(12, 1, Tag::String("inventory".into()), vec![None; 9])
+                    .open_native_menu(
+                        12,
+                        1,
+                        Tag::String("inventory".into()),
+                        vec![None; 9],
+                        &mut game.server.players,
+                    )
                     .unwrap();
                 let player = game.player(lp, 12).unwrap();
                 let menu = player
@@ -238,7 +258,13 @@ fn exercise(reopen: bool) {
                     .as_mut()
                     .unwrap()
                     .hub
-                    .open_native_menu(12, 1, Tag::String("replacement".into()), vec![None; 9])
+                    .open_native_menu(
+                        12,
+                        1,
+                        Tag::String("replacement".into()),
+                        vec![None; 9],
+                        &mut game.server.players,
+                    )
                     .unwrap();
                 (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                     as &mut dyn ServerHost)
@@ -355,30 +381,39 @@ mod owner {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
                     game.level.player_uuid = Some(playerdata::uuid_ints(12));
-                    game.server
+                    let owner = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(12, |g| {
-                            g.inventory[0] = Some(ItemStack::new("minecraft:diamond", 2));
-                        })
-                        .unwrap();
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    game.server.players.get_mut(owner).unwrap().common.inventory[0] =
+                        Some(ItemStack::new("minecraft:diamond", 2));
                     let window = game
                         .server
                         .lan
                         .as_mut()
                         .unwrap()
                         .hub
-                        .open_native_menu(12, 5, Tag::String("owner".into()), vec![None; 45])
+                        .open_native_menu(
+                            12,
+                            5,
+                            Tag::String("owner".into()),
+                            vec![None; 45],
+                            &mut game.server.players,
+                        )
                         .unwrap();
                     click(game, lp, window);
                     // Each extract takes 1, the own slot and the cursor take 1; then 0 left
                     // in the first slot's pair of reads (2 - 1 - 1).
                     assert_eq!(SEEN.with(|s| s.borrow().clone()), [1, 1, 1, 1, 0, 0]);
                     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert!(guest.inventory[0].is_none());
-                    assert_eq!(guest.carried.as_ref().map(|s| s.count), Some(1));
+                    let record = game.server.players.get(guest.player).unwrap();
+                    assert!(record.common.inventory[0].is_none());
+                    assert_eq!(record.common.carried.as_ref().map(|s| s.count), Some(1));
                     assert_eq!(guest.native_menu[9].as_ref().map(|s| s.count), Some(1));
                 });
             });
@@ -401,6 +436,15 @@ mod owner {
                     sunrise_core::geometry::Vec3::new(8.5, 64.0, 8.5),
                 )));
                 lp.common.pl.inventory.fill(None);
+                let owner = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .player;
                 game.server
                     .lan
                     .as_mut()
@@ -408,10 +452,15 @@ mod owner {
                     .hub
                     .update_guest(12, |g| {
                         g.dimension = "minecraft:the_nether".to_owned();
-                        g.inventory
-                            .fill(Some(ItemStack::new("minecraft:stone", 64)));
                     })
                     .unwrap();
+                game.server
+                    .players
+                    .get_mut(owner)
+                    .unwrap()
+                    .common
+                    .inventory
+                    .fill(Some(ItemStack::new("minecraft:stone", 64)));
                 let diamond = mod_api::ItemResource::of(
                     &ItemStack::new("minecraft:diamond", 1)
                         .try_into_api()
@@ -423,15 +472,21 @@ mod owner {
                 };
                 // A diamond of another player moves to the owner, as a mod's transfer does: what
                 // the owner can't take goes back, here by aborting the transaction.
-                game.server
+                let giver_key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(13, |g| {
-                        g.inventory[0] = Some(ItemStack::new("minecraft:diamond", 1))
-                    })
-                    .unwrap();
+                    .guest(13)
+                    .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get_mut(giver_key)
+                    .unwrap()
+                    .common
+                    .inventory[0] = Some(ItemStack::new("minecraft:diamond", 1));
                 let source = ItemPlace::PlayerSlot {
                     player: 13,
                     slot: 0,
@@ -448,13 +503,21 @@ mod owner {
                         });
                 assert!(moved.is_err());
                 assert!(lp.common.pl.inventory.iter().all(Option::is_none));
-                let giver = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-                assert_eq!(giver.inventory[0].as_ref().map(|s| s.count), Some(1));
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert!(guest.inventory.iter().all(|s| {
-                    s.as_ref()
-                        .is_some_and(|s| s.count == 64 && &*s.item == "minecraft:stone")
-                }));
+                let giver = game.server.players.get(giver_key).unwrap();
+                assert_eq!(giver.common.inventory[0].as_ref().map(|s| s.count), Some(1));
+                assert!(
+                    game.server
+                        .players
+                        .get(owner)
+                        .unwrap()
+                        .common
+                        .inventory
+                        .iter()
+                        .all(|s| {
+                            s.as_ref()
+                                .is_some_and(|s| s.count == 64 && &*s.item == "minecraft:stone")
+                        })
+                );
                 assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
             });
         });
@@ -492,6 +555,15 @@ mod owner {
                 };
                 let stone = stack(game, lp, r#"{id:"minecraft:stone",count:64}"#);
                 let diamond = stack(game, lp, r#"{id:"minecraft:diamond",count:1}"#);
+                let nether_key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(13)
+                    .unwrap()
+                    .player;
                 game.server
                     .lan
                     .as_mut()
@@ -499,9 +571,14 @@ mod owner {
                     .hub
                     .update_guest(13, |g| {
                         g.dimension = "minecraft:the_nether".to_owned();
-                        g.inventory[0] = Some(ItemStack::new("minecraft:stone", 64));
                     })
                     .unwrap();
+                game.server
+                    .players
+                    .get_mut(nether_key)
+                    .unwrap()
+                    .common
+                    .inventory[0] = Some(ItemStack::new("minecraft:stone", 64));
                 let player = {
                     let mut at = sunrise_gameplay::game::server_side::ServerAt {
                         g: &mut *game,
@@ -536,15 +613,12 @@ mod owner {
                     .unwrap();
 
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .get_mut(nether_key)
                     .unwrap()
-                    .hub
-                    .update_guest(13, |g| {
-                        g.inventory
-                            .fill(Some(ItemStack::new("minecraft:stone", 64)));
-                    })
-                    .unwrap();
+                    .common
+                    .inventory
+                    .fill(Some(ItemStack::new("minecraft:stone", 64)));
                 let dropped = lp.common.lv.entities.dropped.len();
                 let given = (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                     as &mut dyn ServerHost)

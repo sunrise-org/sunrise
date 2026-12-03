@@ -74,7 +74,7 @@ fn issue_6828_menus_follow_the_live_block_range() {
             });
         };
         let open_chest = |game: &mut crate::game::ServerGame<'_>,
-                          lp: &crate::game::server_side::ServerTurn| {
+                          lp: &mut crate::game::server_side::ServerTurn| {
             let host = game.server.lan.as_mut().unwrap();
             host.hub.open_container(
                 &lp.common.lv.world,
@@ -85,6 +85,11 @@ fn issue_6828_menus_follow_the_live_block_range() {
                 Slots::Block(chest),
                 vec![None; 27],
                 None,
+                &mut crate::game::server_side::players::ServerPlayers::new(
+                    &mut game.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                ),
             );
         };
         let menu_open = |game: &crate::game::ServerGame<'_>| {
@@ -287,15 +292,14 @@ fn issue_6828_pick_accepts_the_strict_boundary() {
                 include_data: false,
             }),
         );
-        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        let inventory = &game.server.players.get(key).unwrap().common.inventory;
         assert!(
-            guest
-                .inventory
+            inventory
                 .iter()
                 .flatten()
                 .any(|stack| stack.item.as_ref() == "minecraft:stone"),
-            "the strict boundary pick reaches the block: {:?}",
-            guest.inventory
+            "the strict boundary pick reaches the block: {inventory:?}"
         );
     });
 }

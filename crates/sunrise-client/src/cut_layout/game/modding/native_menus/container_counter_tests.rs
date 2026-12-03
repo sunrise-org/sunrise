@@ -141,13 +141,8 @@ fn a_menu_closes_at_the_call_inside_its_players_own_turn() {
                     let rx = watched_guest(game, lp);
                     let window = open(game, lp);
                     let stone = ItemStack::new("minecraft:stone", 4);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |g| g.carried = Some(stone.clone()));
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    game.server.players.get_mut(key).unwrap().common.carried = Some(stone.clone());
                     sent(&rx);
                     let player = game.player(lp, 123).unwrap();
                     let in_turn = game
@@ -173,9 +168,15 @@ fn a_menu_closes_at_the_call_inside_its_players_own_turn() {
                     );
                     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     assert!(guest.menu.is_none());
-                    assert_eq!(guest.carried, None);
+                    let record = game.server.players.get(key).unwrap();
+                    assert_eq!(record.common.carried, None);
                     assert!(
-                        guest.inventory.iter().flatten().any(|s| *s == stone),
+                        record
+                            .common
+                            .inventory
+                            .iter()
+                            .flatten()
+                            .any(|s| *s == stone),
                         "the cursor is back in the player's own inventory"
                     );
                 });

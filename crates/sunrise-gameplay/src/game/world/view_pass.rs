@@ -13,6 +13,7 @@
 //! area was withdrawn keeps its passes, with no ticket, until its chunks were forgotten and it was
 //! closed on the clients.
 use super::Dim;
+use crate::game::server_side::players::ServerPlayers;
 use sunrise_game_data::Result;
 use sunrise_sim::lan::hub::TickCtx;
 
@@ -117,7 +118,10 @@ impl crate::game::ServerGame<'_> {
             streaming: Some(&lp.lv.streaming),
             ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
         };
-        host.hub.viewed_pass(&mut ctx);
+        host.hub.viewed_pass(
+            &mut ctx,
+            &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+        );
     }
 
     /// The level's entities as `tick_lan` describes them for the tracking pass: nobody is in the

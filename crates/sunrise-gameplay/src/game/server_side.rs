@@ -797,7 +797,7 @@ pub mod jukebox_server;
 pub mod lan_actions_server;
 #[path = "network/players.rs"]
 pub mod players;
-pub use self::players::{PlayerRecord, Players};
+pub use self::players::{PlayerRecord, Players, ServerPlayers, turn_parts, turn_view};
 #[path = "network/lan_mount_menu.rs"]
 pub(in crate::game) mod lan_mount_menu;
 #[path = "network/lan_mount_menu_server.rs"]
@@ -1386,6 +1386,11 @@ pub struct ServerPlayer {
     pub(in crate::game::server_side) location_armor: [Option<ItemStack>; 4],
     /// The ender inventory (27 slots) and the ender chest showing it.
     pub ender_items: Vec<Option<ItemStack>>,
+    /// The 2x2 crafting grid of the inventory screen and its result.
+    pub craft2: [Option<ItemStack>; 4],
+    pub craft2_result: Option<ItemStack>,
+    /// The inventory menu's cursor while another menu is open.
+    pub inactive_inventory_carried: Option<ItemStack>,
     pub ender_open: Option<(i32, i32, i32)>,
     /// The movement a guest's client reported this tick
     /// (`ServerPlayer.getKnownMovement`), for their turn.
@@ -1612,6 +1617,9 @@ impl ServerState {
             respawn_config: None,
             location_armor,
             ender_items,
+            craft2: Default::default(),
+            craft2_result: None,
+            inactive_inventory_carried: None,
             ender_open: None,
             known_movement: Vec3::ZERO,
             lan_acting: None,

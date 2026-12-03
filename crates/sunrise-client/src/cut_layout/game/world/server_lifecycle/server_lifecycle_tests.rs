@@ -940,14 +940,15 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                         guest.position = [8.0, 90.0, -4.0];
                         guest.xp_level = 11;
                         guest.xp_total = 90;
-                        guest.inventory[0] = Some(ItemStack {
-                            item: "minecraft:diamond".into(),
-                            count: 9,
-                            damage: 0,
-                            extra: None,
-                        });
                     })
                     .unwrap();
+                let key = host.hub.guest(12).unwrap().player;
+                game.server.players.get_mut(key).unwrap().common.inventory[0] = Some(ItemStack {
+                    item: "minecraft:diamond".into(),
+                    count: 9,
+                    damage: 0,
+                    extra: None,
+                });
                 game.server.world_root = dir.to_path_buf();
                 lp.lv.save.0 = Arc::new(SaveDir::new(
                     dir.to_path_buf(),

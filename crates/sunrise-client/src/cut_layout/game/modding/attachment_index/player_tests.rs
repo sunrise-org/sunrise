@@ -46,6 +46,7 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
                 .unwrap();
             sunrise_sim::lan::playerdata::save(
                 &guests[0],
+                game.server.players.get(guests[0].player).unwrap().view(),
                 &game.server.world_root,
                 &Default::default(),
             );

@@ -248,6 +248,9 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                 game.with_turn(|game, lp| {
                     game.load_server_loot();
                     add_guest(game, lp);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                        Some(sunrise_items::items::ItemStack::new("minecraft:stone", 1));
                     game.server
                         .lan
                         .as_mut()
@@ -256,8 +259,6 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                         .guests
                         .update(0, |guest| {
                             guest.health = 0.0;
-                            guest.inventory[0] =
-                                Some(sunrise_items::items::ItemStack::new("minecraft:stone", 1));
                         });
                     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     let (id, uuid) = (guest.entity_id as u32, guest.uuid);

@@ -9,10 +9,18 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn install_guest_body(
         &mut self,
         conn: u32,
-        install: impl FnOnce(&mut sunrise_sim::lan::guest::Guest),
+        install: impl FnOnce(
+            &mut sunrise_sim::lan::guest::Guest,
+            &mut sunrise_sim::lan::PlayerParts<'_>,
+        ),
     ) -> Option<()> {
+        use sunrise_sim::lan::PlayerRecords as _;
         let host = self.server.lan.as_mut()?;
-        host.hub.update_guest(conn, install)?;
+        let key = host.hub.guest(conn)?.player;
+        {
+            let mut parts = self.server.players.parts(key)?;
+            host.hub.update_guest(conn, |g| install(g, &mut parts))?;
+        }
         let play = self.server.players.by_conn_mut(host, conn)?;
         play.server.last_equipment = None;
         play.common.potion_protection_for = Default::default();
@@ -28,26 +36,34 @@ impl crate::game::ServerGame<'_> {
     /// Saved equipment protects the player before they run their first turn.
     pub(in crate::game) fn refresh_parked_guest_protection(&mut self, conn: u32) {
         use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
-        let Some(guest) = self
+        let Some(key) = self
             .server
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
+            .map(|guest| guest.player)
         else {
             return;
         };
+        let armor = self
+            .server
+            .players
+            .get(key)
+            .expect("a parked guest has its record in its slot")
+            .common
+            .armor
+            .clone();
         let generation = self.common.damage_tag_generation;
-        let protection = self.armor_damage_protection(&guest.armor);
+        let protection = self.armor_damage_protection(&armor);
         if let Some(host) = self.server.lan.as_mut() {
-            let armor = host.hub.update_guest(conn, |guest| {
-                let body = guest.motion.as_mut()?;
-                body.status.protection = protection;
-                Some(guest.armor.to_vec())
+            let set = host.hub.update_guest(conn, |guest| {
+                guest.motion.as_mut()?.status.protection = protection;
+                Some(())
             });
-            if let Some(Some(armor)) = armor
-                && let Some(play) = self.server.players.by_conn_mut(host, conn)
+            if let Some(Some(())) = set
+                && let Some(play) = self.server.players.get_mut(key)
             {
-                play.common.potion_protection_for = Some((generation, armor));
+                play.common.potion_protection_for = Some((generation, armor.to_vec()));
             }
         }
     }

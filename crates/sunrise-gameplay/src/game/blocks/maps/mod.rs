@@ -608,13 +608,26 @@ impl ServerGame<'_> {
         let Some(g) = host.hub.guest(conn) else {
             return;
         };
-        let mut ids: Vec<i32> = g
-            .inventory
-            .iter()
-            .chain(std::iter::once(&g.offhand))
-            .flatten()
-            .filter_map(map_id)
-            .collect();
+        let (carried_maps, armor) = {
+            let players = crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            );
+            let items = sunrise_sim::lan::PlayerRecords::view(&players, g.player)
+                .expect("a listed guest row has a reachable player record")
+                .items;
+            let carried_maps: Vec<_> = items
+                .inventory
+                .iter()
+                .chain(std::iter::once(items.offhand))
+                .flatten()
+                .filter(|s| map_id(s).is_some())
+                .cloned()
+                .collect();
+            (carried_maps, items.armor.clone())
+        };
+        let mut ids: Vec<i32> = carried_maps.iter().filter_map(map_id).collect();
         let now = self.level_data.game_time;
         if now % 10 == 0 && host.hub.here(g) {
             let framed: Vec<(i32, Framed, bool)> = lp
@@ -636,16 +649,13 @@ impl ServerGame<'_> {
                         id: f.id as i32,
                     };
                     let id = map_id(item)?;
-                    let carries = g
-                        .inventory
+                    let carries = carried_maps
                         .iter()
-                        .chain(std::iter::once(&g.offhand))
-                        .flatten()
                         .any(|s| s.item == item.item && map_id(s) == Some(id));
                     Some((id, frame, carries))
                 })
                 .collect();
-            let invisible = self.map_invisibility_worn(&g.armor);
+            let invisible = self.map_invisibility_worn(&armor);
             for (id, frame, carries) in framed {
                 if let Some(m) = self.map(id) {
                     m.tick_framed(conn, now, carries, invisible, frame);

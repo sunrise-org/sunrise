@@ -469,16 +469,17 @@ fn a_guest_blow_on_a_guest_names_the_attacker_and_the_sword() {
     mod_platform::testing::with_mods(mods, || {
         super::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(12, |guest| {
-                        guest.inventory[guest.selected] =
-                            Some(ItemStack::new("minecraft:iron_sword", 1));
-                    })
-                    .unwrap();
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                let common = &mut game.server.players.get_mut(key).unwrap().common;
+                common.inventory[common.selected] = Some(ItemStack::new("minecraft:iron_sword", 1));
                 let mut victim =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
                 victim.entity_id = 13;

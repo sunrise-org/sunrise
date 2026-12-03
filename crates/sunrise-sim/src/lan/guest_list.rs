@@ -226,22 +226,6 @@ impl GuestList {
     }
 
     /// Borrow only the stored menu items at this collection index.
-    pub fn ender_items_mut(
-        &mut self,
-        index: usize,
-    ) -> Option<&mut [Option<crate::items::ItemStack>]> {
-        Some(&mut self.rows.get_mut(index)?.ender_items)
-    }
-
-    /// Borrow only the stored menu items at this collection index.
-    pub fn craft_grid_mut(
-        &mut self,
-        index: usize,
-    ) -> Option<&mut [Option<crate::items::ItemStack>]> {
-        Some(&mut self.rows.get_mut(index)?.craft_grid)
-    }
-
-    /// Borrow only the stored menu items at this collection index.
     pub fn native_menu_mut(
         &mut self,
         index: usize,

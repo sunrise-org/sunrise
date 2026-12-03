@@ -80,7 +80,7 @@ impl crate::game::ServerGame<'_> {
         }
         let saved = match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { .. } => self.common.level.player_extra.as_ref(),
-            PlayerRead::Guest(g) => g.saved.as_ref(),
+            PlayerRead::Guest(g) => g.row.saved.as_ref(),
         };
         persistent_data_compound(saved)
     }

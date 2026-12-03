@@ -749,15 +749,9 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
                 game.set_state_named(lp, HIT, "minecraft:stone", &[]).unwrap();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(A, |guest| {
-                        guest.inventory[0] = Some(ItemStack::new("minecraft:dirt", 2));
-                    })
-                    .unwrap();
+                let key = game.server.lan.as_ref().unwrap().hub.guest(A).unwrap().player;
+                game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                    Some(ItemStack::new("minecraft:dirt", 2));
 
                 let first = out().len();
                 use_on(game, lp, [15, 64, 4], 1);
@@ -784,9 +778,8 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                 let start = out().len();
                 use_on(game, lp, HIT, 3);
                 correction_order(&out()[start..], 3, [true, true], true);
-                let guest = game.server.lan.as_ref().unwrap().hub.guest(A).unwrap();
                 assert_eq!(
-                    guest.inventory[0],
+                    game.server.players.get(key).unwrap().common.inventory[0],
                     Some(ItemStack::new("minecraft:dirt", 2))
                 );
                 assert_eq!(
@@ -820,9 +813,8 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                     ["click", "nested", "restored", "block"]
                 );
                 assert_eq!(&*game.block_name(lp, BESIDE), "minecraft:dirt");
-                let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(
-                    host.hub.guest(A).unwrap().inventory[0],
+                    game.server.players.get(key).unwrap().common.inventory[0],
                     Some(ItemStack::new("minecraft:dirt", 4))
                 );
                 SEEN.with_borrow(|seen| {

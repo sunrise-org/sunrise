@@ -88,7 +88,6 @@ fn bundle_items_place_handler_reads_and_rolls_back() {
             ];
             open_to_lan(game, lp);
             let mut player = guest(1);
-            player.inventory[0] = Some(bundle.clone());
             player.player = sunrise_sim::lan::PlayerSlab::allocate(
                 &mut game.server.players,
                 sunrise_sim::lan::ActorIdentity {
@@ -107,6 +106,8 @@ fn bundle_items_place_handler_reads_and_rolls_back() {
                 .hub
                 .guests
                 .push(player, &mut game.server.players);
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server.players.get_mut(key).unwrap().common.inventory[0] = Some(bundle.clone());
             let place = ItemPlace::PlayerHand {
                 player: 123,
                 hand: mod_api::Hand::Main,
@@ -178,7 +179,7 @@ fn bundle_items_place_handler_reads_and_rolls_back() {
             });
             assert_eq!(result, Err(()));
             assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0],
+                game.server.players.get(key).unwrap().common.inventory[0],
                 Some(bundle)
             );
         });
@@ -221,8 +222,6 @@ fn stacked_bundle_insertion_splits_one_and_restores_inventory_on_abort() {
             lp.common.pl.creative = false;
             open_to_lan(game, lp);
             let mut player = guest(1);
-            player.inventory[0] = Some(ItemStack::new("minecraft:bundle", 2));
-            let original = player.inventory.clone();
             player.player = sunrise_sim::lan::PlayerSlab::allocate(
                 &mut game.server.players,
                 sunrise_sim::lan::ActorIdentity {
@@ -241,6 +240,17 @@ fn stacked_bundle_insertion_splits_one_and_restores_inventory_on_abort() {
                 .hub
                 .guests
                 .push(player, &mut game.server.players);
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                Some(ItemStack::new("minecraft:bundle", 2));
+            let original = game
+                .server
+                .players
+                .get(key)
+                .unwrap()
+                .common
+                .inventory
+                .clone();
             let place = ItemPlace::PlayerHand {
                 player: 123,
                 hand: mod_api::Hand::Main,
@@ -271,7 +281,7 @@ fn stacked_bundle_insertion_splits_one_and_restores_inventory_on_abort() {
                 Err(())
             );
             assert_eq!(
-                game.server.lan.as_ref().unwrap().hub.guests[0].inventory,
+                game.server.players.get(key).unwrap().common.inventory,
                 original
             );
             assert_eq!(
@@ -286,7 +296,7 @@ fn stacked_bundle_insertion_splits_one_and_restores_inventory_on_abort() {
             );
             let mut changed = ItemStack::new("minecraft:bundle", 1);
             changed.data_mut().bundle_contents = vec![ItemStack::new("minecraft:arrow", 3)];
-            let inventory = &game.server.lan.as_ref().unwrap().hub.guests[0].inventory;
+            let inventory = &game.server.players.get(key).unwrap().common.inventory;
             let stacks: Vec<_> = inventory.iter().flatten().cloned().collect();
             assert_eq!(stacks.len(), 2);
             assert!(stacks.contains(&ItemStack::new("minecraft:bundle", 1)));
@@ -326,7 +336,6 @@ fn mod_registered_bundle_items_uses_weight_and_front_extraction() {
                     vec![ItemStack::new("minecraft:ender_pearl", 16)];
                 open_to_lan(game, lp);
                 let mut player = guest(1);
-                player.inventory[0] = Some(bundle.clone());
                 player.player = sunrise_sim::lan::PlayerSlab::allocate(
                     &mut game.server.players,
                     sunrise_sim::lan::ActorIdentity {
@@ -345,6 +354,9 @@ fn mod_registered_bundle_items_uses_weight_and_front_extraction() {
                     .hub
                     .guests
                     .push(player, &mut game.server.players);
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                    Some(bundle.clone());
                 let place = ItemPlace::PlayerHand {
                     player: 123,
                     hand: mod_api::Hand::Main,
@@ -372,7 +384,7 @@ fn mod_registered_bundle_items_uses_weight_and_front_extraction() {
                     Ok(0)
                 );
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0],
+                    game.server.players.get(key).unwrap().common.inventory[0],
                     Some(bundle)
                 );
                 assert_eq!(
@@ -619,8 +631,6 @@ mod custom_bundle_integration_tests {
                     // rolls back cleanly on abort.
                     open_to_lan(game, lp);
                     let mut player = guest(1);
-                    player.inventory[0] = Some(empty_pouch(2));
-                    let original = player.inventory.clone();
                     player.player = sunrise_sim::lan::PlayerSlab::allocate(
                         &mut game.server.players,
                         sunrise_sim::lan::ActorIdentity {
@@ -639,6 +649,17 @@ mod custom_bundle_integration_tests {
                         .hub
                         .guests
                         .push(player, &mut game.server.players);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                        Some(empty_pouch(2));
+                    let original = game
+                        .server
+                        .players
+                        .get(key)
+                        .unwrap()
+                        .common
+                        .inventory
+                        .clone();
                     let place = ItemPlace::PlayerHand {
                         player: 123,
                         hand: mod_api::Hand::Main,
@@ -688,7 +709,7 @@ mod custom_bundle_integration_tests {
                         Err(())
                     );
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].inventory,
+                        game.server.players.get(key).unwrap().common.inventory,
                         original
                     );
 
@@ -702,7 +723,7 @@ mod custom_bundle_integration_tests {
                         )),
                         Ok(20)
                     );
-                    let inventory = &game.server.lan.as_ref().unwrap().hub.guests[0].inventory;
+                    let inventory = &game.server.players.get(key).unwrap().common.inventory;
                     let stacks: Vec<_> = inventory.iter().flatten().cloned().collect();
                     assert_eq!(stacks.len(), 2);
                     assert!(stacks.contains(&empty_pouch(1)));
@@ -745,15 +766,8 @@ mod custom_bundle_integration_tests {
                         game.bundle_metrics(&compound_pouch, &arrow_pouch),
                         Err(mod_api::BundleReadError::UnsupportedFormat)
                     );
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.inventory[0] = Some(compound_pouch.clone());
-                        });
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                        Some(compound_pouch.clone());
                     let bad_handler = place
                         .capability(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -786,7 +800,7 @@ mod custom_bundle_integration_tests {
                         Ok(0)
                     );
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0]
+                        game.server.players.get(key).unwrap().common.inventory[0]
                             .as_ref()
                             .and_then(|s| s.data())
                             .and_then(|d| d.other(POUCH_COMPONENT)),
@@ -899,15 +913,8 @@ mod custom_bundle_integration_tests {
                         assert_eq!(game.bundle_extract(stack, 0, 1, config).err(), refused);
                         assert_eq!(game.bundle_metrics(stack, config).err(), refused);
                     }
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.inventory[0] = Some(excessive.clone());
-                        });
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                        Some(excessive.clone());
                     let excessive_handler = place
                         .capability(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -931,7 +938,7 @@ mod custom_bundle_integration_tests {
                         Ok(0)
                     );
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0].as_ref(),
+                        game.server.players.get(key).unwrap().common.inventory[0].as_ref(),
                         Some(&excessive)
                     );
                 });
@@ -1056,17 +1063,13 @@ mod custom_bundle_integration_tests {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
                     // 1. Server inventory click: carried pouch inserts clicked arrows (`CarriedOnOther`).
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.inventory = vec![None; guest.inventory.len()];
-                            guest.carried = Some(empty_pouch(1));
-                            guest.inventory[9] = Some(ItemStack::new("minecraft:arrow", 12));
-                        });
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    {
+                        let common = &mut game.server.players.get_mut(key).unwrap().common;
+                        common.inventory = vec![None; common.inventory.len()];
+                        common.carried = Some(empty_pouch(1));
+                        common.inventory[9] = Some(ItemStack::new("minecraft:arrow", 12));
+                    }
                     game.lan_guest_packet(
                         lp,
                         12,
@@ -1081,25 +1084,20 @@ mod custom_bundle_integration_tests {
                         }),
                     );
                     let pouch = {
-                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                        assert!(guest.inventory[9].is_none());
-                        guest.carried.clone().unwrap()
+                        let common = &game.server.players.get(key).unwrap().common;
+                        assert!(common.inventory[9].is_none());
+                        common.carried.clone().unwrap()
                     };
                     let slots = game.bundle_slots(&pouch, &config).unwrap().unwrap();
                     assert_eq!(slots, vec![Some(ItemStack::new("minecraft:arrow", 12))]);
 
                     // 2. LAN guest click: carried arrows into clicked pouch (`OtherStackedOnMe`).
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.inventory = vec![None; guest.inventory.len()];
-                            guest.inventory[9] = Some(pouch.clone());
-                            guest.carried = Some(ItemStack::new("minecraft:arrow", 8));
-                        });
+                    {
+                        let common = &mut game.server.players.get_mut(key).unwrap().common;
+                        common.inventory = vec![None; common.inventory.len()];
+                        common.inventory[9] = Some(pouch.clone());
+                        common.carried = Some(ItemStack::new("minecraft:arrow", 8));
+                    }
                     game.lan_guest_packet(
                         lp,
                         12,
@@ -1113,9 +1111,9 @@ mod custom_bundle_integration_tests {
                             carried: None,
                         }),
                     );
-                    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert!(guest.carried.is_none());
-                    let updated = guest.inventory[9].clone().unwrap();
+                    let common = &game.server.players.get(key).unwrap().common;
+                    assert!(common.carried.is_none());
+                    let updated = common.inventory[9].clone().unwrap();
                     assert_eq!(
                         game.bundle_slots(&updated, &config).unwrap().unwrap(),
                         vec![Some(ItemStack::new("minecraft:arrow", 20))]
@@ -1125,16 +1123,11 @@ mod custom_bundle_integration_tests {
                     // successful clicks because a panicking callback is retired for the session).
                     panic_stack.store(true, Ordering::Relaxed);
                     let before_carried = Some(pouch);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.carried = before_carried.clone();
-                            guest.inventory[10] = Some(ItemStack::new("minecraft:arrow", 5));
-                        });
+                    {
+                        let common = &mut game.server.players.get_mut(key).unwrap().common;
+                        common.carried = before_carried.clone();
+                        common.inventory[10] = Some(ItemStack::new("minecraft:arrow", 5));
+                    }
                     game.lan_guest_packet(
                         lp,
                         12,
@@ -1148,10 +1141,10 @@ mod custom_bundle_integration_tests {
                             carried: None,
                         }),
                     );
-                    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    assert_eq!(guest.carried, before_carried);
+                    let common = &game.server.players.get(key).unwrap().common;
+                    assert_eq!(common.carried, before_carried);
                     assert_eq!(
-                        guest.inventory[10].as_ref().map(|s| (&*s.item, s.count)),
+                        common.inventory[10].as_ref().map(|s| (&*s.item, s.count)),
                         Some(("minecraft:arrow", 5))
                     );
                     panic_stack.store(false, Ordering::Relaxed);

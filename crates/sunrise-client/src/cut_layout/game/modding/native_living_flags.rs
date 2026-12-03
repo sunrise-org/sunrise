@@ -439,7 +439,7 @@ pub(crate) mod tests {
             .as_mut()
             .unwrap()
             .hub
-            .tick_level(&mut ctx, None);
+            .tick_level(&mut ctx, None, &mut game.server.players);
     }
 
     #[cfg(test)]

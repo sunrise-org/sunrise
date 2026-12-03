@@ -347,15 +347,18 @@ mod tests {
                     game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Hard;
                     let mut mace = ItemStack::new("minecraft:mace", 1);
                     mace.enchant("minecraft:breach", 4);
-                    game.server
+                    let key = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(12, |guest| {
-                            guest.inventory[guest.selected] = Some(mace);
-                        })
-                        .unwrap();
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    let record = game.server.players.get_mut(key).unwrap();
+                    let selected = record.common.selected;
+                    record.common.inventory[selected] = Some(mace);
                     let mut strike = Strike::test_blow(12);
                     strike.amount = 5.0;
                     strike.damage_type = "minecraft:mace_smash".into();

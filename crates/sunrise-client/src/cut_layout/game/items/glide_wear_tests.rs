@@ -26,7 +26,8 @@ fn glide(hand: usize, creative: bool, components: Option<&str>) -> u32 {
                     game.motion,
                     sunrise_core::geometry::Vec3::new(3.0, 80.0, 5.0),
                 );
-                game.server
+                let key = game
+                    .server
                     .lan
                     .as_mut()
                     .unwrap()
@@ -36,26 +37,28 @@ fn glide(hand: usize, creative: bool, components: Option<&str>) -> u32 {
                         g.on_ground = false;
                         g.fall_flying = true;
                         g.motion = Some(Box::new(body));
-                        g.armor = Default::default();
-                        if elytra {
-                            g.armor[1] = Some(stack);
-                        } else if hand == 4 {
-                            g.inventory[g.selected] = Some(stack);
-                        } else {
-                            g.offhand = Some(stack);
-                        }
+                        g.player
                     })
                     .unwrap();
+                let common = &mut game.server.players.get_mut(key).unwrap().common;
+                common.armor = Default::default();
+                if elytra {
+                    common.armor[1] = Some(stack);
+                } else if hand == 4 {
+                    common.inventory[common.selected] = Some(stack);
+                } else {
+                    common.offhand = Some(stack);
+                }
                 for _ in 0..20 {
                     game.guest_glide_tick(lp, 12, -1.0);
                 }
-                let g = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
+                let common = &game.server.players.get(key).unwrap().common;
                 let stack = if elytra {
-                    g.armor[1].as_ref()
+                    common.armor[1].as_ref()
                 } else if hand == 4 {
-                    g.inventory[g.selected].as_ref()
+                    common.inventory[common.selected].as_ref()
                 } else {
-                    g.offhand.as_ref()
+                    common.offhand.as_ref()
                 }
                 .unwrap();
                 damage = Some(stack.damage);

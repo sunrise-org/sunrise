@@ -1,5 +1,6 @@
 //! A subscribed guest's merchant result click is one savepoint. Each take has its own
 //! frozen menu plan, collect and apply; a later refusal aborts every earlier iteration.
+use super::lan_crafting::record_view;
 use super::trading::MadeMaps;
 use sunrise_gameplay_common::game::lan_menu_data::{
     Effect, KeptMerchantGuest, KeptMerchantMob, KeptMerchantWindow,
@@ -89,7 +90,11 @@ impl crate::game::ServerGame<'_> {
     /// A replacement can close a funded window from a listener's transaction.
     /// Keep the player's wire window with the trade and hold any open/close
     /// packets until the frame commits.
-    pub(in crate::game) fn journal_merchant_replacement(&mut self, conn: u32) {
+    pub(in crate::game) fn journal_merchant_replacement(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let Some(level) = self.common.transactions.last_mut() else {
             return;
         };
@@ -103,7 +108,8 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         level.trades.windows.entry(conn).or_insert_with(|| {
-            let window = guest.menu_before_replacement();
+            let window =
+                guest.menu_before_replacement(record_view(&self.server.players, lp, guest.player));
             let heard = menus.menu_heard.clone();
             let owned = menus.owned_menu.clone();
             KeptMerchantWindow {

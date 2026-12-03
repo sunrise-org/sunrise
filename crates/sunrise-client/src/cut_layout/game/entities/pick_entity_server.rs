@@ -157,14 +157,41 @@ pub(crate) mod tests {
                                 None,
                             );
                         let gi = hub.guests.connection_index(1).unwrap();
+                        for at in 0..hub.guests.len() {
+                            let (conn, uuid, entity_id, name) = {
+                                let g = &hub.guests[at];
+                                (g.conn, g.uuid, g.entity_id, g.name.as_str().into())
+                            };
+                            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                                &mut game.server.players,
+                                sunrise_sim::lan::ActorIdentity {
+                                    conn,
+                                    uuid,
+                                    entity_id,
+                                    fake: false,
+                                    name,
+                                },
+                            )
+                            .unwrap();
+                            sunrise_sim::lan::PlayerSlab::set_link(
+                                &mut game.server.players,
+                                key,
+                                sunrise_sim::lan::GuestLink::Listed,
+                            );
+                            hub.guests.update(at, |g| g.player = key);
+                        }
+                        let key = hub.guests[gi].player;
                         hub.guests.update(gi, |g| {
                             g.game_mode = 1;
                             g.position = [0.5, 65.0, 0.5];
                             g.placed = true;
                             g.dimension = "minecraft:overworld".into();
-                            g.inventory[0] = None;
-                            g.selected = 0;
                         });
+                        {
+                            let record = game.server.players.get_mut(key).unwrap();
+                            record.common.inventory[0] = None;
+                            record.common.selected = 0;
+                        }
                         game.server.lan = Some(
                             sunrise_gameplay::game::server_side::lan::LanHost::for_test(hub),
                         );
@@ -175,16 +202,11 @@ pub(crate) mod tests {
                             (explicit_knot as i32, Some("minecraft:lead")),
                             (body_part_id, Some("minecraft:ender_dragon_spawn_egg")),
                         ] {
-                            game.server
-                                .lan
-                                .as_mut()
-                                .unwrap()
-                                .hub
-                                .guests
-                                .update(gi, |g| {
-                                    g.inventory[0] = None;
-                                    g.selected = 0;
-                                });
+                            {
+                                let record = game.server.players.get_mut(key).unwrap();
+                                record.common.inventory[0] = None;
+                                record.common.selected = 0;
+                            }
                             game.lan_guest_packet(
                                 lp,
                                 1,
@@ -195,10 +217,9 @@ pub(crate) mod tests {
                                     },
                                 ),
                             );
-                            let held = game.server.lan.as_ref().unwrap().hub.guests[gi].inventory
-                                [0]
-                            .as_ref()
-                            .map(|s| &*s.item);
+                            let held = game.server.players.get(key).unwrap().common.inventory[0]
+                                .as_ref()
+                                .map(|s| &*s.item);
                             assert_eq!(held, expected, "PickItemFromEntity({id})");
                         }
                     })

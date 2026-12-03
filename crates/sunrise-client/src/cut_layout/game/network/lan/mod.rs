@@ -277,6 +277,7 @@ pub(crate) mod world_spawn_join_tests {
                 });
                 sunrise_sim::lan::playerdata::save(
                     &guests[0],
+                    game.server.players.get(guests[0].player).unwrap().view(),
                     &game.server.world_root,
                     &Default::default(),
                 );

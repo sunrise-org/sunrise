@@ -165,9 +165,10 @@ mod tests {
                     assert_eq!(contents.try_insert(game.items(), &mut helmet, true), 1);
                     contents.store(game.items(), &mut bundle);
                     let held = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        let common = &game.server.players.get(key).unwrap().common;
                         let name = |s: &Option<ItemStack>| s.as_ref().map(|s| s.item.to_string());
-                        let inside = (guest.carried.as_ref())
+                        let inside = (common.carried.as_ref())
                             .and_then(|b| Contents::of(game.items(), b))
                             .map(|c| {
                                 c.items()
@@ -175,22 +176,16 @@ mod tests {
                                     .map(|s| s.item.to_string())
                                     .collect::<Vec<_>>()
                             });
-                        let inventory = guest.inventory.iter().filter(|s| s.is_some()).count();
-                        (guest.armor.each_ref().map(name), inside, inventory)
+                        let inventory = common.inventory.iter().filter(|s| s.is_some()).count();
+                        (common.armor.each_ref().map(name), inside, inventory)
                     };
                     // Right clicks (button 1) of the pickup mode on menu slots 5 (head) and 8 (feet).
                     let click = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                  lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                  slot: i16| {
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .guests
-                            .update(0, |guest| {
-                                guest.carried = Some(bundle.clone());
-                            });
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        game.server.players.get_mut(key).unwrap().common.carried =
+                            Some(bundle.clone());
                         let click = ContainerClick {
                             container: 0,
                             state: 0,

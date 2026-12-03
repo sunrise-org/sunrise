@@ -64,21 +64,24 @@ fn with_probe(probe: &Probe, test: impl FnOnce()) {
 }
 
 fn hold(game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str, count: u32) {
-    game.server
+    let key = game
+        .server
         .lan
-        .as_mut()
+        .as_ref()
         .unwrap()
         .hub
-        .update_guest(12, |guest| {
-            guest.inventory[guest.selected] = Some(ItemStack::new(item, count));
-        })
-        .unwrap();
+        .guest(12)
+        .unwrap()
+        .player;
+    let common = &mut game.server.players.get_mut(key).unwrap().common;
+    common.inventory[common.selected] = Some(ItemStack::new(item, count));
 }
 
 /// Guest 12's selected stack's count, and its menu state (bumped by a full inventory send).
 fn held(game: &sunrise_gameplay::game::ServerGame<'_>) -> (Option<u32>, i32) {
     let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-    let count = guest.inventory[guest.selected].as_ref().map(|s| s.count);
+    let common = &game.server.players.get(guest.player).unwrap().common;
+    let count = common.inventory[common.selected].as_ref().map(|s| s.count);
     (count, guest.menu_state)
 }
 

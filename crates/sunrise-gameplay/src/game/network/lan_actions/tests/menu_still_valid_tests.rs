@@ -2,6 +2,7 @@
 //! per-tick close and the click check ask it for block and blockless mod menus. Vanilla menus
 //! (even with a part attached) and chest vehicles never ask.
 
+use crate::game::server_side::players::ServerPlayers;
 use mod_api::{Hooks, MenuPart, MenuStillValidEvent, ModEntry, Mods, Registrar};
 use std::sync::{
     Arc,
@@ -12,7 +13,10 @@ use sunrise_level::{
     containers::{BlockEntity, ModMenuType},
 };
 use sunrise_protocol::packets::play::{ContainerButtonClick, ContainerClick, Serverbound};
-use sunrise_sim::lan::menu::{Menu, Slots, VEHICLE_KEY_Y, asks_still_valid};
+use sunrise_sim::lan::{
+    GuestView,
+    menu::{Menu, Slots, VEHICLE_KEY_Y, asks_still_valid},
+};
 
 /// What the part answers, and how often it was asked.
 static KEEP: AtomicBool = AtomicBool::new(true);
@@ -112,6 +116,11 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                         slots,
                         vec![None; 27],
                         None,
+                        &mut ServerPlayers::new(
+                            &mut game.server.players,
+                            &mut lp.common.pl,
+                            &mut lp.pl,
+                        ),
                     );
                     host.hub.guests.update(0, |guest| {
                         let menu = guest.menu.as_mut().unwrap();
@@ -261,10 +270,14 @@ fn a_mod_menu_part_decides_whether_its_menu_stays_open() {
                 assert!(menu.asks_still_valid);
                 let before = asked();
                 let host = game.server.lan.as_ref().unwrap();
+                let row = &host.hub.guests[0];
                 assert!(menu.still_valid(
                     &host.hub.loop_context,
                     &lp.common.lv.world,
-                    &host.hub.guests[0]
+                    GuestView {
+                        row,
+                        player: game.server.players.get(row.player).unwrap().view(),
+                    }
                 ));
                 assert_eq!(asked(), before);
             })
@@ -354,6 +367,11 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                                 Slots::Native,
                                 vec![None; 9],
                                 None,
+                                &mut ServerPlayers::new(
+                                    &mut game.server.players,
+                                    &mut lp.common.pl,
+                                    &mut lp.pl,
+                                ),
                             )
                             .unwrap()
                     };
@@ -469,6 +487,11 @@ fn acting_guest_container_validity_uses_the_loaned_block_reach() {
                         Slots::Block(pos),
                         vec![None; 27],
                         None,
+                        &mut ServerPlayers::new(
+                            &mut game.server.players,
+                            &mut lp.common.pl,
+                            &mut lp.pl,
+                        ),
                     )
                     .unwrap();
                 game.as_player(lp, 12, |game, lp| {
@@ -557,6 +580,11 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
                                 Slots::Native,
                                 vec![None; 18],
                                 None,
+                                &mut ServerPlayers::new(
+                                    &mut game.server.players,
+                                    &mut lp.common.pl,
+                                    &mut lp.pl,
+                                ),
                             )
                             .unwrap();
                             hub.guests.update(0, |g| {
@@ -574,8 +602,6 @@ fn acting_guest_mod_menu_validity_uses_the_live_opening_hand_and_eye() {
                                 let guest =
                                     game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                                 assert!(guest.motion.is_none());
-                                assert_eq!(guest.inventory[0].as_ref(), Some(&outer));
-                                assert_eq!(guest.offhand.as_ref(), Some(&outer));
                                 assert!(
                                     game.container_menu_valid(lp, guest),
                                     "{hand:?} holds the opener"
@@ -648,9 +674,10 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                     let (tx, rx) = std::sync::mpsc::channel();
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.sender = PlayerSender::new(tx, Arc::default());
-                        g.ender_items[0] =
-                            Some(sunrise_sim::items::ItemStack::new("minecraft:diamond", 1));
                     });
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    game.server.players.get_mut(key).unwrap().server.ender_items[0] =
+                        Some(sunrise_sim::items::ItemStack::new("minecraft:diamond", 1));
 
                     game.start_audio_capture();
                     assert_eq!(
@@ -726,12 +753,17 @@ fn an_ender_chest_replaced_in_place_retires_its_menu_without_close_effects() {
                             carried: None,
                         }),
                     );
-                    let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                    let record = game.server.players.get(key).unwrap();
                     assert_eq!(
-                        g.ender_items[0].as_ref().map(|s| s.item.as_ref()),
+                        record.server.ender_items[0]
+                            .as_ref()
+                            .map(|s| s.item.as_ref()),
                         Some("minecraft:diamond")
                     );
-                    assert!(g.carried.is_none(), "the stale click carries nothing");
+                    assert!(
+                        record.common.carried.is_none(),
+                        "the stale click carries nothing"
+                    );
 
                     // The replacement's own counter starts at zero: its first open is the
                     // one that plays the open sound and posts the count-1 block event

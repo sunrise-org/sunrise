@@ -61,6 +61,7 @@ impl Hub {
         payload: CustomPayload,
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
+        players: &impl PlayerRecords,
     ) -> bool {
         let conn = self.guests[i].conn;
         let cross = match passage_sync::decode_cross(&payload.data) {
@@ -79,7 +80,16 @@ impl Hub {
         let flags = u8::from(g.on_ground);
         let rot = (g.yaw, g.pitch);
         // The caller reads the position at once, so the report is committed in place, never held.
-        self.position_change(i, cross.from, rot, flags, Hearing::Crossing, ctx, events);
+        self.position_change(
+            i,
+            cross.from,
+            rot,
+            flags,
+            Hearing::Crossing,
+            ctx,
+            events,
+            players,
+        );
         let g = &self.guests[i];
         if g.awaiting_teleport.is_some() || g.position != crossing_source(cross.from) {
             // The move check sent its own correction, or kept the player where they were.
@@ -218,9 +228,10 @@ impl Hub {
         rotation: Option<[f32; 2]>,
         keep_attributes: bool,
         ctx: &TickCtx,
+        players: &mut impl PlayerRecords,
     ) {
         let info = self.spawn_info(i, 0, ctx.sea_level);
-        self.close_container_for(i);
+        self.close_container_for(i, players);
         self.guests.update(i, |g| {
             // A new player: a mod's collision exclusions were the dead one's (#3717).
             g.collision_exclusions.clear();
@@ -288,7 +299,7 @@ impl Hub {
     }
 
     /// The rest of PlayerList.respawn, after sending the command tree.
-    pub fn finish_respawn(&mut self, i: usize) {
+    pub fn finish_respawn(&mut self, i: usize, players: &mut impl PlayerRecords) {
         // ServerLevel.addRespawnedPlayer: the chunk tracking starts again at the player.
         self.guests.update(i, |g| {
             g.placed = true;
@@ -304,12 +315,12 @@ impl Hub {
             g.center_sent = Some((cx, cz));
             // ServerPlayer.initInventoryMenu.
         });
-        self.send_inventory(i);
+        self.send_inventory(i, players);
         // PlayerList.sendAllPlayerInfo: the replacement's held slot, which a respawn without
         // keep_inventory resets while the client still holds the old selection.
         let g = &self.guests[i];
         g.send(&C::SetHeldSlot(play::SetHeldSlot {
-            slot: g.selected as i32,
+            slot: players.view(g.player).expect(NO_RECORD).selected as i32,
         }));
     }
 
@@ -369,9 +380,10 @@ impl Hub {
         pitch: Option<f32>,
         portal_cooldown: i32,
         ctx: &TickCtx,
+        players: &mut impl PlayerRecords,
     ) -> LevelChange {
         let info = self.spawn_info(i, portal_cooldown, ctx.sea_level);
-        self.close_container_for(i);
+        self.close_container_for(i, players);
         let view = self.before_travel(i);
         let g = &self.guests[i];
         g.send(&C::Respawn(play::Respawn {
@@ -403,6 +415,7 @@ impl Hub {
         change: LevelChange,
         portal: bool,
         ctx: &TickCtx,
+        players: &mut impl PlayerRecords,
     ) {
         let LevelChange {
             keep_motion,
@@ -456,10 +469,10 @@ impl Hub {
         g.send(&g.abilities_packet());
         self.send_level_info(i, ctx, !portal, viewed_weather);
         // PlayerList.sendAllPlayerInfo: the inventory and the held slot.
-        self.send_inventory(i);
+        self.send_inventory(i, players);
         let g = &self.guests[i];
         g.send(&C::SetHeldSlot(play::SetHeldSlot {
-            slot: g.selected as i32,
+            slot: players.view(g.player).expect(NO_RECORD).selected as i32,
         }));
         self.send_active_effects(i);
         self.guests.update(i, |g| {

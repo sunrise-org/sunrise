@@ -120,7 +120,6 @@ fn a_guest_without_build_rights_neither_empties_nor_fills_a_bucket_under_spawn_p
         guest.dimension = "minecraft:overworld".into();
         guest.placed = true;
         guest.loaded = true;
-        guest.selected = 0;
         let host = game.server.lan.as_mut().unwrap();
         host.hub.guests.push(guest, &mut game.server.players);
         // `spawn-protection` in server.properties, and someone else is an
@@ -136,18 +135,17 @@ fn a_guest_without_build_rights_neither_empties_nor_fills_a_bucket_under_spawn_p
              lp: &sunrise_gameplay::game::server_side::ServerTurn,
              pos: [i32; 3]| { lp.common.lv.world.block(pos[0], pos[1], pos[2]).0 };
         let held = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0]
+            game.server.players.get(guest_key).unwrap().common.inventory[0]
                 .as_ref()
                 .map(|s| s.item.to_string())
         };
         let give = |game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str| {
             game.server
-                .lan
-                .as_mut()
+                .players
+                .get_mut(guest_key)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.inventory[0] = Some(ItemStack::new(item, 1)));
+                .common
+                .inventory[0] = Some(ItemStack::new(item, 1));
         };
         let move_to = |game: &mut sunrise_gameplay::game::ServerGame<'_>, at: [f64; 3]| {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {

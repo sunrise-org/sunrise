@@ -440,6 +440,9 @@ pub(crate) fn cancelled_player(heal: bool) {
     observed(true, heal, |game, seen| {
         game.with_turn(|game, lp| {
             sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                Some(ItemStack::new("minecraft:diamond", 3));
             game.server
                 .lan
                 .as_mut()
@@ -450,7 +453,6 @@ pub(crate) fn cancelled_player(heal: bool) {
                     guest.health = 0.0;
                     guest.loaded = true;
                     guest.load_timeout = 0;
-                    guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
                     guest.vehicle = Some(99);
                 });
             game.guest_die(lp, 0, 1);
@@ -478,7 +480,12 @@ pub(crate) fn cancelled_player(heal: bool) {
             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
             assert_eq!(guest.health, if heal { 5.0 } else { 0.0 });
             assert_eq!(
-                guest.inventory[0],
+                game.server
+                    .players
+                    .get(guest.player)
+                    .unwrap()
+                    .common
+                    .inventory[0],
                 Some(ItemStack::new("minecraft:diamond", 3))
             );
             if !heal {
@@ -718,6 +725,10 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
             observed(true, false, |game, seen| {
                 game.with_turn(|game, lp| {
                     sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let record = game.server.players.get_mut(key).unwrap();
+                    record.common.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
+                    record.common.carried = Some(ItemStack::new("minecraft:diamond", 2));
                     game.server
                         .lan
                         .as_mut()
@@ -728,8 +739,6 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                             guest.health = 0.0;
                             guest.loaded = true;
                             guest.load_timeout = 0;
-                            guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
-                            guest.carried = Some(ItemStack::new("minecraft:diamond", 2));
                         });
                     game.guest_die(lp, 0, 1);
                     game.tick_guests(lp);
@@ -785,14 +794,30 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                         assert_eq!(guest.death_time, tick);
                         assert!(guest.body_present());
-                        assert_eq!(guest.carried, Some(ItemStack::new("minecraft:diamond", 2)));
+                        assert_eq!(
+                            game.server
+                                .players
+                                .get(guest.player)
+                                .unwrap()
+                                .common
+                                .carried,
+                            Some(ItemStack::new("minecraft:diamond", 2))
+                        );
                     }
                     game.level_data.game_time += 1;
                     game.tick_guests(lp);
                     let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     assert_eq!(guest.death_time, 20);
                     assert!(!guest.body_present());
-                    assert!(guest.carried.is_none());
+                    assert!(
+                        game.server
+                            .players
+                            .get(guest.player)
+                            .unwrap()
+                            .common
+                            .carried
+                            .is_none()
+                    );
                     assert_eq!(
                         lp.common
                             .lv
@@ -821,6 +846,9 @@ fn a_killed_guest_with_no_combat_entry_reports_its_drops() {
             observed(false, false, |game, seen| {
                 game.with_turn(|game, lp| {
                     sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                        Some(ItemStack::new("minecraft:diamond", 3));
                     game.server
                         .lan
                         .as_mut()
@@ -830,7 +858,6 @@ fn a_killed_guest_with_no_combat_entry_reports_its_drops() {
                         .update(0, |guest| {
                             guest.loaded = true;
                             guest.load_timeout = 0;
-                            guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
                         });
                     assert!(game.run_command(lp, "kill @a"));
                     game.guest_die(lp, 0, 1);
@@ -861,6 +888,9 @@ pub(crate) fn standing_guest(
     health: f32,
 ) -> u32 {
     sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    game.server.players.get_mut(key).unwrap().common.inventory[0] =
+        Some(ItemStack::new("minecraft:diamond", 3));
     game.server
         .lan
         .as_mut()
@@ -872,7 +902,6 @@ pub(crate) fn standing_guest(
             guest.load_timeout = 0;
             guest.position = position;
             guest.health = health;
-            guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
         });
     game.server.lan.as_ref().unwrap().hub.guests[0].entity_id as u32
 }

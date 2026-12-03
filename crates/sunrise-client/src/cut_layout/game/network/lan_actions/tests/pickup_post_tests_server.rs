@@ -22,13 +22,22 @@ fn guest_pickup_hooks_name_the_ground_item_entity() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
                 clear_ground(game, lp);
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(12, |guest| guest.inventory.fill(None))
-                    .unwrap();
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .common
+                    .inventory
+                    .fill(None);
                 arm(&probe, &CASE);
                 let mut pick = ItemStack::new("minecraft:diamond_pickaxe", 1);
                 pick.damage = 17;

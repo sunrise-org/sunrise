@@ -13,6 +13,30 @@ use sunrise_sim::{
     recipe_book::{settings_connection::Connection, settings_sync::Authority},
 };
 
+fn guest_key(game: &sunrise_gameplay::game::ServerGame<'_>) -> sunrise_sim::lan::PlayerKey {
+    game.server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guest(12)
+        .unwrap()
+        .player
+}
+
+fn guest_common<'a>(
+    game: &'a sunrise_gameplay::game::ServerGame<'_>,
+) -> &'a sunrise_gameplay_common::game::CommonPlayer {
+    &game.server.players.get(guest_key(game)).unwrap().common
+}
+
+fn guest_common_mut<'a>(
+    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+) -> &'a mut sunrise_gameplay_common::game::CommonPlayer {
+    let key = guest_key(game);
+    &mut game.server.players.get_mut(key).unwrap().common
+}
+
 /// A guest with a three-slot mod menu open on a block, and the catalogue & display its client would send.
 fn open_mod_menu(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -64,12 +88,14 @@ fn open_mod_menu_named(
         .collect(),
     );
     lp.common.lv.world.modified.clear();
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    let mut record = game.server.players.get_mut(key).unwrap().parts();
     let (window, instance) = game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         if let Some(open) = &g.menu {
-            assert!(g.close_menu_cursor(open.window).is_none());
+            assert!(g.close_menu_cursor(&mut record, open.window).is_none());
         }
         // Use the real window lifecycle so a resend can find this window's cursor.
-        let window = g.next_menu_window();
+        let window = g.next_menu_window(&mut record);
         g.menu = Some(Open {
             window,
             active_chest: None,
@@ -222,12 +248,10 @@ fn observed_mod_click_supplies_grid_once_and_second_click_acts_on_changed_grid()
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
                 let (pos, catalog, display) = open_mod_menu(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.inventory[9] = Some(sunrise_items::items::ItemStack::new(
-                        "minecraft:iron_ore",
-                        3,
-                    ));
-                });
+                guest_common_mut(game).inventory[9] = Some(sunrise_items::items::ItemStack::new(
+                    "minecraft:iron_ore",
+                    3,
+                ));
                 let plan = MenuPlacement::for_mod(
                     "review:menu".into(),
                     Placement::of(
@@ -257,18 +281,7 @@ fn observed_mod_click_supplies_grid_once_and_second_click_acts_on_changed_grid()
                     .unwrap();
                 assert_eq!(second.item.as_ref(), "minecraft:iron_ore");
                 assert_eq!(second.count, 2);
-                let left = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .inventory[9]
-                    .as_ref()
-                    .unwrap()
-                    .count;
+                let left = guest_common(game).inventory[9].as_ref().unwrap().count;
                 assert_eq!(left, 1);
             });
         });
@@ -328,12 +341,10 @@ fn a_recipe_sources_listener_that_breaks_the_backing_refuses_the_placement() {
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
                 let (pos, catalog, display) = open_mod_menu(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.inventory[9] = Some(sunrise_items::items::ItemStack::new(
-                        "minecraft:iron_ore",
-                        3,
-                    ));
-                });
+                guest_common_mut(game).inventory[9] = Some(sunrise_items::items::ItemStack::new(
+                    "minecraft:iron_ore",
+                    3,
+                ));
                 let plan = MenuPlacement::for_mod(
                     "review:menu".into(),
                     Placement::of(
@@ -351,18 +362,7 @@ fn a_recipe_sources_listener_that_breaks_the_backing_refuses_the_placement() {
                     lp.common.lv.world.block_entities.get(&pos),
                     Some(BlockEntity::Mod(_))
                 ));
-                let left = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
-                    .inventory[9]
-                    .as_ref()
-                    .unwrap()
-                    .count;
+                let left = guest_common(game).inventory[9].as_ref().unwrap().count;
                 assert_eq!(left, 3, "the refused placement took nothing");
             });
         });
@@ -426,11 +426,11 @@ fn panicking_recipe_book_place_discards_answer_disables_only_that_callback_and_k
                 let (tx, rx) = std::sync::mpsc::channel();
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.sender = sunrise_sim::lan::PlayerSender::new(tx, Default::default());
-                    g.inventory[9] = Some(sunrise_items::items::ItemStack::new(
-                        "minecraft:iron_ore",
-                        3,
-                    ));
                 });
+                guest_common_mut(game).inventory[9] = Some(sunrise_items::items::ItemStack::new(
+                    "minecraft:iron_ore",
+                    3,
+                ));
                 let plan = MenuPlacement::for_mod(
                     "review:menu".into(),
                     Placement::of(
@@ -926,15 +926,13 @@ fn a_listening_part_places_the_recipe_through_the_real_stage() {
                             open.slots = Slots::Native;
                             open.pos = None;
                             g.native_menu = vec![None; open.size];
-                            g.inventory[0] = Some(sunrise_items::items::ItemStack::new(
-                                "minecraft:shulker_box",
-                                1,
-                            ));
-                            g.inventory[9] = Some(sunrise_items::items::ItemStack::new(
-                                "minecraft:iron_ore",
-                                3,
-                            ));
                         });
+                        guest_common_mut(game).inventory[0] = Some(
+                            sunrise_items::items::ItemStack::new("minecraft:shulker_box", 1),
+                        );
+                        guest_common_mut(game).inventory[9] = Some(
+                            sunrise_items::items::ItemStack::new("minecraft:iron_ore", 3),
+                        );
                         game.player_menu_opening(lp, 12);
                         let menu = game.native_menu_ref(lp, uuid, 1).unwrap();
                         let places = (0..3)
@@ -1012,13 +1010,14 @@ fn a_listening_part_places_the_recipe_through_the_real_stage() {
                         );
                         assert_eq!(placed.count(), 1);
                         let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
+                        let common = guest_common(game);
                         assert_eq!(
                             guest.native_menu[0]
                                 .as_ref()
                                 .map(|s| (s.item.as_ref(), s.count)),
                             Some(("minecraft:iron_ore", 1))
                         );
-                        assert_eq!(guest.inventory[9].as_ref().unwrap().count, 2);
+                        assert_eq!(common.inventory[9].as_ref().unwrap().count, 2);
                         let untouched = {
                             let host: &mut dyn ServerHost =
                                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
@@ -1059,9 +1058,7 @@ fn a_listening_part_places_the_recipe_through_the_real_stage() {
                                 Ok(())
                             );
                         }
-                        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                            g.inventory[9] = None;
-                        });
+                        guest_common_mut(game).inventory[9] = None;
                         let _ = drain_clientbound(&rx);
                         game.guest_mod_book_placement(
                             lp,
@@ -1094,9 +1091,10 @@ fn a_listening_part_places_the_recipe_through_the_real_stage() {
                         };
                         assert!(cleared.is_none());
                         let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
+                        let common = guest_common(game);
                         assert!(guest.native_menu[0].is_none());
                         assert!(
-                            guest
+                            common
                                 .inventory
                                 .iter()
                                 .flatten()
@@ -1106,11 +1104,10 @@ fn a_listening_part_places_the_recipe_through_the_real_stage() {
                         // A replaced window (new menu generation) refuses and leaves storage intact.
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.menu_generation += 1;
-                            g.inventory[9] = Some(sunrise_items::items::ItemStack::new(
-                                "minecraft:iron_ore",
-                                1,
-                            ));
                         });
+                        guest_common_mut(game).inventory[9] = Some(
+                            sunrise_items::items::ItemStack::new("minecraft:iron_ore", 1),
+                        );
                         let _ = drain_clientbound(&rx);
                         game.guest_mod_book_placement(
                             lp,
@@ -1122,20 +1119,7 @@ fn a_listening_part_places_the_recipe_through_the_real_stage() {
                             },
                         );
                         assert!(drain_placement_frames(&rx).is_empty());
-                        assert_eq!(
-                            game.server
-                                .lan
-                                .as_ref()
-                                .unwrap()
-                                .hub
-                                .guest(12)
-                                .unwrap()
-                                .inventory[9]
-                                .as_ref()
-                                .unwrap()
-                                .count,
-                            1
-                        );
+                        assert_eq!(guest_common(game).inventory[9].as_ref().unwrap().count, 1);
                     });
                 });
             },
@@ -1283,18 +1267,17 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.sender = sunrise_sim::lan::PlayerSender::new(tx, Default::default());
                             g.recipe_book.recipes.insert("review:recipe".into());
-                            g.inventory[9] = Some(sunrise_items::items::ItemStack::new(
-                                "minecraft:iron_ore",
-                                2,
-                            ));
                         });
+                        guest_common_mut(game).inventory[9] = Some(
+                            sunrise_items::items::ItemStack::new("minecraft:iron_ore", 2),
+                        );
                         // Prime initial container snapshot so sync_containers reports real changes.
                         game.server
                             .lan
                             .as_mut()
                             .unwrap()
                             .hub
-                            .sync_containers(&lp.common.lv.world);
+                            .sync_containers(&lp.common.lv.world, &mut game.server.players);
                         let _ = drain_clientbound(&rx);
 
                         // Ordinary placement updates real slots, leaves unrelated fuel slot 1 intact,
@@ -1328,7 +1311,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                             .as_mut()
                             .unwrap()
                             .hub
-                            .sync_containers(&lp.common.lv.world);
+                            .sync_containers(&lp.common.lv.world, &mut game.server.players);
                         let sync_packets = drain_clientbound(&rx);
                         assert!(sync_packets.iter().any(|p| matches!(
                             p,
@@ -1346,9 +1329,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                             block.items[0] =
                                 Some(sunrise_items::items::ItemStack::new("minecraft:dirt", 1));
                         }
-                        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                            g.inventory[9] = None;
-                        });
+                        guest_common_mut(game).inventory[9] = None;
                         let second_variant = sync::DisplayId {
                             recipe: display.recipe.clone(),
                             source: 1,
@@ -1399,12 +1380,9 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                             },
                         );
                         assert!(drain_placement_frames(&rx).is_empty());
-                        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                            g.inventory[9] = Some(sunrise_items::items::ItemStack::new(
-                                "minecraft:iron_ore",
-                                1,
-                            ));
-                        });
+                        guest_common_mut(game).inventory[9] = Some(
+                            sunrise_items::items::ItemStack::new("minecraft:iron_ore", 1),
+                        );
                         game.guest_mod_book_placement(
                             lp,
                             12,
@@ -1432,11 +1410,10 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                         }
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.menu_generation += 1;
-                            g.inventory[9] = Some(sunrise_items::items::ItemStack::new(
-                                "minecraft:iron_ore",
-                                1,
-                            ));
                         });
+                        guest_common_mut(game).inventory[9] = Some(
+                            sunrise_items::items::ItemStack::new("minecraft:iron_ore", 1),
+                        );
                         game.guest_mod_book_placement(
                             lp,
                             12,
@@ -1451,20 +1428,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                             lp.common.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                                 .is_none()
                         );
-                        assert_eq!(
-                            game.server
-                                .lan
-                                .as_ref()
-                                .unwrap()
-                                .hub
-                                .guest(12)
-                                .unwrap()
-                                .inventory[9]
-                                .as_ref()
-                                .unwrap()
-                                .count,
-                            1
-                        );
+                        assert_eq!(guest_common(game).inventory[9].as_ref().unwrap().count, 1);
                     });
                 });
             },

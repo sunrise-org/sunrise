@@ -22,6 +22,14 @@ fn push(hub: &mut Hub, packets: Vec<S>) {
     });
 }
 
+/// A record for guest 0 in a slab of its own, for the calls that read the player's items.
+fn records(hub: &mut Hub) -> crate::lan::TestSlab {
+    let mut slab = crate::lan::TestSlab::default();
+    let key = slab.alloc();
+    hub.guests.update(0, |g| g.player = key);
+    slab
+}
+
 fn look(hub: &Hub) -> [f32; 2] {
     [hub.guests[0].yaw, hub.guests[0].pitch]
 }
@@ -29,12 +37,13 @@ fn look(hub: &Hub) -> [f32; 2] {
 #[test]
 fn the_first_tick_after_a_join_is_not_heard_and_the_second_is() {
     let mut hub = standing(true, vec![]);
+    let mut slab = records(&mut hub);
     hub.guests.update(0, |g| g.placed = false);
     let conn = hub.guests[0].conn;
     with_input_context(|ctx| {
-        if let Some(i) = hub.begin_player_join(conn, ctx) {
+        if let Some(i) = hub.begin_player_join(conn, ctx, &mut slab) {
             hub.send_commands(i, hub.commands_packet(hub.guests[i].permission));
-            hub.finish_player_join(i, ctx);
+            hub.finish_player_join(i, ctx, &mut slab);
         }
     });
     assert_eq!(
@@ -71,11 +80,12 @@ fn a_report_later_in_the_level_after_a_join_is_heard_like_any_other() {
 #[test]
 fn the_first_tick_after_a_level_change_is_not_heard_and_the_second_is() {
     let mut hub = standing(true, vec![]);
+    let mut slab = records(&mut hub);
     let conn = hub.guests[0].conn;
     with_input_context(|ctx| {
-        let change = hub.begin_level_change(0, [0.0, 64.0, 0.0], 0.0, None, 0, ctx);
+        let change = hub.begin_level_change(0, [0.0, 64.0, 0.0], 0.0, None, 0, ctx, &mut slab);
         hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_level_change(0, change, false, ctx);
+        hub.finish_level_change(0, change, false, ctx, &mut slab);
     });
     assert_eq!(hub.guests[0].level_entered, 10);
     hub.ticks = 11;
@@ -126,12 +136,13 @@ fn a_teleport_in_the_level_is_not_a_first_tick_and_the_first_report_after_it_is_
 #[test]
 fn a_respawn_is_a_teleport_not_a_first_tick_and_the_first_report_after_it_is_heard() {
     let mut hub = standing(true, vec![]);
+    let mut slab = records(&mut hub);
     let conn = hub.guests[0].conn;
     hub.remove_player_for_respawn(0);
     with_input_context(|ctx| {
-        hub.begin_respawn(0, [0.5, 64.0, 0.5], Some([0.0; 2]), false, ctx);
+        hub.begin_respawn(0, [0.5, 64.0, 0.5], Some([0.0; 2]), false, ctx, &mut slab);
         hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_respawn(0);
+        hub.finish_respawn(0, &mut slab);
     });
     assert_eq!(hub.guests[0].level_entered, 0, "the same level");
     hub.guests.update(0, |g| g.load_timeout = 0);
@@ -275,6 +286,7 @@ fn baseline(hub: &Hub) -> ([f64; 3], [f32; 2]) {
 #[test]
 fn the_baseline_is_the_destination_of_every_server_side_teleport() {
     let mut hub = standing(true, vec![]);
+    let mut slab = records(&mut hub);
     hub.teleport_command(0, [10.5, 70.0, 10.5], [false; 3]);
     assert_eq!(
         baseline(&hub),
@@ -285,15 +297,22 @@ fn the_baseline_is_the_destination_of_every_server_side_teleport() {
     assert_eq!(baseline(&hub), ([11.5, 71.0, 11.5], [0.0, 0.0]), "a resend");
     hub.remove_player_for_respawn(0);
     with_input_context(|ctx| {
-        hub.begin_respawn(0, [0.5, 64.0, 0.5], Some([30.0, 5.0]), false, ctx);
+        hub.begin_respawn(
+            0,
+            [0.5, 64.0, 0.5],
+            Some([30.0, 5.0]),
+            false,
+            ctx,
+            &mut slab,
+        );
         hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_respawn(0);
+        hub.finish_respawn(0, &mut slab);
     });
     assert_eq!(baseline(&hub), ([0.5, 64.0, 0.5], [30.0, 5.0]), "a respawn");
     with_input_context(|ctx| {
-        let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 90.0, None, 0, ctx);
+        let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 90.0, None, 0, ctx, &mut slab);
         hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
-        hub.finish_level_change(0, change, false, ctx);
+        hub.finish_level_change(0, change, false, ctx, &mut slab);
     });
     assert_eq!(
         baseline(&hub),
@@ -305,15 +324,16 @@ fn the_baseline_is_the_destination_of_every_server_side_teleport() {
 #[test]
 fn the_baseline_is_where_the_player_joined() {
     let mut hub = standing(true, vec![]);
+    let mut slab = records(&mut hub);
     hub.guests.update(0, |g| {
         g.placed = false;
         g.last_reported = ([9.0; 3], [9.0; 2]);
     });
     let conn = hub.guests[0].conn;
     with_input_context(|ctx| {
-        if let Some(i) = hub.begin_player_join(conn, ctx) {
+        if let Some(i) = hub.begin_player_join(conn, ctx, &mut slab) {
             hub.send_commands(i, hub.commands_packet(hub.guests[i].permission));
-            hub.finish_player_join(i, ctx);
+            hub.finish_player_join(i, ctx, &mut slab);
         }
     });
     let g = &hub.guests[0];

@@ -1,6 +1,9 @@
 //! Guests' saved state: `players/data/<uuid>.dat` in the vanilla player
 //! compound, through the same code that saves the host.
-use super::guest::{Guest, SavedBody};
+use super::{
+    ENDER_SLOTS, PlayerParts, PlayerPartsRef,
+    guest::{Guest, SavedBody},
+};
 use crate::{
     items::ItemStack,
     save::{
@@ -120,14 +123,14 @@ pub fn saved_position(world: &Path, uuid: u128, owner: Option<&Level>) -> SavedP
     }
 }
 
-pub fn load(guest: &mut Guest, world: &Path) -> bool {
+pub fn load(guest: &mut Guest, player: PlayerParts<'_>, world: &Path) -> bool {
     let Some(tag) = read_saved(world, guest.uuid) else {
         return false;
     };
     let mut level = Level::default();
     level.read_player(&tag);
     level.player_extra = Some(tag);
-    apply_loaded(guest, &level);
+    apply_loaded(guest, player, &level);
     true
 }
 
@@ -139,16 +142,21 @@ pub fn load(guest: &mut Guest, world: &Path) -> bool {
 /// world opening found instead (the newest player file, the legacy
 /// `Data.Player`, or nothing in a new world). Returns whether the player has
 /// been in this world before.
-pub fn load_owner(guest: &mut Guest, world: &Path, saved: Option<&Level>) -> bool {
+pub fn load_owner(
+    guest: &mut Guest,
+    mut player: PlayerParts<'_>,
+    world: &Path,
+    saved: Option<&Level>,
+) -> bool {
     if let Some(level) = saved.filter(|l| l.singleplayer_file) {
-        apply_loaded(guest, level);
+        apply_loaded(guest, player, level);
         return level.position.is_some();
     }
-    if load(guest, world) {
+    if load(guest, player.reborrow(), world) {
         return true;
     }
     saved.is_some_and(|level| {
-        apply_loaded(guest, level);
+        apply_loaded(guest, player, level);
         level.position.is_some()
     })
 }
@@ -158,16 +166,18 @@ pub fn load_owner(guest: &mut Guest, world: &Path, saved: Option<&Level>) -> boo
 /// Returns whether the player file was replaced; world metadata is saved separately.
 pub fn save_owner(
     guest: &Guest,
+    player: PlayerPartsRef<'_>,
     level: &mut Level,
     world: &Path,
     items: &crate::items::Items,
 ) -> bool {
-    save_owner_with_context(guest, level, world, items, CodecContext::empty())
+    save_owner_with_context(guest, player, level, world, items, CodecContext::empty())
 }
 
 /// [`save_owner`] supplying the server's read-only attachment encode context.
 pub fn save_owner_with_context(
     guest: &Guest,
+    player: PlayerPartsRef<'_>,
     level: &mut Level,
     world: &Path,
     items: &crate::items::Items,
@@ -177,7 +187,7 @@ pub fn save_owner_with_context(
     // — the server's own profile on every save, never the stale `singleplayer_uuid` a
     // world arrived with (a Realms download, a server world). The player file written is
     // then the owner's own, not another player's the world happened to name.
-    store_with_context(guest, level, None, encode_context);
+    store_with_context(guest, player, level, None, encode_context);
     level.player_uuid = Some(uuid_ints(guest.uuid));
     match level.write_player(world, items) {
         Ok(()) => true,
@@ -301,8 +311,8 @@ fn saved_attachments(level: &Level) -> Option<&sunrise_core::nbt::Compound> {
 }
 
 /// `Entity.load` overlays entries from disk on the newly constructed player's attachments.
-fn apply_loaded(guest: &mut Guest, level: &Level) {
-    apply_player_fields(guest, level);
+fn apply_loaded(guest: &mut Guest, player: PlayerParts<'_>, level: &Level) {
+    apply_player_fields(guest, player, level);
     if let Some(data) = saved_attachments(level) {
         guest.attachments.read_saved_over(data.clone());
     }
@@ -335,15 +345,15 @@ fn draw_loaded_enchantment_seed(guest: &mut Guest) {
 }
 
 /// Apply an imported player record, replacing the held player's attachment contents.
-pub fn apply(guest: &mut Guest, level: &Level) {
-    apply_player_fields(guest, level);
+pub fn apply(guest: &mut Guest, player: PlayerParts<'_>, level: &Level) {
+    apply_player_fields(guest, player, level);
     let attachments = saved_attachments(level).map_or_else(Default::default, |data| {
         sunrise_mod_runtime::attachments::Attachments::from_nbt(data.clone())
     });
     guest.attachments.replace_contents(attachments);
 }
 
-fn apply_player_fields(guest: &mut Guest, level: &Level) {
+fn apply_player_fields(guest: &mut Guest, player: PlayerParts<'_>, level: &Level) {
     if let Some(p) = level.position {
         guest.place(p);
     }
@@ -378,7 +388,7 @@ fn apply_player_fields(guest: &mut Guest, level: &Level) {
             ..Default::default()
         });
     guest.abilities.update_for_mode(guest.game_mode);
-    guest.selected = (level.selected_slot.max(0) as usize).min(8);
+    *player.selected = (level.selected_slot.max(0) as usize).min(8);
     // A point that is the world spawn is none of the player's own: it
     // respawns wherever the world spawn is then (`setworldspawn`).
     guest.spawn = level
@@ -417,8 +427,8 @@ fn apply_player_fields(guest: &mut Guest, level: &Level) {
     guest.saved_vehicle = level.root_vehicle;
     guest.recipe_book = level.recipe_book.clone();
     guest.dimension = level.dimension.clone();
-    if level.ender_items.len() == 27 {
-        guest.ender_items = level.ender_items.clone();
+    if level.ender_items.len() == ENDER_SLOTS {
+        *player.ender = level.ender_items.clone();
     }
     for (slot, item, count, damage) in &level.inventory {
         let mut stack = ItemStack {
@@ -431,15 +441,15 @@ fn apply_player_fields(guest: &mut Guest, level: &Level) {
             stack.count = 1;
         }
         match *slot {
-            0..=35 => guest.inventory[usize::from(*slot)] = Some(stack),
-            100 => guest.armor[3] = Some(stack),
-            101 => guest.armor[2] = Some(stack),
-            102 => guest.armor[1] = Some(stack),
-            103 => guest.armor[0] = Some(stack),
-            150 => guest.offhand = Some(stack),
+            0..=35 => player.items.inventory[usize::from(*slot)] = Some(stack),
+            100 => player.items.armor[3] = Some(stack),
+            101 => player.items.armor[2] = Some(stack),
+            102 => player.items.armor[1] = Some(stack),
+            103 => player.items.armor[0] = Some(stack),
+            150 => *player.items.offhand = Some(stack),
             _ => {
                 if let Some(slot) = crate::save::equipment_slot(*slot) {
-                    guest.equipment.set(slot, Some(stack));
+                    player.items.equipment.set(slot, Some(stack));
                 }
             }
         }
@@ -450,6 +460,7 @@ fn apply_player_fields(guest: &mut Guest, level: &Level) {
 /// `player-export`'s record (`arrivals::export_record`).
 pub fn player_tag_with_context(
     guest: &Guest,
+    player: PlayerPartsRef<'_>,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> Tag {
@@ -457,29 +468,35 @@ pub fn player_tag_with_context(
         player_uuid: Some(uuid_ints(guest.uuid)),
         ..Level::default()
     };
-    store_with_context(guest, &mut level, None, encode_context);
+    store_with_context(guest, player, &mut level, None, encode_context);
     level.player_tag(items)
 }
 
 /// The shared player compound for tests and callers without dynamic registry lookups.
-pub fn player_tag(guest: &Guest, items: &crate::items::Items) -> Tag {
-    player_tag_with_context(guest, items, CodecContext::empty())
+pub fn player_tag(guest: &Guest, player: PlayerPartsRef<'_>, items: &crate::items::Items) -> Tag {
+    player_tag_with_context(guest, player, items, CodecContext::empty())
 }
 
 /// Save a leaving guest, including its saved vehicle tree. Returns whether the file was replaced.
-pub fn save(guest: &Guest, world: &Path, items: &crate::items::Items) -> bool {
-    save_with_context(guest, world, items, CodecContext::empty())
+pub fn save(
+    guest: &Guest,
+    player: PlayerPartsRef<'_>,
+    world: &Path,
+    items: &crate::items::Items,
+) -> bool {
+    save_with_context(guest, player, world, items, CodecContext::empty())
 }
 
 /// [`save`] supplying the server's read-only attachment encode context.
 pub fn save_with_context(
     guest: &Guest,
+    player: PlayerPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> bool {
     let file = path(world, guest.uuid);
-    let tag = player_tag_with_context(guest, items, encode_context);
+    let tag = player_tag_with_context(guest, player, items, encode_context);
     back_up_unreadable_player(&file);
     match write_dat(&file, tag) {
         Ok(()) => true,
@@ -492,19 +509,25 @@ pub fn save_with_context(
 
 /// [`save`], synced to the disk and saying whether the file was written: a hand-over's commit
 /// point (`player-confirm`) answers only once it is.
-pub fn save_now(guest: &Guest, world: &Path, items: &crate::items::Items) -> Result<(), String> {
-    save_now_with_context(guest, world, items, CodecContext::empty())
+pub fn save_now(
+    guest: &Guest,
+    player: PlayerPartsRef<'_>,
+    world: &Path,
+    items: &crate::items::Items,
+) -> Result<(), String> {
+    save_now_with_context(guest, player, world, items, CodecContext::empty())
 }
 
 /// [`save_now`] supplying the server's read-only attachment encode context.
 pub fn save_now_with_context(
     guest: &Guest,
+    player: PlayerPartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> Result<(), String> {
     let file = path(world, guest.uuid);
-    let tag = player_tag_with_context(guest, items, encode_context);
+    let tag = player_tag_with_context(guest, player, items, encode_context);
     back_up_unreadable_player(&file);
     crate::save::write_dat_durable(&file, tag)
         .map_err(|e| format!("{} is not saved: {e}", file.display()))
@@ -551,19 +574,26 @@ pub struct Autosaves {
 }
 
 impl Autosaves {
-    pub fn enqueue(&mut self, guest: &Guest, world: &Path, items: &crate::items::Items) {
-        self.enqueue_with_context(guest, world, items, CodecContext::empty());
+    pub fn enqueue(
+        &mut self,
+        guest: &Guest,
+        player: PlayerPartsRef<'_>,
+        world: &Path,
+        items: &crate::items::Items,
+    ) {
+        self.enqueue_with_context(guest, player, world, items, CodecContext::empty());
     }
 
     pub fn enqueue_with_context(
         &mut self,
         guest: &Guest,
+        player: PlayerPartsRef<'_>,
         world: &Path,
         items: &crate::items::Items,
         encode_context: CodecContext<'_>,
     ) {
         let file = path(world, guest.uuid);
-        let tag = player_tag_with_context(guest, items, encode_context);
+        let tag = player_tag_with_context(guest, player, items, encode_context);
         let snapshot = Snapshot {
             uuid: guest.uuid,
             name: guest.name.clone(),
@@ -692,6 +722,7 @@ impl Drop for Autosaves {
 /// Failing attachment encoders are logged at `error` level and skipped without failing the save.
 pub fn store_with_context(
     guest: &Guest,
+    player: PlayerPartsRef<'_>,
     level: &mut Level,
     vehicle: Option<Tag>,
     encode_context: CodecContext<'_>,
@@ -751,7 +782,7 @@ pub fn store_with_context(
     level.flying = guest.abilities.flying;
     level.fly_speed = Some(guest.abilities.flying_speed);
     level.abilities = Some(guest.abilities);
-    level.selected_slot = guest.selected as i32;
+    level.selected_slot = player.selected as i32;
     level.spawn = guest.spawn.map(|s| [s[0] - 0.5, s[1], s[2] - 0.5]);
     level.respawn_elsewhere = guest.respawn_elsewhere.clone();
     level.on_ground = guest.on_ground;
@@ -849,7 +880,7 @@ pub fn store_with_context(
         }
     }
     level.recipe_book = guest.recipe_book.clone();
-    level.ender_items = guest.ender_items.clone();
+    level.ender_items = player.ender.to_vec();
     level.inventory.clear();
     level.inventory_components.clear();
     let mut put = |slot: u8, stack: &Option<ItemStack>| {
@@ -862,33 +893,33 @@ pub fn store_with_context(
             }
         }
     };
-    for (i, s) in guest.inventory.iter().enumerate() {
+    for (i, s) in player.items.inventory.iter().enumerate() {
         put(i as u8, s);
     }
-    put(103, &guest.armor[0]);
-    put(102, &guest.armor[1]);
-    put(101, &guest.armor[2]);
-    put(100, &guest.armor[3]);
-    put(150, &guest.offhand);
+    put(103, &player.items.armor[0]);
+    put(102, &player.items.armor[1]);
+    put(101, &player.items.armor[2]);
+    put(100, &player.items.armor[3]);
+    put(150, player.items.offhand);
     for slot in [
         sunrise_items::equipment::BODY,
         sunrise_items::equipment::SADDLE,
     ] {
         if let Some(saved) = crate::save::saved_slot(slot) {
-            put(saved, &guest.equipment[slot]);
+            put(saved, &player.items.equipment[slot]);
         }
     }
 }
 
 /// Put a guest's state in `level`'s player fields without dynamic registry lookups.
-pub fn store(guest: &Guest, level: &mut Level, vehicle: Option<Tag>) {
-    store_with_context(guest, level, vehicle, CodecContext::empty());
+pub fn store(guest: &Guest, player: PlayerPartsRef<'_>, level: &mut Level, vehicle: Option<Tag>) {
+    store_with_context(guest, player, level, vehicle, CodecContext::empty());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lan::{Joined, PlayerSender, ThreadSlab};
+    use crate::lan::{Joined, PlayerSender, TestRecord, ThreadSlab};
     use std::sync::{Arc, atomic::AtomicI32, mpsc};
     use sunrise_protocol::packets::configuration::ClientInformation;
 
@@ -924,9 +955,69 @@ mod tests {
         }
     }
 
-    fn guest() -> Guest {
+    /// A guest with the record that holds its items.
+    struct Held {
+        guest: Guest,
+        record: TestRecord,
+    }
+
+    impl std::ops::Deref for Held {
+        type Target = Guest;
+
+        fn deref(&self) -> &Guest {
+            &self.guest
+        }
+    }
+
+    impl std::ops::DerefMut for Held {
+        fn deref_mut(&mut self) -> &mut Guest {
+            &mut self.guest
+        }
+    }
+
+    impl Held {
+        fn save_to(&self, world: &Path) -> bool {
+            save(&self.guest, self.record.view(), world, &Default::default())
+        }
+
+        fn save_owner_to(&self, level: &mut Level, world: &Path) -> bool {
+            save_owner(
+                &self.guest,
+                self.record.view(),
+                level,
+                world,
+                &Default::default(),
+            )
+        }
+
+        fn enqueue_to(&self, saves: &mut Autosaves, world: &Path) {
+            saves.enqueue(&self.guest, self.record.view(), world, &Default::default());
+        }
+
+        fn store_in(&self, level: &mut Level, vehicle: Option<Tag>) {
+            store(&self.guest, self.record.view(), level, vehicle);
+        }
+
+        fn load_from(&mut self, world: &Path) -> bool {
+            load(&mut self.guest, self.record.parts(), world)
+        }
+
+        fn load_owner_from(&mut self, world: &Path, saved: Option<&Level>) -> bool {
+            load_owner(&mut self.guest, self.record.parts(), world, saved)
+        }
+
+        fn apply_level(&mut self, level: &Level) {
+            apply(&mut self.guest, self.record.parts(), level);
+        }
+
+        fn apply_loaded_level(&mut self, level: &Level) {
+            apply_loaded(&mut self.guest, self.record.parts(), level);
+        }
+    }
+
+    fn guest() -> Held {
         let (tx, _rx) = mpsc::channel();
-        Guest::new(
+        let guest = Guest::new(
             ThreadSlab::alloc(),
             Joined {
                 conn: 2,
@@ -943,16 +1034,20 @@ mod tests {
             2,
             [0.0, 64.0, 0.0],
             8,
-        )
+        );
+        Held {
+            guest,
+            record: TestRecord::new(),
+        }
     }
 
     /// The saved player record `tag`, read as a load from the player's file reads it.
-    fn loaded(tag: Tag) -> Guest {
+    fn loaded(tag: Tag) -> Held {
         let mut g = guest();
         let mut level = Level::default();
         level.read_player(&tag);
         level.player_extra = Some(tag);
-        apply_loaded(&mut g, &level);
+        g.apply_loaded_level(&level);
         g
     }
 
@@ -1024,14 +1119,14 @@ mod tests {
 
         // A level without a player record (a new world's owner) is applied but loads nothing.
         let mut fresh = guest();
-        apply_loaded(&mut fresh, &Level::default());
+        fresh.apply_loaded_level(&Level::default());
         assert_eq!((fresh.xp_seed, fresh.loaded_random.is_none()), (0, true));
 
         // An import (an inventory or experience restore) applies a record but loads nothing.
         let mut imported = guest();
         let mut level = Level::default();
         level.read_player(&Tag::compound([("XpSeed", Tag::Int(0))]));
-        apply(&mut imported, &level);
+        imported.apply_level(&level);
         assert_eq!(
             (imported.xp_seed, imported.loaded_random.is_none()),
             (0, true)
@@ -1065,7 +1160,7 @@ mod tests {
         let mut level = Level::default();
         level.read_player(&tag);
         level.player_extra = Some(tag);
-        apply(&mut back, &level);
+        back.apply_level(&level);
         let saved = back.saved.as_ref().unwrap();
         let read =
             crate::sculk::WardenSpawnTracker::from_nbt(saved.get("warden_spawn_tracker").unwrap());
@@ -1088,7 +1183,7 @@ mod tests {
             rotation: [-135.0, 30.0],
             ..Level::default()
         };
-        apply(&mut g, &level);
+        g.apply_level(&level);
         face_world_spawn(&mut g, true, [90.0, -15.0]);
         assert_eq!((g.yaw, g.pitch, g.head_yaw), (-135.0, 30.0, -135.0));
     }
@@ -1099,14 +1194,15 @@ mod tests {
         let mut g = holding(7, "minecraft:diamond", 1);
         let mut saddle = ItemStack::new("minecraft:saddle", 1);
         saddle.damage = 3;
-        g.equipment.set(
+        g.record.equipment.set(
             sunrise_items::equipment::BODY,
             Some(ItemStack::new("minecraft:leather_horse_armor", 1)),
         );
-        g.equipment
+        g.record
+            .equipment
             .set(sunrise_items::equipment::SADDLE, Some(saddle));
-        g.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
-        save(&g, &dir, &Default::default());
+        g.record.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
+        g.save_to(&dir);
         let tag = read_dat(&path(&dir, 7)).unwrap();
         let equipment = tag.get("equipment").unwrap();
         for key in ["body", "saddle", "head"] {
@@ -1115,9 +1211,9 @@ mod tests {
         assert!(tag.get("Inventory").is_some());
         let mut loaded = guest();
         loaded.uuid = 7;
-        assert!(load(&mut loaded, &dir));
-        assert_eq!(loaded.equipment, g.equipment);
-        assert_eq!(loaded.armor, g.armor);
+        assert!(loaded.load_from(&dir));
+        assert_eq!(loaded.record.equipment, g.record.equipment);
+        assert_eq!(loaded.record.armor, g.record.armor);
         // A vanilla file with only a saddle keeps it and has no body.
         let mut level = Level::default();
         level.read_player(&Tag::compound([(
@@ -1131,10 +1227,13 @@ mod tests {
             )]),
         )]));
         let mut vanilla = guest();
-        apply(&mut vanilla, &level);
-        assert_eq!(vanilla.equipment[sunrise_items::equipment::BODY], None);
+        vanilla.apply_level(&level);
         assert_eq!(
-            vanilla.equipment[sunrise_items::equipment::SADDLE]
+            vanilla.record.equipment[sunrise_items::equipment::BODY],
+            None
+        );
+        assert_eq!(
+            vanilla.record.equipment[sunrise_items::equipment::SADDLE]
                 .as_ref()
                 .map(|s| &*s.item),
             Some("minecraft:saddle")
@@ -1142,11 +1241,11 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    fn holding(uuid: u128, item: &str, count: u32) -> Guest {
+    fn holding(uuid: u128, item: &str, count: u32) -> Held {
         let mut g = guest();
         g.uuid = uuid;
         g.position = [10.5, 70.0, -3.5];
-        g.inventory[0] = Some(ItemStack {
+        g.record.inventory[0] = Some(ItemStack {
             item: Arc::from(item),
             count,
             damage: 0,
@@ -1167,9 +1266,9 @@ mod tests {
         let mut saves = Autosaves::default();
         for uuid in 1..=150 {
             let mut g = holding(uuid, "minecraft:diamond", 5);
-            saves.enqueue(&g, &dir, &Default::default());
+            g.enqueue_to(&mut saves, &dir);
             // Subsequent live changes cannot alter the queued snapshot.
-            g.inventory[0] = None;
+            g.record.inventory[0] = None;
         }
         let completed = saves.completed(true);
         assert!(saves.writes_finished().unwrap());
@@ -1177,41 +1276,25 @@ mod tests {
         for uuid in 1..=150 {
             let mut loaded = guest();
             loaded.uuid = uuid;
-            assert!(load(&mut loaded, &dir));
+            assert!(loaded.load_from(&dir));
             assert_eq!(first_item(&loaded), Some(("minecraft:diamond", 5)));
         }
-        saves.enqueue(
-            &holding(1, "minecraft:gold_ingot", 7),
-            &dir,
-            &Default::default(),
-        );
-        saves.enqueue(
-            &holding(1, "minecraft:emerald", 9),
-            &dir,
-            &Default::default(),
-        );
+        holding(1, "minecraft:gold_ingot", 7).enqueue_to(&mut saves, &dir);
+        holding(1, "minecraft:emerald", 9).enqueue_to(&mut saves, &dir);
         assert_eq!(saves.completed(true).len(), 2);
         assert!(saves.writes_finished().unwrap());
         let mut loaded = guest();
         loaded.uuid = 1;
-        assert!(load(&mut loaded, &dir));
+        assert!(loaded.load_from(&dir));
         assert_eq!(first_item(&loaded), Some(("minecraft:emerald", 9)));
         // The barrier protects the synchronous, newer logout snapshot.
         for uuid in 1..=150 {
-            saves.enqueue(
-                &holding(uuid, "minecraft:diamond", 5),
-                &dir,
-                &Default::default(),
-            );
+            holding(uuid, "minecraft:diamond", 5).enqueue_to(&mut saves, &dir);
         }
         assert_eq!(saves.completed(true).len(), 150);
-        assert!(save(
-            &holding(1, "minecraft:iron_ingot", 11),
-            &dir,
-            &Default::default(),
-        ));
+        assert!(holding(1, "minecraft:iron_ingot", 11).save_to(&dir));
         drop(saves);
-        assert!(load(&mut loaded, &dir));
+        assert!(loaded.load_from(&dir));
         assert_eq!(first_item(&loaded), Some(("minecraft:iron_ingot", 11)));
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -1222,11 +1305,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("players"), b"not a directory").unwrap();
         let mut saves = Autosaves::default();
-        saves.enqueue(
-            &holding(1, "minecraft:diamond", 5),
-            &dir,
-            &Default::default(),
-        );
+        holding(1, "minecraft:diamond", 5).enqueue_to(&mut saves, &dir);
         assert!(saves.completed(true).is_empty());
         assert!(saves.writes_finished().is_err());
         assert!(saves.completed(false).is_empty());
@@ -1234,28 +1313,20 @@ mod tests {
         drop(saves);
         std::fs::remove_file(dir.join("players")).unwrap();
         let mut saves = Autosaves::default();
-        saves.enqueue(
-            &holding(1, "minecraft:diamond", 5),
-            &dir,
-            &Default::default(),
-        );
+        holding(1, "minecraft:diamond", 5).enqueue_to(&mut saves, &dir);
         for uuid in 2..=150 {
-            saves.enqueue(
-                &holding(uuid, "minecraft:diamond", 5),
-                &dir,
-                &Default::default(),
-            );
+            holding(uuid, "minecraft:diamond", 5).enqueue_to(&mut saves, &dir);
         }
         drop(saves);
         for uuid in 1..=150 {
             let mut g = guest();
             g.uuid = uuid;
-            assert!(load(&mut g, &dir));
+            assert!(g.load_from(&dir));
             assert_eq!(first_item(&g), Some(("minecraft:diamond", 5)));
         }
         let mut loaded = guest();
         loaded.uuid = 1;
-        assert!(load(&mut loaded, &dir));
+        assert!(loaded.load_from(&dir));
         assert_eq!(first_item(&loaded), Some(("minecraft:diamond", 5)));
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -1269,28 +1340,20 @@ mod tests {
         std::fs::write(bad.join("players"), b"not a directory").unwrap();
         let mut saves = Autosaves::default();
         let g = holding(2, "minecraft:emerald", 9);
-        saves.enqueue(
-            &holding(1, "minecraft:diamond", 5),
-            &bad,
-            &Default::default(),
-        );
-        saves.enqueue(&g, &good, &Default::default());
-        saves.enqueue(
-            &holding(3, "minecraft:diamond", 5),
-            &bad,
-            &Default::default(),
-        );
+        holding(1, "minecraft:diamond", 5).enqueue_to(&mut saves, &bad);
+        g.enqueue_to(&mut saves, &good);
+        holding(3, "minecraft:diamond", 5).enqueue_to(&mut saves, &bad);
         let saved = saves.completed(true);
         assert_eq!(saved.iter().map(|p| p.uuid).collect::<Vec<_>>(), vec![2]);
         assert!(saves.writes_finished().is_err());
         assert!(saves.writes_finished().unwrap());
-        save(&g, &reference, &Default::default());
+        g.save_to(&reference);
         assert_eq!(
             read_dat(&path(&good, 2)).unwrap(),
             read_dat(&path(&reference, 2)).unwrap()
         );
         std::fs::remove_file(bad.join("players")).unwrap();
-        saves.enqueue(&g, &bad, &Default::default());
+        g.enqueue_to(&mut saves, &bad);
         assert_eq!(saves.completed(true).len(), 1);
         assert!(saves.writes_finished().unwrap());
         for dir in [bad, good, reference] {
@@ -1312,26 +1375,18 @@ mod tests {
             thread: std::thread::spawn(|| {}),
         });
         saves.pending = 1;
-        saves.enqueue(
-            &holding(1, "minecraft:diamond", 5),
-            &dir,
-            &Default::default(),
-        );
+        holding(1, "minecraft:diamond", 5).enqueue_to(&mut saves, &dir);
         assert_eq!(saves.completed(true).len(), 1);
         assert!(saves.writes_finished().is_err());
-        saves.enqueue(
-            &holding(2, "minecraft:emerald", 9),
-            &dir,
-            &Default::default(),
-        );
+        holding(2, "minecraft:emerald", 9).enqueue_to(&mut saves, &dir);
         assert!(saves.writer.is_some());
         assert_eq!(saves.completed(true).len(), 1);
         assert!(saves.writes_finished().unwrap());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    fn first_item(g: &Guest) -> Option<(&str, u32)> {
-        g.inventory[0].as_ref().map(|s| (&*s.item, s.count))
+    fn first_item(g: &Held) -> Option<(&str, u32)> {
+        g.record.inventory[0].as_ref().map(|s| (&*s.item, s.count))
     }
 
     #[test]
@@ -1341,13 +1396,9 @@ mod tests {
         // older; vanilla's loadPlayerData reads the named one for the owner.
         let owner = sunrise_protocol::crypto::offline_uuid("Player46606");
         let dir = world("named");
-        save(
-            &holding(owner, "minecraft:diamond", 5),
-            &dir,
-            &Default::default(),
-        );
+        holding(owner, "minecraft:diamond", 5).save_to(&dir);
         let mut level = Level::default();
-        store(&holding(owner, "minecraft:gold_ingot", 7), &mut level, None);
+        holding(owner, "minecraft:gold_ingot", 7).store_in(&mut level, None);
         level.write(&dir, &Default::default()).unwrap();
         let named = ints_uuid(level.player_uuid.unwrap());
         assert_ne!(
@@ -1357,7 +1408,7 @@ mod tests {
         let saved = Level::read(&dir).unwrap();
         let mut g = guest();
         g.uuid = owner;
-        assert!(load_owner(&mut g, &dir, Some(&saved)));
+        assert!(g.load_owner_from(&dir, Some(&saved)));
         assert_eq!(first_item(&g), Some(("minecraft:gold_ingot", 7)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1368,15 +1419,11 @@ mod tests {
         let dir = world("own");
         let mut level = Level::default();
         level.write_without_player(&dir).unwrap();
-        save(
-            &holding(owner, "minecraft:diamond", 5),
-            &dir,
-            &Default::default(),
-        );
+        holding(owner, "minecraft:diamond", 5).save_to(&dir);
         let saved = Level::read(&dir).unwrap();
         let mut g = guest();
         g.uuid = owner;
-        assert!(load_owner(&mut g, &dir, Some(&saved)));
+        assert!(g.load_owner_from(&dir, Some(&saved)));
         assert_eq!(first_item(&g), Some(("minecraft:diamond", 5)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1406,14 +1453,15 @@ mod tests {
             31,
         )
         .unwrap();
-        save(&original, &dir, &Default::default());
+        original.save_to(&dir);
         let mut loaded = guest();
         loaded.uuid = original.uuid;
         let index = std::sync::Arc::new(std::sync::Mutex::new(
             sunrise_mod_runtime::attachments::index::AttachmentIndex::default(),
         ));
-        let binding = loaded.attachments.bind_index(&index, loaded.uuid);
-        assert!(load(&mut loaded, &dir));
+        let uuid = loaded.uuid;
+        let binding = loaded.attachments.bind_index(&index, uuid);
+        assert!(loaded.load_from(&dir));
         let copy =
             loaded
                 .attachments
@@ -1440,18 +1488,18 @@ mod tests {
         let dir = world("deep-guest");
         let uuid = sunrise_protocol::crypto::offline_uuid("DeepGuest");
         let good = holding(uuid, "minecraft:diamond", 5);
-        assert!(save(&good, &dir, &Default::default()));
+        assert!(good.save_to(&dir));
         let mut deep = holding(uuid, "minecraft:gold_ingot", 7);
         deep.saved = Some(Tag::compound([(
             "deep",
             (0..600).fold(Tag::Int(0), |n, _| Tag::List(vec![n])),
         )]));
-        assert!(save(&deep, &dir, &Default::default()));
+        assert!(deep.save_to(&dir));
         let mut loaded = guest();
         loaded.uuid = uuid;
-        assert!(load(&mut loaded, &dir));
+        assert!(loaded.load_from(&dir));
         assert_eq!(first_item(&loaded), Some(("minecraft:diamond", 5)));
-        assert!(save(&loaded, &dir, &Default::default()));
+        assert!(loaded.save_to(&dir));
         let prefix = format!("{}_corrupted_", uuid_string(uuid));
         let backups = std::fs::read_dir(directory_path(&dir))
             .unwrap()
@@ -1474,9 +1522,9 @@ mod tests {
         let dir = world("dat-old");
         let mut level = Level::default();
         for (item, count) in [("minecraft:diamond", 5), ("minecraft:gold_ingot", 7)] {
-            store(&holding(owner, item, count), &mut level, None);
+            holding(owner, item, count).store_in(&mut level, None);
             level.write(&dir, &Default::default()).unwrap();
-            save(&holding(owner, item, count), &dir, &Default::default());
+            holding(owner, item, count).save_to(&dir);
         }
         let named = path(&dir, ints_uuid(level.player_uuid.unwrap()));
         for file in [&named, &path(&dir, owner)] {
@@ -1487,11 +1535,11 @@ mod tests {
         assert!(saved.singleplayer_file, "the named file's .dat_old counts");
         let mut g = guest();
         g.uuid = owner;
-        assert!(load_owner(&mut g, &dir, Some(&saved)));
+        assert!(g.load_owner_from(&dir, Some(&saved)));
         assert_eq!(first_item(&g), Some(("minecraft:diamond", 5)));
         let mut g = guest();
         g.uuid = owner;
-        assert!(load(&mut g, &dir), "a guest's own file falls back too");
+        assert!(g.load_from(&dir), "a guest's own file falls back too");
         assert_eq!(first_item(&g), Some(("minecraft:diamond", 5)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1507,27 +1555,18 @@ mod tests {
             player_uuid: Some(uuid_ints(owner)),
             ..Level::default()
         };
-        store(&holding(owner, "minecraft:diamond", 5), &mut level, None);
+        holding(owner, "minecraft:diamond", 5).store_in(&mut level, None);
         level.write(&dir, &Default::default()).unwrap();
-        save(
-            &holding(owner, "minecraft:diamond", 5),
-            &dir,
-            &Default::default(),
-        );
-        save_owner(
-            &holding(owner, "minecraft:gold_ingot", 7),
-            &mut level,
-            &dir,
-            &Default::default(),
-        );
+        holding(owner, "minecraft:diamond", 5).save_to(&dir);
+        holding(owner, "minecraft:gold_ingot", 7).save_owner_to(&mut level, &dir);
         let saved = Level::read(&dir).unwrap();
         let mut g = guest();
         g.uuid = owner;
-        assert!(load_owner(&mut g, &dir, Some(&saved)));
+        assert!(g.load_owner_from(&dir, Some(&saved)));
         assert_eq!(first_item(&g), Some(("minecraft:gold_ingot", 7)));
         let mut g = guest();
         g.uuid = owner;
-        assert!(load(&mut g, &dir));
+        assert!(g.load_from(&dir));
         assert_eq!(first_item(&g), Some(("minecraft:gold_ingot", 7)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1544,7 +1583,7 @@ mod tests {
             player_uuid: Some(uuid_ints(old)),
             ..Level::default()
         };
-        store(&holding(old, "minecraft:diamond", 5), &mut level, None);
+        holding(old, "minecraft:diamond", 5).store_in(&mut level, None);
         level.write(&dir, &Default::default()).unwrap();
 
         let mut read = Level::read(&dir).unwrap();
@@ -1576,7 +1615,7 @@ mod tests {
         assert!(saved.singleplayer_file);
         let mut g = guest();
         g.uuid = new;
-        assert!(load_owner(&mut g, &dir, Some(&saved)));
+        assert!(g.load_owner_from(&dir, Some(&saved)));
         assert_eq!(first_item(&g), Some(("minecraft:diamond", 5)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1592,14 +1631,10 @@ mod tests {
             player_uuid: Some(uuid_ints(old)),
             ..Level::default()
         };
-        store(&holding(old, "minecraft:diamond", 5), &mut level, None);
+        holding(old, "minecraft:diamond", 5).store_in(&mut level, None);
         level.write(&dir, &Default::default()).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
-        save(
-            &holding(new, "minecraft:emerald", 9),
-            &dir,
-            &Default::default(),
-        );
+        holding(new, "minecraft:emerald", 9).save_to(&dir);
 
         let mut read = Level::read(&dir).unwrap();
         assert!(migrate_owner(
@@ -1614,7 +1649,7 @@ mod tests {
         assert!(!path(&dir, old).exists());
         let mut g = guest();
         g.uuid = new;
-        assert!(load_owner(&mut g, &dir, Some(&read)));
+        assert!(g.load_owner_from(&dir, Some(&read)));
         assert_eq!(first_item(&g), Some(("minecraft:emerald", 9)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1630,7 +1665,7 @@ mod tests {
             player_uuid: Some(uuid_ints(old)),
             ..Level::default()
         };
-        store(&holding(old, "minecraft:diamond", 5), &mut level, None);
+        holding(old, "minecraft:diamond", 5).store_in(&mut level, None);
         level.write(&dir, &Default::default()).unwrap();
         let mut root = read_dat(&dir.join("level.dat")).unwrap();
         if let Tag::Compound(root) = &mut root
@@ -1665,7 +1700,7 @@ mod tests {
             player_uuid: Some(uuid_ints(other)),
             ..Level::default()
         };
-        store(&holding(other, "minecraft:diamond", 5), &mut level, None);
+        holding(other, "minecraft:diamond", 5).store_in(&mut level, None);
         level.write(&dir, &Default::default()).unwrap();
         let before = read_dat(&dir.join("level.dat")).unwrap();
 
@@ -1699,13 +1734,13 @@ mod tests {
             invulnerable_time: 0,
         });
         let mut level = Level::default();
-        store(&g, &mut level, None);
+        g.store_in(&mut level, None);
         let tag = level.player_tag(&Default::default());
         let mut read = Level::default();
         read.read_player(&tag);
         read.player_extra = Some(tag);
         let mut back = guest();
-        apply(&mut back, &read);
+        back.apply_level(&read);
         assert_eq!(back.loaded_body, g.loaded_body);
     }
 
@@ -1742,15 +1777,15 @@ mod tests {
 
     /// Store, write, read and apply a guest's file, as a server does between a
     /// leave and the next join.
-    fn round_trip(g: &Guest) -> (Tag, Guest) {
+    fn round_trip(g: &Held) -> (Tag, Held) {
         let mut level = Level::default();
-        store(g, &mut level, None);
+        g.store_in(&mut level, None);
         let tag = level.player_tag(&Default::default());
         let mut read = Level::default();
         read.read_player(&tag);
         read.player_extra = Some(tag.clone());
         let mut back = guest();
-        apply(&mut back, &read);
+        back.apply_level(&read);
         (tag, back)
     }
 
@@ -1774,7 +1809,7 @@ mod tests {
     #[test]
     fn a_numeric_fall_flying_reads_as_a_glide() {
         let mut level = Level::default();
-        store(&guest(), &mut level, None);
+        guest().store_in(&mut level, None);
         let mut tag = level.player_tag(&Default::default());
         put(&mut tag, "FallFlying", Tag::Int(1));
         let mut read = Level::default();
@@ -1818,7 +1853,7 @@ mod tests {
                 ..Level::default()
             };
             let mut g = guest();
-            apply(&mut g, &level);
+            g.apply_level(&level);
             assert_eq!(g.loaded_body.expect("a body").fire_ticks, expected);
         }
     }
@@ -1907,17 +1942,17 @@ mod tests {
         let mut g = guest();
         g.post_effects = vec!["minecraft:invert".into(), "pack:glow".into()];
         let mut level = Level::default();
-        store(&g, &mut level, None);
+        g.store_in(&mut level, None);
         let tag = level.player_tag(&Default::default());
         let mut read = Level::default();
         read.read_player(&tag);
         read.player_extra = Some(tag);
         let mut back = guest();
-        apply(&mut back, &read);
+        back.apply_level(&read);
         assert_eq!(back.post_effects, g.post_effects);
         // The cleared list is written over the loaded file.
         g.post_effects.clear();
-        store(&g, &mut read, None);
+        g.store_in(&mut read, None);
         let tag = read.player_tag(&Default::default());
         assert!(matches!(
             tag.get("post_effects"),
@@ -1972,7 +2007,7 @@ mod tests {
             eprintln!("skipped: prepared resources unavailable");
             return;
         };
-        let next = |g: &Guest| {
+        let next = |g: &Held| {
             let mut m =
                 crate::motion::PlayerMotion::new(&resources, sunrise_core::geometry::Vec3::ZERO);
             m.apply_saved_attributes(g.carried_attributes.as_ref());
@@ -2009,7 +2044,7 @@ mod tests {
         g.motion = Some(Box::new(small_body(&resources)));
         g.new_body(false);
         let mut level = Level::default();
-        store(&g, &mut level, None);
+        g.store_in(&mut level, None);
         let tag = level.player_tag(&Default::default());
         let mut read = Level::default();
         read.read_player(&tag);
@@ -2035,13 +2070,13 @@ mod tests {
         motion.air = 99;
         g.motion = Some(Box::new(motion));
         let mut level = Level::default();
-        store(&g, &mut level, None);
+        g.store_in(&mut level, None);
         let tag = level.player_tag(&Default::default());
         let mut read = Level::default();
         read.read_player(&tag);
         read.player_extra = Some(tag);
         let mut back = guest();
-        apply(&mut back, &read);
+        back.apply_level(&read);
         assert_eq!(back.loaded_body.expect("a body").air, 99);
     }
 
@@ -2061,18 +2096,18 @@ mod tests {
         ]);
         let g = guest();
         let mut level = Level::default();
-        store(&g, &mut level, Some(root.clone()));
+        g.store_in(&mut level, Some(root.clone()));
         let tag = level.player_tag(&Default::default());
         assert_eq!(tag.get("RootVehicle"), Some(&root));
         let mut read = Level::default();
         read.read_player(&tag);
         read.player_extra = Some(tag);
         let mut back = guest();
-        apply(&mut back, &read);
+        back.apply_level(&read);
         assert_eq!(back.saved_vehicle, Some(vehicle));
         // Saved again before the horse is back, the file keeps it whole.
         let mut again = Level::default();
-        store(&back, &mut again, None);
+        back.store_in(&mut again, None);
         assert_eq!(
             again.player_tag(&Default::default()).get("RootVehicle"),
             Some(&root)
@@ -2108,7 +2143,7 @@ mod tests {
         assert_eq!(abilities(&g), (0, 2.5));
         g.abilities.may_build = false;
         g.abilities.instabuild = true;
-        save(&g, &dir, &Default::default());
+        g.save_to(&dir);
         let tag = read_dat(&path(&dir, g.uuid)).unwrap();
         let saved = |key: &str| tag.get("abilities").and_then(|a| a.get(key)).cloned();
         assert_eq!(saved("flySpeed"), Some(Tag::Float(2.5f32.to_bits())));
@@ -2116,7 +2151,7 @@ mod tests {
         assert_eq!(saved("mayBuild"), Some(Tag::Byte(0)));
         assert_eq!(saved("instabuild"), Some(Tag::Byte(1)));
         let mut back = guest();
-        assert!(load(&mut back, &dir));
+        assert!(back.load_from(&dir));
         assert_eq!(
             (back.abilities.flying_speed, back.abilities.walking_speed),
             (2.5, 0.3)
@@ -2130,13 +2165,13 @@ mod tests {
             Tag::compound([("flySpeed", Tag::Float(0.1f32.to_bits()))]),
         )]));
         let mut other = guest();
-        apply(&mut other, &level);
+        other.apply_level(&level);
         assert_eq!(other.abilities.flying_speed, 0.1);
         level.read_player(&Tag::compound([(
             "abilities",
             Tag::Compound(Default::default()),
         )]));
-        apply(&mut other, &level);
+        other.apply_level(&level);
         assert_eq!(other.abilities.flying_speed, 0.05);
         assert_eq!(other.abilities.walking_speed, 0.1);
         let _ = std::fs::remove_dir_all(&dir);
@@ -2149,9 +2184,9 @@ mod tests {
         let mut g = guest();
         g.abilities.flying_speed = f32::INFINITY;
         g.abilities.walking_speed = f32::NAN;
-        save(&g, &dir, &Default::default());
+        g.save_to(&dir);
         let mut back = guest();
-        assert!(load(&mut back, &dir));
+        assert!(back.load_from(&dir));
         assert_eq!(back.abilities.flying_speed, f32::INFINITY);
         assert!(back.abilities.walking_speed.is_nan());
         let _ = std::fs::remove_dir_all(&dir);
@@ -2164,11 +2199,7 @@ mod tests {
         let owner = sunrise_protocol::crypto::offline_uuid("Owner");
         let friend = sunrise_protocol::crypto::offline_uuid("Friend");
         let dir = world("server-world");
-        save(
-            &holding(friend, "minecraft:netherite_ingot", 9),
-            &dir,
-            &Default::default(),
-        );
+        holding(friend, "minecraft:netherite_ingot", 9).save_to(&dir);
         let mut level = Level::default();
         level.write(&dir, &Default::default()).unwrap();
         let _ = std::fs::remove_file(dir.join("level.dat_old"));
@@ -2179,14 +2210,14 @@ mod tests {
         write_dat(&dir.join("level.dat"), tag).unwrap();
         let read = Level::read(&dir).unwrap();
         let mut g = holding(owner, "minecraft:dirt", 1);
-        g.inventory[0] = None;
-        let known = load_owner(&mut g, &dir, Some(&read));
+        g.record.inventory[0] = None;
+        let known = g.load_owner_from(&dir, Some(&read));
         assert!(!known, "the owner has not been here before");
         assert_eq!(first_item(&g), None, "no inventory of the friend's");
         // The owner's save names the owner, and leaves the friend's file alone.
         let before = std::fs::read(path(&dir, friend)).unwrap();
         let mut level = read;
-        save_owner(&g, &mut level, &dir, &Default::default());
+        g.save_owner_to(&mut level, &dir);
         assert_eq!(level.player_uuid, Some(uuid_ints(owner)));
         assert_eq!(std::fs::read(path(&dir, friend)).unwrap(), before);
         assert!(exists(&dir, owner));
@@ -2199,11 +2230,7 @@ mod tests {
         // loads it instead of starting a new player.
         let account = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef;
         let dir = world("download");
-        save(
-            &holding(account, "minecraft:diamond", 5),
-            &dir,
-            &Default::default(),
-        );
+        holding(account, "minecraft:diamond", 5).save_to(&dir);
         let mut level = Level::default();
         level.write_without_player(&dir).unwrap();
         let mut tag = read_dat(&dir.join("level.dat")).unwrap();
@@ -2215,7 +2242,7 @@ mod tests {
         assert_eq!(read.player_uuid, None);
         let mut g = guest();
         g.uuid = account;
-        assert!(load_owner(&mut g, &dir, Some(&read)));
+        assert!(g.load_owner_from(&dir, Some(&read)));
         assert_eq!(first_item(&g), Some(("minecraft:diamond", 5)));
         let _ = std::fs::remove_dir_all(&dir);
     }

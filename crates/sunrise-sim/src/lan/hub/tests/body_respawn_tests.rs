@@ -32,7 +32,7 @@ fn respawn_ctx<'a>(
 
 #[test]
 fn a_respawn_writes_the_old_body_then_the_listener_adopts_the_fresh_one() {
-    let (mut hub, _rx) = hub_with_a_guest();
+    let (mut hub, _rx, mut slab) = hub_with_a_guest();
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
@@ -55,7 +55,7 @@ fn a_respawn_writes_the_old_body_then_the_listener_adopts_the_fresh_one() {
     assert_eq!(hub.guests.retained_pose(old).unwrap().position, died_at);
 
     let at = [0.5, 64.0, 0.5];
-    hub.begin_respawn(0, at, Some([30.0, 5.0]), false, &ctx);
+    hub.begin_respawn(0, at, Some([30.0, 5.0]), false, &ctx, &mut slab);
     assert_eq!(hub.guests.listener_body(conn), Some(old));
     let held = hub.guests.retained_pose(old).unwrap();
     assert_eq!((held.position, held.yaw, held.pitch), (at, 30.0, 5.0));
@@ -66,7 +66,7 @@ fn a_respawn_writes_the_old_body_then_the_listener_adopts_the_fresh_one() {
     );
     assert_eq!(hub.guests.listener_body(conn), Some(old));
 
-    hub.finish_respawn(0);
+    hub.finish_respawn(0, &mut slab);
     assert_eq!(hub.guests.listener_body(conn), Some(old));
 
     hub.adopt_respawned_body(0);
@@ -78,7 +78,7 @@ fn a_respawn_writes_the_old_body_then_the_listener_adopts_the_fresh_one() {
 
 #[test]
 fn a_roster_rebuild_between_removal_and_adoption_leaves_the_listener_on_the_old_body() {
-    let (mut hub, _rx) = hub_with_a_guest();
+    let (mut hub, _rx, mut slab) = hub_with_a_guest();
     let conn = hub.guests[0].conn;
     let old = PlayerBodyId::of(&hub.guests[0]);
     hub.remove_player_for_respawn(0);
@@ -86,7 +86,7 @@ fn a_roster_rebuild_between_removal_and_adoption_leaves_the_listener_on_the_old_
     hub.guests.swap(0, 0);
     assert_eq!(hub.guests.listener_body(conn), Some(old));
     assert_eq!(hub.guests.resolve_body(old), BodyResolution::Retained);
-    hub.guests.remove(0, &mut crate::lan::ThreadSlab);
+    hub.guests.remove(0, &mut slab);
     assert_eq!(hub.guests.listener_body(conn), None);
     assert_eq!(hub.guests.resolve_body(old), BodyResolution::Gone);
 }

@@ -387,13 +387,8 @@ pub(crate) mod tests {
                 );
                 {
                     let value = Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |g| g.inventory[0] = value);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] = value;
                 }
                 assert!(
                     player
@@ -404,14 +399,8 @@ pub(crate) mod tests {
                         .unwrap()
                 );
                 {
-                    let value = None;
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |g| g.inventory[0] = value);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    game.server.players.get_mut(key).unwrap().common.inventory[0] = None;
                 }
                 assert!(
                     chest

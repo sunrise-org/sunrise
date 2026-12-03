@@ -1,8 +1,10 @@
 //! Hub operations on what guests perceive and do beyond the basics: sounds,
 //! level events, animations and block containers with their clicks.
 use super::{
+    GuestView, PlayerRecords,
     hub::Hub,
     menu::{self, BlockOpeners, Menu, NativeMenuEvent, Rules, Slots, View},
+    player_parts::NO_RECORD,
 };
 use crate::{
     containers::{BlockEntity, ModContainerInsertRule, ModMenuType},
@@ -396,6 +398,7 @@ impl Hub {
         slots: Slots,
         items: Vec<Option<ItemStack>>,
         extra: Option<Vec<u8>>,
+        players: &mut impl PlayerRecords,
     ) {
         self.open_menu_window(
             world,
@@ -406,6 +409,7 @@ impl Hub {
             slots,
             items,
             extra,
+            players,
         );
     }
 
@@ -423,6 +427,7 @@ impl Hub {
         slots: Slots,
         items: Vec<Option<ItemStack>>,
         extra: Option<Vec<u8>>,
+        players: &mut impl PlayerRecords,
     ) -> Option<i32> {
         self.open_menu_window_at(
             conn,
@@ -434,6 +439,7 @@ impl Hub {
             extra,
             crate::containers::mod_menu_type(menu_kind),
             slots.block_openers(world, pos),
+            players,
         )
     }
 
@@ -451,6 +457,7 @@ impl Hub {
         extra: Option<Vec<u8>>,
         mod_type: Option<&'static ModMenuType>,
         block_openers: Option<Arc<BlockOpeners>>,
+        players: &mut impl PlayerRecords,
     ) -> Option<i32> {
         let kind = self.registry_id("minecraft:menu", menu_kind)?;
         let i = self.guests.iter().position(|g| g.conn == conn)?;
@@ -465,9 +472,10 @@ impl Hub {
             );
             return None;
         }
-        self.close_container_at(i);
+        self.close_container_at(i, players);
+        let mut parts = players.parts(self.guests[i].player).expect(NO_RECORD);
         let window = self.guests.update(i, |g| {
-            let window = g.next_menu_window();
+            let window = g.next_menu_window(&mut parts);
             if slots == Slots::Native {
                 g.native_menu = items.clone();
             }
@@ -522,7 +530,7 @@ impl Hub {
             });
             window
         });
-        self.send_menu_content(i, items);
+        self.send_menu_content(i, items, players);
         Some(window)
     }
 
@@ -536,6 +544,7 @@ impl Hub {
         rows: u8,
         title: Tag,
         mut items: Vec<Option<ItemStack>>,
+        players: &mut impl PlayerRecords,
     ) -> Option<i32> {
         let rows = rows.clamp(1, 6);
         items.resize(usize::from(rows) * 9, None);
@@ -549,6 +558,7 @@ impl Hub {
             None,
             None,
             None,
+            players,
         )
     }
 
@@ -561,6 +571,7 @@ impl Hub {
         window: i32,
         mut items: Vec<Option<ItemStack>>,
         send: bool,
+        players: &mut impl PlayerRecords,
     ) -> Result<(), mod_api::MenuItemsRefusal> {
         use mod_api::MenuItemsRefusal;
         let i = self
@@ -579,7 +590,7 @@ impl Hub {
         items.resize(menu.size, None);
         if send {
             self.guests.update(i, |g| g.native_menu = items.clone());
-            self.send_menu_content(i, items);
+            self.send_menu_content(i, items, players);
         } else {
             self.guests.update(i, |g| g.native_menu = items);
         }
@@ -588,22 +599,34 @@ impl Hub {
 
     /// Open a trading window for a guest (`Merchant.openTradingScreen`):
     /// its id, or None when the menu type is unknown.
-    pub fn open_merchant_window(&mut self, conn: u32, title: Tag) -> Option<i32> {
-        self.open_window(conn, "minecraft:merchant", title)
+    pub fn open_merchant_window(
+        &mut self,
+        conn: u32,
+        title: Tag,
+        players: &mut impl PlayerRecords,
+    ) -> Option<i32> {
+        self.open_window(conn, "minecraft:merchant", title, players)
     }
 
     /// ServerPlayer.openMenu for a menu the game runs (merchant, crafting
     /// table): the open container closes, a new window id opens this menu.
-    pub fn open_window(&mut self, conn: u32, menu: &str, title: Tag) -> Option<i32> {
+    pub fn open_window(
+        &mut self,
+        conn: u32,
+        menu: &str,
+        title: Tag,
+        players: &mut impl PlayerRecords,
+    ) -> Option<i32> {
         let kind = self
             .sync
             .builtin
             .get("minecraft:menu")
             .and_then(|m| m.id(menu))?;
         let i = self.guests.iter().position(|g| g.conn == conn)?;
-        self.close_container_at(i);
+        self.close_container_at(i, players);
+        let mut parts = players.parts(self.guests[i].player).expect(NO_RECORD);
         Some(self.guests.update(i, |g| {
-            let window = g.next_menu_window();
+            let window = g.next_menu_window(&mut parts);
             g.send(&C::OpenScreen(play::OpenScreen {
                 container: window,
                 menu: kind,
@@ -616,11 +639,18 @@ impl Hub {
     /// ServerPlayer.openHorseInventory: the open container closes, a new
     /// window id opens mount `entity`'s inventory with its chest's columns
     /// (ClientboundMountScreenOpenPacket).
-    pub fn open_mount_window(&mut self, conn: u32, columns: i32, entity: i32) -> Option<i32> {
+    pub fn open_mount_window(
+        &mut self,
+        conn: u32,
+        columns: i32,
+        entity: i32,
+        players: &mut impl PlayerRecords,
+    ) -> Option<i32> {
         let i = self.guests.iter().position(|g| g.conn == conn)?;
-        self.close_container_at(i);
+        self.close_container_at(i, players);
+        let mut parts = players.parts(self.guests[i].player).expect(NO_RECORD);
         Some(self.guests.update(i, |g| {
-            let window = g.next_menu_window();
+            let window = g.next_menu_window(&mut parts);
             g.send(&C::MountScreenOpen(play::MountScreenOpen {
                 container: window,
                 columns,
@@ -631,15 +661,22 @@ impl Hub {
     }
 
     /// Send the resolved guest's container slots, inventory and cursor without reopening.
-    pub fn send_menu_content(&mut self, i: usize, mut items: Vec<Option<ItemStack>>) {
+    pub fn send_menu_content(
+        &mut self,
+        i: usize,
+        mut items: Vec<Option<ItemStack>>,
+        players: &mut impl PlayerRecords,
+    ) {
         let Some(menu) = &self.guests[i].menu else {
             return;
         };
+        let record = players.view(self.guests[i].player).expect(NO_RECORD);
         for j in 0..menu.player_slots() + menu.equipment_slots() {
-            items.push(self.guests[i].menu_slot(menu_player_slot(j)));
+            items.push(record.menu_slot(menu_player_slot(j)));
         }
         let (window, state) = (menu.window, (menu.state + 1) & 0x7FFF);
-        self.send_menu_snapshot(i, window, state, &items);
+        self.send_menu_snapshot(i, window, state, &items, players);
+        let record = players.view(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             let Some(menu) = g.menu.as_mut() else {
                 return;
@@ -648,10 +685,10 @@ impl Hub {
             menu.sent = items;
             let equipment = menu.equipment_slots() != 0;
             if menu.player_slots() != 0 {
-                g.inventory_told();
+                g.inventory_told(record);
             }
             if equipment {
-                g.equipment_told();
+                g.equipment_told(record);
             }
         });
     }
@@ -664,12 +701,14 @@ impl Hub {
         container: i32,
         state: i32,
         items: &[Option<ItemStack>],
+        players: &mut impl PlayerRecords,
     ) {
         let guest = &self.guests[i];
+        let record = players.view(guest.player).expect(NO_RECORD);
         let carried = match (container, &guest.open_carried_sent) {
-            (0, Some(_)) => guest.inactive_inventory_carried.clone(),
-            (0, None) => guest.carried.clone(),
-            (window, Some((open, _))) if window == *open => guest.carried.clone(),
+            (0, Some(_)) => record.inactive_inventory_carried.clone(),
+            (0, None) => record.items.carried.clone(),
+            (window, Some((open, _))) if window == *open => record.items.carried.clone(),
             _ => return,
         };
         let items = items.iter().map(|s| self.stack(s)).collect();
@@ -687,20 +726,27 @@ impl Hub {
 
     /// `AbstractContainerMenu.sendAllDataToRemote` for the guest's open
     /// container `window`: every slot, the carried stack, and committed blockless data.
-    pub fn resend_menu(&mut self, conn: u32, window: i32, world: &World) {
+    pub fn resend_menu(
+        &mut self,
+        conn: u32,
+        window: i32,
+        world: &World,
+        players: &mut impl PlayerRecords,
+    ) {
         let Some(i) = self.guests.iter().position(|g| g.conn == conn) else {
             return;
         };
         let g = &self.guests[i];
+        let player = players.view(g.player).expect(NO_RECORD);
         let Some(items) = g
             .menu
             .as_ref()
             .filter(|m| window != 0 && m.window == window)
-            .and_then(|m| m.slots.read(world, g))
+            .and_then(|m| m.slots.read(world, GuestView { row: g, player }))
         else {
             return;
         };
-        self.send_menu_content(i, items);
+        self.send_menu_content(i, items, players);
         self.guests[i].send_menu_data_snapshot();
     }
 
@@ -708,10 +754,12 @@ impl Hub {
         &mut self,
         i: usize,
         window: i32,
+        players: &mut impl PlayerRecords,
     ) -> Option<(ClosedHubMenu, Option<NativeMenuEvent>)> {
+        let mut parts = players.parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             let mut menu = g.menu.take_if(|m| m.window == window)?;
-            let carried = g.close_menu_cursor(menu.window);
+            let carried = g.close_menu_cursor(&mut parts, menu.window);
             let processing_inputs = menu.take_processing_inputs(&mut g.native_menu);
             let closed = menu.native_removed(g.uuid, g.menu_generation, &mut g.native_menu, false);
             Some((
@@ -731,8 +779,10 @@ impl Hub {
         &mut self,
         conn: u32,
         window: i32,
+        players: &mut impl PlayerRecords,
     ) -> Option<(ClosedHubMenu, Option<NativeMenuEvent>)> {
         let i = self.guests.connection_index(conn)?;
+        let mut parts = players.parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             let matches = g
                 .menu
@@ -741,7 +791,7 @@ impl Hub {
             if !matches {
                 return None;
             }
-            let carried = g.close_menu_cursor(window);
+            let carried = g.close_menu_cursor(&mut parts, window);
             let uuid = g.uuid;
             let generation = g.menu_generation;
             let (processing_inputs, closed) = if let Some(menu) = g.menu.as_mut() {
@@ -776,11 +826,11 @@ impl Hub {
         });
     }
 
-    fn close_container_at(&mut self, i: usize) {
+    fn close_container_at(&mut self, i: usize, players: &mut impl PlayerRecords) {
         let Some(window) = self.guests[i].menu.as_ref().map(|menu| menu.window) else {
             return;
         };
-        let Some((closed_menu, closed)) = self.take_hub_menu(i, window) else {
+        let Some((closed_menu, closed)) = self.take_hub_menu(i, window, players) else {
             return;
         };
         let guest = &self.guests[i];
@@ -805,13 +855,13 @@ impl Hub {
         self.native_menu_events.extend(closed);
     }
 
-    pub(super) fn close_container_for(&mut self, i: usize) {
-        self.close_container_at(i);
+    pub(super) fn close_container_for(&mut self, i: usize, players: &mut impl PlayerRecords) {
+        self.close_container_at(i, players);
     }
 
-    pub fn close_container(&mut self, conn: u32) {
+    pub fn close_container(&mut self, conn: u32, players: &mut impl PlayerRecords) {
         if let Some(i) = self.guests.iter().position(|g| g.conn == conn) {
-            self.close_container_at(i);
+            self.close_container_at(i, players);
         }
     }
 
@@ -857,9 +907,14 @@ impl Hub {
 
     /// The client closed its window. Return the closing cursor and any processing inputs to the
     /// game for removal.
-    pub fn container_closed(&mut self, conn: u32, window: i32) -> Option<ClosedHubMenu> {
+    pub fn container_closed(
+        &mut self,
+        conn: u32,
+        window: i32,
+        players: &mut impl PlayerRecords,
+    ) -> Option<ClosedHubMenu> {
         let i = self.guests.connection_index(conn)?;
-        let (closed_menu, closed) = self.take_hub_menu(i, window)?;
+        let (closed_menu, closed) = self.take_hub_menu(i, window, players)?;
         self.native_menu_events.extend(closed);
         Some(closed_menu)
     }
@@ -902,8 +957,14 @@ impl Hub {
 
     /// `AbstractContainerMenu.synchronizeCarriedToRemote`: send only the cursor change.
     /// For a click, compare with the client's hashed prediction instead of the old snapshot.
-    pub fn sync_carried(&mut self, i: usize, prediction: Option<&play::ContainerClick>) {
+    pub fn sync_carried(
+        &mut self,
+        i: usize,
+        prediction: Option<&play::ContainerClick>,
+        players: &mut impl PlayerRecords,
+    ) {
         let guest = &self.guests[i];
+        let record = players.view(guest.player).expect(NO_RECORD);
         let (window, sent) = guest
             .open_carried_sent
             .as_ref()
@@ -913,10 +974,10 @@ impl Hub {
         match prediction {
             // SetCursorItem has no container id: it always updates the active menu.
             Some(p) if p.container != window => return,
-            None if guest.carried == *sent => return,
+            None if *record.items.carried == *sent => return,
             _ => {}
         }
-        let carried = guest.carried.clone();
+        let carried = record.items.carried.clone();
         let (item, agreed) = match prediction {
             Some(p) => self.stack_against_claim(&carried, &p.carried),
             None => (self.stack(&carried), false),
@@ -930,13 +991,20 @@ impl Hub {
     }
 
     /// The live storage value the server presents in this menu slot.
-    pub fn view_slot(&self, i: usize, world: &World, slot: usize) -> Option<ItemStack> {
+    pub fn view_slot(
+        &self,
+        i: usize,
+        world: &World,
+        slot: usize,
+        players: &impl PlayerRecords,
+    ) -> Option<ItemStack> {
         let g = &self.guests[i];
+        let player = players.view(g.player).expect(NO_RECORD);
         match &g.menu {
-            Some(m) if slot < m.size => m.slots.get(world, g, slot),
-            Some(m) if slot < m.slot_count() => g.menu_slot(menu_player_slot(slot - m.size)),
+            Some(m) if slot < m.size => m.slots.get(world, GuestView { row: g, player }, slot),
+            Some(m) if slot < m.slot_count() => player.menu_slot(menu_player_slot(slot - m.size)),
             Some(_) => None,
-            None => g.menu_slot(slot),
+            None => player.menu_slot(slot),
         }
     }
 
@@ -949,12 +1017,13 @@ impl Hub {
         p: &play::ContainerClick,
         world: &mut World,
         rules: &dyn Rules,
+        players: &mut impl PlayerRecords,
     ) -> Vec<ItemStack> {
-        let Some(mut prepared) = self.prepare_click(conn, p, world, true) else {
+        let Some(mut prepared) = self.prepare_click(conn, p, world, true, players) else {
             return Vec::new();
         };
-        let outcome = self.run_click(&mut prepared, p, rules);
-        self.finish_click(prepared, p, world, outcome)
+        let outcome = self.run_click(&mut prepared, p, rules, players);
+        self.finish_click(prepared, p, world, outcome, players)
     }
 
     /// The first step of a container click: what the click may do, checked against the world,
@@ -968,6 +1037,7 @@ impl Hub {
         p: &play::ContainerClick,
         world: &World,
         check_validity: bool,
+        players: &mut impl PlayerRecords,
     ) -> Option<PreparedClick> {
         let i = self.guests.iter().position(|g| g.conn == conn)?;
         let in_menu = p.container != 0;
@@ -982,7 +1052,7 @@ impl Hub {
         if self.guests[i].spectator() {
             // A spectator's click changes nothing, and sendAllDataToRemote
             // takes back what its client predicted.
-            self.resend_menu(conn, p.container, world);
+            self.resend_menu(conn, p.container, world, players);
             return None;
         }
         let open = self.guests[i].menu.as_ref().filter(|_| in_menu);
@@ -997,13 +1067,20 @@ impl Hub {
         // A native display menu has no default slot moves. The game handles native
         // listeners and handler-backed slots before entering this click engine.
         if open.is_some_and(|m| m.slots == Slots::Native) {
-            self.answer_click(i, p, world, &[]);
+            self.answer_click(i, p, world, &[], players);
             return None;
         }
         // A menu that is no longer valid takes no clicks.
         if check_validity
             && let Some(m) = self.guests[i].menu.as_ref().filter(|_| in_menu)
-            && !m.still_valid(&self.loop_context, world, &self.guests[i])
+            && !m.still_valid(
+                &self.loop_context,
+                world,
+                GuestView {
+                    row: &self.guests[i],
+                    player: players.view(self.guests[i].player).expect(NO_RECORD),
+                },
+            )
         {
             return None;
         }
@@ -1032,7 +1109,8 @@ impl Hub {
             } else {
                 guest.drag.clone()
             };
-            let items = source.and_then(|s| s.read(world, guest));
+            let player = players.view(guest.player).expect(NO_RECORD);
+            let items = source.and_then(|s| s.read(world, GuestView { row: guest, player }));
             if in_menu && items.is_none() {
                 return None;
             }
@@ -1079,11 +1157,16 @@ impl Hub {
         prepared: &mut PreparedClick,
         p: &play::ContainerClick,
         rules: &dyn Rules,
+        players: &mut impl PlayerRecords,
     ) -> (Vec<ItemStack>, Vec<usize>) {
         let loop_context = &self.loop_context;
+        let player = players
+            .parts(self.guests[prepared.i].player)
+            .expect(NO_RECORD);
         self.guests.update(prepared.i, |guest| {
             let mut view = View {
                 guest,
+                player,
                 container: prepared.items.as_deref_mut(),
                 shulker: prepared.shulker,
                 container_limits: std::mem::take(&mut prepared.container_limits),
@@ -1108,11 +1191,13 @@ impl Hub {
         conn: u32,
         slot: usize,
         world: &World,
+        players: &impl PlayerRecords,
     ) -> Option<(Option<ItemStack>, Option<ItemStack>)> {
         let i = self.guests.iter().position(|g| g.conn == conn)?;
+        let player = players.view(self.guests[i].player).expect(NO_RECORD);
         Some((
-            self.guests[i].carried.clone(),
-            self.view_slot(i, world, slot),
+            player.items.carried.clone(),
+            self.view_slot(i, world, slot, players),
         ))
     }
 
@@ -1128,6 +1213,7 @@ impl Hub {
         &mut self,
         prepared: &mut PreparedClick,
         p: &play::ContainerClick,
+        players: &mut impl PlayerRecords,
     ) -> Option<crate::menu::StackedClick> {
         let (slot, button) = match p.input {
             menu::input::PICKUP => {
@@ -1145,15 +1231,24 @@ impl Hub {
                 if slots.len() != 1 || *kind > 1 {
                     return None;
                 }
-                self.guests[prepared.i].carried.as_ref()?;
+                players
+                    .view(self.guests[prepared.i].player)
+                    .expect(NO_RECORD)
+                    .items
+                    .carried
+                    .as_ref()?;
                 (slots[0] as i32, i32::from(*kind))
             }
             _ => return None,
         };
         let loop_context = &self.loop_context;
+        let player = players
+            .parts(self.guests[prepared.i].player)
+            .expect(NO_RECORD);
         self.guests.update(prepared.i, |guest| {
             View {
                 guest,
+                player,
                 container: prepared.items.as_deref_mut(),
                 shulker: prepared.shulker,
                 container_limits: Vec::new(),
@@ -1175,20 +1270,25 @@ impl Hub {
         carried: Option<ItemStack>,
         clicked: Option<ItemStack>,
         rules: &dyn Rules,
+        players: &mut impl PlayerRecords,
     ) -> bool {
         let loop_context = &self.loop_context;
+        let mut player = players
+            .parts(self.guests[prepared.i].player)
+            .expect(NO_RECORD);
         self.guests.update(prepared.i, |guest| {
             let kept = (
-                guest.inventory.clone(),
-                guest.armor.clone(),
-                guest.offhand.clone(),
-                guest.carried.clone(),
-                guest.craft_grid.clone(),
-                guest.craft_result.clone(),
+                player.items.inventory.clone(),
+                player.items.armor.clone(),
+                player.items.offhand.clone(),
+                player.items.carried.clone(),
+                player.craft2.clone(),
+                player.craft2_result.clone(),
             );
             let items = prepared.items.clone();
             let mut view = View {
                 guest,
+                player: player.reborrow(),
                 container: prepared.items.as_deref_mut(),
                 shulker: prepared.shulker,
                 container_limits: prepared.container_limits.clone(),
@@ -1197,8 +1297,13 @@ impl Hub {
             let took = menu::probe_carried_vanilla_override(
                 &mut view, slot, primary, carried, clicked, rules,
             );
-            (guest.inventory, guest.armor, guest.offhand) = (kept.0, kept.1, kept.2);
-            (guest.carried, guest.craft_grid, guest.craft_result) = (kept.3, kept.4, kept.5);
+            (
+                *player.items.inventory,
+                *player.items.armor,
+                *player.items.offhand,
+            ) = (kept.0, kept.1, kept.2);
+            (*player.items.carried, *player.craft2, *player.craft2_result) =
+                (kept.3, kept.4, kept.5);
             prepared.items = items;
             took
         })
@@ -1212,15 +1317,21 @@ impl Hub {
         p: &play::ContainerClick,
         world: &mut World,
         (drops, changed): (Vec<ItemStack>, Vec<usize>),
+        players: &mut impl PlayerRecords,
     ) -> Vec<ItemStack> {
         let i = prepared.i;
-        self.write_click(prepared, world);
-        self.answer_click(i, p, world, &changed);
+        self.write_click(prepared, world, players);
+        self.answer_click(i, p, world, &changed, players);
         drops
     }
 
     /// Keep a prepared click's slots and drag without yet replying to the guest.
-    pub fn write_click(&mut self, prepared: PreparedClick, world: &mut World) {
+    pub fn write_click(
+        &mut self,
+        prepared: PreparedClick,
+        world: &mut World,
+        players: &mut impl PlayerRecords,
+    ) {
         let PreparedClick {
             i,
             in_menu,
@@ -1229,9 +1340,10 @@ impl Hub {
             items,
             ..
         } = prepared;
+        let mut player = players.parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |guest| {
             if let (Some(source), Some(items)) = (source, items) {
-                source.write(world, guest, items);
+                source.write(world, guest, &mut player, items);
             }
             if in_menu {
                 if let Some(m) = guest.menu.as_mut() {
@@ -1253,11 +1365,22 @@ impl Hub {
         index: i32,
         world: &mut World,
         catalog: &crate::items::Items,
+        players: &mut impl PlayerRecords,
     ) {
-        let _ = self.update_guest(conn, |g| {
+        let Some(i) = self.guests.connection_index(conn) else {
+            return;
+        };
+        let mut player = players.parts(self.guests[i].player).expect(NO_RECORD);
+        self.guests.update(i, |g| {
             let open = g.menu.as_ref().map(|m| (m.size, m.slot_count(), m.slots));
             let mut items = match open {
-                Some((size, _, source)) if slot < size => source.read(world, g),
+                Some((size, _, source)) if slot < size => source.read(
+                    world,
+                    GuestView {
+                        row: g,
+                        player: player.view(),
+                    },
+                ),
                 _ => None,
             };
             let stack = match open {
@@ -1267,16 +1390,28 @@ impl Hub {
                     .and_then(Option::as_mut),
                 // setSelectedBundleItemIndex: a slot of the menu only.
                 Some((size, total, _)) if slot < total => match menu_player_slot(slot - size) {
-                    s @ 5..=8 => g.armor[s - 5].as_mut(),
-                    s @ 9..=35 => g.inventory.get_mut(s).and_then(Option::as_mut),
-                    s @ 36..=44 => g.inventory.get_mut(s - 36).and_then(Option::as_mut),
-                    _ => g.offhand.as_mut(),
+                    s @ 5..=8 => player.items.armor[s - 5].as_mut(),
+                    s @ 9..=35 => player.items.inventory.get_mut(s).and_then(Option::as_mut),
+                    s @ 36..=44 => player
+                        .items
+                        .inventory
+                        .get_mut(s - 36)
+                        .and_then(Option::as_mut),
+                    _ => player.items.offhand.as_mut(),
                 },
                 Some(_) => None,
                 None => match slot {
-                    9..=35 => g.inventory.get_mut(slot).and_then(Option::as_mut),
-                    36..=44 => g.inventory.get_mut(slot - 36).and_then(Option::as_mut),
-                    45 => g.offhand.as_mut(),
+                    9..=35 => player
+                        .items
+                        .inventory
+                        .get_mut(slot)
+                        .and_then(Option::as_mut),
+                    36..=44 => player
+                        .items
+                        .inventory
+                        .get_mut(slot - 36)
+                        .and_then(Option::as_mut),
+                    45 => player.items.offhand.as_mut(),
                     _ => None,
                 },
             };
@@ -1284,7 +1419,7 @@ impl Hub {
                 crate::bundle::toggle_selected(catalog, stack, index);
             }
             if let (Some((_, _, source)), Some(items)) = (open, items) {
-                source.write(world, g, items);
+                source.write(world, g, &mut player, items);
             }
         });
     }
@@ -1296,9 +1431,10 @@ impl Hub {
         p: &play::ContainerClick,
         world: &World,
         changed: &[usize],
+        players: &mut impl PlayerRecords,
     ) {
         if let Some(i) = self.guests.iter().position(|g| g.conn == conn) {
-            self.answer_click(i, p, world, changed);
+            self.answer_click(i, p, world, changed, players);
         }
     }
 
@@ -1311,6 +1447,7 @@ impl Hub {
         state: &mut i32,
         items: &[Option<ItemStack>],
         slot_changed: impl Fn(usize) -> bool,
+        players: &mut impl PlayerRecords,
     ) -> Vec<usize> {
         let claimed: HashMap<_, _> = p.changed.iter().map(|(s, h)| (*s as usize, h)).collect();
         let mut corrected = Vec::new();
@@ -1335,7 +1472,7 @@ impl Hub {
             }));
             corrected.push(slot);
         }
-        self.sync_carried(i, Some(p));
+        self.sync_carried(i, Some(p), players);
         corrected
     }
 
@@ -1347,6 +1484,7 @@ impl Hub {
         p: &play::ContainerClick,
         world: &World,
         changed: &[usize],
+        players: &mut impl PlayerRecords,
     ) {
         let in_menu = p.container != 0;
         // handleContainerClick: a click made without the latest state gets the
@@ -1365,13 +1503,15 @@ impl Hub {
         if stale {
             match open {
                 Some(_) if g.menu.as_ref().is_some_and(|m| m.slots == Slots::Native) => {
-                    self.resend_menu(g.conn, p.container, world);
+                    self.resend_menu(g.conn, p.container, world, players);
                 }
                 Some((size, _)) => {
-                    let items = (0..size).map(|s| self.view_slot(i, world, s)).collect();
-                    self.send_menu_content(i, items);
+                    let items = (0..size)
+                        .map(|s| self.view_slot(i, world, s, &*players))
+                        .collect();
+                    self.send_menu_content(i, items, players);
                 }
-                None => self.send_inventory(i),
+                None => self.send_inventory(i, players),
             }
             return;
         }
@@ -1380,7 +1520,9 @@ impl Hub {
         } else {
             46
         };
-        let items: Vec<_> = (0..total).map(|s| self.view_slot(i, world, s)).collect();
+        let items: Vec<_> = (0..total)
+            .map(|s| self.view_slot(i, world, s, &*players))
+            .collect();
         let sent_changes: Vec<_> = if let Some(menu) = g.menu.as_ref().filter(|_| in_menu) {
             menu.sent
                 .iter()
@@ -1391,9 +1533,14 @@ impl Hub {
             Vec::new()
         };
         let mut state = open.map_or(g.menu_state, |(_, state)| state);
-        let resend = self.sync_click_prediction(i, p, &mut state, &items, |slot| {
-            changed.contains(&slot) || sent_changes.get(slot).copied().unwrap_or(false)
-        });
+        let resend = self.sync_click_prediction(
+            i,
+            p,
+            &mut state,
+            &items,
+            |slot| changed.contains(&slot) || sent_changes.get(slot).copied().unwrap_or(false),
+            players,
+        );
         // What the client now believes equals the server's state.
         self.guests.update(i, |g| {
             if in_menu {
@@ -1491,7 +1638,11 @@ impl Hub {
     }
 
     /// Slot changes of open containers (AbstractContainerMenu.broadcastChanges).
-    pub fn sync_containers(&mut self, world: &World) -> Vec<super::hub::HostEvent> {
+    pub fn sync_containers(
+        &mut self,
+        world: &World,
+        players: &mut impl PlayerRecords,
+    ) -> Vec<super::hub::HostEvent> {
         let mut events = Vec::new();
         for i in 0..self.guests.len() {
             let Some(menu) = self.guests[i]
@@ -1512,7 +1663,7 @@ impl Hub {
                 continue;
             }
             for slot in 0..total {
-                let now = self.view_slot(i, world, slot);
+                let now = self.view_slot(i, world, slot, &*players);
                 let sent = self.guests[i]
                     .menu
                     .as_ref()
@@ -1538,7 +1689,7 @@ impl Hub {
                     }
                 });
             }
-            self.sync_carried(i, None);
+            self.sync_carried(i, None, players);
             // Then the data slots, as broadcastChanges does.
             self.sync_container_data(i, world);
         }
@@ -1629,19 +1780,19 @@ mod tests {
         sync.builtin
             .registries
             .insert("minecraft:menu".into(), Ids::from_names(vec![MENU.into()]));
-        let (mut hub, _packets) = hub_with_sync(sync);
+        let (mut hub, _packets, mut slab) = hub_with_sync(sync);
         let conn = hub.guests[0].conn;
+        let key = hub.guests[0].player;
         let worn = |item: &str| Some(crate::items::ItemStack::new(item, 1));
-        hub.guests.update(0, |g| {
-            g.inventory[0] = worn("minecraft:stone");
-            g.armor = [
-                worn("minecraft:iron_helmet"),
-                worn("minecraft:iron_chestplate"),
-                worn("minecraft:iron_leggings"),
-                worn("minecraft:iron_boots"),
-            ];
-            g.offhand = worn("minecraft:shield");
-        });
+        let record = slab.record_mut(key).unwrap();
+        record.inventory[0] = worn("minecraft:stone");
+        record.armor = [
+            worn("minecraft:iron_helmet"),
+            worn("minecraft:iron_chestplate"),
+            worn("minecraft:iron_leggings"),
+            worn("minecraft:iron_boots"),
+        ];
+        record.offhand = worn("minecraft:shield");
         hub.open_menu_window_at(
             conn,
             MENU,
@@ -1652,13 +1803,17 @@ mod tests {
             None,
             Some(kind),
             None,
+            &mut slab,
         )
         .unwrap();
         let world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         // Menu slot 29 is the hotbar's first; 38 to 41 the armour, 42 the off hand.
         let shown: Vec<_> = [29, 38, 39, 40, 41, 42, 43]
             .into_iter()
-            .map(|s| hub.view_slot(0, &world, s).map(|s| s.item.to_string()))
+            .map(|s| {
+                hub.view_slot(0, &world, s, &slab)
+                    .map(|s| s.item.to_string())
+            })
             .collect();
         let name = |item: &str| Some(item.to_owned());
         assert_eq!(
@@ -1674,13 +1829,14 @@ mod tests {
             ]
         );
         let guest = &hub.guests[0];
+        let record = slab.record(key).unwrap();
         let sent = &guest.menu.as_ref().unwrap().sent;
         assert_eq!(sent.len(), 43);
-        assert_eq!(sent[38], guest.armor[0]);
-        assert_eq!(sent[42], guest.offhand);
+        assert_eq!(sent[38], record.armor[0]);
+        assert_eq!(sent[42], record.offhand);
         // The inventory menu's armour (5 to 8) and off hand (45) were told too.
-        assert_eq!(guest.menu_sent[5], guest.armor[0]);
-        assert_eq!(guest.menu_sent[45], guest.offhand);
+        assert_eq!(guest.menu_sent[5], record.armor[0]);
+        assert_eq!(guest.menu_sent[45], record.offhand);
     }
 
     #[test]
@@ -1705,7 +1861,7 @@ mod tests {
                 sync.builtin
                     .registries
                     .insert("minecraft:menu".into(), Ids::from_names(vec![MENU.into()]));
-                let (mut hub, _packets) = hub_with_sync(sync);
+                let (mut hub, _packets, mut slab) = hub_with_sync(sync);
                 let conn = hub.guests[0].conn;
                 let items = vec![None; 9];
 
@@ -1721,6 +1877,7 @@ mod tests {
                             None,
                             mod_type,
                             None,
+                            &mut slab,
                         )
                         .unwrap();
                     let menu = hub.guest(conn).unwrap().menu.as_ref().unwrap();
@@ -1745,7 +1902,7 @@ mod tests {
         sync.builtin
             .registries
             .insert("minecraft:menu".into(), Ids::from_names(vec![KIND.into()]));
-        let (mut hub, _packets) = hub_with_sync(sync);
+        let (mut hub, _packets, mut slab) = hub_with_sync(sync);
         let conn = hub.guests[0].conn;
         let mut world = World::new(BlockStateId(0), 0);
         let (first, second) = ((0, 64, 0), (1, 64, 0));
@@ -1764,6 +1921,7 @@ mod tests {
                 Slots::Double(first, second),
                 vec![None; 54],
                 None,
+                &mut slab,
             )
             .unwrap();
             let menu = hub.guest(conn).unwrap().menu.as_ref().unwrap();

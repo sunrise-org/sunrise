@@ -1802,11 +1802,13 @@ fn guest_protection_consumes_the_item_and_posts_inside_the_hit() {
                     .unwrap()
                     .hub
                     .guests
-                    .update(0, |guest| {
-                        guest.load_timeout = 0;
-                        guest.inventory[guest.selected] = Some(main.clone());
-                        guest.offhand = Some(off);
-                    });
+                    .update(0, |guest| guest.load_timeout = 0);
+                {
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let common = &mut game.server.players.get_mut(key).unwrap().common;
+                    common.inventory[common.selected] = Some(main.clone());
+                    common.offhand = Some(off);
+                }
                 let entity = i64::from(game.server.lan.as_ref().unwrap().hub.guests[0].entity_id);
                 game.guest_struck_by(lp, 1, |game, lp| {
                     assert!(game.hurt_player_from(
@@ -1875,9 +1877,13 @@ fn guest_burning_hit_posts_before_the_void_hurt_in_the_same_tick() {
                         guest.position = at.components();
                         guest.health = 0.5;
                         guest.motion = Some(Box::new(body));
-                        guest.inventory[guest.selected] =
-                            Some(ItemStack::new("minecraft:totem_of_undying", 1));
                     });
+                {
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let common = &mut game.server.players.get_mut(key).unwrap().common;
+                    common.inventory[common.selected] =
+                        Some(ItemStack::new("minecraft:totem_of_undying", 1));
+                }
                 let entity = i64::from(game.server.lan.as_ref().unwrap().hub.guests[0].entity_id);
                 game.guest_server_tick(lp, 1, true);
                 assert!(trace.heard.lock().unwrap().starts_with(&[
@@ -1887,8 +1893,9 @@ fn guest_burning_hit_posts_before_the_void_hurt_in_the_same_tick() {
                     ("post", entity),
                     ("incoming", entity),
                 ]));
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert!(guest.inventory[guest.selected].is_none());
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                let common = &game.server.players.get(key).unwrap().common;
+                assert!(common.inventory[common.selected].is_none());
             });
         });
     });
@@ -2814,16 +2821,20 @@ fn guest_projectile_uses_current_main_hand_or_none_after_departure() {
         mod_platform::testing::with_mods(mods, || {
             super::native_guest_turn_tests::with_guests(|game| {
                 game.with_turn(|game, lp| {
-                    game.server
+                    let key = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(12, |guest| {
-                            guest.selected = 3;
-                            guest.inventory[3] = Some(ItemStack::new("minecraft:stone_sword", 1));
-                        })
-                        .unwrap();
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    {
+                        let common = &mut game.server.players.get_mut(key).unwrap().common;
+                        common.selected = 3;
+                        common.inventory[3] = Some(ItemStack::new("minecraft:stone_sword", 1));
+                    }
                     lp.common
                         .lv
                         .entities
@@ -2843,15 +2854,8 @@ fn guest_projectile_uses_current_main_hand_or_none_after_departure() {
                     arrow.arrow.as_mut().unwrap().fired_from_weapon =
                         Some(ItemStack::new("minecraft:crossbow", 1));
                     arrow.core.velocity = Vec3::new(0.0, 0.0, -2.0);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(12, |guest| {
-                            guest.inventory[3] = Some(ItemStack::new("minecraft:iron_sword", 1));
-                        })
-                        .unwrap();
+                    game.server.players.get_mut(key).unwrap().common.inventory[3] =
+                        Some(ItemStack::new("minecraft:iron_sword", 1));
                     if gone {
                         // Model the departed connection being absent when its projectile lands.
                         game.server

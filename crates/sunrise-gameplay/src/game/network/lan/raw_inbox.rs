@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
             streaming: Some(&lp.lv.streaming),
             ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
         };
-        hub.drain_packets(&mut ctx)
+        hub.drain_packets(&mut ctx, &self.server.players)
     }
 }
 

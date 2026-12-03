@@ -88,7 +88,8 @@ impl crate::game::ServerGame<'_> {
         let mut side = server_game_side!(lp; self);
         if let Some(conn) = unswapped {
             let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
-            side.player_equipment = acting_equipment!(guest);
+            let record = self.server.players.get(guest.player)?;
+            side.player_equipment = acting_equipment!(record.common);
         }
         MotionWorld {
             side: &side,
@@ -163,27 +164,28 @@ impl crate::game::ServerGame<'_> {
         body.flying = g.abilities.flying;
         body.flying_speed = g.abilities.flying_speed;
         body.fall_flying = g.fall_flying;
-        body.glider = glide_wear::gliding_slots(
-            self.common.res.items(),
-            &g.armor,
-            g.inventory.get(g.selected).and_then(Option::as_ref),
-            g.offhand.as_ref(),
-        )
-        .next()
-        .is_some();
-        body.leather_boots = worn_boots::leather_boots(&g.armor);
-        let using = self
+        let record = self
             .server
             .players
             .get(g.player)
-            .and_then(|play| play.using())
-            .and_then(|(slot, _)| {
-                if slot == shield::OFFHAND_SLOT {
-                    g.offhand.as_ref()
-                } else {
-                    g.inventory.get(slot)?.as_ref()
-                }
-            });
+            .expect("a guest outside any turn has its record at rest");
+        let items = record.view().items;
+        body.glider = glide_wear::gliding_slots(
+            self.common.res.items(),
+            items.armor,
+            record.view().main_hand(),
+            items.offhand.as_ref(),
+        )
+        .next()
+        .is_some();
+        body.leather_boots = worn_boots::leather_boots(items.armor);
+        let using = record.using().and_then(|(slot, _)| {
+            if slot == shield::OFFHAND_SLOT {
+                items.offhand.as_ref()
+            } else {
+                items.inventory.get(slot)?.as_ref()
+            }
+        });
         self.set_bot_item_use(&mut body, using);
         Some((body, Some(g.conn)))
     }
@@ -294,9 +296,15 @@ mod tests {
                     game.motion,
                     Vec3::new(1.5, 64.0, 1.5),
                 )));
-                guest.offhand = Some(ItemStack::new("minecraft:bow", 1));
                 let uuid = guest.uuid;
                 crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
+                let host = game.server.lan.as_ref().unwrap();
+                game.server
+                    .players
+                    .by_conn_mut(host, 1)
+                    .unwrap()
+                    .common
+                    .offhand = Some(ItemStack::new("minecraft:bow", 1));
                 let player = game.player(lp, uuid).unwrap();
 
                 let run =
@@ -336,15 +344,13 @@ mod tests {
                         game.player_simulate_move(lp, player, jump).unwrap()
                     };
                 let fall = jump(game, lp);
+                let host = game.server.lan.as_ref().unwrap();
                 game.server
-                    .lan
-                    .as_mut()
+                    .players
+                    .by_conn_mut(host, 1)
                     .unwrap()
-                    .hub
-                    .update_guest(1, |guest| {
-                        guest.armor[1] = Some(ItemStack::new("minecraft:elytra", 1));
-                    })
-                    .unwrap();
+                    .common
+                    .armor[1] = Some(ItemStack::new("minecraft:elytra", 1));
                 let glide = jump(game, lp);
                 assert_eq!(fall.velocity[2], 0.0);
                 assert!(glide.velocity[2] > 0.0 && glide.velocity[1] > fall.velocity[1]);
@@ -420,13 +426,13 @@ mod tests {
 
                         let mut boots = ItemStack::new("minecraft:leather_boots", 1);
                         boots.enchant("minecraft:frost_walker", 1);
+                        let host = game.server.lan.as_ref().unwrap();
                         game.server
-                            .lan
-                            .as_mut()
+                            .players
+                            .by_conn_mut(host, 1)
                             .unwrap()
-                            .hub
-                            .update_guest(1, |guest| guest.armor[3] = Some(boots))
-                            .unwrap();
+                            .common
+                            .armor[3] = Some(boots);
                         assert_eq!(lp.pl.lan_acting, None);
                         assert_eq!(
                             preview(game, lp),

@@ -1,6 +1,14 @@
 //! A generational slab: values named by [`PlayerKey`], where a stale key finds nothing.
 use super::PlayerKey;
+#[cfg(any(test, feature = "test-support"))]
+use super::{
+    ENDER_SLOTS, INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerParts, PlayerPartsRef, PlayerRecords,
+};
+#[cfg(any(test, feature = "test-support"))]
+use crate::items::ItemStack;
 use std::num::NonZeroU32;
+#[cfg(any(test, feature = "test-support"))]
+use sunrise_items::equipment::Equipment;
 
 /// No slot is free and every index is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,10 +39,79 @@ pub trait PlayerSlab {
     fn link(&self, key: PlayerKey) -> Option<GuestLink>;
 }
 
-/// A slab for fixtures: real generational keys, no records.
+/// A fixture player's item state, as a record lends it.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Debug)]
+pub struct TestRecord {
+    pub inventory: Vec<Option<ItemStack>>,
+    pub armor: [Option<ItemStack>; 4],
+    pub offhand: Option<ItemStack>,
+    pub equipment: Equipment,
+    pub carried: Option<ItemStack>,
+    pub selected: usize,
+    pub craft2: [Option<ItemStack>; 4],
+    pub craft2_result: Option<ItemStack>,
+    pub inactive_inventory_carried: Option<ItemStack>,
+    pub ender: Vec<Option<ItemStack>>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl TestRecord {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self {
+            inventory: vec![None; INVENTORY_SLOTS],
+            armor: Default::default(),
+            offhand: None,
+            equipment: Equipment::default(),
+            carried: None,
+            selected: 0,
+            craft2: Default::default(),
+            craft2_result: None,
+            inactive_inventory_carried: None,
+            ender: vec![None; ENDER_SLOTS],
+        }
+    }
+
+    pub fn parts(&mut self) -> PlayerParts<'_> {
+        PlayerParts {
+            items: ItemsMut {
+                inventory: &mut self.inventory,
+                armor: &mut self.armor,
+                offhand: &mut self.offhand,
+                equipment: &mut self.equipment,
+                carried: &mut self.carried,
+            },
+            selected: &mut self.selected,
+            craft2: &mut self.craft2,
+            craft2_result: &mut self.craft2_result,
+            inactive_inventory_carried: &mut self.inactive_inventory_carried,
+            ender: &mut self.ender,
+        }
+    }
+
+    pub fn view(&self) -> PlayerPartsRef<'_> {
+        PlayerPartsRef {
+            items: ItemsRef {
+                inventory: &self.inventory,
+                armor: &self.armor,
+                offhand: &self.offhand,
+                equipment: &self.equipment,
+                carried: &self.carried,
+            },
+            selected: self.selected,
+            craft2: &self.craft2,
+            craft2_result: &self.craft2_result,
+            inactive_inventory_carried: &self.inactive_inventory_carried,
+            ender: &self.ender,
+        }
+    }
+}
+
+/// A slab for fixtures: real generational keys, each with a [`TestRecord`].
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Default)]
-pub struct TestSlab(PlayerStore<GuestLink>);
+pub struct TestSlab(PlayerStore<(GuestLink, TestRecord)>);
 
 #[cfg(any(test, feature = "test-support"))]
 impl TestSlab {
@@ -45,15 +122,23 @@ impl TestSlab {
     /// A fresh live key, not yet listed.
     pub fn alloc(&mut self) -> PlayerKey {
         self.0
-            .insert(GuestLink::Detached)
+            .insert((GuestLink::Detached, TestRecord::new()))
             .expect("a test slab never fills")
+    }
+
+    pub fn record(&self, key: PlayerKey) -> Option<&TestRecord> {
+        self.0.get(key).map(|(_, record)| record)
+    }
+
+    pub fn record_mut(&mut self, key: PlayerKey) -> Option<&mut TestRecord> {
+        self.0.get_mut(key).map(|(_, record)| record)
     }
 }
 
 #[cfg(any(test, feature = "test-support"))]
 impl PlayerSlab for TestSlab {
     fn allocate(&mut self, _identity: ActorIdentity) -> Result<PlayerKey, SlabFull> {
-        self.0.insert(GuestLink::Detached)
+        self.0.insert((GuestLink::Detached, TestRecord::new()))
     }
 
     fn is_live(&self, key: PlayerKey) -> bool {
@@ -61,13 +146,24 @@ impl PlayerSlab for TestSlab {
     }
 
     fn set_link(&mut self, key: PlayerKey, link: GuestLink) {
-        if let Some(slot) = self.0.get_mut(key) {
+        if let Some((slot, _)) = self.0.get_mut(key) {
             *slot = link;
         }
     }
 
     fn link(&self, key: PlayerKey) -> Option<GuestLink> {
-        self.0.get(key).copied()
+        self.0.get(key).map(|(link, _)| *link)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl PlayerRecords for TestSlab {
+    fn parts(&mut self, key: PlayerKey) -> Option<PlayerParts<'_>> {
+        self.record_mut(key).map(TestRecord::parts)
+    }
+
+    fn view(&self, key: PlayerKey) -> Option<PlayerPartsRef<'_>> {
+        self.record(key).map(TestRecord::view)
     }
 }
 

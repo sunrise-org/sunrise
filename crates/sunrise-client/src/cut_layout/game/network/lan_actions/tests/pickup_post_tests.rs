@@ -282,19 +282,22 @@ pub(crate) fn guest_case(
 ) -> Outcome {
     clear_ground(game, lp);
     let room = case.room;
-    game.server
+    let key = game
+        .server
         .lan
-        .as_mut()
+        .as_ref()
         .unwrap()
         .hub
-        .update_guest(12, |guest| {
-            guest
-                .inventory
-                .fill(Some(ItemStack::new("minecraft:stone", 64)));
-            guest.offhand = Some(ItemStack::new("minecraft:stone", 64));
-            guest.inventory[0] = apples(room);
-        })
-        .unwrap();
+        .guest(12)
+        .unwrap()
+        .player;
+    let record = game.server.players.get_mut(key).unwrap();
+    record
+        .common
+        .inventory
+        .fill(Some(ItemStack::new("minecraft:stone", 64)));
+    record.common.offhand = Some(ItemStack::new("minecraft:stone", 64));
+    record.common.inventory[0] = apples(room);
     arm(probe, case);
     let id = spawn(game, lp, [3.0, 64.0, 5.0], case);
     let gi = game.guest_index(12).unwrap();
@@ -306,14 +309,24 @@ pub(crate) fn guest_case(
         );
     }
     game.native_removals_flush(lp);
-    let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-    let first = guest.inventory[0].as_ref().map_or(0, |stack| {
-        if &*stack.item == "minecraft:apple" {
-            stack.count
-        } else {
-            0
-        }
-    });
+    let key = game
+        .server
+        .lan
+        .as_ref()
+        .unwrap()
+        .hub
+        .guest(12)
+        .unwrap()
+        .player;
+    let first = game.server.players.get(key).unwrap().common.inventory[0]
+        .as_ref()
+        .map_or(0, |stack| {
+            if &*stack.item == "minecraft:apple" {
+                stack.count
+            } else {
+                0
+            }
+        });
     let notices = std::mem::take(&mut probe.0.lock().unwrap().notices);
     (notices, ground(game, lp, id), first)
 }
@@ -496,19 +509,14 @@ fn pre_pickup_edits_and_removals_match_on_host_and_guest() {
                         lp.common.pl.inventory[0] = apples(case.room);
                     } else {
                         let room = case.room;
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .update_guest(12, |guest| {
-                                guest
-                                    .inventory
-                                    .fill(Some(ItemStack::new("minecraft:stone", 64)));
-                                guest.offhand = Some(ItemStack::new("minecraft:stone", 64));
-                                guest.inventory[0] = apples(room);
-                            })
-                            .unwrap();
+                        let key = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap().player;
+                        let record = game.server.players.get_mut(key).unwrap();
+                        record
+                            .common
+                            .inventory
+                            .fill(Some(ItemStack::new("minecraft:stone", 64)));
+                        record.common.offhand = Some(ItemStack::new("minecraft:stone", 64));
+                        record.common.inventory[0] = apples(room);
                     }
                     arm(&probe, case);
                     probe.0.lock().unwrap().pre_action = pre_action;
@@ -532,13 +540,12 @@ fn pre_pickup_edits_and_removals_match_on_host_and_guest() {
                             }
                         })
                     } else {
+                        let key = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap().player;
                         game.server
-                            .lan
-                            .as_ref()
+                            .players
+                            .get(key)
                             .unwrap()
-                            .hub
-                            .guest(12)
-                            .unwrap()
+                            .common
                             .inventory[0]
                             .as_ref()
                             .map_or(0, |stack| {

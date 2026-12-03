@@ -1,5 +1,5 @@
 use super::*;
-use crate::game::server_side::{Players, ServerTurn};
+use crate::game::server_side::{Players, ServerPlayers, ServerTurn};
 use sunrise_sim::lan::guest::Guest;
 
 /// The record of the player the acting turn put aside: the actor's, or the console's.
@@ -29,14 +29,7 @@ fn swap_rested_fields(
     level: &mut sunrise_gameplay_common::game::Level,
     g: &mut Guest,
 ) {
-    let (c, s) = (&mut *boxes.common, &mut *boxes.server);
-    std::mem::swap(&mut c.inventory, &mut g.inventory);
-    std::mem::swap(&mut c.armor, &mut g.armor);
-    std::mem::swap(&mut s.location_armor, &mut g.location_armor);
-    std::mem::swap(&mut c.offhand, &mut g.offhand);
-    std::mem::swap(&mut c.equipment, &mut g.equipment);
-    std::mem::swap(&mut c.carried, &mut g.carried);
-    std::mem::swap(&mut s.ender_items, &mut g.ender_items);
+    let c = &mut *boxes.common;
     std::mem::swap(&mut c.adv_progress, &mut g.advancements);
     std::mem::swap(&mut c.adv_changed, &mut g.advancements_changed);
     std::mem::swap(&mut c.adv_unlocked, &mut g.recipes_unlocked);
@@ -75,33 +68,6 @@ fn rotate_effects(way: Way, lp: &mut ServerTurn, outer: &mut PlayerRecord, g: &m
     );
 }
 
-/// The guest's inventory, armor, offhand, equipment and carried item, against the outer player's and its row's.
-fn rotate_items(way: Way, lp: &mut ServerTurn, outer: &mut PlayerRecord, g: &mut Guest) {
-    let (lc, c) = (&mut *lp.common.pl, &mut *outer.common);
-    rotate(way, &mut lc.inventory, &mut c.inventory, &mut g.inventory);
-    rotate(way, &mut lc.armor, &mut c.armor, &mut g.armor);
-    let (ls, s) = (&mut *lp.pl, &mut *outer.server);
-    rotate(
-        way,
-        &mut ls.location_armor,
-        &mut s.location_armor,
-        &mut g.location_armor,
-    );
-    rotate(way, &mut lc.offhand, &mut c.offhand, &mut g.offhand);
-    rotate(way, &mut lc.equipment, &mut c.equipment, &mut g.equipment);
-    rotate(way, &mut lc.carried, &mut c.carried, &mut g.carried);
-}
-
-/// The guest's ender inventory, against the outer player's and its row's.
-fn rotate_ender(way: Way, lp: &mut ServerTurn, outer: &mut PlayerRecord, g: &mut Guest) {
-    rotate(
-        way,
-        &mut lp.pl.ender_items,
-        &mut outer.server.ender_items,
-        &mut g.ender_items,
-    );
-}
-
 /// The guest's advancement progress, changes and unlocked recipes, against the outer player's and its row's.
 fn rotate_progress(way: Way, lp: &mut ServerTurn, outer: &mut PlayerRecord, g: &mut Guest) {
     let (lc, c) = (&mut *lp.common.pl, &mut *outer.common);
@@ -125,7 +91,7 @@ fn rotate_progress(way: Way, lp: &mut ServerTurn, outer: &mut PlayerRecord, g: &
     );
 }
 
-/// The outer player's body and items back from its roster row, when it is a guest.
+/// The outer player's body and row-held state back from its roster row, when it is a guest.
 fn resume_outer_row(
     host: &mut LanHost,
     players: &mut Players,
@@ -187,8 +153,6 @@ enum Setup {
     Effected,
     OuterOut,
     Embodied,
-    Worn,
-    Ender,
     Booked,
     OuterLoaned,
     Settled,
@@ -610,12 +574,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.pl.eye = g.eye_height() as f32;
             lp.common.pl.yaw = g.yaw;
             lp.common.pl.pitch = g.pitch;
-            host.hub.guests.update(i, |g| {
-                rotate_items(Way::In, lp, outer_of(&mut self.server.players), g)
-            });
-            reach(&mut stage, Setup::Worn);
             let g = &host.hub.guests[i];
-            lp.common.pl.selected = g.selected;
             lp.pl.acting_abilities = Some(g.abilities);
             // Until the reach is worked out below, the turn sees the outer player's.
             (lp.common.pl.entity_reach, lp.common.pl.block_reach) = outer_reach;
@@ -684,16 +643,7 @@ impl crate::game::ServerGame<'_> {
                 .respawn_elsewhere
                 .as_ref()
                 .and_then(RespawnConfig::from_saved);
-            // The guest's own ender inventory; one the host has open goes back
-            // into the host's while the guest acts.
-            let Some(host) = self.server.lan.as_mut() else {
-                unreachable!("LanHost dropped inside a guest turn; closes are deferred");
-            };
-            let simulated = host.hub.guests.update(i, |g| {
-                rotate_ender(Way::In, lp, outer_of(&mut self.server.players), g);
-                g.participates_in_player_simulation()
-            });
-            reach(&mut stage, Setup::Ender);
+            let simulated = host.hub.guests[i].participates_in_player_simulation();
             // The guest's advancements, recipe book and statistics.
             if simulated {
                 self.advancement_tree();
@@ -768,12 +718,6 @@ impl crate::game::ServerGame<'_> {
                 if stage >= Setup::Booked {
                     rotate_progress(Way::Out, lp, outer, g);
                     swap_book(&mut self.common.level, g);
-                }
-                if stage >= Setup::Ender {
-                    rotate_ender(Way::Out, lp, outer, g);
-                }
-                if stage >= Setup::Worn {
-                    rotate_items(Way::Out, lp, outer, g);
                 }
                 g.motion = if stage >= Setup::Embodied {
                     lp.common.pl.player.take()
@@ -1055,7 +999,6 @@ impl crate::game::ServerGame<'_> {
             if fell_asleep {
                 g.woke_from = None;
             }
-            rotate_ender(Way::Out, lp, outer, g);
             rotate_progress(Way::Out, lp, outer, g);
             swap_book(&mut self.common.level, g);
             self.common.level.player_impulse_grace = grace;
@@ -1067,8 +1010,6 @@ impl crate::game::ServerGame<'_> {
             g.xp_progress = lp.common.pl.experience.progress;
             g.xp_total = lp.common.pl.experience.total;
             g.score = lp.common.pl.player_score;
-            g.selected = lp.common.pl.selected;
-            rotate_items(Way::Out, lp, outer, g);
             // A teleport with a rotation (commands) turns the guest. `/rotate`
             // (ServerPlayer.forceSetRotation) sends the rotation alone, rider or not.
             let forced = std::mem::take(&mut self.server.rotation_forced);
@@ -1141,7 +1082,7 @@ impl crate::game::ServerGame<'_> {
             }
             (stat_events, name, teleport)
         });
-        // The outer player comes back: its items and body from its row, then its boxes into the game's place.
+        // The outer player comes back: its body from its row, then its boxes into the game's place.
         resume_outer_row(
             host,
             &mut self.server.players,
@@ -1348,50 +1289,23 @@ impl crate::game::ServerGame<'_> {
             None => {}
         }
     }
-    /// Run `f` with the player's own inventory in their hub record. The live
-    /// actor's inventory is in `Game` (its record holds the lender's); a suspended actor's is in its
-    /// own record. The closure reads the item table and world while ownership is lent.
-    pub fn with_own_record<R>(
+    /// Run `f` with the LAN host and every player record, resolving the acting player via `lp`.
+    pub fn with_lan_records<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        gi: usize,
         f: impl FnOnce(
             &mut LanHost,
+            &mut ServerPlayers<'_>,
             &sunrise_items::items::Items,
             &sunrise_level::world::World,
         ) -> Option<R>,
     ) -> Option<R> {
-        let host = self.server.lan.as_ref()?;
-        let conn = host.hub.guests[gi].conn;
-        let acting = self.server.lan_guest_swaps.last() == Some(&conn);
-        let swap_inventory = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
-            if !acting {
-                return;
-            }
-            let host = game
-                .server
-                .lan
-                .as_mut()
-                .expect("the guest turn owns the LAN host");
-            host.hub.guests.update(gi, |g| {
-                // The fields `guest_turn` swaps.
-                std::mem::swap(&mut lp.common.pl.inventory, &mut g.inventory);
-                std::mem::swap(&mut lp.common.pl.armor, &mut g.armor);
-                std::mem::swap(&mut lp.pl.location_armor, &mut g.location_armor);
-                std::mem::swap(&mut lp.common.pl.offhand, &mut g.offhand);
-                std::mem::swap(&mut lp.common.pl.equipment, &mut g.equipment);
-                std::mem::swap(&mut lp.common.pl.carried, &mut g.carried);
-                std::mem::swap(&mut lp.pl.ender_items, &mut g.ender_items);
-            });
-        };
-        swap_inventory(self, lp);
-        let result = f(
+        f(
             self.server.lan.as_mut()?,
+            &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
             server_world_items!(self),
             &lp.common.lv.world,
-        );
-        swap_inventory(self, lp);
-        result
+        )
     }
 
     /// Run `f` as the guest `conn`: the host's player state is swapped for theirs.
@@ -1560,8 +1474,9 @@ mod tests {
     use crate::game::native_guest_turn_tests::with_guests;
     use crate::game::server_side::players::failpoint::{self, At};
     use std::panic::{AssertUnwindSafe, catch_unwind};
+    use sunrise_sim::lan::PlayerRecords as _;
 
-    const STAGES: [Setup; 15] = [
+    const STAGES: [Setup; 13] = [
         Setup::Extracted,
         Setup::Parked,
         Setup::OuterRow,
@@ -1572,8 +1487,6 @@ mod tests {
         Setup::Effected,
         Setup::OuterOut,
         Setup::Embodied,
-        Setup::Worn,
-        Setup::Ender,
         Setup::Booked,
         Setup::OuterLoaned,
         Setup::Settled,
@@ -1590,7 +1503,7 @@ mod tests {
         body: Option<(i64, [f64; 3])>,
         inventory: Stacks,
         book: String,
-        rows: Vec<(u32, bool, Stacks)>,
+        rows: Vec<(u32, bool, Option<Stacks>)>,
     }
 
     fn shown(game: &crate::game::ServerGame<'_>, lp: &ServerTurn) -> Shown {
@@ -1611,7 +1524,14 @@ mod tests {
                 .hub
                 .guests
                 .iter()
-                .map(|g| (g.conn, g.motion.is_some(), g.inventory.clone()))
+                .map(|g| {
+                    let items = game.server.players.view(g.player);
+                    (
+                        g.conn,
+                        g.motion.is_some(),
+                        items.map(|p| p.items.inventory.to_vec()),
+                    )
+                })
                 .collect(),
         }
     }

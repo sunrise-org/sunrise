@@ -193,6 +193,21 @@ pub(in crate::game) fn with_local(
         test(game, lp);
     });
 }
+/// The first guest's items, out of its record at rest.
+#[cfg(test)]
+pub(in crate::game) fn guest_items<'a>(
+    game: &'a mut crate::game::ServerGame<'_>,
+) -> sunrise_sim::lan::PlayerParts<'a> {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    game.server.players.get_mut(key).unwrap().parts()
+}
+#[cfg(test)]
+pub(in crate::game) fn guest_view<'a>(
+    game: &'a crate::game::ServerGame<'_>,
+) -> sunrise_sim::lan::PlayerPartsRef<'a> {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    game.server.players.get(key).unwrap().view()
+}
 #[cfg(test)]
 pub(in crate::game) fn reset_local(game: &mut crate::game::ServerGame<'_>, lp: &mut ServerTurn) {
     lp.common.pl.inventory = vec![None; lp.common.pl.inventory.len()];
@@ -203,11 +218,10 @@ pub(in crate::game) fn reset_local(game: &mut crate::game::ServerGame<'_>, lp: &
         .unwrap()
         .hub
         .guests
-        .update(0, |guest| {
-            guest.inventory = vec![None; guest.inventory.len()];
-            guest.carried = Some(ItemStack::new("minecraft:stone", 3));
-            guest.menu = None;
-        });
+        .update(0, |guest| guest.menu = None);
+    let player = guest_items(game);
+    *player.items.inventory = vec![None; player.items.inventory.len()];
+    *player.items.carried = Some(ItemStack::new("minecraft:stone", 3));
 }
 #[cfg(test)]
 type SelectLocalFurnace = Box<dyn FnOnce(&mut crate::game::ServerGame<'_>, &mut ServerTurn)>;
@@ -217,17 +231,18 @@ fn with_local_furnace(
     pos: (i32, i32, i32),
     test: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut ServerTurn, SelectLocalFurnace),
 ) {
+    use sunrise_sim::lan::PlayerRecords as _;
     use sunrise_sim::lan::menu::Slots;
 
     with_local(|game, lp| {
         let game_mode = if lp.common.pl.creative { 1 } else { 0 };
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
-        let inventory_menu = hub.guests[0].menu_before_replacement();
-        let carried = hub.guests.update(0, |guest| {
-            guest.game_mode = game_mode;
-            // The local inventory and furnace share one cursor, so leave nothing to park.
-            guest.carried.take()
-        });
+        let players = &mut game.server.players;
+        let key = hub.guests[0].player;
+        let inventory_menu = hub.guests[0].menu_before_replacement(players.view(key).unwrap());
+        hub.guests.update(0, |guest| guest.game_mode = game_mode);
+        // The local inventory and furnace share one cursor, so leave nothing to park.
+        let carried = players.parts(key).unwrap().items.carried.take();
         hub.open_menu_window(
             &lp.common.lv.world,
             12,
@@ -237,25 +252,30 @@ fn with_local_furnace(
             Slots::Block(pos),
             vec![None; 3],
             None,
+            players,
         )
         .expect("local furnace window");
-        let furnace_menu = hub.guests[0].menu_before_replacement();
-        hub.guests.update(0, |guest| {
-            inventory_menu(guest);
-            guest.carried = carried;
-        });
+        let furnace_menu = hub.guests[0].menu_before_replacement(players.view(key).unwrap());
+        {
+            let mut parts = players.parts(key).unwrap();
+            hub.guests
+                .update(0, |guest| inventory_menu(guest, &mut parts));
+            *parts.items.carried = carried;
+        }
         test(
             game,
             lp,
             Box::new(move |game, lp| {
                 lp.common.pl.container = Some(pos);
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                let mut parts = game.server.players.get_mut(key).unwrap().parts();
                 game.server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .update(0, furnace_menu);
+                    .update(0, |guest| furnace_menu(guest, &mut parts));
             }),
         );
     });
@@ -263,6 +283,8 @@ fn with_local_furnace(
 #[cfg(test)]
 fn clear_local_furnace(game: &mut crate::game::ServerGame<'_>, lp: &mut ServerTurn) {
     lp.common.pl.container = None;
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    let mut parts = game.server.players.get_mut(key).unwrap().parts();
     game.server
         .lan
         .as_mut()
@@ -271,7 +293,8 @@ fn clear_local_furnace(game: &mut crate::game::ServerGame<'_>, lp: &mut ServerTu
         .guests
         .update(0, |guest| {
             let menu = guest.menu.take().expect("selected local furnace");
-            guest.carried = guest.close_menu_cursor(menu.window);
+            let returned = guest.close_menu_cursor(&mut parts, menu.window);
+            *parts.items.carried = returned;
         });
 }
 pub fn count(stack: &Option<ItemStack>) -> u32 {
@@ -297,11 +320,11 @@ pub(in crate::game) fn click(
             carried: None,
         }),
     );
-    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+    let player = guest_view(game);
     (
-        count(&guest.inventory[9]),
-        count(&guest.carried),
-        count(&guest.inventory[20]),
+        count(&player.items.inventory[9]),
+        count(player.items.carried),
+        count(&player.items.inventory[20]),
     )
 }
 #[cfg(test)]
@@ -315,6 +338,12 @@ pub(in crate::game) fn local_menu_ops(
     let carried = lp.common.pl.carried.clone();
     let game_mode = if lp.common.pl.creative { 1 } else { 0 };
     let container_pos = lp.common.pl.container;
+    {
+        let player = guest_items(game);
+        let len = player.items.inventory.len().min(inv.len());
+        player.items.inventory[..len].clone_from_slice(&inv[..len]);
+        *player.items.carried = carried;
+    }
     let container = game
         .server
         .lan
@@ -323,10 +352,7 @@ pub(in crate::game) fn local_menu_ops(
         .hub
         .guests
         .update(0, |guest| {
-            let len = guest.inventory.len().min(inv.len());
-            guest.inventory[..len].clone_from_slice(&inv[..len]);
             guest.game_mode = game_mode;
-            guest.carried = carried;
             assert_eq!(guest.menu.as_ref().and_then(|menu| menu.pos), container_pos);
             guest.menu.as_ref().map_or(0, |menu| menu.window)
         });
@@ -360,8 +386,11 @@ pub(in crate::game) fn local_menu_ops(
         );
     }
     let (new_inv, new_carried) = {
-        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-        (guest.inventory.clone(), guest.carried.clone())
+        let player = guest_view(game);
+        (
+            player.items.inventory.to_vec(),
+            player.items.carried.clone(),
+        )
     };
     let len = lp.common.pl.inventory.len().min(new_inv.len());
     lp.common.pl.inventory[..len].clone_from_slice(&new_inv[..len]);
@@ -503,8 +532,14 @@ fn an_outer_abort_after_an_applied_click_restores_the_inventory() {
                 assert_eq!(click(game, lp), (3, 0, 0));
                 ((), false)
             });
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!((count(&guest.inventory[9]), count(&guest.carried)), (0, 3));
+            let player = guest_view(game);
+            assert_eq!(
+                (
+                    count(&player.items.inventory[9]),
+                    count(player.items.carried)
+                ),
+                (0, 3)
+            );
         });
     });
 }
@@ -542,16 +577,9 @@ fn a_lan_inventory_click_is_decided_the_same_way() {
         with_guest_turn(|game, lp| {
             PLAYER.set(12);
             let click = |game: &mut crate::game::ServerGame<'_>, lp: &mut ServerTurn| {
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.inventory = vec![None; guest.inventory.len()];
-                        guest.carried = Some(ItemStack::new("minecraft:stone", 3));
-                    });
+                let player = guest_items(game);
+                *player.items.inventory = vec![None; player.items.inventory.len()];
+                *player.items.carried = Some(ItemStack::new("minecraft:stone", 3));
                 game.lan_guest_packet(
                     lp,
                     12,
@@ -565,11 +593,11 @@ fn a_lan_inventory_click_is_decided_the_same_way() {
                         carried: None,
                     }),
                 );
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let player = guest_view(game);
                 (
-                    count(&guest.inventory[9]),
-                    count(&guest.carried),
-                    count(&guest.inventory[20]),
+                    count(&player.items.inventory[9]),
+                    count(player.items.carried),
+                    count(&player.items.inventory[20]),
                 )
             };
             script(Script::default());
@@ -614,8 +642,8 @@ pub(in crate::game) mod families {
     }
 
     fn cursor(game: &crate::game::ServerGame<'_>, _lp: &ServerTurn) -> Option<(String, u32)> {
-        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-        guest
+        guest_view(game)
+            .items
             .carried
             .as_ref()
             .map(|s| (s.item.to_string(), s.count))
@@ -651,15 +679,7 @@ pub(in crate::game) mod families {
                 PLAYER.set(12);
                 open(game, lp);
                 let give = |game: &mut crate::game::ServerGame<'_>, _lp: &mut ServerTurn| {
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.carried = Some(ItemStack::new("minecraft:stone", 3));
-                        });
+                    *guest_items(game).items.carried = Some(ItemStack::new("minecraft:stone", 3));
                 };
                 give(game, lp);
                 script(dirt_on_the_cursor());
@@ -708,7 +728,7 @@ pub(in crate::game) mod families {
                     click_probing_menu(game, lp, packet(window.get(), 10));
                     let host = game.server.lan.as_ref().unwrap();
                     assert_eq!(
-                        host.hub.guests[0].inventory[9],
+                        guest_view(game).items.inventory[9],
                         Some(ItemStack::new("minecraft:stone", 3))
                     );
                     assert!(host.menus[&12].crafting.table.is_some());
@@ -750,11 +770,9 @@ pub(in crate::game) mod families {
                 );
                 block(game, lp, "minecraft:crafting_table", (1, 64, 1));
                 game.lan_open_crafting(lp, 12, [1, 64, 1]);
-                let host = game.server.lan.as_mut().unwrap();
+                let host = game.server.lan.as_ref().unwrap();
                 let window = host.menus[&12].crafting.table.as_ref().unwrap().0;
-                host.hub.guests.update(0, |guest| {
-                    guest.carried = Some(ItemStack::new("minecraft:stone", 3))
-                });
+                *guest_items(game).items.carried = Some(ItemStack::new("minecraft:stone", 3));
                 for limit in [1, 2] {
                     script(Script {
                         cancel: true,
@@ -867,15 +885,7 @@ pub(in crate::game) mod families {
                 let held = |game: &crate::game::ServerGame<'_>, lp: &ServerTurn| cursor(game, lp);
                 // Place: stone 3 from the cursor into the input slot.
                 let window = open_furnace(game, lp, [None, None, None]);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = stone(3);
-                    });
+                *guest_items(game).items.carried = stone(3);
                 script(Script::default());
                 game.storage_scope(lp, |game, lp, _| {
                     game.lan_guest_packet(lp, 12, packet(window, 0));
@@ -895,15 +905,7 @@ pub(in crate::game) mod families {
                     lp,
                     [None, None, Some(ItemStack::new("minecraft:iron_ingot", 5))],
                 );
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = None;
-                    });
+                *guest_items(game).items.carried = None;
                 script(Script::default());
                 game.storage_scope(lp, |game, lp, _| {
                     game.lan_guest_packet(lp, 12, packet(window, 2));
@@ -1089,9 +1091,12 @@ pub(in crate::game) mod families {
                         .unwrap()
                         .window
                 };
-                let guest_items = |game: &crate::game::ServerGame<'_>, _lp: &ServerTurn| {
-                    let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    (g.inventory[9].clone(), g.carried.clone())
+                let pair = |game: &crate::game::ServerGame<'_>, _lp: &ServerTurn| {
+                    let player = guest_view(game);
+                    (
+                        player.items.inventory[9].clone(),
+                        player.items.carried.clone(),
+                    )
                 };
                 let dirt = Some(ItemStack::new("minecraft:dirt", 2));
                 let stone = Some(ItemStack::new("minecraft:stone", 3));
@@ -1101,17 +1106,18 @@ pub(in crate::game) mod families {
                 lp.common.lv.entities.mobs.push(donkey);
                 let window = open(game, lp, 60);
                 lp.common.lv.world.modified.clear();
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.inventory[9] = None;
-                    g.carried = stone.clone();
-                });
+                {
+                    let player = guest_items(game);
+                    player.items.inventory[9] = None;
+                    *player.items.carried = stone.clone();
+                }
                 script(Script::default());
                 game.storage_scope(lp, |game, lp, _| {
                     game.lan_guest_packet(lp, 12, packet(window, 2));
                     assert_eq!(lp.common.lv.entities.mobs[0].extra.items[0], stone);
-                    assert_eq!(guest_items(game, lp), (None, dirt.clone()));
+                    assert_eq!(pair(game, lp), (None, dirt.clone()));
                     game.lan_guest_packet(lp, 12, packet(window, 17));
-                    assert_eq!(guest_items(game, lp), (dirt.clone(), None));
+                    assert_eq!(pair(game, lp), (dirt.clone(), None));
                     assert_eq!(SEEN.with(|seen| seen.borrow().clone()), [(3, 2), (2, 0)]);
                     assert!(!lp.common.lv.world.modified.contains(&(0, 0)));
                     assert!(menu_packets().is_empty(), "no tentative click reply");
@@ -1121,7 +1127,7 @@ pub(in crate::game) mod families {
                     lp.common.lv.entities.mobs[0].extra.items.as_slice(),
                     std::slice::from_ref(&dirt)
                 );
-                assert_eq!(guest_items(game, lp), (None, stone.clone()));
+                assert_eq!(pair(game, lp), (None, stone.clone()));
                 assert!(!lp.common.lv.world.modified.contains(&(0, 0)));
                 assert_snapshot(
                     window,
@@ -1163,7 +1169,7 @@ pub(in crate::game) mod families {
                         lp.common.lv.entities.mobs[0].extra.items.as_slice(),
                         std::slice::from_ref(&dirt)
                     );
-                    assert_eq!(guest_items(game, lp), (None, stone.clone()));
+                    assert_eq!(pair(game, lp), (None, stone.clone()));
                     assert!(
                         menu_packets().is_empty(),
                         "even a correction waits for settlement"
@@ -1191,7 +1197,7 @@ pub(in crate::game) mod families {
                     game.lan_guest_packet(lp, 12, packet(window, 2));
                     assert_eq!(dispatches(), 1);
                     assert_eq!(lp.common.lv.entities.mobs[0].extra.items[0], emerald);
-                    assert_eq!(guest_items(game, lp), (None, None));
+                    assert_eq!(pair(game, lp), (None, None));
                     assert!(menu_packets().is_empty());
                     ((), true)
                 });
@@ -1228,7 +1234,7 @@ pub(in crate::game) mod families {
                     game.storage_scope(lp, |game, lp, _| {
                         game.lan_guest_packet(lp, 12, packet(window, slot));
                         assert_eq!(dispatches(), 1);
-                        assert_eq!(guest_items(game, lp), (None, Some(expected.clone())));
+                        assert_eq!(pair(game, lp), (None, Some(expected.clone())));
                         let (worn_saddle, worn_armor) = equipment(lp);
                         assert_eq!(worn_saddle.as_ref(), (slot != 0).then_some(&saddle));
                         assert_eq!(worn_armor.as_ref(), (slot != 1).then_some(&armor));
@@ -1240,7 +1246,7 @@ pub(in crate::game) mod families {
                         ((), false)
                     });
                     assert_eq!(equipment(lp), (Some(saddle.clone()), Some(armor.clone())));
-                    assert_eq!(guest_items(game, lp), (None, None));
+                    assert_eq!(pair(game, lp), (None, None));
                     assert_snapshot(window, &[], None);
                 }
 
@@ -1258,7 +1264,7 @@ pub(in crate::game) mod families {
                     game.lan_guest_packet(lp, 12, packet(window, 1));
                     assert_eq!(dispatches(), 1);
                     assert_eq!(equipment(lp), (Some(saddle.clone()), Some(armor.clone())));
-                    assert_eq!(guest_items(game, lp), (None, None));
+                    assert_eq!(pair(game, lp), (None, None));
                     assert!(menu_packets().is_empty());
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.next_window = window - 1;
@@ -1364,6 +1370,7 @@ fn an_outer_abort_after_an_applied_lan_click_restores_the_guest_and_the_containe
                 Slots::Block(pos),
                 vec![None; 27],
                 None,
+                &mut game.server.players,
             );
             let window = host.hub.guests[0].menu.as_ref().unwrap().window;
             let packet = |container, slot| {
@@ -1378,25 +1385,18 @@ fn an_outer_abort_after_an_applied_lan_click_restores_the_guest_and_the_containe
                 })
             };
             let give = |game: &mut crate::game::ServerGame<'_>, _lp: &mut ServerTurn| {
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.inventory = vec![None; guest.inventory.len()];
-                        guest.carried = Some(ItemStack::new("minecraft:stone", 3));
-                    });
+                let player = guest_items(game);
+                *player.items.inventory = vec![None; player.items.inventory.len()];
+                *player.items.carried = Some(ItemStack::new("minecraft:stone", 3));
             };
             let state = |game: &crate::game::ServerGame<'_>, lp: &ServerTurn| {
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let player = guest_view(game);
                 (
                     lp.common.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                         .as_ref()
                         .map_or(0, |s| s.count),
-                    count(&guest.carried),
-                    count(&guest.inventory[9]),
+                    count(player.items.carried),
+                    count(&player.items.inventory[9]),
                 )
             };
             // The hub's container click: the chest's slot and the cursor.
@@ -1832,11 +1832,10 @@ pub mod item_part_tests {
                     Slots::Block(pos),
                     chest,
                     None,
+                    &mut game.server.players,
                 );
                 let window = host.hub.guests[0].menu.as_ref().unwrap().window;
-                host.hub.guests.update(0, |guest| {
-                    guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                });
+                *guest_items(game).items.carried = Some(ItemStack::new("minecraft:stick", 1));
                 set_part_script(PartScript {
                     cancel_clicked: true,
                     set_carried: Some(None),
@@ -1865,11 +1864,7 @@ pub mod item_part_tests {
                             ("flint", StackedOnOtherDirection::OtherStackedOnMe),
                         ]
                     );
-                    assert!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0]
-                            .carried
-                            .is_none()
-                    );
+                    assert!(guest_view(game).items.carried.is_none());
                     assert_eq!(
                         lp.common.lv.world.block_entities.get(&pos).unwrap().slots()[0]
                             .as_ref()
@@ -1879,10 +1874,7 @@ pub mod item_part_tests {
                     ((), false)
                 });
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
-                        .carried
-                        .as_ref()
-                        .map(|s| &*s.item),
+                    guest_view(game).items.carried.as_ref().map(|s| &*s.item),
                     Some("minecraft:stick")
                 );
                 assert_eq!(
@@ -1894,17 +1886,12 @@ pub mod item_part_tests {
 
                 // Guest inventory menu click also fires ItemPart::item_stacked_on_other.
                 game.guest_close_all(lp, 12);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.inventory = vec![None; guest.inventory.len()];
-                        guest.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.inventory = vec![None; player.items.inventory.len()];
+                    player.items.inventory[9] = Some(ItemStack::new("minecraft:flint", 1));
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:diamond", 2))),
@@ -1916,12 +1903,12 @@ pub mod item_part_tests {
                     trace(),
                     [("stick", StackedOnOtherDirection::CarriedOnOther)]
                 );
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                let player = guest_view(game);
                 assert_eq!(
-                    guest.carried.as_ref().map(|s| (&*s.item, s.count)),
+                    player.items.carried.as_ref().map(|s| (&*s.item, s.count)),
                     Some(("minecraft:diamond", 2))
                 );
-                assert!(guest.inventory[9].is_none());
+                assert!(player.items.inventory[9].is_none());
             });
         });
     }
@@ -2081,6 +2068,7 @@ pub mod item_part_tests {
                     Slots::Block(pos),
                     vec![None; 27],
                     None,
+                    &mut game.server.players,
                 );
                 let window = host.hub.guests[0].menu.as_ref().unwrap().window;
                 let pkt = |container, slot, button, input| {
@@ -2096,15 +2084,10 @@ pub mod item_part_tests {
                 };
 
                 // LAN hub 1-slot left drag dispatches CarriedOnOther and rolls back on abort.
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(None),
@@ -2130,10 +2113,7 @@ pub mod item_part_tests {
                 });
                 assert!(lp.common.lv.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
-                        .carried
-                        .as_ref()
-                        .map(|s| &*s.item),
+                    guest_view(game).items.carried.as_ref().map(|s| &*s.item),
                     Some("minecraft:stick")
                 );
 
@@ -2154,10 +2134,7 @@ pub mod item_part_tests {
                 );
                 assert!(lp.common.lv.world.block_entities.get(&pos).unwrap().slots()[0].is_none());
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
-                        .carried
-                        .as_ref()
-                        .map(|s| &*s.item),
+                    guest_view(game).items.carried.as_ref().map(|s| &*s.item),
                     Some("minecraft:stick")
                 );
                 // Drag was reset: a stray drag-end packet now does nothing either.
@@ -2172,9 +2149,12 @@ pub mod item_part_tests {
                     .hub
                     .guests
                     .update(0, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 2));
                         guest.game_mode = 1;
                     });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 2));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     ..PartScript::default()
@@ -2187,15 +2167,10 @@ pub mod item_part_tests {
                     trace().is_empty(),
                     "hub 2-slot drag must not dispatch Parts"
                 );
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 game.lan_guest_packet(lp, 12, pkt(window, -999, 8, 5));
                 game.lan_guest_packet(lp, 12, pkt(window, 3, 9, 5));
                 game.lan_guest_packet(lp, 12, pkt(window, -999, 10, 5));
@@ -2213,11 +2188,12 @@ pub mod item_part_tests {
                     .unwrap()
                     .hub
                     .guests
-                    .update(0, |guest| {
-                        guest.game_mode = 0;
-                        guest.inventory = vec![None; guest.inventory.len()];
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                    .update(0, |guest| guest.game_mode = 0);
+                {
+                    let player = guest_items(game);
+                    *player.items.inventory = vec![None; player.items.inventory.len()];
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(None),
@@ -2233,22 +2209,17 @@ pub mod item_part_tests {
                 );
                 assert!(!observations()[0].primary);
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].inventory[9]
+                    guest_view(game).items.inventory[9]
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
                     Some(("minecraft:emerald", 2))
                 );
 
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.inventory[10] = None;
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    player.items.inventory[10] = None;
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     ..PartScript::default()
@@ -2260,7 +2231,7 @@ pub mod item_part_tests {
                     trace().is_empty(),
                     "direct pickup during active inventory drag must only reset drag"
                 );
-                assert!(game.server.lan.as_ref().unwrap().hub.guests[0].inventory[10].is_none());
+                assert!(guest_view(game).items.inventory[10].is_none());
 
                 // 3. LAN merchant (villager trading) menu preserves drag state across packets:
                 //    1-slot left/right drags dispatch ItemPart (and roll back on outer abort),
@@ -2304,15 +2275,10 @@ pub mod item_part_tests {
 
                     // 1-slot left drag on merchant slot 0 dispatches CarriedOnOther and rolls
                     // back slots, cursor, and drag state on outer abort.
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                        });
+                    {
+                        let player = guest_items(game);
+                        *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                    }
                     set_part_script(PartScript {
                         cancel_carried: true,
                         set_carried: Some(None),
@@ -2351,10 +2317,7 @@ pub mod item_part_tests {
                             .is_none()
                     );
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0]
-                            .carried
-                            .as_ref()
-                            .map(|s| &*s.item),
+                        guest_view(game).items.carried.as_ref().map(|s| &*s.item),
                         Some("minecraft:stick")
                     );
 
@@ -2387,15 +2350,10 @@ pub mod item_part_tests {
 
                     // Direct PICKUP interrupting an active drag on the merchant window ONLY resets
                     // the drag: no Part fires, no slots change, and a stray drag-end does nothing.
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                        });
+                    {
+                        let player = guest_items(game);
+                        *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                    }
                     set_part_script(PartScript {
                         cancel_carried: true,
                         set_carried: Some(None),
@@ -2418,10 +2376,7 @@ pub mod item_part_tests {
                             .is_none()
                     );
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0]
-                            .carried
-                            .as_ref()
-                            .map(|s| &*s.item),
+                        guest_view(game).items.carried.as_ref().map(|s| &*s.item),
                         Some("minecraft:stick")
                     );
                     game.lan_guest_packet(lp, 12, pkt(mwin, -999, 2, 5));
@@ -2442,15 +2397,10 @@ pub mod item_part_tests {
                         .as_mut()
                         .unwrap()
                         .slots = [None, None, None];
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.carried = Some(ItemStack::new("minecraft:stick", 2));
-                        });
+                    {
+                        let player = guest_items(game);
+                        *player.items.carried = Some(ItemStack::new("minecraft:stick", 2));
+                    }
                     set_part_script(PartScript {
                         cancel_carried: true,
                         ..PartScript::default()
@@ -2494,16 +2444,11 @@ pub mod item_part_tests {
                         .window;
 
                     // 1-slot left drag onto player inventory slot 2 of the mount menu dispatches.
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.inventory = vec![None; guest.inventory.len()];
-                            guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                        });
+                    {
+                        let player = guest_items(game);
+                        *player.items.inventory = vec![None; player.items.inventory.len()];
+                        *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                    }
                     set_part_script(PartScript {
                         cancel_carried: true,
                         set_carried: Some(None),
@@ -2519,23 +2464,18 @@ pub mod item_part_tests {
                         "LAN mount 1-slot left drag must dispatch ItemPart"
                     );
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].inventory[9]
+                        guest_view(game).items.inventory[9]
                             .as_ref()
                             .map(|s| (&*s.item, s.count)),
                         Some(("minecraft:emerald", 2))
                     );
 
                     // Direct PICKUP during active mount drag ONLY resets drag.
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.inventory[10] = None;
-                            guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                        });
+                    {
+                        let player = guest_items(game);
+                        player.items.inventory[10] = None;
+                        *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                    }
                     set_part_script(PartScript {
                         cancel_carried: true,
                         set_carried: Some(None),
@@ -2549,9 +2489,7 @@ pub mod item_part_tests {
                         trace().is_empty(),
                         "direct pickup during active mount drag must only reset drag"
                     );
-                    assert!(
-                        game.server.lan.as_ref().unwrap().hub.guests[0].inventory[10].is_none()
-                    );
+                    assert!(guest_view(game).items.inventory[10].is_none());
                 }
             });
         });
@@ -2618,18 +2556,14 @@ pub mod item_part_tests {
                                 carried: None,
                             })
                         };
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .guests
-                            .update(0, |guest| {
-                                guest
-                                    .inventory
-                                    .fill(Some(ItemStack::new("minecraft:dirt", 64)));
-                                guest.inventory[0] = Some(ItemStack::new(ingot, 62));
-                            });
+                        {
+                            let player = guest_items(game);
+                            player
+                                .items
+                                .inventory
+                                .fill(Some(ItemStack::new("minecraft:dirt", 64)));
+                            player.items.inventory[0] = Some(ItemStack::new(ingot, 62));
+                        }
                         set_part_script(PartScript::default());
                         game.lan_guest_packet(lp, 12, click(input::QUICK_MOVE));
                         assert_eq!(
@@ -2637,20 +2571,15 @@ pub mod item_part_tests {
                             Some(ItemStack::new(ingot, 2))
                         );
                         assert_eq!(
-                            game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0],
+                            guest_view(game).items.inventory[0],
                             Some(ItemStack::new(ingot, 64))
                         );
                         assert_eq!(smelted_events(), [(ingot.to_owned(), 4, 2)]);
 
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .guests
-                            .update(0, |guest| {
-                                guest.inventory[0] = None;
-                            });
+                        {
+                            let player = guest_items(game);
+                            player.items.inventory[0] = None;
+                        }
                         set_part_script(PartScript::default());
                         game.lan_guest_packet(lp, 12, click(input::SWAP));
                         assert_eq!(
@@ -2658,7 +2587,7 @@ pub mod item_part_tests {
                             None
                         );
                         assert_eq!(
-                            game.server.lan.as_ref().unwrap().hub.guests[0].inventory[0],
+                            guest_view(game).items.inventory[0],
                             Some(ItemStack::new(ingot, 2))
                         );
                         assert!(smelted_events().is_empty());
@@ -2669,15 +2598,10 @@ pub mod item_part_tests {
                             unreachable!()
                         };
                         furnace.items[2] = Some(ItemStack::new(ingot, 4));
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .guests
-                            .update(0, |guest| {
-                                guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                            });
+                        {
+                            let player = guest_items(game);
+                            *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                        }
                         set_part_script(PartScript {
                             carried_phase_take_clicked: Some(1),
                             cancel_clicked: true,
@@ -3082,15 +3006,10 @@ pub mod item_part_tests {
                 // LAN guest direct clear (`Set(None)`): clears output with NO XP, preserves
                 // `recipes_used`, and fires no `item_smelted`.
                 lp.common.lv.entities.orbs.clear();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 2))),
@@ -3104,7 +3023,8 @@ pub mod item_part_tests {
                 );
                 assert!(lp.common.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
+                    guest_view(game)
+                        .items
                         .carried
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
@@ -3131,15 +3051,10 @@ pub mod item_part_tests {
                 // LAN guest direct count reduction (`Set(Some(iron_ingot x2))`): NO XP, NO hooks.
                 seed_furnace(lp);
                 lp.common.lv.entities.orbs.clear();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 3))),
@@ -3164,15 +3079,10 @@ pub mod item_part_tests {
                 // LAN guest explicit full take (`Take(4)`).
                 seed_furnace(lp);
                 lp.common.lv.entities.orbs.clear();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 5))),
@@ -3186,7 +3096,8 @@ pub mod item_part_tests {
                 );
                 assert!(lp.common.lv.world.block_entities.get(&pos).unwrap().slots()[2].is_none());
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
+                    guest_view(game)
+                        .items
                         .carried
                         .as_ref()
                         .map(|s| (&*s.item, s.count)),
@@ -3217,15 +3128,10 @@ pub mod item_part_tests {
                 // LAN guest explicit partial take (`Take(2)`).
                 seed_furnace(lp);
                 lp.common.lv.entities.orbs.clear();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 3))),
@@ -3265,15 +3171,10 @@ pub mod item_part_tests {
                 // and recipes_used without popping XP orbs or firing post-commit furnace hooks.
                 seed_furnace(lp);
                 lp.common.lv.entities.orbs.clear();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(ItemStack::new("minecraft:stick", 1));
+                }
                 set_part_script(PartScript {
                     cancel_carried: true,
                     set_carried: Some(Some(("minecraft:stick", 5))),
@@ -3627,6 +3528,7 @@ pub mod item_part_tests {
                     Slots::Block(pos),
                     chest,
                     None,
+                    &mut game.server.players,
                 );
                 let window = host.hub.guests[0].menu.as_ref().unwrap().window;
                 let click_pkt = Serverbound::ContainerClick(ContainerClick {
@@ -3640,15 +3542,10 @@ pub mod item_part_tests {
                 });
 
                 // Non-bundle carrying `bundle_contents` does NOT suppress clicked Part on LAN hub.
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(paper_with_bundle_contents());
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(paper_with_bundle_contents());
+                }
                 set_part_script(PartScript {
                     cancel_clicked: true,
                     set_clicked: Some(Some(("minecraft:diamond", 2))),
@@ -3677,15 +3574,10 @@ pub mod item_part_tests {
                     .get_mut(&pos)
                     .unwrap()
                     .slots_mut()[0] = Some(stack_with_bundle_contents("minecraft:flint"));
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(stack_with_bundle_contents("minecraft:stick"));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(stack_with_bundle_contents("minecraft:stick"));
+                }
                 set_part_script(PartScript::default());
                 game.lan_guest_packet(lp, 12, click_pkt.clone());
                 assert_eq!(
@@ -3703,10 +3595,7 @@ pub mod item_part_tests {
                     Some("minecraft:stick")
                 );
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
-                        .carried
-                        .as_ref()
-                        .map(|s| &*s.item),
+                    guest_view(game).items.carried.as_ref().map(|s| &*s.item),
                     Some("minecraft:flint")
                 );
 
@@ -3719,15 +3608,10 @@ pub mod item_part_tests {
                     .get_mut(&pos)
                     .unwrap()
                     .slots_mut()[0] = Some(ItemStack::new("minecraft:flint", 1));
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.carried = Some(ItemStack::new("minecraft:red_bundle", 1));
-                    });
+                {
+                    let player = guest_items(game);
+                    *player.items.carried = Some(ItemStack::new("minecraft:red_bundle", 1));
+                }
                 set_part_script(PartScript {
                     cancel_clicked: true,
                     set_clicked: Some(Some(("minecraft:diamond", 2))),

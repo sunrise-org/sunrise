@@ -32,7 +32,7 @@ fn first_tick_after_the_games_turn(unlocked: &[&str]) -> Vec<String> {
         "test:reward",
         &["test:other"],
     );
-    let (mut hub, rx) = hub_with_sync(sync);
+    let (mut hub, rx, _slab) = hub_with_sync(sync);
     // The guest's turn ran the game's TICK trigger first: the advancement is done, its
     // recipe is in the book and waits in the unlocked list for flushDirty.
     hub.guests.update(0, |g| {

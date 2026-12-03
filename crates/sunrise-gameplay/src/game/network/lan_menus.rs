@@ -7,6 +7,8 @@ use std::collections::VecDeque;
 
 use super::{lan::LanHost, lan_crafting::GuestCrafting, native_menus::PendingMenuOpen};
 use crate::game::server_side::levels::Switch;
+use crate::game::server_side::players::ServerPlayers;
+use sunrise_sim::lan::PlayerRecords as _;
 
 use sunrise_gameplay_common::game::{
     lan_menu_data::{ClickReply, GuestMerchant, GuestStation, MenuClickReply},
@@ -87,8 +89,17 @@ impl crate::game::ServerGame<'_> {
     ) {
         if self.common.transactions.is_empty() {
             if let Some(host) = self.server.lan.as_mut() {
-                host.hub
-                    .inventory_clicked(conn, packet, &lp.common.lv.world, &changed);
+                host.hub.inventory_clicked(
+                    conn,
+                    packet,
+                    &lp.common.lv.world,
+                    &changed,
+                    &mut ServerPlayers::new(
+                        &mut self.server.players,
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    ),
+                );
             }
         } else {
             self.reply_menu_click(lp, conn, ClickReply::Predicted(packet.clone(), changed));
@@ -313,23 +324,42 @@ impl crate::game::ServerGame<'_> {
         if guest.menu_generation != generation || guest.disconnect_pending {
             return;
         }
+        let key = guest.player;
         match reply {
             ClickReply::Predicted(packet, changed) => {
                 let window = host.hub.guests[i].menu.as_ref().map_or(0, |m| m.window);
                 if packet.container == window {
-                    host.hub
-                        .inventory_clicked(conn, &packet, &lp.common.lv.world, &changed);
+                    host.hub.inventory_clicked(
+                        conn,
+                        &packet,
+                        &lp.common.lv.world,
+                        &changed,
+                        &mut ServerPlayers::new(
+                            &mut self.server.players,
+                            &mut lp.common.pl,
+                            &mut lp.pl,
+                        ),
+                    );
                 }
             }
             ClickReply::Resend(window) => {
-                self.with_own_record(lp, i, |host, _, world| {
-                    host.hub.resend_menu(conn, window, world);
+                self.with_lan_records(lp, |host, players, _, world| {
+                    host.hub.resend_menu(conn, window, world, players);
                     Some(())
                 });
             }
-            ClickReply::Inventory => host.hub.send_inventory(i),
+            ClickReply::Inventory => host.hub.send_inventory(
+                i,
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            ),
             ClickReply::Offhand => {
-                let offhand = guest.offhand.clone();
+                let offhand =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl)
+                        .view(key)
+                        .expect("a listed guest has a record")
+                        .items
+                        .offhand
+                        .clone();
                 let item = host.hub.stack(&offhand);
                 host.hub.guests.update(i, |g| {
                     g.send(&C::SetPlayerInventory(SetPlayerInventory {

@@ -272,7 +272,8 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         let mut saved_guest = sunrise_sim::save::Level::default();
         let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
         assert_eq!(guest.motion.as_ref().unwrap().impulse.reset_grace_time, 7);
-        playerdata::store(guest, &mut saved_guest, None);
+        let record = game.server.players.get(guest.player).unwrap();
+        playerdata::store(guest, record.view(), &mut saved_guest, None);
         check(
             &saved_guest.player_tag(&Default::default()),
             7,

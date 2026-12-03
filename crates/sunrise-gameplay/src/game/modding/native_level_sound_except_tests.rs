@@ -2428,15 +2428,13 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                             .conn;
                         assert_ne!(ow_conn, nether_conn);
                         {
-                            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-                            let ow_i = guests.connection_index(ow_conn).unwrap();
-                            guests.update(ow_i, |g| {
-                                g.ender_items[0] = Some(ItemStack::new("minecraft:diamond", 1));
-                            });
-                            let nether_i = guests.connection_index(nether_conn).unwrap();
-                            guests.update(nether_i, |g| {
-                                g.ender_items[0] = Some(ItemStack::new("minecraft:gold_ingot", 3));
-                            });
+                            let host = game.server.lan.as_ref().unwrap();
+                            let ow = game.server.players.by_conn_mut(host, ow_conn).unwrap();
+                            ow.server.ender_items[0] = Some(ItemStack::new("minecraft:diamond", 1));
+                            let nether =
+                                game.server.players.by_conn_mut(host, nether_conn).unwrap();
+                            nether.server.ender_items[0] =
+                                Some(ItemStack::new("minecraft:gold_ingot", 3));
                         }
 
                         let assert_fake_state =
@@ -2467,9 +2465,11 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                                     Some(expected_health),
                                     "{label}: health"
                                 );
-                                let guest =
-                                    game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                                let slot = guest.inventory[0].as_ref().expect("slot 0 occupied");
+                                let host = game.server.lan.as_ref().unwrap();
+                                let record = game.server.players.by_conn(host, conn).unwrap();
+                                let slot = record.common.inventory[0]
+                                    .as_ref()
+                                    .expect("slot 0 occupied");
                                 assert_eq!(
                                     slot.item.as_ref(),
                                     expected_item,
@@ -2481,7 +2481,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                                 } else {
                                     ("minecraft:gold_ingot", 3)
                                 };
-                                let ender = guest.ender_items[0]
+                                let ender = record.server.ender_items[0]
                                     .as_ref()
                                     .expect("ender slot 0 occupied");
                                 assert_eq!(

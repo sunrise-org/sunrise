@@ -143,10 +143,9 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         assert_eq!(trace, [(1, pos, 0)], "START sends stage zero immediately");
         for tick in 101..=103 {
             game.server.lan.as_mut().unwrap().hub.ticks = tick;
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.inventory[0] =
-                    (tick != 102).then(|| ItemStack::new("minecraft:diamond_pickaxe", 1))
-            });
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                (tick != 102).then(|| ItemStack::new("minecraft:diamond_pickaxe", 1));
             game.as_player(lp, 1, |g, lp| {
                 g.server.forced_hit = Some(Hit {
                     inside: false,
@@ -174,13 +173,8 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             .world
             .set(pos[0], pos[1], pos[2], stone)
             .unwrap();
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.inventory[0] = None);
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        game.server.players.get_mut(key).unwrap().common.inventory[0] = None;
         game.lan_guest_packet(lp, 1, action(0));
         game.lan_guest_packet(lp, 1, action(2));
         let abort = cracks(&receivers[1]);

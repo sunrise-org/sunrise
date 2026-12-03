@@ -142,7 +142,12 @@ pub(crate) mod anvil_tests {
                     let menu = &host.menus[&CONN].station.as_ref().unwrap().menu;
                     assert!((0..=2).all(|slot| menu.slot(slot).is_none()));
                     let guest = &host.hub.guests[0];
-                    let carried = guest.carried.as_ref().expect("the guest took the output");
+                    let record = game.server.players.get(guest.player).unwrap();
+                    let carried = record
+                        .common
+                        .carried
+                        .as_ref()
+                        .expect("the guest took the output");
                     assert_eq!(
                         (&*carried.item, carried.count, carried.damage),
                         ("minecraft:iron_sword", 1, 0)

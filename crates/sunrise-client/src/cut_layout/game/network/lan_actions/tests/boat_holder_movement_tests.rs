@@ -28,7 +28,7 @@ pub(in crate::game) fn snapshot(g: &sunrise_gameplay::game::ServerGame<'_>) -> S
         using: g.server.players.by_conn(h, 1).and_then(|p| p.common.using),
         yaw: p.yaw,
         pitch: p.pitch,
-        hand: p.inventory[0].clone(),
+        hand: g.server.players.get(p.player).unwrap().common.inventory[0].clone(),
     }
 }
 pub(in crate::game) fn group(

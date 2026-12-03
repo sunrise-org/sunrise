@@ -517,16 +517,9 @@ pub mod tests {
                     .default_state("minecraft:crafting_table")
                     .unwrap();
                 lp.common.lv.world.set(1, 64, 1, table).unwrap();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.inventory[0] =
-                            Some(sunrise_items::items::ItemStack::new("minecraft:stone", 8));
-                    });
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server.players.get_mut(key).unwrap().common.inventory[0] =
+                    Some(sunrise_items::items::ItemStack::new("minecraft:stone", 8));
                 game.lan_open_crafting(lp, 12, [1, 64, 1]);
                 let window = game
                     .server
@@ -554,17 +547,10 @@ pub mod tests {
                         carried: None,
                     }),
                 );
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(guest.inventory[0].as_ref().unwrap().count, 8);
-                assert_eq!(
-                    guest
-                        .inventory
-                        .iter()
-                        .flatten()
-                        .map(|s| s.count)
-                        .sum::<u32>(),
-                    8
-                );
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                let inventory = &game.server.players.get(key).unwrap().common.inventory;
+                assert_eq!(inventory[0].as_ref().unwrap().count, 8);
+                assert_eq!(inventory.iter().flatten().map(|s| s.count).sum::<u32>(), 8);
             })
         });
     }
@@ -1063,7 +1049,8 @@ pub(in crate::game) mod hotbar_tests {
                             1,
                             play::Serverbound::SetCarriedItem(play::SetCarriedItem { slot }),
                         );
-                        game.server.lan.as_ref().unwrap().hub.guests[0].selected
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        game.server.players.get(key).unwrap().common.selected
                     };
                     assert_eq!(switch(game, lp, 3), 3);
                     assert_eq!(switch(game, lp, 3), 3);
@@ -1429,7 +1416,7 @@ pub(in crate::game) mod pickup_xp_tests {
                     )
                     .unwrap();
                     let mut g = guest(1);
-                g.player = key;
+                    g.player = key;
                     g.loaded = true;
                     g.position = [0.5, 70.0, 0.5];
                     g.xp_total = initial_xp;
@@ -1685,7 +1672,7 @@ pub(in crate::game) mod pickup_xp_tests {
                     )
                     .unwrap();
                     let mut g = guest(1);
-                g.player = key;
+                    g.player = key;
                     g.loaded = true;
                     g.position = [0.5, 70.0, 0.5];
                     game.server

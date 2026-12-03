@@ -442,7 +442,7 @@ impl ServerGame<'_> {
             let guest = host.hub.guests.get(opening.gi).ok_or(R::Changed)?;
             opening
                 .slots
-                .read(&lp.common.lv.world, guest)
+                .read(&lp.common.lv.world, self.guest_view(lp, guest))
                 .filter(|items| items.len() == opening.kind.slots)
                 .ok_or(R::Unavailable)?
         };
@@ -715,7 +715,7 @@ impl ServerGame<'_> {
         let guest = host.hub.guests.get(opening.gi).ok_or(R::Changed)?;
         let before_main = opening
             .slots
-            .read(&lp.common.lv.world, guest)
+            .read(&lp.common.lv.world, self.guest_view(lp, guest))
             .filter(|items| items.len() == opening.kind.slots)
             .ok_or(R::Unavailable)?;
         let mut seen_main = BTreeSet::new();

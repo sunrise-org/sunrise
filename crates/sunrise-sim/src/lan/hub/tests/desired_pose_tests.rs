@@ -161,7 +161,7 @@ fn no_body(flags: PoseFlags) -> BodyFlags {
 fn update_player_pose_takes_the_desired_pose_and_the_others_see_the_bodys() {
     let v = crate::test_fixtures::vanilla().expect("prepared resources required");
     let mut scene = crate::world::World::test_scene_with_placements(&v.assets, &[], 2).unwrap();
-    let (hub, _rx) = hub_with_a_guest();
+    let (hub, _rx, _slab) = hub_with_a_guest();
     let entity = hub.guests[0].entity_id;
     let mut seen = Vec::new();
     for flags in CASES {
@@ -220,7 +220,7 @@ fn a_replaced_desired_pose_reaches_every_pose_update() {
     use crate::rule_replacements::{DESIRED_POSE, replaced};
     let v = crate::test_fixtures::vanilla().expect("prepared resources required");
     let mut scene = crate::world::World::test_scene_with_placements(&v.assets, &[], 2).unwrap();
-    let (hub, _rx) = hub_with_a_guest();
+    let (hub, _rx, _slab) = hub_with_a_guest();
     let entity = hub.guests[0].entity_id;
     let standing = PoseFlags::default();
     let poses = replaced(

@@ -25,6 +25,15 @@ use {
     sunrise_gameplay_common::game::server_side::native_menus::tests::sent,
 };
 
+/// The player record of the guest listed at `index`, at rest.
+fn rec<'a>(
+    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+    index: usize,
+) -> &'a mut sunrise_gameplay::game::server_side::PlayerRecord {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[index].player;
+    game.server.players.get_mut(key).unwrap()
+}
+
 #[derive(Clone, Copy)]
 enum ClickAction {
     Close { commit: Option<bool> },
@@ -352,8 +361,8 @@ fn with_owned_layout(
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.sender.menu_extra_rev =
                                 sunrise_protocol::menu_extra::LIVE_DATA_REVISION;
-                            g.offhand = Some(ItemStack::new("minecraft:paper", 2));
                         });
+                        rec(game, 0).common.offhand = Some(ItemStack::new("minecraft:paper", 2));
                         (rx, key)
                     });
                     test(game, rx, key);
@@ -590,15 +599,7 @@ fn opening_an_owned_menu_with_crafting_keeps_the_old_window() {
 fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
     with_owned_menu(false, |game, rx, key| {
         game.with_turn(|game, lp| {
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |guest| {
-                guest.carried = Some(ItemStack::new("minecraft:stick", 2));
-            });
+        rec(game, 0).common.carried = Some(ItemStack::new("minecraft:stick", 2));
         let (window, menu) = open(game, lp, key);
         sent(&rx);
         let cursor = menu.cursor();
@@ -612,12 +613,12 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
 
         // Establish what the client sees through a full menu sync, not a click prediction.
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
-        hub.resend_menu(1, window, &lp.common.lv.world);
+        hub.resend_menu(1, window, &lp.common.lv.world, &mut game.server.players);
         assert!(sent(&rx).iter().any(|p| matches!(p,
             C::ContainerSetContent(content) if content.container == window
                 && content.carried.as_ref().map(|item| item.count) == Some(3)
         )));
-        hub.sync_containers(&lp.common.lv.world);
+        hub.sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(
             sent(&rx).is_empty(),
             "the full sync already sent the cursor"
@@ -632,10 +633,10 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
 
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         // A repair of window 0 does not tell the open window about the clear.
-        hub.send_inventory(0);
+        hub.send_inventory(0, &mut game.server.players);
         assert!(matches!(&sent(&rx)[..], [C::ContainerSetContent(content)]
             if content.container == 0 && content.carried.as_ref().map(|item| item.count) == Some(2)));
-        hub.sync_containers(&lp.common.lv.world);
+        hub.sync_containers(&lp.common.lv.world, &mut game.server.players);
         let packets = sent(&rx);
         assert!(
             matches!(
@@ -644,7 +645,7 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
             ),
             "{packets:?}"
         );
-        hub.sync_containers(&lp.common.lv.world);
+        hub.sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(sent(&rx).is_empty(), "the empty cursor was already sent");
         });
     });
@@ -685,13 +686,7 @@ fn owned_click_prediction_applies_caps_and_the_server_corrects_an_override() {
             })
         };
         let set_server_cursor = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.carried = stack(7));
+            rec(game, 0).common.carried = stack(7);
         };
         set_server_cursor(game);
         game.lan_guest_packet(lp, 1, prediction(0, one, six));
@@ -754,10 +749,10 @@ fn owned_click_prediction_applies_caps_and_the_server_corrects_an_override() {
         // packet claims. Matching item IDs and counts is not enough to skip correction.
         let mut named = stack(7).unwrap();
         named.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("Filter".into()));
+        rec(game, 0).common.carried = Some(named.clone());
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         hub.guests.update(0, |g| {
             g.native_menu[1] = None;
-            g.carried = Some(named.clone());
         });
         let named_one = ItemStack {
             count: 1,
@@ -899,9 +894,9 @@ fn closing_discards_owned_slots_unless_the_listener_returns_their_contents() {
                     ),
                     None
                 );
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 assert_eq!(
-                    guest
+                    rec(game, 0)
+                        .common
                         .inventory
                         .iter()
                         .flatten()
@@ -984,8 +979,13 @@ fn a_player_turn_closes_its_native_window_and_returns_both_kinds_of_stack_once()
             game.run_native_menu_events(lp);
             game.run_native_menu_events(lp);
             assert_eq!(CLOSE_NOTICES.get(), 1);
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            let mut returned: Vec<_> = guest.inventory.iter().flatten().cloned().collect();
+            let mut returned: Vec<_> = rec(game, 0)
+                .common
+                .inventory
+                .iter()
+                .flatten()
+                .cloned()
+                .collect();
             returned.sort_by(|a, b| a.item.cmp(&b.item));
             assert_eq!(returned, [dirt, ItemStack::new("minecraft:stick", 3)]);
         });
@@ -1001,7 +1001,7 @@ fn assert_inventory_cursor(
     let expected = hub
         .stack(&Some(cursor.clone()))
         .expect("registered cursor item");
-    hub.send_inventory(0);
+    hub.send_inventory(0, &mut game.server.players);
     assert!(matches!(
         sent(rx).as_slice(),
         [C::ContainerSetContent(snapshot)]
@@ -1015,9 +1015,7 @@ fn a_transactional_replacement_keeps_the_old_menu_until_commit() {
     with_owned_menu(true, |game, rx, key| {
         game.with_turn(|game, lp| {
             let inventory_cursor = ItemStack::new("minecraft:dirt", 3);
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.carried = Some(inventory_cursor.clone());
-            });
+            rec(game, 0).common.carried = Some(inventory_cursor.clone());
             let (window, old) = open(game, lp, key);
             let player = game.player(lp, 123).unwrap();
             let stick =
@@ -1025,9 +1023,7 @@ fn a_transactional_replacement_keeps_the_old_menu_until_commit() {
             let resource = ItemResource::of(&stick);
             let old_slot = ItemPlace::MenuSlot { menu: old, slot: 1 };
             let carried = Some(ItemStack::new("minecraft:stone", 2));
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.carried = carried.clone();
-            });
+            rec(game, 0).common.carried = carried.clone();
             let host: &mut dyn ServerHost =
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             host.transaction(|host, tx| {
@@ -1088,9 +1084,9 @@ fn a_transactional_replacement_keeps_the_old_menu_until_commit() {
                 2
             );
             assert_eq!(CLOSE_NOTICES.get(), 0);
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(guest.carried, carried);
-            assert!(guest.inventory.iter().all(Option::is_none));
+            let record = rec(game, 0);
+            assert_eq!(record.common.carried, carried);
+            assert!(record.common.inventory.iter().all(Option::is_none));
             assert!(sent(&rx).is_empty());
             assert_inventory_cursor(game, &rx, &inventory_cursor);
 
@@ -1135,10 +1131,11 @@ fn a_transactional_replacement_keeps_the_old_menu_until_commit() {
                 Some(None)
             );
             assert_eq!(CLOSE_NOTICES.get(), 1);
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert!(guest.carried.is_none());
+            let record = rec(game, 0);
+            assert!(record.common.carried.is_none());
             assert_eq!(
-                guest
+                record
+                    .common
                     .inventory
                     .iter()
                     .flatten()
@@ -1167,9 +1164,7 @@ fn the_part_closes_the_menu_when_the_opening_stack_leaves_its_hand() {
             let (window, menu) = open(game, lp, key);
             let change_hand = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                change: fn(&mut ItemStack)| {
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    change(g.offhand.as_mut().unwrap());
-                });
+                change(rec(game, 0).common.offhand.as_mut().unwrap());
             };
             change_hand(game, |s| s.count = 3);
             click(game, lp, window, 1);
@@ -1199,13 +1194,7 @@ fn the_part_closes_the_menu_when_the_opening_stack_leaves_its_hand() {
             )));
 
             let (window, menu) = open(game, lp, key);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.offhand = None);
+            rec(game, 0).common.offhand = None;
             click(game, lp, window, 1);
             assert_eq!(
                 menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1241,13 +1230,16 @@ fn a_click_that_changes_the_opening_hand_cannot_run_the_default_pickup() {
                 }),
                 None
             );
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert!(guest.offhand.is_none(), "the callback's edit committed");
+            let record = rec(game, 0);
             assert!(
-                guest.carried.is_none(),
+                record.common.offhand.is_none(),
+                "the callback's edit committed"
+            );
+            assert!(
+                record.common.carried.is_none(),
                 "the invalid menu could not be picked up from"
             );
-            assert!(guest.inventory.iter().all(Option::is_none));
+            assert!(record.common.inventory.iter().all(Option::is_none));
             assert!(sent(&rx).iter().any(|p| matches!(p,
                 C::ContainerClose(p) if p.container == window
             )));
@@ -1298,14 +1290,10 @@ fn a_close_requested_in_a_click_transaction_preserves_both_cursors_on_abort() {
     with_owned_menu(false, |game, rx, key| {
         game.with_turn(|game, lp| {
             let inventory_cursor = ItemStack::new("minecraft:dirt", 3);
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.carried = Some(inventory_cursor.clone());
-            });
+            rec(game, 0).common.carried = Some(inventory_cursor.clone());
             let (window, menu) = open(game, lp, key);
             let carried = ItemStack::new("minecraft:stone", 2);
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.carried = Some(carried.clone());
-            });
+            rec(game, 0).common.carried = Some(carried.clone());
             sent(&rx);
             CLOSE_NOTICES.set(0);
             CLICK_ACTION.set(Some(ClickAction::Close {
@@ -1320,9 +1308,9 @@ fn a_close_requested_in_a_click_transaction_preserves_both_cursors_on_abort() {
                 }),
                 Some(window)
             );
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(guest.carried.as_ref(), Some(&carried));
-            assert!(guest.inventory.iter().all(Option::is_none));
+            let record = rec(game, 0);
+            assert_eq!(record.common.carried.as_ref(), Some(&carried));
+            assert!(record.common.inventory.iter().all(Option::is_none));
             assert_eq!(CLOSE_NOTICES.get(), 0);
             assert!(!sent(&rx).iter().any(|p| matches!(p, C::ContainerClose(_))));
             assert_inventory_cursor(game, &rx, &inventory_cursor);
@@ -1337,14 +1325,15 @@ fn a_close_requested_in_a_click_transaction_preserves_both_cursors_on_abort() {
                 }),
                 None
             );
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-            assert_eq!(guest.carried.as_ref(), Some(&inventory_cursor));
+            let record = rec(game, 0);
+            assert_eq!(record.common.carried.as_ref(), Some(&inventory_cursor));
             assert_eq!(
-                guest.inventory[20],
+                record.common.inventory[20],
                 Some(ItemStack::new("minecraft:gold_ingot", 1))
             );
             assert_eq!(
-                guest
+                record
+                    .common
                     .inventory
                     .iter()
                     .flatten()
@@ -1358,14 +1347,7 @@ fn a_close_requested_in_a_click_transaction_preserves_both_cursors_on_abort() {
                     .iter()
                     .any(|p| matches!(p, C::ContainerClose(p) if p.container == window))
             );
-            let cursors = game
-                .server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| guest.take_menu_cursors().collect::<Vec<_>>());
+            let cursors = rec(game, 0).parts().take_menu_cursors().collect::<Vec<_>>();
             assert_eq!(cursors, [inventory_cursor]);
         });
     });
@@ -1401,28 +1383,30 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                     .unwrap()
                     .unwrap();
                 let window = menu.container_id(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }).unwrap();
+                let record = rec(game, 0);
+                record.common.inventory.fill(None);
+                record.common.offhand = (button == 40).then(|| dirt.clone()).flatten();
+                if input == SWAP && button <= 8 {
+                    record.common.inventory[button as usize] = dirt.clone();
+                }
+                record.common.carried = matches!(input, PICKUP_ALL | PICKUP)
+                    .then(|| stone(2))
+                    .flatten();
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 hub.guests.update(0, |g| {
                     g.game_mode = i32::from(input == CLONE);
-                    g.inventory.fill(None);
-                    g.offhand = (button == 40).then(|| dirt.clone()).flatten();
-                    if input == SWAP && button <= 8 {
-                        g.inventory[button as usize] = dirt.clone();
-                    }
                     g.native_menu[0] = (!matches!(input, PICKUP_ALL | PICKUP))
                         .then(|| stone(1))
                         .flatten();
                     g.native_menu[1] = (input == PICKUP_ALL).then(|| stone(2)).flatten();
-                    g.carried = matches!(input, PICKUP_ALL | PICKUP)
-                        .then(|| stone(2))
-                        .flatten();
                 });
-                hub.resend_menu(1, window, &lp.common.lv.world);
+                hub.resend_menu(1, window, &lp.common.lv.world, &mut game.server.players);
                 sent(&rx);
                 let before = lp.common.lv.entities.dropped.len();
                 send_scoped_click(game, lp,flow, window, slot, button, input);
                 let packets = sent(&rx);
                 let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+                let record = game.server.players.get(g.player).unwrap();
                 let expected = if matches!(flow, Flow::Cancel) {
                     assert!(
                         packets.iter().any(
@@ -1441,7 +1425,7 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                         (input == PICKUP_ALL).then(|| stone(2)).flatten()
                     );
                     assert_eq!(
-                        g.carried,
+                        record.common.carried,
                         matches!(input, PICKUP_ALL | PICKUP)
                             .then(|| stone(2))
                             .flatten()
@@ -1453,11 +1437,11 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                         SWAP => assert_eq!(g.native_menu[0], dirt),
                         CLONE => {
                             assert_eq!(g.native_menu[0], stone(1));
-                            assert_eq!(g.carried, stone(64));
+                            assert_eq!(record.common.carried, stone(64));
                         }
                         THROW | PICKUP => {
                             assert_eq!(g.native_menu[0], None);
-                            assert_eq!(g.carried, None);
+                            assert_eq!(record.common.carried, None);
                             assert_eq!(lp.common.lv.entities.dropped.len(), before + 1);
                             assert_eq!(
                                 lp.common.lv.entities.dropped[before].stack.count,
@@ -1466,11 +1450,11 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                         }
                         QUICK_MOVE => {
                             assert_eq!(g.native_menu[0], None);
-                            assert_eq!(g.inventory[8], stone(1));
+                            assert_eq!(record.common.inventory[8], stone(1));
                         }
                         PICKUP_ALL => {
                             assert_eq!(g.native_menu[1], None);
-                            assert_eq!(g.carried, stone(4));
+                            assert_eq!(record.common.carried, stone(4));
                         }
                         _ => unreachable!(),
                     }
@@ -1478,12 +1462,12 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                 };
                 if input == SWAP {
                     if button == 40 {
-                        assert_eq!(g.offhand, expected);
+                        assert_eq!(record.common.offhand, expected);
                         assert_eq!(g.menu_sent[45], expected);
                         let expected = game.server.lan.as_mut().unwrap().hub.stack(&expected);
                         assert_eq!(packets.iter().filter(|p| matches!(p, C::SetPlayerInventory(p) if p.slot == 40 && p.item == expected)).count(), 1);
                     } else {
-                        assert_eq!(g.inventory[button as usize], expected);
+                        assert_eq!(record.common.inventory[button as usize], expected);
                     }
                 }
             }
@@ -1500,13 +1484,7 @@ fn a_replaced_or_aborted_drag_step_keeps_the_existing_drag() {
         let stack = |count| Some(ItemStack::new("minecraft:stone", count));
         game.with_turn(|game, lp| {
             let (window, _) = open(game, lp, key);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.carried = stack(6));
+            rec(game, 0).common.carried = stack(6);
             sent(&rx);
             for (slot, step) in [(-999, 0), (0, 1), (1, 1), (-999, 2)] {
                 send_scoped_click(game, lp, Flow::Cancel, window, slot, step, QUICK_CRAFT);
@@ -1517,7 +1495,10 @@ fn a_replaced_or_aborted_drag_step_keeps_the_existing_drag() {
                 );
                 let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
                 assert_eq!(g.native_menu, [None, None]);
-                assert_eq!(g.carried, stack(6));
+                assert_eq!(
+                    game.server.players.get(g.player).unwrap().common.carried,
+                    stack(6)
+                );
                 // An enclosing abort must discard this step and its publications as well.
                 game.storage_scope(lp, |game, lp, _| {
                     send_scoped_click(game, lp, Flow::Continue, window, slot, step, QUICK_CRAFT);
@@ -1530,7 +1511,10 @@ fn a_replaced_or_aborted_drag_step_keeps_the_existing_drag() {
             }
             let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
             assert_eq!(g.native_menu, [stack(1), stack(3)]);
-            assert_eq!(g.carried, stack(2));
+            assert_eq!(
+                game.server.players.get(g.player).unwrap().common.carried,
+                stack(2)
+            );
         });
     });
 }
@@ -1582,13 +1566,14 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
                 let (window, menu) = open(game, lp, key);
                 let stored = ItemStack::new("minecraft:stick", 3);
                 let carried = ItemStack::new("minecraft:dirt", 2);
+                let record = rec(game, 0);
+                record.common.inventory.fill(None);
+                record.common.carried = Some(carried.clone());
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 hub.guests.update(0, |g| {
-                    g.inventory.fill(None);
                     g.native_menu[1] = Some(stored.clone());
-                    g.carried = Some(carried.clone());
                 });
-                hub.resend_menu(1, window, &lp.common.lv.world);
+                hub.resend_menu(1, window, &lp.common.lv.world, &mut game.server.players);
                 sent(&rx);
                 CLOSE_NOTICES.set(0);
                 CLOSE_TRACE.with(|trace| trace.borrow_mut().clear());
@@ -1605,10 +1590,11 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
                     None
                 );
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-                assert!(guest.carried.is_none());
+                let record = game.server.players.get(guest.player).unwrap();
+                assert!(record.common.carried.is_none());
                 assert!(guest.native_menu.is_empty());
                 assert_eq!(
-                    guest.inventory.iter().flatten().collect::<Vec<_>>(),
+                    record.common.inventory.iter().flatten().collect::<Vec<_>>(),
                     [&carried, &stored],
                     "the close returned the cursor and detached owned inputs once"
                 );
@@ -1641,13 +1627,14 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
             let (window, menu) = open(game, lp, key);
             let stored = ItemStack::new("minecraft:stick", 3);
             let carried = ItemStack::new("minecraft:dirt", 2);
+            let record = rec(game, 0);
+            record.common.inventory.fill(None);
+            record.common.carried = Some(carried.clone());
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             hub.guests.update(0, |g| {
-                g.inventory.fill(None);
                 g.native_menu[0] = Some(stored.clone());
-                g.carried = Some(carried.clone());
             });
-            hub.resend_menu(1, window, &lp.common.lv.world);
+            hub.resend_menu(1, window, &lp.common.lv.world, &mut game.server.players);
             sent(&rx);
             CLOSE_NOTICES.set(0);
             CLICK_ACTION.set(Some(ClickAction::Replace { mod_menu: key }));
@@ -1662,16 +1649,17 @@ fn a_click_can_close_or_replace_a_live_menu_without_a_transaction() {
                 None
             );
             let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+            let record = game.server.players.get(guest.player).unwrap();
             let replacement = guest.menu.as_ref().expect("replacement menu is open");
             assert_ne!(replacement.window, window);
-            assert!(guest.carried.is_none());
+            assert!(record.common.carried.is_none());
             assert_eq!(
                 guest.native_menu,
                 [None, None],
                 "default click did not run on the replacement menu"
             );
             assert_eq!(
-                guest.inventory.iter().flatten().collect::<Vec<_>>(),
+                record.common.inventory.iter().flatten().collect::<Vec<_>>(),
                 [&carried, &stored],
                 "replacing the menu returned the old cursor and detached owned inputs"
             );
@@ -1726,7 +1714,15 @@ fn owned_slot_queries_use_the_rule_a_click_will_apply() {
             LOCK_FIRST_SLOT.set(false);
             let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
             assert_eq!(guest.native_menu[0], Some(stored));
-            assert!(guest.carried.is_none());
+            assert!(
+                game.server
+                    .players
+                    .get(guest.player)
+                    .unwrap()
+                    .common
+                    .carried
+                    .is_none()
+            );
         });
     });
 }
@@ -1927,11 +1923,7 @@ fn ordinary_transaction_publishes_the_whole_close_before_a_replacement() {
                     )),
                 Some(window % 100 + 1)
             );
-            assert!(
-                game.server.lan.as_ref().unwrap().hub.guests[0]
-                    .inventory
-                    .contains(&Some(stack))
-            );
+            assert!(rec(game, 0).common.inventory.contains(&Some(stack)));
         });
     });
 }
@@ -2083,6 +2075,7 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
                 Slots::Block(pos),
                 vec![None; 27],
                 None,
+                &mut game.server.players,
             );
             game.player_menu_opening(lp, 1);
             let player = game.player(lp, 123).unwrap();
@@ -2114,7 +2107,7 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
                 .as_mut()
                 .unwrap()
                 .hub
-                .sync_containers(&lp.common.lv.world);
+                .sync_containers(&lp.common.lv.world, &mut game.server.players);
             assert_eq!(events.len(), 1);
             assert!(sent(&rx).is_empty());
             assert_eq!(
@@ -2294,9 +2287,9 @@ fn staging_replacement_keeps_nested_edits_on_the_live_owner_until_commit() {
                 ),
                 Some(None)
             );
-            let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
             assert_eq!(
-                guest
+                rec(game, 0)
+                    .common
                     .inventory
                     .iter()
                     .flatten()
@@ -2495,14 +2488,7 @@ fn disconnect_before_publication_preserves_a_stack_offered_to_the_pending_menu()
         game.with_turn(|game, lp| {
             let (window, current) = open(game, lp, key);
             let stack = ItemStack::new("minecraft:stick", 2);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(1, |guest| {
-                    guest.inventory[0] = Some(stack.clone());
-                });
+            rec(game, 0).common.inventory[0] = Some(stack.clone());
             sent(&rx);
 
             let player = game.player(lp, 123).unwrap();
@@ -2544,7 +2530,15 @@ fn disconnect_before_publication_preserves_a_stack_offered_to_the_pending_menu()
             let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
             assert!(guest.disconnect_pending);
             assert_eq!(guest.next_window, window);
-            assert_eq!(guest.inventory[0], Some(stack));
+            assert_eq!(
+                game.server
+                    .players
+                    .get(guest.player)
+                    .unwrap()
+                    .common
+                    .inventory[0],
+                Some(stack)
+            );
             assert_eq!(
                 player.container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -2969,13 +2963,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
         let stone = |n| Some(ItemStack::new("minecraft:stone", n));
 
         // Put stick in slot 0: fires once, slot 2 stays empty.
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.carried = stick(3));
+        rec(game, 0).common.carried = stick(3);
         click(game, lp, window,0);
         assert_eq!(CHANGE_CALLS.get(), 1);
         assert_eq!(
@@ -2991,13 +2979,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
         );
 
         // Placing directly into result slot 2 is refused (and does not fire menu_slot_changed).
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.carried = dirt(2));
+        rec(game, 0).common.carried = dirt(2);
         click(game, lp, window,2);
         assert_eq!(CHANGE_CALLS.get(), 1);
         assert_eq!(
@@ -3022,7 +3004,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
         );
         let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
         assert_eq!(guest.native_menu, [stick(3), dirt(2), stone(2)]);
-        assert_eq!(guest.carried, None);
+        assert_eq!(rec(game, 0).common.carried, None);
         let packets = sent(&rx);
         assert!(packets.iter().any(|p| matches!(
             p,
@@ -3037,7 +3019,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
         assert_eq!(CHANGE_CALLS.get(), 3);
         let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
         assert_eq!(guest.native_menu, [None, dirt(2), None]);
-        assert_eq!(guest.carried, stick(3));
+        assert_eq!(rec(game, 0).common.carried, stick(3));
 
         // Invalid output writes and panics roll back the whole click and resend the menu.
         for bad in [
@@ -3056,7 +3038,7 @@ fn processing_owned_menu_computes_results_via_slot_changed_and_rejects_invalid_w
                 "failed menu_slot_changed must roll back transient slots"
             );
             assert_eq!(
-                guest.carried,
+                rec(game, 0).common.carried,
                 stick(3),
                 "failed menu_slot_changed must roll back cursor"
             );
@@ -3146,7 +3128,7 @@ fn owned_menu_slot_changed_fires_on_item_place_writes_and_deduplicates_per_trans
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world);
+            .sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(
             sent(&rx)
                 .iter()
@@ -3158,7 +3140,7 @@ fn owned_menu_slot_changed_fires_on_item_place_writes_and_deduplicates_per_trans
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world);
+            .sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(
             !sent(&rx)
                 .iter()
@@ -3275,13 +3257,7 @@ fn owned_menu_slot_changed_batches_multi_slot_drag_and_covers_swap_throw_pickup_
 
             // 1. Multi-slot drag across slots 0 and 1 (left drag: mode 5, start=0, add=1, end=2):
             // intermediate add steps do not fire; drag-end fires ONCE with [0, 1] in menu order.
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.carried = stick(4));
+            rec(game, 0).common.carried = stick(4);
             raw_click(game, lp, 1, window, -999, 0, 5);
             raw_click(game, lp, 1, window, 1, 1, 5);
             raw_click(game, lp, 1, window, 0, 1, 5);
@@ -3302,13 +3278,7 @@ fn owned_menu_slot_changed_batches_multi_slot_drag_and_covers_swap_throw_pickup_
             );
 
             // 2. Number-key swap (mode 2, button 0 -> hotbar 0 into slot 0).
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.inventory[0] = dirt(3));
+            rec(game, 0).common.inventory[0] = dirt(3);
             raw_click(game, lp, 1, window, 0, 0, 2);
             assert_eq!(CHANGE_CALLS.get(), 2);
             assert_eq!(LAST_CHANGED_SLOTS.with(|s| s.borrow().clone()), vec![0]);
@@ -3343,10 +3313,9 @@ fn owned_menu_slot_changed_batches_multi_slot_drag_and_covers_swap_throw_pickup_
             // and clears result slot 2. Like a real double-click it lands on an empty slot (menu slot 3,
             // the first main inventory slot): `doClick` collects nothing when the clicked slot still
             // holds a stack it may pick up.
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.carried = dirt(1);
-                g.inventory[9] = None;
-            });
+            let record = rec(game, 0);
+            record.common.carried = dirt(1);
+            record.common.inventory[9] = None;
             raw_click(game, lp, 1, window, 3, 0, 6);
             assert_eq!(CHANGE_CALLS.get(), 4);
             assert_eq!(
@@ -3360,17 +3329,7 @@ fn owned_menu_slot_changed_batches_multi_slot_drag_and_covers_swap_throw_pickup_
                     .native_menu,
                 [None, stick(2), None]
             );
-            assert_eq!(
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(1)
-                    .unwrap()
-                    .carried,
-                dirt(3)
-            );
+            assert_eq!(rec(game, 0).common.carried, dirt(3));
         });
     });
 }
@@ -3402,10 +3361,9 @@ fn owned_menu_slot_changed_rolls_back_listener_item_place_writes_on_invalid_outp
                 ChangeMode::WriteItemPlaceThenInvalid,
                 ChangeMode::WriteItemPlaceThenPanic,
             ] {
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.inventory.fill(None);
-                    g.carried = stick(3);
-                });
+                let record = rec(game, 0);
+                record.common.inventory.fill(None);
+                record.common.carried = stick(3);
                 CHANGE_MODE.set(bad);
                 sent(&rx);
                 click(game, lp, window, 0);
@@ -3415,11 +3373,12 @@ fn owned_menu_slot_changed_rolls_back_listener_item_place_writes_on_invalid_outp
                     [None, None, None],
                     "listener MenuSlot writes must roll back with the click"
                 );
+                let record = rec(game, 0);
                 assert!(
-                    guest.inventory.iter().all(Option::is_none),
+                    record.common.inventory.iter().all(Option::is_none),
                     "listener PlayerInventory writes must roll back with the click"
                 );
-                assert_eq!(guest.carried, stick(3));
+                assert_eq!(record.common.carried, stick(3));
             }
         })
     });
@@ -3624,6 +3583,7 @@ fn block_menu_slot_changed_costs_one_index_lookup_at_an_unviewed_block() {
                 Slots::Block(BLOCK_PROC_POS),
                 vec![None; 3],
                 None,
+                &mut game.server.players,
             );
             sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                 .transaction(|host, tx| {
@@ -3668,7 +3628,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             BLOCK_PROC_POS,
             Slots::Block(BLOCK_PROC_POS),
             vec![None; 3],
-            None,
+            None, &mut game.server.players,
         );
         let w12 = host.hub.guest(12).unwrap().menu.as_ref().unwrap().window;
         host.hub.open_container(
@@ -3679,7 +3639,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             BLOCK_PROC_POS,
             Slots::Block(BLOCK_PROC_POS),
             vec![None; 3],
-            None,
+            None, &mut game.server.players,
         );
         let w13 = host.hub.guest(13).unwrap().menu.as_ref().unwrap().window;
         sent(&rx12);
@@ -3712,7 +3672,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world);
+            .sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(
                         sent(&rx12)
                             .iter()
@@ -3728,7 +3688,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world);
+            .sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(
             !sent(&rx12)
                 .iter()
@@ -3767,7 +3727,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world);
+            .sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(
                         sent(&rx12)
                             .iter()
@@ -3783,7 +3743,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world);
+            .sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(
             !sent(&rx12)
                 .iter()
@@ -3811,7 +3771,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world);
+            .sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(
                         sent(&rx12)
                             .iter()
@@ -3827,7 +3787,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world);
+            .sync_containers(&lp.common.lv.world, &mut game.server.players);
         assert!(
             !sent(&rx12)
                 .iter()
@@ -3976,7 +3936,7 @@ fn block_menu_slot_changed_gives_identical_context_for_click_and_hopper_writes()
                         BLOCK_CRAFT_POS,
                         Slots::Block(BLOCK_CRAFT_POS),
                         vec![None; 6],
-                        None,
+                        None, &mut game.server.players,
                     );
                     let window = host.hub.guest(12).unwrap().menu.as_ref().unwrap().window;
                     let oak_log = ItemStack::new("minecraft:oak_log", 1);
@@ -3986,13 +3946,7 @@ fn block_menu_slot_changed_gives_identical_context_for_click_and_hopper_writes()
                         .unwrap();
 
                     // 1. Click places oak_log into crafting grid slot 0.
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |g| g.carried = Some(oak_log.clone()));
+                    rec(game, 0).common.carried = Some(oak_log.clone());
                     raw_click(game, lp, 12, window, 0, 0, 0);
                     let (click_changed, click_context) =
                         CRAFT_CONTEXT_LOG.with(|log| log.borrow_mut().pop().unwrap());
@@ -4055,9 +4009,10 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
                     lp: &*lp,
                 })
                 .unwrap();
+            let record = rec(game, 0);
+            record.common.inventory.fill(None);
+            record.common.carried = None;
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.inventory.fill(None);
-                g.carried = None;
                 g.native_menu = vec![stick(3), dirt(2), stone(2)];
             });
             lp.common.lv.entities.dropped.clear();
@@ -4072,19 +4027,20 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             );
             game.run_native_menu_events(lp);
             assert_eq!(CLOSED_OWNED_LEN.get(), Some(0));
-            let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-            let count_inv = |g: &sunrise_sim::lan::guest::Guest, id: &str| -> u32 {
-                g.inventory
-                    .iter()
-                    .flatten()
-                    .filter(|s| &*s.item == id)
-                    .map(|s| s.count)
-                    .sum()
-            };
-            assert_eq!(count_inv(guest, "minecraft:stick"), 3);
-            assert_eq!(count_inv(guest, "minecraft:dirt"), 2);
+            let count_inv =
+                |g: &sunrise_gameplay::game::server_side::PlayerRecord, id: &str| -> u32 {
+                    g.common
+                        .inventory
+                        .iter()
+                        .flatten()
+                        .filter(|s| &*s.item == id)
+                        .map(|s| s.count)
+                        .sum()
+                };
+            assert_eq!(count_inv(rec(game, 0), "minecraft:stick"), 3);
+            assert_eq!(count_inv(rec(game, 0), "minecraft:dirt"), 2);
             assert_eq!(
-                count_inv(guest, "minecraft:stone"),
+                count_inv(rec(game, 0), "minecraft:stone"),
                 0,
                 "result slot must be discarded, never returned"
             );
@@ -4107,11 +4063,12 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
                     lp: &*lp,
                 })
                 .unwrap();
+            let record = rec(game, 0);
+            for slot in record.common.inventory.iter_mut() {
+                *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
+            }
+            record.common.carried = None;
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                for slot in g.inventory.iter_mut() {
-                    *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
-                }
-                g.carried = None;
                 g.native_menu = vec![stick(4), dirt(5), stone(4)];
             });
             lp.common.lv.entities.dropped.clear();
@@ -4153,17 +4110,17 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
                 .unwrap()
                 .unwrap()
                 .unwrap();
+            let record = rec(game, 0);
+            record.common.inventory.fill(None);
+            record.common.carried = None;
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.inventory.fill(None);
-                g.carried = None;
                 g.native_menu = vec![stick(2), dirt(1), stone(1)];
             });
             lp.common.lv.entities.dropped.clear();
             game.guest_disconnected(lp, 1);
             game.run_native_menu_events(lp);
-            let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-            assert_eq!(count_inv(guest, "minecraft:stick"), 0);
-            assert_eq!(count_inv(guest, "minecraft:dirt"), 0);
+            assert_eq!(count_inv(rec(game, 0), "minecraft:stick"), 0);
+            assert_eq!(count_inv(rec(game, 0), "minecraft:dirt"), 0);
             assert_eq!(dropped_count(game, lp, "minecraft:stick"), 2);
             assert_eq!(dropped_count(game, lp, "minecraft:dirt"), 1);
             assert_eq!(dropped_count(game, lp, "minecraft:stone"), 0);
@@ -4180,14 +4137,16 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
             let stick = |n| Some(ItemStack::new("minecraft:stick", n));
             let dirt = |n| Some(ItemStack::new("minecraft:dirt", n));
             let stone = |n| Some(ItemStack::new("minecraft:stone", n));
-            let count_inv = |g: &sunrise_sim::lan::guest::Guest, id: &str| -> u32 {
-                g.inventory
-                    .iter()
-                    .flatten()
-                    .filter(|s| &*s.item == id)
-                    .map(|s| s.count)
-                    .sum()
-            };
+            let count_inv =
+                |g: &sunrise_gameplay::game::server_side::PlayerRecord, id: &str| -> u32 {
+                    g.common
+                        .inventory
+                        .iter()
+                        .flatten()
+                        .filter(|s| &*s.item == id)
+                        .map(|s| s.count)
+                        .sum()
+                };
             let dropped_count = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                  lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                  id: &str|
@@ -4215,9 +4174,10 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
                 .unwrap()
                 .unwrap()
                 .unwrap();
+            let record = rec(game, 0);
+            record.common.inventory.fill(None);
+            record.common.carried = None;
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.inventory.fill(None);
-                g.carried = None;
                 g.dead = true;
                 g.native_menu = vec![stick(3), dirt(2), stone(2)];
             });
@@ -4235,9 +4195,8 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
                     .menu
                     .is_none()
             );
-            let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-            assert_eq!(count_inv(guest, "minecraft:stick"), 0);
-            assert_eq!(count_inv(guest, "minecraft:dirt"), 0);
+            assert_eq!(count_inv(rec(game, 0), "minecraft:stick"), 0);
+            assert_eq!(count_inv(rec(game, 0), "minecraft:dirt"), 0);
             assert_eq!(dropped_count(game, lp, "minecraft:stick"), 3);
             assert_eq!(dropped_count(game, lp, "minecraft:dirt"), 2);
             assert_eq!(dropped_count(game, lp, "minecraft:stone"), 0);
@@ -4245,9 +4204,9 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
             // 2. Hub-side close_container while dead (e.g. respawn path before dead flag clears)
             // records drop_instead = true so inputs still drop even if g.dead clears before
             // run_native_menu_events runs.
+            rec(game, 0).common.inventory.fill(None);
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.dead = false;
-                g.inventory.fill(None);
             });
             let _window = game
                 .as_player(lp, 1, |game, lp| {
@@ -4264,14 +4223,18 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
                 g.native_menu = vec![stick(5), dirt(4), stone(4)];
             });
             lp.common.lv.entities.dropped.clear();
-            game.server.lan.as_mut().unwrap().hub.close_container(1);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .close_container(1, &mut game.server.players);
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.dead = false;
             });
             game.run_native_menu_events(lp);
-            let guest = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
-            assert_eq!(count_inv(guest, "minecraft:stick"), 0);
-            assert_eq!(count_inv(guest, "minecraft:dirt"), 0);
+            assert_eq!(count_inv(rec(game, 0), "minecraft:stick"), 0);
+            assert_eq!(count_inv(rec(game, 0), "minecraft:dirt"), 0);
             assert_eq!(dropped_count(game, lp, "minecraft:stick"), 5);
             assert_eq!(dropped_count(game, lp, "minecraft:dirt"), 4);
             assert_eq!(dropped_count(game, lp, "minecraft:stone"), 0);

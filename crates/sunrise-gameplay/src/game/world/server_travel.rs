@@ -12,6 +12,7 @@ use super::respawn_anchor::RespawnConfig;
 use super::respawn_position::Respawn;
 use super::{Dim, Mob, lan::LanHost, minecarts};
 use crate::game::server_side::levels::{EntryLeg, LevelGone, LevelId, Return};
+use crate::game::server_side::players::ServerPlayers;
 use crate::game::state_seam::{ActorInLevel, PlayerId, PlayerWrite, active_views};
 use std::ops::ControlFlow;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
@@ -1129,16 +1130,28 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         };
-        let change = host
-            .hub
-            .begin_level_change(i, at, yaw, None, PLAYER_DELAY, &ctx);
+        let change = host.hub.begin_level_change(
+            i,
+            at,
+            yaw,
+            None,
+            PLAYER_DELAY,
+            &ctx,
+            &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+        );
         self.send_player_command_tree(lp, conn);
         let i = arrival_actor.map_or(i, |actor| {
             actor.resume_transfer_slot(lp, self, source_level, i)
         });
         let ctx = server_ctx!(lp; self);
         if let Some(host) = self.server.lan.as_mut() {
-            host.hub.finish_level_change(i, change, true, &ctx);
+            host.hub.finish_level_change(
+                i,
+                change,
+                true,
+                &ctx,
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
         }
         self.bind_player_attachments(lp, conn, false);
         if let Some(hold) = menu_hold {
@@ -1906,14 +1919,26 @@ impl crate::game::ServerGame<'_> {
             .players
             .by_conn(host, t.conn)
             .map_or(0, |p| p.common.portal_player.cooldown);
-        let mut change = host
-            .hub
-            .begin_level_change(i, t.at, yaw, Some(pitch), cooldown, &ctx);
+        let mut change = host.hub.begin_level_change(
+            i,
+            t.at,
+            yaw,
+            Some(pitch),
+            cooldown,
+            &ctx,
+            &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+        );
         change.keep_motion = matches!(t.motion, crate::teleport_transition::TeleportMotion::Keep);
         self.send_player_command_tree(lp, t.conn);
         let ctx = server_ctx!(lp; self);
         if let Some(host) = self.server.lan.as_mut() {
-            host.hub.finish_level_change(i, change, false, &ctx);
+            host.hub.finish_level_change(
+                i,
+                change,
+                false,
+                &ctx,
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
             host.hub.guests.update(i, |g| g.vehicle = t.vehicle);
         }
         self.bind_player_attachments(lp, t.conn, false);
@@ -2009,34 +2034,48 @@ impl crate::game::ServerGame<'_> {
         &'a mut self,
         lp: &'a mut crate::game::server_side::ServerTurn,
     ) -> TickCtx<'a> {
+        self.server_ctx_and_players(lp).0
+    }
+
+    /// Disjoint `TickCtx` and `Players` borrows for tests driving hub methods directly.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn server_ctx_and_players<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+    ) -> (TickCtx<'a>, &'a mut crate::game::server_side::Players) {
         let spawn = self.world_spawn_position();
         let clock_rate = self.network_clock_rate();
-        TickCtx {
-            sea_level: lp
-                .common
-                .lv
-                .end
-                .locator()
-                .map_or(63, |terrain| terrain.sea_level()),
-            world: &mut lp.common.lv.world,
-            entities: &[],
-            next_entity: &mut self.server.next_entity,
-            game_time: self.common.level_data.game_time,
-            spawn,
-            spawn_angle: self.common.level.world_spawn_angle,
-            spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(&self.common.level)
+        (
+            TickCtx {
+                sea_level: lp
+                    .common
+                    .lv
+                    .end
+                    .locator()
+                    .map_or(63, |terrain| terrain.sea_level()),
+                world: &mut lp.common.lv.world,
+                entities: &[],
+                next_entity: &mut self.server.next_entity,
+                game_time: self.common.level_data.game_time,
+                spawn,
+                spawn_angle: self.common.level.world_spawn_angle,
+                spawn_dimension: sunrise_gameplay_common::game::Dim::of_world_spawn(
+                    &self.common.level,
+                )
                 .id(),
-            difficulty: i32::from(self.common.ui.difficulty),
-            difficulty_locked: self.common.level.difficulty_locked,
-            clock_rate,
-            tick_rate: self.common.clock.rate(),
-            tick_frozen: self.common.clock.frozen(),
-            tick_steps: self.common.clock.step_state(),
-            collision: Some(self.common.collision),
-            border: &lp.common.lv.border,
-            streaming: Some(&lp.lv.streaming),
-            ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
-        }
+                difficulty: i32::from(self.common.ui.difficulty),
+                difficulty_locked: self.common.level.difficulty_locked,
+                clock_rate,
+                tick_rate: self.common.clock.rate(),
+                tick_frozen: self.common.clock.frozen(),
+                tick_steps: self.common.clock.step_state(),
+                collision: Some(self.common.collision),
+                border: &lp.common.lv.border,
+                streaming: Some(&lp.lv.streaming),
+                ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
+            },
+            &mut self.server.players,
+        )
     }
 }
 

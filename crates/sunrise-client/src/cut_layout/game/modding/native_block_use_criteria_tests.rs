@@ -172,15 +172,9 @@ fn item_block_use_distinguishes_snapshots() {
             let p = g.player(lp, 12).unwrap();
             let key = mod_api::__private::item_key("minecraft:stone").unwrap();
             let original = mod_api::ItemStack::new(key, 2).unwrap();
-            g.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(12, |g| {
-                    g.inventory[0] = Some(EngineStack::new("minecraft:dirt", 1))
-                })
-                .unwrap();
+            let key = g.server.lan.as_ref().unwrap().hub.guest(12).unwrap().player;
+            g.server.players.get_mut(key).unwrap().common.inventory[0] =
+                Some(EngineStack::new("minecraft:dirt", 1));
             assert_eq!(
                 p.trigger_item_used_on_block(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },

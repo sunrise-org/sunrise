@@ -10,6 +10,15 @@ use sunrise_sim::lan::playerdata;
 
 pub(crate) const NETHER: &str = "minecraft:the_nether";
 
+/// The player record of the guest on `conn`, at rest.
+fn record_of<'a>(
+    game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+) -> &'a mut sunrise_gameplay::game::server_side::PlayerRecord {
+    let host = game.server.lan.as_ref().unwrap();
+    game.server.players.by_conn_mut(host, conn).unwrap()
+}
+
 /// How many item entities lie in each of the Overworld and the Nether.
 pub(crate) fn dropped(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -41,11 +50,14 @@ pub(crate) fn in_the_nether(
             .hub
             .update_guest(conn, |g| {
                 g.dimension = NETHER.to_owned();
-                g.inventory
-                    .fill(Some(ItemStack::new("minecraft:stone", 64)));
-                g.inventory[8] = None;
             })
             .unwrap();
+        let record = record_of(game, conn);
+        record
+            .common
+            .inventory
+            .fill(Some(ItemStack::new("minecraft:stone", 64)));
+        record.common.inventory[8] = None;
     }
     let host: &dyn mod_api::Host =
         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -66,8 +78,9 @@ pub(crate) fn some_diamonds(
 }
 
 pub(crate) fn diamonds(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> u32 {
-    let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-    let held = guest.inventory.iter().flatten();
+    let host = game.server.lan.as_ref().unwrap();
+    let record = game.server.players.by_conn(host, conn).unwrap();
+    let held = record.common.inventory.iter().flatten();
     held.filter(|s| &*s.item == "minecraft:diamond")
         .map(|s| s.count)
         .sum()
@@ -209,15 +222,8 @@ fn a_give_to_a_player_in_another_level_drops_overflow_there() {
                     [before[0], before[1] + 2],
                     "{case}: fake pickups"
                 );
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(conn, |g| {
-                        g.inventory[8] = Some(ItemStack::new("minecraft:stone", 64))
-                    })
-                    .unwrap();
+                record_of(game, conn).common.inventory[8] =
+                    Some(ItemStack::new("minecraft:stone", 64));
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 assert_eq!(
@@ -246,15 +252,8 @@ fn a_give_to_a_player_in_another_level_drops_overflow_there() {
                 // drop, directly and in a transaction.
                 let three = some_diamonds(game, lp, 3);
                 for in_transaction in [false, true] {
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .update_guest(conn, |g| {
-                            g.inventory[8] = Some(ItemStack::new("minecraft:diamond", 63))
-                        })
-                        .unwrap();
+                    record_of(game, conn).common.inventory[8] =
+                        Some(ItemStack::new("minecraft:diamond", 63));
                     let host: &mut dyn ServerHost =
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                     let given = if in_transaction {
@@ -364,15 +363,7 @@ fn a_give_to_a_borrowed_player_drops_in_their_level() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             let diamond = in_the_nether(game, lp);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(13, |g| {
-                    g.inventory[8] = Some(ItemStack::new("minecraft:stone", 64))
-                })
-                .unwrap();
+            record_of(game, 13).common.inventory[8] = Some(ItemStack::new("minecraft:stone", 64));
             let player = game.player(lp, 13).unwrap();
             let overworld_before = lp.common.lv.entities.dropped.len();
             game.enter_level(lp, Dim::Nether).unwrap();
@@ -427,16 +418,10 @@ fn a_give_command_in_a_transaction_for_a_borrowed_player_lands_in_their_level() 
             let before = dropped(game, lp);
             // The zero-health case last: the guest stays dead.
             for (commit, dies) in [(true, false), (false, false), (true, true)] {
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(13, |g| {
-                        g.inventory
-                            .fill(Some(ItemStack::new("minecraft:stone", 64)))
-                    })
-                    .unwrap();
+                record_of(game, 13)
+                    .common
+                    .inventory
+                    .fill(Some(ItemStack::new("minecraft:stone", 64)));
                 let case = format!("commit: {commit}, dies: {dies}");
                 let ran = game
                     .as_player(lp, 13, |game, lp| {
@@ -481,9 +466,9 @@ fn a_give_command_in_a_transaction_for_a_borrowed_player_lands_in_their_level() 
                     game.enter_level(lp, Dim::Overworld).unwrap();
                 } else {
                     assert_eq!(dropped(game, lp), before, "{case}");
-                    let guest = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
                     assert!(
-                        guest
+                        record_of(game, 13)
+                            .common
                             .inventory
                             .iter()
                             .all(|s| s.as_ref().is_some_and(|s| &*s.item == "minecraft:stone")),
@@ -560,7 +545,13 @@ fn a_give_to_a_player_in_another_level_keeps_their_open_menu() {
                 .as_mut()
                 .unwrap()
                 .hub
-                .open_native_menu(13, 5, Tag::String("menu".into()), vec![None; 45])
+                .open_native_menu(
+                    13,
+                    5,
+                    Tag::String("menu".into()),
+                    vec![None; 45],
+                    &mut game.server.players,
+                )
                 .unwrap();
             let player = game.player(lp, 13).unwrap();
             let host: &mut dyn ServerHost =
@@ -680,16 +671,10 @@ fn give_to_oneself_under_execute_in_another_level_drops_in_the_players_level() {
             game.level.player_uuid = Some(playerdata::uuid_ints(12));
             game.enter_level(lp, Dim::Nether).unwrap();
             game.enter_level(lp, Dim::Overworld).unwrap();
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .update_guest(13, |g| {
-                    g.inventory
-                        .fill(Some(ItemStack::new("minecraft:stone", 64)))
-                })
-                .unwrap();
+            record_of(game, 13)
+                .common
+                .inventory
+                .fill(Some(ItemStack::new("minecraft:stone", 64)));
             let before = dropped(game, lp);
             let told = game.run_guest_command_told(
                 lp,

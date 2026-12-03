@@ -456,6 +456,7 @@ pub fn export_record(
     i: usize,
     freeze: bool,
     records: Records,
+    players: &mut impl super::PlayerRecords,
 ) -> Result<serde_json::Value, String> {
     use sunrise_core::nbt::{Limits, NamedTag, write_named};
     if let Some(h) = &hub.guests[i].handover {
@@ -465,6 +466,9 @@ pub fn export_record(
     let g = &hub.guests[i];
     let tag = super::playerdata::player_tag_with_context(
         g,
+        players
+            .view(g.player)
+            .expect(super::player_parts::NO_RECORD),
         &hub.encoder.items,
         hub.attachment_codec_context.as_ref(),
     );
@@ -814,7 +818,7 @@ pub fn confirm_args(hub: &Hub, args: &str) -> Result<(u128, u128), String> {
 pub fn release_request(
     hub: &mut Hub,
     args: &str,
-    slab: &mut impl super::PlayerSlab,
+    slab: &mut (impl super::PlayerSlab + super::PlayerRecords),
 ) -> serde_json::Value {
     let mut parts = args.split_whitespace();
     let Some(uuid) = parts.next().and_then(parse_uuid) else {
@@ -866,7 +870,7 @@ mod tests;
 #[cfg(test)]
 mod hub_tests {
     use crate::lan::{
-        Joined, Lan, NetConfig, Out, PlayerSender, ThreadSlab,
+        Joined, Lan, NetConfig, Out, PlayerSender, TestSlab,
         chunks::ChunkEncoder,
         data,
         guest::Guest,
@@ -876,14 +880,14 @@ mod hub_tests {
     use std::time::{Duration, Instant};
     use sunrise_protocol::ids::play::clientbound as id;
 
-    fn hub() -> Hub {
+    fn hub() -> Rig {
         hub_with(NetConfig {
             announce: false,
             ..NetConfig::loopback(0, "ArrivalsTest".into(), 4)
         })
     }
 
-    fn hub_with(config: NetConfig) -> Hub {
+    fn hub_with(config: NetConfig) -> Rig {
         let mut sync = data::SyncData::empty();
         // The entity types the tracker names: the player, as id 0.
         sync.builtin.registries.insert(
@@ -934,37 +938,102 @@ mod hub_tests {
             ),
         );
         hub.transfers = Some(super::Transfers::new(super::Settings::default()));
-        hub
+        Rig {
+            hub,
+            slab: TestSlab::default(),
+        }
     }
 
     /// The table a server with transfers on keeps.
-    fn table(hub: &Hub) -> std::sync::MutexGuard<'_, super::Expectations> {
+    fn table(hub: &Rig) -> std::sync::MutexGuard<'_, super::Expectations> {
         hub.transfers.as_ref().unwrap().table()
     }
 
-    /// A guest in the overworld and the end of the channel its packets go to.
-    fn guest(conn: u32, uuid: u128, name: &str) -> (Guest, Receiver<Out>) {
-        let (tx, rx) = channel();
-        let mut g = Guest::new(
-            ThreadSlab::alloc(),
-            Joined {
-                conn,
-                uuid,
-                name: name.into(),
-                properties: Vec::new(),
-                info: sunrise_protocol::packets::configuration::ClientInformation::new(4),
-                brand: "vanilla".into(),
-                sender: PlayerSender::new(tx, std::sync::Arc::default()),
-                latency: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0)),
-                address: "127.0.0.1:25565".parse().unwrap(),
-                expected: false,
-            },
-            conn as i32,
-            [0.5, 64.0, 0.5],
-            4,
-        );
-        g.dimension = "minecraft:overworld".into();
-        (g, rx)
+    /// A hub with the slab its guests' records live in.
+    struct Rig {
+        hub: Hub,
+        slab: TestSlab,
+    }
+
+    impl std::ops::Deref for Rig {
+        type Target = Hub;
+        fn deref(&self) -> &Hub {
+            &self.hub
+        }
+    }
+
+    impl std::ops::DerefMut for Rig {
+        fn deref_mut(&mut self) -> &mut Hub {
+            &mut self.hub
+        }
+    }
+
+    impl Rig {
+        /// A guest in the overworld and the end of the channel its packets go to.
+        fn guest(&mut self, conn: u32, uuid: u128, name: &str) -> (Guest, Receiver<Out>) {
+            let (tx, rx) = channel();
+            let mut g = Guest::new(
+                self.slab.alloc(),
+                Joined {
+                    conn,
+                    uuid,
+                    name: name.into(),
+                    properties: Vec::new(),
+                    info: sunrise_protocol::packets::configuration::ClientInformation::new(4),
+                    brand: "vanilla".into(),
+                    sender: PlayerSender::new(tx, std::sync::Arc::default()),
+                    latency: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0)),
+                    address: "127.0.0.1:25565".parse().unwrap(),
+                    expected: false,
+                },
+                conn as i32,
+                [0.5, 64.0, 0.5],
+                4,
+            );
+            g.dimension = "minecraft:overworld".into();
+            (g, rx)
+        }
+
+        fn push(&mut self, guest: Guest) {
+            self.hub.guests.push(guest, &mut self.slab);
+        }
+
+        fn extend(&mut self, guests: impl IntoIterator<Item = Guest>) {
+            self.hub.guests.extend(guests, &mut self.slab);
+        }
+
+        fn poll(&mut self, ctx: &mut TickCtx) -> Vec<crate::lan::hub::HostEvent> {
+            self.hub.poll(ctx, &mut self.slab)
+        }
+
+        fn remove_guest(&mut self, index: usize, reason: &str) -> Guest {
+            self.hub.remove_guest(index, reason, &mut self.slab)
+        }
+
+        fn release(&mut self, args: &str) -> serde_json::Value {
+            super::release_request(&mut self.hub, args, &mut self.slab)
+        }
+
+        fn export(
+            &mut self,
+            index: usize,
+            freeze: bool,
+            records: super::Records,
+        ) -> Result<serde_json::Value, String> {
+            super::export_record(&mut self.hub, index, freeze, records, &mut self.slab)
+        }
+
+        /// The record a guest's items are in.
+        fn record(&mut self, index: usize) -> &mut crate::lan::TestRecord {
+            let key = self.hub.guests[index].player;
+            self.slab.record_mut(key).unwrap()
+        }
+
+        /// The compound a save would write for `guest`.
+        fn tag_of(&self, guest: &Guest) -> sunrise_core::nbt::Tag {
+            let record = self.slab.record(guest.player).unwrap();
+            crate::lan::playerdata::player_tag(guest, record.view(), &Default::default())
+        }
     }
 
     /// The packets waiting in a channel, in order, each as its id and payload.
@@ -992,14 +1061,14 @@ mod hub_tests {
 
     /// What the network thread does as a login starts (`lan/conn.rs`): the login
     /// uses up the player's expectation, if there is one.
-    fn login_starts(hub: &mut Hub, uuid: u128) {
+    fn login_starts(hub: &mut Rig, uuid: u128) {
         let taken = table(hub).take(uuid, Instant::now());
         if let Some(index) = hub.guests.iter().position(|g| g.uuid == uuid) {
             hub.guests.update(index, |g| g.expected = taken);
         }
     }
 
-    fn place(hub: &mut Hub, conn: u32) {
+    fn place(hub: &mut Rig, conn: u32) {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
@@ -1023,9 +1092,10 @@ mod hub_tests {
             streaming: None,
             ticking: None,
         };
-        if let Some(i) = hub.begin_player_join(conn, &ctx) {
+        let Rig { hub, slab } = hub;
+        if let Some(i) = hub.begin_player_join(conn, &ctx, slab) {
             hub.send_commands(i, hub.commands_packet(hub.guests[i].permission));
-            hub.finish_player_join(i, &ctx);
+            hub.finish_player_join(i, &ctx, slab);
         }
     }
 
@@ -1072,7 +1142,7 @@ mod hub_tests {
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
-        let events = hub.poll(&mut ctx, &mut ThreadSlab);
+        let events = hub.poll(&mut ctx);
         assert_eq!(
             events.iter().filter(|e| is_warn(e, "never came")).count(),
             1
@@ -1085,11 +1155,11 @@ mod hub_tests {
     #[test]
     fn an_ordinary_login_is_announced_to_the_others() {
         let mut hub = hub();
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
-        let (newcomer, mine) = guest(2, 2, "Newcomer");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        hub.push(watcher);
+        let (newcomer, mine) = hub.guest(2, 2, "Newcomer");
+        hub.push(newcomer);
         place(&mut hub, 2);
         let told = ids(&seen);
         assert!(told.contains(&id::SYSTEM_CHAT), "{told:?}");
@@ -1103,11 +1173,11 @@ mod hub_tests {
     #[test]
     fn an_expected_player_is_held_and_no_one_else_hears_of_it() {
         let mut hub = hub();
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
-        let (newcomer, mine) = guest(2, 2, "Newcomer");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        hub.push(watcher);
+        let (newcomer, mine) = hub.guest(2, 2, "Newcomer");
+        hub.push(newcomer);
         table(&hub)
             .expect(2, Duration::from_secs(10), Instant::now())
             .unwrap();
@@ -1137,11 +1207,11 @@ mod hub_tests {
     #[test]
     fn the_expectation_of_one_player_does_not_hold_another() {
         let mut hub = hub();
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
-        let (newcomer, _mine) = guest(2, 2, "Newcomer");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        hub.push(watcher);
+        let (newcomer, _mine) = hub.guest(2, 2, "Newcomer");
+        hub.push(newcomer);
         table(&hub)
             .expect(3, Duration::from_secs(10), Instant::now())
             .unwrap();
@@ -1157,11 +1227,11 @@ mod hub_tests {
     #[test]
     fn a_held_player_that_is_never_imported_is_dropped_without_a_word() {
         let mut hub = hub();
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
-        let (newcomer, mine) = guest(2, 2, "Newcomer");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        hub.push(watcher);
+        let (newcomer, mine) = hub.guest(2, 2, "Newcomer");
+        hub.push(newcomer);
         table(&hub)
             .expect(2, Duration::from_secs(10), Instant::now())
             .unwrap();
@@ -1174,10 +1244,10 @@ mod hub_tests {
         // Two ticks short of the limit (poll counts one): still waiting.
         hub.ticks = hub.guests[1].held_since + super::Settings::default().max_hold_ticks - 2;
         let mut ctx = tick_context(&mut world, &border, &mut next);
-        let events = hub.poll(&mut ctx, &mut ThreadSlab);
+        let events = hub.poll(&mut ctx);
         assert!(!events.iter().any(|e| is_warn(e, "dropped")));
         // At the limit it is kicked, with a warning in the log.
-        let events = hub.poll(&mut ctx, &mut ThreadSlab);
+        let events = hub.poll(&mut ctx);
         assert!(
             events
                 .iter()
@@ -1185,7 +1255,7 @@ mod hub_tests {
         );
         assert!(matches!(mine.try_recv(), Ok(Out::Disconnect(_))));
         // The connection closes: the hub removes the guest.
-        let gone = hub.remove_guest(1, "Timed out", &mut ThreadSlab);
+        let gone = hub.remove_guest(1, "Timed out");
         assert!(gone.held && !gone.placed);
         assert_eq!(
             ids(&seen),
@@ -1199,13 +1269,13 @@ mod hub_tests {
     #[test]
     fn a_placed_player_leaving_is_announced() {
         let mut hub = hub();
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
-        let (mut leaver, _mine) = guest(2, 2, "Leaver");
+        hub.push(watcher);
+        let (mut leaver, _mine) = hub.guest(2, 2, "Leaver");
         leaver.placed = true;
-        hub.guests.push(leaver, &mut ThreadSlab);
-        hub.remove_guest(1, "bye", &mut ThreadSlab);
+        hub.push(leaver);
+        hub.remove_guest(1, "bye");
         let told = ids(&seen);
         assert!(told.contains(&id::PLAYER_INFO_REMOVE), "{told:?}");
         assert!(told.contains(&id::SYSTEM_CHAT), "{told:?}");
@@ -1227,15 +1297,15 @@ mod hub_tests {
             }
         }
         let border = crate::worldborder::WorldBorder::default();
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
-        let (newcomer, mine) = guest(2, 2, "Newcomer");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        hub.push(watcher);
+        let (newcomer, mine) = hub.guest(2, 2, "Newcomer");
+        hub.push(newcomer);
         // A second player in the world, to show that players are tracked at all.
-        let (mut other, _other_rx) = guest(3, 3, "Other");
+        let (mut other, _other_rx) = hub.guest(3, 3, "Other");
         other.placed = true;
-        hub.guests.push(other, &mut ThreadSlab);
+        hub.push(other);
         table(&hub)
             .expect(2, Duration::from_secs(10), Instant::now())
             .unwrap();
@@ -1248,7 +1318,7 @@ mod hub_tests {
         let (mut held_chunks, mut watcher_chunks) = (0, 0);
         let (mut held_adds, mut watcher_adds) = (Vec::new(), Vec::new());
         for _ in 0..30 {
-            hub.tick_level(&mut ctx, None);
+            hub.hub.tick_level(&mut ctx, None, &mut hub.slab);
             hub.end_tick();
             let mine_now = packets(&mine);
             let seen_now = packets(&seen);
@@ -1301,8 +1371,8 @@ mod hub_tests {
     fn a_held_player_is_heard_only_when_it_acknowledges() {
         use sunrise_protocol::packets::play::{ChunkBatchReceived, MovePlayerPos, Serverbound};
         let mut hub = hub();
-        let (newcomer, _mine) = guest(2, 2, "Newcomer");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        let (newcomer, _mine) = hub.guest(2, 2, "Newcomer");
+        hub.push(newcomer);
         table(&hub)
             .expect(2, Duration::from_secs(10), Instant::now())
             .unwrap();
@@ -1330,7 +1400,7 @@ mod hub_tests {
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
-        hub.drain_packets(&mut ctx);
+        hub.hub.drain_packets(&mut ctx, &hub.slab);
         let g = &hub.guests[0];
         assert_eq!(g.position, before, "a held player does not move");
         assert_eq!(g.unacknowledged, 2, "its acknowledgement was handled");
@@ -1373,23 +1443,22 @@ mod hub_tests {
             serde_json::json!({"ok": true, "players": 0, "held": 0, "expected": 0, "frozen": 0,
                 "online": 0, "max_players": 4, "full": false, "stopping": false})
         );
-        let (mut placed, _a) = guest(1, 1, "Placed");
+        let (mut placed, _a) = hub.guest(1, 1, "Placed");
         placed.placed = true;
-        let (mut frozen, _b) = guest(2, 2, "Frozen");
+        let (mut frozen, _b) = hub.guest(2, 2, "Frozen");
         frozen.placed = true;
         frozen.handover = Some(super::Handover {
             id: 7,
             since: 0,
             record: serde_json::Value::Null,
         });
-        let (mut held, _c) = guest(3, 3, "Held");
+        let (mut held, _c) = hub.guest(3, 3, "Held");
         held.held = true;
         // Moved to another server, and on its way out.
-        let (mut gone, _d) = guest(4, 4, "Gone");
+        let (mut gone, _d) = hub.guest(4, 4, "Gone");
         gone.placed = true;
         gone.released = true;
-        hub.guests
-            .extend([placed, frozen, held, gone], &mut ThreadSlab);
+        hub.extend([placed, frozen, held, gone]);
         table(&hub).expect(5, Duration::from_secs(10), now).unwrap();
         let address = "127.0.0.1:25565".parse().unwrap();
         hub.lan.shared.place_player(1, 1, "Placed".into());
@@ -1426,9 +1495,9 @@ mod hub_tests {
     #[test]
     fn transfer_status_names_no_player_and_is_off_with_transfers() {
         let mut hub = hub();
-        let (mut alex, _rx) = guest(1, UUID_N, "Alex");
+        let (mut alex, _rx) = hub.guest(1, UUID_N, "Alex");
         alex.placed = true;
-        hub.guests.push(alex, &mut ThreadSlab);
+        hub.push(alex);
         let text = super::status_request(&hub, Instant::now()).to_string();
         let uuid = sunrise_protocol::crypto::uuid_string(UUID_N);
         assert!(!text.contains("Alex") && !text.contains(&uuid), "{text}");
@@ -1482,8 +1551,8 @@ mod hub_tests {
             assert!(reply["error"].is_string(), "{args:?} gave {reply}");
         }
         // A player who is on the server already cannot be expected.
-        let (online, _rx) = guest(1, UUID_N, "Online");
-        hub.guests.push(online, &mut ThreadSlab);
+        let (online, _rx) = hub.guest(1, UUID_N, "Online");
+        hub.push(online);
         let reply = super::expect_request(&mut hub, UUID, now);
         assert!(
             reply["error"]
@@ -1524,7 +1593,7 @@ mod hub_tests {
             ..NetConfig::loopback(0, "ArrivalsTest".into(), 2)
         });
         let now = Instant::now();
-        let expect = |hub: &mut Hub, uuid: u128, at: Instant| {
+        let expect = |hub: &mut Rig, uuid: u128, at: Instant| {
             super::expect_request(hub, &format!("{uuid:032x}"), at)
         };
         let address = "127.0.0.1:25565".parse().unwrap();
@@ -1554,7 +1623,7 @@ mod hub_tests {
     #[test]
     fn a_server_that_is_stopping_takes_no_one_in_but_lets_its_players_go() {
         let stopping = serde_json::json!({ "error": super::STOPPING });
-        let stop = |hub: &mut Hub| hub.transfers.as_mut().unwrap().stopping = true;
+        let stop = |hub: &mut Rig| hub.transfers.as_mut().unwrap().stopping = true;
         let mut hub = hub();
         let now = Instant::now();
         stop(&mut hub);
@@ -1562,13 +1631,13 @@ mod hub_tests {
         assert!(table(&hub).is_empty());
         assert_eq!(super::status_request(&hub, now)["stopping"], true);
         // A player here is exported and released as before.
-        let (mut mover, _rx) = guest(1, UUID_N, "Mover");
+        let (mut mover, _rx) = hub.guest(1, UUID_N, "Mover");
         mover.placed = true;
-        hub.guests.push(mover, &mut ThreadSlab);
-        assert!(super::export_record(&mut hub, 0, true, Default::default()).is_ok());
+        hub.push(mover);
+        assert!(hub.export(0, true, Default::default()).is_ok());
         let (mut hub, _seen, _mine, h) = frozen_with_a_watcher();
         stop(&mut hub);
-        let reply = super::release_request(&mut hub, &format!("{UUID} {h} moved"), &mut ThreadSlab);
+        let reply = hub.release(&format!("{UUID} {h} moved"));
         assert_eq!(reply["released"], "moved");
         // The record of a held player cannot be imported...
         let (record, mut hub, _seen, _mine) = held_in_a_second_hub();
@@ -1621,16 +1690,16 @@ mod hub_tests {
     #[test]
     fn player_drop_removes_a_held_player_without_a_word_to_anyone() {
         let mut hub = hub();
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
+        hub.push(watcher);
         // The proxy announces the player first; then the player logs in.
         assert_eq!(
             super::expect_request(&mut hub, UUID, Instant::now())["ok"],
             true
         );
-        let (newcomer, mine) = guest(2, UUID_N, "Newcomer");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        let (newcomer, mine) = hub.guest(2, UUID_N, "Newcomer");
+        hub.push(newcomer);
         login_starts(&mut hub, UUID_N);
         place(&mut hub, 2);
         let _ = (ids(&seen), ids(&mine));
@@ -1641,7 +1710,7 @@ mod hub_tests {
         );
         assert!(matches!(mine.try_recv(), Ok(Out::Disconnect(_))));
         // The connection closes and the hub forgets the guest.
-        let gone = hub.remove_guest(1, "dropped", &mut ThreadSlab);
+        let gone = hub.remove_guest(1, "dropped");
         assert!(gone.held && !gone.placed);
         assert_eq!(
             ids(&seen),
@@ -1669,9 +1738,9 @@ mod hub_tests {
     #[test]
     fn player_drop_leaves_a_placed_player_alone() {
         let mut hub = hub();
-        let (mut here, rx) = guest(1, UUID_N, "Here");
+        let (mut here, rx) = hub.guest(1, UUID_N, "Here");
         here.placed = true;
-        hub.guests.push(here, &mut ThreadSlab);
+        hub.push(here);
         let reply = super::drop_request(&mut hub, UUID);
         assert!(reply["error"].is_string(), "{reply}");
         assert!(
@@ -1712,10 +1781,10 @@ mod hub_tests {
     ];
 
     /// A guest standing at a known place with known values.
-    fn exported_guest() -> (Hub, usize) {
+    fn exported_guest() -> (Rig, usize) {
         use crate::items::ItemStack;
         let mut hub = hub();
-        let (mut g, _rx) = guest(5, UUID_N, "Alex");
+        let (mut g, _rx) = hub.guest(5, UUID_N, "Alex");
         g.placed = true;
         g.position = [10.5, 70.0, -3.25];
         g.yaw = 90.0;
@@ -1725,14 +1794,15 @@ mod hub_tests {
         g.xp_level = 7;
         g.game_mode = 1;
         g.abilities.update_for_mode(g.game_mode);
-        g.selected = 3;
-        g.inventory[0] = Some(ItemStack {
+        let record = hub.slab.record_mut(g.player).unwrap();
+        record.selected = 3;
+        record.inventory[0] = Some(ItemStack {
             item: std::sync::Arc::from("minecraft:stone"),
             count: 5,
             damage: 0,
             extra: None,
         });
-        hub.guests.push(g, &mut ThreadSlab);
+        hub.push(g);
         (hub, 0)
     }
 
@@ -1748,13 +1818,13 @@ mod hub_tests {
     #[test]
     fn a_player_who_cannot_be_exported_is_refused_with_the_reason() {
         let mut hub = hub();
-        let expect = |hub: &Hub| super::check_exportable(hub, UUID_N);
+        let expect = |hub: &Rig| super::check_exportable(hub, UUID_N);
         assert_eq!(
             expect(&hub),
             Err("that player is not connected to this server")
         );
-        let (g, _rx) = guest(5, UUID_N, "Alex");
-        hub.guests.push(g, &mut ThreadSlab);
+        let (g, _rx) = hub.guest(5, UUID_N, "Alex");
+        hub.push(g);
         assert_eq!(expect(&hub), Err("that player has not finished joining"));
         {
             let value = true;
@@ -1810,7 +1880,7 @@ mod hub_tests {
             advancements: serde_json::json!({"done": []}),
             stats: serde_json::json!({"stats": {"minecraft:custom": {"minecraft:jump": 3}}}),
         };
-        let record = super::export_record(&mut hub, i, false, records).unwrap();
+        let record = hub.export(i, false, records).unwrap();
         assert_eq!(record["version"], 1);
         assert_eq!(record["data_version"], sunrise_world::DATA_VERSION);
         assert_eq!(record["uuid"], UUID);
@@ -1855,7 +1925,7 @@ mod hub_tests {
     fn a_frozen_player_is_inert_until_it_is_let_go() {
         use sunrise_protocol::packets::play::{ChunkBatchReceived, MovePlayerPos, Serverbound};
         let (mut hub, i) = exported_guest();
-        let record = super::export_record(&mut hub, i, true, Default::default()).unwrap();
+        let record = hub.export(i, true, Default::default()).unwrap();
         let handover = hub.guests[i].handover.clone().unwrap();
         assert_eq!(handover.since, hub.ticks);
         assert_eq!(
@@ -1883,7 +1953,7 @@ mod hub_tests {
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
-        hub.drain_packets(&mut ctx);
+        hub.hub.drain_packets(&mut ctx, &hub.slab);
         assert_eq!(
             hub.guests[i].position, before,
             "a frozen player does not move"
@@ -1895,17 +1965,9 @@ mod hub_tests {
         // Nobody finishes the hand-over: thirty seconds of ticks later it is let go.
         let max = super::Settings::default().max_freeze_ticks;
         hub.ticks = handover.since + max - 2;
-        assert!(
-            !hub.poll(&mut ctx, &mut ThreadSlab)
-                .iter()
-                .any(|e| is_warn(e, "frozen"))
-        );
+        assert!(!hub.poll(&mut ctx).iter().any(|e| is_warn(e, "frozen")));
         assert!(hub.guests[i].handover.is_some());
-        assert!(
-            hub.poll(&mut ctx, &mut ThreadSlab)
-                .iter()
-                .any(|e| is_warn(e, "frozen"))
-        );
+        assert!(hub.poll(&mut ctx).iter().any(|e| is_warn(e, "frozen")));
         assert_eq!(hub.guests[i].handover, None, "the hand-over is over");
     }
 
@@ -1923,7 +1985,7 @@ mod hub_tests {
     #[test]
     fn a_repeated_export_answers_with_the_first_record() {
         let (mut hub, i) = exported_guest();
-        let first = super::export_record(&mut hub, i, true, Default::default()).unwrap();
+        let first = hub.export(i, true, Default::default()).unwrap();
         let since = hub.guests[i].handover.as_ref().unwrap().since;
         hub.ticks += 50;
         {
@@ -1932,7 +1994,7 @@ mod hub_tests {
         }
         hub.guests.update(i, |g| g.position[0] += 4.0);
         for freeze in [true, false] {
-            let again = super::export_record(&mut hub, i, freeze, Default::default()).unwrap();
+            let again = hub.export(i, freeze, Default::default()).unwrap();
             assert_eq!(
                 serde_json::to_string(&again).unwrap(),
                 serde_json::to_string(&first).unwrap()
@@ -1945,7 +2007,7 @@ mod hub_tests {
         assert_eq!(reply["record"], first);
         // Once it is over, a new freeze is a new hand-over.
         hub.guests.update(i, |g| g.handover = None);
-        let next = super::export_record(&mut hub, i, true, Default::default()).unwrap();
+        let next = hub.export(i, true, Default::default()).unwrap();
         assert_ne!(next["handover"], first["handover"]);
         assert_eq!(next["position"][0], 14.5);
     }
@@ -1955,7 +2017,7 @@ mod hub_tests {
     #[test]
     fn a_frozen_player_is_not_kicked_for_floating() {
         let (mut hub, i) = exported_guest();
-        super::export_record(&mut hub, i, true, Default::default()).unwrap();
+        hub.export(i, true, Default::default()).unwrap();
         {
             let value = true;
             hub.guests.update(i, |g| g.client_is_floating = value);
@@ -1965,7 +2027,7 @@ mod hub_tests {
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
         for _ in 0..200 {
-            hub.drain_packets(&mut ctx);
+            hub.hub.drain_packets(&mut ctx, &hub.slab);
         }
         assert_eq!(hub.guests[i].above_ground_ticks, 0);
         assert!(hub.guests[i].left_reason.is_empty(), "not kicked");
@@ -1978,7 +2040,7 @@ mod hub_tests {
     fn a_frozen_player_keeps_acknowledging_chat() {
         use sunrise_protocol::packets::play::{Chat, ChatAck, LastSeenUpdate, Serverbound};
         let (mut hub, i) = exported_guest();
-        super::export_record(&mut hub, i, true, Default::default()).unwrap();
+        hub.export(i, true, Default::default()).unwrap();
         hub.guests.update(i, |g| {
             // One message sent to the player: the window's 21st entry. The ack that
             // comes first drops the oldest, so the message is at index 19 when the
@@ -2014,30 +2076,30 @@ mod hub_tests {
     // ---- player-release ------------------------------------------------------
 
     /// A watcher and a placed player frozen for a hand-over, and the hand-over's id.
-    fn frozen_with_a_watcher() -> (Hub, Receiver<Out>, Receiver<Out>, String) {
+    fn frozen_with_a_watcher() -> (Rig, Receiver<Out>, Receiver<Out>, String) {
         let mut hub = hub();
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
-        let (mut mover, mine) = guest(2, UUID_N, "Mover");
+        hub.push(watcher);
+        let (mut mover, mine) = hub.guest(2, UUID_N, "Mover");
         mover.placed = true;
-        hub.guests.push(mover, &mut ThreadSlab);
+        hub.push(mover);
         hub.ticks = 50;
-        let record = super::export_record(&mut hub, 1, true, Default::default()).unwrap();
+        let record = hub.export(1, true, Default::default()).unwrap();
         let handover = record["handover"].as_str().unwrap().to_owned();
         let _ = (ids(&seen), ids(&mine));
         (hub, seen, mine, handover)
     }
 
-    fn poll(hub: &mut Hub) -> Vec<crate::lan::hub::HostEvent> {
+    fn poll(hub: &mut Rig) -> Vec<crate::lan::hub::HostEvent> {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
-        hub.poll(&mut ctx, &mut ThreadSlab)
+        hub.poll(&mut ctx)
     }
 
-    fn left_events(hub: &mut Hub) -> Vec<Guest> {
+    fn left_events(hub: &mut Rig) -> Vec<Guest> {
         poll(hub)
             .into_iter()
             .filter_map(|e| match e {
@@ -2051,7 +2113,7 @@ mod hub_tests {
     #[test]
     fn a_moved_player_leaves_the_world_without_the_leave_line_and_is_not_saved() {
         let (mut hub, seen, mine, h) = frozen_with_a_watcher();
-        let reply = super::release_request(&mut hub, &format!("{UUID} {h} moved"), &mut ThreadSlab);
+        let reply = hub.release(&format!("{UUID} {h} moved"));
         assert_eq!(
             reply,
             serde_json::json!({"ok": true, "released": "moved", "announced": false})
@@ -2072,11 +2134,7 @@ mod hub_tests {
     #[test]
     fn a_moved_player_can_be_announced_as_leaving() {
         let (mut hub, seen, _mine, h) = frozen_with_a_watcher();
-        let reply = super::release_request(
-            &mut hub,
-            &format!("{UUID} {h} moved announce"),
-            &mut ThreadSlab,
-        );
+        let reply = hub.release(&format!("{UUID} {h} moved announce"));
         assert_eq!(reply["announced"], true);
         assert!(ids(&seen).contains(&id::SYSTEM_CHAT));
     }
@@ -2084,7 +2142,7 @@ mod hub_tests {
     #[test]
     fn an_aborted_hand_over_lets_the_player_go_on_as_it_was() {
         let (mut hub, seen, mine, h) = frozen_with_a_watcher();
-        let reply = super::release_request(&mut hub, &format!("{UUID} {h} abort"), &mut ThreadSlab);
+        let reply = hub.release(&format!("{UUID} {h} abort"));
         assert_eq!(reply, serde_json::json!({"ok": true, "released": "abort"}));
         assert_eq!(hub.guests.len(), 2);
         assert!(hub.guests[1].handover.is_none() && hub.guests[1].placed);
@@ -2092,7 +2150,7 @@ mod hub_tests {
         assert_eq!(ids(&mine), Vec::<i32>::new());
         assert!(left_events(&mut hub).is_empty());
         // The hand-over is over: a late `moved` for it is refused.
-        let reply = super::release_request(&mut hub, &format!("{UUID} {h} moved"), &mut ThreadSlab);
+        let reply = hub.release(&format!("{UUID} {h} moved"));
         assert!(reply["error"].is_string(), "{reply}");
         assert_eq!(hub.guests.len(), 2);
     }
@@ -2105,8 +2163,7 @@ mod hub_tests {
         let rest: String = h.chars().skip(1).collect();
         let other = format!("{}{rest}", if h.starts_with('0') { '1' } else { '0' });
         for how in ["moved", "abort"] {
-            let reply =
-                super::release_request(&mut hub, &format!("{UUID} {other} {how}"), &mut ThreadSlab);
+            let reply = hub.release(&format!("{UUID} {other} {how}"));
             assert!(
                 reply["error"]
                     .as_str()
@@ -2128,8 +2185,7 @@ mod hub_tests {
             hub.guests.update(1, |g| g.handover = value);
         }
         for how in ["moved", "abort"] {
-            let reply =
-                super::release_request(&mut hub, &format!("{UUID} {h} {how}"), &mut ThreadSlab);
+            let reply = hub.release(&format!("{UUID} {h} {how}"));
             assert!(
                 reply["error"]
                     .as_str()
@@ -2139,11 +2195,7 @@ mod hub_tests {
             );
         }
         // Not connected at all.
-        let reply = super::release_request(
-            &mut hub,
-            &format!("00000000000000000000000000000001 {h} moved"),
-            &mut ThreadSlab,
-        );
+        let reply = hub.release(&format!("00000000000000000000000000000001 {h} moved"));
         assert!(reply["error"].is_string());
         assert_eq!(hub.guests.len(), 2);
         assert_eq!(ids(&seen), Vec::<i32>::new());
@@ -2164,7 +2216,7 @@ mod hub_tests {
             format!("{UUID} {h} abort announce"),
             format!("{UUID} {h} moved announce now"),
         ] {
-            let reply = super::release_request(&mut hub, &args, &mut ThreadSlab);
+            let reply = hub.release(&args);
             assert!(reply["error"].is_string(), "{args:?} gave {reply}");
         }
         assert!(
@@ -2182,7 +2234,7 @@ mod hub_tests {
         hub.ticks = since + super::Settings::default().max_freeze_ticks;
         assert!(poll(&mut hub).iter().any(|e| is_warn(e, "frozen")));
         assert!(hub.guests[1].handover.is_none());
-        let reply = super::release_request(&mut hub, &format!("{UUID} {h} moved"), &mut ThreadSlab);
+        let reply = hub.release(&format!("{UUID} {h} moved"));
         assert!(
             reply["error"].as_str().unwrap().contains("freeze ran out"),
             "{reply}"
@@ -2201,7 +2253,7 @@ mod hub_tests {
             let value = true;
             hub.guests.update(1, |g| g.dead = value);
         }
-        let reply = super::release_request(&mut hub, &format!("{UUID} {h} moved"), &mut ThreadSlab);
+        let reply = hub.release(&format!("{UUID} {h} moved"));
         assert!(reply["error"].as_str().unwrap().contains("died"), "{reply}");
         assert_eq!(hub.guests.len(), 2);
         assert!(
@@ -2224,25 +2276,21 @@ mod hub_tests {
             g
         };
         // Placed in the level in place.
-        let (mut placed, _a) = guest(1, 1, "Placed");
+        let (mut placed, _a) = hub.guest(1, 1, "Placed");
         placed.placed = true;
-        hub.guests
-            .push(overworld(placed, [8.0, 64.0, 8.0]), &mut ThreadSlab);
+        hub.push(overworld(placed, [8.0, 64.0, 8.0]));
         // Held: sent the level too, so the level must be loaded around it.
-        let (mut held, _b) = guest(2, 2, "Held");
+        let (mut held, _b) = hub.guest(2, 2, "Held");
         held.held = true;
-        hub.guests
-            .push(overworld(held, [100.5, 64.0, -3.0]), &mut ThreadSlab);
+        hub.push(overworld(held, [100.5, 64.0, -3.0]));
         // Neither (still logging in): nothing to load for it.
-        let (idle, _c) = guest(3, 3, "Idle");
-        hub.guests
-            .push(overworld(idle, [500.0, 64.0, 500.0]), &mut ThreadSlab);
+        let (idle, _c) = hub.guest(3, 3, "Idle");
+        hub.push(overworld(idle, [500.0, 64.0, 500.0]));
         // Placed in another level.
-        let (mut elsewhere, _d) = guest(4, 4, "Elsewhere");
+        let (mut elsewhere, _d) = hub.guest(4, 4, "Elsewhere");
         elsewhere.placed = true;
         elsewhere.dimension = "minecraft:the_nether".into();
-        hub.guests
-            .push(overworld(elsewhere, [900.0, 64.0, 900.0]), &mut ThreadSlab);
+        hub.push(overworld(elsewhere, [900.0, 64.0, 900.0]));
         assert_eq!(
             hub.loading_chunks(|_| true).collect::<Vec<_>>(),
             vec![(0, 0), (6, -1)]
@@ -2257,15 +2305,11 @@ mod hub_tests {
     #[test]
     fn a_dropped_held_player_keeps_how_its_connection_really_ended() {
         let mut hub = hub();
-        let (mut held, _rx) = guest(2, UUID_N, "Held");
+        let (mut held, _rx) = hub.guest(2, UUID_N, "Held");
         held.held = true;
-        hub.guests.push(held, &mut ThreadSlab);
+        hub.push(held);
         assert!(super::drop_request(&mut hub, UUID)["ok"] == true);
-        let gone = hub.remove_guest(
-            0,
-            "Invalid packet 0: unexpected end of data",
-            &mut ThreadSlab,
-        );
+        let gone = hub.remove_guest(0, "Invalid packet 0: unexpected end of data");
         assert_eq!(
             gone.left_reason,
             "dropped before its hand-over (the connection ended: Invalid packet 0: unexpected end of data)"
@@ -2275,14 +2319,10 @@ mod hub_tests {
     #[test]
     fn a_held_player_whose_connection_ends_by_itself_logs_the_real_reason() {
         let mut hub = hub();
-        let (mut held, _rx) = guest(2, UUID_N, "Held");
+        let (mut held, _rx) = hub.guest(2, UUID_N, "Held");
         held.held = true;
-        hub.guests.push(held, &mut ThreadSlab);
-        let gone = hub.remove_guest(
-            0,
-            "Invalid packet 0: unexpected end of data",
-            &mut ThreadSlab,
-        );
+        hub.push(held);
+        let gone = hub.remove_guest(0, "Invalid packet 0: unexpected end of data");
         assert_eq!(gone.left_reason, "Invalid packet 0: unexpected end of data");
     }
 
@@ -2290,28 +2330,28 @@ mod hub_tests {
     #[test]
     fn a_placed_player_keeps_the_reason_it_was_kicked_with() {
         let mut hub = hub();
-        let (mut placed, _rx) = guest(2, UUID_N, "Placed");
+        let (mut placed, _rx) = hub.guest(2, UUID_N, "Placed");
         placed.placed = true;
         placed.left_reason = "Timed out".into();
-        hub.guests.push(placed, &mut ThreadSlab);
-        let gone = hub.remove_guest(0, "Disconnected", &mut ThreadSlab);
+        hub.push(placed);
+        let gone = hub.remove_guest(0, "Disconnected");
         assert_eq!(gone.left_reason, "Timed out");
     }
 
     // ---- the held player's limits and its picture of the others ------------
 
     /// A held player held under the hub's own settings.
-    fn held_with_a_watcher(settings: super::Settings) -> (Hub, Receiver<Out>, Receiver<Out>) {
+    fn held_with_a_watcher(settings: super::Settings) -> (Rig, Receiver<Out>, Receiver<Out>) {
         let mut hub = hub();
         hub.transfers = Some(super::Transfers::new(settings));
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
+        hub.push(watcher);
         table(&hub)
             .expect(2, Duration::from_secs(10), Instant::now())
             .unwrap();
-        let (newcomer, mine) = guest(2, 2, "Newcomer");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        let (newcomer, mine) = hub.guest(2, 2, "Newcomer");
+        hub.push(newcomer);
         login_starts(&mut hub, 2);
         place(&mut hub, 2);
         assert!(hub.guests[1].held);
@@ -2333,24 +2373,12 @@ mod hub_tests {
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
         hub.ticks = hub.guests[1].held_since + 38;
-        assert!(
-            !hub.poll(&mut ctx, &mut ThreadSlab)
-                .iter()
-                .any(|e| is_warn(e, "dropped"))
-        );
-        assert!(
-            hub.poll(&mut ctx, &mut ThreadSlab)
-                .iter()
-                .any(|e| is_warn(e, "dropped"))
-        );
+        assert!(!hub.poll(&mut ctx).iter().any(|e| is_warn(e, "dropped")));
+        assert!(hub.poll(&mut ctx).iter().any(|e| is_warn(e, "dropped")));
         // The guest stays until its connection closes: no second kick.
         assert_eq!(hub.guests.len(), 2);
         for _ in 0..5 {
-            assert!(
-                !hub.poll(&mut ctx, &mut ThreadSlab)
-                    .iter()
-                    .any(|e| is_warn(e, "dropped"))
-            );
+            assert!(!hub.poll(&mut ctx).iter().any(|e| is_warn(e, "dropped")));
         }
     }
 
@@ -2359,8 +2387,8 @@ mod hub_tests {
     #[test]
     fn a_held_player_hears_of_the_players_who_join_and_leave() {
         let (mut hub, seen, mine) = held_with_a_watcher(super::Settings::default());
-        let (late, _late_rx) = guest(3, 3, "Late");
-        hub.guests.push(late, &mut ThreadSlab);
+        let (late, _late_rx) = hub.guest(3, 3, "Late");
+        hub.push(late);
         place(&mut hub, 3);
         let told = ids(&mine);
         assert!(told.contains(&id::PLAYER_INFO_UPDATE), "{told:?}");
@@ -2370,7 +2398,7 @@ mod hub_tests {
         );
         let _ = ids(&seen);
         let i = hub.guests.iter().position(|g| g.uuid == 1).unwrap();
-        hub.remove_guest(i, "Disconnected", &mut ThreadSlab);
+        hub.remove_guest(i, "Disconnected");
         let told = ids(&mine);
         assert!(told.contains(&id::PLAYER_INFO_REMOVE), "{told:?}");
         assert!(told.contains(&id::REMOVE_ENTITIES), "{told:?}");
@@ -2387,19 +2415,19 @@ mod hub_tests {
 
     /// The record of the exported guest, and a second hub in which the same player is held
     /// (with a placed watcher), ready to take it.
-    fn held_in_a_second_hub() -> (serde_json::Value, Hub, Receiver<Out>, Receiver<Out>) {
+    fn held_in_a_second_hub() -> (serde_json::Value, Rig, Receiver<Out>, Receiver<Out>) {
         let (mut source, i) = exported_guest();
-        let record = super::export_record(&mut source, i, true, Default::default()).unwrap();
+        let record = source.export(i, true, Default::default()).unwrap();
         let mut hub = hub();
-        let (mut watcher, seen) = guest(1, 1, "Watcher");
+        let (mut watcher, seen) = hub.guest(1, 1, "Watcher");
         watcher.placed = true;
-        hub.guests.push(watcher, &mut ThreadSlab);
+        hub.push(watcher);
         assert_eq!(
             super::expect_request(&mut hub, UUID, Instant::now())["ok"],
             true
         );
-        let (newcomer, mine) = guest(2, UUID_N, "Alex");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        let (newcomer, mine) = hub.guest(2, UUID_N, "Alex");
+        hub.push(newcomer);
         login_starts(&mut hub, UUID_N);
         place(&mut hub, 2);
         let _ = (ids(&seen), ids(&mine));
@@ -2410,7 +2438,7 @@ mod hub_tests {
     /// import, then the placing unless `"place": false`. The catalog has vanilla's bounds of the
     /// attributes the record's values are checked against.
     fn import_player(
-        hub: &mut Hub,
+        hub: &mut Rig,
         uuid: u128,
         request: &serde_json::Value,
     ) -> Result<crate::lan::import::Imported, String> {
@@ -2420,7 +2448,7 @@ mod hub_tests {
     /// [`import_player`] with `max_health` bounded at `max_health`, as a mod
     /// that widened it leaves the catalog (#3728).
     fn import_player_with(
-        hub: &mut Hub,
+        hub: &mut Rig,
         max_health: f64,
         uuid: u128,
         request: &serde_json::Value,
@@ -2436,16 +2464,24 @@ mod hub_tests {
             "entities": {},
         }))
         .unwrap();
-        let done = crate::lan::import::import_player(hub, &attributes, uuid, request, level)?;
+        let done = crate::lan::import::import_player(
+            &mut hub.hub,
+            &attributes,
+            uuid,
+            request,
+            level,
+            &mut hub.slab,
+        )?;
         if done.place {
-            hub.confirm_arrival(uuid, done.handover)?;
+            hub.hub
+                .confirm_arrival(uuid, done.handover, &mut hub.slab)?;
         }
         Ok(done)
     }
 
     /// `player-confirm` as the game runs it, without the disk. A request of the unique id alone
     /// is given the held player's hand-over id, as a proxy would.
-    fn confirm(hub: &mut Hub, args: &str) -> serde_json::Value {
+    fn confirm(hub: &mut Rig, args: &str) -> serde_json::Value {
         let mut args = args.to_owned();
         if let [one] = args.split_whitespace().collect::<Vec<_>>().as_slice()
             && let Some(id) = super::parse_uuid(one)
@@ -2455,7 +2491,7 @@ mod hub_tests {
             args = format!("{one} {}", super::handover_text(id));
         }
         match super::confirm_args(hub, &args) {
-            Ok((uuid, id)) => match hub.confirm_arrival(uuid, id) {
+            Ok((uuid, id)) => match hub.hub.confirm_arrival(uuid, id, &mut hub.slab) {
                 Ok(announced) => {
                     serde_json::json!({ "ok": true, "placed": true, "announced": announced })
                 }
@@ -2483,7 +2519,7 @@ mod hub_tests {
                     g.effects.add(speed.clone());
                 }
             });
-            let record = super::export_record(&mut source, i, true, Default::default()).unwrap();
+            let record = source.export(i, true, Default::default()).unwrap();
             hub.guests.update(1, |g| {
                 let at = g.position;
                 let body = g.build_motion(&motion, at);
@@ -2498,21 +2534,25 @@ mod hub_tests {
                 }
             });
             let done = crate::lan::import::import_player(
-                &mut hub,
+                &mut hub.hub,
                 motion.attributes(),
                 UUID_N,
                 &serde_json::json!({ "record": record, "place": false, "parts": ["effects"] }),
                 None,
+                &mut hub.slab,
             )
             .unwrap();
             let i = hub.imported_arrival(UUID_N, done.handover).unwrap();
             playerdata::save_now(
                 &hub.guests[i],
+                hub.slab.record(hub.guests[i].player).unwrap().view(),
                 world.path(),
                 &crate::items::Items::default(),
             )
             .unwrap();
-            hub.confirm_arrival(UUID_N, done.handover).unwrap();
+            hub.hub
+                .confirm_arrival(UUID_N, done.handover, &mut hub.slab)
+                .unwrap();
             let saved = crate::save::read_dat(&playerdata::path(world.path(), UUID_N)).unwrap();
             let mut level = crate::save::Level::default();
             level.read_player(&saved);
@@ -2566,11 +2606,12 @@ mod hub_tests {
             std::ptr::from_ref(body)
         });
         let done = crate::lan::import::import_player(
-            &mut hub,
+            &mut hub.hub,
             motion.attributes(),
             UUID_N,
             &serde_json::json!({ "record": record, "place": false }),
             None,
+            &mut hub.slab,
         )
         .unwrap();
         let i = hub.imported_arrival(UUID_N, done.handover).unwrap();
@@ -2582,11 +2623,14 @@ mod hub_tests {
         let world = tempfile::tempdir().unwrap();
         playerdata::save_now(
             &hub.guests[i],
+            hub.slab.record(hub.guests[i].player).unwrap().view(),
             world.path(),
             &crate::items::Items::default(),
         )
         .unwrap();
-        hub.confirm_arrival(UUID_N, done.handover).unwrap();
+        hub.hub
+            .confirm_arrival(UUID_N, done.handover, &mut hub.slab)
+            .unwrap();
         let saved = crate::save::read_dat(&playerdata::path(world.path(), UUID_N)).unwrap();
         let mut read =
             crate::motion::PlayerMotion::new(&motion, sunrise_core::geometry::Vec3::ZERO);
@@ -2605,12 +2649,10 @@ mod hub_tests {
         let g = &hub.guests[1];
         assert!(g.placed && !g.held && g.handover.is_none());
         // The whole player: the compound a save would write is the same one.
-        assert_eq!(
-            crate::lan::playerdata::player_tag(g, &Default::default()),
-            crate::lan::playerdata::player_tag(&source.guests[i], &Default::default())
-        );
+        assert_eq!(hub.tag_of(g), source.tag_of(&source.guests[i]));
         assert_eq!(g.position, [10.5, 70.0, -3.25]);
-        assert_eq!((g.xp_level, g.food, g.game_mode, g.selected), (7, 12, 1, 3));
+        let selected = hub.slab.record(g.player).unwrap().selected;
+        assert_eq!((g.xp_level, g.food, g.game_mode, selected), (7, 12, 1, 3));
         // The player already there is told it has come, as for a login.
         let told = ids(&seen);
         assert!(told.contains(&id::SYSTEM_CHAT), "{told:?}");
@@ -2646,11 +2688,12 @@ mod hub_tests {
         let g = &hub.guests[1];
         // Only the inventory came; the position, health, experience and mode are the held player's own.
         assert_eq!((g.position, g.health, g.xp_level, g.game_mode), before);
+        let record = hub.slab.record(g.player).unwrap();
         assert!(
-            g.inventory[0].is_some(),
+            record.inventory[0].is_some(),
             "the stone came with the inventory"
         );
-        assert_eq!(g.selected, 3);
+        assert_eq!(record.selected, 3);
         assert!(
             g.placed && !g.held,
             "a partial import still lets the player in"
@@ -2714,17 +2757,13 @@ mod hub_tests {
             "announce not a bool",
             serde_json::json!({ "record": record, "announce": "yes" }),
         ));
-        let before = crate::lan::playerdata::player_tag(&hub.guests[1], &Default::default());
+        let before = hub.tag_of(&hub.guests[1]);
         for (what, request) in &cases {
             let error = import_player(&mut hub, UUID_N, request).expect_err(what);
             assert!(!error.is_empty(), "{what}");
             let g = &hub.guests[1];
             assert!(g.held && !g.placed, "{what}: the player must still be held");
-            assert_eq!(
-                crate::lan::playerdata::player_tag(g, &Default::default()),
-                before,
-                "{what}: nothing may change"
-            );
+            assert_eq!(hub.tag_of(g), before, "{what}: nothing may change");
         }
         assert_eq!(ids(&seen), Vec::<i32>::new());
         assert_eq!(ids(&mine), Vec::<i32>::new());
@@ -2737,7 +2776,7 @@ mod hub_tests {
         source
             .guests
             .update(i, |g| g.dimension = "test:pocket".into());
-        let record = super::export_record(&mut source, i, true, Default::default()).unwrap();
+        let record = source.export(i, true, Default::default()).unwrap();
         let (_, mut hub, _seen, _mine) = held_in_a_second_hub();
         let request = serde_json::json!({ "record": record, "parts": ["position"] });
         // The held player is in the Overworld.
@@ -2803,7 +2842,7 @@ mod hub_tests {
 
     fn import_without_placing(
         request_extra: serde_json::Value,
-    ) -> (Hub, Receiver<Out>, Receiver<Out>) {
+    ) -> (Rig, Receiver<Out>, Receiver<Out>) {
         let (record, mut hub, seen, mine) = held_in_a_second_hub();
         let mut request = serde_json::json!({ "record": record, "place": false });
         for (k, v) in request_extra.as_object().unwrap() {
@@ -2914,7 +2953,7 @@ mod hub_tests {
             (Some(true), Some(false))
         );
         assert!(matches!(mine.try_recv(), Ok(Out::Disconnect(_))));
-        let gone = hub.remove_guest(1, "dropped", &mut ThreadSlab);
+        let gone = hub.remove_guest(1, "dropped");
         assert!(
             gone.held && !gone.placed && !gone.released,
             "never placed: the game saves nothing"
@@ -2976,7 +3015,7 @@ mod hub_tests {
         let mut next = 100;
         let mut ctx = tick_context(&mut world, &border, &mut next);
         hub.ticks = hub.guests[1].held_since + super::Settings::default().max_hold_ticks - 1;
-        let events = hub.poll(&mut ctx, &mut ThreadSlab);
+        let events = hub.poll(&mut ctx);
         assert!(events.iter().any(|e| is_warn(e, "dropped")));
         assert!(matches!(mine.try_recv(), Ok(Out::Disconnect(_))));
         assert_eq!(ids(&seen), Vec::<i32>::new());
@@ -3000,17 +3039,16 @@ mod hub_tests {
         // What the target's file gave the held player: items in slots the record leaves empty,
         // in the armour and the off hand, and an ender chest item.
         {
-            hub.guests.update(1, |g| {
-                g.inventory[5] = Some(stack("minecraft:dirt", 3));
-                g.inventory[20] = Some(stack("minecraft:cobblestone", 9));
-                g.armor[0] = Some(stack("minecraft:iron_boots", 1));
-                g.offhand = Some(stack("minecraft:shield", 1));
-                g.equipment.set(
-                    sunrise_items::equipment::BODY,
-                    Some(stack("minecraft:diamond", 1)),
-                );
-                g.ender_items[0] = Some(stack("minecraft:diamond", 2));
-            });
+            let g = hub.record(1);
+            g.inventory[5] = Some(stack("minecraft:dirt", 3));
+            g.inventory[20] = Some(stack("minecraft:cobblestone", 9));
+            g.armor[0] = Some(stack("minecraft:iron_boots", 1));
+            g.offhand = Some(stack("minecraft:shield", 1));
+            g.equipment.set(
+                sunrise_items::equipment::BODY,
+                Some(stack("minecraft:diamond", 1)),
+            );
+            g.ender[0] = Some(stack("minecraft:diamond", 2));
         }
         import_player(
             &mut hub,
@@ -3018,7 +3056,7 @@ mod hub_tests {
             &serde_json::json!({ "record": record, "place": false }),
         )
         .unwrap();
-        let g = &hub.guests[1];
+        let g = hub.slab.record(hub.guests[1].player).unwrap();
         // The exported player had only the stone in slot 0.
         assert_eq!(
             g.inventory[0].as_ref().map(|s| (&*s.item, s.count)),
@@ -3034,11 +3072,11 @@ mod hub_tests {
         assert!(g.offhand.is_none(), "the old off hand item stayed");
         assert!(g.equipment.is_empty(), "the old body or saddle item stayed");
         assert!(
-            g.ender_items.iter().all(Option::is_none),
+            g.ender.iter().all(Option::is_none),
             "the old ender chest stayed"
         );
         // And what the client is told is that inventory: the window content has no dirt.
-        let items = (0..46).filter(|&s| g.menu_slot(s).is_some()).count();
+        let items = (0..46).filter(|&s| g.view().menu_slot(s).is_some()).count();
         assert_eq!(items, 1, "the inventory menu holds the stone only");
     }
 
@@ -3047,23 +3085,21 @@ mod hub_tests {
     fn an_inventory_that_is_not_imported_keeps_the_targets_items() {
         use crate::items::ItemStack;
         let (record, mut hub, _seen, _mine) = held_in_a_second_hub();
-        hub.guests.update(1, |g| {
-            g.inventory[5] = Some(ItemStack {
-                item: std::sync::Arc::from("minecraft:dirt"),
-                count: 3,
-                damage: 0,
-                extra: None,
-            });
+        hub.record(1).inventory[5] = Some(ItemStack {
+            item: std::sync::Arc::from("minecraft:dirt"),
+            count: 3,
+            damage: 0,
+            extra: None,
         });
         let request =
             serde_json::json!({ "record": record, "parts": ["experience"], "place": false });
         import_player(&mut hub, UUID_N, &request).unwrap();
         assert!(
-            hub.guests[1].inventory[5].is_some(),
+            hub.record(1).inventory[5].is_some(),
             "the target's dirt must stay"
         );
         assert!(
-            hub.guests[1].inventory[0].is_none(),
+            hub.record(1).inventory[0].is_none(),
             "the record's stone must not come"
         );
     }
@@ -3079,7 +3115,7 @@ mod hub_tests {
             g.abilities.flying_speed = 0.2;
             g.abilities.walking_speed = 0.3;
         });
-        let record = super::export_record(&mut source, i, true, Default::default()).unwrap();
+        let record = source.export(i, true, Default::default()).unwrap();
         let (_, mut hub, _seen, _mine) = held_in_a_second_hub();
         let kept = hub.guests.update(1, |g| {
             g.game_mode = 3;
@@ -3126,7 +3162,7 @@ mod hub_tests {
             g.game_mode = 3;
             g.abilities.update_for_mode(3);
         });
-        let record = super::export_record(&mut source, i, true, Default::default()).unwrap();
+        let record = source.export(i, true, Default::default()).unwrap();
         let (_, mut hub, seen, mine) = held_in_a_second_hub();
         assert_eq!(hub.guests[1].game_mode, 0);
         import_player(
@@ -3200,10 +3236,10 @@ mod hub_tests {
             }
             g.saved = Some(extra);
         });
-        super::export_record(&mut source, i, true, Default::default()).unwrap()
+        source.export(i, true, Default::default()).unwrap()
     }
 
-    fn held_for(record: &serde_json::Value) -> (Hub, Receiver<Out>, Receiver<Out>) {
+    fn held_for(record: &serde_json::Value) -> (Rig, Receiver<Out>, Receiver<Out>) {
         let (_, hub, seen, mine) = held_in_a_second_hub();
         let _ = record;
         (hub, seen, mine)
@@ -3228,7 +3264,7 @@ mod hub_tests {
             (body.fall_distance, body.velocity),
             (2.5, [0.25, 0.0, -0.125])
         );
-        let tag = crate::lan::playerdata::player_tag(g, &Default::default());
+        let tag = hub.tag_of(g);
         assert_eq!(number(tag.get("SunriseTest")), Some(7));
         assert_eq!(number(tag.get("Air")), Some(40));
         assert_eq!(number(tag.get("Fire")), Some(100));
@@ -3305,17 +3341,13 @@ mod hub_tests {
         for (what, spoil) in cases {
             let (mut source, i) = exported_guest();
             source.guests.update(i, spoil);
-            let record = super::export_record(&mut source, i, true, Default::default()).unwrap();
+            let record = source.export(i, true, Default::default()).unwrap();
             let (_, mut hub, seen, _mine) = held_in_a_second_hub();
-            let before = crate::lan::playerdata::player_tag(&hub.guests[1], &Default::default());
+            let before = hub.tag_of(&hub.guests[1]);
             let error = import_player(&mut hub, UUID_N, &serde_json::json!({ "record": record }))
                 .expect_err(what);
             assert!(error.starts_with("the record"), "{what}: {error}");
-            assert_eq!(
-                crate::lan::playerdata::player_tag(&hub.guests[1], &Default::default()),
-                before,
-                "{what}"
-            );
+            assert_eq!(hub.tag_of(&hub.guests[1]), before, "{what}");
             assert!(hub.guests[1].held && !hub.guests[1].imported, "{what}");
             assert_eq!(ids(&seen), Vec::<i32>::new(), "{what}");
         }
@@ -3328,7 +3360,7 @@ mod hub_tests {
     fn a_record_past_vanillas_health_imports_where_the_bounds_are_widened() {
         let (mut source, i) = exported_guest();
         source.guests.update(i, |g| g.health = 5000.0);
-        let record = super::export_record(&mut source, i, true, Default::default()).unwrap();
+        let record = source.export(i, true, Default::default()).unwrap();
         let request = serde_json::json!({ "record": record });
         let (_, mut hub, _seen, _mine) = held_in_a_second_hub();
         assert!(import_player(&mut hub, UUID_N, &request).is_err());
@@ -3343,7 +3375,7 @@ mod hub_tests {
         let (source_record, mut hub, _seen, _mine) = held_in_a_second_hub();
         // A read (an export without freeze) is not a hand-over.
         let (mut source, i) = exported_guest();
-        let read = super::export_record(&mut source, i, false, Default::default()).unwrap();
+        let read = source.export(i, false, Default::default()).unwrap();
         let error =
             import_player(&mut hub, UUID_N, &serde_json::json!({ "record": read })).unwrap_err();
         assert!(error.contains("no hand-over id"), "{error}");
@@ -3456,24 +3488,24 @@ mod hub_tests {
     fn held_with_a_record_at(
         at: [f64; 3],
         center: Option<(i32, i32)>,
-    ) -> (serde_json::Value, Hub, Receiver<Out>) {
+    ) -> (serde_json::Value, Rig, Receiver<Out>) {
         held_with_a_record_of(|g| g.position = at, center)
     }
 
     fn held_with_a_record_of(
         source_player: impl FnOnce(&mut Guest),
         center: Option<(i32, i32)>,
-    ) -> (serde_json::Value, Hub, Receiver<Out>) {
+    ) -> (serde_json::Value, Rig, Receiver<Out>) {
         let (mut source, i) = exported_guest();
         source.guests.update(i, source_player);
-        let record = super::export_record(&mut source, i, true, Default::default()).unwrap();
+        let record = source.export(i, true, Default::default()).unwrap();
         let mut hub = hub();
         assert_eq!(
             super::expect_request(&mut hub, UUID, Instant::now())["ok"],
             true
         );
-        let (newcomer, mine) = guest(2, UUID_N, "Alex");
-        hub.guests.push(newcomer, &mut ThreadSlab);
+        let (newcomer, mine) = hub.guest(2, UUID_N, "Alex");
+        hub.push(newcomer);
         login_starts(&mut hub, UUID_N);
         place(&mut hub, 2);
         {
@@ -3760,7 +3792,7 @@ mod hub_tests {
     #[test]
     fn a_place_that_is_not_one_is_refused_and_nothing_changes() {
         let (record, mut hub, mine) = held_with_a_record_at([10.5, 70.0, -3.25], Some((0, 0)));
-        let before = crate::lan::playerdata::player_tag(&hub.guests[0], &Default::default());
+        let before = hub.tag_of(&hub.guests[0]);
         let place = hub.guests[0].position;
         let with = |extra: serde_json::Value| {
             let mut r = serde_json::json!({ "record": record.clone(), "place": false });
@@ -3817,11 +3849,7 @@ mod hub_tests {
                 "{what}: the player must still be held and not imported"
             );
             assert_eq!(g.position, place, "{what}");
-            assert_eq!(
-                crate::lan::playerdata::player_tag(g, &Default::default()),
-                before,
-                "{what}: nothing may change"
-            );
+            assert_eq!(hub.tag_of(g), before, "{what}: nothing may change");
         }
         assert_eq!(
             ids(&mine),

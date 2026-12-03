@@ -26,7 +26,7 @@ impl ServerGame<'_> {
         Some(match read {
             PlayerRead::Acting { .. } => return self.attack_strength_scale_at(lp, partial),
             PlayerRead::Guest(guest) => {
-                let (ticks, speed) = self.guest_attack_charge(guest)?;
+                let (ticks, speed) = self.guest_attack_charge(guest.row)?;
                 ((ticks as f32 + partial) / delay(speed)).clamp(0.0, 1.0)
             }
         })
@@ -40,7 +40,7 @@ impl ServerGame<'_> {
     ) -> Option<f32> {
         Some(delay(match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { .. } => self.main_hand_attack_speed(lp),
-            PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.1,
+            PlayerRead::Guest(guest) => self.guest_attack_charge(guest.row)?.1,
         }))
     }
 
@@ -56,7 +56,7 @@ impl ServerGame<'_> {
         }
         Some(match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { .. } => lp.pl.attack_ticks,
-            PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.0,
+            PlayerRead::Guest(guest) => self.guest_attack_charge(guest.row)?.0,
         })
     }
 
@@ -252,10 +252,11 @@ pub(in crate::game) mod tests {
                 sword.enchant("minecraft:knockback", 2);
                 sword.enchant("minecraft:fire_aspect", 1);
                 let host = game.server.lan.as_mut().unwrap();
-                host.hub.update_guest(conn, |g| {
-                    g.inventory[g.selected] = Some(sword);
-                    g.on_ground = false;
-                });
+                let key = host.hub.guest(conn).unwrap().player;
+                host.hub.update_guest(conn, |g| g.on_ground = false);
+                let record = game.server.players.get_mut(key).unwrap().parts();
+                let slot = *record.selected;
+                record.items.inventory[slot] = Some(sword);
                 game.as_player(lp, conn, |g, lp| {
                     g.put_equipment_modifiers(lp);
                     lp.common.pl.player.as_mut().unwrap().fall_distance = 1.0;
@@ -271,7 +272,14 @@ pub(in crate::game) mod tests {
                 assert_eq!(zombie.fire_ticks, 80);
                 assert!(zombie.core.velocity.z > 0.0 && zombie.core.velocity.x == 0.0);
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                assert_eq!(guest.inventory[guest.selected].as_ref().unwrap().damage, 1);
+                let record = game.server.players.get(guest.player).unwrap().view();
+                assert_eq!(
+                    record.items.inventory[record.selected]
+                        .as_ref()
+                        .unwrap()
+                        .damage,
+                    1
+                );
                 assert_eq!(player.attack_strength_ticker(&game.at_ref(lp)), Some(0));
                 assert_eq!(
                     game.as_player(lp, conn, |_, lp| lp.common.pl.swing.current.is_none()),

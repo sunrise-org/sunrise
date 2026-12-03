@@ -90,6 +90,11 @@ fn far_chests(
             Slots::Block(far),
             vec![None; 27],
             None,
+            &mut crate::game::server_side::players::ServerPlayers::new(
+                &mut game.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            ),
         );
     }
     *cancel.lock().unwrap() = Some(ids[0]);

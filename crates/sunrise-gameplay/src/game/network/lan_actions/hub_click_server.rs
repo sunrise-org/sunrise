@@ -1,6 +1,9 @@
+use super::super::lan_crafting::{NO_RECORD, record_view};
 use super::*;
+use crate::game::server_side::players::{ClickRecord, ServerPlayers, ServerPlayersRef};
 use std::cell::RefCell;
 use sunrise_gameplay_common::game::{lan_menu_data::ClickReply, stacked_on_other::Pickup};
+use sunrise_sim::lan::PlayerRecords as _;
 use sunrise_sim::menu::StackedOutcome;
 
 impl crate::game::ServerGame<'_> {
@@ -10,12 +13,15 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn hub_click_run(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
         p: &play::ContainerClick,
         prepared: &RefCell<Option<sunrise_sim::lan::containers::PreparedClick>>,
         answer: Option<&StackedOutcome>,
     ) -> Option<(Vec<ItemStack>, Vec<usize>)> {
         let mut click = prepared.take()?;
-        self.with_lan_lifted(lp, |game, lp, host| {
+        let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
+        let mut record = ClickRecord::copy_of(key, record_view(&self.server.players, lp, key));
+        let outcome = self.with_lan_lifted(lp, |game, lp, host| {
             let at = crate::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -27,10 +33,15 @@ impl crate::game::ServerGame<'_> {
                 answer,
                 click.container_insert_rules().to_vec(),
             );
-            let outcome = host.hub.run_click(&mut click, p, &rules);
-            host.hub.write_click(click, &mut lp.common.lv.world);
+            let outcome = host.hub.run_click(&mut click, p, &rules, &mut record);
+            host.hub
+                .write_click(click, &mut lp.common.lv.world, &mut record);
             outcome
-        })
+        })?;
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        record.land(&mut players.parts(key).expect(NO_RECORD));
+        Some(outcome)
     }
     /// `ServerGamePacketListenerImpl.handleContainerClick` for the guest `conn`. The hub reads
     /// what the click may do and the container it clicks; a pickup the mods listen to is then
@@ -44,12 +55,14 @@ impl crate::game::ServerGame<'_> {
         p: &play::ContainerClick,
     ) -> Option<Vec<ItemStack>> {
         let host = self.server.lan.as_mut()?;
-        let mut prepared = host
-            .hub
-            .prepare_click(conn, p, &lp.common.lv.world, false)?;
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let mut prepared =
+            host.hub
+                .prepare_click(conn, p, &lp.common.lv.world, false, &mut players)?;
         let frozen = if sunrise_gameplay_common::game::stacked_listened() {
             host.hub
-                .stacked_click(&mut prepared, p)
+                .stacked_click(&mut prepared, p, &mut players)
                 .filter(sunrise_gameplay_common::game::stacked_listens_for)
         } else {
             None
@@ -77,10 +90,13 @@ impl crate::game::ServerGame<'_> {
                 route,
                 frozen,
                 move |game, lp| {
+                    let players =
+                        ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl);
                     let (carried, clicked) = game.server.lan.as_ref()?.hub.click_stacks(
                         conn,
                         slot,
                         &lp.common.lv.world,
+                        &players,
                     )?;
                     (carried == stacks.carried && clicked == stacks.clicked).then(|| stacks.clone())
                 },
@@ -101,8 +117,19 @@ impl crate::game::ServerGame<'_> {
                             None,
                             prepared.container_insert_rules().to_vec(),
                         );
+                        let Some(key) = host.hub.guest(conn).map(|g| g.player) else {
+                            return false;
+                        };
+                        let mut record =
+                            ClickRecord::copy_of(key, record_view(&game.server.players, lp, key));
                         host.hub.probe_carried_vanilla_override(
-                            prepared, slot, primary, carried, clicked, &rules,
+                            prepared,
+                            slot,
+                            primary,
+                            carried,
+                            clicked,
+                            &rules,
+                            &mut record,
                         )
                     })
                     .unwrap_or(false)
@@ -114,7 +141,7 @@ impl crate::game::ServerGame<'_> {
                     for key in blocks {
                         game.journal_block_entity(lp, key);
                     }
-                    *outcome_ref.borrow_mut() = game.hub_click_run(lp, p, shared, answer);
+                    *outcome_ref.borrow_mut() = game.hub_click_run(lp, conn, p, shared, answer);
                 },
             );
             if matches!(picked, Pickup::Refused) {
@@ -130,7 +157,7 @@ impl crate::game::ServerGame<'_> {
             for key in blocks {
                 self.journal_block_entity(lp, key);
             }
-            *outcome.borrow_mut() = self.hub_click_run(lp, p, &prepared, None);
+            *outcome.borrow_mut() = self.hub_click_run(lp, conn, p, &prepared, None);
         }
         let (drops, changed) = outcome.into_inner()?;
         self.reply_predicted_menu_click(lp, conn, p, changed);

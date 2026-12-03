@@ -1,5 +1,6 @@
 use super::*;
 use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1 as _;
+use sunrise_sim::lan::GuestView;
 use sunrise_sim::lan::guest::{Guest, LiveGuestView};
 
 impl crate::game::ServerGame<'_> {
@@ -10,7 +11,13 @@ impl crate::game::ServerGame<'_> {
         g: &'a Guest,
     ) -> LiveGuestView<'a> {
         if lp.pl.lan_acting != Some(g.conn) {
-            return LiveGuestView::from_guest(g);
+            let player = self
+                .server
+                .players
+                .get(g.player)
+                .expect("a guest that is not acting has its record in its slot")
+                .view();
+            return LiveGuestView::from_guest(GuestView { row: g, player });
         }
         let motion = lp.common.pl.player.as_ref();
         let (position, eye_height) = motion.map_or_else(

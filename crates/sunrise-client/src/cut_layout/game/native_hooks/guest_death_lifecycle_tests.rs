@@ -67,6 +67,10 @@ fn lifecycle(heal: bool) {
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
                     sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let record = game.server.players.get_mut(key).unwrap();
+                    record.common.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
+                    record.common.carried = Some(ItemStack::new("minecraft:diamond", 2));
                     game.server
                         .lan
                         .as_mut()
@@ -78,8 +82,6 @@ fn lifecycle(heal: bool) {
                             guest.position = [4.5, 80.0, 4.5];
                             guest.loaded = true;
                             guest.load_timeout = 0;
-                            guest.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
-                            guest.carried = Some(ItemStack::new("minecraft:diamond", 2));
                         });
                     game.guest_die(lp, 0, 1);
                     for tick in 1..=20 {
@@ -101,11 +103,15 @@ fn lifecycle(heal: bool) {
                         assert_eq!(guest.death_time, if heal { 0 } else { tick });
                         assert_eq!(guest.body_present(), heal || tick < 20);
                         assert_eq!(seen.lock().unwrap().deaths, 1);
+                        let record = game.server.players.get(guest.player).unwrap();
                         assert_eq!(
-                            guest.inventory[0],
+                            record.common.inventory[0],
                             Some(ItemStack::new("minecraft:diamond", 3))
                         );
-                        assert_eq!(guest.carried, Some(ItemStack::new("minecraft:diamond", 2)));
+                        assert_eq!(
+                            record.common.carried,
+                            Some(ItemStack::new("minecraft:diamond", 2))
+                        );
                         assert!(lp.common.lv.entities.dropped.is_empty());
                     }
                     assert_eq!(seen.lock().unwrap().ticks, 20);

@@ -116,6 +116,7 @@ impl Lcg {
 
 pub(super) struct Guestside<'a> {
     pub(super) hub: Hub,
+    pub(super) slab: crate::lan::TestSlab,
     fixture: &'a crate::test_fixtures::Vanilla,
     pub(super) world: World,
     border: crate::worldborder::WorldBorder,
@@ -134,7 +135,7 @@ impl<'a> Guestside<'a> {
         walls: &[(i32, i32)],
         rtt_ms: i32,
     ) -> Self {
-        let (mut hub, _) = hub_with_a_guest();
+        let (mut hub, _, slab) = hub_with_a_guest();
         hub.guests.update(0, |g| {
             g.latency.store(rtt_ms, Ordering::Relaxed);
             g.on_ground = true;
@@ -143,6 +144,7 @@ impl<'a> Guestside<'a> {
         });
         Self {
             hub,
+            slab,
             fixture,
             world: scene(fixture, walls),
             border: Default::default(),
@@ -184,7 +186,8 @@ impl<'a> Guestside<'a> {
             ticking: None,
         };
         let hub = &mut self.hub;
-        rig.within(|| hub.drain_packets(&mut ctx))
+        let slab = &self.slab;
+        rig.within(|| hub.drain_packets(&mut ctx, slab))
     }
 
     /// A client's position report, with the age of its copy of the collider if it says, and the
@@ -1318,12 +1321,12 @@ fn a_carried_guests_settle_asks_a_part_about_the_guest() {
     let mut first = 0;
     rig.within(|| {
         side.hub
-            .settle(0, [20.5, 9.0, 12.5], [22.0, 9.0, 12.5], &ctx);
+            .settle(0, [20.5, 9.0, 12.5], [22.0, 9.0, 12.5], &ctx, &side.slab);
         first = asked.borrow().len();
         parts.begin_tick(&looped, "minecraft:overworld");
         sunrise_world::moving_colliders::as_mover(DECK, || {
             side.hub
-                .settle(0, [20.5, 9.0, 12.5], [22.0, 9.0, 12.5], &ctx)
+                .settle(0, [20.5, 9.0, 12.5], [22.0, 9.0, 12.5], &ctx, &side.slab)
         });
     });
     let asked = asked.borrow();

@@ -392,6 +392,14 @@ mod tests {
                         "keep_inventory",
                         sunrise_game_data::gamerules::Value::Bool(keep),
                     );
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    // Respawn starts after death drops; keep-inventory leaves these intact.
+                    if !death || keep {
+                        let record = game.server.players.get_mut(key).unwrap();
+                        record.common.inventory[2] = Some(ItemStack::new("minecraft:diamond", 4));
+                        record.common.armor[3] = Some(ItemStack::new("minecraft:diamond_boots", 1));
+                        record.common.offhand = Some(ItemStack::new("minecraft:apple", 2));
+                    }
                     let host = game.server.lan.as_mut().unwrap();
                     host.hub.guests.update(0, |guest| {
                         guest.dimension = dimension.id().to_owned();
@@ -416,12 +424,6 @@ mod tests {
                                 200,
                                 1,
                             ));
-                        // Respawn starts after death drops; keep-inventory leaves these intact.
-                        if !death || keep {
-                            guest.inventory[2] = Some(ItemStack::new("minecraft:diamond", 4));
-                            guest.armor[3] = Some(ItemStack::new("minecraft:diamond_boots", 1));
-                            guest.offhand = Some(ItemStack::new("minecraft:apple", 2));
-                        }
                         let mut neoforge_data = Compound::new();
                         neoforge_data.insert("outside".into(), Tag::Int(1));
                         neoforge_data.insert(
@@ -693,12 +695,14 @@ mod tests {
                                     .unwrap()
                             );
                         }
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        game.server.players.get_mut(key).unwrap().server.craft2[0] =
+                            Some(ItemStack::new("minecraft:oak_planks", 5));
                         let host = game.server.lan.as_mut().unwrap();
                         host.hub.guests.update(0, |guest| {
                             guest.dimension = dim.id().to_owned();
                             guest.position = [0.5, 64.0, 0.5];
                             guest.spawn = Some([3.5, 64.0, 5.5]);
-                            guest.craft_grid[0] = Some(ItemStack::new("minecraft:oak_planks", 5));
                             guest.dead = death;
                             guest.health = if death { 0.0 } else { 20.0 };
                         });
@@ -727,9 +731,13 @@ mod tests {
                             .unwrap()
                             .2
                             .load_slot(1, Some(ItemStack::new("minecraft:stick", 3)));
-                        host.hub.guests.update(0, |guest| {
-                            guest.carried = Some(ItemStack::new("minecraft:apple", 2));
-                        });
+                        let player_key = sunrise_gameplay::game::server_side::Players::key_of(
+                            game.server.lan.as_ref().unwrap(),
+                            12,
+                        )
+                        .unwrap();
+                        game.server.players.get_mut(player_key).unwrap().common.carried =
+                            Some(ItemStack::new("minecraft:apple", 2));
                         if death {
                             game.guest_respawn(lp, 12);
                             let mut drops: Vec<_> = lp.common.lv
@@ -772,7 +780,11 @@ mod tests {
                         }
                         let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
                         assert_eq!(
-                            guest
+                            game.server
+                                .players
+                                .get(guest.player)
+                                .unwrap()
+                                .common
                                 .inventory
                                 .iter()
                                 .flatten()

@@ -194,12 +194,12 @@ impl Server {
         for event in events {
             match event {
                 HostEvent::Joined(conn, _) => {
-                    if let Some(i) = self.hub.begin_player_join(conn, &ctx) {
+                    if let Some(i) = self.hub.begin_player_join(conn, &ctx, &mut self.slab) {
                         self.hub.send_commands(
                             i,
                             self.hub.commands_packet(self.hub.guests[i].permission),
                         );
-                        self.hub.finish_player_join(i, &ctx);
+                        self.hub.finish_player_join(i, &ctx, &mut self.slab);
                     }
                 }
                 HostEvent::Packet(conn, packet) => {
@@ -435,7 +435,13 @@ fn recipe_settings_packets_update_only_the_players_book_and_survive_save() {
                 );
             }
             let mut saved = sunrise_client::save::Level::default();
-            sunrise_client::lan::playerdata::store(&s.hub.guests[0], &mut saved, None);
+            let guest = &s.hub.guests[0];
+            sunrise_client::lan::playerdata::store(
+                guest,
+                s.slab.record(guest.player).unwrap().view(),
+                &mut saved,
+                None,
+            );
             let mut reopened = sunrise_client::save::Level::default();
             reopened.read_player(&saved.player_tag(&Default::default()));
             assert_eq!(reopened.recipe_book.open, settings.open);
@@ -1280,6 +1286,7 @@ fn menu_extra_data_comes_right_before_its_menu() {
         Slots::Block(key),
         items.clone(),
         None,
+        &mut s.slab,
     );
     let (bot, extras, _) = run(&mut s, move || until_screen(bot));
     assert!(extras.is_empty(), "a stock menu sends no extra data");
@@ -1292,6 +1299,7 @@ fn menu_extra_data_comes_right_before_its_menu() {
         Slots::Block(key),
         items,
         Some(vec![7, 0, 255]),
+        &mut s.slab,
     );
     let window = s.hub.guests[0].menu.as_ref().unwrap().window;
     let (_, extras, opened) = run(&mut s, move || until_screen(bot));
@@ -1363,6 +1371,7 @@ fn a_spectators_container_click_is_taken_back() {
         Slots::Block(key),
         items.clone(),
         None,
+        &mut s.slab,
     );
     let window = s.hub.guests[0].menu.as_ref().unwrap().window;
     // The menu's own contents, as the client first sees them.
@@ -1392,7 +1401,9 @@ fn a_spectators_container_click_is_taken_back() {
         changed: vec![(0, None)],
         carried: None,
     };
-    let drops = s.hub.container_click(conn, &click, &mut s.world, &NoRules);
+    let drops = s
+        .hub
+        .container_click(conn, &click, &mut s.world, &NoRules, &mut s.slab);
     assert!(drops.is_empty());
     assert_eq!(
         s.world
@@ -1402,7 +1413,13 @@ fn a_spectators_container_click_is_taken_back() {
         Some(items[0].clone()),
         "the chest keeps its diamonds"
     );
-    assert!(s.hub.guests[0].carried.is_none());
+    assert!(
+        s.slab
+            .record(s.hub.guests[0].player)
+            .unwrap()
+            .carried
+            .is_none()
+    );
     run(&mut s, move || content(&mut bot));
 }
 
@@ -1521,9 +1538,11 @@ fn a_click_past_the_menu_is_ignored() {
         Slots::Block(key),
         items,
         None,
+        &mut s.slab,
     );
     let stone = Some(ItemStack::new("minecraft:stone", 64));
-    s.hub.guests.update(0, |g| g.inventory[9] = stone.clone());
+    let key = s.hub.guests[0].player;
+    s.slab.record_mut(key).unwrap().inventory[9] = stone.clone();
     let window = s.hub.guests[0].menu.as_ref().unwrap().window;
     // AbstractContainerMenu.isValidSlotIndex: the chest's menu has 63 slots. Throwing
     // the whole stack (THROW, button 1) from slot 63 reached the inventory's slot 9.
@@ -1536,10 +1555,13 @@ fn a_click_past_the_menu_is_ignored() {
         changed: Vec::new(),
         carried: None,
     };
-    let drops = s.hub.container_click(conn, &click, &mut s.world, &NoRules);
+    let drops = s
+        .hub
+        .container_click(conn, &click, &mut s.world, &NoRules, &mut s.slab);
     assert!(drops.is_empty(), "nothing is thrown");
     assert_eq!(
-        s.hub.guests[0].inventory[9], stone,
+        s.slab.record(key).unwrap().inventory[9],
+        stone,
         "slot 9 keeps its stone"
     );
 }
@@ -1719,20 +1741,23 @@ fn a_respawned_guest_is_immune_until_its_client_loads_the_world() {
         streaming: None,
         ticking: None,
     };
-    s.hub.begin_respawn(0, at, None, false, &ctx);
+    s.hub.begin_respawn(0, at, None, false, &ctx, &mut s.slab);
     s.hub
         .send_commands(0, s.hub.commands_packet(s.hub.guests[0].permission));
-    s.hub.finish_respawn(0);
+    s.hub.finish_respawn(0, &mut s.slab);
     assert!(
         !s.hub.guests[0].client_loaded(),
         "a respawn unloads the client"
     );
     // A level change does not clear it: vanilla resets the loaded state on death and respawn
     // only, and covers a portal with its separate `isChangingDimension` term.
-    let change = s.hub.begin_level_change(0, at, 0.0, None, 0, &ctx);
+    let change = s
+        .hub
+        .begin_level_change(0, at, 0.0, None, 0, &ctx, &mut s.slab);
     s.hub
         .send_commands(0, s.hub.commands_packet(s.hub.guests[0].permission));
-    s.hub.finish_level_change(0, change, false, &ctx);
+    s.hub
+        .finish_level_change(0, change, false, &ctx, &mut s.slab);
     assert!(
         !s.hub.guests[0].client_loaded(),
         "a level change keeps the cleared state from the respawn"

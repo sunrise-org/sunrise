@@ -143,8 +143,14 @@ impl crate::game::ServerGame<'_> {
                                     "progress":g.advancements.to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)})
                             );
                         }
+                        let player = crate::game::server_side::lan_crafting::record_view(
+                            &self.server.players,
+                            lp,
+                            g.player,
+                        );
                         self.server.session.0.autosaves.enqueue_with_context(
                             g,
+                            player,
                             &self.server.world_root,
                             self.common.res.items(),
                             encode_context.as_ref(),

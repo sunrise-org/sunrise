@@ -1031,6 +1031,11 @@ pub(crate) mod fake_action_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let (player, conn, _) = fake(game, lp, Some("minecraft:diamond"), 1);
+                let host = game.server.lan.as_ref().unwrap();
+                let record = game.server.players.by_conn_mut(host, conn).unwrap();
+                record.common.selected = 3;
+                record.common.inventory[3] = Some(ItemStack::new("minecraft:emerald", 4));
+                record.common.offhand = Some(ItemStack::new("minecraft:apple", 2));
                 game.server
                     .lan
                     .as_mut()
@@ -1039,9 +1044,6 @@ pub(crate) mod fake_action_tests {
                     .update_guest(conn, |guest| {
                         guest.yaw = 31.0;
                         guest.pitch = 12.0;
-                        guest.selected = 3;
-                        guest.inventory[3] = Some(ItemStack::new("minecraft:emerald", 4));
-                        guest.offhand = Some(ItemStack::new("minecraft:apple", 2));
                         guest.sneaking = true;
                         guest.previous_game_mode = Some(3);
                         guest.motion.as_mut().unwrap().shift_key_down = true;
@@ -1098,14 +1100,23 @@ pub(crate) mod fake_action_tests {
                 );
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
                 assert_eq!(guest.position, [0.5, 64.0, 0.5]);
+                let record = game.server.players.get(guest.player).unwrap();
                 assert_eq!(
-                    (guest.yaw, guest.pitch, guest.selected, guest.game_mode),
+                    (
+                        guest.yaw,
+                        guest.pitch,
+                        record.common.selected,
+                        guest.game_mode
+                    ),
                     (31.0, 12.0, 3, 1)
                 );
                 assert_eq!(guest.previous_game_mode, Some(3));
-                assert_eq!(guest.offhand, Some(ItemStack::new("minecraft:apple", 2)));
                 assert_eq!(
-                    guest.inventory[3],
+                    record.common.offhand,
+                    Some(ItemStack::new("minecraft:apple", 2))
+                );
+                assert_eq!(
+                    record.common.inventory[3],
                     Some(ItemStack::new("minecraft:emerald", 4))
                 );
                 assert!(guest.sneaking && guest.motion.as_ref().unwrap().shift_key_down);

@@ -1,5 +1,6 @@
 use super::*;
 use crate::game::server_side::levels::{LevelGone, Return};
+use crate::game::server_side::players::ServerPlayers;
 use crate::game::{commands::Target, server_travel::SpawnAction};
 
 impl crate::game::ServerGame<'_> {
@@ -662,7 +663,7 @@ impl crate::game::ServerGame<'_> {
             conn,
             to.dim,
             was_death,
-            |g| {
+            |g, player| {
                 let previous = g.motion.take();
                 let food = (!was_death)
                     .then(|| previous.as_ref().map(|body| body.health.food))
@@ -694,11 +695,11 @@ impl crate::game::ServerGame<'_> {
                     };
                     let keep_inventory = keep_inventory_rule || g.game_mode == SPECTATOR;
                     if !keep_inventory {
-                        g.inventory.fill(None);
-                        g.armor.fill(None);
-                        g.offhand = None;
-                        g.equipment = Default::default();
-                        g.selected = 0;
+                        player.items.inventory.fill(None);
+                        player.items.armor.fill(None);
+                        *player.items.offhand = None;
+                        *player.items.equipment = Default::default();
+                        *player.selected = 0;
                         // ServerPlayer.restoreFrom copies Score with the inventory and XP.
                         g.score = 0;
                     }
@@ -810,11 +811,15 @@ impl crate::game::ServerGame<'_> {
                 Some([to.yaw, to.pitch]),
                 !was_death,
                 &ctx,
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
             );
         }
         self.send_player_command_tree(lp, conn);
         if let Some(host) = self.server.lan.as_mut() {
-            host.hub.finish_respawn(i);
+            host.hub.finish_respawn(
+                i,
+                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
         }
         self.bind_player_attachments(lp, conn, false);
         if mod_api::__private::listened(mod_api::HookId::PlayerRespawned)

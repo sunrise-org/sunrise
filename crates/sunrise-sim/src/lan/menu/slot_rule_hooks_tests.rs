@@ -4,6 +4,7 @@
 //! menu model does not have to name the server side of the house.
 use super::{Menu, Slots, asks_still_valid, tests::guest};
 use crate::items::ItemStack;
+use crate::lan::{GuestView, TestRecord};
 use crate::menu::{Input, Kind, tests::bare_env_in};
 use std::sync::Arc;
 use sunrise_world::native_load_context::{
@@ -344,6 +345,7 @@ fn installed_slot_rules_change_mod_menu_placement() {
                 .insert(k, crate::containers::BlockEntity::Chest(vec![None; 27]));
         }
         let guest = guest();
+        let record = TestRecord::new();
         let menu = Menu {
             window: 1,
             active_chest: None,
@@ -368,7 +370,15 @@ fn installed_slot_rules_change_mod_menu_placement() {
             removed: false,
             slot_changed_seen: None,
         };
-        menu.still_valid(context, &world, &guest)
+        let player = record.view();
+        menu.still_valid(
+            context,
+            &world,
+            GuestView {
+                row: &guest,
+                player,
+            },
+        )
     };
     let asked = || STILL_VALID_ASKED.get();
     // The guest's eyes are at (0, 65.62, 0), its reach 4.5 plus 4: a chest 3
@@ -415,6 +425,7 @@ fn installed_slot_rules_change_mod_menu_placement() {
     let blockless = |context: &LoopContext| {
         let world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let guest = guest();
+        let record = TestRecord::new();
         let menu = Menu {
             window: 1,
             active_chest: None,
@@ -439,7 +450,15 @@ fn installed_slot_rules_change_mod_menu_placement() {
             removed: false,
             slot_changed_seen: None,
         };
-        menu.still_valid(context, &world, &guest)
+        let player = record.view();
+        menu.still_valid(
+            context,
+            &world,
+            GuestView {
+                row: &guest,
+                player,
+            },
+        )
     };
     assert!(blockless(&after));
     assert!(!blockless(&before));

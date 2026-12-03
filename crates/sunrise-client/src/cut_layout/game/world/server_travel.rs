@@ -889,7 +889,7 @@ pub(crate) mod credits_respawn_tests {
             g.food = 9;
             g.saturation = 2.0;
         });
-        host.hub.sync_guest_after_tick(2);
+        host.hub.sync_guest_after_tick(2, &mut game.server.players);
         assert!(host.hub.guests[0].sent_health.is_some());
         assert!(host.hub.guests[0].client_loaded());
         rx.try_iter().for_each(drop);
@@ -905,7 +905,7 @@ pub(crate) mod credits_respawn_tests {
         });
         game.tick_lan_packets(lp);
         let host = game.server.lan.as_mut().unwrap();
-        host.hub.sync_guest_after_tick(2);
+        host.hub.sync_guest_after_tick(2, &mut game.server.players);
         let delivered: Vec<_> = received_packets(&rx).collect();
         assert!(delivered.iter().any(|packet| matches!(packet,
             C::SetHealth(health) if (health.health, health.food, health.saturation) == (13.0, 9, 2.0)

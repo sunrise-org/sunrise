@@ -80,11 +80,11 @@ pub(in crate::game) mod swap_hands_tests {
         mod_platform::testing::with_mods(mods, || {
             let mut resources = None;
             let (mut game, receivers) = fixture(&mut resources);
-            let selected = game.side.lan.as_ref().unwrap().hub.guests[0].selected;
-            game.side.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.inventory[selected] = Some(ItemStack::new("minecraft:diamond_sword", 1));
-                g.offhand = None;
-            });
+            let key = game.side.lan.as_ref().unwrap().hub.guests[0].player;
+            let selected = game.side.players.get(key).unwrap().common.selected;
+            let common = &mut game.side.players.get_mut(key).unwrap().common;
+            common.inventory[selected] = Some(ItemStack::new("minecraft:diamond_sword", 1));
+            common.offhand = None;
             // One press through the connection's inbox; the hands (main, off)
             // in the last inventory the client was sent.
             let press = |game: &mut crate::game::ServerGame<'_>| {
@@ -126,21 +126,21 @@ pub(in crate::game) mod swap_hands_tests {
             // Cancelled: both hands as they were.
             assert_eq!(press(&mut game), (sword.clone(), None));
             assert_eq!(calls.load(Ordering::SeqCst), 1);
-            let g = &game.side.lan.as_ref().unwrap().hub.guests[0];
+            let common = &game.side.players.get(key).unwrap().common;
             assert_eq!(
-                g.inventory[selected].as_ref().map(|s| &*s.item),
+                common.inventory[selected].as_ref().map(|s| &*s.item),
                 Some("minecraft:diamond_sword")
             );
-            assert!(g.offhand.is_none());
+            assert!(common.offhand.is_none());
             // A listener's torch for the off hand: the sword is gone and the
             // client is sent the torch.
             cancel.store(false, Ordering::SeqCst);
             assert_eq!(press(&mut game), (None, torch));
             assert_eq!(calls.load(Ordering::SeqCst), 2);
-            let g = &game.side.lan.as_ref().unwrap().hub.guests[0];
-            assert!(g.inventory[selected].is_none());
+            let common = &game.side.players.get(key).unwrap().common;
+            assert!(common.inventory[selected].is_none());
             assert_eq!(
-                g.offhand.as_ref().map(|s| &*s.item),
+                common.offhand.as_ref().map(|s| &*s.item),
                 Some("minecraft:torch")
             );
         });

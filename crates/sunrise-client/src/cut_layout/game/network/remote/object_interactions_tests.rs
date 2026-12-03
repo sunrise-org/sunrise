@@ -63,10 +63,14 @@ fn transactional_bucket_hands_reach_the_owning_client() {
             .guests
             .update(0, |guest| {
                 guest.sender = PlayerSender::new(tx, std::sync::Arc::default());
-                guest.selected = 2;
-                guest.inventory[2] = Some(ItemStack::new("minecraft:bucket", 1));
-                guest.offhand = Some(ItemStack::new("minecraft:water_bucket", 1));
             });
+        let key = server.server.lan.as_ref().unwrap().hub.guests[0].player;
+        {
+            let record = server.server.players.get_mut(key).unwrap();
+            record.common.selected = 2;
+            record.common.inventory[2] = Some(ItemStack::new("minecraft:bucket", 1));
+            record.common.offhand = Some(ItemStack::new("minecraft:water_bucket", 1));
+        }
         let main = ItemPlace::PlayerHand {
             player: 12,
             hand: sunrise_sim::first_person_sim::Hand::Main,
@@ -142,9 +146,9 @@ fn transactional_bucket_hands_reach_the_owning_client() {
                     Some(ItemStack::new(held, 1))
                 );
                 assert_eq!(lp2.common.pl.offhand, Some(ItemStack::new(other, 1)));
-                let guest = &server.server.lan.as_ref().unwrap().hub.guests[0];
-                assert_eq!(guest.inventory[2], lp2.common.pl.inventory[2]);
-                assert_eq!(guest.offhand, lp2.common.pl.offhand);
+                let record = server.server.players.get(key).unwrap();
+                assert_eq!(record.common.inventory[2], lp2.common.pl.inventory[2]);
+                assert_eq!(record.common.offhand, lp2.common.pl.offhand);
             }
             server.tick_lan(lp, true);
             assert!(

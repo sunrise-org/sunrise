@@ -1,8 +1,10 @@
 use super::*;
 use crate::game::server_side::levels::{LevelId, Switch};
+use crate::game::server_side::players::ServerPlayers;
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_bound;
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_exceeds;
 use sunrise_gameplay_common::game::lan_menu_data::ClickReply;
+use sunrise_sim::lan::PlayerRecords;
 
 impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.sendBuildLimitMessage`: the red overlay with the limit.
@@ -125,10 +127,16 @@ impl crate::game::ServerGame<'_> {
             && let Some(host) = self.server.lan.as_ref()
             && let Some(g) = host.hub.guests.iter().find(|g| g.conn == conn)
         {
+            let players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            let selected = players
+                .view(g.player)
+                .expect("a listed guest row has a reachable player record")
+                .selected;
             host.hub.send_to(
                 conn,
                 &C::SetHeldSlot(play::SetHeldSlot {
-                    slot: g.selected as i32,
+                    slot: selected as i32,
                 }),
             );
         }
@@ -434,7 +442,12 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .filter(|m| m.window == p.container)
             .map(|m| m.slots);
-        let before = slots.and_then(|s| s.read(&lp.common.lv.world, &host.hub.guests[gi]));
+        let before = slots.and_then(|s| {
+            s.read(
+                &lp.common.lv.world,
+                self.guest_view(lp, &host.hub.guests[gi]),
+            )
+        });
         let Some(drops) = self.lan_hub_click(lp, conn, p) else {
             return false;
         };
@@ -442,7 +455,12 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if let Some(Slots::Block(key) | Slots::Double(key, _)) = slots
-            && slots.and_then(|s| s.read(&lp.common.lv.world, &host.hub.guests[gi])) != before
+            && slots.and_then(|s| {
+                s.read(
+                    &lp.common.lv.world,
+                    self.guest_view(lp, &host.hub.guests[gi]),
+                )
+            }) != before
         {
             self.after_commit(
                 lp,
@@ -868,8 +886,21 @@ impl crate::game::ServerGame<'_> {
                             return;
                         };
                         let g = &host.hub.guests[gi];
+                        let players = ServerPlayers::new(
+                            &mut self.server.players,
+                            &mut lp.common.pl,
+                            &mut lp.pl,
+                        );
                         let heard = mod_api::__private::listened(mod_api::HookId::PlayerSwapHands)
-                            .then(|| (g.offhand.clone(), g.inventory[g.selected].clone()));
+                            .then(|| {
+                                let player = players
+                                    .view(g.player)
+                                    .expect("a listed guest row has a reachable player record");
+                                (
+                                    player.items.offhand.clone(),
+                                    player.items.inventory[player.selected].clone(),
+                                )
+                            });
                         (g.uuid, g.name.clone(), heard)
                     };
                     // With the player's state swapped in, so that the helpers
@@ -895,35 +926,50 @@ impl crate::game::ServerGame<'_> {
                     let Some(host) = self.server.lan.as_mut() else {
                         return;
                     };
-                    if cancel {
-                        host.hub.send_inventory(gi);
-                        return;
-                    }
-                    let changed = chosen != heard;
-                    let used = self
+                    let key = host.hub.guests[gi].player;
+                    let using = self
                         .server
                         .players
                         .by_conn(host, conn)
-                        .and_then(|play| play.common.using)
-                        .and_then(|(slot, _)| {
-                            let guest = &host.hub.guests[gi];
-                            if slot == crate::game::shield::OFFHAND_SLOT {
-                                guest.offhand.clone()
-                            } else {
-                                guest.inventory[slot].clone()
-                            }
-                        });
-                    let (offhand, main) = host.hub.guests.update(gi, |g| {
-                        let slot = g.selected;
-                        std::mem::swap(&mut g.inventory[slot], &mut g.offhand);
-                        if let Some((to_main, to_off)) = chosen {
-                            (g.inventory[slot], g.offhand) = (to_main, to_off);
+                        .and_then(|play| play.common.using);
+                    let mut players =
+                        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                    if cancel {
+                        host.hub.send_inventory(gi, &mut players);
+                        return;
+                    }
+                    let changed = chosen != heard;
+                    let used = using.and_then(|(slot, _)| {
+                        let player = players
+                            .view(key)
+                            .expect("a listed guest row has a reachable player record");
+                        if slot == crate::game::shield::OFFHAND_SLOT {
+                            player.items.offhand.clone()
+                        } else {
+                            player.items.inventory[slot].clone()
                         }
-                        (g.offhand.clone(), g.inventory[slot].clone())
                     });
+                    let (offhand, main) = {
+                        let player = players
+                            .parts(key)
+                            .expect("a listed guest row has a reachable player record");
+                        let slot = *player.selected;
+                        std::mem::swap(
+                            &mut player.items.inventory[slot],
+                            &mut *player.items.offhand,
+                        );
+                        if let Some((to_main, to_off)) = chosen {
+                            (player.items.inventory[slot], *player.items.offhand) =
+                                (to_main, to_off);
+                        }
+                        (
+                            player.items.offhand.clone(),
+                            player.items.inventory[slot].clone(),
+                        )
+                    };
                     // A mod's stacks differ from vanilla's swap: both slots go to the client.
                     if changed {
-                        host.hub.send_inventory(gi);
+                        host.hub.send_inventory(gi, &mut players);
                     }
                     // setItemInHand: the off hand, then the main hand, from what each held.
                     let (old_off, old_main) = match &heard {
@@ -968,7 +1014,13 @@ impl crate::game::ServerGame<'_> {
                         return;
                     };
                     let g = &host.hub.guests[gi];
-                    (g.uuid, g.entity_id, g.selected)
+                    let players =
+                        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                    let selected = players
+                        .view(g.player)
+                        .expect("a listed guest row has a reachable player record")
+                        .selected;
+                    (g.uuid, g.entity_id, selected)
                 };
                 let changed = old_slot != p.slot as usize;
                 if changed {
@@ -1005,12 +1057,16 @@ impl crate::game::ServerGame<'_> {
                         g.stop_active_item_use(lp);
                     }
                 });
-                let Some(host) = self.server.lan.as_mut() else {
+                let Some(host) = self.server.lan.as_ref() else {
                     return;
                 };
                 {
-                    let value = p.slot as usize;
-                    host.hub.guests.update(gi, |guest| guest.selected = value);
+                    let mut players =
+                        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                    *players
+                        .parts(host.hub.guests[gi].player)
+                        .expect("a listed guest row has a reachable player record")
+                        .selected = p.slot as usize;
                 }
                 if changed {
                     self.native_player_switch_hotbar_slot_post(
@@ -1150,14 +1206,18 @@ impl crate::game::ServerGame<'_> {
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
                 };
-                let old = host.hub.guests.update(gi, |g| {
-                    let old = g.menu_slot(slot);
-                    g.set_menu_slot(slot, item.clone());
-                    // InventoryMenu.setRemoteSlot: the client already has it, so broadcastChanges
-                    // sends nothing back that could undo a click made since.
-                    g.menu_sent[slot] = item.clone();
-                    old
-                });
+                let mut players =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                let mut player = players
+                    .parts(host.hub.guests[gi].player)
+                    .expect("a listed guest row has a reachable player record");
+                let old = player.view().menu_slot(slot);
+                player.set_menu_slot(slot, item.clone());
+                // InventoryMenu.setRemoteSlot: the client already has it, so broadcastChanges
+                // sends nothing back that could undo a click made since.
+                host.hub
+                    .guests
+                    .update(gi, |g| g.menu_sent[slot] = item.clone());
                 // InventoryMenu's ArmorSlot and off-hand slot: setByPlayer.
                 let equipment = match slot {
                     5..=8 => Some(["head", "chest", "legs", "feet"][slot - 5]),
@@ -1246,12 +1306,15 @@ impl crate::game::ServerGame<'_> {
                     let Some(host) = self.server.lan.as_mut() else {
                         return;
                     };
+                    let mut players =
+                        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
                     host.hub.select_bundle_item(
                         conn,
                         slot,
                         p.index,
                         &mut lp.common.lv.world,
                         self.common.res.items(),
+                        &mut players,
                     );
                     if mod_api::__private::listened(mod_api::HookId::PlayerBundleItemSelect) {
                         let Some(host) = self.server.lan.as_ref() else {
