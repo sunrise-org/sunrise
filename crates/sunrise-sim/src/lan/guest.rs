@@ -1,7 +1,7 @@
 //! A remote player: connection, position, chunk and entity views, and the
 //! player state (inventory, health, game mode) that the host's gameplay code
 //! operates on when it acts for them.
-use super::{Joined, PlayerSender, entity::Tracker};
+use super::{Joined, PlayerKey, PlayerSender, entity::Tracker};
 use crate::item_sync::net_stack::network_stack_projecting;
 pub use crate::item_sync::net_stack::{
     canonicalize_stack_patch, firework_components, stack_to_network, stack_to_network_projecting,
@@ -174,6 +174,8 @@ pub struct GuestMove {
 }
 
 pub struct Guest {
+    /// The player record this row names, from allocation to retirement.
+    pub player: PlayerKey,
     /// Identity generation and journal binding travel with the actual player record.
     pub residency: crate::join_seq::residency::member::Member,
     /// The body this row holds now; a respawn gives the row a new one (`GuestList::retain_body`).
@@ -780,7 +782,13 @@ impl Guest {
         }
     }
 
-    pub fn new(j: Joined, entity_id: i32, position: [f64; 3], view_distance: i32) -> Self {
+    pub fn new(
+        player: PlayerKey,
+        j: Joined,
+        entity_id: i32,
+        position: [f64; 3],
+        view_distance: i32,
+    ) -> Self {
         let Joined {
             conn,
             uuid,
@@ -794,6 +802,7 @@ impl Guest {
             expected,
         } = j;
         Self::with_defaults(
+            player,
             GuestKind::Network,
             GuestInit {
                 conn,
@@ -814,6 +823,7 @@ impl Guest {
     }
 
     pub fn connectionless(
+        player: PlayerKey,
         conn: u32,
         uuid: u128,
         name: String,
@@ -833,7 +843,7 @@ impl Guest {
             address: ([0, 0, 0, 0], 0).into(),
             expected: false,
         };
-        let mut guest = Self::with_defaults(GuestKind::Fake, init, entity_id, position, 2);
+        let mut guest = Self::with_defaults(player, GuestKind::Fake, init, entity_id, position, 2);
         guest.placed = true;
         // No connection ever reports the world loaded: the record is
         // material, and the body's damage policy treats it as loaded from
@@ -911,6 +921,7 @@ impl Guest {
     }
 
     fn with_defaults(
+        player: PlayerKey,
         kind: GuestKind,
         j: GuestInit,
         entity_id: i32,
@@ -918,6 +929,7 @@ impl Guest {
         view_distance: i32,
     ) -> Self {
         Self {
+            player,
             residency: Default::default(),
             body: super::bodies::BodySeq::next(),
             kind,
@@ -1623,6 +1635,7 @@ mod tests {
     fn guest_at(position: [f64; 3]) -> Guest {
         let (tx, _rx) = std::sync::mpsc::channel();
         Guest::new(
+            crate::lan::TestSlab::new().alloc(),
             Joined {
                 conn: 0,
                 uuid: 0,
@@ -1921,6 +1934,7 @@ mod tests {
         use std::sync::atomic::AtomicI32;
         let (tx, _rx) = std::sync::mpsc::channel();
         let mut guest = Guest::new(
+            crate::lan::TestSlab::new().alloc(),
             Joined {
                 conn: 2,
                 uuid: 2,

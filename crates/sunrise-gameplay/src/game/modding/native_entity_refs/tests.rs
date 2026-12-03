@@ -171,6 +171,7 @@ pub fn bind_acting_guest(
     .unwrap();
     let (tx, _rx) = std::sync::mpsc::channel();
     let mut guest = Guest::new(
+        sunrise_sim::lan::TestSlab::new().alloc(),
         Joined {
             conn,
             uuid,
@@ -188,7 +189,19 @@ pub fn bind_acting_guest(
         10,
     );
     guest.placed = true;
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    let lan = game.server.lan.as_mut().unwrap();
+    lan.hub.guests.push(guest, &mut game.server.players);
     game.reset_entity_residency(lp);
 }
 

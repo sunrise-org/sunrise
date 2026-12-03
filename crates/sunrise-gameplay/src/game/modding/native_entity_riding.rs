@@ -1600,6 +1600,7 @@ pub mod tests {
 
         let (tx, _rx) = mpsc::channel();
         let mut guest = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn,
                 uuid,
@@ -1652,13 +1653,20 @@ pub mod tests {
             level_seeds: Default::default(),
         };
         game.lan_host(lp, settings, net, config).unwrap();
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .push(new_riding_guest(1, 123));
+        let mut guest = new_riding_guest(1, 123);
+        guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: guest.is_fake(),
+                name: guest.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        let lan = game.server.lan.as_mut().unwrap();
+        lan.hub.guests.push(guest, &mut game.server.players);
         game.player(lp, 123).unwrap()
     }
 
@@ -2036,8 +2044,19 @@ pub mod tests {
                 let one = add_riding_guest(game, lp).entity();
                 let mut guest = new_riding_guest(2, 456);
                 guest.entity_id = 21;
+                guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: guest.conn,
+                        uuid: guest.uuid,
+                        entity_id: guest.entity_id,
+                        fake: guest.is_fake(),
+                        name: guest.name.as_str().into(),
+                    },
+                )
+                .unwrap();
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.push(guest);
+                hub.guests.push(guest, &mut game.server.players);
                 for conn in [1, 2] {
                     let motion = PlayerMotion::new(game.motion, at);
                     let hub = &mut game.server.lan.as_mut().unwrap().hub;

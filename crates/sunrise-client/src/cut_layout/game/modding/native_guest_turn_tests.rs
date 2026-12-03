@@ -297,7 +297,11 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
                     )
                 };
             let resting = |game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32| {
-                let play = &game.server.lan.as_ref().unwrap().play[&conn];
+                let play = &game
+                    .server
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), conn)
+                    .unwrap();
                 (
                     &*play.common as *const sunrise_gameplay_common::game::CommonPlayer,
                     &*play.server as *const sunrise_gameplay::game::server_side::ServerPlayer,
@@ -2306,7 +2310,16 @@ fn guest_damage_unwind_restores_and_next_same_connection_hit_lands() {
                     }],
                 );
                 assert!(game.server.lan_guest_swaps.is_empty());
-                assert!(game.server.interrupted_turns.is_empty());
+                assert!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .iter()
+                        .all(|g| !game.server.players.is_faulted(g.player))
+                );
                 assert_eq!(lp.pl.lan_acting, outer);
                 assert_eq!(lp.common.pl.player.as_ref().map(|p| p.position), position);
 
@@ -2387,7 +2400,16 @@ fn guest_message_capture_is_restored_after_a_real_native_panic() {
                 );
                 assert_eq!(game.server.chat_capture, Some(feedback()));
                 assert!(game.server.lan_guest_swaps.is_empty());
-                assert!(game.server.interrupted_turns.is_empty());
+                assert!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .iter()
+                        .all(|g| !game.server.players.is_faulted(g.player))
+                );
                 assert_eq!(lp.pl.lan_acting, outer);
 
                 let panic = catch_unwind(AssertUnwindSafe(|| {
@@ -2491,7 +2513,16 @@ fn a_panic_in_a_turn_end_callback_still_restores_the_guest() {
                     }],
                 );
                 assert!(game.server.lan_guest_swaps.is_empty());
-                assert!(game.server.interrupted_turns.is_empty());
+                assert!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .iter()
+                        .all(|g| !game.server.players.is_faulted(g.player))
+                );
                 assert_eq!(lp.pl.lan_acting, outer);
                 assert_eq!(food(game), before - 3);
 

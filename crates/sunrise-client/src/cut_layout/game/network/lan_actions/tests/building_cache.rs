@@ -101,7 +101,19 @@ pub(crate) fn game<'a>(
         .unwrap();
         for (conn, name, x) in [(2, "Mover", 8.5), (3, "Builder", 14.5)] {
             let (tx, _rx) = mpsc::channel();
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn,
+                    uuid: conn as u128,
+                    entity_id: conn as i32,
+                    fake: false,
+                    name: name.into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn,
                     uuid: conn as u128,
@@ -120,7 +132,14 @@ pub(crate) fn game<'a>(
             );
             guest.placed = true;
             guest.loaded = true;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut server.players);
         }
     });
     game

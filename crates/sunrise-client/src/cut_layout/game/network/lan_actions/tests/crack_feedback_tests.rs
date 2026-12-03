@@ -11,6 +11,7 @@ pub(in crate::game) fn observer(
 ) -> (Guest, mpsc::Receiver<Out>) {
     let (tx, rx) = mpsc::channel();
     let mut guest = Guest::new(
+        sunrise_sim::lan::TestSlab::new().alloc(),
         Joined {
             conn,
             uuid: u128::from(conn),

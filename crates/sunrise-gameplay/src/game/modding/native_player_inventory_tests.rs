@@ -233,7 +233,8 @@ fn each_inventory_refusal_has_its_own_name_and_writes_nothing() {
                 .guests
                 .connection_index(13)
                 .unwrap();
-            game.server.lan.as_mut().unwrap().hub.guests.remove(index);
+            let lan = game.server.lan.as_mut().unwrap();
+            lan.hub.guests.remove(index, &mut game.server.players);
             assert_eq!(
                 b.set_inventory_slot(&mut at(game, lp), 0, Some(rock)),
                 Err(PlayerDataRefusal::Stale)

@@ -795,6 +795,9 @@ pub(in crate::game) mod jigsaw_blocks_server;
 pub mod jukebox_server;
 #[path = "network/lan_actions/mod_server.rs"]
 pub mod lan_actions_server;
+#[path = "network/players.rs"]
+pub mod players;
+pub use self::players::{PlayerRecord, Players};
 #[path = "network/lan_mount_menu.rs"]
 pub(in crate::game) mod lan_mount_menu;
 #[path = "network/lan_mount_menu_server.rs"]
@@ -1062,8 +1065,8 @@ pub struct ServerState {
     /// This game is that server thread's (game/world/integrated.rs).
     pub serving: Option<integrated::Serving>,
     pub(in crate::game::server_side) dedicated_services: Option<dedicated::Services>,
-    /// The player's boxes between turns; empty while a turn is running (`with_turn`).
-    pub(in crate::game) own_player: Option<lan_actions_server::PlayerBoxes>,
+    /// Every player's record, the console's included (empty while its turn runs).
+    pub players: players::Players,
     /// Console body leases in force (`with_console_body`).
     pub(in crate::game) console_lease_depth: u32,
     pub be_anims: sunrise_level::block_entity_ticks::BlockEntityTicks,
@@ -1277,11 +1280,6 @@ pub struct ServerState {
     pub(in crate::game::server_side) world_save_starting: bool,
     /// The guests whose turns are open, outer first: all but the last are suspended in their own place.
     pub lan_guest_swaps: Vec<u32>,
-    /// Connections whose turn a panic interrupted this tick: the turn helpers record the
-    /// player before re-raising, the end-of-turn path records it before its callbacks run and
-    /// clears it after a clean put-back. Cleared at the start of every server tick; the crash
-    /// save leaves these players' files as last saved (`server_lifecycle`).
-    pub interrupted_turns: Vec<u32>,
     /// What teardown decided about the interrupted turns, for the writes after it.
     pub crash_save: server_lifecycle::CrashSave,
     /// Ender chests a mod opened for a guest inside that guest's turn
@@ -1764,7 +1762,6 @@ impl ServerState {
             save_after_guest_turn: false,
             world_save_starting: false,
             lan_guest_swaps: Vec::new(),
-            interrupted_turns: Vec::new(),
             crash_save,
             lan_ender_menus: Vec::new(),
             bound_sounds: Vec::new(),
@@ -1805,7 +1802,7 @@ impl ServerState {
             fns: ws.fns,
             exec: ws.exec,
             profile_resolver,
-            own_player: None,
+            players: players::Players::new(),
             console_lease_depth: 0,
         });
         (server, lv, pl)
@@ -2140,6 +2137,7 @@ impl<'a> ServerGame<'a> {
         };
         game.server.levels.0.stamp_turn(&mut turn);
         game.reset_entity_residency(&mut turn);
+        game.server.players.assert_at_rest(&turn);
         game.release_turn(turn);
         #[cfg(debug_assertions)]
         game.server.levels.0.assert_at_rest();

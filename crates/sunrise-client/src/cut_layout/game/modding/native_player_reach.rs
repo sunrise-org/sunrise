@@ -173,7 +173,19 @@ mod tests {
                 use sunrise_sim::lan::{Joined, PlayerSender, guest::Guest};
                 let (tx, _rx) = std::sync::mpsc::channel();
                 use std::sync::atomic::{AtomicI32, AtomicUsize};
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 9,
+                        uuid: 7777,
+                        entity_id: 777,
+                        fake: false,
+                        name: "NetherGuest".to_owned().into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: 9,
                         uuid: 7777,
@@ -192,7 +204,13 @@ mod tests {
                 );
                 guest.placed = true;
                 guest.dimension = "minecraft:the_nether".to_owned();
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut game.server.players);
                 game.reset_entity_residency(lp);
                 let nether = game.entity(lp, 777).unwrap();
                 assert_eq!(reach(game, lp, nether, EntityReach::Interact), None);

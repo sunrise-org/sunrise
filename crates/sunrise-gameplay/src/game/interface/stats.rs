@@ -473,7 +473,11 @@ impl crate::game::ServerGame<'_> {
                     && g.dimension == level
                     && g.game_mode != sunrise_sim::lan::guest::SPECTATOR
             }) {
-                let since = host.play.get(&g.conn).map_or(0, |p| rest(&p.common.stats));
+                let since = self
+                    .server
+                    .players
+                    .by_conn(host, g.conn)
+                    .map_or(0, |p| rest(&p.common.stats));
                 players.push(PhantomTarget {
                     position: Vec3::new(g.position[0], g.position[1], g.position[2]),
                     since_rest: since,

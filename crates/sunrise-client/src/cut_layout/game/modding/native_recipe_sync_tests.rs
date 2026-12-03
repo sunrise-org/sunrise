@@ -278,13 +278,22 @@ fn datapack_sync_disconnect_before_ask_sends_nothing_and_empty_reload_asks_nobod
                     // before the join helper resolves the recipient for ask_for.
                     let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
                     let index = guests.iter().position(|g| g.conn == 12).unwrap();
-                    drop(guests.remove(index));
+                    drop(guests.remove(index, &mut game.server.players));
                     game.prepare_recipe_join(lp, 12);
                     assert!(calls.lock().unwrap().is_empty());
                     assert!(rx.try_iter().next().is_none());
                     game.sync_recipe_content(lp);
                     assert_eq!(*calls.lock().unwrap(), [13]);
-                    drop(game.server.lan.as_mut().unwrap().hub.guests.remove(0));
+                    let server = &mut game.server;
+                    drop(
+                        server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .guests
+                            .remove(0, &mut server.players),
+                    );
                     game.sync_recipe_content(lp);
                     assert_eq!(*calls.lock().unwrap(), [13], "empty reload never asks");
                     assert!(rx.try_iter().next().is_none());

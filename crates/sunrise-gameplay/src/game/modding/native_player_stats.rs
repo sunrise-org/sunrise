@@ -22,14 +22,9 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<Option<&'a Stats>> {
         match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Guest(g)) => Some(
-                self.server
-                    .lan
-                    .as_ref()?
-                    .play
-                    .get(&g.conn)
-                    .map(|p| &p.common.stats),
-            ),
+            Some(PlayerRead::Guest(g)) => {
+                Some(self.server.players.get(g.player).map(|p| &p.common.stats))
+            }
             Some(PlayerRead::Acting { .. }) => Some(Some(&lp.common.pl.stats)),
             None => {
                 let entity = player.entity();
@@ -40,16 +35,8 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 };
                 self.outer_depth(guest.conn)?;
-                (guest.uuid == player.uuid()).then_some(Some(
-                    &self
-                        .server
-                        .lan
-                        .as_ref()?
-                        .play
-                        .get(&guest.conn)?
-                        .common
-                        .stats,
-                ))
+                (guest.uuid == player.uuid())
+                    .then_some(Some(&self.server.players.get(guest.player)?.common.stats))
             }
         }
     }
@@ -106,8 +93,9 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 };
                 self.outer_depth(guest.conn)?;
-                let host = self.server.lan.as_ref()?;
-                if guest.uuid != player.uuid() || !host.play.get(&guest.conn)?.common.adv_loaded {
+                if guest.uuid != player.uuid()
+                    || !self.server.players.get(guest.player)?.common.adv_loaded
+                {
                     return None;
                 }
                 Some(&guest.advancements)

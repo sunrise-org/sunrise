@@ -25,7 +25,7 @@ pub(in crate::game) fn snapshot(g: &sunrise_gameplay::game::ServerGame<'_>) -> S
         previous: p.previous_position,
         position: p.position,
         moved: p.position_this_tick,
-        using: h.play.get(&1).and_then(|p| p.common.using),
+        using: g.server.players.by_conn(h, 1).and_then(|p| p.common.using),
         yaw: p.yaw,
         pitch: p.pitch,
         hand: p.inventory[0].clone(),
@@ -143,7 +143,10 @@ pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
         }
         assert!(lp.common.lv.entities.boats[0].leash.is_some());
         assert!(
-            g.server.lan.as_ref().unwrap().play[&1]
+            g.server
+                .players
+                .by_conn(g.server.lan.as_ref().unwrap(), 1)
+                .unwrap()
                 .common
                 .using
                 .is_none()

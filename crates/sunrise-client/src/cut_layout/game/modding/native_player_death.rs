@@ -239,13 +239,22 @@ pub(crate) mod tests {
                 );
 
                 // Put in place of the saved one, it reads through the handle.
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .replace(0, fresh);
+                fresh.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: fresh.conn,
+                        uuid: fresh.uuid,
+                        entity_id: fresh.entity_id,
+                        fake: fresh.is_fake(),
+                        name: fresh.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                game.server.lan.as_mut().unwrap().hub.guests.replace(
+                    0,
+                    fresh,
+                    &mut game.server.players,
+                );
                 assert_eq!(
                     player.last_death_location(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,

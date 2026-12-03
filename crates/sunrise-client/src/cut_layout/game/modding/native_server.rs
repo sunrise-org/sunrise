@@ -683,13 +683,27 @@ pub(crate) mod tests {
                             game, lp,
                         );
                         game.register_native_commands(lp);
-                        game.server
+let key = sunrise_sim::lan::PlayerSlab::allocate(
+    &mut game.server.players,
+    sunrise_sim::lan::ActorIdentity {
+        conn: 1,
+        uuid: 123,
+        entity_id: 1,
+        fake: false,
+        name: "guest".into(),
+    },
+)
+.unwrap();
+                        let mut g = player_guest();
+                        g.player = key;
+                        let server = &mut game.server;
+                        server
                             .lan
                             .as_mut()
                             .unwrap()
                             .hub
                             .guests
-                            .push(player_guest());
+                            .push(g, &mut server.players);
                         for line in ["foo", "foo 7", "foo nope"] {
                             assert_eq!(game.perform_native_command(lp, 1, 0, line, false), Some(false));
                         }
@@ -1034,11 +1048,8 @@ pub(crate) mod fake_action_tests {
                     })
                     .unwrap();
                 game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .play
-                    .get_mut(&conn)
+                    .players
+                    .by_conn_mut(game.server.lan.as_ref().unwrap(), conn)
                     .unwrap()
                     .common
                     .cooldowns
@@ -1102,7 +1113,10 @@ pub(crate) mod fake_action_tests {
                 assert_eq!(game.fake_player(lp, level, 2, "fake"), Some(player));
                 // The original cooldown is still in force, not the temporary action's timer.
                 assert!(
-                    game.server.lan.as_ref().unwrap().play[&conn]
+                    game.server
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), conn)
+                        .unwrap()
                         .common
                         .cooldowns
                         .is_on_cooldown("minecraft:bucket")

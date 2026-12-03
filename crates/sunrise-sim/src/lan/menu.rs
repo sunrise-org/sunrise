@@ -1893,7 +1893,7 @@ fn quick_craft(
 pub(crate) mod tests {
     use super::*;
     use crate::{
-        lan::{Joined, PlayerSender},
+        lan::{Joined, PlayerSender, ThreadSlab},
         prepared_test_root,
     };
     use sunrise_core::nbt::Tag;
@@ -2022,6 +2022,7 @@ pub(crate) mod tests {
     pub(crate) fn guest() -> Guest {
         let (tx, _rx) = mpsc::channel();
         Guest::new(
+            ThreadSlab::alloc(),
             Joined {
                 conn: 2,
                 uuid: 2,

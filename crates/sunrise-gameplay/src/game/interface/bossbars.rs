@@ -975,6 +975,7 @@ pub mod audience_tests {
         let conn = host.hub.lan.shared.next_id().unwrap();
         let (tx, _rx) = std::sync::mpsc::channel();
         let mut real = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn,
                 uuid: 1,
@@ -992,7 +993,18 @@ pub mod audience_tests {
             10,
         );
         real.placed = true;
-        host.hub.guests.push(real);
+        real.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: real.conn,
+                uuid: real.uuid,
+                entity_id: real.entity_id,
+                fake: real.is_fake(),
+                name: real.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        host.hub.guests.push(real, &mut game.server.players);
         // The real guest took entity id 1: the fake made next takes the one after it.
         game.server.next_entity = game.server.next_entity.max(1);
         use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

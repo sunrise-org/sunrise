@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<()> {
         let host = self.server.lan.as_mut()?;
         host.hub.update_guest(conn, install)?;
-        let play = host.play.entry(conn).or_default();
+        let play = self.server.players.by_conn_mut(host, conn)?;
         play.server.last_equipment = None;
         play.common.potion_protection_for = Default::default();
         play.common.potion_enchant_modifiers = Default::default();
@@ -44,12 +44,10 @@ impl crate::game::ServerGame<'_> {
                 body.status.protection = protection;
                 Some(guest.armor.to_vec())
             });
-            if let Some(Some(armor)) = armor {
-                host.play
-                    .entry(conn)
-                    .or_default()
-                    .common
-                    .potion_protection_for = Some((generation, armor));
+            if let Some(Some(armor)) = armor
+                && let Some(play) = self.server.players.by_conn_mut(host, conn)
+            {
+                play.common.potion_protection_for = Some((generation, armor));
             }
         }
     }
@@ -247,7 +245,7 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .lan
                 .as_ref()
-                .and_then(|host| host.play.get(&conn))
+                .and_then(|host| self.server.players.by_conn(host, conn))
                 .is_some_and(|play| play.common.adv_marks.fall.is_some())
         {
             self.as_player(lp, conn, |game, lp| {

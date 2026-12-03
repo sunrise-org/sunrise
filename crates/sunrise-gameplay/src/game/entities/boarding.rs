@@ -699,6 +699,7 @@ mod tests {
     fn test_guest(conn: u32, entity_id: i32, vehicle: Option<u32>, order: i64) -> Guest {
         let (tx, _rx) = std::sync::mpsc::channel();
         let mut guest = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn,
                 uuid: u128::from(conn),
@@ -1070,13 +1071,20 @@ mod tests {
                     game.server.riding_order = 0;
 
                     let guest_index = game.server.lan.as_ref().unwrap().hub.guests.len();
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .push(test_guest(1, 510, Some(vehicle), 0));
+                    let mut guest = test_guest(1, 510, Some(vehicle), 0);
+                    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: guest.conn,
+                            uuid: guest.uuid,
+                            entity_id: guest.entity_id,
+                            fake: guest.is_fake(),
+                            name: guest.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                    let lan = game.server.lan.as_mut().unwrap();
+                    lan.hub.guests.push(guest, &mut game.server.players);
                     let mob_index = lp.common.lv.entities.mobs.len();
                     lp.common
                         .lv
@@ -1308,11 +1316,20 @@ mod tests {
                     nether_guest.dimension = "minecraft:the_nether".to_owned();
                     // Guest whose hub vehicle differs from `common.riding` when acting.
                     let acting_guest = test_guest(3, 813, Some(hub_vehicle), 0);
-                    {
-                        let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-                        guests.push(hub_guest);
-                        guests.push(nether_guest);
-                        guests.push(acting_guest);
+                    for mut guest in [hub_guest, nether_guest, acting_guest] {
+                        guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+                            &mut game.server.players,
+                            sunrise_sim::lan::ActorIdentity {
+                                conn: guest.conn,
+                                uuid: guest.uuid,
+                                entity_id: guest.entity_id,
+                                fake: guest.is_fake(),
+                                name: guest.name.as_str().into(),
+                            },
+                        )
+                        .unwrap();
+                        let lan = game.server.lan.as_mut().unwrap();
+                        lan.hub.guests.push(guest, &mut game.server.players);
                     }
 
                     // Resident mobs, bolt, and armor stand with a vehicle link.

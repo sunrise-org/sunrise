@@ -63,11 +63,15 @@ pub(in crate::game) enum RecipePlacementIntent<'a> {
     },
 }
 
-fn guest_open_window(host: &super::lan::LanHost, conn: u32) -> i32 {
+fn guest_open_window(
+    host: &super::lan::LanHost,
+    players: &crate::game::server_side::players::Players,
+    conn: u32,
+) -> i32 {
     if let Some(m) = host.hub.guest(conn).and_then(|g| g.menu.as_ref()) {
         return m.window;
     }
-    if let Some((window, _, _)) = super::native_menus::open_menu_of(host, conn) {
+    if let Some((window, _, _)) = super::native_menus::open_menu_of(host, players, conn) {
         return window;
     }
     host.menus
@@ -1403,7 +1407,7 @@ impl<'g> crate::game::ServerGame<'g> {
                     catalog, use_max, ..
                 } => (catalog.window, use_max),
             };
-            if container != guest_open_window(host, conn) {
+            if container != guest_open_window(host, &self.server.players, conn) {
                 return None;
             }
             // The server menu uses the world's active data-pack tables, the same
@@ -1644,7 +1648,7 @@ impl<'g> crate::game::ServerGame<'g> {
             && !g.spectator()
             && g.menu_generation == generation
             && g.dimension == dimension
-            && container == guest_open_window(host, conn))
+            && container == guest_open_window(host, &self.server.players, conn))
         .then(|| (gi, g.creative()))
     }
 
@@ -1757,7 +1761,9 @@ impl<'g> crate::game::ServerGame<'g> {
         if reader.remaining() != 0 {
             return;
         }
-        let play = host.play.entry(conn).or_default();
+        let Some(play) = self.server.players.get_mut(g.player) else {
+            return;
+        };
         if !play.recipe_check_available() {
             return;
         }

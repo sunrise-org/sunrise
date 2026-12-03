@@ -68,7 +68,19 @@ pub(crate) mod tests {
             {
                 let conn = conn as u32 + 2;
                 let (tx, _rx) = mpsc::channel();
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn,
+                        uuid: u128::from(conn),
+                        entity_id: conn as i32,
+                        fake: false,
+                        name: format!("Near{conn}").as_str().into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn,
                         uuid: u128::from(conn),
@@ -91,7 +103,14 @@ pub(crate) mod tests {
                 if spectator {
                     guest.game_mode = 3;
                 }
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut server.players);
             }
             let full = |game: &sunrise_gameplay::game::ServerGame<'_>,
                         lp: &sunrise_gameplay::game::server_side::ServerTurn,

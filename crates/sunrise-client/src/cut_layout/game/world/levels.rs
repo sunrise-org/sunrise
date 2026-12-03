@@ -705,8 +705,19 @@ pub(crate) mod tests {
                     expected: false,
                 };
                 game.server.next_entity += 1;
-                let mut guest =
-                    Guest::new(joined, game.server.next_entity as i32, [0.5, 80.0, 0.5], 0);
+                let entity_id = game.server.next_entity as i32;
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 1,
+                        uuid: 1,
+                        entity_id,
+                        fake: false,
+                        name: "Visitor".into(),
+                    },
+                )
+                .unwrap();
+                let mut guest = Guest::new(key, joined, entity_id, [0.5, 80.0, 0.5], 0);
                 guest.placed = true;
                 guest.loaded = true;
                 guest.dimension = Dim::Overworld.id().into();
@@ -717,7 +728,14 @@ pub(crate) mod tests {
                     sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
                 )));
                 guest.max_unacknowledged = 1000;
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut server.players);
 
                 game.prepare_levels(lp).unwrap();
                 game.native_lifecycle_world_ready(lp);

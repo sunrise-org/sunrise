@@ -65,7 +65,11 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
         );
         let start_tick = {
             let host = game.server.lan.as_ref().unwrap();
-            let play = host.play.get(&1).expect("the START ran for the guest");
+            let play = game
+                .server
+                .players
+                .by_conn(host, 1)
+                .expect("the START ran for the guest");
             assert!(
                 play.server.digging.is_some(),
                 "the in-reach START began a dig"
@@ -107,7 +111,11 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
         {
             let host = game.server.lan.as_ref().unwrap();
             assert_eq!(host.hub.guests[0].ack_up_to.get(), 2, "STOP queued its ACK");
-            let play = host.play.get(&1).expect("the STOP ran for the guest");
+            let play = game
+                .server
+                .players
+                .by_conn(host, 1)
+                .expect("the STOP ran for the guest");
             assert!(
                 play.server.digging.is_some(),
                 "an out-of-range STOP must not end the dig"
@@ -141,7 +149,7 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
         });
         game.tick_guests(lp);
         let host = game.server.lan.as_ref().unwrap();
-        let play = host.play.get(&1).unwrap();
+        let play = game.server.players.by_conn(host, 1).unwrap();
         let mining = play
             .common
             .mining
@@ -227,7 +235,10 @@ fn issue_7119_a_guest_turned_creative_keeps_its_dig_and_breaks_nothing_on_the_ti
             .unwrap();
         action(game, lp, 0, pos, 1);
         assert!(
-            game.server.lan.as_ref().unwrap().play[&1]
+            game.server
+                .players
+                .by_conn(game.server.lan.as_ref().unwrap(), 1)
+                .unwrap()
                 .server
                 .digging
                 .is_some(),
@@ -244,7 +255,11 @@ fn issue_7119_a_guest_turned_creative_keeps_its_dig_and_breaks_nothing_on_the_ti
             stone,
             "a retained dig's tick breaks nothing, creative or not"
         );
-        let play = &game.server.lan.as_ref().unwrap().play[&1];
+        let play = &game
+            .server
+            .players
+            .by_conn(game.server.lan.as_ref().unwrap(), 1)
+            .unwrap();
         assert_eq!(
             play.server.digging.map(|(at, _)| at),
             Some(pos),
@@ -289,7 +304,7 @@ fn issue_7119_an_instant_start_arms_no_dig() {
         );
         {
             let host = game.server.lan.as_ref().unwrap();
-            let play = &host.play[&1];
+            let play = game.server.players.by_conn(host, 1).unwrap();
             assert!(play.server.digging.is_none(), "no active dig");
             assert!(play.common.mining.is_none(), "no mining record");
             assert_eq!(play.server.destroy_pos, None, "no destroyPos");
@@ -353,7 +368,11 @@ fn issue_7119_an_instant_start_keeps_an_earlier_dig() {
                 .is_air(lp.common.lv.world.block(instant[0], instant[1], instant[2])),
             "the instant START destroyed the torch"
         );
-        let play = &game.server.lan.as_ref().unwrap().play[&1];
+        let play = &game
+            .server
+            .players
+            .by_conn(game.server.lan.as_ref().unwrap(), 1)
+            .unwrap();
         assert_eq!(
             play.server.digging.map(|(at, _)| at),
             Some(dug),

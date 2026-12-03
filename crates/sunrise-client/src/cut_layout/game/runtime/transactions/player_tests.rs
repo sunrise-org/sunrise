@@ -415,7 +415,14 @@ fn retained_player_records_and_save_snapshots_do_not_keep_residency() {
                 .test_attachment_slot(lp, Holder::Player(112), AttachmentAccess::Existing)
                 .unwrap()
                 .clone();
-            let mut removed = game.server.lan.as_mut().unwrap().hub.guests.remove(0);
+            let server = &mut game.server;
+            let mut removed = server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove(0, &mut server.players);
             assert_eq!(rows(&index, "value"), [(113, 113)]);
             VALUE
                 .set(&mut removed.attachments, Holder::Level, 99)

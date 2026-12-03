@@ -42,7 +42,25 @@ fn open(
     let mut g = guest(1);
     g.loaded = true;
     g.position = [0.5, 70.0, 0.5];
-    game.server.lan.as_mut().unwrap().hub.guests.push(g);
+    g.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: g.conn,
+            uuid: g.uuid,
+            entity_id: g.entity_id,
+            fake: g.is_fake(),
+            name: g.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    let server = &mut game.server;
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(g, &mut server.players);
 }
 
 fn orb_handle(host: &dyn ServerHost, id: u32) -> ExperienceOrbRef {

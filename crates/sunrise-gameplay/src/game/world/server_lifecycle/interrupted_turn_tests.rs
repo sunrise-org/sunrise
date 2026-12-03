@@ -8,6 +8,17 @@ use {
     sunrise_gameplay_common::game::execution_role::ExecutionRole,
 };
 
+/// The connections whose turns were interrupted this tick, in roster order.
+fn interrupted(game: &crate::game::ServerGame<'_>) -> Vec<u32> {
+    let host = game.server.lan.as_ref().unwrap();
+    host.hub
+        .guests
+        .iter()
+        .filter(|g| game.server.players.is_faulted(g.player))
+        .map(|g| g.conn)
+        .collect()
+}
+
 /// Records who each `player_logged_out` listener call is for.
 struct Logouts(std::sync::Arc<Mutex<Vec<u128>>>);
 #[mod_api::__subscriptions]
@@ -158,7 +169,7 @@ fn scenario(interruption: Interruption) {
                 Interruption::Nested => &[12, 13],
                 _ => &[12],
             };
-            assert_eq!(game.server.interrupted_turns, initially_interrupted);
+            assert_eq!(interrupted(game), initially_interrupted);
             (before_12, before_13)
         });
 
@@ -206,7 +217,7 @@ fn scenario(interruption: Interruption) {
                 let message = crate::game::dedicated::panic_message(panic.as_ref());
                 assert_eq!(message, "engine panic in a turn");
                 assert!(game.server.lan_guest_swaps.is_empty() && lp.pl.lan_acting.is_none());
-                assert_eq!(game.server.interrupted_turns, [12, 13]);
+                assert_eq!(interrupted(game), [12, 13]);
                 game.finish_server_save(lp, true, false).unwrap();
                 after(lp);
             });

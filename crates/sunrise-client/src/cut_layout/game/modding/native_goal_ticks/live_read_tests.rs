@@ -198,7 +198,19 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
             sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game, lp);
             for id in [12, 13] {
                 let (tx, _rx) = std::sync::mpsc::channel();
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: id,
+                        uuid: u128::from(id),
+                        entity_id: id as i32,
+                        fake: false,
+                        name: format!("guest{id}").into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: id,
                         uuid: u128::from(id),
@@ -234,7 +246,14 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                     .unwrap();
                     guest.motion = Some(Box::new(body));
                 }
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut server.players);
             }
             let kind = game
                 .res

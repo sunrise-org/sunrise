@@ -63,8 +63,8 @@ impl crate::game::ServerGame<'_> {
         let Some(play) = self
             .server
             .lan
-            .as_mut()
-            .and_then(|host| host.play.get_mut(&conn))
+            .as_ref()
+            .and_then(|host| self.server.players.by_conn_mut(host, conn))
         else {
             return;
         };

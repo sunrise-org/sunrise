@@ -1370,19 +1370,42 @@ pub mod tests {
         open_to_lan(game, lp);
         let mut seller = guest(1);
         seller.inventory[0] = Some(ItemStack::new("minecraft:diamond", 3));
+        seller.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: seller.conn,
+                uuid: seller.uuid,
+                entity_id: seller.entity_id,
+                fake: seller.is_fake(),
+                name: seller.name.as_str().into(),
+            },
+        )
+        .unwrap();
         let mut buyer = guest(2);
         buyer.inventory[0] = Some(ItemStack::new("minecraft:emerald", 5));
         for slot in &mut buyer.inventory[1..36] {
             *slot = buyer_rest.clone();
         }
         buyer.offhand = buyer_rest;
-        game.server
+        buyer.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: buyer.conn,
+                uuid: buyer.uuid,
+                entity_id: buyer.entity_id,
+                fake: buyer.is_fake(),
+                name: buyer.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        let server = &mut game.server;
+        server
             .lan
             .as_mut()
             .unwrap()
             .hub
             .guests
-            .extend([seller, buyer]);
+            .extend([seller, buyer], &mut server.players);
     }
 
     /// A hopper at (0, 64, 0) facing `facing` holding `stack`, in an otherwise empty world.

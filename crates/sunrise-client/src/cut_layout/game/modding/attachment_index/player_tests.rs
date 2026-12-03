@@ -82,21 +82,40 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
                 snapshot(game, Dim::Overworld)[0].entry.read(&VALUE),
                 Ok(&31)
             );
-            let mut removed = game.server.lan.as_mut().unwrap().hub.guests.remove(0);
+            let mut removed = {
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .remove(0, &mut server.players)
+            };
             assert!(snapshot(game, Dim::Overworld).is_empty());
             // Reuse the UUID, with a new connection and runtime identity, while the old record survives.
-            let mut replacement = game.server.lan.as_mut().unwrap().hub.guests.remove(0);
+            let mut replacement = {
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .remove(0, &mut server.players)
+            };
             replacement.uuid = removed.uuid;
             replacement.conn = 99;
             replacement.entity_id = 199;
             replacement.placed = false;
-            game.server
+            let server = &mut game.server;
+            server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
                 .guests
-                .push(replacement);
+                .push(replacement, &mut server.players);
             game.lan_guest_joined(lp, 99, &[], [0.5, 64.0, 0.5], None);
             removed.attachments.retire();
             assert!(!current.unregister());

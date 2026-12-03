@@ -245,11 +245,28 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                     },
                 )
                 .unwrap();
-                let (guest, _packets) =
+                let (mut guest, _packets) =
                     sunrise_gameplay_common::game::server_side::native_sound_refs::tests::guest(
                         88, 88, [0.0; 3],
                     );
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: guest.conn,
+                        uuid: guest.uuid,
+                        entity_id: guest.entity_id,
+                        fake: guest.is_fake(),
+                        name: guest.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut game.server.players);
                 // The egg hits above may hatch chicks (`ThrownEgg.onHit`, drawn from the level's
                 // random); they would be splash targets too, so only the guest stays near the blast.
                 lp.common.lv.entities.mobs.clear();

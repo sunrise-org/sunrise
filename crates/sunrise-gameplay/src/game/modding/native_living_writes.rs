@@ -50,11 +50,8 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => Some(
                 &mut self
                     .server
-                    .lan
-                    .as_mut()?
-                    .play
-                    .entry(conn)
-                    .or_default()
+                    .players
+                    .by_conn_mut(self.server.lan.as_ref()?, conn)?
                     .server
                     .combat
                     .0
@@ -209,7 +206,12 @@ impl crate::game::ServerGame<'_> {
                     lp.common.pl.use_duration,
                 ),
             ),
-            Target::Guest(conn) => Some(self.server.lan.as_ref()?.play.get(&conn)?.use_remaining()),
+            Target::Guest(conn) => Some(
+                self.server
+                    .players
+                    .by_conn(self.server.lan.as_ref()?, conn)?
+                    .use_remaining(),
+            ),
             Target::Mob(id) => self.mob_item_use_remaining(lp, id),
             _ => None,
         }
@@ -242,8 +244,8 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Guest(conn)) => self
                 .server
                 .lan
-                .as_mut()
-                .and_then(|h| h.play.get_mut(&conn))
+                .as_ref()
+                .and_then(|h| self.server.players.by_conn_mut(h, conn))
                 .is_some_and(|p| p.set_use_remaining(ticks)),
             _ => false,
         }

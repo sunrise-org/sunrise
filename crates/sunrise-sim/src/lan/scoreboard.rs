@@ -485,7 +485,7 @@ impl Guest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lan::{Joined, Out, PlayerSender};
+    use crate::lan::{Joined, Out, PlayerSender, ThreadSlab};
     use mod_api::SidebarLine;
     use serde_json::json;
     use std::sync::{Arc, mpsc};
@@ -494,6 +494,7 @@ mod tests {
     fn connection(conn: u32, uuid: u128, name: &str) -> (Guest, mpsc::Receiver<Out>) {
         let (tx, rx) = mpsc::channel();
         let mut guest = Guest::new(
+            ThreadSlab::alloc(),
             Joined {
                 conn,
                 uuid,

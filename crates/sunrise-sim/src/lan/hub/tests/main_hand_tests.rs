@@ -4,12 +4,12 @@ use super::*;
 fn players_receive_another_players_initial_main_hand_and_changes() {
     let (mut hub, viewer) = hub_with_a_guest();
     let (mut second, _sender_rx) = hub_with_a_guest();
-    let mut sender = second.guests.remove(0);
+    let mut sender = second.guests.remove(0, &mut ThreadSlab);
     sender.conn = 2;
     sender.uuid = 2;
     sender.entity_id = 2;
     sender.info.main_hand = 0; // Initial ClientInformation from configuration.
-    hub.guests.push(sender);
+    hub.guests.push(sender, &mut ThreadSlab);
     hub.guests.update_all(|g| {
         g.sent_chunks.insert((0, 0));
     });

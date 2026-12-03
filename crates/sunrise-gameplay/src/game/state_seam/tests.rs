@@ -100,17 +100,21 @@ pub(in crate::game) fn record_pending_placement_sounds(
 #[test]
 fn guest_slot_reacquires_by_identity_and_rejects_reuse() {
     let mut guests = GuestList::default();
-    let (a, _rx) = placed_guest(A, Dim::Overworld, [0.; 3]);
-    let (b, _rx) = placed_guest(B, Dim::Overworld, [0.; 3]);
+    let mut slab = sunrise_sim::lan::TestSlab::new();
+    let (mut a, _rx) = placed_guest(A, Dim::Overworld, [0.; 3]);
+    let (mut b, _rx) = placed_guest(B, Dim::Overworld, [0.; 3]);
+    a.player = slab.alloc();
+    b.player = slab.alloc();
     let actor = PlayerId::guest(&a);
-    guests.push(b);
-    guests.push(a);
+    guests.push(b, &mut slab);
+    guests.push(a, &mut slab);
     assert_eq!(actor.live_slot(&guests), Some(1));
-    guests.remove(0);
+    guests.remove(0, &mut slab);
     assert_eq!(actor.live_slot(&guests), Some(0));
-    guests.remove(0);
-    let (replacement, _rx) = placed_guest(A, Dim::Overworld, [0.; 3]);
-    guests.push(replacement);
+    guests.remove(0, &mut slab);
+    let (mut replacement, _rx) = placed_guest(A, Dim::Overworld, [0.; 3]);
+    replacement.player = slab.alloc();
+    guests.push(replacement, &mut slab);
     assert_eq!(actor.live_slot(&guests), None);
 }
 
@@ -180,7 +184,19 @@ fn add_player(game: &mut ServerGame<'_>, conn: u32) -> impl Fn() -> Vec<C> + use
     let (sender, inspect) = PlayerSender::payload_executor_test_sender(transport);
     guest.sender = sender;
     game.server.next_entity = game.server.next_entity.max(conn);
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    let lan = game.server.lan.as_mut().unwrap();
+    lan.hub.guests.push(guest, &mut game.server.players);
     move || {
         inspect()
             .iter()

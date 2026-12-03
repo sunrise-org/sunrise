@@ -140,7 +140,7 @@ impl SideOps for crate::game::server_side::ServerState {
         Some(&self.lan.as_ref()?.hub.guest(conn)?.effects)
     }
     fn side_guest_used_hand(&self, conn: u32) -> Option<sunrise_sim::first_person_sim::Hand> {
-        self.lan.as_ref()?.play.get(&conn)?.used_hand()
+        self.players.by_conn(self.lan.as_ref()?, conn)?.used_hand()
     }
     fn side_remote_registry_names(&self) -> Option<sunrise_protocol::registry::SyncedNames<'_>> {
         None

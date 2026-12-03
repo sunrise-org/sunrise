@@ -91,6 +91,7 @@ fn hub_with_sunrise_and_vanilla() -> (
     });
     let (tx_vanilla, rx_vanilla) = std::sync::mpsc::channel();
     let mut vanilla = Guest::new(
+        ThreadSlab::alloc(),
         crate::lan::Joined {
             conn: 2,
             uuid: 2,
@@ -110,7 +111,7 @@ fn hub_with_sunrise_and_vanilla() -> (
     vanilla.placed = true;
     vanilla.dimension = "minecraft:overworld".into();
     vanilla.max_unacknowledged = 64;
-    hub.guests.push(vanilla);
+    hub.guests.push(vanilla, &mut ThreadSlab);
     (hub, rx_sunrise, rx_vanilla)
 }
 

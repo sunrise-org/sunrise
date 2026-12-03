@@ -556,9 +556,13 @@ impl GuestMenus {
 /// The menu `conn` has open, whichever way the game keeps it: a block's
 /// container, a trade, a crafting table, a workstation, a lectern or a
 /// mount's inventory. Not the player's own inventory menu.
-pub fn open_menu_of(host: &LanHost, conn: u32) -> Option<(i32, &str, Option<[i32; 3]>)> {
+pub fn open_menu_of<'h>(
+    host: &'h LanHost,
+    players: &crate::game::server_side::players::Players,
+    conn: u32,
+) -> Option<(i32, &'h str, Option<[i32; 3]>)> {
     let g = host.hub.guest(conn)?;
-    let play = host.play.get(&conn);
+    let play = players.by_conn(host, conn);
     let menus = host.menus.get(&conn);
     if let Some(m) = &g.menu {
         // A vehicle's menu is keyed by a stand-in, not a block.
@@ -604,7 +608,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        let Some((window, menu, pos)) = open_menu_of(host, conn) else {
+        let Some((window, menu, pos)) = open_menu_of(host, &self.server.players, conn) else {
             return;
         };
         let Some(guest) = host.hub.guest(conn) else {
@@ -838,9 +842,27 @@ pub mod tests {
 
     pub fn watch_guest_in_hub(game: &mut crate::game::ServerGame<'_>) -> mpsc::Receiver<Out> {
         let (tx, rx) = mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 1,
+                uuid: 123,
+                entity_id: 20,
+                fake: false,
+                name: "guest1".into(),
+            },
+        )
+        .unwrap();
         let mut player = guest(1);
+        player.player = key;
         player.sender = PlayerSender::new(tx, Arc::default());
-        game.server.lan.as_mut().unwrap().hub.guests.push(player);
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(player, &mut game.server.players);
         rx
     }
 

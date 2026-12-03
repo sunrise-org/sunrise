@@ -140,6 +140,30 @@ pub(crate) mod general_handle_tests {
 #[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) mod tests {
     pub use sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood;
+
+    /// Allocate `guest`'s player record in the game's players and list the guest.
+    #[cfg(test)]
+    pub(crate) fn push_guest(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        mut guest: sunrise_sim::lan::guest::Guest,
+    ) {
+        guest.player = game
+            .server
+            .players
+            .allocate_with(
+                sunrise_sim::lan::ActorIdentity {
+                    conn: guest.conn,
+                    uuid: guest.uuid,
+                    entity_id: guest.entity_id,
+                    fake: guest.is_fake(),
+                    name: guest.name.as_str().into(),
+                },
+                Default::default(),
+            )
+            .unwrap();
+        let hub = &mut game.server.lan.as_mut().unwrap().hub;
+        hub.guests.push(guest, &mut game.server.players);
+    }
     #[cfg(test)]
     pub use sunrise_gameplay::game::native_entity_refs::tests::{
         bind_local_player, collect_all_entities, collect_entities_in, collect_game_entities_in,
@@ -2027,7 +2051,22 @@ pub(crate) mod tests {
                 let host = game.server.lan.as_mut().unwrap();
                 for id in [12, 13] {
                     let (tx, _rx) = std::sync::mpsc::channel();
+                    let key = game
+                        .server
+                        .players
+                        .allocate_with(
+                            sunrise_sim::lan::ActorIdentity {
+                                conn: id,
+                                uuid: id as u128,
+                                entity_id: id as i32,
+                                fake: false,
+                                name: format!("guest{id}").into(),
+                            },
+                            Default::default(),
+                        )
+                        .unwrap();
                     let mut guest = Guest::new(
+                        key,
                         Joined {
                             conn: id,
                             uuid: id as u128,
@@ -2061,7 +2100,7 @@ pub(crate) mod tests {
                         });
                     }
                     guest.inventory[0] = Some(ItemStack::new("minecraft:stone", 1));
-                    host.hub.guests.push(guest);
+                    host.hub.guests.push(guest, &mut game.server.players);
                 }
                 let motion = sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
@@ -2634,14 +2673,44 @@ pub(crate) mod tests {
                     ),
                 );
                 let motion = PlayerMotion::new(game.motion, Vec3::ZERO);
-                let fake = Guest::connectionless(fake_id, 2, "fake".into(), 2, [0.0; 3], motion);
+                let fake_key = game
+                    .server
+                    .players
+                    .allocate_with(
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: fake_id,
+                            uuid: 2,
+                            entity_id: 2,
+                            fake: true,
+                            name: "fake".into(),
+                        },
+                        Default::default(),
+                    )
+                    .unwrap();
+                let fake =
+                    Guest::connectionless(fake_key, fake_id, 2, "fake".into(), 2, [0.0; 3], motion);
                 assert!(fake.placed && fake.motion.is_some());
                 assert!(fake.loaded && fake.client_loaded());
                 assert!(!fake.participates_online() && !fake.participates_in_player_simulation());
                 assert_eq!((fake.game_mode, fake.permission, fake.input), (0, 0, 0));
                 assert!(fake.vehicle.is_none() && fake.bed.is_none() && fake.menu.is_none());
                 let (tx, rx) = std::sync::mpsc::channel();
+                let real_key = game
+                    .server
+                    .players
+                    .allocate_with(
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: real_id,
+                            uuid: 1,
+                            entity_id: 1,
+                            fake: false,
+                            name: "real".into(),
+                        },
+                        Default::default(),
+                    )
+                    .unwrap();
                 let mut real = Guest::new(
+                    real_key,
                     Joined {
                         conn: real_id,
                         uuid: 1,
@@ -2659,8 +2728,8 @@ pub(crate) mod tests {
                     10,
                 );
                 real.placed = true;
-                hub.guests.push(real);
-                hub.guests.push(fake);
+                hub.guests.push(real, &mut game.server.players);
+                hub.guests.push(fake, &mut game.server.players);
                 assert!(hub.here(&hub.guests[0]));
                 assert!(!hub.here(&hub.guests[1]));
                 let packet = Clientbound::SetSimulationDistance(Distance { distance: 8 });
@@ -2749,15 +2818,13 @@ pub(crate) mod tests {
                 game.server.world_root = scratch.clone();
                 let host = game.server.lan.as_mut().unwrap();
                 let i = host.hub.guests.iter().position(|g| g.uuid == 1234).unwrap();
-                let mut actor = host.hub.guests.remove(i);
+                let mut actor = host.hub.guests.remove(i, &mut game.server.players);
                 game.save_guest(lp, &mut actor);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .insert(i, actor);
+                game.server.lan.as_mut().unwrap().hub.guests.insert(
+                    i,
+                    actor,
+                    &mut game.server.players,
+                );
                 assert!(!scratch.exists());
                 game.server.world_root = saved_root;
                 let conn = game
@@ -3212,7 +3279,22 @@ pub(crate) mod tests {
 
                 // Two real nested turns deliver each queue to its own connection.
                 let (tx2, rx2) = std::sync::mpsc::channel();
+                let second_key = game
+                    .server
+                    .players
+                    .allocate_with(
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: 3,
+                            uuid: 3,
+                            entity_id: 3,
+                            fake: false,
+                            name: "second".into(),
+                        },
+                        Default::default(),
+                    )
+                    .unwrap();
                 let mut second = Guest::new(
+                    second_key,
                     Joined {
                         conn: 3,
                         uuid: 3,
@@ -3230,7 +3312,13 @@ pub(crate) mod tests {
                     10,
                 );
                 second.placed = true;
-                game.server.lan.as_mut().unwrap().hub.guests.push(second);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(second, &mut game.server.players);
                 game.with_player_swap(lp, real_id, lp.common.lv.dim(), |game, lp| {
                     lp.pl
                         .guest_cooldowns
@@ -3381,17 +3469,25 @@ pub(crate) mod tests {
                     .count();
                 mod_platform::testing::with_mods(mods, || game.native_players_leaving(lp));
                 assert_eq!(logouts.load(Ordering::Relaxed), real_count);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .play
-                    .entry(fake_id)
-                    .or_default();
                 game.award_leave_game_to_all(lp);
                 let host = game.server.lan.as_mut().unwrap();
-                assert!(!host.play.get(&fake_id).unwrap().server.left_game);
-                assert!(host.play.get(&real_id).unwrap().server.left_game);
+                assert!(
+                    !game
+                        .server
+                        .players
+                        .by_conn(host, fake_id)
+                        .unwrap()
+                        .server
+                        .left_game
+                );
+                assert!(
+                    game.server
+                        .players
+                        .by_conn(host, real_id)
+                        .unwrap()
+                        .server
+                        .left_game
+                );
                 host.hub.ticks = 2401;
                 assert_eq!(game.ban_ip_target("fake"), None);
                 assert_eq!(game.ban_ip_target("real").as_deref(), Some("127.0.0.1"));

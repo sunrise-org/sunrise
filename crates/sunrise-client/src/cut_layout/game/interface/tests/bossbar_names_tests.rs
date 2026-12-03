@@ -90,7 +90,19 @@ fn game_with_two_guests<'a>(
         .unwrap();
         for (conn, name) in [(2, "Guest"), (3, "Other")] {
             let (tx, _rx) = mpsc::channel();
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: conn,
+                    uuid: u128::from(conn),
+                    entity_id: conn as i32,
+                    fake: false,
+                    name: name.into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                guest_key,
                 Joined {
                     conn,
                     uuid: u128::from(conn),
@@ -109,7 +121,13 @@ fn game_with_two_guests<'a>(
             );
             guest.placed = true;
             guest.loaded = true;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
         }
     });
     game

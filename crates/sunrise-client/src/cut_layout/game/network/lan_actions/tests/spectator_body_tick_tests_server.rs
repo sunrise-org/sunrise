@@ -28,13 +28,27 @@ fn leftover_sleep_countdown_waits_at_the_unloaded_edge_then_resumes() {
                 loaded.sleep_timer = 105;
                 edge.sleep_timer = 105;
                 assert!(loaded.bed.is_none() && edge.bed.is_none());
-                game.server
+                for g in [&mut loaded, &mut edge] {
+                    g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: g.conn,
+                            uuid: g.uuid,
+                            entity_id: g.entity_id,
+                            fake: g.is_fake(),
+                            name: g.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                }
+                let server = &mut game.server;
+                server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .extend([loaded, edge]);
+                    .extend([loaded, edge], &mut server.players);
                 game.tick_guests(lp);
                 let timers = |game: &sunrise_gameplay::game::ServerGame<'_>| -> Vec<i32> {
                     game.server
@@ -111,14 +125,13 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                             ("Silent", sunrise_core::nbt::Tag::Byte(1)),
                         ]),
                     )]));
-                    game.server.lan.as_mut().unwrap().hub.guests.push(watcher);
+                    crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
+                        game, watcher,
+                    );
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .by_conn_mut(game.server.lan.as_ref().unwrap(), 1)
                         .unwrap()
-                        .play
-                        .entry(1)
-                        .or_default()
                         .common
                         .cooldowns
                         .add("minecraft:ender_pearl".into(), 5);

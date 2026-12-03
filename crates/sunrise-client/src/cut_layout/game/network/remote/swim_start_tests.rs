@@ -241,7 +241,25 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
                             )));
                             body.armor[3] = Some(ItemStack::new(boots, 1));
                             ids.push(body.entity_id as u32);
-                            game.server.lan.as_mut().unwrap().hub.guests.push(body);
+                            body.player = sunrise_sim::lan::PlayerSlab::allocate(
+                                &mut game.server.players,
+                                sunrise_sim::lan::ActorIdentity {
+                                    conn: body.conn,
+                                    uuid: body.uuid,
+                                    entity_id: body.entity_id,
+                                    fake: body.is_fake(),
+                                    name: body.name.as_str().into(),
+                                },
+                            )
+                            .unwrap();
+                            let server = &mut game.server;
+                            server
+                                .lan
+                                .as_mut()
+                                .unwrap()
+                                .hub
+                                .guests
+                                .push(body, &mut server.players);
                             game.guest_server_tick(lp, conn, true);
                             game.server
                                 .lan

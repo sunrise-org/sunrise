@@ -192,7 +192,7 @@ impl crate::game::ServerGame<'_> {
             self.server
                 .lan
                 .as_ref()
-                .and_then(|host| host.play.get(&conn))
+                .and_then(|host| self.server.players.by_conn(host, conn))
                 .and_then(|p| p.common.death_cause.as_deref())
         };
         let (damage_type, attacker) = match cause {
@@ -216,9 +216,13 @@ impl crate::game::ServerGame<'_> {
             return self.combat_death_message_for(lp, me);
         }
         let suspended = self.outer_depth(conn).is_some();
-        let mut tracker = match self.server.lan.as_mut() {
-            Some(host) if !suspended => {
-                let play = host.play.entry(conn).or_default();
+        let mut tracker = match self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| self.server.players.by_conn_mut(host, conn))
+        {
+            Some(play) if !suspended => {
                 play.server.combat.0.start();
                 std::mem::take(&mut play.server.combat.0)
             }
@@ -231,8 +235,8 @@ impl crate::game::ServerGame<'_> {
             && let Some(play) = self
                 .server
                 .lan
-                .as_mut()
-                .and_then(|host| host.play.get_mut(&conn))
+                .as_ref()
+                .and_then(|host| self.server.players.by_conn_mut(host, conn))
         {
             play.server.combat.0 = tracker;
         }
@@ -353,10 +357,13 @@ impl crate::game::ServerGame<'_> {
                 self.guest_forget_digging(conn);
                 self.server.lan.as_mut().and_then(|host| {
                     host.hub.guests.update(gi, |g| g.last_death = last_death);
-                    host.play.get_mut(&conn).and_then(|play| {
-                        play.common.hook.discard();
-                        play.common.death_cause.take()
-                    })
+                    self.server
+                        .players
+                        .by_conn_mut(host, conn)
+                        .and_then(|play| {
+                            play.common.hook.discard();
+                            play.common.death_cause.take()
+                        })
                 })
             };
             if let Some(host) = self.server.lan.as_mut() {
@@ -484,9 +491,9 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         self.server
                             .lan
-                            .as_mut()
+                            .as_ref()
                             .filter(|_| !suspended)
-                            .and_then(|host| host.play.get_mut(&conn))
+                            .and_then(|host| self.server.players.by_conn_mut(host, conn))
                             .and_then(|p| p.server.combat.0.record_mut())
                             .and_then(|c| c.take_hurt_by_player(now))
                     };
@@ -638,8 +645,8 @@ impl crate::game::ServerGame<'_> {
         let old_spawn = old.spawn;
         let old_saved = old.respawn_elsewhere.clone();
         let old_config = old_saved.as_ref().and_then(RespawnConfig::from_saved);
-        if let Some(host) = self.server.lan.as_mut()
-            && let Some(play) = host.play.get_mut(&conn)
+        if let Some(host) = self.server.lan.as_ref()
+            && let Some(play) = self.server.players.by_conn_mut(host, conn)
         {
             play.server.inventory_heard = None;
             play.server.level_up_sound = Default::default();

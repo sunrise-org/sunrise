@@ -628,8 +628,26 @@ fn with_anchor_death(
                 game.enter_level(lp, Dim::Nether).unwrap();
                 light_spawn_chunks(game, lp);
                 charge_anchor(game, lp);
-                let (bystander, other) = placed_guest(3, Dim::Nether, [11.5, 101.0, 10.5]);
-                game.server.lan.as_mut().unwrap().hub.guests.push(bystander);
+                let (mut bystander, other) = placed_guest(3, Dim::Nether, [11.5, 101.0, 10.5]);
+                bystander.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: bystander.conn,
+                        uuid: bystander.uuid,
+                        entity_id: bystander.entity_id,
+                        fake: bystander.is_fake(),
+                        name: bystander.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(bystander, &mut server.players);
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.dead = true;

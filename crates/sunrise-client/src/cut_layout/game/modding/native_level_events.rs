@@ -349,7 +349,19 @@ mod tests {
                 game.lan_host(lp, settings, net, config).unwrap();
                 let mut guest_at = |conn: u32, at: [f64; 3]| {
                     let (tx, rx) = std::sync::mpsc::channel();
+                    let key = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn,
+                            uuid: u128::from(conn),
+                            entity_id: conn as i32,
+                            fake: false,
+                            name: format!("guest{conn}").into(),
+                        },
+                    )
+                    .unwrap();
                     let mut guest = Guest::new(
+                        key,
                         Joined {
                             conn,
                             uuid: u128::from(conn),
@@ -368,7 +380,14 @@ mod tests {
                     );
                     guest.placed = true;
                     guest.dimension = lp.common.lv.dim().id().to_owned();
-                    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                    let server = &mut game.server;
+                    server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(guest, &mut server.players);
                     rx
                 };
                 let near = guest_at(12, [30.5, 64.0, -3.5]);

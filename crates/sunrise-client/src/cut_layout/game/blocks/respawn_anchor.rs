@@ -113,7 +113,19 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             )
             .unwrap();
             let (tx, rx) = mpsc::channel();
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 7,
+                    uuid: 77,
+                    entity_id: 7,
+                    fake: false,
+                    name: "Alice".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                guest_key,
                 Joined {
                     conn: 7,
                     uuid: 77,
@@ -137,7 +149,13 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             guest.game_mode = 0;
             guest.yaw = 0.0;
             guest.pitch = 0.0;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
             let clock = game.level_data.game_time;
             command(game, lp, "spawnpoint Alice 12 100 12 45 10");
             let host = game.server.lan.as_ref().unwrap();

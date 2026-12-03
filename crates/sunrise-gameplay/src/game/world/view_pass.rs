@@ -225,15 +225,32 @@ pub mod tests {
             expected: false,
         };
         game.server.next_entity += 1;
-        let mut guest = Guest::new(joined, game.server.next_entity as i32, [0.5, 80.0, 0.5], 0);
+        let mut guest = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
+            joined,
+            game.server.next_entity as i32,
+            [0.5, 80.0, 0.5],
+            0,
+        );
         guest.placed = true;
         guest.loaded = true;
         guest.dimension = Dim::Overworld.id().into();
         guest.max_unacknowledged = 1000;
+        guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: guest.is_fake(),
+                name: guest.name.as_str().into(),
+            },
+        )
+        .unwrap();
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         // Its client was told at Login the levels the server has now.
         guest.viewed.logged_in_with(hub.level_keys());
-        hub.guests.push(guest);
+        hub.guests.push(guest, &mut game.server.players);
         receive
     }
 

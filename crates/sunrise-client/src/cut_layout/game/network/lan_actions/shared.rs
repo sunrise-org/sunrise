@@ -107,7 +107,19 @@ pub(in crate::game) mod swing_echo_tests {
             )
             .unwrap();
             let (tx, rx) = mpsc::channel();
+            let player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 2,
+                    uuid: 331,
+                    entity_id: 2,
+                    fake: false,
+                    name: "SwingGuest".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                player,
                 Joined {
                     conn: 2,
                     uuid: 331,
@@ -130,7 +142,7 @@ pub(in crate::game) mod swing_echo_tests {
             guest.inventory[0] = Some(ItemStack::new("minecraft:stone", 16));
             guest.selected = 0;
             let mut host = game.server.lan.take().unwrap();
-            host.hub.guests.push(guest);
+            host.hub.guests.push(guest, &mut game.server.players);
             let id = host.hub.guests[0].entity_id;
             let swings_back = || {
                 let mut n = 0;
@@ -290,7 +302,18 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
         )
         .unwrap();
         let (tx, rx) = mpsc::channel();
+let player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 2,
+                uuid: 331,
+                entity_id: 2,
+                fake: false,
+                name: "SwingGuest".into(),
+            },
+        ).unwrap();
         let mut guest = Guest::new(
+            player,
             Joined {
                 conn: 2,
                 uuid: 331,
@@ -313,7 +336,13 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
         guest.inventory[0] = Some(ItemStack::new("minecraft:stone", 16));
         guest.selected = 0;
 
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut game.server.players);
         assert_eq!(game.server.lan.as_mut().unwrap().hub.guests[0].uuid, 331);
         assert!(
             game.server.lan.as_mut().unwrap().hub.guests[0].placed
@@ -370,7 +399,7 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
                 "failed stick use"
             );
             assert!(
-                !game.server.lan.as_mut().unwrap().play[&2]
+                !game.server.players.by_conn(game.server.lan.as_ref().unwrap(), 2).unwrap()
                     .common
                     .cooldowns
                     .is_on_cooldown("probe:group")
@@ -409,12 +438,15 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
             4
         );
         assert!(
-            game.server.lan.as_mut().unwrap().play.contains_key(&2),
+            game
+                .server
+                .players
+                .contains_conn(game.server.lan.as_ref().unwrap(), 2),
             "real acting guest context installed"
         );
         if check_start == Some(true) {
             assert!(
-                game.server.lan.as_mut().unwrap().play[&2]
+                game.server.players.by_conn(game.server.lan.as_ref().unwrap(), 2).unwrap()
                     .common
                     .cooldowns
                     .is_on_cooldown("probe:group"),

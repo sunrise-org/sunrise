@@ -109,7 +109,14 @@ fn actual_guest_membership_and_lifetime_survive_nested_body_loans_and_reset() {
                     .same_registration(&registration)),
                 SlotAccess::Done(true)
             );
-            let removed = game.server.lan.as_mut().unwrap().hub.guests.remove(0);
+            let removed = game
+                .server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove(0, &mut game.server.players);
             assert_eq!(game.server_resident_entity(lp, 12), EntityLookup::Missing);
             assert_eq!(
                 index
@@ -338,10 +345,34 @@ fn production_login_and_local_body_constructor_admit_profile_and_real_loan() {
             };
             game.lan_host(lp, settings, net, config).unwrap();
             let motion = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
-            let mut guest =
-                Guest::connectionless(12, 12, "SourceGuest".into(), 12, [0.0; 3], motion);
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 12,
+                    uuid: 12,
+                    entity_id: 12,
+                    fake: true,
+                    name: "SourceGuest".into(),
+                },
+            )
+            .unwrap();
+            let mut guest = Guest::connectionless(
+                guest_key,
+                12,
+                12,
+                "SourceGuest".into(),
+                12,
+                [0.0; 3],
+                motion,
+            );
             guest.placed = true;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
             game.as_player(lp, 12, |acting, lp| {
                 assert_eq!(acting.server_resident_entity(lp, 7), EntityLookup::Taken);
                 assert_eq!(acting.uuid_for(lp, 7), expected);

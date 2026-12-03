@@ -454,7 +454,19 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
                          game_mode: i32| {
             let (tx, rx) = mpsc::channel();
             let entity_id = game.take_entity_id() as i32;
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn,
+                    uuid: u128::from(conn),
+                    entity_id,
+                    fake: false,
+                    name: name.into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn,
                     uuid: u128::from(conn),
@@ -476,7 +488,13 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
             guest.load_timeout = 0;
             guest.game_mode = game_mode;
             guest.dimension = "minecraft:overworld".into();
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
             game.as_player(lp, conn, |_, _lp| {}).unwrap();
             rx
         };

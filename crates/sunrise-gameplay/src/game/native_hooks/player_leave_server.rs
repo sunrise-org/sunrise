@@ -97,7 +97,7 @@ impl ServerGame<'_> {
             .iter()
             .rposition(|g| guest.listed_behind.contains(&g.conn))
             .map_or(0, |i| i + 1);
-        host.hub.guests.insert(at, *guest);
+        host.hub.guests.insert(at, *guest, &mut self.server.players);
         host.hub.departing = Some(conn);
         tell(self, lp);
         let Some(host) = self.server.lan.as_mut() else {
@@ -109,6 +109,6 @@ impl ServerGame<'_> {
             .guests
             .connection_index(conn)
             .expect("a leaving player stays listed while the mods hear it");
-        Box::new(host.hub.guests.remove(at))
+        Box::new(host.hub.guests.remove(at, &mut self.server.players))
     }
 }

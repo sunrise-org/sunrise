@@ -63,7 +63,11 @@ mod weather;
 pub use body::Body;
 pub use conn::{Holding, PlayerSender, flush_all};
 pub use player_key::PlayerKey;
-pub use player_store::{PlayerStore, SlabFull};
+#[cfg(any(test, feature = "test-support"))]
+pub use player_store::TestSlab;
+#[cfg(test)]
+pub(crate) use player_store::ThreadSlab;
+pub use player_store::{ActorIdentity, GuestLink, PlayerSlab, PlayerStore, SlabFull};
 use std::{
     collections::HashMap,
     io,

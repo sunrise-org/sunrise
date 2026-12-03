@@ -47,7 +47,19 @@ fn join(
     let (tx, rx) = mpsc::channel();
     let id = 1000 + conn as i32;
     game.server.next_entity = game.server.next_entity.max(id as u32 + 1);
+    let key = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn,
+            uuid: u128::from(conn),
+            entity_id: id,
+            fake: false,
+            name: format!("PacketPlayer{conn}").into(),
+        },
+    )
+    .unwrap();
     let mut guest = Guest::new(
+        key,
         Joined {
             conn,
             uuid: u128::from(conn),
@@ -69,7 +81,14 @@ fn join(
     guest.loaded = loaded;
     guest.load_timeout = if loaded { 0 } else { 60 };
     (guest.yaw, guest.pitch) = (17.0, -12.0);
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    let server = &mut game.server;
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
     game.reset_entity_residency(lp);
     rx
 }

@@ -215,8 +215,8 @@ macro_rules! server_ctx {
 /// old one, where vanilla's hook stays until its distance check ends it. A
 /// guest's hook lives on the guest here, so it ends now: it must not act on
 /// the blocks of the level the guest arrives in.
-fn drop_hook(host: &mut LanHost, conn: u32) {
-    if let Some(play) = host.play.get_mut(&conn) {
+fn drop_hook(players: &mut crate::game::server_side::players::Players, host: &LanHost, conn: u32) {
+    if let Some(play) = players.by_conn_mut(host, conn) {
         play.common.hook.discard();
     }
 }
@@ -477,14 +477,12 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         conn: u32,
     ) -> Option<&mut sunrise_sim::nether_portal::PortalState> {
+        let host = self.server.lan.as_ref()?;
         Some(
             &mut self
                 .server
-                .lan
-                .as_mut()?
-                .play
-                .entry(conn)
-                .or_default()
+                .players
+                .by_conn_mut(host, conn)?
                 .common
                 .portal_player,
         )
@@ -1029,9 +1027,10 @@ impl crate::game::ServerGame<'_> {
         };
         if target != lp.common.lv.dim() {
             #[cfg(feature = "state-digest")]
-            if let Some(hook) = host
-                .play
-                .get(&conn)
+            if let Some(hook) = self
+                .server
+                .players
+                .by_conn(host, conn)
                 .and_then(|play| play.common.hook.as_ref())
             {
                 crate::game::record_departure!(
@@ -1041,7 +1040,7 @@ impl crate::game::ServerGame<'_> {
                     Some("changed_dimension")
                 );
             }
-            drop_hook(host, conn);
+            drop_hook(&mut self.server.players, host, conn);
         }
         let Some(g) = host.hub.guest(conn) else {
             return;
@@ -1200,7 +1199,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(container) = retired_window
             && let Some(host) = self.server.lan.as_mut()
-            && super::native_menus::open_menu_of(host, conn).is_none()
+            && super::native_menus::open_menu_of(host, &self.server.players, conn).is_none()
         {
             host.hub
                 .send_to(conn, &C::ContainerClose(play::ContainerClose { container }));
@@ -1621,13 +1620,10 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };
-            if !trip.hold {
-                host.play
-                    .entry(trip.conn)
-                    .or_default()
-                    .common
-                    .portal_player
-                    .cooldown = 10;
+            if !trip.hold
+                && let Some(play) = self.server.players.by_conn_mut(host, trip.conn)
+            {
+                play.common.portal_player.cooldown = 10;
             }
             let at = position.components();
             if portal {
@@ -1854,12 +1850,9 @@ impl crate::game::ServerGame<'_> {
             if missing {
                 host.hub.missing_respawn_block(t.conn);
             }
-            host.play
-                .entry(t.conn)
-                .or_default()
-                .common
-                .portal_player
-                .cooldown = PLAYER_DELAY;
+            if let Some(play) = self.server.players.by_conn_mut(host, t.conn) {
+                play.common.portal_player.cooldown = PLAYER_DELAY;
+            }
             if source == t.dim {
                 // ServerPlayer.teleport within a level applies the absolute destination
                 // and sends only the position packet (no Respawn or command notification).
@@ -1876,8 +1869,8 @@ impl crate::game::ServerGame<'_> {
         }
         let (retired_window, mut menu_hold) = if t.dim != source {
             let (window, hold) = self.guest_close_menus_for_travel(lp, t.conn);
-            if let Some(host) = self.server.lan.as_mut() {
-                drop_hook(host, t.conn);
+            if let Some(host) = self.server.lan.as_ref() {
+                drop_hook(&mut self.server.players, host, t.conn);
             }
             (window, Some(hold))
         } else {
@@ -1908,9 +1901,10 @@ impl crate::game::ServerGame<'_> {
         let guest = &host.hub.guests[i];
         let [yaw, pitch] = t.rotation.unwrap_or([guest.yaw, guest.pitch]);
         let origin = guest.position;
-        let cooldown = host
-            .play
-            .get(&t.conn)
+        let cooldown = self
+            .server
+            .players
+            .by_conn(host, t.conn)
             .map_or(0, |p| p.common.portal_player.cooldown);
         let mut change = host
             .hub

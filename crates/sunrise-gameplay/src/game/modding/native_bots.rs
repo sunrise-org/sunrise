@@ -172,9 +172,10 @@ impl crate::game::ServerGame<'_> {
         .next()
         .is_some();
         body.leather_boots = worn_boots::leather_boots(&g.armor);
-        let using = host
-            .play
-            .get(&g.conn)
+        let using = self
+            .server
+            .players
+            .get(g.player)
             .and_then(|play| play.using())
             .and_then(|(slot, _)| {
                 if slot == shield::OFFHAND_SLOT {
@@ -295,7 +296,7 @@ mod tests {
                 )));
                 guest.offhand = Some(ItemStack::new("minecraft:bow", 1));
                 let uuid = guest.uuid;
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
                 let player = game.player(lp, uuid).unwrap();
 
                 let run =
@@ -401,7 +402,7 @@ mod tests {
                         body.entity_id = guest.entity_id;
                         guest.motion = Some(Box::new(body));
                         let uuid = guest.uuid;
-                        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                        crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
                         let player = game.player(lp, uuid).unwrap();
                         game.damage_hooks = DamageHooks {
                             post: Some(|_, _, _| HITS.with(|hits| hits.set(hits.get() + 1))),
@@ -477,7 +478,7 @@ mod tests {
                     Vec3::new(1.5, 64.0, 1.5),
                 )));
                 let uuid = guest.uuid;
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
                 let player = game.player(lp, uuid).unwrap();
 
                 let plain = game

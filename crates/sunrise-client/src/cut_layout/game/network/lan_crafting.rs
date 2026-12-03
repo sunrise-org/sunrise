@@ -61,7 +61,19 @@ mod machine_recipe_placement_tests {
             )
             .unwrap();
             let (tx, _rx) = mpsc::channel();
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 2,
+                    uuid: 234,
+                    entity_id: 2,
+                    fake: false,
+                    name: "RecipeGuest".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn: 2,
                     uuid: 234,
@@ -83,7 +95,8 @@ mod machine_recipe_placement_tests {
             guest.loaded = true;
             guest.selected = 1;
             guest.permission = 2;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            let server = &mut game.server;
+            server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
             let clock = game.level_data.game_time;
             let planks = game
                 .stations()
@@ -511,7 +524,19 @@ mod recipe_check_tests {
                     ))),
                 );
                 let (tx, rx) = mpsc::channel();
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 2,
+                        uuid: 2640,
+                        entity_id: 2,
+                        fake: false,
+                        name: "CheckGuest".into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: 2,
                         uuid: 2640,
@@ -557,7 +582,14 @@ mod recipe_check_tests {
                     removed: false,
                     slot_changed_seen: None,
                 });
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut server.players);
                 sent(&rx);
                 lp.common.lv.world.modified.clear();
                 let before = state(game, lp);
@@ -815,7 +847,19 @@ mod empty_ingredient_placement_tests {
                         )
                         .unwrap();
                         let (tx, _rx) = mpsc::channel();
+                        let key = sunrise_sim::lan::PlayerSlab::allocate(
+                            &mut game.server.players,
+                            sunrise_sim::lan::ActorIdentity {
+                                conn: 2,
+                                uuid: 3739,
+                                entity_id: 2,
+                                fake: false,
+                                name: "EmptyIngredientGuest".into(),
+                            },
+                        )
+                        .unwrap();
                         let mut guest = Guest::new(
+                            key,
                             Joined {
                                 conn: 2,
                                 uuid: 3739,
@@ -883,7 +927,14 @@ mod empty_ingredient_placement_tests {
                                     .any(|recipe| &recipe.id == id)
                             );
                         }
-                        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                        let server = &mut game.server;
+                        server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .guests
+                            .push(guest, &mut server.players);
                         for display in [-1, i32::MAX] {
                             game.lan_guest_packet(
                                 lp,

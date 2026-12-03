@@ -139,7 +139,19 @@ fn with_server_at(
             .unwrap();
             light(game, lp, 0, 0);
             let (tx, _rx) = std::sync::mpsc::channel();
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: CONN,
+                    uuid: UUID,
+                    entity_id: CONN as i32,
+                    fake: false,
+                    name: "Owner".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn: CONN,
                     uuid: UUID,
@@ -164,7 +176,14 @@ fn with_server_at(
                 game.motion,
                 Vec3::new(3.5, 64.0, 5.5),
             )));
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut server.players);
             _rx
         });
         test(game);
@@ -531,13 +550,20 @@ fn a_cross_level_teleport_survives_cursor_overflow_removing_an_earlier_guest() {
     mod_platform::testing::with_mods(mods.into(), || {
         with_server(ExecutionRole::DedicatedServer, |game| {
             game.with_turn(|game, lp| {
-                let traveller = game.server.lan.as_mut().unwrap().hub.guests.remove(0);
+                let server = &mut game.server;
+                let traveller = server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .remove(0, &mut server.players);
                 let level = game.level(lp, Dim::Overworld.id()).unwrap();
                 *fake.lock().unwrap() =
                     Some(game.fake_player(lp, level, 121, "Automation").unwrap());
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 assert!(hub.guests[0].is_fake());
-                hub.guests.push(traveller);
+                hub.guests.push(traveller, &mut game.server.players);
                 assert_eq!(hub.guests[1].conn, CONN);
                 let queued = ItemStack::new("minecraft:iron_ingot", 3);
                 let carried = ItemStack::new("minecraft:gold_ingot", 5);

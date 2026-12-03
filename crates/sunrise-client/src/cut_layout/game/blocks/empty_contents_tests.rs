@@ -233,9 +233,26 @@ fn a_player_pour_with_a_changed_hand_is_refused() {
                 ..Plan::default()
             };
             sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game, lp);
-            game.server.lan.as_mut().unwrap().hub.guests.push(
-                sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(1),
-            );
+            let mut guest =
+                sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(1);
+            guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: guest.conn,
+                    uuid: guest.uuid,
+                    entity_id: guest.entity_id,
+                    fake: guest.is_fake(),
+                    name: guest.name.as_str().into(),
+                },
+            )
+            .unwrap();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
             game.as_player(lp, 1, |game, lp| {
                 lp.common.pl.creative = false;
                 let stick = ItemStack::new("minecraft:stick", 1);

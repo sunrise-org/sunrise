@@ -1292,11 +1292,8 @@ fn check_parked_guest_view(
         motion.health.last_hurt_mob = Some((1234, 15));
     });
     game.server
-        .lan
-        .as_mut()
-        .unwrap()
-        .play
-        .get_mut(&1)
+        .players
+        .by_conn_mut(game.server.lan.as_ref().unwrap(), 1)
         .unwrap()
         .server
         .combat
@@ -2002,7 +1999,7 @@ fn install_bench_guests(
             guest.loaded = true;
             guest.loading = false;
             guest.load_timeout = 0;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
             rx
         })
         .collect()
@@ -2933,8 +2930,9 @@ fn assert_guest_resume_pair(
             }
             let hooks = (
                 lp.common.pl.hook.as_ref().map(|hook| hook.id),
-                host.play
-                    .get(&1)
+                game.server
+                    .players
+                    .by_conn(host, 1)
                     .and_then(|p| p.common.hook.as_ref().map(|hook| hook.id)),
             );
             let outcome = (
@@ -2945,8 +2943,16 @@ fn assert_guest_resume_pair(
                 packets,
                 hooks,
                 (
-                    host.play.contains_key(&1),
-                    host.play[&1].server.combat.0.record().is_some(),
+                    game.server.players.contains_conn(host, 1),
+                    game.server
+                        .players
+                        .by_conn(host, 1)
+                        .unwrap()
+                        .server
+                        .combat
+                        .0
+                        .record()
+                        .is_some(),
                     game.server.menu_publications.contains_key(&1),
                     game.server.teleport_notes.len(),
                 ),
@@ -3137,11 +3143,8 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 }),
                 ("craft item", |g, _| {
                     g.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .play
-                        .get_mut(&1)
+                        .players
+                        .by_conn_mut(g.server.lan.as_ref().unwrap(), 1)
                         .unwrap()
                         .common
                         .craft_grid[0] = Some(ItemStack::new("minecraft:stick", 1));
@@ -3164,11 +3167,8 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         "scoreboard objectives add jumps minecraft.custom:minecraft.jump"
                     )));
                     g.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .play
-                        .get_mut(&1)
+                        .players
+                        .by_conn_mut(g.server.lan.as_ref().unwrap(), 1)
                         .unwrap()
                         .common
                         .stats
@@ -3188,15 +3188,15 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     );
                 }),
                 ("missing play", |g, _| {
-                    g.server.lan.as_mut().unwrap().play.remove(&1);
+                    *g.server
+                        .players
+                        .by_conn_mut(g.server.lan.as_ref().unwrap(), 1)
+                        .unwrap() = Default::default();
                 }),
                 ("missing combat", |g, _| {
                     g.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .play
-                        .get_mut(&1)
+                        .players
+                        .by_conn_mut(g.server.lan.as_ref().unwrap(), 1)
                         .unwrap()
                         .server
                         .combat
@@ -3204,11 +3204,8 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 }),
                 ("invalid craft size", |g, _| {
                     g.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .play
-                        .get_mut(&1)
+                        .players
+                        .by_conn_mut(g.server.lan.as_ref().unwrap(), 1)
                         .unwrap()
                         .common
                         .craft_grid
@@ -3300,7 +3297,11 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         );
                     })
                     .unwrap();
-                    let play = game.server.lan.as_mut().unwrap().play.get_mut(&1).unwrap();
+                    let play = game
+                        .server
+                        .players
+                        .by_conn_mut(game.server.lan.as_ref().unwrap(), 1)
+                        .unwrap();
                     assert!(play.common.hook.is_some());
                     if outer {
                         std::mem::swap(&mut lp.common.pl.hook, &mut play.common.hook);
@@ -3331,7 +3332,12 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 });
             }
             assert_guest_resume_pair("interrupted turns", 1, |game, _| {
-                game.server.interrupted_turns.push(1)
+                let key = crate::game::server_side::players::Players::key_of(
+                    game.server.lan.as_ref().unwrap(),
+                    1,
+                )
+                .unwrap();
+                game.server.players.mark_fault(key);
             });
             assert_guest_resume_pair("local player residency", 1, |game, lp| {
                 game.hold_console_body(
@@ -3367,11 +3373,8 @@ fn parked_guest_view_fields_match_full_turns() {
                 }),
                 ("expired attacker", |game, _lp| {
                     game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .play
-                        .get_mut(&1)
+                        .players
+                        .by_conn_mut(game.server.lan.as_ref().unwrap(), 1)
                         .unwrap()
                         .server
                         .combat

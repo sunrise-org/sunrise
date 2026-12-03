@@ -49,6 +49,7 @@ impl ServerGame<'_> {
                     {
                         self.side_close_container(lp);
                     }
+                    let players = &self.server.players;
                     let guests: Vec<_> = self
                         .server
                         .lan
@@ -68,7 +69,7 @@ impl ServerGame<'_> {
                                         m.station
                                             .as_ref()
                                             .is_some_and(|s| s.pos == [from.0, from.1, from.2])
-                                    }) || h.play.get(&g.conn).is_some_and(|p| {
+                                    }) || players.by_conn(h, g.conn).is_some_and(|p| {
                                         p.server.lectern.as_ref().is_some_and(|l| l.key == from)
                                     })
                                 })

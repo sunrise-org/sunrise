@@ -795,7 +795,18 @@ pub(crate) mod builtin_component_delivery_tests {
             )
             .unwrap();
             let (tx, rx) = mpsc::channel();
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 2,
+                    uuid: 283,
+                    entity_id: 2,
+                    fake: false,
+                    name: "ComponentGuest".into(),
+                },
+            ).unwrap();
             let mut guest = Guest::new(
+                guest_key,
                 Joined {
                     conn: 2,
                     uuid: 283,
@@ -817,7 +828,7 @@ pub(crate) mod builtin_component_delivery_tests {
             guest.loaded = true;
             guest.selected = 1;
             guest.permission = 2;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);
             let clock = game.level_data.game_time;
             let root =
                 std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());

@@ -86,7 +86,7 @@ fn a_roster_rebuild_between_removal_and_adoption_leaves_the_listener_on_the_old_
     hub.guests.swap(0, 0);
     assert_eq!(hub.guests.listener_body(conn), Some(old));
     assert_eq!(hub.guests.resolve_body(old), BodyResolution::Retained);
-    hub.guests.remove(0);
+    hub.guests.remove(0, &mut crate::lan::ThreadSlab);
     assert_eq!(hub.guests.listener_body(conn), None);
     assert_eq!(hub.guests.resolve_body(old), BodyResolution::Gone);
 }

@@ -99,7 +99,19 @@ pub(crate) fn server_with_guests<'a>(
         let mut receivers = Vec::new();
         for conn in [2, 7] {
             let (tx, rx) = mpsc::channel();
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: conn,
+                    uuid: u128::from(conn),
+                    entity_id: (1_000 + conn) as i32,
+                    fake: false,
+                    name: format!("Roller{conn}").into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                guest_key,
                 Joined {
                     conn,
                     uuid: u128::from(conn),
@@ -119,7 +131,13 @@ pub(crate) fn server_with_guests<'a>(
             guest.placed = true;
             guest.loaded = true;
             guest.permission = 2;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
             receivers.push(rx);
         }
         receivers

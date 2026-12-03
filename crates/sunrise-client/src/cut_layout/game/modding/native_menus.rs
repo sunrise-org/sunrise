@@ -37,7 +37,7 @@ pub(crate) mod tests {
 
     use sunrise_gameplay::game::server_side::native_menus::tests::watched_guest;
 
-    use super::super::native_entity_refs::tests::with_game;
+    use super::super::native_entity_refs::tests::{push_guest, with_game};
 
     use super::*;
 
@@ -405,7 +405,7 @@ pub(crate) mod tests {
                     ));
                     game.lan_open_mount(lp, 1, 31);
                     assert_eq!(
-                        open_menu_of(game.server.lan.as_ref().unwrap(), 1),
+                        open_menu_of(game.server.lan.as_ref().unwrap(), &game.server.players, 1),
                         Some((1, "sunrise:mount_inventory", None))
                     );
                     game.lan_guest_packet(
@@ -439,7 +439,7 @@ pub(crate) mod tests {
                     .unwrap();
                 assert_eq!(first_window, 1);
                 assert_eq!(
-                    open_menu_of(game.server.lan.as_ref().unwrap(), 1),
+                    open_menu_of(game.server.lan.as_ref().unwrap(), &game.server.players, 1),
                     Some((1, "minecraft:generic_9x1", None))
                 );
                 assert_eq!(
@@ -631,8 +631,8 @@ pub(crate) mod tests {
                 let mut outer = guest(2);
                 outer.inventory[3] = Some(ItemStack::new("minecraft:diamond", 7));
                 outer.carried = Some(ItemStack::new("minecraft:dirt", 9));
+                push_guest(game, outer);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.push(outer);
                 hub.guests.update(0, |g| {
                     g.inventory[5] = Some(ItemStack::new("minecraft:gold_ingot", 2));
                     g.carried = Some(ItemStack::new("minecraft:stone", 4));
@@ -699,8 +699,8 @@ pub(crate) mod tests {
                 let mut outer = guest(2);
                 outer.carried = Some(outer_cursor.clone());
                 outer.inventory[0] = Some(ItemStack::new("minecraft:dirt", 9));
+                push_guest(game, outer);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.push(outer);
                 hub.guests.update(0, |g| {
                     g.carried = Some(opener_cursor.clone());
                     g.inventory[0] = Some(opener_slot.clone());
@@ -782,15 +782,16 @@ pub(crate) mod tests {
                 let pending = ItemStack::new("minecraft:gold_ingot", 6);
                 let mut other = guest(2);
                 other.carried = Some(current.clone());
+                push_guest(game, other);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.push(other);
                 hub.guests.update(0, |g| g.carried = Some(parked.clone()));
                 open(game, lp, 1, "open", MenuReplace::CloseFirst);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 assert!(hub.guests[0].inventory.iter().all(Option::is_none));
                 hub.guests
                     .update(0, |g| g.carried = Some(open_cursor.clone()));
-                hub.guests.push(guest(3));
+                push_guest(game, guest(3));
+                let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 hub.open_native_menu(
                     3,
                     1,
@@ -883,7 +884,7 @@ pub(crate) mod tests {
                     let mut outer = guest(2);
                     outer.inventory[3] = Some(ItemStack::new("minecraft:diamond", 7));
                     let outer_inventory = outer.inventory.clone();
-                    game.server.lan.as_mut().unwrap().hub.guests.push(outer);
+                    push_guest(game, outer);
                     open(game, lp, 1, "old", MenuReplace::CloseFirst);
                     heard.lock().unwrap().clear();
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
@@ -946,7 +947,7 @@ pub(crate) mod tests {
                 );
                 let stale = open(game, lp, 1, "old", MenuReplace::CloseFirst);
                 let menu = open(game, lp, 1, "shop", MenuReplace::CloseFirst);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(2));
+                push_guest(game, guest(2));
                 let other = game.player(lp, 124).unwrap();
                 let offline = other
                     .open_chest_menu(
@@ -958,13 +959,14 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                 let other_index = game.guest_index(2).unwrap();
-                game.server
+                let server = &mut game.server;
+                server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .remove(other_index);
+                    .remove(other_index, &mut server.players);
                 let watched = game.guest_index(1).unwrap();
                 sent(&rx);
                 let before = game.server.lan.as_ref().unwrap().hub.guests[watched]
@@ -1171,8 +1173,8 @@ pub(crate) mod tests {
                 let mut outer = guest(2);
                 outer.inventory[3] = Some(ItemStack::new("minecraft:diamond", 7));
                 outer.carried = Some(ItemStack::new("minecraft:dirt", 9));
+                push_guest(game, outer);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.push(outer);
                 hub.guests.update(0, |g| {
                     g.inventory[5] = Some(ItemStack::new("minecraft:gold_ingot", 2));
                     g.carried = Some(ItemStack::new("minecraft:stone", 4));
@@ -1465,7 +1467,6 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 let (rx, key) = mod_menu_guest(game, lp);
                 // Where the game keeps what the mods last heard the player open.
-                game.server.lan.as_mut().unwrap().play.entry(1).or_default();
                 let player = game.player(lp, 123).unwrap();
                 let old = open(game, lp, 3, "old", MenuReplace::CloseFirst);
                 assert_eq!(
@@ -2070,7 +2071,7 @@ pub(crate) mod tests {
                             .hub
                             .guests
                             .update(0, |g| g.disconnect_pending = false);
-                        game.server.lan.as_mut().unwrap().hub.guests.push(guest(2));
+                        push_guest(game, guest(2));
                         game.as_player(lp, 1, |game, lp| {
                             game.as_player(lp, 2, |game, lp| {
                                 assert_eq!(

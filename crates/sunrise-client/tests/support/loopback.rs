@@ -59,6 +59,7 @@ pub struct Host {
     pub hub: Hub,
     world: World,
     next_entity: u32,
+    slab: sunrise_sim::lan::TestSlab,
 }
 
 impl Host {
@@ -99,6 +100,7 @@ impl Host {
             hub: Hub::new(lan, sync, encoder, config, load),
             world: World::new(BlockStateId(0), 0),
             next_entity: 100,
+            slab: sunrise_sim::lan::TestSlab::new(),
         }
     }
 
@@ -127,7 +129,7 @@ impl Host {
             streaming: None,
             ticking: None,
         };
-        for event in self.hub.tick(&mut ctx) {
+        for event in self.hub.tick(&mut ctx, &mut self.slab) {
             if let HostEvent::Joined(conn, _) = event
                 && let Some(i) = self.hub.begin_player_join(conn, &ctx)
             {

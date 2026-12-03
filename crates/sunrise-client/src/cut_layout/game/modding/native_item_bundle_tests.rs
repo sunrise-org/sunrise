@@ -89,7 +89,24 @@ fn bundle_items_place_handler_reads_and_rolls_back() {
             open_to_lan(game, lp);
             let mut player = guest(1);
             player.inventory[0] = Some(bundle.clone());
-            game.server.lan.as_mut().unwrap().hub.guests.push(player);
+            player.player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: player.conn,
+                    uuid: player.uuid,
+                    entity_id: player.entity_id,
+                    fake: player.is_fake(),
+                    name: player.name.as_str().into(),
+                },
+            )
+            .unwrap();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(player, &mut game.server.players);
             let place = ItemPlace::PlayerHand {
                 player: 123,
                 hand: mod_api::Hand::Main,
@@ -206,7 +223,24 @@ fn stacked_bundle_insertion_splits_one_and_restores_inventory_on_abort() {
             let mut player = guest(1);
             player.inventory[0] = Some(ItemStack::new("minecraft:bundle", 2));
             let original = player.inventory.clone();
-            game.server.lan.as_mut().unwrap().hub.guests.push(player);
+            player.player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: player.conn,
+                    uuid: player.uuid,
+                    entity_id: player.entity_id,
+                    fake: player.is_fake(),
+                    name: player.name.as_str().into(),
+                },
+            )
+            .unwrap();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(player, &mut game.server.players);
             let place = ItemPlace::PlayerHand {
                 player: 123,
                 hand: mod_api::Hand::Main,
@@ -293,7 +327,24 @@ fn mod_registered_bundle_items_uses_weight_and_front_extraction() {
                 open_to_lan(game, lp);
                 let mut player = guest(1);
                 player.inventory[0] = Some(bundle.clone());
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                player.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: player.conn,
+                        uuid: player.uuid,
+                        entity_id: player.entity_id,
+                        fake: player.is_fake(),
+                        name: player.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(player, &mut game.server.players);
                 let place = ItemPlace::PlayerHand {
                     player: 123,
                     hand: mod_api::Hand::Main,
@@ -570,7 +621,24 @@ mod custom_bundle_integration_tests {
                     let mut player = guest(1);
                     player.inventory[0] = Some(empty_pouch(2));
                     let original = player.inventory.clone();
-                    game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                    player.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: player.conn,
+                            uuid: player.uuid,
+                            entity_id: player.entity_id,
+                            fake: player.is_fake(),
+                            name: player.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(player, &mut game.server.players);
                     let place = ItemPlace::PlayerHand {
                         player: 123,
                         hand: mod_api::Hand::Main,

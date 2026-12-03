@@ -227,7 +227,14 @@ fn each_ender_chest_refusal_has_its_own_name_and_writes_nothing() {
                 .guests
                 .connection_index(13)
                 .unwrap();
-            game.server.lan.as_mut().unwrap().hub.guests.remove(index);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove(index, &mut server.players);
             assert_eq!(
                 b.set_ender_chest_slot(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

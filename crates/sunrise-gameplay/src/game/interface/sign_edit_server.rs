@@ -456,7 +456,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .lan
             .as_ref()
-            .and_then(|host| host.play.get(&conn))
+            .and_then(|host| self.server.players.by_conn(host, conn))
             .is_none()
         {
             return;

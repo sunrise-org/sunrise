@@ -5,7 +5,7 @@
 //! turns what they send into events for the gameplay code. It runs on the
 //! game thread inside the tick, only when the world is open to the network.
 use super::{
-    Lan, NetEvent,
+    ActorIdentity, Lan, NetEvent, PlayerSlab,
     bodies::{BodyPose, BodyResolution},
     chunk_watch::{ChunkWatchKind, ChunkWatchLog},
     chunks::ChunkEncoder,
@@ -1623,13 +1623,32 @@ impl Hub {
 
     // ---- joining -------------------------------------------------------
 
-    fn admit(&mut self, j: super::Joined, ctx: &mut TickCtx) -> u32 {
+    /// The new row's connection, or `None` when the slab is full and the player was refused.
+    fn admit(
+        &mut self,
+        j: super::Joined,
+        ctx: &mut TickCtx,
+        slab: &mut impl PlayerSlab,
+    ) -> Option<u32> {
         // The game's ids are taken by incrementing first: the current value
         // is the last id in use (the host's own, right after opening to LAN).
-        *ctx.next_entity += 1;
-        let entity_id = *ctx.next_entity as i32;
+        let entity_id = *ctx.next_entity as i32 + 1;
         let conn = j.conn;
+        let identity = ActorIdentity {
+            conn,
+            uuid: j.uuid,
+            entity_id,
+            fake: false,
+            name: j.name.as_str().into(),
+        };
+        let Ok(player) = slab.allocate(identity) else {
+            j.sender
+                .disconnect(translatable("multiplayer.disconnect.server_full", &[]));
+            return None;
+        };
+        *ctx.next_entity += 1;
         let mut guest = Guest::new(
+            player,
             j,
             entity_id,
             ctx.spawn,
@@ -1644,8 +1663,8 @@ impl Hub {
         guest.position = ctx.spawn;
         guest.previous_position = ctx.spawn;
         guest.dimension = self.config.dimension.clone();
-        self.guests.push(guest);
-        conn
+        self.guests.push(guest, slab);
+        Some(conn)
     }
 
     /// The permission level a player gets: on an integrated server, vanilla's
@@ -3942,6 +3961,7 @@ pub(super) mod tests {
     mod pending_move_tests;
     mod sound_tests;
     use super::*;
+    use crate::lan::ThreadSlab;
 
     /// Queued one-shot fields wait out a change nobody sees, go in one built tag to
     /// every viewer, and are not sent again; a column sent whole doesn't lose them.
@@ -4000,6 +4020,7 @@ pub(super) mod tests {
         hub.guests.update(0, |g| _ = g.sent_chunks.insert((0, 0)));
         let (tx, second) = std::sync::mpsc::channel();
         let mut other = Guest::new(
+            ThreadSlab::alloc(),
             crate::lan::Joined {
                 conn: 2,
                 uuid: 2,
@@ -4019,7 +4040,7 @@ pub(super) mod tests {
         other.placed = true;
         other.dimension = "minecraft:overworld".into();
         other.sent_chunks.insert((0, 0));
-        hub.guests.push(other);
+        hub.guests.push(other, &mut ThreadSlab);
         let tags = |rx: &std::sync::mpsc::Receiver<crate::lan::Out>| {
             let mut tags = Vec::new();
             while let Ok(out) = rx.try_recv() {
@@ -4869,6 +4890,7 @@ pub(super) mod tests {
         );
         let (tx, rx) = std::sync::mpsc::channel();
         let mut bob = Guest::new(
+            ThreadSlab::alloc(),
             crate::lan::Joined {
                 conn: 1,
                 uuid: 1,
@@ -4887,7 +4909,7 @@ pub(super) mod tests {
         );
         bob.placed = true;
         bob.dimension = "minecraft:overworld".into();
-        hub.guests.push(bob);
+        hub.guests.push(bob, &mut ThreadSlab);
         (hub, rx)
     }
 
@@ -5463,14 +5485,14 @@ pub(super) mod tests {
             hub.guests.update(0, |g| g.held = value);
         }
         let (mut other, fake_rx) = hub_with_a_guest();
-        let mut fake = other.guests.remove(0);
+        let mut fake = other.guests.remove(0, &mut ThreadSlab);
         fake.kind = super::super::guest::GuestKind::Fake;
         fake.conn = 2;
         fake.uuid = 2;
         fake.entity_id = 2;
         fake.position = [64.5, 64.0, 0.5];
         fake.held = true;
-        hub.guests.push(fake);
+        hub.guests.push(fake, &mut ThreadSlab);
         assert!(!hub.here(&hub.guests[0]));
         assert!(hub.watches(&hub.guests[0]));
         assert!(!hub.watches(&hub.guests[1]));
@@ -5495,6 +5517,7 @@ pub(super) mod tests {
         let (mut hub, rx) = hub_with_a_guest();
         let (tx, _fake_rx) = std::sync::mpsc::channel();
         let mut fake = Guest::new(
+            ThreadSlab::alloc(),
             crate::lan::Joined {
                 conn: 2,
                 uuid: 2,
@@ -5513,7 +5536,7 @@ pub(super) mod tests {
         );
         fake.kind = super::super::guest::GuestKind::Fake;
         fake.placed = true;
-        hub.guests.push(fake);
+        hub.guests.push(fake, &mut ThreadSlab);
         assert_eq!(hub.online_count(), 1);
         let reply = hub.list_reply(false);
         let Some(Tag::List(args)) = reply.get("with") else {
@@ -5663,6 +5686,7 @@ pub(super) mod tests {
         let (mut hub, rx) = hub_with_a_guest();
         let (tx, _ann_rx) = std::sync::mpsc::channel();
         let mut ann = Guest::new(
+            ThreadSlab::alloc(),
             crate::lan::Joined {
                 conn: 2,
                 uuid: 2,
@@ -5684,7 +5708,7 @@ pub(super) mod tests {
         ann.offhand = Some(ItemStack::new("minecraft:shield", 1));
         ann.equipment[BODY] = Some(ItemStack::new("minecraft:white_carpet", 1));
         ann.equipment[SADDLE] = Some(ItemStack::new("minecraft:saddle", 1));
-        hub.guests.push(ann);
+        hub.guests.push(ann, &mut ThreadSlab);
         hub.guests.update(0, |g| g.sent_chunks.insert((0, 0)));
         // The test hub syncs no entity type registry.
         hub.entity_types.insert("minecraft:player".into(), 1);
@@ -5772,6 +5796,7 @@ pub(super) mod tests {
         let (mut hub, bob_rx) = hub_with_a_guest();
         let (tx, ann_rx) = std::sync::mpsc::channel();
         let mut ann = Guest::new(
+            ThreadSlab::alloc(),
             crate::lan::Joined {
                 conn: 2,
                 uuid: 2,
@@ -5790,7 +5815,7 @@ pub(super) mod tests {
         );
         ann.placed = true;
         ann.dimension = "minecraft:overworld".into();
-        hub.guests.push(ann);
+        hub.guests.push(ann, &mut ThreadSlab);
         hub.guests.update_all(|g| {
             g.sent_chunks.insert((0, 0));
         });
@@ -6120,7 +6145,7 @@ pub(super) mod tests {
                         data: 75,
                     },
                 )));
-            let events = hub.tick(&mut ctx);
+            let events = hub.tick(&mut ctx, &mut ThreadSlab);
             let reached = events.iter().any(|event| {
                 matches!(event, HostEvent::Packet(1, packet) if matches!(&**packet, S::PlayerCommand(c) if c.action == action && c.data == 75))
             });
@@ -7321,7 +7346,7 @@ pub(super) mod tests {
                 .collect();
             assert_eq!(left, run(Unwatch, &overworld()));
             // Then a disconnect.
-            let _ = hub.remove_guest(0, "bye");
+            let _ = hub.remove_guest(0, "bye", &mut ThreadSlab);
             assert_eq!(watches(&mut hub), run(Unwatch, "minecraft:the_nether"));
         });
     }
@@ -7797,6 +7822,7 @@ pub(super) mod tests {
         let (ann_sender, ann_queued) =
             crate::lan::PlayerSender::payload_executor_test_sender(transport);
         let mut ann = Guest::new(
+            ThreadSlab::alloc(),
             crate::lan::Joined {
                 conn: 2,
                 uuid: 2,
@@ -7817,7 +7843,7 @@ pub(super) mod tests {
         ann.held = held;
         ann.dimension = "minecraft:overworld".into();
         ann.sent_chunks.insert((0, 0));
-        hub.guests.push(ann);
+        hub.guests.push(ann, &mut ThreadSlab);
 
         let mut world = floor_at(0);
         let border = crate::worldborder::WorldBorder::default();
@@ -8015,6 +8041,7 @@ pub(super) mod tests {
         let (mut hub, first) = hub_with_a_guest();
         let (tx, second) = std::sync::mpsc::channel();
         let mut other = Guest::new(
+            ThreadSlab::alloc(),
             crate::lan::Joined {
                 conn: 2,
                 uuid: 2,
@@ -8033,7 +8060,7 @@ pub(super) mod tests {
         );
         other.placed = true;
         other.dimension = "minecraft:overworld".into();
-        hub.guests.push(other);
+        hub.guests.push(other, &mut ThreadSlab);
         let conn = hub.guests[0].conn;
         let uuid = hub.guests[0].uuid;
         let world = World::new(sunrise_world::registry::BlockStateId(0), 0);

@@ -84,7 +84,25 @@ fn a_hopper_layout_mod_menu_opens_its_screen_from_block_packets() {
                             player.brand = "sunrise".into();
                             player.sender = PlayerSender::new(tx, Arc::default());
                             player.sender.menu_extra_rev = menu_extra::LIVE_DATA_REVISION;
-                            game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                            player.player = sunrise_sim::lan::PlayerSlab::allocate(
+                                &mut game.server.players,
+                                sunrise_sim::lan::ActorIdentity {
+                                    conn: player.conn,
+                                    uuid: player.uuid,
+                                    entity_id: player.entity_id,
+                                    fake: player.is_fake(),
+                                    name: player.name.as_str().into(),
+                                },
+                            )
+                            .unwrap();
+                            let server = &mut game.server;
+                            server
+                                .lan
+                                .as_mut()
+                                .unwrap()
+                                .hub
+                                .guests
+                                .push(player, &mut server.players);
                             register_test_menu(game, lp, MENU);
                             rx.try_iter().for_each(drop);
                             lp.common
@@ -853,7 +871,9 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                     let mut hub =
                         Hub::new(lan, sync, encoder, hub_config, game.loop_context.clone());
                     let (tx, rx) = std::sync::mpsc::channel();
+                    let mut slab = sunrise_sim::lan::TestSlab::new();
                     let mut guest = Guest::new(
+                        slab.alloc(),
                         Joined {
                             conn: 1,
                             uuid: 1,
@@ -917,7 +937,7 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                         removed: false,
                         slot_changed_seen: None,
                     });
-                    hub.guests.push(guest);
+                    hub.guests.push(guest, &mut slab);
 
                     hub.sync_containers(&server_world);
                     let packets: Vec<C> = rx

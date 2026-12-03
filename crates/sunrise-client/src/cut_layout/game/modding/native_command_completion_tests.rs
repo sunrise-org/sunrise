@@ -98,7 +98,19 @@ fn game_with_guest<'a>(
         )
         .unwrap();
         let (tx, rx) = mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 2,
+                uuid: 331,
+                entity_id: 2,
+                fake: false,
+                name: name.into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            key,
             Joined {
                 conn: 2,
                 uuid: 331,
@@ -117,7 +129,14 @@ fn game_with_guest<'a>(
         );
         guest.dimension = "minecraft:overworld".into();
         guest.placed = true;
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let server = &mut game.server;
+        server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut server.players);
         rx
     });
     (fixture, rx)

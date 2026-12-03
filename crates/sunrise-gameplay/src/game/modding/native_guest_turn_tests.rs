@@ -8,7 +8,9 @@ use sunrise_gameplay_common::game::{
     execution_role::ExecutionRole, native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
 };
 use sunrise_protocol::packets::configuration::ClientInformation;
-use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
+use sunrise_sim::lan::{
+    ActorIdentity, Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig,
+};
 
 pub fn with_guests(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
     with_guests_at(super::native_entity_refs::tests::fixture_root(), test);
@@ -93,7 +95,22 @@ pub fn add_fixture_guest(game: &mut crate::game::ServerGame<'_>, id: u32) {
     // These guests bypass login's entity ID allocation; reserve their IDs before spawning.
     game.server.next_entity = game.server.next_entity.max(id);
     let (tx, _rx) = std::sync::mpsc::channel();
+    let key = game
+        .server
+        .players
+        .allocate_with(
+            ActorIdentity {
+                conn: id,
+                uuid: u128::from(id),
+                entity_id: id as i32,
+                fake: false,
+                name: format!("guest{id}").into(),
+            },
+            Default::default(),
+        )
+        .unwrap();
     let mut guest = Guest::new(
+        key,
         Joined {
             conn: id,
             uuid: u128::from(id),
@@ -111,7 +128,38 @@ pub fn add_fixture_guest(game: &mut crate::game::ServerGame<'_>, id: u32) {
         10,
     );
     guest.placed = true;
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    game.server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut game.server.players);
+}
+
+/// Lists `guest` under a fresh player record, replacing the key it carried.
+pub fn list_guest(game: &mut crate::game::ServerGame<'_>, mut guest: Guest) {
+    guest.player = game
+        .server
+        .players
+        .allocate_with(
+            ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: false,
+                name: guest.name.as_str().into(),
+            },
+            Default::default(),
+        )
+        .unwrap();
+    game.server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut game.server.players);
 }
 
 /// Add a fixture menu to both the hub's protocol registry and the mod API's menu keys.
@@ -303,7 +351,8 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
             .unwrap();
             // A new body clears what the body was given, and only that.
             game.install_guest_body(12, |g| g.motion = None).unwrap();
-            let play = &game.server.lan.as_ref().unwrap().play[&12];
+            let host = game.server.lan.as_ref().unwrap();
+            let play = game.server.players.by_conn(host, 12).unwrap();
             assert_fresh_body(&play.common, &play.server);
             game.as_player(lp, 12, |_, lp| {
                 assert_fresh_sculk(&lp.pl);
@@ -430,7 +479,7 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
                     assert_eq!(row(game, 12), stack("minecraft:dirt"));
                     let host = game.server.lan.as_ref().unwrap();
                     assert!(host.hub.guest(12).unwrap().motion.is_some());
-                    assert!(host.play.contains_key(&12));
+                    assert!(game.server.players.contains_conn(host, 12));
                     // The host's wait in the row of the guest in place.
                     assert_eq!(row(game, 13), stack("minecraft:emerald"));
                 })

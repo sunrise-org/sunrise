@@ -227,7 +227,8 @@ fn failed_join_placement_does_not_populate_user_cache() {
                 let uuid = 44u128;
                 game.server.next_entity = game.server.next_entity.max(conn);
                 let (tx, _rx) = mpsc::channel();
-                let guest = Guest::new(
+                let mut guest = Guest::new(
+                    sunrise_sim::lan::TestSlab::new().alloc(),
                     Joined {
                         conn,
                         uuid,
@@ -244,7 +245,19 @@ fn failed_join_placement_does_not_populate_user_cache() {
                     [3.0, 64.0, 5.0],
                     10,
                 );
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: guest.conn,
+                        uuid: guest.uuid,
+                        entity_id: guest.entity_id,
+                        fake: guest.is_fake(),
+                        name: guest.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                let lan = game.server.lan.as_mut().unwrap();
+                lan.hub.guests.push(guest, &mut game.server.players);
 
                 // Force `lan_guest_joined` to fail opening the fallback level so placement aborts.
                 let saved_dim = lp.common.lv.dim();

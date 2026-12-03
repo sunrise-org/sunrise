@@ -219,7 +219,19 @@ pub(crate) mod vehicle_damage_command_tests {
             (3, "Carol", [10.5, 100.0, 4.5]),
         ] {
             let (tx, rx) = mpsc::channel();
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: conn,
+                    uuid: sunrise_protocol::crypto::offline_uuid(name),
+                    entity_id: conn as i32,
+                    fake: false,
+                    name: name.into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                guest_key,
                 Joined {
                     conn,
                     uuid: sunrise_protocol::crypto::offline_uuid(name),
@@ -240,7 +252,13 @@ pub(crate) mod vehicle_damage_command_tests {
             guest.placed = true;
             guest.loaded = true;
             guest.game_mode = 1;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
             receivers.push(rx);
         }
         let host = game.server.lan.as_mut().unwrap();

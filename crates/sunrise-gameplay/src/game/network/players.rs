@@ -1,0 +1,1033 @@
+use super::lan::LanHost;
+use crate::game::server_side::{ServerPlayer, ServerTurn};
+use std::{marker::PhantomData, num::NonZeroU32};
+use sunrise_gameplay_common::game::CommonPlayer;
+pub use sunrise_sim::lan::PlayerKey;
+use sunrise_sim::lan::{ActorIdentity, GuestLink, PlayerSlab, SlabFull};
+
+/// A player's two boxes: in its slot between actions, in the turn while it acts.
+#[derive(Default)]
+pub struct PlayerRecord {
+    pub common: Box<CommonPlayer>,
+    pub server: Box<ServerPlayer>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Home {
+    /// The record is in the turn: the player is acting.
+    Turn,
+    /// The record is in its slot, at rest or suspended under a nested action.
+    Slot,
+    Gone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retire {
+    /// The player's action is open.
+    Busy,
+    Gone,
+}
+
+/// Proof of one `enter`, consumed by the `exit` that undoes it.
+#[must_use]
+pub struct ExitTicket {
+    key: PlayerKey,
+    depth: u32,
+    serial: u32,
+    _no_send: PhantomData<*const ()>,
+}
+
+#[derive(Clone, Copy)]
+enum Outer {
+    Console,
+    Player(PlayerKey),
+}
+
+enum State {
+    Home(PlayerRecord),
+    Acting {
+        outer: Outer,
+        serial: u32,
+    },
+    Suspended {
+        record: PlayerRecord,
+        outer: Outer,
+        serial: u32,
+    },
+}
+
+struct Meta {
+    identity: ActorIdentity,
+    link: GuestLink,
+    fault_epoch: u32,
+}
+
+enum Slot {
+    Vacant {
+        generation: NonZeroU32,
+        next_free: Option<u32>,
+    },
+    /// Its generation ran out: the slot is never reused, so no key ever repeats.
+    Retired,
+    Live {
+        generation: NonZeroU32,
+        state: State,
+        meta: Meta,
+    },
+}
+
+enum ConsoleSlot {
+    Home(PlayerRecord),
+    InTurn,
+    Suspended(PlayerRecord),
+}
+
+/// Every server player's record by key; the acting one's boxes are in the turn.
+pub struct Players {
+    slots: Vec<Slot>,
+    free: Option<u32>,
+    console: ConsoleSlot,
+    actor: Option<PlayerKey>,
+    depth: u32,
+    serial: u32,
+    live_in_stack: u32,
+    fault_epoch: u32,
+    departing: Vec<PlayerKey>,
+}
+
+impl Default for Players {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Players {
+    /// The console's record is not here yet: `put_console` rests it.
+    pub fn new() -> Self {
+        Self {
+            slots: Vec::new(),
+            free: None,
+            console: ConsoleSlot::InTurn,
+            actor: None,
+            depth: 0,
+            serial: 0,
+            live_in_stack: 0,
+            fault_epoch: 1,
+            departing: Vec::new(),
+        }
+    }
+
+    fn live(&self, key: PlayerKey) -> Option<(&State, &Meta)> {
+        match self.slots.get(key.index() as usize)? {
+            Slot::Live {
+                generation,
+                state,
+                meta,
+            } if *generation == key.generation() => Some((state, meta)),
+            _ => None,
+        }
+    }
+
+    fn live_mut(&mut self, key: PlayerKey) -> Option<(&mut State, &mut Meta)> {
+        match self.slots.get_mut(key.index() as usize)? {
+            Slot::Live {
+                generation,
+                state,
+                meta,
+            } if *generation == key.generation() => Some((state, meta)),
+            _ => None,
+        }
+    }
+
+    fn state_mut(&mut self, key: PlayerKey) -> &mut State {
+        match self.live_mut(key) {
+            Some((state, _)) => state,
+            None => unreachable!("a player in the stack stays allocated"),
+        }
+    }
+
+    /// The identity a record was allocated with.
+    pub fn identity(&self, key: PlayerKey) -> Option<&ActorIdentity> {
+        self.live(key).map(|(_, meta)| &meta.identity)
+    }
+
+    /// Allocates a record for `identity`. The key's slot is `Detached` until a row lists it.
+    pub fn allocate_with(
+        &mut self,
+        identity: ActorIdentity,
+        record: PlayerRecord,
+    ) -> Result<PlayerKey, SlabFull> {
+        let meta = Meta {
+            identity,
+            link: GuestLink::Detached,
+            fault_epoch: 0,
+        };
+        let state = State::Home(record);
+        if let Some(index) = self.free {
+            let Slot::Vacant {
+                generation,
+                next_free,
+            } = self.slots[index as usize]
+            else {
+                unreachable!("the free list holds vacant slots");
+            };
+            self.free = next_free;
+            self.slots[index as usize] = Slot::Live {
+                generation,
+                state,
+                meta,
+            };
+            return Ok(PlayerKey::from_parts(index, generation));
+        }
+        let index = u32::try_from(self.slots.len())
+            .ok()
+            .filter(|&index| index != u32::MAX)
+            .ok_or(SlabFull)?;
+        let generation = NonZeroU32::MIN;
+        self.slots.push(Slot::Live {
+            generation,
+            state,
+            meta,
+        });
+        Ok(PlayerKey::from_parts(index, generation))
+    }
+
+    /// Frees the slot of a live `key`, whatever its state: callers check `Busy` first.
+    fn free_slot(&mut self, key: PlayerKey) -> State {
+        let index = key.index();
+        let slot = &mut self.slots[index as usize];
+        let Slot::Live { generation, .. } = *slot else {
+            unreachable!("checked live above");
+        };
+        let next = match generation.checked_add(1) {
+            Some(generation) => Slot::Vacant {
+                generation,
+                next_free: self.free,
+            },
+            None => Slot::Retired,
+        };
+        let Slot::Live { state, .. } = std::mem::replace(slot, next) else {
+            unreachable!("checked live above");
+        };
+        if !matches!(slot, Slot::Retired) {
+            self.free = Some(index);
+        }
+        state
+    }
+
+    pub fn home(&self, key: PlayerKey) -> Home {
+        match self.live(key) {
+            None => Home::Gone,
+            Some(_) if self.actor == Some(key) => Home::Turn,
+            Some(_) => Home::Slot,
+        }
+    }
+
+    pub fn actor(&self) -> Option<PlayerKey> {
+        self.actor
+    }
+
+    /// Whether a player's action is open, however deep.
+    pub fn in_player_action(&self) -> bool {
+        self.actor.is_some() || self.depth > 0
+    }
+
+    pub fn depth(&self) -> u32 {
+        self.depth
+    }
+
+    pub fn is_suspended(&self, key: PlayerKey) -> bool {
+        matches!(self.live(key), Some((State::Suspended { .. }, _)))
+    }
+
+    /// The record at rest or suspended; none for the acting player, whose record is in the turn.
+    pub fn get(&self, key: PlayerKey) -> Option<&PlayerRecord> {
+        match self.live(key)?.0 {
+            State::Home(record) | State::Suspended { record, .. } => Some(record),
+            State::Acting { .. } => None,
+        }
+    }
+
+    pub fn get_mut(&mut self, key: PlayerKey) -> Option<&mut PlayerRecord> {
+        match self.live_mut(key)?.0 {
+            State::Home(record) | State::Suspended { record, .. } => Some(record),
+            State::Acting { .. } => None,
+        }
+    }
+
+    /// Distinct keys' records at once; `None` if any key is stale, acting, or repeated.
+    pub fn get_disjoint_mut<const N: usize>(
+        &mut self,
+        keys: [PlayerKey; N],
+    ) -> Option<[&mut PlayerRecord; N]> {
+        for (at, key) in keys.iter().enumerate() {
+            self.get(*key)?;
+            if keys[..at].contains(key) {
+                return None;
+            }
+        }
+        let slots = self
+            .slots
+            .get_disjoint_mut(keys.map(|key| key.index() as usize))
+            .ok()?;
+        Some(slots.map(|slot| match slot {
+            Slot::Live {
+                state: State::Home(record) | State::Suspended { record, .. },
+                ..
+            } => record,
+            _ => unreachable!("checked present above"),
+        }))
+    }
+
+    /// Live records in slot order, those whose player is not acting.
+    pub fn iter(&self) -> impl Iterator<Item = (PlayerKey, &PlayerRecord)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| match slot {
+                Slot::Live {
+                    generation,
+                    state: State::Home(record) | State::Suspended { record, .. },
+                    ..
+                } => Some((PlayerKey::from_parts(index as u32, *generation), record)),
+                _ => None,
+            })
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (PlayerKey, &mut PlayerRecord)> {
+        self.slots
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(index, slot)| match slot {
+                Slot::Live {
+                    generation,
+                    state: State::Home(record) | State::Suspended { record, .. },
+                    ..
+                } => Some((PlayerKey::from_parts(index as u32, *generation), record)),
+                _ => None,
+            })
+    }
+
+    /// The key of the listed row for `conn`.
+    pub fn key_of(host: &LanHost, conn: u32) -> Option<PlayerKey> {
+        let guests = &host.hub.guests;
+        guests.connection_index(conn).map(|i| guests[i].player)
+    }
+
+    /// A row's key, or the key of a departing player whose row has already left the list.
+    fn locate(&self, host: &LanHost, conn: u32) -> Option<PlayerKey> {
+        Self::key_of(host, conn)
+            .filter(|key| self.live(*key).is_some())
+            .or_else(|| {
+                self.departing
+                    .iter()
+                    .copied()
+                    .find(|key| self.identity(*key).is_some_and(|id| id.conn == conn))
+            })
+    }
+
+    pub fn by_conn(&self, host: &LanHost, conn: u32) -> Option<&PlayerRecord> {
+        self.get(self.locate(host, conn)?)
+    }
+
+    pub fn by_conn_mut(&mut self, host: &LanHost, conn: u32) -> Option<&mut PlayerRecord> {
+        let key = self.locate(host, conn)?;
+        self.get_mut(key)
+    }
+
+    pub fn contains_conn(&self, host: &LanHost, conn: u32) -> bool {
+        self.by_conn(host, conn).is_some()
+    }
+
+    pub fn console_at_home(&self) -> bool {
+        matches!(self.console, ConsoleSlot::Home(_))
+    }
+
+    /// The console's record, out of its slot for a turn; none when it is not at rest.
+    pub fn take_console(&mut self) -> Option<PlayerRecord> {
+        match std::mem::replace(&mut self.console, ConsoleSlot::InTurn) {
+            ConsoleSlot::Home(record) => Some(record),
+            other => {
+                self.console = other;
+                None
+            }
+        }
+    }
+
+    pub fn put_console(&mut self, record: PlayerRecord) {
+        debug_assert!(
+            matches!(self.console, ConsoleSlot::InTurn),
+            "the console's record was already at rest"
+        );
+        self.console = ConsoleSlot::Home(record);
+    }
+
+    /// The console's record while a player acts in its turn, if it is at rest or suspended.
+    pub fn console(&self) -> Option<&PlayerRecord> {
+        match &self.console {
+            ConsoleSlot::Home(record) | ConsoleSlot::Suspended(record) => Some(record),
+            ConsoleSlot::InTurn => None,
+        }
+    }
+
+    /// The console's record while a player acts in its turn, if it is at rest or suspended.
+    pub fn console_mut(&mut self) -> Option<&mut PlayerRecord> {
+        match &mut self.console {
+            ConsoleSlot::Home(record) | ConsoleSlot::Suspended(record) => Some(record),
+            ConsoleSlot::InTurn => None,
+        }
+    }
+
+    /// The record of whoever acted before the current actor: the console's, or an outer player's.
+    pub fn outer_record_mut(&mut self) -> Option<&mut PlayerRecord> {
+        let actor = self.actor?;
+        let outer = match self.live(actor)?.0 {
+            State::Acting { outer, .. } => *outer,
+            _ => return None,
+        };
+        match outer {
+            Outer::Console => self.console_mut(),
+            Outer::Player(key) => self.get_mut(key),
+        }
+    }
+
+    /// Swaps `key`'s boxes with the turn's; refuses an acting, suspended or gone player and changes nothing.
+    #[allow(clippy::result_unit_err)]
+    pub fn enter(&mut self, key: PlayerKey, lp: &mut ServerTurn) -> Result<ExitTicket, ()> {
+        self.enter_boxes(key, &mut lp.common.pl, &mut lp.pl)
+    }
+
+    fn enter_boxes(
+        &mut self,
+        key: PlayerKey,
+        common: &mut Box<CommonPlayer>,
+        server: &mut Box<ServerPlayer>,
+    ) -> Result<ExitTicket, ()> {
+        if !matches!(self.live(key), Some((State::Home(_), _))) {
+            return Err(());
+        }
+        let outer = match self.actor {
+            Some(actor) => Outer::Player(actor),
+            None if matches!(self.console, ConsoleSlot::InTurn) => Outer::Console,
+            None => return Err(()),
+        };
+        let serial = self.serial.wrapping_add(1);
+        let State::Home(mut record) =
+            std::mem::replace(self.state_mut(key), State::Acting { outer, serial })
+        else {
+            unreachable!("checked at home above");
+        };
+        std::mem::swap(&mut record.common, common);
+        std::mem::swap(&mut record.server, server);
+        match outer {
+            Outer::Console => self.console = ConsoleSlot::Suspended(record),
+            Outer::Player(previous) => {
+                let state = self.state_mut(previous);
+                let State::Acting {
+                    outer: before,
+                    serial: before_serial,
+                } = *state
+                else {
+                    unreachable!("the actor's slot is acting");
+                };
+                *state = State::Suspended {
+                    record,
+                    outer: before,
+                    serial: before_serial,
+                };
+            }
+        }
+        self.serial = serial;
+        self.actor = Some(key);
+        self.depth += 1;
+        self.live_in_stack += 1;
+        Ok(ExitTicket {
+            key,
+            depth: self.depth,
+            serial,
+            _no_send: PhantomData,
+        })
+    }
+
+    /// Undoes the `enter` that made `ticket`; a ticket that is not the stack's top panics before any change.
+    pub fn exit(&mut self, ticket: ExitTicket, lp: &mut ServerTurn) {
+        self.exit_boxes(ticket, &mut lp.common.pl, &mut lp.pl);
+    }
+
+    fn exit_boxes(
+        &mut self,
+        ticket: ExitTicket,
+        common: &mut Box<CommonPlayer>,
+        server: &mut Box<ServerPlayer>,
+    ) {
+        let top = match self.live(ticket.key) {
+            Some((State::Acting { serial, .. }, _)) => Some(*serial),
+            _ => None,
+        };
+        assert!(
+            self.actor == Some(ticket.key)
+                && self.depth == ticket.depth
+                && top == Some(ticket.serial),
+            "a turn ended out of order"
+        );
+        self.unwind_one(common, server);
+    }
+
+    /// Pops the acting player: its boxes go home and the outer actor's come back into the turn.
+    fn unwind_one(&mut self, common: &mut Box<CommonPlayer>, server: &mut Box<ServerPlayer>) {
+        let key = self.actor.expect("a player is acting");
+        let State::Acting { outer, .. } = *self.state_mut(key) else {
+            unreachable!("the actor's slot is acting");
+        };
+        let mut record = match outer {
+            Outer::Console => match std::mem::replace(&mut self.console, ConsoleSlot::InTurn) {
+                ConsoleSlot::Suspended(record) => record,
+                _ => unreachable!("the console is suspended under a player"),
+            },
+            Outer::Player(previous) => {
+                let state = self.state_mut(previous);
+                let State::Suspended {
+                    outer: before,
+                    serial,
+                    ..
+                } = *state
+                else {
+                    unreachable!("the outer actor is suspended");
+                };
+                let State::Suspended { record, .. } = std::mem::replace(
+                    state,
+                    State::Acting {
+                        outer: before,
+                        serial,
+                    },
+                ) else {
+                    unreachable!("checked suspended above");
+                };
+                record
+            }
+        };
+        std::mem::swap(&mut record.common, common);
+        std::mem::swap(&mut record.server, server);
+        *self.state_mut(key) = State::Home(record);
+        self.actor = match outer {
+            Outer::Console => None,
+            Outer::Player(previous) => Some(previous),
+        };
+        self.depth -= 1;
+        self.live_in_stack -= 1;
+    }
+
+    /// After a panic skipped the exits, marks and unwinds every open action so the turn holds the console's boxes.
+    pub fn recover_after_unwind(&mut self, lp: &mut ServerTurn) {
+        self.recover_boxes(&mut lp.common.pl, &mut lp.pl);
+    }
+
+    fn recover_boxes(&mut self, common: &mut Box<CommonPlayer>, server: &mut Box<ServerPlayer>) {
+        self.mark_open_turns_faulted();
+        while self.actor.is_some() {
+            self.unwind_one(common, server);
+        }
+    }
+
+    /// Fails unless no player action is open and the console's record is in the turn `lp`.
+    pub fn assert_at_rest(&self, lp: &ServerTurn) {
+        assert!(
+            self.actor.is_none()
+                && self.depth == 0
+                && self.live_in_stack == 0
+                && matches!(self.console, ConsoleSlot::InTurn),
+            "a player action is open"
+        );
+        if cfg!(not(any(test, feature = "test-support"))) {
+            debug_assert!(
+                lp.common.pl.player.is_none(),
+                "the console holds a body outside a lease"
+            );
+        }
+    }
+
+    /// Marks the player so the tick's crash save leaves its file alone.
+    pub fn mark_fault(&mut self, key: PlayerKey) {
+        let epoch = self.fault_epoch;
+        if let Some((_, meta)) = self.live_mut(key) {
+            meta.fault_epoch = epoch;
+        }
+    }
+
+    /// Marks the acting player and everyone suspended under it.
+    pub fn mark_open_turns_faulted(&mut self) {
+        let mut next = self.actor;
+        while let Some(key) = next {
+            self.mark_fault(key);
+            next = match self.live(key) {
+                Some((State::Acting { outer, .. } | State::Suspended { outer, .. }, _)) => {
+                    match outer {
+                        Outer::Console => None,
+                        Outer::Player(outer) => Some(*outer),
+                    }
+                }
+                _ => None,
+            };
+        }
+    }
+
+    /// Whether a fault was marked since the last `clear_faults`.
+    pub fn is_faulted(&self, key: PlayerKey) -> bool {
+        self.live(key)
+            .is_some_and(|(_, meta)| meta.fault_epoch == self.fault_epoch)
+    }
+
+    /// Forgets every mark: the marks of an earlier epoch no longer match.
+    pub fn clear_faults(&mut self) {
+        match self.fault_epoch.checked_add(1) {
+            Some(epoch) => self.fault_epoch = epoch,
+            None => {
+                for slot in &mut self.slots {
+                    if let Slot::Live { meta, .. } = slot {
+                        meta.fault_epoch = 0;
+                    }
+                }
+                self.fault_epoch = 1;
+            }
+        }
+    }
+
+    /// The connections of the players with a fault marked this epoch.
+    pub fn faulted_conns(&self) -> impl Iterator<Item = u32> + '_ {
+        self.slots.iter().filter_map(|slot| match slot {
+            Slot::Live { meta, .. } if meta.fault_epoch == self.fault_epoch => {
+                Some(meta.identity.conn)
+            }
+            _ => None,
+        })
+    }
+
+    /// The connections of the players whose action is open, the acting one first.
+    pub fn stack_conns(&self) -> impl Iterator<Item = u32> + '_ {
+        let mut next = self.actor;
+        std::iter::from_fn(move || {
+            let key = next?;
+            let (state, meta) = self.live(key)?;
+            next = match state {
+                State::Acting { outer, .. } | State::Suspended { outer, .. } => match outer {
+                    Outer::Console => None,
+                    Outer::Player(outer) => Some(*outer),
+                },
+                State::Home(_) => None,
+            };
+            Some(meta.identity.conn)
+        })
+    }
+
+    /// Marks the player as leaving: its record stays reachable by connection until `retire_departed`.
+    pub fn depart(&mut self, key: PlayerKey) {
+        if self.live(key).is_some() && !self.departing.contains(&key) {
+            self.departing.push(key);
+        }
+    }
+
+    /// Frees one record. Refuses while the player's action is open, leaving the record intact.
+    pub fn retire(&mut self, key: PlayerKey) -> Result<(), Retire> {
+        match self.live(key) {
+            None => return Err(Retire::Gone),
+            Some((State::Home(_), _)) => {}
+            Some(_) => return Err(Retire::Busy),
+        }
+        self.departing.retain(|departing| *departing != key);
+        drop(self.free_slot(key));
+        Ok(())
+    }
+
+    /// Frees every departing player's record. Runs no callback: the boxes own only plain data.
+    pub fn retire_departed(&mut self) {
+        while let Some(key) = self.departing.pop() {
+            match self.retire(key) {
+                Ok(()) | Err(Retire::Gone) => {}
+                Err(Retire::Busy) => debug_assert!(false, "a departing player's action is open"),
+            }
+        }
+    }
+
+    /// The world closed: frees every record, so keys held across the session find nothing; the console's stays.
+    pub fn close_session(&mut self) {
+        debug_assert!(
+            self.actor.is_none() && self.depth == 0,
+            "a world closed inside a player action"
+        );
+        self.departing.clear();
+        let keys: Vec<PlayerKey> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| match slot {
+                Slot::Live { generation, .. } => {
+                    Some(PlayerKey::from_parts(index as u32, *generation))
+                }
+                _ => None,
+            })
+            .collect();
+        for key in keys {
+            drop(self.free_slot(key));
+        }
+    }
+
+    pub fn live_count(&self) -> usize {
+        self.slots
+            .iter()
+            .filter(|slot| matches!(slot, Slot::Live { .. }))
+            .count()
+    }
+}
+
+impl PlayerSlab for Players {
+    fn allocate(&mut self, identity: ActorIdentity) -> Result<PlayerKey, SlabFull> {
+        self.allocate_with(identity, PlayerRecord::default())
+    }
+
+    fn is_live(&self, key: PlayerKey) -> bool {
+        self.live(key).is_some()
+    }
+
+    fn set_link(&mut self, key: PlayerKey, link: GuestLink) {
+        if let Some((_, meta)) = self.live_mut(key) {
+            meta.link = link;
+        }
+    }
+
+    fn link(&self, key: PlayerKey) -> Option<GuestLink> {
+        self.live(key).map(|(_, meta)| meta.link)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    /// Stands in for the turn's two boxes.
+    struct Seat {
+        common: Box<CommonPlayer>,
+        server: Box<ServerPlayer>,
+    }
+
+    fn tagged(tag: usize) -> PlayerRecord {
+        let mut record = PlayerRecord::default();
+        record.common.selected = tag;
+        record
+    }
+
+    fn identity(conn: u32) -> ActorIdentity {
+        ActorIdentity {
+            conn,
+            uuid: u128::from(conn),
+            entity_id: conn as i32,
+            fake: false,
+            name: format!("p{conn}").into(),
+        }
+    }
+
+    fn rested() -> (Players, Seat) {
+        let mut players = Players::new();
+        players.put_console(tagged(0));
+        let console = players.take_console().expect("the console rests");
+        (
+            players,
+            Seat {
+                common: console.common,
+                server: console.server,
+            },
+        )
+    }
+
+    fn add(players: &mut Players, conn: u32) -> PlayerKey {
+        players
+            .allocate_with(identity(conn), tagged(conn as usize))
+            .unwrap()
+    }
+
+    fn enter(players: &mut Players, key: PlayerKey, seat: &mut Seat) -> Result<ExitTicket, ()> {
+        players.enter_boxes(key, &mut seat.common, &mut seat.server)
+    }
+
+    fn exit(players: &mut Players, ticket: ExitTicket, seat: &mut Seat) {
+        players.exit_boxes(ticket, &mut seat.common, &mut seat.server);
+    }
+
+    fn tag_of(players: &Players, key: PlayerKey) -> Option<usize> {
+        players.get(key).map(|record| record.common.selected)
+    }
+
+    #[test]
+    fn a_player_acts_in_the_turn_and_goes_home_at_exit() {
+        let (mut players, mut seat) = rested();
+        let a = add(&mut players, 1);
+        let ticket = enter(&mut players, a, &mut seat).unwrap();
+        assert_eq!(seat.common.selected, 1);
+        assert_eq!(
+            (players.home(a), players.actor(), players.depth()),
+            (Home::Turn, Some(a), 1)
+        );
+        assert!(players.get(a).is_none() && players.in_player_action());
+        assert_eq!(players.outer_record_mut().unwrap().common.selected, 0);
+        exit(&mut players, ticket, &mut seat);
+        assert_eq!(seat.common.selected, 0);
+        assert_eq!(tag_of(&players, a), Some(1));
+        assert_eq!(
+            (players.home(a), players.actor(), players.depth()),
+            (Home::Slot, None, 0)
+        );
+        assert!(!players.in_player_action());
+    }
+
+    #[test]
+    fn nested_actions_keep_every_record_whole_and_unwind_in_order() {
+        let (mut players, mut seat) = rested();
+        let (a, b, c) = (
+            add(&mut players, 1),
+            add(&mut players, 2),
+            add(&mut players, 3),
+        );
+        let ta = enter(&mut players, a, &mut seat).unwrap();
+        let tb = enter(&mut players, b, &mut seat).unwrap();
+        assert_eq!(seat.common.selected, 2);
+        assert!(players.is_suspended(a) && !players.is_suspended(b));
+        assert_eq!(tag_of(&players, a), Some(1));
+        players.get_mut(a).unwrap().common.selected = 11;
+        let tc = enter(&mut players, c, &mut seat).unwrap();
+        assert_eq!((players.depth(), seat.common.selected), (3, 3));
+        assert_eq!(tag_of(&players, b), Some(2));
+        exit(&mut players, tc, &mut seat);
+        assert_eq!(seat.common.selected, 2);
+        exit(&mut players, tb, &mut seat);
+        assert_eq!(seat.common.selected, 11);
+        assert!(!players.is_suspended(a));
+        exit(&mut players, ta, &mut seat);
+        assert_eq!(seat.common.selected, 0);
+        assert_eq!(
+            [a, b, c].map(|key| (players.home(key), tag_of(&players, key))),
+            [
+                (Home::Slot, Some(11)),
+                (Home::Slot, Some(2)),
+                (Home::Slot, Some(3))
+            ]
+        );
+        assert_eq!((players.depth(), players.live_in_stack), (0, 0));
+    }
+
+    #[test]
+    fn entering_an_acting_suspended_or_gone_player_changes_nothing() {
+        let (mut players, mut seat) = rested();
+        let (a, b) = (add(&mut players, 1), add(&mut players, 2));
+        let gone = add(&mut players, 3);
+        players.retire(gone).unwrap();
+        let _ta = enter(&mut players, a, &mut seat).unwrap();
+        let _tb = enter(&mut players, b, &mut seat).unwrap();
+        for key in [a, b, gone] {
+            assert!(enter(&mut players, key, &mut seat).is_err());
+        }
+        assert_eq!(
+            (players.depth(), players.actor(), seat.common.selected),
+            (2, Some(b), 2)
+        );
+        assert_eq!(tag_of(&players, a), Some(1));
+    }
+
+    #[test]
+    fn an_out_of_order_ticket_panics_before_it_changes_anything() {
+        let (mut players, mut seat) = rested();
+        let (a, b) = (add(&mut players, 1), add(&mut players, 2));
+        let ta = enter(&mut players, a, &mut seat).unwrap();
+        let _tb = enter(&mut players, b, &mut seat).unwrap();
+        let fault = catch_unwind(AssertUnwindSafe(|| exit(&mut players, ta, &mut seat)));
+        assert!(fault.is_err());
+        assert_eq!(
+            (players.actor(), players.depth(), seat.common.selected),
+            (Some(b), 2, 2)
+        );
+        assert!(players.is_suspended(a));
+    }
+
+    #[test]
+    fn unwind_recovery_restores_a_three_deep_stack() {
+        let (mut players, mut seat) = rested();
+        let keys = [1, 2, 3].map(|conn| add(&mut players, conn));
+        for key in keys {
+            let _ = enter(&mut players, key, &mut seat).unwrap();
+        }
+        players.recover_boxes(&mut seat.common, &mut seat.server);
+        assert_eq!(seat.common.selected, 0);
+        assert_eq!(
+            keys.map(|key| (players.home(key), tag_of(&players, key))),
+            [
+                (Home::Slot, Some(1)),
+                (Home::Slot, Some(2)),
+                (Home::Slot, Some(3))
+            ]
+        );
+        assert_eq!(
+            (players.actor(), players.depth(), players.live_in_stack),
+            (None, 0, 0)
+        );
+        assert!(keys.iter().all(|key| players.is_faulted(*key)));
+    }
+
+    #[test]
+    fn a_player_in_the_stack_cannot_be_retired() {
+        let (mut players, mut seat) = rested();
+        let (a, b) = (add(&mut players, 1), add(&mut players, 2));
+        let ta = enter(&mut players, a, &mut seat).unwrap();
+        let tb = enter(&mut players, b, &mut seat).unwrap();
+        assert_eq!(players.retire(a), Err(Retire::Busy));
+        assert_eq!(players.retire(b), Err(Retire::Busy));
+        assert_eq!(tag_of(&players, a), Some(1));
+        exit(&mut players, tb, &mut seat);
+        exit(&mut players, ta, &mut seat);
+        assert_eq!(players.retire(a), Ok(()));
+        assert_eq!(players.retire(a), Err(Retire::Gone));
+        assert_eq!(tag_of(&players, b), Some(2));
+    }
+
+    #[test]
+    fn a_retired_key_stays_refused_after_its_slot_is_reused() {
+        let (mut players, _seat) = rested();
+        let old = add(&mut players, 1);
+        players.retire(old).unwrap();
+        let new = add(&mut players, 2);
+        assert_eq!(new.index(), old.index());
+        assert_ne!(new, old);
+        assert_eq!(
+            (
+                players.home(old),
+                tag_of(&players, old),
+                tag_of(&players, new)
+            ),
+            (Home::Gone, None, Some(2))
+        );
+        assert!(players.get_mut(old).is_none() && !players.is_live(old));
+    }
+
+    #[test]
+    fn a_slot_at_the_last_generation_retires_for_good() {
+        let (mut players, _seat) = rested();
+        let key = add(&mut players, 1);
+        if let Slot::Live { generation, .. } = &mut players.slots[0] {
+            *generation = NonZeroU32::MAX;
+        }
+        let last = PlayerKey::from_parts(key.index(), NonZeroU32::MAX);
+        assert_eq!(players.retire(last), Ok(()));
+        assert!(matches!(players.slots[0], Slot::Retired));
+        assert_eq!(add(&mut players, 2).index(), 1);
+        assert_eq!(players.home(last), Home::Gone);
+    }
+
+    #[test]
+    fn disjoint_borrows_refuse_repeats_stale_keys_and_the_acting_player() {
+        let (mut players, mut seat) = rested();
+        let (a, b) = (add(&mut players, 1), add(&mut players, 2));
+        let [x, y] = players.get_disjoint_mut([a, b]).unwrap();
+        std::mem::swap(&mut x.common.selected, &mut y.common.selected);
+        assert_eq!(
+            (tag_of(&players, a), tag_of(&players, b)),
+            (Some(2), Some(1))
+        );
+        assert!(players.get_disjoint_mut([a, a]).is_none());
+        let _ticket = enter(&mut players, a, &mut seat).unwrap();
+        assert!(players.get_disjoint_mut([a, b]).is_none());
+    }
+
+    #[test]
+    fn closing_the_session_frees_every_record_and_keeps_the_console() {
+        let (mut players, seat) = rested();
+        players.put_console(PlayerRecord {
+            common: seat.common,
+            server: seat.server,
+        });
+        let keys = [1, 2].map(|conn| add(&mut players, conn));
+        players.close_session();
+        assert_eq!(players.live_count(), 0);
+        assert!(keys.iter().all(|key| players.home(*key) == Home::Gone));
+        let again = add(&mut players, 3);
+        assert!(keys.iter().all(|key| *key != again));
+        assert!(players.console_at_home());
+    }
+
+    #[test]
+    fn a_fault_lasts_until_the_next_clear_and_a_clean_turn_keeps_it() {
+        let (mut players, mut seat) = rested();
+        let (a, b) = (add(&mut players, 1), add(&mut players, 2));
+        players.mark_fault(a);
+        let ticket = enter(&mut players, a, &mut seat).unwrap();
+        exit(&mut players, ticket, &mut seat);
+        assert_eq!(
+            (players.is_faulted(a), players.is_faulted(b)),
+            (true, false)
+        );
+        assert_eq!(players.faulted_conns().collect::<Vec<_>>(), [1]);
+        players.clear_faults();
+        assert!(!players.is_faulted(a));
+        players.mark_fault(b);
+        assert_eq!(
+            (players.is_faulted(a), players.is_faulted(b)),
+            (false, true)
+        );
+    }
+
+    #[test]
+    fn open_turns_are_marked_and_listed_acting_player_first() {
+        let (mut players, mut seat) = rested();
+        let (a, b, c) = (
+            add(&mut players, 1),
+            add(&mut players, 2),
+            add(&mut players, 3),
+        );
+        let _ta = enter(&mut players, a, &mut seat).unwrap();
+        let _tb = enter(&mut players, b, &mut seat).unwrap();
+        players.mark_open_turns_faulted();
+        assert_eq!(
+            [a, b, c].map(|key| players.is_faulted(key)),
+            [true, true, false]
+        );
+        assert_eq!(players.stack_conns().collect::<Vec<_>>(), [2, 1]);
+    }
+
+    #[test]
+    fn a_departing_record_stays_reachable_until_it_is_retired_once() {
+        let (mut players, _seat) = rested();
+        let (a, b) = (add(&mut players, 1), add(&mut players, 2));
+        players.depart(a);
+        players.depart(a);
+        assert_eq!(players.get(a).map(|r| r.common.selected), Some(1));
+        players.retire_departed();
+        assert_eq!(
+            (players.home(a), players.home(b), players.live_count()),
+            (Home::Gone, Home::Slot, 1)
+        );
+        players.depart(b);
+        players.retire_departed();
+        assert_eq!(players.live_count(), 0);
+        players.retire_departed();
+    }
+
+    #[test]
+    fn the_console_record_leaves_and_returns_once() {
+        let mut players = Players::new();
+        assert!(players.take_console().is_none());
+        players.put_console(tagged(7));
+        assert!(players.console_at_home());
+        assert_eq!(players.take_console().unwrap().common.selected, 7);
+        assert!(players.take_console().is_none() && !players.console_at_home());
+    }
+
+    #[test]
+    fn the_slab_trait_allocates_and_tracks_the_row_link() {
+        let mut players = Players::new();
+        let key = PlayerSlab::allocate(&mut players, identity(5)).unwrap();
+        assert!(players.is_live(key));
+        assert!(matches!(players.link(key), Some(GuestLink::Detached)));
+        players.set_link(key, GuestLink::Listed);
+        assert!(matches!(players.link(key), Some(GuestLink::Listed)));
+        assert_eq!(players.identity(key).map(|id| id.conn), Some(5));
+        assert!(players.retire(key).is_ok());
+        assert!(!players.is_live(key) && players.link(key).is_none());
+    }
+}

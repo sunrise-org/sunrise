@@ -94,16 +94,24 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Player.tick`'s takeXpDelay and `Player.aiStep`'s touch of experience orbs.
     pub fn guest_orbs(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
-        let Some(host) = self.server.lan.as_mut() else {
+        let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         let g = &host.hub.guests[gi];
         let own = g.bounds();
         let vehicle = g.vehicle;
-        let (conn, id, at, player, name) =
-            (g.conn, g.entity_id, g.position, g.uuid, g.name.clone());
+        let (conn, key, id, at, player, name) = (
+            g.conn,
+            g.player,
+            g.entity_id,
+            g.position,
+            g.uuid,
+            g.name.clone(),
+        );
         let unable = g.spectator() || g.dead || g.health <= 0.0;
-        let play = host.play.entry(conn).or_default();
+        let Some(play) = self.server.players.get_mut(key) else {
+            return;
+        };
         let cooldown = if play.server.xp_delay > 0 {
             play.server.xp_delay -= 1;
             Some(play.server.xp_delay)
@@ -113,11 +121,11 @@ impl crate::game::ServerGame<'_> {
         if let Some(cooldown) = cooldown {
             self.native_player_exp_cooldown_change(lp, player, &name, cooldown);
         }
-        let delayed = self.server.lan.as_ref().is_none_or(|host| {
-            host.play
-                .get(&conn)
-                .is_some_and(|play| play.server.xp_delay > 0)
-        });
+        let delayed = self
+            .server
+            .players
+            .get(key)
+            .is_some_and(|play| play.server.xp_delay > 0);
         if unable || delayed {
             return;
         }
@@ -222,8 +230,10 @@ impl crate::game::ServerGame<'_> {
         if lp.pl.lan_acting == Some(conn) {
             // In the guest's own turn its `takeXpDelay` is in place; the turn's end saves it.
             lp.pl.xp_delay = 2;
-        } else if let Some(host) = self.server.lan.as_mut() {
-            host.play.entry(conn).or_default().server.xp_delay = 2;
+        } else if let Some(host) = self.server.lan.as_ref()
+            && let Some(play) = self.server.players.by_conn_mut(host, conn)
+        {
+            play.server.xp_delay = 2;
         }
         self.native_player_exp_cooldown_change(lp, player, name, 2);
         if let Some(host) = self.server.lan.as_ref() {

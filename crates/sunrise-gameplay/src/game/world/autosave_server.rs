@@ -158,7 +158,9 @@ impl crate::game::ServerGame<'_> {
             if let (Some(owner), Some(host)) = (owner, self.server.lan.as_ref()) {
                 self.save_connected_guest_statistics(host);
                 for guest in host.hub.guests.iter() {
-                    if Some(guest.uuid) != owner && host.play.contains_key(&guest.conn) {
+                    if Some(guest.uuid) != owner
+                        && self.server.players.contains_conn(host, guest.conn)
+                    {
                         self.save_guest_advancements(host, guest);
                     }
                 }

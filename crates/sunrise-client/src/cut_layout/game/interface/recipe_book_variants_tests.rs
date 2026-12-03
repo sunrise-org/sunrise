@@ -106,7 +106,19 @@ fn game<'a>(
             },
         )
         .unwrap();
+        let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 2,
+                uuid: 2,
+                entity_id: 2,
+                fake: false,
+                name: GUEST.into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            guest_key,
             Joined {
                 conn: 2,
                 uuid: 2,
@@ -127,7 +139,13 @@ fn game<'a>(
         guest.loaded = true;
         // Its view, as the client sent it: straight down.
         guest.pitch = 90.0;
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut game.server.players);
     });
     (game, rx)
 }

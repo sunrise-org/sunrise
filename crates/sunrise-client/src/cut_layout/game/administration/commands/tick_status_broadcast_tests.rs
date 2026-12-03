@@ -98,7 +98,19 @@ fn lan_game<'a>(
         )
         .unwrap();
         let (tx, rx) = mpsc::channel();
+        let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 7,
+                uuid: 7,
+                entity_id: 7,
+                fake: false,
+                name: "Operator".into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            guest_key,
             Joined {
                 conn: 7,
                 uuid: 7,
@@ -121,7 +133,7 @@ fn lan_game<'a>(
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         // An operator (`PlayerList.isOp`): listed in ops.json.
         hub.ops.insert(7, 2);
-        hub.guests.push(guest);
+        hub.guests.push(guest, &mut game.server.players);
         rx
     });
     (fixture, rx)

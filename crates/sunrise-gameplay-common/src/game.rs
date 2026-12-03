@@ -1749,7 +1749,7 @@ pub struct CommonPlayer {
     pub equipment: sunrise_items::equipment::Equipment,
     /// `Player.getCooldowns()`: the `use_cooldown` component's entries, what
     /// `itemDecorations` shades a slot by. A server's players have their own
-    /// (`PlayerBoxes`), swapped in for their turn.
+    /// (`PlayerRecord`), swapped in for their turn.
     pub cooldowns: sunrise_items::cooldowns::Cooldowns,
     pub experience: Experience,
     /// `Player.DATA_SCORE_ID`, independent of `totalExperience`.

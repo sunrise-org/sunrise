@@ -820,8 +820,10 @@ pub mod tests {
             ),
         );
 
-        let guest = |conn, uuid, name: &str, at, tx| {
+        let mut slab = sunrise_sim::lan::TestSlab::new();
+        let guest = |slab: &mut sunrise_sim::lan::TestSlab, conn, uuid, name: &str, at, tx| {
             let mut g = Guest::new(
+                slab.alloc(),
                 Joined {
                     conn,
                     uuid,
@@ -843,11 +845,11 @@ pub mod tests {
             g
         };
         let (tx_near, rx_near) = std::sync::mpsc::channel();
-        hub.guests
-            .push(guest(1, 1, "NearPlayer", [5.0, 64.0, 5.0], tx_near));
+        let near = guest(&mut slab, 1, 1, "NearPlayer", [5.0, 64.0, 5.0], tx_near);
+        hub.guests.push(near, &mut slab);
         let (tx_far, rx_far) = std::sync::mpsc::channel();
-        hub.guests
-            .push(guest(2, 2, "FarPlayer", [100.0, 64.0, 100.0], tx_far));
+        let far = guest(&mut slab, 2, 2, "FarPlayer", [100.0, 64.0, 100.0], tx_far);
+        hub.guests.push(far, &mut slab);
         (hub, rx_near, rx_far)
     }
 
@@ -1235,7 +1237,9 @@ pub mod tests {
         let at = [5.0, 64.0, 5.0];
         let mut host = LanHost::for_test(hub);
         // Add a placed connectionless fake player at `at` to verify fake guests are excluded.
+        let mut slab = sunrise_sim::lan::TestSlab::new();
         let mut fake = Guest::new(
+            slab.alloc(),
             Joined {
                 conn: 3,
                 uuid: 3,
@@ -1255,7 +1259,7 @@ pub mod tests {
         fake.kind = sunrise_sim::lan::guest::GuestKind::Fake;
         fake.placed = true;
         fake.dimension = "minecraft:overworld".into();
-        host.hub.guests.push(fake);
+        host.hub.guests.push(fake, &mut slab);
 
         // Zero recipients (and fake-only audience): encode closure must not run.
         let encodes = AtomicUsize::new(0);

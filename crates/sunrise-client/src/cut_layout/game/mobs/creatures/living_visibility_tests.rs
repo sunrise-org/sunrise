@@ -5,6 +5,31 @@ use {
     sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
 };
 
+fn push_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    mut guest: sunrise_sim::lan::guest::Guest,
+) {
+    let server = &mut game.server;
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
+}
+
 /// Halves the player's visibility, and logs what it was asked.
 struct Halve(Arc<Mutex<Vec<(u32, Option<u32>, f64)>>>);
 #[mod_api::__subscriptions]
@@ -36,7 +61,7 @@ fn a_mod_halves_a_guests_visibility() {
                 open_to_lan(game, lp);
                 let mut seen = guest(5);
                 seen.loaded = true;
-                game.server.lan.as_mut().unwrap().hub.guests.push(seen);
+                push_guest(game, seen);
                 let view = game.lan_guest_views(lp)[0].1.clone();
                 let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
@@ -83,7 +108,7 @@ fn a_mod_names_the_guest_whose_visibility_it_is_asked() {
                 let mut seen = guest(5);
                 seen.loaded = true;
                 let uuid = seen.uuid;
-                game.server.lan.as_mut().unwrap().hub.guests.push(seen);
+                push_guest(game, seen);
                 let view = game.lan_guest_views(lp)[0].1.clone();
                 let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,

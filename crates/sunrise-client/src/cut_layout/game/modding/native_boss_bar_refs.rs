@@ -22,6 +22,7 @@ mod tests {
     fn guest(uuid: u128, conn: u32) -> Guest {
         let (tx, _) = std::sync::mpsc::channel();
         let mut g = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn,
                 uuid,
@@ -70,9 +71,27 @@ mod tests {
                     force_game_mode: false,
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
-                let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.push(guest(123, 1));
-                hub.guests.push(guest(456, 2));
+                for mut g in [guest(123, 1), guest(456, 2)] {
+                    g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: g.conn,
+                            uuid: g.uuid,
+                            entity_id: g.entity_id,
+                            fake: g.is_fake(),
+                            name: g.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                    let server = &mut game.server;
+                    server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(g, &mut server.players);
+                }
                 let (a, b) = (game.player(lp, 123).unwrap(), game.player(lp, 456).unwrap());
                 assert!(game.boss_bar("mod:bar").is_none());
                 assert!(

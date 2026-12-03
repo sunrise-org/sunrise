@@ -324,7 +324,19 @@ pub(crate) mod tests {
         use sunrise_protocol::packets::configuration::ClientInformation;
         use sunrise_sim::lan::{Joined, PlayerSender, guest::Guest};
         let (tx, rx) = std::sync::mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn,
+                uuid: u128::from(conn),
+                entity_id: conn as i32,
+                fake: false,
+                name: format!("guest{conn}").into(),
+            },
+        )
+        .unwrap();
         let mut g = Guest::new(
+            key,
             Joined {
                 conn,
                 uuid: u128::from(conn),
@@ -349,7 +361,13 @@ pub(crate) mod tests {
         // The test client's initial column has already arrived, so the
         // real tracker can pair the other guest and publish dirty flags.
         g.sent_chunks.insert((0, 0));
-        game.server.lan.as_mut().unwrap().hub.guests.push(g);
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(g, &mut game.server.players);
         let living = game.living(lp, game.entity(lp, conn).unwrap()).unwrap();
         (living, rx)
     }
@@ -846,9 +864,27 @@ pub(crate) mod tests {
                 let (inner, _rx2) = guest(game, lp, 13);
                 bed(game, lp, "minecraft:red_bed", [5, 64, 5]);
                 let motion = PlayerMotion::new(game.motion, Vec3::ZERO);
-                let mut fake = Guest::connectionless(14, 14, "fake14".into(), 14, [0.0; 3], motion);
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 14,
+                        uuid: 14,
+                        entity_id: 14,
+                        fake: true,
+                        name: "fake14".into(),
+                    },
+                )
+                .unwrap();
+                let mut fake =
+                    Guest::connectionless(key, 14, 14, "fake14".into(), 14, [0.0; 3], motion);
                 fake.dimension = lp.common.lv.dim().id().to_owned();
-                game.server.lan.as_mut().unwrap().hub.guests.push(fake);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(fake, &mut game.server.players);
                 let fake = game.living(lp, game.entity(lp, 14).unwrap()).unwrap();
                 for conn in [12, 13, 14] {
                     game.server

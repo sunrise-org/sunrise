@@ -386,7 +386,19 @@ pub(crate) mod tests {
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
                 let (tx, _rx) = std::sync::mpsc::channel();
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 12,
+                        uuid: 12,
+                        entity_id: 12,
+                        fake: false,
+                        name: "guest12".to_owned().into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: 12,
                         uuid: 12,
@@ -407,7 +419,13 @@ pub(crate) mod tests {
                 let motion =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
                 guest.motion = Some(Box::new(motion));
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut game.server.players);
                 let living = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
                 // Avatar.POSES: the box of each stance a player takes.
                 assert_eq!(

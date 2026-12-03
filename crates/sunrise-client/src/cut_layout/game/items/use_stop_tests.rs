@@ -1,5 +1,30 @@
 use super::item_use::interact_vibration_tests::with_game;
 
+fn push_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    mut guest: sunrise_sim::lan::guest::Guest,
+) {
+    let server = &mut game.server;
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
+}
+
 #[test]
 #[ignore = "daily"]
 fn spectator_stops_use_at_player_feet() {
@@ -54,7 +79,7 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
             player.permission = 4;
             player.position = [21.5, 70.0, -8.25];
             player.inventory[0] = Some(ItemStack::new(item, 1));
-            game.server.lan.as_mut().unwrap().hub.guests.push(player);
+            push_guest(game, player);
             game.as_player(lp, 1, |g, lp| assert!(g.start_using_item(lp)));
             match action {
                 0 => game.lan_guest_packet(
@@ -227,7 +252,7 @@ fn swap_with_emptied_used_slot_clears_silently() {
             open_to_lan(game, lp);
             let mut player = guest(1);
             player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
-            game.server.lan.as_mut().unwrap().hub.guests.push(player);
+            push_guest(game, player);
             game.as_player(lp, 1, |g, lp| {
                 assert!(g.start_using_item(lp));
                 *g.held_mut(&mut lp.common) = None;
@@ -314,7 +339,7 @@ fn nether_portal_stops_use_in_target_level() {
                     let mut player = guest(1);
                     player.position = [8.5, 70.0, 8.5];
                     player.inventory[0] = Some(ItemStack::new("minecraft:golden_apple", 1));
-                    game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                    push_guest(game, player);
                     game.as_player(lp, 1, |g, lp| assert!(g.start_using_item(lp)))
                         .unwrap();
                     let plan = game.portal_plan(

@@ -1260,29 +1260,31 @@ mod tests {
             }
         }
 
-        let make_guest = |conn: u32, placed: bool, dim: &str| {
-            let (tx, _) = std::sync::mpsc::channel();
-            let mut g = Guest::new(
-                Joined {
-                    conn,
-                    uuid: u128::from(conn) + 500,
-                    name: format!("guest{conn}"),
-                    properties: Vec::new(),
-                    info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
-                    brand: "sunrise".into(),
-                    sender: PlayerSender::new(tx, Arc::default()),
-                    latency: Arc::default(),
-                    address: "127.0.0.1:25565".parse().unwrap(),
-                    expected: false,
-                },
-                conn as i32 + 20,
-                [0.0, 64.0, 0.0],
-                8,
-            );
-            g.placed = placed;
-            g.dimension = dim.to_owned();
-            g
-        };
+        let make_guest =
+            |slab: &mut sunrise_sim::lan::TestSlab, conn: u32, placed: bool, dim: &str| {
+                let (tx, _) = std::sync::mpsc::channel();
+                let mut g = Guest::new(
+                    slab.alloc(),
+                    Joined {
+                        conn,
+                        uuid: u128::from(conn) + 500,
+                        name: format!("guest{conn}"),
+                        properties: Vec::new(),
+                        info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
+                        brand: "sunrise".into(),
+                        sender: PlayerSender::new(tx, Arc::default()),
+                        latency: Arc::default(),
+                        address: "127.0.0.1:25565".parse().unwrap(),
+                        expected: false,
+                    },
+                    conn as i32 + 20,
+                    [0.0, 64.0, 0.0],
+                    8,
+                );
+                g.placed = placed;
+                g.dimension = dim.to_owned();
+                g
+            };
         let layout = |id: &'static str| -> &'static ModMenuType {
             Box::leak(Box::new(ModMenuType {
                 id,
@@ -1339,12 +1341,25 @@ mod tests {
                 .collect::<Vec<_>>()
             };
             let mut guests = GuestList::default();
+            let mut slab = sunrise_sim::lan::TestSlab::new();
             // Nobody counts: a viewer of another block, an unplaced guest, a guest in another
             // dimension and a viewer of a menu type no part listens on.
-            guests.push(make_guest(1, true, "minecraft:overworld"));
-            guests.push(make_guest(2, false, "minecraft:overworld"));
-            guests.push(make_guest(3, true, "minecraft:the_nether"));
-            guests.push(make_guest(4, true, "minecraft:overworld"));
+            guests.push(
+                make_guest(&mut slab, 1, true, "minecraft:overworld"),
+                &mut slab,
+            );
+            guests.push(
+                make_guest(&mut slab, 2, false, "minecraft:overworld"),
+                &mut slab,
+            );
+            guests.push(
+                make_guest(&mut slab, 3, true, "minecraft:the_nether"),
+                &mut slab,
+            );
+            guests.push(
+                make_guest(&mut slab, 4, true, "minecraft:overworld"),
+                &mut slab,
+            );
             guests.update(0, |g| g.menu = Some(open_at(listening, other)));
             guests.update(1, |g| g.menu = Some(open_at(listening, target)));
             guests.update(2, |g| g.menu = Some(open_at(listening, target)));
@@ -1359,7 +1374,7 @@ mod tests {
             guests.update(0, |g| g.menu = None);
             assert!(viewers(&guests).is_empty());
             guests.update(0, |g| g.menu = Some(open_at(listening, target)));
-            guests.remove(0);
+            guests.remove(0, &mut slab);
             assert!(viewers(&guests).is_empty());
             // A block nobody has a menu open on costs this one lookup.
             assert!(!super::block_menu_viewed(&guests, other));

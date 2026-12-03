@@ -187,7 +187,19 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         )
         .unwrap();
         let (tx, _rx) = mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 2,
+                uuid: 2,
+                entity_id: 2,
+                fake: false,
+                name: "H157Guest".into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            key,
             Joined {
                 conn: 2,
                 uuid: 2,
@@ -212,7 +224,8 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         assert_eq!(body.impulse.reset_grace_time, 7);
         assert!(!body.spawn_extra_particles_on_fall);
         guest.motion = Some(Box::new(body));
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let server = &mut game.server;
+        server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
         let guest_tag = game
             .for_player(
                 lp, sunrise_gameplay_common::game::commands_common::Target::Guest(2),

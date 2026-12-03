@@ -28,10 +28,8 @@ impl ServerGame<'_> {
             }
             sunrise_gameplay_common::game::native_server::PlayerRead::Guest(g) => Some(
                 self.server
-                    .lan
-                    .as_ref()?
-                    .play
-                    .get(&g.conn)
+                    .players
+                    .by_conn(self.server.lan.as_ref()?, g.conn)
                     .map_or(&EMPTY, |p| &p.common.cooldowns),
             ),
         }
@@ -117,10 +115,8 @@ impl ServerGame<'_> {
             }
             sunrise_gameplay_common::game::native_server::PlayerRead::Guest(g) => Some(
                 self.server
-                    .lan
-                    .as_ref()?
-                    .play
-                    .get(&g.conn)
+                    .players
+                    .by_conn(self.server.lan.as_ref()?, g.conn)
                     .map_or(0, |p| p.server.xp_delay),
             ),
         }

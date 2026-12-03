@@ -68,7 +68,19 @@ pub(crate) fn scene<'a>(
         .unwrap();
         let (tx, rx) = mpsc::channel();
         let guest_entity_id = g.take_entity_id() as i32;
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut g.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 1,
+                uuid: 1,
+                entity_id: guest_entity_id,
+                fake: false,
+                name: "BoatHolder".into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            key,
             Joined {
                 conn: 1,
                 uuid: 1,
@@ -90,7 +102,14 @@ pub(crate) fn scene<'a>(
         guest.load_timeout = 0;
         guest.dimension = "minecraft:overworld".into();
         guest.inventory[0] = Some(ItemStack::new("minecraft:lead", 1));
-        g.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let server = &mut g.server;
+        server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut server.players);
         g.sync_tick_chunks(lp);
         g.server.ticked_entities_through = g.server.next_entity;
         rx

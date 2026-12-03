@@ -38,8 +38,20 @@ pub mod tests {
             level_seeds: Default::default(),
         };
         game.lan_host(lp, settings, net, config).unwrap();
-        let guest = new_guest(1, 123);
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let mut guest = new_guest(1, 123);
+        guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: guest.is_fake(),
+                name: guest.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        let lan = game.server.lan.as_mut().unwrap();
+        lan.hub.guests.push(guest, &mut game.server.players);
         game.player(lp, 123).unwrap()
     }
 }

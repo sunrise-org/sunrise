@@ -2,7 +2,7 @@
 use sunrise_gameplay_common::game::Mining;
 
 #[cfg(any(test, feature = "test-support"))]
-impl crate::game::server_side::lan_actions_server::PlayerBoxes {
+impl crate::game::server_side::players::PlayerRecord {
     #[cfg(any(test, feature = "test-support"))]
     pub fn arm_mining_for_test(
         &mut self,
@@ -922,10 +922,11 @@ pub mod tests {
     /// block or new body inherits the clock.
     #[test]
     fn a_stop_after_a_fall_is_measured_from_the_starts_clock() {
-        use crate::game::server_side::lan_actions_server::{PlayerBoxes, StopDig, stop_dig};
+        use crate::game::server_side::lan_actions_server::{StopDig, stop_dig};
+        use crate::game::server_side::players::PlayerRecord;
         use sunrise_gameplay_common::game::Mining;
         let pos = [12, 70, -5];
-        let mut play = PlayerBoxes::default();
+        let mut play = PlayerRecord::default();
         play.server.digging = Some((pos, [0, 1, 0]));
         play.common.mining = Some(Mining {
             pos,
@@ -1033,7 +1034,27 @@ pub(in crate::game) mod hotbar_tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     open_to_lan(game, lp);
-                    game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                    let key = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: 1,
+                            uuid: 123,
+                            entity_id: 20,
+                            fake: false,
+                            name: "guest".into(),
+                        },
+                    )
+                    .unwrap();
+                    let mut g = guest(1);
+                    g.player = key;
+                    let server = &mut game.server;
+                    server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(g, &mut server.players);
                     let switch = |game: &mut crate::game::ServerGame<'_>,
                                   lp: &mut crate::game::server_side::ServerTurn,
                                   slot| {
@@ -1118,10 +1139,28 @@ pub(in crate::game) mod respawn_position_tests {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let key = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: 1,
+                            uuid: 123,
+                            entity_id: 20,
+                            fake: false,
+                            name: "guest".into(),
+                        },
+                    )
+                    .unwrap();
                     let mut player = guest(1);
+                    player.player = key;
                     player.dead = true;
                     player.spawn = Some([5.5, 64.0, 5.5]);
-                    game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(player, &mut game.server.players);
                     game.guest_respawn(lp, 1);
                     let heard = heard.lock().unwrap();
                     let [(uuid, level, original, missing)] = heard[..] else {
@@ -1176,11 +1215,29 @@ pub(in crate::game) mod respawn_position_tests {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let key = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: 1,
+                            uuid: 123,
+                            entity_id: 20,
+                            fake: false,
+                            name: "guest".into(),
+                        },
+                    )
+                    .unwrap();
                     let mut player = guest(1);
+                    player.player = key;
                     player.dead = true;
                     (player.yaw, player.pitch) = (90.0, 30.0);
                     player.spawn = Some([5.5, 64.0, 5.5]);
-                    game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(player, &mut game.server.players);
                     game.guest_respawn(lp, 1);
                     let heard = heard.lock().unwrap();
                     let [(found, yaw, pitch)] = heard[..] else {
@@ -1315,10 +1372,28 @@ pub(in crate::game) mod pickup_xp_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 1,
+                        uuid: 123,
+                        entity_id: 20,
+                        fake: false,
+                        name: "guest".into(),
+                    },
+                )
+                .unwrap();
                 let mut g = guest(1);
+                g.player = key;
                 g.loaded = true;
                 g.position = [0.5, 70.0, 0.5];
-                game.server.lan.as_mut().unwrap().hub.guests.push(g);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(g, &mut game.server.players);
                 lp.common.lv.entities.orbs.push(make_orb(7, 1));
                 game.guest_orbs(lp, 0);
                 let left = lp.common.lv.entities.orbs.iter().any(|o| o.core.id == 40);
@@ -1342,11 +1417,29 @@ pub(in crate::game) mod pickup_xp_tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     open_to_lan(game, lp);
+                    let key = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: 1,
+                            uuid: 123,
+                            entity_id: 20,
+                            fake: false,
+                            name: "guest".into(),
+                        },
+                    )
+                    .unwrap();
                     let mut g = guest(1);
+                g.player = key;
                     g.loaded = true;
                     g.position = [0.5, 70.0, 0.5];
                     g.xp_total = initial_xp;
-                    game.server.lan.as_mut().unwrap().hub.guests.push(g);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(g, &mut game.server.players);
                     lp.common
                         .lv
                         .entities
@@ -1358,7 +1451,11 @@ pub(in crate::game) mod pickup_xp_tests {
                     let state = surviving.map(|o| (o.value, o.count));
                     let host = game.server.lan.as_ref().unwrap();
                     let xp = host.hub.guests[0].xp_total;
-                    let delay = host.play.get(&1).map_or(0, |p| p.server.xp_delay);
+                    let delay = game
+                        .server
+                        .players
+                        .by_conn(host, 1)
+                        .map_or(0, |p| p.server.xp_delay);
                     out = (state, xp, delay, saved);
                 })
             });
@@ -1576,17 +1673,40 @@ pub(in crate::game) mod pickup_xp_tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     open_to_lan(game, lp);
+                    let key = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: 1,
+                            uuid: 123,
+                            entity_id: 20,
+                            fake: false,
+                            name: "guest".into(),
+                        },
+                    )
+                    .unwrap();
                     let mut g = guest(1);
+                g.player = key;
                     g.loaded = true;
                     g.position = [0.5, 70.0, 0.5];
-                    game.server.lan.as_mut().unwrap().hub.guests.push(g);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(g, &mut game.server.players);
                     lp.common.lv.entities.orbs.push(make_orb(7, 2));
 
                     game.guest_orbs(lp, 0);
                     assert_eq!(calls.load(Ordering::Relaxed), 1);
                     assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
+                        game.server
+                            .players
+                            .by_conn(game.server.lan.as_ref().unwrap(), 1)
+                            .unwrap()
+                            .server
+                            .xp_delay,
                         2
                     );
 
@@ -1595,7 +1715,12 @@ pub(in crate::game) mod pickup_xp_tests {
                     assert_eq!(calls.load(Ordering::Relaxed), 1);
                     assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 7);
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
+                        game.server
+                            .players
+                            .by_conn(game.server.lan.as_ref().unwrap(), 1)
+                            .unwrap()
+                            .server
+                            .xp_delay,
                         1
                     );
 
@@ -1604,7 +1729,12 @@ pub(in crate::game) mod pickup_xp_tests {
                     assert_eq!(calls.load(Ordering::Relaxed), 2);
                     assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].xp_total, 14);
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().play[&1].server.xp_delay,
+                        game.server
+                            .players
+                            .by_conn(game.server.lan.as_ref().unwrap(), 1)
+                            .unwrap()
+                            .server
+                            .xp_delay,
                         2
                     );
                     assert!(lp.common.lv.entities.orbs.is_empty());

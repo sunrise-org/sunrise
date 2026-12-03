@@ -236,10 +236,12 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        let Some(host) = self.server.lan.as_mut() else {
+        let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let play = host.play.entry(conn).or_default();
+        let Some(play) = self.server.players.by_conn_mut(host, conn) else {
+            return;
+        };
         if !play.server.suggestion_budget {
             return;
         }

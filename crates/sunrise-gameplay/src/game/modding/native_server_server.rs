@@ -1,4 +1,6 @@
 use super::{Dim, respawn_anchor::RespawnConfig};
+use crate::game::server_side::PlayerRecord;
+use crate::game::server_side::players::Retire;
 use mod_api::__private::game::*;
 use mod_api::LevelRef;
 use mod_api::{
@@ -33,6 +35,7 @@ use sunrise_gameplay_common::game::{GameGameExt1 as _, GameGameExt3 as _};
 use sunrise_items::items::ItemStack;
 use sunrise_level::world::World;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_sim::lan::ActorIdentity;
 use sunrise_sim::{
     lan::{
         abilities::PlayerAbilities, data::component_nbt, guest::Guest, scoreboard::SidebarContents,
@@ -90,7 +93,14 @@ impl crate::game::ServerGame<'_> {
         host: &mut super::lan::LanHost,
         guest: &Guest,
     ) {
-        host.play.remove(&guest.conn);
+        debug_assert!(
+            !self.server.players.in_player_action(),
+            "a fake leaves between player actions"
+        );
+        match self.server.players.retire(guest.player) {
+            Ok(()) | Err(Retire::Gone) => {}
+            Err(Retire::Busy) => debug_assert!(false, "a fake's action is open at its cleanup"),
+        }
         host.forget_menus(guest.conn);
         host.poses.remove(&guest.conn);
         host.mob_players.retain(|_, conn| *conn != guest.conn);
@@ -217,13 +227,22 @@ impl crate::game::ServerGame<'_> {
         );
         let host = self.server.lan.as_mut()?;
         let conn = host.hub.lan.shared.next_id()?;
-        let mut guest = Guest::connectionless(conn, uuid, name.into(), entity_id, [0.0; 3], motion);
-        guest.dimension = level.dimension_id().to_owned();
-        host.hub.guests.push(guest);
-        host.play.insert(
+        let identity = ActorIdentity {
             conn,
-            crate::game::server_side::lan_actions_server::PlayerBoxes::default(),
-        );
+            uuid,
+            entity_id,
+            fake: true,
+            name: name.into(),
+        };
+        let player = self
+            .server
+            .players
+            .allocate_with(identity, PlayerRecord::default())
+            .ok()?;
+        let mut guest =
+            Guest::connectionless(player, conn, uuid, name.into(), entity_id, [0.0; 3], motion);
+        guest.dimension = level.dimension_id().to_owned();
+        host.hub.guests.push(guest, &mut self.server.players);
         self.server.next_entity = id;
         Some(mod_api::__private::game::player_ref(
             mod_api::EntityRef::new(epoch, id),
@@ -857,7 +876,13 @@ impl crate::game::ServerGame<'_> {
         let mut state = ScopedPlayerState::new(self.common.motion, self.items(), setup)?;
         let host = self.server.lan.as_mut().expect("validated fake's host");
         host.hub.guests.update(gi, |guest| state.swap(guest));
-        let play = host.play.insert(conn, Default::default());
+        let player = host.hub.guests[gi].player;
+        let play = std::mem::take(
+            self.server
+                .players
+                .get_mut(player)
+                .expect("a validated fake keeps its record"),
+        );
         let menus = host.menus.insert(conn, Default::default());
         // This body is created with the setup's equipment and never reaches a body tick.
         // Install its modifiers before the first action or calculation of attack charge.
@@ -899,10 +924,11 @@ impl crate::game::ServerGame<'_> {
         if let Some(menus) = menus {
             host.menus.insert(conn, menus);
         }
-        host.play.remove(&conn);
-        if let Some(play) = play {
-            host.play.insert(conn, play);
-        }
+        *self
+            .server
+            .players
+            .get_mut(player)
+            .expect("a validated fake keeps its record") = play;
         // A stack the API can't represent (a saved item this build doesn't have, #1364) is never
         // destroyed or replaced: it goes back into the world where the actor stood, with
         // vanilla's default pickup delay so a repeating action doesn't take it again next tick.
@@ -926,8 +952,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// Remove a fake without treating it as a disconnect or saving it.
     pub fn player_remove_fake(&mut self, player: PlayerRef) -> bool {
-        if self.common.native_lifecycle.epoch() != Some(player.fields().entity.epoch())
-            || !self.server.lan_guest_swaps.is_empty()
+        if self.server.players.in_player_action()
+            || self.common.native_lifecycle.epoch() != Some(player.fields().entity.epoch())
         {
             return false;
         }
@@ -944,7 +970,7 @@ impl crate::game::ServerGame<'_> {
                     .is_some_and(|owner| owner.conn == g.conn)
         });
         let removed = if let Some(index) = index {
-            let guest = host.hub.guests.remove(index);
+            let guest = host.hub.guests.remove(index, &mut self.server.players);
             self.cleanup_fake_player(&mut host, &guest);
             true
         } else {
@@ -1060,7 +1086,7 @@ impl crate::game::ServerGame<'_> {
         while i < host.hub.guests.len() {
             let g = &host.hub.guests[i];
             if g.is_fake() && g.dimension == dimension {
-                let guest = host.hub.guests.remove(i);
+                let guest = host.hub.guests.remove(i, &mut self.server.players);
                 self.cleanup_fake_player(&mut host, &guest);
             } else {
                 i += 1;

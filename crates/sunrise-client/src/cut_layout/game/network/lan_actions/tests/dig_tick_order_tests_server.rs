@@ -88,7 +88,9 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                         player.dimension = lp.common.lv.dim().id().into();
                         player.loaded = true;
                         player.position = [5.5 + f64::from(conn), 64.0, 8.5];
-                        game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                        crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
+                            game, player,
+                        );
                         game.as_player(lp, conn, |_g, lp| {
                             lp.common.pl.player.as_mut().unwrap().health.tick_count = ticks;
                             lp.common
@@ -189,9 +191,9 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                                 .world
                                 .set(pos[0], pos[1], pos[2], stone)
                                 .unwrap();
-                            let host = game.server.lan.as_mut().unwrap();
-                            host.hub.guests.push(player);
-                            let play = host.play.entry(conn).or_default();
+                            crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(game, player);
+                            let host = game.server.lan.as_ref().unwrap();
+                            let play = game.server.players.by_conn_mut(host, conn).unwrap();
                             if spec {
                                 play.server.destroy_delay = 5;
                             } else {
@@ -228,12 +230,12 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                         );
                     }
                     for conn in [1, 2] {
-                        let mining = host.play[&conn].common.mining.as_ref().unwrap();
+                        let mining = game.server.players.by_conn(host, conn).unwrap().common.mining.as_ref().unwrap();
                         assert_eq!(mining.ticks, 2);
                         assert!(mining.progress > 0.0);
                     }
-                    assert_eq!(host.play[&4].common.mining.as_ref().unwrap().ticks, 1);
-                    assert_eq!(host.play[&3].server.destroy_delay, 4);
+                    assert_eq!(game.server.players.by_conn(host, 4).unwrap().common.mining.as_ref().unwrap().ticks, 1);
+                    assert_eq!(game.server.players.by_conn(host, 3).unwrap().server.destroy_delay, 4);
                     use Event::*;
                     assert_eq!(
                         *heard.lock().unwrap(),

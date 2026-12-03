@@ -1,5 +1,6 @@
 //! Ordered guests with indexes for connection and exact player identity.
 use super::{
+    GuestLink, PlayerSlab,
     bodies::{BodyDirectory, BodyPose, BodyResolution, PlayerBodyId},
     guest::Guest,
 };
@@ -363,7 +364,9 @@ impl GuestList {
     pub fn as_slice(&self) -> &[Guest] {
         &self.rows
     }
-    pub fn push(&mut self, guest: Guest) {
+    pub fn push(&mut self, guest: Guest, slab: &mut impl PlayerSlab) {
+        debug_assert!(slab.is_live(guest.player), "a listed row needs a live key");
+        slab.set_link(guest.player, GuestLink::Listed);
         let index = self.rows.len();
         self.connections.entry(guest.conn).or_insert(index);
         self.identities
@@ -381,22 +384,24 @@ impl GuestList {
             self.rows[index].residency.put_back();
         }
     }
-    pub fn extend(&mut self, guests: impl IntoIterator<Item = Guest>) {
+    pub fn extend(&mut self, guests: impl IntoIterator<Item = Guest>, slab: &mut impl PlayerSlab) {
         for guest in guests {
-            self.push(guest);
+            self.push(guest, slab);
         }
     }
     /// Move a still-resident record out while saving it; its binding travels with it.
-    pub fn take_for_save(&mut self, index: usize) -> Guest {
+    pub fn take_for_save(&mut self, index: usize, slab: &mut impl PlayerSlab) -> Guest {
         let guest = self.rows.remove(index);
+        debug_assert!(slab.is_live(guest.player), "a listed row had a live key");
+        slab.set_link(guest.player, GuestLink::Detached);
         self.bodies.forget(guest.conn);
         guest.residency.extract();
         self.reindex();
         guest
     }
 
-    pub fn remove(&mut self, index: usize) -> Guest {
-        let mut guest = self.take_for_save(index);
+    pub fn remove(&mut self, index: usize, slab: &mut impl PlayerSlab) -> Guest {
+        let mut guest = self.take_for_save(index, slab);
         guest.attachments.retire();
         guest.residency.retire();
         guest
@@ -413,7 +418,9 @@ impl GuestList {
             }
         }
     }
-    pub fn insert(&mut self, index: usize, guest: Guest) {
+    pub fn insert(&mut self, index: usize, guest: Guest, slab: &mut impl PlayerSlab) {
+        debug_assert!(slab.is_live(guest.player), "a listed row needs a live key");
+        slab.set_link(guest.player, GuestLink::Listed);
         self.bodies.admit(&guest);
         self.rows.insert(index, guest);
         if !self.bind_guest(index) {
@@ -421,7 +428,10 @@ impl GuestList {
         }
         self.reindex();
     }
-    pub fn replace(&mut self, index: usize, guest: Guest) -> Guest {
+    pub fn replace(&mut self, index: usize, guest: Guest, slab: &mut impl PlayerSlab) -> Guest {
+        debug_assert!(slab.is_live(guest.player), "a listed row needs a live key");
+        slab.set_link(self.rows[index].player, GuestLink::Detached);
+        slab.set_link(guest.player, GuestLink::Listed);
         self.bodies.admit(&guest);
         let mut old = std::mem::replace(&mut self.rows[index], guest);
         if old.conn != self.rows[index].conn {
@@ -576,9 +586,11 @@ impl Drop for Edit<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lan::ThreadSlab;
     fn guest(conn: u32) -> Guest {
         let (tx, _) = std::sync::mpsc::channel();
         Guest::new(
+            ThreadSlab::alloc(),
             super::super::Joined {
                 conn,
                 uuid: u128::from(conn) + 100,
@@ -599,8 +611,8 @@ mod tests {
     #[test]
     fn body_index_rejects_a_replacement_at_the_same_connection_and_slot() {
         let mut list = GuestList::default();
-        list.push(guest(1));
-        list.push(guest(2));
+        list.push(guest(1), &mut ThreadSlab);
+        list.push(guest(2), &mut ThreadSlab);
         let old = PlayerBodyId::of(&list[0]);
         let other = PlayerBodyId::of(&list[1]);
         list.reverse();
@@ -608,18 +620,18 @@ mod tests {
         assert_eq!(list.body_index(other), Some(0));
         let replacement = guest(1);
         let new = PlayerBodyId::of(&replacement);
-        list.replace(1, replacement);
+        list.replace(1, replacement, &mut ThreadSlab);
         assert_eq!(list.body_index(old), None);
         assert_eq!(list.body_index(new), Some(1));
-        list.remove(1);
+        list.remove(1, &mut ThreadSlab);
         assert_eq!(list.body_index(new), None);
     }
 
     #[test]
     fn an_exact_body_handle_resolves_the_same_in_every_lifecycle_state() {
         let mut list = GuestList::default();
-        list.push(guest(1));
-        list.push(guest(2));
+        list.push(guest(1), &mut ThreadSlab);
+        list.push(guest(2), &mut ThreadSlab);
         let resident = PlayerBodyId::of(&list[0]);
         let other = PlayerBodyId::of(&list[1]);
         assert_eq!(list.resolve_body(resident), BodyResolution::Resident(0));
@@ -660,7 +672,7 @@ mod tests {
         assert_eq!(list.listener_body(list[0].conn), Some(fresh));
 
         // Removed from the roster: the connection's last handle goes with it.
-        let gone = list.remove(0);
+        let gone = list.remove(0, &mut ThreadSlab);
         assert_eq!(list.resolve_body(fresh), BodyResolution::Gone);
         assert_eq!(list.listener_body(gone.conn), None);
         assert_eq!(list.resolve_body(other), BodyResolution::Resident(0));
@@ -702,12 +714,12 @@ mod tests {
             let mut saved = player.attachments.clone();
             let before = index.lock().unwrap().snapshot(&key);
             let mut list = GuestList::default();
-            list.push(player);
+            list.push(player, &mut ThreadSlab);
             drop(saved.clone());
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
             let mut removed = match action {
-                "remove" => Some(list.remove(0)),
-                "replace" => Some(list.replace(0, guest(2))),
+                "remove" => Some(list.remove(0, &mut ThreadSlab)),
+                "replace" => Some(list.replace(0, guest(2), &mut ThreadSlab)),
                 "retain" => {
                     list.retain(|_| false);
                     None
@@ -754,7 +766,7 @@ mod tests {
                     crate::join_seq::residency::table::EntityTable::new(Default::default());
                 let mut list = GuestList::default();
                 list.bind_residency(&table.producer(), |_| mod_api::DimensionKey::OVERWORLD);
-                list.push(player);
+                list.push(player, &mut ThreadSlab);
                 list.update(0, |g| {
                     match field {
                         "connection" => g.conn = 9,
@@ -803,7 +815,7 @@ mod tests {
                 .unwrap();
             player.attachments.bind_index(&index, player.uuid);
             let mut list = GuestList::default();
-            list.push(player);
+            list.push(player, &mut ThreadSlab);
             let mut retained = guest(2);
             match action {
                 "replace" => retained = list.update(0, |g| std::mem::replace(g, guest(2))),
@@ -845,14 +857,14 @@ mod tests {
             .unwrap();
         let binding = player.attachments.bind_index(&index, player.uuid);
         let mut list = GuestList::default();
-        list.push(player);
-        let player = list.take_for_save(0);
+        list.push(player, &mut ThreadSlab);
+        let player = list.take_for_save(0, &mut ThreadSlab);
         assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-        list.insert(0, player);
+        list.insert(0, player, &mut ThreadSlab);
         assert!(binding.unregister(), "the move did not replace the binding");
         list.attachments_mut(1).unwrap().bind_index(&index, 101);
         let mut borrowed = std::mem::take(&mut **list.attachments_mut(1).unwrap());
-        let player = list.take_for_save(0);
+        let player = list.take_for_save(0, &mut ThreadSlab);
         drop(player);
         VALUE.set(&mut borrowed, Holder::Level, 9).unwrap();
         assert!(index.lock().unwrap().snapshot(&key).is_empty());
@@ -861,11 +873,11 @@ mod tests {
     #[test]
     fn connectionless_actors_do_not_expand_the_material_body_index() {
         let mut list = GuestList::default();
-        list.push(guest(1));
+        list.push(guest(1), &mut ThreadSlab);
         for conn in 2..=257 {
             let mut fake = guest(conn);
             fake.kind = crate::lan::guest::GuestKind::Fake;
-            list.push(fake);
+            list.push(fake, &mut ThreadSlab);
         }
         assert_eq!(
             list.simulation_iter().map(|g| g.conn).collect::<Vec<_>>(),
@@ -888,7 +900,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(256, 1)]
         );
-        list.remove(256);
+        list.remove(256, &mut ThreadSlab);
         assert_eq!(list.simulation_iter().count(), 0);
         check(&list);
     }
@@ -896,7 +908,7 @@ mod tests {
     #[test]
     fn a_panicking_retain_preserves_surviving_lookup_indexes() {
         let mut list = GuestList::default();
-        list.extend([guest(1), guest(2), guest(3)]);
+        list.extend([guest(1), guest(2), guest(3)], &mut ThreadSlab);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             list.retain(|row| match row.conn {
                 1 => false,
@@ -920,16 +932,16 @@ mod tests {
     #[test]
     fn membership_changes_keep_both_indexes_and_iteration_order() {
         let mut list = GuestList::default();
-        list.extend([guest(1), guest(2), guest(3)]);
+        list.extend([guest(1), guest(2), guest(3)], &mut ThreadSlab);
         check(&list);
-        let removed = list.remove(1);
+        let removed = list.remove(1, &mut ThreadSlab);
         check(&list);
         assert_eq!(list.connection_index(2), None);
         assert_eq!(list.identity_index(102, 12), None);
         assert_eq!(list.iter().map(|g| g.conn).collect::<Vec<_>>(), [1, 3]);
-        list.insert(1, removed);
+        list.insert(1, removed, &mut ThreadSlab);
         check(&list);
-        list.replace(0, guest(4));
+        list.replace(0, guest(4), &mut ThreadSlab);
         check(&list);
         assert_eq!(list.connection_index(1), None);
         list.reverse();
@@ -973,7 +985,7 @@ mod tests {
         let mut list = GuestList::default();
         let mut table = EntityTable::new(Journal::default());
         list.bind_residency(&table.producer(), |_| mod_api::DimensionKey::OVERWORLD);
-        list.extend([guest(1), guest(2)]);
+        list.extend([guest(1), guest(2)], &mut ThreadSlab);
         list.update(1, |g| g.kind = crate::lan::guest::GuestKind::Fake);
         assert!(!list[0].placed);
         let (original, state, details) = table
@@ -981,7 +993,7 @@ mod tests {
             .unwrap();
         assert!(matches!(state, EntityLookup::Found { value: 1, .. }));
         assert_eq!(details.known_uuid, Some([0, 0, 0, 101]));
-        let held = list.take_for_save(0);
+        let held = list.take_for_save(0, &mut ThreadSlab);
         let (at, state, details) = table
             .server_admitted_identity(11, |at| resident(&list, at))
             .unwrap();
@@ -992,11 +1004,11 @@ mod tests {
             table.server_entity_lookup(12, |at| resident(&list, at)),
             EntityLookup::Found { value: 2, .. }
         ));
-        list.insert(1, held);
+        list.insert(1, held, &mut ThreadSlab);
         assert!(
             matches!(table.server_entity_lookup(11, |at| resident(&list, at)), EntityLookup::Found { location, value: 1 } if location == original)
         );
-        drop(list.take_for_save(1));
+        drop(list.take_for_save(1, &mut ThreadSlab));
         assert_eq!(
             table.server_entity_lookup::<()>(11, |_| panic!("retired guest must not resolve")),
             EntityLookup::Missing
@@ -1035,7 +1047,7 @@ mod tests {
         let join = pending.residency.join();
         let mut table = EntityTable::new(Journal::default());
         list.bind_residency(&table.producer(), |_| mod_api::DimensionKey::OVERWORLD);
-        list.push(pending);
+        list.push(pending, &mut ThreadSlab);
         assert_eq!(
             table.server_entity_lookup::<()>(0, |_| panic!("pending id is not admitted")),
             EntityLookup::Missing
@@ -1047,10 +1059,10 @@ mod tests {
         assert_eq!(at.join, join);
         assert!(matches!(state, EntityLookup::Found { value: 1, .. }));
         assert_eq!(details.known_uuid, Some([0, 0, 0, 101]));
-        let saved = list.take_for_save(0);
+        let saved = list.take_for_save(0, &mut ThreadSlab);
         table.reset();
         list.bind_residency(&table.producer(), |_| mod_api::DimensionKey::OVERWORLD);
-        list.push(saved);
+        list.push(saved, &mut ThreadSlab);
         let (at, state, details) = table
             .server_admitted_identity(31, |at| resident(&list, at))
             .unwrap();
@@ -1063,7 +1075,7 @@ mod tests {
     #[test]
     fn key_and_kind_changes_repair_lookups_before_return_and_after_unwind() {
         let mut list = GuestList::default();
-        list.extend([guest(1), guest(2)]);
+        list.extend([guest(1), guest(2)], &mut ThreadSlab);
         list.update(0, |row| {
             row.conn = 9;
             row.uuid = 900;
@@ -1101,15 +1113,15 @@ mod tests {
     #[test]
     fn duplicate_keys_keep_first_match_after_supported_reorders_and_replacement() {
         let mut list = GuestList::default();
-        list.extend([guest(1), guest(2), guest(1)]);
+        list.extend([guest(1), guest(2), guest(1)], &mut ThreadSlab);
         list.swap(0, 1);
         assert_eq!(list.connection_index(1), Some(1));
         assert_eq!(list.identity_index(101, 11), Some(1));
         list.update(0, |row| *row = guest(1));
         assert_eq!(list.connection_index(1), Some(0));
-        list.remove(0);
+        list.remove(0, &mut ThreadSlab);
         assert_eq!(list.connection_index(1), Some(0));
-        list.replace(0, guest(4));
+        list.replace(0, guest(4), &mut ThreadSlab);
         assert_eq!(list.connection_index(1), Some(1));
         list.update_all(|row| row.position[0] += 1.0);
         assert!(list.iter().all(|row| row.position[0] == 1.0));
@@ -1188,9 +1200,9 @@ mod tests {
         let mut list = GuestList::default();
         let mut g1 = guest(1);
         g1.menu = Some(block_menu(pos_a));
-        list.push(g1);
-        list.push(guest(2));
-        list.push(guest(3));
+        list.push(g1, &mut ThreadSlab);
+        list.push(guest(2), &mut ThreadSlab);
+        list.push(guest(3), &mut ThreadSlab);
         assert_eq!(list.block_mod_menu_viewers(pos_a), &[0]);
         assert!(list.block_mod_menu_viewers(pos_b).is_empty());
 
@@ -1221,7 +1233,7 @@ mod tests {
 
         // Removing a guest shifts row indexes and clears removed viewer entries.
         list.update(2, |g| g.menu = Some(block_menu(pos_b)));
-        list.remove(0);
+        list.remove(0, &mut ThreadSlab);
         assert!(list.block_mod_menu_viewers(pos_a).is_empty());
         assert_eq!(list.block_mod_menu_viewers(pos_b), &[1]);
 

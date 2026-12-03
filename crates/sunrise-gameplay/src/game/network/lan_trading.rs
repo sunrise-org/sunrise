@@ -1141,6 +1141,7 @@ pub mod tests {
         game.lan_host(lp, settings, net, config).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let mut guest = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn: 12,
                 uuid: 12,
@@ -1159,7 +1160,19 @@ pub mod tests {
         );
         guest.placed = true;
         let window = guest.next_menu_window();
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: guest.is_fake(),
+                name: guest.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        let lan = game.server.lan.as_mut().unwrap();
+        lan.hub.guests.push(guest, &mut game.server.players);
 
         let villager = spawn(game, lp, 40, "minecraft:villager");
         lp.common.lv.entities.mobs[0].extra.profession =

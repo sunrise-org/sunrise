@@ -239,11 +239,8 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 game.mob_die(lp, &victim);
                 let stats = &game
                     .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .play
-                    .get(&12)
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
                     .unwrap()
                     .common
                     .stats;
@@ -268,7 +265,10 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                     .unwrap();
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(
-                    host.play[&12]
+                    game.server
+                        .players
+                        .by_conn(host, 12)
+                        .unwrap()
                         .common
                         .stats
                         .get("custom", "minecraft:mob_kills"),
@@ -293,7 +293,10 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 game.mob_die(lp, &third);
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(
-                    host.play[&12]
+                    game.server
+                        .players
+                        .by_conn(host, 12)
+                        .unwrap()
                         .common
                         .stats
                         .get("custom", "minecraft:mob_kills"),

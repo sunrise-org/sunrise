@@ -24,7 +24,7 @@ fn hub_with_a_silent_guest(owner: Option<&str>) -> Hub {
 /// The timeout is judged once a second (every 20th tick).
 fn judge_timeouts(hub: &mut Hub) {
     hub.ticks = 19;
-    with_input_context(|ctx| drop(hub.poll(ctx)));
+    with_input_context(|ctx| drop(hub.poll(ctx, &mut crate::lan::ThreadSlab)));
 }
 
 #[test]

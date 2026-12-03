@@ -532,7 +532,8 @@ impl crate::game::ServerGame<'_> {
         else {
             return adv::PlayerFacts::default();
         };
-        let stats = (host.play.get(&conn).map(|p| &p.common.stats)).filter(|s| s.loaded);
+        let stats =
+            (self.server.players.get(g.player).map(|p| &p.common.stats)).filter(|s| s.loaded);
         adv::PlayerFacts {
             level: asked.level.then_some(g.xp_level),
             // The guest's food as last written back from its body.

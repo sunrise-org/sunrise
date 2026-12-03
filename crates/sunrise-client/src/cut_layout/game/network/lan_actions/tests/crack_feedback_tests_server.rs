@@ -106,8 +106,27 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         .into_iter()
         .enumerate()
         {
-            let (guest, rx) = observer(index as u32 + 1, position, dimension);
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            let conn = index as u32 + 1;
+            let player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: conn,
+                    uuid: u128::from(conn),
+                    entity_id: conn as i32,
+                    fake: false,
+                    name: format!("Crack{conn}").into(),
+                },
+            )
+            .unwrap();
+            let (mut guest, rx) = observer(conn, position, dimension);
+            guest.player = player;
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
             receivers.push(rx);
         }
         let action = |action| {
@@ -175,7 +194,13 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         // a different target, nor replace its START clock.
         game.lan_guest_packet(lp, 1, action(0));
         assert_eq!(cracks(&receivers[1]), [(1, pos, 0)]);
-        let start = game.server.lan.as_ref().unwrap().play[&1].server.dig_start;
+        let start = game
+            .server
+            .players
+            .by_conn(game.server.lan.as_ref().unwrap(), 1)
+            .unwrap()
+            .server
+            .dig_start;
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.game_mode = 2;
             g.abilities.update_for_mode(2);
@@ -198,14 +223,22 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         );
         assert!(cracks(&receivers[1]).is_empty());
         assert_eq!(
-            game.server.lan.as_ref().unwrap().play[&1]
+            game.server
+                .players
+                .by_conn(game.server.lan.as_ref().unwrap(), 1)
+                .unwrap()
                 .server
                 .digging
                 .map(|(pos, _)| pos),
             Some(pos)
         );
         assert_eq!(
-            game.server.lan.as_ref().unwrap().play[&1].server.dig_start,
+            game.server
+                .players
+                .by_conn(game.server.lan.as_ref().unwrap(), 1)
+                .unwrap()
+                .server
+                .dig_start,
             start
         );
         game.lan_guest_packet(lp, 1, action(2));

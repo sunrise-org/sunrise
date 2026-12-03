@@ -26,6 +26,22 @@ pub(crate) mod tests {
     use sunrise_sim::lan::menu::VEHICLE_KEY_Y;
     #[cfg(feature = "client")]
     use sunrise_sim::lan::{NetConfig, hub::HubConfig};
+
+    #[cfg(feature = "client")]
+    fn player_key(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        conn: u32,
+        uuid: u128,
+    ) -> sunrise_sim::lan::PlayerKey {
+        let identity = sunrise_sim::lan::ActorIdentity {
+            conn,
+            uuid,
+            entity_id: conn as i32,
+            fake: false,
+            name: "guest".into(),
+        };
+        sunrise_sim::lan::PlayerSlab::allocate(&mut game.server.players, identity).unwrap()
+    }
     #[cfg(feature = "client")]
     use {
         crate::game::server_side::native_entity_refs::tests::with_game,
@@ -66,7 +82,17 @@ pub(crate) mod tests {
                     config,
                 )
                 .unwrap();
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest());
+                let key = player_key(game, 1, 123);
+                let mut g = guest();
+                g.player = key;
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(g, &mut server.players);
                 let player = game.player(lp, 123).unwrap();
 
                 // The selected slot: a slot past the hotbar is refused, a real one is held.
@@ -246,7 +272,17 @@ pub(crate) mod tests {
                     config,
                 )
                 .unwrap();
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest());
+                let key = player_key(game, 1, 123);
+                let mut g = guest();
+                g.player = key;
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(g, &mut server.players);
                 let player = game.player(lp, 123).unwrap();
                 let inventory = game.player_container_menu(lp, player).unwrap();
                 assert_eq!(
@@ -445,10 +481,14 @@ pub(crate) mod tests {
                     }),
                     None
                 );
+                let old = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                let key = player_key(game, 1, 123);
+                let mut g = guest();
+                g.player = key;
                 let host = game.server.lan.as_mut().unwrap();
-                host.play.clear();
                 host.menus.clear();
-                host.hub.guests.replace(0, guest());
+                host.hub.guests.replace(0, g, &mut game.server.players);
+                assert!(game.server.players.retire(old).is_ok());
                 assert_eq!(
                     inventory.slot_count(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -568,7 +608,9 @@ pub(crate) mod tests {
                     .world
                     .block_entities
                     .insert(a, BlockEntity::Chest(vec![Some(emerald.clone())]));
+                let key = player_key(game, 2, 456);
                 let mut nether_guest = guest();
+                nether_guest.player = key;
                 nether_guest.conn = 2;
                 nether_guest.uuid = 456;
                 nether_guest.entity_id = 2;
@@ -579,7 +621,7 @@ pub(crate) mod tests {
                     .unwrap()
                     .hub
                     .guests
-                    .push(nether_guest);
+                    .push(nether_guest, &mut game.server.players);
                 game.server.lan.as_mut().unwrap().hub.open_container(
                     &lp.common.lv.world,
                     2,

@@ -6,6 +6,31 @@ use {
     sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
 };
 
+fn push_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    mut guest: sunrise_sim::lan::guest::Guest,
+) {
+    let server = &mut game.server;
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
+}
+
 /// `EntityMobGriefingEvent`: the mod's answer for one entity reaches the
 /// game's checks and the mob AI's; another entity keeps the rule, and a
 /// check with no entity reads the rule without asking.
@@ -50,9 +75,8 @@ fn a_mod_denies_one_entity_griefing() {
                 // by the guest the mod denies lights none and another guest's
                 // does. A gone owner, or none, reads the rule without asking.
                 use sunrise_sim::mobs::Who;
-                let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.push(guest(5));
-                hub.guests.push(guest(6));
+                push_guest(game, guest(5));
+                push_guest(game, guest(6));
                 heard.lock().unwrap().clear();
                 assert!(!game.large_fireball_fire(lp, Some(Who::Mob(denied)), None));
                 assert!(game.large_fireball_fire(lp, Some(Who::Mob(other)), None));

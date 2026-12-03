@@ -288,15 +288,22 @@ pub(crate) mod tests {
                 );
                 assert_eq!(game.open_block_menu(lp, 12, (0, 64, 0)), MenuOpen::Refused);
                 game.server.lan = host;
-                let mut guest = game.server.lan.as_mut().unwrap().hub.guests.remove(0);
-                guest.kind = sunrise_sim::lan::guest::GuestKind::Fake;
-                game.server
+                let server = &mut game.server;
+                let mut guest = server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .insert(0, guest);
+                    .remove(0, &mut server.players);
+                guest.kind = sunrise_sim::lan::guest::GuestKind::Fake;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .insert(0, guest, &mut server.players);
                 // Fake players have no client menu. This is a refusal, not a hook cancellation.
                 assert_eq!(game.open_block_menu(lp, 12, (0, 64, 0)), MenuOpen::Refused);
                 assert!(
@@ -307,15 +314,22 @@ pub(crate) mod tests {
                         )
                         .unwrap()
                 );
-                let mut guest = game.server.lan.as_mut().unwrap().hub.guests.remove(0);
-                guest.kind = sunrise_sim::lan::guest::GuestKind::Network;
-                game.server
+                let server = &mut game.server;
+                let mut guest = server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .insert(0, guest);
+                    .remove(0, &mut server.players);
+                guest.kind = sunrise_sim::lan::guest::GuestKind::Network;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .insert(0, guest, &mut server.players);
                 assert!(
                     player
                         .open_menu(
@@ -716,9 +730,11 @@ pub(crate) mod tests {
                         )
                         .unwrap()
                 );
-                let mut fake = game.server.lan.as_mut().unwrap().hub.guests.remove(1);
+                let server = &mut game.server;
+                let hub = &mut server.lan.as_mut().unwrap().hub;
+                let mut fake = hub.guests.remove(1, &mut server.players);
                 fake.kind = sunrise_sim::lan::guest::GuestKind::Fake;
-                game.server.lan.as_mut().unwrap().hub.guests.insert(1, fake);
+                hub.guests.insert(1, fake, &mut server.players);
                 assert_eq!(
                     left.viewers(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,

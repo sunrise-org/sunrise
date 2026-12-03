@@ -338,7 +338,24 @@ pub(crate) mod tests {
                                 .inbox
                                 .push_back(InboxItem::Packet(S::ClientTickEnd(Empty), None));
                         }
-                        game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                        player.player = sunrise_sim::lan::PlayerSlab::allocate(
+                            &mut game.server.players,
+                            sunrise_sim::lan::ActorIdentity {
+                                conn: player.conn,
+                                uuid: player.uuid,
+                                entity_id: player.entity_id,
+                                fake: player.is_fake(),
+                                name: player.name.as_str().into(),
+                            },
+                        )
+                        .unwrap();
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .guests
+                            .push(player, &mut game.server.players);
                         game.entity_section_joined(lp, LANDING, start);
                         health
                     } else {

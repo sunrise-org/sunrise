@@ -42,7 +42,20 @@ fn a_pour_is_heard_by_bucket_empty_alone_and_a_pickup_by_fill_bucket_alone() {
                 let state = |name: &str| registry.default_state(name).unwrap();
                 let (stone, water) = (state("minecraft:stone"), state("minecraft:water"));
                 lp.common.lv.world.set(6, 63, 5, stone).unwrap();
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                let mut guest = guest(1);
+                guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: guest.conn,
+                        uuid: guest.uuid,
+                        entity_id: guest.entity_id,
+                        fake: guest.is_fake(),
+                        name: guest.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                let lan = game.server.lan.as_mut().unwrap();
+                lan.hub.guests.push(guest, &mut game.server.players);
                 game.as_player(lp, 1, |game, lp| {
                     lp.common.pl.creative = false;
                     // A water bucket on the stone's top pours into the air above it.

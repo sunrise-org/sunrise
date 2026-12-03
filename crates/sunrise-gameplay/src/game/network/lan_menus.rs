@@ -1,5 +1,5 @@
 //! The menus a LAN guest has open that the game runs for them, kept outside the guest's
-//! player boxes (`PlayerBoxes`). A guest's turn (`as_player`) lifts the whole `PlayerBoxes` out of the host while it
+//! player records (`PlayerRecord`). A guest's turn (`as_player`) lifts the whole `PlayerRecord` out of the host while it
 //! runs, so a menu owner kept there is out of reach of anything that runs inside the turn: another
 //! nested turn, a hook, an action that needs to find the menu to admit or undo. These owners stay
 //! in the host, by connection, for as long as the guest is here.
@@ -30,7 +30,7 @@ pub struct GuestMenus {
     /// Names the hub's container clicks of this guest, which have no menu value of their own: a
     /// click while another of the guest's is being decided is refused as busy.
     pub(in crate::game) hub: MenuOwner<()>,
-    /// The successful open already announced to mods, retained through a loan of `PlayerBoxes`.
+    /// The successful open already announced to mods, retained through a loan of `PlayerRecord`.
     pub(in crate::game) menu_heard: Option<HeardMenu>,
     /// Installed from the start of `removed` until the general Close returns.
     pub(in crate::game) closing: bool,

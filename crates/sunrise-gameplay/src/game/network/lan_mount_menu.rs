@@ -8,6 +8,7 @@
 //! `broadcastChanges` does.
 use super::lan::LanHost;
 use crate::game::server_side::levels::LevelId;
+use crate::game::server_side::players::Players;
 use sunrise_gameplay_common::game::lan_menu_data::{GuestMenuEffects, MountClickWindow};
 use sunrise_gameplay_common::game::transactions::After;
 use sunrise_gameplay_common::mount_rules::{mount_columns, shows_body};
@@ -30,10 +31,10 @@ pub(in crate::game) struct GuestMount {
     pub(in crate::game) sent: Option<Vec<Option<ItemStack>>>,
 }
 
-fn live_guest(window: MountClickWindow, host: &LanHost) -> Option<usize> {
+fn live_guest(window: MountClickWindow, host: &LanHost, players: &Players) -> Option<usize> {
     let gi = host.hub.guests.connection_index(window.conn)?;
     let guest = &host.hub.guests[gi];
-    let open = host.play.get(&window.conn)?.server.mount_window.as_ref()?;
+    let open = players.get(guest.player)?.server.mount_window.as_ref()?;
     (guest.menu_generation == window.generation
         && guest.placed_in(window.dim.id())
         && open.window == window.window
@@ -71,7 +72,10 @@ impl crate::game::ServerGame<'_> {
             let Some(window) = host.hub.open_mount_window(conn, columns as i32, mob as i32) else {
                 return;
             };
-            host.play.entry(conn).or_default().server.mount_window = Some(GuestMount {
+            let Some(play) = game.server.players.by_conn_mut(host, conn) else {
+                return;
+            };
+            play.server.mount_window = Some(GuestMount {
                 window,
                 mob,
                 columns,
@@ -117,9 +121,10 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let Some(gm) = host
-            .play
-            .get(&conn)
+        let Some(gm) = self
+            .server
+            .players
+            .by_conn(host, conn)
             .and_then(|p| p.server.mount_window.as_ref())
         else {
             return;
@@ -149,9 +154,10 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        let Some(gm) = host
-            .play
-            .get_mut(&conn)
+        let Some(gm) = self
+            .server
+            .players
+            .by_conn_mut(host, conn)
             .and_then(|p| p.server.mount_window.as_mut())
         else {
             return;
@@ -174,9 +180,10 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
-        let Some(open) = host
-            .play
-            .get(&conn)
+        let Some(open) = self
+            .server
+            .players
+            .by_conn(host, conn)
             .and_then(|pl| pl.server.mount_window.as_ref())
             .filter(|m| m.window == p.container)
         else {
@@ -222,7 +229,7 @@ impl crate::game::ServerGame<'_> {
                         .server
                         .lan
                         .as_ref()
-                        .and_then(|host| live_guest(window, host));
+                        .and_then(|host| live_guest(window, host, &game.server.players));
                     let Some(gi) = live.filter(|_| lp.common.lv.dim() == window.dim) else {
                         return refuse();
                     };
@@ -251,11 +258,8 @@ impl crate::game::ServerGame<'_> {
                     }
                     let open = game
                         .server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .play
-                        .get_mut(&conn)
+                        .players
+                        .by_conn_mut(game.server.lan.as_ref().unwrap(), conn)
                         .unwrap()
                         .server
                         .mount_window
@@ -301,11 +305,12 @@ impl crate::game::ServerGame<'_> {
         window: MountClickWindow,
         drag: QuickCraftDrag,
     ) {
-        if let Some(host) = self.server.lan.as_mut()
-            && live_guest(window, host).is_some()
+        if let Some(host) = self.server.lan.as_ref()
+            && live_guest(window, host, &self.server.players).is_some()
         {
-            host.play
-                .get_mut(&window.conn)
+            self.server
+                .players
+                .by_conn_mut(host, window.conn)
                 .unwrap()
                 .server
                 .mount_window
@@ -327,7 +332,7 @@ impl crate::game::ServerGame<'_> {
                     .server
                     .lan
                     .as_ref()
-                    .and_then(|host| live_guest(window, host))
+                    .and_then(|host| live_guest(window, host, &game.server.players))
                     .is_some()
                 {
                     game.lan_send_mount(lp, window.conn, true);
@@ -345,10 +350,10 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         window: Option<i32>,
     ) -> bool {
-        let Some(host) = self.server.lan.as_mut() else {
+        let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
-        let Some(mount) = host.play.get_mut(&conn).and_then(|p| {
+        let Some(mount) = self.server.players.by_conn_mut(host, conn).and_then(|p| {
             p.server
                 .mount_window
                 .take_if(|m| window.is_none_or(|w| m.window == w))
@@ -377,9 +382,10 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let Some((mob, window)) = host
-            .play
-            .get(&conn)
+        let Some((mob, window)) = self
+            .server
+            .players
+            .by_conn(host, conn)
             .and_then(|p| p.server.mount_window.as_ref())
             .map(|m| (m.mob, m.window))
         else {

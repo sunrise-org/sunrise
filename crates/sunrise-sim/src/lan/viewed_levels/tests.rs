@@ -3,7 +3,7 @@
 use super::areas::{ChunkArea, ChunkAreaMode, ChunkAreaRefusal, ChunkCap, ViewedCaps};
 use super::view::LINGER;
 use crate::lan::{
-    Out,
+    Out, ThreadSlab,
     data::SyncData,
     guest::Guest,
     hub::{Hub, HubConfig, TickCtx},
@@ -98,6 +98,7 @@ fn hub_answered(uuids: &[u128], answer: Answer) -> (Hub, Vec<Receiver<Out>>) {
         let mut sender = crate::lan::PlayerSender::new(tx, std::sync::Arc::default());
         sender.viewed_levels = answer;
         let mut g = Guest::new(
+            ThreadSlab::alloc(),
             crate::lan::Joined {
                 conn: uuid as u32,
                 uuid,
@@ -119,7 +120,7 @@ fn hub_answered(uuids: &[u128], answer: Answer) -> (Hub, Vec<Receiver<Out>>) {
         g.batch_quota = 9.0;
         g.max_unacknowledged = 10;
         g.viewed.logged_in_with(levels.clone());
-        hub.guests.push(g);
+        hub.guests.push(g, &mut ThreadSlab);
         receivers.push(rx);
     }
     (hub, receivers)
@@ -482,7 +483,7 @@ fn disconnect_drops_the_areas_and_their_tickets() {
     let (mut hub, _rx) = hub_with(&[1], 2);
     hub.set_viewed_areas(1, "test:portal", nether(3)).unwrap();
     assert_eq!(hub.viewed_extra(NETHER), vec![((0, 0), 3)]);
-    hub.remove_guest(0, "left");
+    hub.remove_guest(0, "left", &mut ThreadSlab);
     assert!(!hub.viewed.active());
     assert!(hub.viewed_tickets(NETHER).is_empty() && hub.viewed_extra(NETHER).is_empty());
     assert_eq!(hub.viewed_level(NETHER), None);

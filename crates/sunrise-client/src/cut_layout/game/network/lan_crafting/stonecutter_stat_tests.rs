@@ -34,11 +34,8 @@ fn a_guest_stonecutter_take_counts_the_item_crafted() {
         });
         let stats = &game
             .server
-            .lan
-            .as_ref()
-            .expect("the host back")
-            .play
-            .get(&conn)
+            .players
+            .by_conn(game.server.lan.as_ref().expect("the host back"), conn)
             .expect("the guest")
             .common
             .stats;

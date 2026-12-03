@@ -32,10 +32,8 @@ pub(crate) mod tests {
                 let index = guests.iter().position(|g| g.uuid == 2).unwrap();
                 guests.update(index, |g| g.position = [1000.0, 100.0, 0.0]);
                 for guest in &host.hub.guests {
-                    let mut play =
-                    sunrise_gameplay::game::server_side::lan_actions_server::PlayerBoxes::default();
+                    let play = game.server.players.get_mut(guest.player).unwrap();
                     play.common.stats.custom("time_since_rest", 200_000);
-                    host.play.insert(guest.conn, play);
                 }
                 lp.common.lv.world.random = sunrise_core::random::LevelRandom::for_level(
                     sunrise_core::random::LegacyRandom::new(12345),
@@ -103,11 +101,10 @@ pub(crate) mod tests {
                     std::fs::write(file, "last saved").unwrap();
                     std::fs::create_dir(beside(file)).unwrap();
                 }
-                let host = game.server.lan.as_mut().unwrap();
-                host.play.insert(
-                    12,
-                    sunrise_gameplay::game::server_side::lan_actions_server::PlayerBoxes::default(),
-                );
+                let host = game.server.lan.as_ref().unwrap();
+                *game.server.players.by_conn_mut(host, 12).unwrap() =
+                    sunrise_gameplay::game::server_side::lan_actions_server::PlayerRecord::default(
+                    );
                 let save =
                     |game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {

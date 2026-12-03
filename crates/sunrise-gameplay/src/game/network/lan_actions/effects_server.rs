@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         host.hub.guests.update_all(|g| {
-            let using = host.play.get(&g.conn).and_then(PlayerBoxes::using);
+            let using = self.server.players.get(g.player).and_then(|p| p.using());
             let spinning = g
                 .motion
                 .as_ref()
@@ -183,9 +183,10 @@ impl crate::game::ServerGame<'_> {
         }
         host.hub.guests.update_all(|g| {
             g.shoulders = crate::game::shoulders::shoulder_variants(g.saved.as_ref());
-            g.stuck = match host
-                .play
-                .get_mut(&g.conn)
+            g.stuck = match self
+                .server
+                .players
+                .get_mut(g.player)
                 .and_then(|p| p.server.combat.0.record_mut())
             {
                 Some(combat) => {
@@ -210,7 +211,10 @@ impl crate::game::ServerGame<'_> {
         if swung != Some(true) {
             return;
         }
-        let (Some(g), Some(play)) = (host.hub.guest(conn), host.play.get(&conn)) else {
+        let (Some(g), Some(play)) = (
+            host.hub.guest(conn),
+            self.server.players.by_conn(host, conn),
+        ) else {
             return;
         };
         if let Some(c) = play.common.swing.current {
@@ -224,13 +228,15 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        let conns: Vec<u32> = host.play.keys().copied().collect();
-        for conn in conns {
+        let rows: Vec<_> = host.hub.guests.iter().map(|g| (g.player, g.conn)).collect();
+        for (key, conn) in rows {
+            let Some(play) = self.server.players.get_mut(key) else {
+                continue;
+            };
             let Some(g) = host.hub.guests.iter().find(|g| g.conn == conn) else {
                 continue;
             };
             let (id, at, here) = (g.entity_id, g.position, host.hub.here(g));
-            let play = host.play.get_mut(&conn).expect("play");
             let swung = std::mem::take(&mut play.server.swings) > 0;
             if let (true, true, Some(c)) = (swung, here, play.common.swing.current) {
                 let packet = swing_packet(id, c.hand, c.animation);

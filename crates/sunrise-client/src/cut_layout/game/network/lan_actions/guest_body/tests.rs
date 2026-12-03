@@ -15,9 +15,32 @@ pub(crate) mod fall_reset;
 #[path = "tests/travel.rs"]
 pub(crate) mod travel;
 
+pub(crate) fn push_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, mut guest: Guest) {
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    let server = &mut game.server;
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
+}
+
 pub(crate) fn guest(entity_id: i32) -> Guest {
     let (sender, _) = mpsc::channel();
     Guest::new(
+        sunrise_sim::lan::TestSlab::new().alloc(),
         Joined {
             conn: entity_id as u32,
             uuid: entity_id as u128,
@@ -273,7 +296,7 @@ fn guest_equipment_changes_powder_snow_support_on_the_same_move() {
                         game.motion,
                         Vec3::new(1.5, 64.0, 1.5),
                     )));
-                    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                    push_guest(game, guest);
                     for boots in [true, false] {
                         game.server
                             .lan
@@ -412,7 +435,7 @@ pub(crate) fn breathing_guest_tick(meddle: bool) -> (Option<String>, i32, i32) {
                     )));
                     guest.armor[0] = Some(ItemStack::new("minecraft:turtle_helmet", 1));
                     guest.armor[1] = Some(ItemStack::new("minecraft:diamond_chestplate", 1));
-                    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                    push_guest(game, guest);
                     game.server
                         .lan
                         .as_mut()

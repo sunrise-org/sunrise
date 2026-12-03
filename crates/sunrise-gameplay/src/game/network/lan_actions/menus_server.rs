@@ -204,7 +204,7 @@ impl crate::game::ServerGame<'_> {
         if !self.container_menu_valid(lp, g) {
             return false;
         }
-        let p = host.play.get(&conn);
+        let p = self.server.players.by_conn(host, conn);
         let menus = host.menus.get(&conn);
         menus
             .and_then(|m| m.crafting.table.as_ref())
@@ -247,7 +247,9 @@ impl crate::game::ServerGame<'_> {
     ) {
         let Some(dead) = self.server.lan.as_ref().and_then(|host| {
             let g = host.hub.guest(conn).filter(|g| host.hub.here(g))?;
-            let close = (g.dead && super::super::native_menus::open_menu_of(host, conn).is_some())
+            let close = (g.dead
+                && super::super::native_menus::open_menu_of(host, &self.server.players, conn)
+                    .is_some())
                 || !self.container_menu_valid(lp, g);
             close.then_some(g.dead)
         }) else {

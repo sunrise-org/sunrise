@@ -107,14 +107,47 @@ pub(crate) mod tests {
                 target.xp_level = 4;
                 let (mut nearby, rx_nearby) = guest(22, 22, at);
                 nearby.dimension = nether.id().into();
-                let (caller, rx_caller) = guest(23, 23, at);
+                let (mut caller, rx_caller) = guest(23, 23, at);
+                target.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: target.conn,
+                        uuid: target.uuid,
+                        entity_id: target.entity_id,
+                        fake: target.is_fake(),
+                        name: target.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                nearby.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: nearby.conn,
+                        uuid: nearby.uuid,
+                        entity_id: nearby.entity_id,
+                        fake: nearby.is_fake(),
+                        name: nearby.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                caller.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: caller.conn,
+                        uuid: caller.uuid,
+                        entity_id: caller.entity_id,
+                        fake: caller.is_fake(),
+                        name: caller.name.as_str().into(),
+                    },
+                )
+                .unwrap();
                 game.server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .extend([target, nearby, caller]);
+                    .extend([target, nearby, caller], &mut game.server.players);
                 game.as_player(lp, 21, |_game, lp| {
                     for _ in 0..101 {
                         lp.pl.level_up_sound.tick();
@@ -191,8 +224,25 @@ pub(crate) mod tests {
                         );
                         lp.common.lv.world.chunks.insert(key, Arc::new(chunk));
                     }
-                    let (a, rx) = guest(21, 21, [1.0, 64.0, 2.0]);
-                    game.server.lan.as_mut().unwrap().hub.guests.push(a);
+                    let (mut a, rx) = guest(21, 21, [1.0, 64.0, 2.0]);
+                    a.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: a.conn,
+                            uuid: a.uuid,
+                            entity_id: a.entity_id,
+                            fake: a.is_fake(),
+                            name: a.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(a, &mut game.server.players);
                     let mob = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                id,
@@ -313,10 +363,44 @@ pub(crate) mod tests {
                         force_game_mode: false,
                     };
                     game.lan_host(lp, settings, net, config).unwrap();
-                    let (a, rx) = guest(21, 21, [1.0, 64.0, 2.0]);
-                    game.server.lan.as_mut().unwrap().hub.guests.push(a);
-                    let (b, rx_b) = guest(22, 22, [1.0, 64.0, 3.0]);
-                    game.server.lan.as_mut().unwrap().hub.guests.push(b);
+                    let (mut a, rx) = guest(21, 21, [1.0, 64.0, 2.0]);
+                    a.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: a.conn,
+                            uuid: a.uuid,
+                            entity_id: a.entity_id,
+                            fake: a.is_fake(),
+                            name: a.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(a, &mut game.server.players);
+                    let (mut b, rx_b) = guest(22, 22, [1.0, 64.0, 3.0]);
+                    b.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: b.conn,
+                            uuid: b.uuid,
+                            entity_id: b.entity_id,
+                            fake: b.is_fake(),
+                            name: b.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(b, &mut game.server.players);
                     let at = [2.0, 64.0, 2.0];
 
                     // The tick's sounds, at their positions.

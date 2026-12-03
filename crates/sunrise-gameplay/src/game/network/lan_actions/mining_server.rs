@@ -11,7 +11,12 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let Some((pos, start)) = host.play.get(&conn).and_then(|p| p.server.delayed) else {
+        let Some((pos, start)) = self
+            .server
+            .players
+            .by_conn(host, conn)
+            .and_then(|p| p.server.delayed)
+        else {
             return;
         };
         let ticks = host.hub.ticks;
@@ -30,8 +35,8 @@ impl crate::game::ServerGame<'_> {
         if let Some(play) = self
             .server
             .lan
-            .as_mut()
-            .and_then(|host| host.play.get_mut(&conn))
+            .as_ref()
+            .and_then(|host| self.server.players.by_conn_mut(host, conn))
         {
             play.server.delayed = None;
         }
@@ -70,7 +75,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        let Some(play) = host.play.get_mut(&conn) else {
+        let Some(play) = self.server.players.by_conn_mut(host, conn) else {
             return;
         };
         let Some((pos, _)) = play.server.digging else {
@@ -125,9 +130,10 @@ impl crate::game::ServerGame<'_> {
             .facts()
             .is_air(lp.common.lv.world.block(pos[0], pos[1], pos[2]));
         let per_tick = if !air
-            && host
-                .play
-                .get(&conn)
+            && self
+                .server
+                .players
+                .by_conn(host, conn)
                 .is_some_and(|p| p.dig_start_for(pos).is_some())
         {
             self.as_player(lp, conn, |g, lp| g.destroy_progress(lp, pos))
@@ -139,7 +145,9 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let decision = {
-            let play = host.play.entry(conn).or_default();
+            let Some(play) = self.server.players.by_conn_mut(host, conn) else {
+                return;
+            };
             play.dig_ended();
             stop_dig(play, pos, air, ticks, per_tick)
         };
@@ -149,8 +157,9 @@ impl crate::game::ServerGame<'_> {
             StopDig::Gone => self.guest_crack_gone(conn, pos),
             StopDig::Break => self.guest_destroy(lp, conn, pos),
             StopDig::Delay(start) => {
-                let play = host.play.entry(conn).or_default();
-                if play.server.delayed.is_none() {
+                if let Some(play) = self.server.players.by_conn_mut(host, conn)
+                    && play.server.delayed.is_none()
+                {
                     play.server.delayed = Some((pos, start));
                 }
             }

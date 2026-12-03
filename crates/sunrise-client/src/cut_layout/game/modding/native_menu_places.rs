@@ -50,7 +50,24 @@ mod tests {
         player.selected = 0;
         player.inventory[0] = Some(ItemStack::new("minecraft:shulker_box", 1));
         player.inventory[9] = Some(ItemStack::new("minecraft:stone", 64));
-        game.server.lan.as_mut().unwrap().hub.guests.push(player);
+        player.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: player.conn,
+                uuid: player.uuid,
+                entity_id: player.entity_id,
+                fake: player.is_fake(),
+                name: player.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(player, &mut game.server.players);
     }
 
     /// A 27-slot mod chest menu opened for guest 1: its handle.
@@ -1082,7 +1099,24 @@ mod tests {
         player.sender.menu_extra_rev = 1;
         player.inventory[0] = Some(ItemStack::new("minecraft:shulker_box", 1));
         player.inventory[9] = Some(ItemStack::new("minecraft:stone", 64));
-        game.server.lan.as_mut().unwrap().hub.guests.push(player);
+        player.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: player.conn,
+                uuid: player.uuid,
+                entity_id: player.entity_id,
+                fake: player.is_fake(),
+                name: player.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(player, &mut game.server.players);
         let key = super::super::native_guest_turn_tests::register_test_menu(game, lp, SATCHEL_MENU);
         let player = game.player(lp, 123).unwrap();
         let menu = game

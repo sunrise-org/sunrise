@@ -114,7 +114,19 @@ fn join(
     name: &str,
 ) -> PlayerRef {
     let (tx, _rx) = std::sync::mpsc::channel();
+    let key = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn,
+            uuid,
+            entity_id: conn as i32,
+            fake: false,
+            name: name.to_owned().into(),
+        },
+    )
+    .unwrap();
     let mut guest = Guest::new(
+        key,
         Joined {
             conn,
             uuid,
@@ -132,7 +144,13 @@ fn join(
         10,
     );
     guest.placed = true;
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    game.server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut game.server.players);
     let players = game.native_server_players();
     *players
         .iter()

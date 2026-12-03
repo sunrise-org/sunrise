@@ -1,12 +1,6 @@
-/// A player's two boxes, which rest here between turns (`LanHost::play`). A turn takes them out
-/// and swaps them with the game's, so the player is in the game's boxes while it acts.
-#[derive(Default)]
-pub struct PlayerBoxes {
-    pub common: Box<sunrise_gameplay_common::game::CommonPlayer>,
-    pub server: Box<crate::game::server_side::ServerPlayer>,
-}
+pub use crate::game::server_side::players::PlayerRecord;
 
-impl PlayerBoxes {
+impl PlayerRecord {
     /// The guest's `Player.attackStrengthTicker` outside its turn.
     pub(in crate::game) fn attack_ticks(&self) -> i32 {
         self.server.attack_ticks
@@ -78,7 +72,7 @@ impl Rules for ItemRules<'_> {
     }
 }
 
-impl PlayerBoxes {
+impl PlayerRecord {
     pub(in crate::game) fn decay_recipe_checks(&mut self) {
         self.server.recipe_checks = self.server.recipe_checks.saturating_sub(1);
     }
@@ -185,7 +179,7 @@ pub(in crate::game) enum StopDig {
 /// (`destroyPos`, which an abort or a STOP from out of reach leaves alone), whose ticks times
 /// `getDestroyProgress` decide between the break and the delayed dig (#4124).
 pub(in crate::game) fn stop_dig(
-    play: &PlayerBoxes,
+    play: &PlayerRecord,
     pos: [i32; 3],
     air: bool,
     ticks: u64,
@@ -201,12 +195,12 @@ pub(in crate::game) fn stop_dig(
 
 #[cfg(test)]
 pub(in crate::game) mod recipe_check_budget_tests {
-    use super::PlayerBoxes;
+    use super::PlayerRecord;
     use sunrise_gameplay_common::game::lan_actions::RECIPE_CHECK_COST;
 
     #[test]
     fn ten_checks_at_once_then_one_each_tick() {
-        let mut play = PlayerBoxes::default();
+        let mut play = PlayerRecord::default();
         for _ in 0..10 {
             assert!(play.recipe_check_available());
             play.server.recipe_checks += RECIPE_CHECK_COST;

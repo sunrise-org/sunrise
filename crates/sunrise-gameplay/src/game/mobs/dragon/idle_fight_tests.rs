@@ -174,6 +174,7 @@ fn add_guest(
 ) -> mpsc::Receiver<Out> {
     let (tx, rx) = mpsc::channel();
     let mut guest = Guest::new(
+        sunrise_sim::lan::TestSlab::new().alloc(),
         Joined {
             conn,
             uuid: 330 + u128::from(conn),
@@ -196,7 +197,19 @@ fn add_guest(
     guest.loaded = true;
     guest.loading = false;
     guest.load_timeout = 0;
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    let lan = game.server.lan.as_mut().unwrap();
+    lan.hub.guests.push(guest, &mut game.server.players);
     rx
 }
 

@@ -29,18 +29,33 @@ fn run(distance: f64, expected: usize) {
                 landing.on_ground = true;
                 let (tx, own) = mpsc::channel();
                 landing.sender = PlayerSender::new(tx, Arc::default());
+                let mut landing = landing;
                 let mut observer = guest(2);
                 observer.position = landing.position;
                 observer.loaded = true;
                 let (tx, other) = mpsc::channel();
                 observer.sender = PlayerSender::new(tx, Arc::default());
-                game.server
+                for g in [&mut landing, &mut observer] {
+                    g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: g.conn,
+                            uuid: g.uuid,
+                            entity_id: g.entity_id,
+                            fake: g.is_fake(),
+                            name: g.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                }
+                let server = &mut game.server;
+                server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .extend([landing, observer]);
+                    .extend([landing, observer], &mut server.players);
                 let target = match game.server.lan.as_ref().unwrap().hub.sound_packet(
                     "minecraft:block.stone.fall",
                     [1.5, 64.0, 1.5],

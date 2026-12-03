@@ -46,7 +46,25 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                 for conn in [12, 13] {
                     let mut placed = guest(conn);
                     placed.loaded = true;
-                    game.server.lan.as_mut().unwrap().hub.guests.push(placed);
+                    placed.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: placed.conn,
+                            uuid: placed.uuid,
+                            entity_id: placed.entity_id,
+                            fake: placed.is_fake(),
+                            name: placed.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                    let server = &mut game.server;
+                    server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(placed, &mut server.players);
                 }
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let fake = game.fake_player(lp, level, 999, "fake").unwrap();

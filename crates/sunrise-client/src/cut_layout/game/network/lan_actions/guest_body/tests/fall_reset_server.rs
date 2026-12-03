@@ -86,7 +86,25 @@ pub(crate) fn scene<'a>(
         guest.game_mode = 0;
         guest.on_ground = false;
         guest.load_timeout = 0;
-        g.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut g.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: guest.is_fake(),
+                name: guest.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        let server = &mut g.server;
+        server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut server.players);
         g.sync_tick_chunks(lp);
         g.server.ticked_entities_through = g.server.next_entity;
     });

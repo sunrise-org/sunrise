@@ -73,7 +73,10 @@ pub(crate) mod tests {
                 );
                 // The countdown goes on in the player's record between its turns.
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().play[&12]
+                    game.server
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                        .unwrap()
                         .common
                         .portal_player
                         .cooldown,
@@ -970,9 +973,27 @@ pub(crate) mod credits_respawn_tests {
                 },
             )
             .unwrap();
+            let player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 2,
+                    uuid: 332,
+                    entity_id: 2,
+                    fake: false,
+                    name: "Guest2".into(),
+                },
+            )
+            .unwrap();
             let (mut guest, rx) = placed_guest(2, Dim::Overworld, [0.5, 100.0, 0.5]);
+            guest.player = player;
             guest.respawn_elsewhere = Some((Dim::Nether.id().into(), ANCHOR, 0.0, 0.0, false));
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
             rx
         });
         (scratch, fixture, rx)

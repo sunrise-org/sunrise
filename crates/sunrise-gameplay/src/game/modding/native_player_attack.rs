@@ -135,12 +135,11 @@ impl ServerGame<'_> {
     /// A guest between turns: its attack ticker and its attack speed with the main-hand item of
     /// its last tick.
     fn guest_attack_charge(&self, guest: &sunrise_sim::lan::guest::Guest) -> Option<(i32, f64)> {
+        let host = self.server.lan.as_ref()?;
         let (ticks, item) = self
             .server
-            .lan
-            .as_ref()?
-            .play
-            .get(&guest.conn)
+            .players
+            .by_conn(host, guest.conn)
             .map_or((0, None), |play| (play.attack_ticks(), play.attack_item()));
         Some((ticks, guest_attack_speed(self, guest, item)))
     }

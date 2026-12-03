@@ -1886,6 +1886,17 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
             [0.5, 64.0, 2.5]
         };
         let (mut player, output) = guest(1, 2123, at);
+        player.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut server.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: player.conn,
+                uuid: player.uuid,
+                entity_id: player.entity_id,
+                fake: player.is_fake(),
+                name: player.name.as_str().into(),
+            },
+        )
+        .unwrap();
         let player_entity_id = player.entity_id;
         player.load_timeout = 0;
         player.inventory[0] = Some(ItemStack::new(item, 1));
@@ -1895,7 +1906,7 @@ fn cauldron_packet_pass_resumes_item_use_once_without_client_prediction() {
         if !already_sent {
             player.offhand = Some(ItemStack::new("minecraft:water_bucket", 1));
         }
-        server.server.lan.as_mut().unwrap().hub.guests.push(player);
+        server.server.lan.as_mut().unwrap().hub.guests.push(player, &mut server.server.players);
         server.lan_guest_packet(lp, 1, block_use);
         assert_eq!(
             calls.load(Ordering::SeqCst),

@@ -831,7 +831,17 @@ pub(crate) mod sweep_tests {
                     on_ground: false,
                     sneaking: false,
                 });
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: guest.conn,
+                        uuid: guest.uuid,
+                        entity_id: guest.entity_id,
+                        fake: guest.is_fake(),
+                        name: guest.name.as_str().into(),
+                    },
+                ).unwrap();
+                game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),

@@ -1,6 +1,31 @@
 #[cfg(test)]
 pub(crate) mod tests {
     use sunrise_gameplay::game::lan_actions::stop_menu::StopMenu;
+
+    fn push_guest(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        mut guest: sunrise_sim::lan::guest::Guest,
+    ) {
+        guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: guest.is_fake(),
+                name: guest.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        let server = &mut game.server;
+        server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut server.players);
+    }
     use sunrise_gameplay_common::game::api_values::TryIntoApi;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
 
@@ -327,6 +352,7 @@ pub(crate) mod tests {
                 let (tx, _rx) = std::sync::mpsc::channel();
                 let make_guest = |conn, uuid, entity_id| {
                     let mut guest = Guest::new(
+                        sunrise_sim::lan::TestSlab::new().alloc(),
                         Joined {
                             conn,
                             uuid,
@@ -347,13 +373,7 @@ pub(crate) mod tests {
                     guest.game_mode = 1;
                     guest
                 };
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .push(make_guest(12, 12, 12));
+                push_guest(game, make_guest(12, 12, 12));
 
                 // BlockState.useItemOn replaces the template. Only TryWithEmptyHand
                 // reaches useWithoutItem, which toggles this lever on the main hand.
@@ -812,13 +832,7 @@ pub(crate) mod tests {
                     &*guest.inventory[guest.selected].as_ref().unwrap().item,
                     "minecraft:wheat_seeds"
                 );
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .push(make_guest(13, 1300, 130));
+                push_guest(game, make_guest(13, 1300, 130));
                 game.lan_guest_packet(
                     lp, 13,
                     play::Serverbound::PickItemFromBlock(play::PickItemFromBlock {
@@ -1004,7 +1018,19 @@ pub(crate) mod respawn_world_point_tests {
             )
             .unwrap();
             let (tx, rx) = mpsc::channel();
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 2,
+                    uuid: 330,
+                    entity_id: 2,
+                    fake: false,
+                    name: "RespawnGuest".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn: 2,
                     uuid: 330,
@@ -1027,7 +1053,14 @@ pub(crate) mod respawn_world_point_tests {
             guest.spawn = Some(personal);
             guest.health = 0.0;
             guest.dead = true;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut server.players);
             game.guest_respawn(lp, 2);
             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
             assert_eq!(guest.uuid, 330);
@@ -1168,7 +1201,19 @@ pub(crate) mod guest_close_listener_tests {
         for conn in 1..=3 {
             let (tx, rx) = mpsc::channel();
             receivers.push(rx);
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn,
+                    uuid: u128::from(conn) + 11200,
+                    entity_id: conn as i32 + 100,
+                    fake: false,
+                    name: format!("CloseGuest{conn}").into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn,
                     uuid: u128::from(conn) + 11200,
@@ -1191,7 +1236,14 @@ pub(crate) mod guest_close_listener_tests {
             guest.game_mode = if conn == 3 { 3 } else { 0 };
             guest.on_ground = true;
             assert_eq!(guest.health, 20.0);
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut server.players);
         }
         let clock = game.level_data.game_time;
         let mut missing = Vec::new();

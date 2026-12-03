@@ -334,10 +334,8 @@ impl ServerGame<'_> {
             Target::Player => Some(lp.common.pl.using.map(|(_, ticks)| ticks)),
             Target::Guest(conn) => Some(
                 self.server
-                    .lan
-                    .as_ref()?
-                    .play
-                    .get(&conn)?
+                    .players
+                    .by_conn(self.server.lan.as_ref()?, conn)?
                     .using()
                     .map(|(_, t)| t),
             ),
@@ -811,7 +809,7 @@ impl ServerGame<'_> {
                 .lan
                 .as_ref()
                 .filter(|_| self.outer_depth(conn).is_none())
-                .and_then(|host| host.play.get(&conn))
+                .and_then(|host| self.server.players.by_conn(host, conn))
                 .and_then(|p| p.server.combat.0.record())
                 .and_then(|combat| combat.player_credit(self.level_data.game_time)),
             Target::Mob(id) => self.server.last_hurt_by_player.get(&id).copied(),

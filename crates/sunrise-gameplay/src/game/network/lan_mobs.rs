@@ -174,7 +174,7 @@ impl ServerGame<'_> {
             return Err(ViewLoan::Attachments);
         }
         let p = g.motion.as_deref().ok_or(ViewLoan::Other)?;
-        let play = host.play.get(&conn).ok_or(ViewLoan::Other)?;
+        let play = self.server.players.get(g.player).ok_or(ViewLoan::Other)?;
         let combat = play.server.combat.0.record().ok_or(ViewLoan::Other)?;
         let member = g.residency.identity().ok_or(ViewLoan::Other)?;
         let owner = g.residency.location().ok_or(ViewLoan::Other)?.owner;
@@ -211,7 +211,11 @@ impl ServerGame<'_> {
         let acting_abilities = g.abilities;
         if (g.vehicle.is_none() && acting_rotation != [g.yaw, g.pitch])
             || acting_abilities != g.abilities
-            || !self.server.interrupted_turns.is_empty()
+            || host
+                .hub
+                .guests
+                .iter()
+                .any(|row| self.server.players.is_faulted(row.player))
             || lp.pl.ender_open.is_some()
             || lp.common.pl.hook.is_some()
             || play.common.hook.is_some()
@@ -475,7 +479,7 @@ impl ServerGame<'_> {
                 .guests
                 .simulation_iter()
                 .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
-                .filter_map(|g| host.play.get(&g.conn)?.common.hook.as_ref())
+                .filter_map(|g| self.server.players.get(g.player)?.common.hook.as_ref())
                 .map(|hook| (hook.bounds(), hook.applies_block_effects())),
         );
     }

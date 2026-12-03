@@ -179,7 +179,19 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
             for (conn, entity) in [(11, 101), (22, 202)] {
                 let (tx, rx) = mpsc::channel();
                 receivers.push(rx);
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut g.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn,
+                        uuid: u128::from(conn),
+                        entity_id: entity,
+                        fake: false,
+                        name: format!("GuardianGuest{conn}").as_str().into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn,
                         uuid: u128::from(conn),
@@ -200,7 +212,14 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
                 guest.placed = true;
                 guest.loaded = true;
                 guest.load_timeout = 0;
-                g.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                let server = &mut g.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut server.players);
             }
             lp.common.lv.entities.mobs.clear();
             let kind = g.res.mob_types().get("minecraft:guardian").unwrap().clone();

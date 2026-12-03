@@ -182,7 +182,7 @@ fn each_respawn_refusal_has_its_own_name_and_changes_nothing() {
             );
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             let index = hub.guests.connection_index(13).unwrap();
-            hub.guests.remove(index);
+            hub.guests.remove(index, &mut game.server.players);
             assert_eq!(
                 b.respawn(&mut ServerAt { g: game, lp }),
                 Err(RespawnRefusal::Stale)

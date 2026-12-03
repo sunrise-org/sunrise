@@ -1289,6 +1289,7 @@ pub mod tests {
     pub fn guest() -> Guest {
         let (tx, _) = std::sync::mpsc::channel();
         let mut g = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn: 1,
                 uuid: 123,

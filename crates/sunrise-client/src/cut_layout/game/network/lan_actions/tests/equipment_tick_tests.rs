@@ -29,7 +29,25 @@ fn a_new_slot_takes_its_items_attributes_at_the_guests_tick() {
             g.inventory[0] = Some(ItemStack::new("minecraft:diamond_sword", 1));
             g.inventory[1] = Some(ItemStack::new("minecraft:iron_spear", 1));
             g.selected = 0;
-            game.server.lan.as_mut().unwrap().hub.guests.extend([g]);
+            g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: g.conn,
+                    uuid: g.uuid,
+                    entity_id: g.entity_id,
+                    fake: g.is_fake(),
+                    name: g.name.as_str().into(),
+                },
+            )
+            .unwrap();
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .extend([g], &mut server.players);
             game.tick_guests(lp);
             let damage =
                 |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -69,7 +87,25 @@ fn gear_swapped_and_swapped_back_before_the_tick_keeps_its_modifiers() {
             g.inventory[1] = Some(ItemStack::new("minecraft:iron_helmet", 1));
             g.armor[0] = Some(ItemStack::new("minecraft:diamond_helmet", 1));
             g.selected = 0;
-            game.server.lan.as_mut().unwrap().hub.guests.extend([g]);
+            g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: g.conn,
+                    uuid: g.uuid,
+                    entity_id: g.entity_id,
+                    fake: g.is_fake(),
+                    name: g.name.as_str().into(),
+                },
+            )
+            .unwrap();
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .extend([g], &mut server.players);
             game.tick_guests(lp);
             let damage =
                 |game: &mut sunrise_gameplay::game::ServerGame<'_>,

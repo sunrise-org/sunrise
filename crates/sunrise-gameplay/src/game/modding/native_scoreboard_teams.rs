@@ -420,20 +420,34 @@ mod tests {
         with_game(|game| {
             game.server.world_root = game.server.save.0.root.clone();
             let saved_board = open_lan(game);
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .push(guest(123, 1));
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .guests
-                .push(guest(456, 2));
+            let mut first = guest(123, 1);
+            first.player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: first.conn,
+                    uuid: first.uuid,
+                    entity_id: first.entity_id,
+                    fake: first.is_fake(),
+                    name: first.name.as_str().into(),
+                },
+            )
+            .unwrap();
+            let lan = game.server.lan.as_mut().unwrap();
+            lan.hub.guests.push(first, &mut game.server.players);
+            let mut second = guest(456, 2);
+            second.player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: second.conn,
+                    uuid: second.uuid,
+                    entity_id: second.entity_id,
+                    fake: second.is_fake(),
+                    name: second.name.as_str().into(),
+                },
+            )
+            .unwrap();
+            let lan = game.server.lan.as_mut().unwrap();
+            lan.hub.guests.push(second, &mut game.server.players);
             let (a, b) = (game.player(123).unwrap(), game.player(456).unwrap());
             let text = mod_api::Text::literal;
             assert_eq!(

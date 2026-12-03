@@ -8,6 +8,31 @@ use {
     sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
 };
 
+fn push_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    mut guest: sunrise_sim::lan::guest::Guest,
+) {
+    let server = &mut game.server;
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
+}
+
 /// Keeps enderman `self.0` calm, and logs who stared at whom.
 struct Calm(u32, Arc<Mutex<Vec<(u32, u128)>>>);
 #[mod_api::__subscriptions]
@@ -51,7 +76,7 @@ fn a_mod_keeps_one_stared_at_enderman_calm() {
                 let mut staring = guest(5);
                 staring.loaded = true;
                 staring.position = [8.0, 64.0, 2.0];
-                game.server.lan.as_mut().unwrap().hub.guests.push(staring);
+                push_guest(game, staring);
                 let views = game.lan_guest_views(lp);
                 let mut view = views[0].1.clone();
                 let kind = game
@@ -114,7 +139,7 @@ fn a_mod_says_whether_a_worn_head_item_masks_the_stare() {
                 let mut staring = guest(5);
                 staring.loaded = true;
                 staring.position = [8.0, 64.0, 2.0];
-                game.server.lan.as_mut().unwrap().hub.guests.push(staring);
+                push_guest(game, staring);
                 let views = game.lan_guest_views(lp);
                 let mut view = views[0].1.clone();
                 let kind = game

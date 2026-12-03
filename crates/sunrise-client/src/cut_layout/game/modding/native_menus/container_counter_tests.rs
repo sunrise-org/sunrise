@@ -24,7 +24,24 @@ fn watched_guest(
     let (tx, rx) = mpsc::channel();
     let mut player = guest(1);
     player.sender = PlayerSender::new(tx, Arc::default());
-    game.server.lan.as_mut().unwrap().hub.guests.push(player);
+    player.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: player.conn,
+            uuid: player.uuid,
+            entity_id: player.entity_id,
+            fake: player.is_fake(),
+            name: player.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    game.server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(player, &mut game.server.players);
     rx
 }
 

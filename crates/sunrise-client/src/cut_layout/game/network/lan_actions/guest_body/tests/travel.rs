@@ -126,10 +126,21 @@ pub(crate) fn with_player(
             )));
             let (tx, rx) = mpsc::channel();
             guest.sender = PlayerSender::new(tx, Arc::default());
+            guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: guest.conn,
+                    uuid: guest.uuid,
+                    entity_id: guest.entity_id,
+                    fake: guest.is_fake(),
+                    name: guest.name.as_str().into(),
+                },
+            )
+            .unwrap();
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             hub.ticks = 10;
             hub.singleplayer_owner = integrated.then_some(guest.uuid);
-            hub.guests.push(guest);
+            hub.guests.push(guest, &mut game.server.players);
             rx
         });
         run(game, rx);

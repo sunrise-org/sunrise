@@ -156,7 +156,19 @@ pub(crate) fn fixture(
         .unwrap();
         let receivers = [1, 2].map(|conn| {
             let (tx, rx) = mpsc::channel();
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: conn,
+                    uuid: u128::from(conn),
+                    entity_id: conn as i32,
+                    fake: false,
+                    name: format!("PingGuest{conn}").into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                guest_key,
                 Joined {
                     conn,
                     uuid: u128::from(conn),
@@ -178,7 +190,13 @@ pub(crate) fn fixture(
             guest.loading = false;
             guest.load_timeout = 0;
             guest.last_action_tick = 7;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
             rx
         });
         game.server.lan.as_mut().unwrap().hub.ticks = 123;

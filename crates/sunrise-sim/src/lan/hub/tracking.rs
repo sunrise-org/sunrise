@@ -8,8 +8,8 @@ impl Hub {
 
     /// A whole tick with one level: the network, the level, then the
     /// players' latencies.
-    pub fn tick(&mut self, ctx: &mut TickCtx) -> Vec<HostEvent> {
-        let mut events = self.poll(ctx);
+    pub fn tick(&mut self, ctx: &mut TickCtx, slab: &mut impl PlayerSlab) -> Vec<HostEvent> {
+        let mut events = self.poll(ctx, slab);
         events.extend(self.drain_packets(ctx));
         // A caller that consumes raw events must resume the inbox before
         // running level/maintenance work. Game uses the split methods.
@@ -30,10 +30,10 @@ impl Hub {
     /// The network since the last tick, once per server tick before any
     /// level ticks: joins (into the level in place), leaves, and each guest's
     /// packets queued for its own level's pass.
-    pub fn poll(&mut self, ctx: &mut TickCtx) -> Vec<HostEvent> {
+    pub fn poll(&mut self, ctx: &mut TickCtx, slab: &mut impl PlayerSlab) -> Vec<HostEvent> {
         self.ticks += 1;
         let mut events = std::mem::take(&mut self.pending_kicks);
-        self.finish_fake_kicks(&mut events);
+        self.finish_fake_kicks(&mut events, slab);
         self.expire_arrivals(&mut events);
         let mut credits = Vec::new();
         for receipt in self.lan.poll() {
@@ -49,15 +49,16 @@ impl Hub {
                         .iter()
                         .position(|g| g.uuid == j.uuid && !g.participates_online())
                     {
-                        events.push(HostEvent::Left(Box::new(self.guests.remove(i))));
+                        events.push(HostEvent::Left(Box::new(self.guests.remove(i, slab))));
                     }
-                    let conn = self.admit(*j, ctx);
-                    events.push(HostEvent::Joined(conn, spawn));
+                    if let Some(conn) = self.admit(*j, ctx, slab) {
+                        events.push(HostEvent::Joined(conn, spawn));
+                    }
                 }
                 NetEvent::Left(conn, reason) => {
                     credits.push(credit);
                     if let Some(i) = self.guests.iter().position(|g| g.conn == conn) {
-                        let g = self.remove_guest(i, &reason);
+                        let g = self.remove_guest(i, &reason, slab);
                         events.push(HostEvent::Left(Box::new(g)));
                     }
                 }
@@ -79,7 +80,7 @@ impl Hub {
                                 translatable(crate::lan::admission::DUPLICATE_LOGIN, &[]),
                             );
                             events.extend(self.pending_kicks.drain(at..));
-                            events.push(HostEvent::Left(Box::new(self.remove_guest(i, ""))));
+                            events.push(HostEvent::Left(Box::new(self.remove_guest(i, "", slab))));
                         }
                     }
                 }
@@ -358,9 +359,14 @@ impl Hub {
         });
     }
 
-    pub(in crate::lan) fn remove_guest(&mut self, i: usize, reason: &str) -> Guest {
+    pub(in crate::lan) fn remove_guest(
+        &mut self,
+        i: usize,
+        reason: &str,
+        slab: &mut impl PlayerSlab,
+    ) -> Guest {
         let behind = self.guests.iter().take(i).map(|g| g.conn).collect();
-        let mut g = self.guests.remove(i);
+        let mut g = self.guests.remove(i, slab);
         g.listed_behind = behind;
         super::super::chunk_watch::unwatch_all(&mut self.chunk_watches, &mut g);
         if !g.placed {
@@ -440,6 +446,7 @@ impl Hub {
         uuid: u128,
         id: u128,
         announce: bool,
+        slab: &mut impl PlayerSlab,
     ) -> Result<(), &'static str> {
         let i = self.handover_of(uuid, id)?;
         self.guests.update(i, |g| {
@@ -448,7 +455,7 @@ impl Hub {
             g.sender
                 .disconnect(translatable("multiplayer.disconnect.generic", &[]));
         });
-        let mut gone = self.remove_guest(i, "moved to another server");
+        let mut gone = self.remove_guest(i, "moved to another server", slab);
         gone.released = true;
         gone.handover = None;
         self.pending_kicks.push(HostEvent::Left(Box::new(gone)));

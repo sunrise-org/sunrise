@@ -65,9 +65,10 @@ impl SceneTicks {
                         .iter()
                         .find(|g| g.placed && g.name == *name)
                         .ok_or_else(|| format!("scene-expect: {name} is not placed"))?;
-                    let played = host
-                        .play
-                        .get(&guest.conn)
+                    let played = game
+                        .server
+                        .players
+                        .by_conn(host, guest.conn)
                         .ok_or("scene-expect: no player state")?
                         .common
                         .stats

@@ -166,7 +166,7 @@ fn fake_kicks_leave_once_with_the_first_reason() {
                     let host = game.server.lan.as_ref().unwrap();
                     assert!(host.hub.guest(conn).is_none());
                     assert!(host.hub.guests.iter().all(|guest| guest.uuid != 100));
-                    assert!(!host.play.contains_key(&conn));
+                    assert!(!game.server.players.contains_conn(host, conn));
                     assert_eq!(game.player_is_fake(lp, fake), None);
                     assert_eq!(*notices.kicked.lock().unwrap(), ["First reason"]);
                     assert_eq!(*notices.logged_out.lock().unwrap(), [100]);

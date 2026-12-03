@@ -88,7 +88,19 @@ fn a_guest_without_build_rights_neither_empties_nor_fills_a_bucket_under_spawn_p
         )
         .unwrap();
         let (tx, _rx) = mpsc::channel();
+        let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: CONN,
+                uuid: GUEST_UUID,
+                entity_id: CONN as i32,
+                fake: false,
+                name: "BucketGuest".into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            guest_key,
             Joined {
                 conn: CONN,
                 uuid: GUEST_UUID,
@@ -110,7 +122,7 @@ fn a_guest_without_build_rights_neither_empties_nor_fills_a_bucket_under_spawn_p
         guest.loaded = true;
         guest.selected = 0;
         let host = game.server.lan.as_mut().unwrap();
-        host.hub.guests.push(guest);
+        host.hub.guests.push(guest, &mut game.server.players);
         // `spawn-protection` in server.properties, and someone else is an
         // operator: `PlayerList.getOps()` is not empty, so the radius holds.
         host.hub.spawn_protection = 16;

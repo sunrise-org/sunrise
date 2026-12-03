@@ -68,6 +68,7 @@ fn scene(
     let (sender, _packets) = mpsc::channel();
     let make_guest = |conn, id: u32, name: &str, position| {
         let mut guest = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn,
                 uuid: u128::from(conn),
@@ -118,11 +119,37 @@ fn scene(
             None,
         ));
     }
-    let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
+    let mut guest_rider = guest_rider;
+    let server = &mut game.server;
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    if let Some(rider) = guest_rider.as_mut() {
+        rider.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: rider.conn,
+                uuid: rider.uuid,
+                entity_id: rider.entity_id,
+                fake: rider.is_fake(),
+                name: rider.name.as_str().into(),
+            },
+        )
+        .unwrap();
+    }
+    let guests = &mut server.lan.as_mut().unwrap().hub.guests;
     guests.clear();
-    guests.push(guest);
+    guests.push(guest, &mut server.players);
     if let Some(rider) = guest_rider {
-        guests.push(rider);
+        guests.push(rider, &mut server.players);
     }
     game.reset_entity_residency(lp);
     assert_eq!(

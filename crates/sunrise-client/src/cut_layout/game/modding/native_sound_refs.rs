@@ -56,16 +56,30 @@ pub(crate) mod tests {
                     force_game_mode: false,
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
-                let (a, rx_a) = guest(21, 21, [1.0, 64.0, 2.0]);
-                let (b, rx_b) = guest(22, 22, [3.0, 64.0, 2.0]);
-                let (far, rx_far) = guest(23, 23, [900.0, 64.0, 2.0]);
-                game.server
+                let (mut a, rx_a) = guest(21, 21, [1.0, 64.0, 2.0]);
+                let (mut b, rx_b) = guest(22, 22, [3.0, 64.0, 2.0]);
+                let (mut far, rx_far) = guest(23, 23, [900.0, 64.0, 2.0]);
+                for g in [&mut a, &mut b, &mut far] {
+                    g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: g.conn,
+                            uuid: g.uuid,
+                            entity_id: g.entity_id,
+                            fake: g.is_fake(),
+                            name: g.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                }
+                let server = &mut game.server;
+                server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .extend([a, b, far]);
+                    .extend([a, b, far], &mut server.players);
                 let pa = game.player(lp, 21).unwrap();
                 let pb = game.player(lp, 22).unwrap();
                 let sound = "minecraft:entity.player.burp";
@@ -221,15 +235,29 @@ pub(crate) mod tests {
                 force_game_mode: false,
             };
             game.lan_host(lp, settings, net, config).unwrap();
-            let (near, rx_near) = guest(31, 31, [0.5, 64.0, 1.0]);
-            let (edge, rx_edge) = guest(32, 32, [0.5, 64.0, 16.0]);
-            game.server
+            let (mut near, rx_near) = guest(31, 31, [0.5, 64.0, 1.0]);
+            let (mut edge, rx_edge) = guest(32, 32, [0.5, 64.0, 16.0]);
+            for g in [&mut near, &mut edge] {
+                g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: g.conn,
+                        uuid: g.uuid,
+                        entity_id: g.entity_id,
+                        fake: g.is_fake(),
+                        name: g.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+            }
+            let server = &mut game.server;
+            server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
                 .guests
-                .extend([near, edge]);
+                .extend([near, edge], &mut server.players);
 
             let level = game.level(lp, "minecraft:overworld").unwrap();
             let sound = "minecraft:entity.player.burp";

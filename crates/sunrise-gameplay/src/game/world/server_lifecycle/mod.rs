@@ -118,7 +118,7 @@ impl ServerGame<'_> {
     /// thread and the stop path, which applies it again after each shutdown callback panic it
     /// catches, before players are saved (#2704).
     ///
-    /// A player's turn counts as interrupted when it is recorded (`interrupted_turns`: the turn
+    /// A player's turn counts as interrupted when it is recorded (`Players::mark_fault`: the turn
     /// helpers record the player on the way out of a panic, which also restores the outer
     /// player and clears the acting marker), when a swap that is still open displaces them, or
     /// when they are still swapped in as the acting player. Such a player is not saved: their
@@ -133,7 +133,8 @@ impl ServerGame<'_> {
         crashed: bool,
         warn: impl Fn(&str),
     ) {
-        let mut conns = self.server.interrupted_turns.clone();
+        let mut conns: Vec<u32> = self.server.players.faulted_conns().collect();
+        conns.extend(self.server.players.stack_conns());
         conns.extend(self.server.lan_guest_swaps.iter().copied());
         conns.extend(lp.pl.lan_acting);
         conns.sort_unstable();
@@ -348,7 +349,7 @@ impl ServerGame<'_> {
                 result = Err(shutdown_panic(payload.as_ref()).into());
             }
         }
-        self.server.interrupted_turns.clear();
+        self.server.players.clear_faults();
         self.server.crash_save = Default::default();
         // Clear world maps and publications even if startup failed after publishing them.
         if let Some(rest) = self.common.res.rest.get() {

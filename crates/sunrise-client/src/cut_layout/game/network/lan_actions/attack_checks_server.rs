@@ -139,8 +139,22 @@ pub(crate) mod tests {
             let arrow = summoned(game, lp, "summon arrow 4.5 200.5 3 {NoGravity:1b}");
             let trident = summoned(game, lp, "summon trident 5.5 200.5 3 {NoGravity:1b}");
             let (tx, rx) = mpsc::channel();
-            let fresh_guest = |conn, entity_id| {
+            let alloc = |game: &mut sunrise_gameplay::game::ServerGame<'_>, conn, entity_id| {
+                sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn,
+                        uuid: 332,
+                        entity_id,
+                        fake: false,
+                        name: "AttackGuest".into(),
+                    },
+                )
+                .unwrap()
+            };
+            let fresh_guest = |key, conn, entity_id| {
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn,
                         uuid: 332,
@@ -164,13 +178,16 @@ pub(crate) mod tests {
                 guest
             };
             game.server.next_entity += 1;
-            game.server
+            let entity_id = game.server.next_entity as i32;
+            let first = fresh_guest(alloc(game, 2, entity_id), 2, entity_id);
+            let server = &mut game.server;
+            server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
                 .guests
-                .push(fresh_guest(2, game.server.next_entity as i32));
+                .push(first, &mut server.players);
             let attack = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                           lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                           conn,
@@ -223,7 +240,14 @@ pub(crate) mod tests {
                 .update(0, |guest| {
                     guest.inventory[0] = None;
                 });
-            game.server.lan.as_mut().unwrap().hub.guests.remove(0);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove(0, &mut server.players);
             for (case, (what, target)) in [
                 ("an item", Some(item)),
                 ("an experience orb", Some(orb)),
@@ -239,16 +263,25 @@ pub(crate) mod tests {
                 game.server.next_entity += 1;
                 let me = game.server.next_entity as i32;
                 let conn = 3 + case as u32;
-                game.server
+                let fresh = fresh_guest(alloc(game, conn, me), conn, me);
+                let server = &mut game.server;
+                server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .push(fresh_guest(conn, me));
+                    .push(fresh, &mut server.players);
                 attack(game, lp, conn, target.unwrap_or(me));
                 assert_eq!(disconnects(&rx), kicked, "{what}");
-                game.server.lan.as_mut().unwrap().hub.guests.remove(0);
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .remove(0, &mut server.players);
             }
         })
     }

@@ -4,7 +4,9 @@ use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_core::geometry::Vec3;
 use sunrise_level::chunk::Chunk;
 use sunrise_protocol::packets::configuration::ClientInformation;
-use sunrise_sim::lan::{Joined, NetConfig, Out, PlayerSender, guest::Guest, hub::HubConfig};
+use sunrise_sim::lan::{
+    ActorIdentity, Joined, NetConfig, Out, PlayerSender, guest::Guest, hub::HubConfig,
+};
 use {sunrise_gameplay::game::lan::LanHost, sunrise_gameplay::game::lan::LanSettings};
 
 const CONN: u32 = 7;
@@ -65,7 +67,22 @@ fn server<'a>(
         )
         .unwrap();
         let (tx, rx) = mpsc::channel();
+        let key = game
+            .server
+            .players
+            .allocate_with(
+                ActorIdentity {
+                    conn: CONN,
+                    uuid: 77,
+                    entity_id: CONN as i32,
+                    fake: false,
+                    name: "Alice".into(),
+                },
+                Default::default(),
+            )
+            .unwrap();
         let mut guest = Guest::new(
+            key,
             Joined {
                 conn: CONN,
                 uuid: 77,
@@ -87,7 +104,8 @@ fn server<'a>(
         guest.loaded = true;
         guest.load_timeout = 0;
         guest.health = 20.0;
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let hub = &mut game.server.lan.as_mut().unwrap().hub;
+        hub.guests.push(guest, &mut game.server.players);
         rx
     });
     (fixture, rx)
@@ -185,12 +203,9 @@ fn a_hold_places_the_player_once_the_chunks_are_lit() {
         // A `tp` inside a level sets no portal cooldown.
         assert_eq!(
             game.server
-                .lan
-                .as_mut()
+                .players
+                .by_conn(game.server.lan.as_ref().unwrap(), CONN)
                 .unwrap()
-                .play
-                .entry(CONN)
-                .or_default()
                 .common
                 .portal_player
                 .cooldown,
@@ -333,9 +348,10 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
             .unwrap();
         let host = game.server.lan.as_mut().unwrap();
         host.hub.ticks = 20_000;
-        host.play
-            .entry(CONN)
-            .or_default()
+        game.server
+            .players
+            .by_conn_mut(host, CONN)
+            .unwrap()
             .arm_mining_for_test(pos, host.hub.ticks, Some((pos, 0)));
         game.tick_guests(lp);
         assert!(game.on_server_trip(CONN));

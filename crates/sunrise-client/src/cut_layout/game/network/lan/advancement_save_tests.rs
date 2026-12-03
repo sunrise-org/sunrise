@@ -332,15 +332,6 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
             assert_eq!(read().as_object().unwrap().len(), 1);
             command(game, lp, "advancement grant Bob only minecraft:story/root");
             let before = fs::read(&path).unwrap();
-            let play = game.server.lan.as_mut().unwrap().play.remove(&1).unwrap();
-            command(game, lp, "save-all flush");
-            assert_eq!(
-                fs::read(&path).unwrap(),
-                before,
-                "missing play is not invented or serialized"
-            );
-            assert!(!game.server.lan.as_ref().unwrap().play.contains_key(&1));
-            game.server.lan.as_mut().unwrap().play.insert(1, play);
             for excluded in ["unplaced", "released", "fake"] {
                 let original =
                     if excluded == "fake" {
@@ -351,6 +342,7 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
                         let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
                         let g = &guests[0];
                         let fake = sunrise_sim::lan::guest::Guest::connectionless(
+                            g.player,
                             g.conn,
                             g.uuid,
                             g.name.clone(),
@@ -358,7 +350,7 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
                             g.position,
                             motion,
                         );
-                        Some(guests.replace(0, fake))
+                        Some(guests.replace(0, fake, &mut game.server.players))
                     } else {
                         game.server.lan.as_mut().unwrap().hub.guests.update(
                             0,
@@ -376,13 +368,11 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
                     "{excluded}: connected advancement unchanged"
                 );
                 if let Some(original) = original {
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .replace(0, original);
+                    game.server.lan.as_mut().unwrap().hub.guests.replace(
+                        0,
+                        original,
+                        &mut game.server.players,
+                    );
                 } else {
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.placed = true;
@@ -390,9 +380,10 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
                     });
                 }
             }
-            let mut host = game.server.lan.take().unwrap();
-            host.play
-                .get_mut(&1)
+            let host = game.server.lan.take().unwrap();
+            game.server
+                .players
+                .by_conn_mut(&host, 1)
                 .unwrap()
                 .common
                 .stats

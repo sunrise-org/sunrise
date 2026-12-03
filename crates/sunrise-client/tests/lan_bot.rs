@@ -166,6 +166,7 @@ struct Server {
     world: World,
     next_entity: u32,
     placed: Vec<(u32, [i32; 3], u32, i32)>,
+    slab: sunrise_sim::lan::TestSlab,
 }
 impl Server {
     fn tick(&mut self, entities: &[EntityState]) {
@@ -189,7 +190,7 @@ impl Server {
             streaming: None,
             ticking: None,
         };
-        let events = self.hub.tick(&mut ctx);
+        let events = self.hub.tick(&mut ctx, &mut self.slab);
         for event in events {
             match event {
                 HostEvent::Joined(conn, _) => {
@@ -292,6 +293,7 @@ fn server_sync(sync: Arc<SyncData>, net: NetConfig) -> Server {
         world: flat_world(),
         next_entity: 100,
         placed: Vec::new(),
+        slab: sunrise_sim::lan::TestSlab::new(),
     }
 }
 

@@ -65,12 +65,24 @@ mod tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     open_to_lan(game, lp);
-                    let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
+                    let server = &mut game.server;
                     for (conn, x) in [(1, 0.0), (2, 30.0)] {
                         let mut g = guest(conn);
                         g.loaded = true;
                         g.position = [x, 64.0, 0.0];
-                        guests.push(g);
+                        g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                            &mut server.players,
+                            sunrise_sim::lan::ActorIdentity {
+                                conn: g.conn,
+                                uuid: g.uuid,
+                                entity_id: g.entity_id,
+                                fake: g.is_fake(),
+                                name: g.name.as_str().into(),
+                            },
+                        )
+                        .unwrap();
+                        let guests = &mut server.lan.as_mut().unwrap().hub.guests;
+                        guests.push(g, &mut server.players);
                     }
                     for id in [900, 901, 902] {
                         lp.common.lv.entities.orbs.push(orb(id, [1.0, 64.0, 0.0]));

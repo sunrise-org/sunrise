@@ -76,17 +76,12 @@ fn with_counter(
     let mods: mod_api::Mods = vec![entry].into();
     mod_platform::testing::with_mods(mods, || {
         with_guests(|game| {
-            game.with_turn(|game, lp| {
+            game.with_turn(|_game, lp| {
                 lp.common
                     .lv
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                // A joined guest has its play state from the login on.
-                let host = game.server.lan.as_mut().unwrap();
-                for conn in [12, 13] {
-                    host.play.entry(conn).or_default();
-                }
             });
             test(game, &heard)
         })
@@ -124,7 +119,10 @@ fn a_players_hotbar_selection_pickup_and_helmet_are_each_one_change() {
             game.tick_guests(lp);
             assert_eq!(take(heard), Heard::new());
             assert!(
-                game.server.lan.as_ref().unwrap().play[&12]
+                game.server
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap()
                     .server
                     .last_equipment
                     .is_none()
@@ -151,7 +149,10 @@ fn a_players_hotbar_selection_pickup_and_helmet_are_each_one_change() {
                 player(EquipmentSlot::MainHand, api(&sword), None)
             );
             assert!(
-                game.server.lan.as_ref().unwrap().play[&12]
+                game.server
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap()
                     .server
                     .last_equipment
                     .is_none()
@@ -246,7 +247,10 @@ fn item_use_completion_reports_equipment_change_in_same_server_tick() {
                 player(EquipmentSlot::MainHand, api(&apple), None)
             );
             assert!(
-                game.server.lan.as_ref().unwrap().play[&12]
+                game.server
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap()
                     .server
                     .last_equipment
                     .is_none()
@@ -277,7 +281,10 @@ fn spectator_touching_unloaded_chunk_skips_equipment_change_hook() {
             game.tick_guests(lp);
             assert_eq!(take(heard), Heard::new());
             assert!(
-                game.server.lan.as_ref().unwrap().play[&12]
+                game.server
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap()
                     .server
                     .last_equipment
                     .is_none()
@@ -291,7 +298,10 @@ fn spectator_touching_unloaded_chunk_skips_equipment_change_hook() {
             game.tick_guests(lp);
             assert_eq!(take(heard), player(EquipmentSlot::Head, None, api(&helmet)));
             assert!(
-                game.server.lan.as_ref().unwrap().play[&12]
+                game.server
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap()
                     .server
                     .last_equipment
                     .is_some()
@@ -315,11 +325,8 @@ fn players_advance_equipment_history_without_a_subscriber() {
             assert_eq!(take(heard), Heard::new());
             assert!(
                 game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .play
-                    .get(&12)
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
                     .unwrap()
                     .server
                     .last_equipment

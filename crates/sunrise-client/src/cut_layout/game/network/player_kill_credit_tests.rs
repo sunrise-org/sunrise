@@ -97,12 +97,7 @@ fn game<'a>(
             },
         )
         .unwrap();
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest(
-            CONN,
-            VICTIM_ID as i32,
-            VICTIM,
-            [22.5, 100.0, 9.5],
-        ));
+        add_guest(game, CONN, VICTIM_ID as i32, VICTIM, [22.5, 100.0, 9.5]);
     });
     let _ = game;
     fixture
@@ -110,9 +105,27 @@ fn game<'a>(
 
 /// A connected, placed guest at `at`, whose client has loaded the world
 /// (`ServerGamePacketListenerImpl.hasClientLoaded`).
-fn guest(conn: u32, entity_id: i32, name: &str, at: [f64; 3]) -> Guest {
+fn add_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+    entity_id: i32,
+    name: &str,
+    at: [f64; 3],
+) {
+    let player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn,
+            uuid: u128::from(conn),
+            entity_id,
+            fake: false,
+            name: name.into(),
+        },
+    )
+    .unwrap();
     let (tx, _rx) = mpsc::channel();
     let mut guest = Guest::new(
+        player,
         Joined {
             conn,
             uuid: u128::from(conn),
@@ -132,7 +145,13 @@ fn guest(conn: u32, entity_id: i32, name: &str, at: [f64; 3]) -> Guest {
     guest.placed = true;
     guest.loaded = true;
     guest.load_timeout = 0;
-    guest
+    game.server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut game.server.players);
 }
 
 enum Attacker {
@@ -200,7 +219,13 @@ pub fn guest_stats<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
     conn: u32,
 ) -> &'a sunrise_gameplay::game::stats::Stats {
-    &game.server.lan.as_ref().unwrap().play[&conn].common.stats
+    &game
+        .server
+        .players
+        .by_conn(game.server.lan.as_ref().unwrap(), conn)
+        .unwrap()
+        .common
+        .stats
 }
 
 fn assert_player_kill(game: &sunrise_gameplay::game::ServerGame<'_>, killer: &str) {
@@ -370,12 +395,13 @@ fn a_guest_killing_another_guest_credits_the_kill() {
 }
 
 fn add_guest_killer(game: &mut sunrise_gameplay::game::ServerGame<'_>) {
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest(
+    add_guest(
+        game,
         KILLER_CONN,
         KILLER_ID as i32,
         KILLER,
         [18.5, 100.0, 9.5],
-    ));
+    );
 }
 
 struct RewriteKillerAward;

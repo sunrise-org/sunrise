@@ -333,7 +333,19 @@ pub(crate) mod tests {
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
                 let (tx, _rx) = std::sync::mpsc::channel();
+                let player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 12,
+                        uuid: 12,
+                        entity_id: 12,
+                        fake: false,
+                        name: "guest12".into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    player,
                     Joined {
                         conn: 12,
                         uuid: 12,
@@ -351,7 +363,13 @@ pub(crate) mod tests {
                     10,
                 );
                 guest.placed = true;
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut game.server.players);
                 // A first turn starts a fresh combat record: take it first.
                 game.as_player(lp, 12, |_, _lp| {}).unwrap();
                 let player = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
@@ -362,7 +380,11 @@ pub(crate) mod tests {
                 assert!(game.living_set_stinger_count(lp, player, 2));
                 assert!(game.living_set_arrow_removal_ticks(lp, player, 7));
                 assert!(game.living_set_stinger_removal_ticks(lp, player, 9));
-                let stuck = &game.server.lan.as_ref().unwrap().play[&12]
+                let stuck = &game
+                    .server
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap()
                     .server
                     .combat
                     .0
@@ -456,7 +478,19 @@ pub(crate) mod tests {
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
                 let (tx, rx) = std::sync::mpsc::channel();
+                let player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 12,
+                        uuid: 12,
+                        entity_id: 12,
+                        fake: false,
+                        name: "guest12".into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    player,
                     Joined {
                         conn: 12,
                         uuid: 12,
@@ -474,7 +508,13 @@ pub(crate) mod tests {
                     10,
                 );
                 guest.placed = true;
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut game.server.players);
                 let kind = game
                     .res
                     .mob_types()

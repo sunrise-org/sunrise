@@ -888,7 +888,7 @@ pub fn store(guest: &Guest, level: &mut Level, vehicle: Option<Tag>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lan::{Joined, PlayerSender};
+    use crate::lan::{Joined, PlayerSender, ThreadSlab};
     use std::sync::{Arc, atomic::AtomicI32, mpsc};
     use sunrise_protocol::packets::configuration::ClientInformation;
 
@@ -927,6 +927,7 @@ mod tests {
     fn guest() -> Guest {
         let (tx, _rx) = mpsc::channel();
         Guest::new(
+            ThreadSlab::alloc(),
             Joined {
                 conn: 2,
                 uuid: 2,

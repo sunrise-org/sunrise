@@ -1,7 +1,7 @@
 use super::{
     commands::Target,
     lan::LanSettings,
-    lan_actions_server::PlayerBoxes,
+    lan_actions_server::PlayerRecord,
     natural_spawning::NaturalAdmission,
     resident_walk::{
         MembershipBody, MembershipScratch, MembershipSources, ProjectionMode, WalkEntry, WalkError,
@@ -13,6 +13,7 @@ use crate::game::{
     native_entity_refs::tests::{
         bind_local_player, prepare_entity_ticking_neighborhood, with_game_at,
     },
+    server_side::Players,
 };
 use mod_api::{
     EntityJoinLevelEvent, Flow, GeneralEntityCategory, GeneralSavePolicy, Hooks, ModEntry,
@@ -66,7 +67,7 @@ use sunrise_sim::{
         },
     },
     lan::{
-        Joined, NetConfig, PlayerSender,
+        ActorIdentity, Joined, NetConfig, PlayerSender,
         guest::{Guest, GuestKind},
         hub::HubConfig,
     },
@@ -1107,42 +1108,43 @@ fn raw_storage_census(
         });
     }
 
-    // Guest fishing hooks in `lan.play[conn].hook`.
-    if let Some(host) = game.server.lan.as_ref() {
-        for (&conn, play) in &host.play {
-            if lp.pl.lan_acting == Some(conn) || game.server.lan_guest_swaps.contains(&conn) {
-                continue;
-            }
-            if let Some(hook) = play.common.hook.as_ref()
-                && let Some(loc) = play.common.hook.resident_location()
-                && loc.owner.dimension == key
-            {
-                let non_zero = NonZeroU32::new(hook.id());
-                rows.push(ExpectedRow {
-                    address: MembershipAddress {
-                        location: loc,
-                        id: non_zero,
-                        storage: MembershipStorage::Bound,
-                    },
-                    state: MembershipState::ActorOwned,
-                    availability: MembershipAvailability::Present,
-                    directory: if non_zero.is_some() {
-                        DirectoryRoute::Actor
-                    } else {
-                        DirectoryRoute::None
-                    },
-                    ordered: true,
-                    turn: TurnRoute::Actor,
-                    save: SaveExpectation::Exact(SaveRoute::None),
-                    pairing: non_zero.is_some(),
-                    join_hook: false,
-                    leave_hook: false,
-                    always_ticking: false,
-                    freeze_exempt: false,
-                    qualifiers: MembershipQualifiers::default(),
-                    body: Some((BodyTag::Hook, hook.id(), hook.join_seq())),
-                });
-            }
+    // Guest fishing hooks in the resting records' `hook`.
+    for (player, play) in game.server.players.iter() {
+        let Some(conn) = game.server.players.identity(player).map(|id| id.conn) else {
+            continue;
+        };
+        if lp.pl.lan_acting == Some(conn) || game.server.lan_guest_swaps.contains(&conn) {
+            continue;
+        }
+        if let Some(hook) = play.common.hook.as_ref()
+            && let Some(loc) = play.common.hook.resident_location()
+            && loc.owner.dimension == key
+        {
+            let non_zero = NonZeroU32::new(hook.id());
+            rows.push(ExpectedRow {
+                address: MembershipAddress {
+                    location: loc,
+                    id: non_zero,
+                    storage: MembershipStorage::Bound,
+                },
+                state: MembershipState::ActorOwned,
+                availability: MembershipAvailability::Present,
+                directory: if non_zero.is_some() {
+                    DirectoryRoute::Actor
+                } else {
+                    DirectoryRoute::None
+                },
+                ordered: true,
+                turn: TurnRoute::Actor,
+                save: SaveExpectation::Exact(SaveRoute::None),
+                pairing: non_zero.is_some(),
+                join_hook: false,
+                leave_hook: false,
+                always_ticking: false,
+                freeze_exempt: false,
+                qualifiers: MembershipQualifiers::default(),
+                body: Some((BodyTag::Hook, hook.id(), hook.join_seq())),
+            });
         }
     }
 
@@ -1742,9 +1744,61 @@ fn start_test_lan_host(game: &mut ServerGame<'_>, lp: &mut crate::game::server_s
 }
 
 #[inline(always)]
-fn make_network_guest(conn: u32, entity_id: u32, uuid: u128, name: &str, at: [f64; 3]) -> Guest {
+fn guest_key(
+    players: &mut Players,
+    conn: u32,
+    entity_id: u32,
+    uuid: u128,
+    name: &str,
+    fake: bool,
+) -> crate::game::server_side::players::PlayerKey {
+    let identity = ActorIdentity {
+        conn,
+        uuid,
+        entity_id: entity_id as i32,
+        fake,
+        name: name.into(),
+    };
+    players
+        .allocate_with(identity, PlayerRecord::default())
+        .expect("a test slab never fills")
+}
+
+#[inline(always)]
+fn make_fake_guest(
+    players: &mut Players,
+    conn: u32,
+    uuid: u128,
+    name: &str,
+    entity_id: u32,
+    at: [f64; 3],
+    motion: PlayerMotion,
+) -> Guest {
+    let player = guest_key(players, conn, entity_id, uuid, name, true);
+    Guest::connectionless(
+        player,
+        conn,
+        uuid,
+        name.to_owned(),
+        entity_id as i32,
+        at,
+        motion,
+    )
+}
+
+#[inline(always)]
+fn make_network_guest(
+    players: &mut Players,
+    conn: u32,
+    entity_id: u32,
+    uuid: u128,
+    name: &str,
+    at: [f64; 3],
+) -> Guest {
+    let player = guest_key(players, conn, entity_id, uuid, name, false);
     let (tx, _rx) = std::sync::mpsc::channel();
     let mut guest = Guest::new(
+        player,
         Joined {
             conn,
             uuid,
@@ -1865,199 +1919,210 @@ fn all_bound_families_and_actors_match_raw_storage_oracle() {
         );
 
         let pos = Vec3::new(1.5, 64.0, 1.5);
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
-        bind_local_player(game, lp, 1, 0x101);
+        let console_body = Box::new(PlayerMotion::new(game.common.motion, pos));
+        game.with_console_body(lp, console_body, |game, lp| {
+            bind_local_player(game, lp, 1, 0x101);
 
-        let local_hook_id = game.take_entity_id();
-        game.install_fishing_hook(lp, Hook::remote(local_hook_id, pos, [10, 11, 12, 13]));
+            let local_hook_id = game.take_entity_id();
+            game.install_fishing_hook(lp, Hook::remote(local_hook_id, pos, [10, 11, 12, 13]));
 
-        let item_id = game.take_entity_id();
-        lp.common.lv.entities.dropped.push(make_item(item_id, pos));
-        let mob_id = game.take_entity_id();
-        lp.common.lv.entities.mobs.push(make_pig(game, mob_id, pos));
-        let mut proj = Projectile::new(ProjectileKind::Snowball, pos, None);
-        proj.core.id = game.take_entity_id();
-        lp.common.lv.entities.projectiles.push(proj);
-        let orb_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .orbs
-            .push(ExperienceOrb::new(orb_id, pos, Vec3::ZERO, 3));
-        let fall_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .falling
-            .push(make_falling(game, lp, fall_id, pos));
-        let paint_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .paintings
-            .push(make_painting(paint_id, [1, 64, 1]));
-        let frame_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .item_frames
-            .push(make_frame(frame_id, [2, 64, 1]));
-        let stand_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .armor_stands
-            .push(ArmorStand::new(stand_id, pos, 0.0));
-        let cushion_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .cushions
-            .push(make_cushion(cushion_id, pos));
-        let boat_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .boats
-            .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
-        let cart_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .carts
-            .push(Minecart::new(cart_id, CartKind::Chest, pos));
-        game.spawn_bolt(lp, [1.5, 64.0, 1.5], true);
-        let dragon_id = game.take_entity_id();
-        game.server.next_entity += 8;
-        let mut dragon = Dragon::new(pos, 0.0, 1);
-        dragon.id = dragon_id;
-        game.replace_resident_dragon(lp, dragon);
-        let crystal_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .crystals
-            .push(Crystal::new(crystal_id, pos, false, 0));
-        let cloud_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .breath_clouds
-            .push(make_dragon_breath(cloud_id, [1.5, 64.0, 1.5]));
-        let trident_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .tridents
-            .push(ThrownTrident::remote(trident_id, pos, 0.0, 0.0));
-        let rocket_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .rockets
-            .push(Rocket::remote(rocket_id, pos, Vec3::ZERO));
-        game.add_ominous_item_spawner(
-            lp,
-            ItemStack::new("minecraft:stone", 1),
-            [1.5, 64.0, 1.5],
-            60,
-        );
-        let tnt_id = game.take_entity_id();
-        lp.common.lv.entities.tnts.push(make_tnt(tnt_id, pos, 80));
-        let _knot_id = game.tie_knot(lp, [3, 64, 3]);
-        let _general_id = push_general_row(game, lp, "walkoracle:saved", [20, 21, 22, 23]);
-        game.add_fangs(lp, [1.5, 64.0, 1.5], 0.0, 5, mob_id);
-        game.load_other(
-            lp,
-            parse_tag("{Pos:[1.5d,64.0d,1.5d]}"),
-            "minecraft:text_display",
-        )
-        .unwrap();
+            let item_id = game.take_entity_id();
+            lp.common.lv.entities.dropped.push(make_item(item_id, pos));
+            let mob_id = game.take_entity_id();
+            lp.common.lv.entities.mobs.push(make_pig(game, mob_id, pos));
+            let mut proj = Projectile::new(ProjectileKind::Snowball, pos, None);
+            proj.core.id = game.take_entity_id();
+            lp.common.lv.entities.projectiles.push(proj);
+            let orb_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .orbs
+                .push(ExperienceOrb::new(orb_id, pos, Vec3::ZERO, 3));
+            let fall_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .falling
+                .push(make_falling(game, lp, fall_id, pos));
+            let paint_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .paintings
+                .push(make_painting(paint_id, [1, 64, 1]));
+            let frame_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .item_frames
+                .push(make_frame(frame_id, [2, 64, 1]));
+            let stand_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .armor_stands
+                .push(ArmorStand::new(stand_id, pos, 0.0));
+            let cushion_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .cushions
+                .push(make_cushion(cushion_id, pos));
+            let boat_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .boats
+                .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
+            let cart_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .carts
+                .push(Minecart::new(cart_id, CartKind::Chest, pos));
+            game.spawn_bolt(lp, [1.5, 64.0, 1.5], true);
+            let dragon_id = game.take_entity_id();
+            game.server.next_entity += 8;
+            let mut dragon = Dragon::new(pos, 0.0, 1);
+            dragon.id = dragon_id;
+            game.replace_resident_dragon(lp, dragon);
+            let crystal_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .crystals
+                .push(Crystal::new(crystal_id, pos, false, 0));
+            let cloud_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .breath_clouds
+                .push(make_dragon_breath(cloud_id, [1.5, 64.0, 1.5]));
+            let trident_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .tridents
+                .push(ThrownTrident::remote(trident_id, pos, 0.0, 0.0));
+            let rocket_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .rockets
+                .push(Rocket::remote(rocket_id, pos, Vec3::ZERO));
+            game.add_ominous_item_spawner(
+                lp,
+                ItemStack::new("minecraft:stone", 1),
+                [1.5, 64.0, 1.5],
+                60,
+            );
+            let tnt_id = game.take_entity_id();
+            lp.common.lv.entities.tnts.push(make_tnt(tnt_id, pos, 80));
+            let _knot_id = game.tie_knot(lp, [3, 64, 3]);
+            let _general_id = push_general_row(game, lp, "walkoracle:saved", [20, 21, 22, 23]);
+            game.add_fangs(lp, [1.5, 64.0, 1.5], 0.0, 5, mob_id);
+            game.load_other(
+                lp,
+                parse_tag("{Pos:[1.5d,64.0d,1.5d]}"),
+                "minecraft:text_display",
+            )
+            .unwrap();
 
-        // Add network guest, guest hook, and placed fake guest.
-        start_test_lan_host(game, lp);
-        let net_guest_id = game.take_entity_id();
-        let fake_guest_id = game.take_entity_id();
-        let guest_hook_id = game.take_entity_id();
-        let fake_motion = PlayerMotion::new(game.common.motion, pos);
-        {
-            let host = game.server.lan.as_mut().unwrap();
-            host.hub.guests.push(make_network_guest(
-                7,
-                net_guest_id,
-                0x202,
-                "guest_net",
-                [2.5, 64.0, 2.5],
-            ));
-            host.hub.guests.push(Guest::connectionless(
-                8,
-                0x303,
-                "guest_fake".to_owned(),
-                fake_guest_id as i32,
-                [3.5, 64.0, 3.5],
-                fake_motion,
-            ));
-            let mut play = PlayerBoxes::default();
-            let mut hook = Hook::remote(guest_hook_id, pos, [30, 31, 32, 33]);
-            hook.caster = Some(7);
-            play.common.hook.replace(hook);
-            host.play.insert(7, play);
-        }
-        game.reset_entity_residency(lp);
-        {
-            let host = game.server.lan.as_mut().unwrap();
-            let guest_join = host.hub.guests[host.hub.guests.connection_index(7).unwrap()]
-                .residency
-                .join();
-            host.play
-                .get_mut(&7)
-                .unwrap()
-                .common
-                .hook
-                .as_mut()
-                .unwrap()
-                .caster_generation = guest_join;
-        }
+            // Add network guest, guest hook, and placed fake guest.
+            start_test_lan_host(game, lp);
+            let net_guest_id = game.take_entity_id();
+            let fake_guest_id = game.take_entity_id();
+            let guest_hook_id = game.take_entity_id();
+            let fake_motion = PlayerMotion::new(game.common.motion, pos);
+            {
+                let host = game.server.lan.as_mut().unwrap();
+                let players = &mut game.server.players;
+                let net = make_network_guest(
+                    players,
+                    7,
+                    net_guest_id,
+                    0x202,
+                    "guest_net",
+                    [2.5, 64.0, 2.5],
+                );
+                host.hub.guests.push(net, players);
+                let fake = make_fake_guest(
+                    players,
+                    8,
+                    0x303,
+                    "guest_fake",
+                    fake_guest_id,
+                    [3.5, 64.0, 3.5],
+                    fake_motion,
+                );
+                host.hub.guests.push(fake, players);
+                let mut hook = Hook::remote(guest_hook_id, pos, [30, 31, 32, 33]);
+                hook.caster = Some(7);
+                players
+                    .by_conn_mut(host, 7)
+                    .unwrap()
+                    .common
+                    .hook
+                    .replace(hook);
+            }
+            game.reset_entity_residency(lp);
+            {
+                let host = game.server.lan.as_ref().unwrap();
+                let guest_join = host.hub.guests[host.hub.guests.connection_index(7).unwrap()]
+                    .residency
+                    .join();
+                game.server
+                    .players
+                    .by_conn_mut(host, 7)
+                    .unwrap()
+                    .common
+                    .hook
+                    .as_mut()
+                    .unwrap()
+                    .caster_generation = guest_join;
+            }
 
-        // Unbound vectors stay outside membership and consume no JoinSeq.
-        let join_before_vectors = JoinSeq::thread_allocations();
-        game.common.potions.thrown.push(ThrownPotion {
-            id: 0,
-            stack: ItemStack::new("minecraft:splash_potion", 1),
-            previous: pos,
-            position: pos,
-            velocity: Vec3::ZERO,
-            age: 0,
-            owner: None,
-            thrower: None,
-            guest: None,
-            left_owner: false,
-            last_deflected_by: None,
-            random: LegacyRandom::new(0),
+            // Unbound vectors stay outside membership and consume no JoinSeq.
+            let join_before_vectors = JoinSeq::thread_allocations();
+            game.common.potions.thrown.push(ThrownPotion {
+                id: 0,
+                stack: ItemStack::new("minecraft:splash_potion", 1),
+                previous: pos,
+                position: pos,
+                velocity: Vec3::ZERO,
+                age: 0,
+                owner: None,
+                thrower: None,
+                guest: None,
+                left_owner: false,
+                last_deflected_by: None,
+                random: LegacyRandom::new(0),
+            });
+            game.common
+                .end
+                .add_remote_eye(0, [1.5, 64.0, 1.5], [0.0; 3]);
+            assert_eq!(JoinSeq::thread_allocations(), join_before_vectors);
+
+            let expected = raw_storage_census(game, lp, Dim::Overworld, &[]);
+            // 23 level families + 8 dragon parts + local player + local hook + 2 guests + guest hook = 36 rows.
+            assert_eq!(expected.len(), 36);
+            assert_oracle_matches(game, lp, Dim::Overworld, &expected, "all_bound_families");
+
+            let next_id_before_assignment = game.server.next_entity;
+            game.lan_assign_ids(lp);
+            assert_eq!(JoinSeq::thread_allocations(), join_before_vectors);
+            assert_eq!(game.server.next_entity - next_id_before_assignment, 2);
+            assert_ne!(game.common.potions.thrown[0].id, 0);
+            assert_ne!(game.common.end.eyes[0].id, 0);
+
+            // Contended table borrow must report TableBusy without panicking.
+            let _busy = game.common.resident_entities.table.borrow_mut();
+            assert_eq!(
+                walk_all(game, lp, Dim::Overworld, &mut scratch),
+                Err(WalkError::TableBusy)
+            );
         });
-        game.common
-            .end
-            .add_remote_eye(0, [1.5, 64.0, 1.5], [0.0; 3]);
-        assert_eq!(JoinSeq::thread_allocations(), join_before_vectors);
-
-        let expected = raw_storage_census(game, lp, Dim::Overworld, &[]);
-        // 23 level families + 8 dragon parts + local player + local hook + 2 guests + guest hook = 36 rows.
-        assert_eq!(expected.len(), 36);
-        assert_oracle_matches(game, lp, Dim::Overworld, &expected, "all_bound_families");
-
-        let next_id_before_assignment = game.server.next_entity;
-        game.lan_assign_ids(lp);
-        assert_eq!(JoinSeq::thread_allocations(), join_before_vectors);
-        assert_eq!(game.server.next_entity - next_id_before_assignment, 2);
-        assert_ne!(game.common.potions.thrown[0].id, 0);
-        assert_ne!(game.common.end.eyes[0].id, 0);
-
-        // Contended table borrow must report TableBusy without panicking.
-        let _busy = game.common.resident_entities.table.borrow_mut();
-        assert_eq!(
-            walk_all(game, lp, Dim::Overworld, &mut scratch),
-            Err(WalkError::TableBusy)
-        );
     });
 }
 
@@ -2629,7 +2694,8 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             .push(provisional_stand_id);
 
         // Local player + all guest states: placed network, placed fake, unplaced, held, respawning, released.
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
+        let console_body = Box::new(PlayerMotion::new(game.common.motion, pos));
+        game.with_console_body(lp, console_body, |game, lp| {
         let local_id = game.take_entity_id();
         bind_local_player(game, lp, local_id, 0xA01);
         start_test_lan_host(game, lp);
@@ -2642,42 +2708,58 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         let fake_motion = PlayerMotion::new(game.common.motion, pos);
         {
             let host = game.server.lan.as_mut().unwrap();
-            host.hub.guests.push(make_network_guest(
-                10,
-                g_placed_id,
-                0xB01,
-                "placed",
-                [1.0, 64.0, 1.0],
-            ));
-            host.hub.guests.push(Guest::connectionless(
+            let players = &mut game.server.players;
+            let placed = make_network_guest(players, 10, g_placed_id, 0xB01, "placed", [1.0, 64.0, 1.0]);
+            host.hub.guests.push(placed, players);
+            let fake = make_fake_guest(
+                players,
                 11,
                 0xB02,
-                "fake".to_owned(),
-                g_fake_id as i32,
+                "fake",
+                g_fake_id,
                 [2.0, 64.0, 2.0],
                 fake_motion,
-            ));
-            let mut unplaced =
-                make_network_guest(12, g_unplaced_id, 0xB03, "unplaced", [3.0, 64.0, 3.0]);
+            );
+            host.hub.guests.push(fake, players);
+            let mut unplaced = make_network_guest(
+                players,
+                12,
+                g_unplaced_id,
+                0xB03,
+                "unplaced",
+                [3.0, 64.0, 3.0],
+            );
             unplaced.placed = false;
-            host.hub.guests.push(unplaced);
+            host.hub.guests.push(unplaced, players);
 
-            let mut held = make_network_guest(13, g_held_id, 0xB04, "held", [4.0, 64.0, 4.0]);
+            let mut held =
+                make_network_guest(players, 13, g_held_id, 0xB04, "held", [4.0, 64.0, 4.0]);
             held.held = true;
-            host.hub.guests.push(held);
+            host.hub.guests.push(held, players);
 
-            let mut respawning =
-                make_network_guest(14, g_respawn_id, 0xB05, "respawning", [5.0, 64.0, 5.0]);
+            let mut respawning = make_network_guest(
+                players,
+                14,
+                g_respawn_id,
+                0xB05,
+                "respawning",
+                [5.0, 64.0, 5.0],
+            );
             respawning.placed = false;
             respawning.respawning = true;
-            host.hub.guests.push(respawning);
+            host.hub.guests.push(respawning, players);
 
-            let mut released =
-                make_network_guest(15, g_released_id, 0xB06, "released", [6.0, 64.0, 6.0]);
+            let mut released = make_network_guest(
+                players,
+                15,
+                g_released_id,
+                0xB06,
+                "released",
+                [6.0, 64.0, 6.0],
+            );
             released.placed = false;
             released.released = true;
-            host.hub.guests.push(released);
-            host.play.insert(10, PlayerBoxes::default());
+            host.hub.guests.push(released, players);
         }
         game.reset_entity_residency(lp);
 
@@ -2729,147 +2811,148 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             &expected_after_swap,
             "after_guest_swap",
         );
+        });
     });
     with_resident_game(|game, lp| {
         let pos = Vec3::new(0.5, 64.0, 0.5);
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
-        let local_id = game.take_entity_id();
-        bind_local_player(game, lp, local_id, 0xC01);
-        let local_hook = game.take_entity_id();
-        game.install_fishing_hook(lp, Hook::remote(local_hook, pos, [1, 2, 3, 4]));
-        start_test_lan_host(game, lp);
-        let guest_a = game.take_entity_id();
-        let guest_b = game.take_entity_id();
-        let host = game.server.lan.as_mut().unwrap();
-        for (conn, id, uuid) in [(16, guest_a, 0xC02), (17, guest_b, 0xC03)] {
-            host.hub.guests.push(make_network_guest(
-                conn,
-                id,
-                uuid,
-                "nested",
-                [0.5, 64.0, 0.5],
-            ));
-            host.play.insert(conn, PlayerBoxes::default());
-        }
-        game.reset_entity_residency(lp);
-        let hook_a = game.take_entity_id();
-        game.with_player_swap(lp, 16, Dim::Overworld, |game, lp| {
-            game.install_fishing_hook(lp, Hook::remote(hook_a, pos, [5, 6, 7, 8]));
-            game.with_player_swap(lp, 17, Dim::Overworld, |game, lp| {
-                let mut scratch = MembershipScratch::default();
-                let mut actors = Vec::new();
-                let rows = project_membership_sources(
-                    game,
-                    lp,
-                    Dim::Overworld,
-                    ProjectionMode::Walk,
-                    &mut scratch,
-                    &mut |entry, body| {
-                        if entry.member.location.owner.kind == Kind::Player {
-                            actors.push((entry.member.id.unwrap().get(), body_identity(body).0));
-                        }
-                    },
-                )
-                .unwrap();
-                actors.sort_unstable_by_key(|actor| actor.0);
-                assert_eq!(
-                    actors,
-                    [
-                        (local_id, BodyTag::DisplacedPlayer),
-                        (guest_a, BodyTag::DisplacedPlayer),
-                        (guest_b, BodyTag::InPlacePlayer)
-                    ]
-                );
-                for id in [local_hook, hook_a] {
+        let console_body = Box::new(PlayerMotion::new(game.common.motion, pos));
+        game.with_console_body(lp, console_body, |game, lp| {
+            let local_id = game.take_entity_id();
+            bind_local_player(game, lp, local_id, 0xC01);
+            let local_hook = game.take_entity_id();
+            game.install_fishing_hook(lp, Hook::remote(local_hook, pos, [1, 2, 3, 4]));
+            start_test_lan_host(game, lp);
+            let guest_a = game.take_entity_id();
+            let guest_b = game.take_entity_id();
+            let host = game.server.lan.as_mut().unwrap();
+            let players = &mut game.server.players;
+            for (conn, id, uuid) in [(16, guest_a, 0xC02), (17, guest_b, 0xC03)] {
+                let nested =
+                    make_network_guest(players, conn, id, uuid, "nested", [0.5, 64.0, 0.5]);
+                host.hub.guests.push(nested, players);
+            }
+            game.reset_entity_residency(lp);
+            let hook_a = game.take_entity_id();
+            game.with_player_swap(lp, 16, Dim::Overworld, |game, lp| {
+                game.install_fishing_hook(lp, Hook::remote(hook_a, pos, [5, 6, 7, 8]));
+                game.with_player_swap(lp, 17, Dim::Overworld, |game, lp| {
+                    let mut scratch = MembershipScratch::default();
+                    let mut actors = Vec::new();
+                    let rows = project_membership_sources(
+                        game,
+                        lp,
+                        Dim::Overworld,
+                        ProjectionMode::Walk,
+                        &mut scratch,
+                        &mut |entry, body| {
+                            if entry.member.location.owner.kind == Kind::Player {
+                                actors
+                                    .push((entry.member.id.unwrap().get(), body_identity(body).0));
+                            }
+                        },
+                    )
+                    .unwrap();
+                    actors.sort_unstable_by_key(|actor| actor.0);
+                    assert_eq!(
+                        actors,
+                        [
+                            (local_id, BodyTag::DisplacedPlayer),
+                            (guest_a, BodyTag::DisplacedPlayer),
+                            (guest_b, BodyTag::InPlacePlayer)
+                        ]
+                    );
+                    for id in [local_hook, hook_a] {
+                        let hook = rows
+                            .iter()
+                            .find(|row| row.member.id == NonZeroU32::new(id))
+                            .unwrap();
+                        assert_eq!(hook.availability, MembershipAvailability::Taken);
+                        assert_eq!(hook.member.state, MembershipState::ActorOwned);
+                    }
+                    // A residency reset in the middle of the nested turn keeps both hooks on loan.
+                    game.reset_entity_residency(lp);
+                    let rows = project_membership_sources(
+                        game,
+                        lp,
+                        Dim::Overworld,
+                        ProjectionMode::Walk,
+                        &mut scratch,
+                        &mut |_, _| {},
+                    )
+                    .unwrap();
+                    // The host's own hook, in the spare boxes, is not rebound by a reset (as before).
                     let hook = rows
                         .iter()
-                        .find(|row| row.member.id == NonZeroU32::new(id))
+                        .find(|row| row.member.id == NonZeroU32::new(hook_a))
                         .unwrap();
                     assert_eq!(hook.availability, MembershipAvailability::Taken);
                     assert_eq!(hook.member.state, MembershipState::ActorOwned);
-                }
-                // A residency reset in the middle of the nested turn keeps both hooks on loan.
-                game.reset_entity_residency(lp);
-                let rows = project_membership_sources(
-                    game,
-                    lp,
-                    Dim::Overworld,
-                    ProjectionMode::Walk,
-                    &mut scratch,
-                    &mut |_, _| {},
-                )
+                })
                 .unwrap();
-                // The host's own hook, in the spare boxes, is not rebound by a reset (as before).
-                let hook = rows
-                    .iter()
-                    .find(|row| row.member.id == NonZeroU32::new(hook_a))
-                    .unwrap();
-                assert_eq!(hook.availability, MembershipAvailability::Taken);
-                assert_eq!(hook.member.state, MembershipState::ActorOwned);
             })
             .unwrap();
-        })
-        .unwrap();
 
-        let mut scratch = MembershipScratch::default();
-        (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
-            .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
-            .expect("entered Nether");
-        assert!(
-            walk_all(game, lp, Dim::Overworld, &mut scratch)
-                .unwrap()
-                .iter()
-                .any(|row| {
-                    row.member.id == NonZeroU32::new(hook_a)
-                        && row.availability == MembershipAvailability::Present
-                })
-        );
-        assert!(
-            !walk_all(game, lp, Dim::Nether, &mut scratch)
-                .unwrap()
-                .iter()
-                .any(|row| row.member.id == NonZeroU32::new(hook_a))
-        );
-        (lp.common.lv.dim() != Dim::Overworld && !game.common.options.execution_role.is_client())
+            let mut scratch = MembershipScratch::default();
+            (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
+                .then_some(lp.common.lv.dim())
+                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .expect("entered Nether");
+            assert!(
+                walk_all(game, lp, Dim::Overworld, &mut scratch)
+                    .unwrap()
+                    .iter()
+                    .any(|row| {
+                        row.member.id == NonZeroU32::new(hook_a)
+                            && row.availability == MembershipAvailability::Present
+                    })
+            );
+            assert!(
+                !walk_all(game, lp, Dim::Nether, &mut scratch)
+                    .unwrap()
+                    .iter()
+                    .any(|row| row.member.id == NonZeroU32::new(hook_a))
+            );
+            (lp.common.lv.dim() != Dim::Overworld
+                && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
             .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
             .expect("entered Overworld");
-        let host = game.server.lan.as_mut().unwrap();
-        let index = host.hub.guests.connection_index(17).unwrap();
-        host.hub
-            .guests
-            .update(index, |guest| guest.respawning = true);
-        assert!(
-            !walk_all(game, lp, Dim::Overworld, &mut scratch)
+            let host = game.server.lan.as_mut().unwrap();
+            let index = host.hub.guests.connection_index(17).unwrap();
+            host.hub
+                .guests
+                .update(index, |guest| guest.respawning = true);
+            assert!(
+                !walk_all(game, lp, Dim::Overworld, &mut scratch)
+                    .unwrap()
+                    .iter()
+                    .any(|row| row.member.id == NonZeroU32::new(guest_b))
+            );
+            let host = game.server.lan.as_mut().unwrap();
+            host.hub.guests.update(index, |guest| {
+                guest.respawning = false;
+                guest.released = true;
+            });
+            assert!(
+                !walk_all(game, lp, Dim::Overworld, &mut scratch)
+                    .unwrap()
+                    .iter()
+                    .any(|row| row.member.id == NonZeroU32::new(guest_b))
+            );
+            game.server
+                .lan
+                .as_mut()
                 .unwrap()
-                .iter()
-                .any(|row| row.member.id == NonZeroU32::new(guest_b))
-        );
-        let host = game.server.lan.as_mut().unwrap();
-        host.hub.guests.update(index, |guest| {
-            guest.respawning = false;
-            guest.released = true;
+                .hub
+                .guests
+                .update(index, |guest| guest.released = false);
+            assert!(
+                walk_all(game, lp, Dim::Overworld, &mut scratch)
+                    .unwrap()
+                    .iter()
+                    .any(|row| row.member.id == NonZeroU32::new(guest_b))
+            );
         });
-        assert!(
-            !walk_all(game, lp, Dim::Overworld, &mut scratch)
-                .unwrap()
-                .iter()
-                .any(|row| row.member.id == NonZeroU32::new(guest_b))
-        );
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(index, |guest| guest.released = false);
-        assert!(
-            walk_all(game, lp, Dim::Overworld, &mut scratch)
-                .unwrap()
-                .iter()
-                .any(|row| row.member.id == NonZeroU32::new(guest_b))
-        );
     });
     with_resident_game(|game, lp| {
         game.common.options.dedicated = Some(Vec::new());
@@ -2879,14 +2962,10 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         let guest_id = game.take_entity_id();
         let hook_id = game.take_entity_id();
         let host = game.server.lan.as_mut().unwrap();
-        host.hub.guests.push(make_network_guest(
-            19,
-            guest_id,
-            0xC04,
-            "dedicated",
-            [0.5, 64.0, 0.5],
-        ));
-        host.play.insert(19, PlayerBoxes::default());
+        let players = &mut game.server.players;
+        let dedicated =
+            make_network_guest(players, 19, guest_id, 0xC04, "dedicated", [0.5, 64.0, 0.5]);
+        host.hub.guests.push(dedicated, players);
         game.reset_entity_residency(lp);
         game.with_player_swap(lp, 19, Dim::Overworld, |game, lp| {
             let mut scratch = MembershipScratch::default();
@@ -3625,113 +3704,115 @@ fn recorded_ticks_of_small_scene_match_oracle_every_tick() {
             .chunks
             .insert((32, 32), Arc::new(Chunk::empty(32, 32)));
 
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, pos)));
-        bind_local_player(game, lp, 1, 0xF01);
-        let hook_id = game.take_entity_id();
-        game.install_fishing_hook(lp, Hook::remote(hook_id, pos, [60, 61, 62, 63]));
+        let console_body = Box::new(PlayerMotion::new(game.common.motion, pos));
+        game.with_console_body(lp, console_body, |game, lp| {
+            bind_local_player(game, lp, 1, 0xF01);
+            let hook_id = game.take_entity_id();
+            game.install_fishing_hook(lp, Hook::remote(hook_id, pos, [60, 61, 62, 63]));
 
-        let pig_id = game.take_entity_id();
-        lp.common.lv.entities.mobs.push(make_pig(game, pig_id, pos));
-        let item_id = game.take_entity_id();
-        lp.common.lv.entities.dropped.push(make_item(item_id, pos));
-        let orb_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .orbs
-            .push(ExperienceOrb::new(orb_id, pos, Vec3::ZERO, 4));
-        let boat_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .boats
-            .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
-        let rider_id = game.take_entity_id();
-        let mut rider = make_sheep(game, rider_id, pos);
-        rider.extra.mount = Some(boat_id);
-        rider.extra.passenger = true;
-        lp.common.lv.entities.mobs.push(rider);
-        lp.common.lv.entities.tnts.push(make_tnt(0, pos, 100));
-        lp.common.lv.entities.projectiles.push(Projectile::new(
-            ProjectileKind::Snowball,
-            pos,
-            None,
-        ));
-        let stand_id = game.take_entity_id();
-        lp.common
-            .lv
-            .entities
-            .armor_stands
-            .push(ArmorStand::new(stand_id, pos, 0.0));
-        let far_stand_id = game.take_entity_id();
-        lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-            far_stand_id,
-            Vec3::new(512.5, 65.0, 512.5),
-            0.0,
-        ));
-        game.load_other(
-            lp,
-            parse_tag("{Pos:[0.5d,65.0d,0.5d]}"),
-            "minecraft:text_display",
-        )
-        .unwrap();
-        let _knot_id = game.tie_knot(lp, [1, 64, 1]);
-        game.add_ominous_item_spawner(
-            lp,
-            ItemStack::new("minecraft:stone", 1),
-            [0.5, 66.0, 0.5],
-            120,
-        );
+            let pig_id = game.take_entity_id();
+            lp.common.lv.entities.mobs.push(make_pig(game, pig_id, pos));
+            let item_id = game.take_entity_id();
+            lp.common.lv.entities.dropped.push(make_item(item_id, pos));
+            let orb_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .orbs
+                .push(ExperienceOrb::new(orb_id, pos, Vec3::ZERO, 4));
+            let boat_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .boats
+                .push(Boat::new(boat_id, Arc::from("oak"), pos, 0.0));
+            let rider_id = game.take_entity_id();
+            let mut rider = make_sheep(game, rider_id, pos);
+            rider.extra.mount = Some(boat_id);
+            rider.extra.passenger = true;
+            lp.common.lv.entities.mobs.push(rider);
+            lp.common.lv.entities.tnts.push(make_tnt(0, pos, 100));
+            lp.common.lv.entities.projectiles.push(Projectile::new(
+                ProjectileKind::Snowball,
+                pos,
+                None,
+            ));
+            let stand_id = game.take_entity_id();
+            lp.common
+                .lv
+                .entities
+                .armor_stands
+                .push(ArmorStand::new(stand_id, pos, 0.0));
+            let far_stand_id = game.take_entity_id();
+            lp.common.lv.entities.armor_stands.push(ArmorStand::new(
+                far_stand_id,
+                Vec3::new(512.5, 65.0, 512.5),
+                0.0,
+            ));
+            game.load_other(
+                lp,
+                parse_tag("{Pos:[0.5d,65.0d,0.5d]}"),
+                "minecraft:text_display",
+            )
+            .unwrap();
+            let _knot_id = game.tie_knot(lp, [1, 64, 1]);
+            game.add_ominous_item_spawner(
+                lp,
+                ItemStack::new("minecraft:stone", 1),
+                [0.5, 66.0, 0.5],
+                120,
+            );
 
-        use sunrise_sim::ticket_levels::{FULL, PortalTicket, Sources};
-        lp.lv
-            .chunk_ticking
-            .tickets
-            .restore_portal(vec![PortalTicket {
-                chunk: (32, 32),
-                level: i32::from(FULL),
-                ticks_left: 100,
-            }]);
-        lp.lv.chunk_ticking.tickets.update(Some(Sources {
-            players: vec![(0, 0)],
-            view_distance: 2,
-            simulation_distance: 2,
-            ..Sources::default()
-        }));
-        assert!(lp.common.lv.world.chunks.contains_key(&(32, 32)));
-        assert!(
-            !lp.lv
+            use sunrise_sim::ticket_levels::{FULL, PortalTicket, Sources};
+            lp.lv
                 .chunk_ticking
                 .tickets
-                .levels()
-                .entity_ticking_at(512, 512)
-        );
-        for tick in 0..5 {
-            let before = raw_storage_census(game, lp, Dim::Overworld, &[]);
-            assert_recorded_legacy_order(game, lp, &before);
-            assert_oracle_matches(
-                game,
-                lp,
-                Dim::Overworld,
-                &before,
-                &format!("scene_before_tick_{tick}"),
-            );
-            game.tick_world(lp, true).unwrap();
-            let after = raw_storage_census(game, lp, Dim::Overworld, &[]);
-            assert_recorded_legacy_order(game, lp, &after);
+                .restore_portal(vec![PortalTicket {
+                    chunk: (32, 32),
+                    level: i32::from(FULL),
+                    ticks_left: 100,
+                }]);
+            lp.lv.chunk_ticking.tickets.update(Some(Sources {
+                players: vec![(0, 0)],
+                view_distance: 2,
+                simulation_distance: 2,
+                ..Sources::default()
+            }));
+            assert!(lp.common.lv.world.chunks.contains_key(&(32, 32)));
             assert!(
-                after
-                    .iter()
-                    .any(|r| r.address.id == NonZeroU32::new(far_stand_id) && r.ordered),
-                "non-ticking chunk entity must remain in walk_all at tick {tick}"
+                !lp.lv
+                    .chunk_ticking
+                    .tickets
+                    .levels()
+                    .entity_ticking_at(512, 512)
             );
-            assert_oracle_matches(
-                game,
-                lp,
-                Dim::Overworld,
-                &after,
-                &format!("scene_after_tick_{tick}"),
-            );
-        }
+            for tick in 0..5 {
+                let before = raw_storage_census(game, lp, Dim::Overworld, &[]);
+                assert_recorded_legacy_order(game, lp, &before);
+                assert_oracle_matches(
+                    game,
+                    lp,
+                    Dim::Overworld,
+                    &before,
+                    &format!("scene_before_tick_{tick}"),
+                );
+                game.tick_world(lp, true).unwrap();
+                let after = raw_storage_census(game, lp, Dim::Overworld, &[]);
+                assert_recorded_legacy_order(game, lp, &after);
+                assert!(
+                    after
+                        .iter()
+                        .any(|r| r.address.id == NonZeroU32::new(far_stand_id) && r.ordered),
+                    "non-ticking chunk entity must remain in walk_all at tick {tick}"
+                );
+                assert_oracle_matches(
+                    game,
+                    lp,
+                    Dim::Overworld,
+                    &after,
+                    &format!("scene_after_tick_{tick}"),
+                );
+            }
+        });
     });
 }

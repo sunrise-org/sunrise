@@ -122,7 +122,14 @@ mod tests {
                     Ok(())
                 );
                 let i = game.guest_index(12).unwrap();
-                game.server.lan.as_mut().unwrap().hub.guests.remove(i);
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .remove(i, &mut server.players);
                 assert_eq!(
                     entity.set_collision_exclusions(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

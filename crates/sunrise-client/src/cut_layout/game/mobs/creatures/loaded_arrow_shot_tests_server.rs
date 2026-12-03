@@ -41,7 +41,18 @@ fn finish_hit_uses_registered_guest_context_and_restores_the_host() {
         )
         .unwrap();
         let (tx, _rx) = mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 2,
+                uuid: 114,
+                entity_id: 2,
+                fake: false,
+                name: "ArrowGuest".into(),
+            },
+        ).unwrap();
         let mut guest = Guest::new(
+            key,
             Joined {
                 conn: 2,
                 uuid: 114,
@@ -62,7 +73,8 @@ fn finish_hit_uses_registered_guest_context_and_restores_the_host() {
         guest.placed = true;
         guest.loaded = true;
         guest.permission = 4;
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let server = &mut game.server;
+        server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
         let host_uuid = game.acting_player_uuid(lp);
         game.as_player(lp, 2,|g, lp| {
             assert_eq!(lp.pl.lan_acting,Some(2));

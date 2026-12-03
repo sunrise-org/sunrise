@@ -108,16 +108,23 @@ mod tests {
                     );
                     assert_eq!(serde_json::from_str::<Value>(&before).unwrap(), empty);
 
-                    let host = game.server.lan.as_mut().unwrap();
-                    let stats = &mut host.play.get_mut(&12).unwrap().common.stats;
+                    let host = game.server.lan.as_ref().unwrap();
+                    let stats = &mut game
+                        .server
+                        .players
+                        .by_conn_mut(host, 12)
+                        .unwrap()
+                        .common
+                        .stats;
                     stats.add("mined", "minecraft:stone", 6);
                     stats.custom("jump", 3);
                     stats.custom("deaths", 2);
                     stats.events.clear();
                     stats.take_dirty();
-                    host.play
-                        .entry(13)
-                        .or_default()
+                    game.server
+                        .players
+                        .by_conn_mut(host, 13)
+                        .unwrap()
                         .common
                         .stats
                         .custom("jump", 17);
@@ -327,7 +334,9 @@ mod tests {
     fn a_resting_guest_reads_from_their_own_record() {
         use std::sync::{Arc, atomic::AtomicI32, mpsc};
         use sunrise_protocol::packets::configuration::ClientInformation;
-        use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
+        use sunrise_sim::lan::{
+            ActorIdentity, Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig,
+        };
 
         with_game(|game| {
             game.with_turn(|game, lp| {
@@ -357,7 +366,22 @@ mod tests {
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
                 let (tx, _rx) = mpsc::channel();
+                let key = game
+                    .server
+                    .players
+                    .allocate_with(
+                        ActorIdentity {
+                            conn: 1,
+                            uuid: 123,
+                            entity_id: 20,
+                            fake: false,
+                            name: "guest".into(),
+                        },
+                        Default::default(),
+                    )
+                    .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: 1,
                         uuid: 123,
@@ -377,11 +401,12 @@ mod tests {
                 guest.placed = true;
                 guest.recipe_book.recipes.insert("minecraft:stick".into());
                 let host = game.server.lan.as_mut().unwrap();
-                host.hub.guests.push(guest);
-                let mut play =
-                    sunrise_gameplay::game::server_side::lan_actions_server::PlayerBoxes::default();
-                play.common.stats.add("custom", "minecraft:jump", 7);
-                host.play.insert(1, play);
+                host.hub.guests.push(guest, &mut game.server.players);
+                game.server.players.get_mut(key).unwrap().common.stats.add(
+                    "custom",
+                    "minecraft:jump",
+                    7,
+                );
                 lp.common.pl.stats.add("custom", "minecraft:jump", 3);
 
                 let player = game.player(lp, 123).unwrap();
@@ -441,9 +466,15 @@ mod tests {
                 lp.pl.lan_acting_uuid = None;
                 lp.pl.lan_acting_entity = None;
                 // A guest without play state yet has counted nothing.
-                game.server.lan.as_mut().unwrap().play.remove(&1);
+                *game.server.players.get_mut(key).unwrap() = Default::default();
                 assert_eq!(jump(game, lp), Some(0));
-                game.server.lan.as_mut().unwrap().hub.guests.remove(0);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .remove(0, &mut game.server.players);
                 assert_eq!(
                     player.visit_discovered_recipes(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

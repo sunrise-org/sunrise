@@ -172,6 +172,7 @@ fn guest_beside_a_donkey<'a>(
         lp.common.lv.entities.mobs.push(mob);
         let (tx, _rx) = mpsc::channel();
         let mut guest = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn: 2,
                 uuid: 2,

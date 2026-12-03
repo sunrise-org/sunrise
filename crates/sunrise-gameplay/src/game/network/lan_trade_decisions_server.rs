@@ -473,8 +473,10 @@ pub(in crate::game) fn rollback_trade_journal(
                 .or_default()
                 .merchant
                 .restore(Some(merchant));
-            if let Some(stats) = stats {
-                host.play.entry(conn).or_default().common.stats = stats;
+            if let Some(stats) = stats
+                && let Some(play) = game.server.players.by_conn_mut(host, conn)
+            {
+                play.common.stats = stats;
             }
             if let Some(gi) = host.hub.guests.iter().position(|g| g.conn == conn) {
                 host.hub.guests.update(gi, |g| {

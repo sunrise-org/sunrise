@@ -143,7 +143,19 @@ fn hosted_guest_starting<R>(
             .unwrap();
             let (tx, rx) = std::sync::mpsc::channel();
             let guest_entity_id = game.take_entity_id() as i32;
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 1,
+                    uuid: 1,
+                    entity_id: guest_entity_id,
+                    fake: false,
+                    name: "Walker".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn: 1,
                     uuid: 1,
@@ -171,7 +183,14 @@ fn hosted_guest_starting<R>(
                     (Some(lp.common.lv.entities.boats[0].core.id), 1);
                 guest.vehicle_good = Some(at);
             }
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut server.players);
             game.server
                 .lan
                 .as_mut()

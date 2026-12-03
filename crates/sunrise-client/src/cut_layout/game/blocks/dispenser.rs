@@ -628,7 +628,19 @@ pub(crate) mod tests {
             )
             .unwrap();
             let (tx, _rx) = mpsc::channel();
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 2,
+                    uuid: 208,
+                    entity_id: 2,
+                    fake: false,
+                    name: "Wearer".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                guest_key,
                 Joined {
                     conn: 2,
                     uuid: 208,
@@ -648,7 +660,13 @@ pub(crate) mod tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
         });
         fixture
     }

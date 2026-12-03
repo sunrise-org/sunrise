@@ -113,7 +113,13 @@ mod owner_attachment_save_tests {
                     owned_host(game, lp);
                     let other =
                         sunrise_gameplay_common::game::native_player_death::tests::new_guest(2, 2);
-                    game.server.lan.as_mut().unwrap().hub.guests.push(other);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(other, &mut game.server.players);
                     set_value(game, 1, 7);
                     set_value(game, 2, 5);
                     // For their turn, the other player's map is the game's.
@@ -189,7 +195,7 @@ mod connected_statistics_save_tests {
             assert_eq!(host.hub.guests[0].uuid, 1);
             let path = stats::player_json(&dir, "stats", [0, 0, 0, 1]);
             assert!(!path.exists());
-            let play = host.play.entry(1).or_default();
+            let play = game.server.players.by_conn_mut(host, 1).unwrap();
             play.common.stats.loaded = true;
             if stale {
                 play.common.stats.add("used", "minecraft:diamond_sword", 4);
@@ -225,7 +231,10 @@ mod connected_statistics_save_tests {
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(host.hub.guests.len(), 1, "saved while still connected");
                 assert_eq!(
-                    host.play[&1]
+                    game.server
+                        .players
+                        .by_conn(host, 1)
+                        .unwrap()
                         .common
                         .stats
                         .get("used", "minecraft:diamond_sword"),
@@ -280,9 +289,10 @@ mod connected_statistics_save_exclusion_tests {
                 [0, 0, 0, 1],
             );
             let mut host = game.server.lan.take().unwrap();
-            host.play
-                .entry(1)
-                .or_default()
+            game.server
+                .players
+                .by_conn_mut(&host, 1)
+                .unwrap()
                 .common
                 .stats
                 .add("used", "minecraft:diamond_sword", 1);
@@ -294,10 +304,6 @@ mod connected_statistics_save_exclusion_tests {
             game.save_connected_guest_statistics(&host);
             assert!(!path.exists(), "released: no statistics file");
             host.hub.guests.update(0, |guest| guest.released = false);
-            let play = host.play.remove(&1).unwrap();
-            game.save_connected_guest_statistics(&host);
-            assert!(!path.exists(), "no play record: no invented statistics");
-            host.play.insert(1, play);
             game.server.lan = Some(host);
             // An integrated server saves its connected guests too: `IntegratedPlayerList.save`
             // keeps the owner's data for level.dat and hands every player to `PlayerList.save`,
@@ -320,7 +326,10 @@ mod connected_statistics_save_exclusion_tests {
             game.save_game_metadata(lp).unwrap();
             assert!(!path.exists(), "no hub: no substituted record");
             assert_eq!(
-                host.play[&1]
+                game.server
+                    .players
+                    .by_conn(&host, 1)
+                    .unwrap()
                     .common
                     .stats
                     .get("used", "minecraft:diamond_sword"),

@@ -109,11 +109,14 @@ fn guest_ticks_before_player_loaded_and_after_its_timeout() {
                 );
                 motion.health.food.exhaustion = 5.0;
                 g.motion = Some(Box::new(motion));
-                let host = game.server.lan.as_mut().unwrap();
-                host.hub.guests.push(g);
-                host.play
-                    .entry(1)
-                    .or_default()
+                crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
+                    game, g,
+                );
+                let host = game.server.lan.as_ref().unwrap();
+                game.server
+                    .players
+                    .by_conn_mut(host, 1)
+                    .unwrap()
                     .common
                     .cooldowns
                     .add("minecraft:ender_pearl".into(), 3);
@@ -174,11 +177,17 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
                 let mut other = guest(2);
                 other.loaded = true;
                 other.position = [50.0, 0.0, 50.0];
-                let host = game.server.lan.as_mut().unwrap();
-                host.hub.guests.extend([g, other]);
-                host.play
-                    .entry(1)
-                    .or_default()
+                crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
+                    game, g,
+                );
+                crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
+                    game, other,
+                );
+                let host = game.server.lan.as_ref().unwrap();
+                game.server
+                    .players
+                    .by_conn_mut(host, 1)
+                    .unwrap()
                     .common
                     .cooldowns
                     .add("minecraft:ender_pearl".into(), 3);

@@ -57,7 +57,18 @@ pub(crate) mod pumpkin_equippable_use_tests {
             )
             .unwrap();
             let (tx, _rx) = mpsc::channel();
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 2,
+                    uuid: 207,
+                    entity_id: 2,
+                    fake: false,
+                    name: "PumpkinGuest".into(),
+                },
+            ).unwrap();
             let mut guest = Guest::new(
+                guest_key,
                 Joined {
                     conn: 2,
                     uuid: 207,
@@ -79,7 +90,7 @@ pub(crate) mod pumpkin_equippable_use_tests {
             guest.loaded = true;
             guest.selected = 0;
             guest.permission = 2;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);
             let clock = game.level_data.game_time;
             let eq = "minecraft:equippable={slot:\"head\"}";
             let marker = "minecraft:custom_data={h207:207}";

@@ -57,7 +57,19 @@ fn selector_reads_independent_host_and_guest_progress() {
             )
             .unwrap();
             let (tx, _rx) = mpsc::channel();
+            let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 2,
+                    uuid: 2,
+                    entity_id: 2,
+                    fake: false,
+                    name: "SelectorGuest".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                guest_key,
                 Joined {
                     conn: 2,
                     uuid: 2,
@@ -77,7 +89,13 @@ fn selector_reads_independent_host_and_guest_progress() {
             guest.dimension = Dim::Overworld.id().into();
             guest.placed = true;
             guest.loaded = true;
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut game.server.players);
 
             const ROOT: &str = "minecraft:story/root";
             const CRITERION: &str = "crafting_table";

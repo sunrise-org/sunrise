@@ -104,6 +104,7 @@ struct Host {
     world: World,
     next_entity: u32,
     joined: Vec<u32>,
+    slab: sunrise_sim::lan::TestSlab,
 }
 
 impl Host {
@@ -145,6 +146,7 @@ impl Host {
             world: World::new(BlockStateId(0), 0),
             next_entity: 100,
             joined: Vec::new(),
+            slab: sunrise_sim::lan::TestSlab::new(),
         }
     }
 
@@ -173,7 +175,7 @@ impl Host {
             streaming: None,
             ticking: None,
         };
-        for event in self.hub.tick(&mut ctx) {
+        for event in self.hub.tick(&mut ctx, &mut self.slab) {
             if let HostEvent::Joined(conn, _) = event {
                 self.joined.push(conn);
             }

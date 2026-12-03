@@ -1064,6 +1064,7 @@ pub(in crate::game) mod tab_list_tests {
     fn guest(uuid: u128, name: &str) -> Guest {
         let (tx, _rx) = mpsc::channel();
         Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn: uuid as u32,
                 uuid,

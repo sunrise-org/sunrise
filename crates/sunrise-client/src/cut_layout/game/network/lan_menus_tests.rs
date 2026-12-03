@@ -1,4 +1,4 @@
-//! A guest's menu owners live in `LanHost::menus`, outside the `PlayerBoxes` that a guest's turn
+//! A guest's menu owners live in `LanHost::menus`, outside the `PlayerRecord` that a guest's turn
 //! lifts, and the hub's click runs with the host lifted out of the game. The fixtures use the
 //! LAN host with two guests (`with_guests`), which needs prepared resources.
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -19,7 +19,12 @@ fn open_inventory(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32, 
     ));
     let host = game.server.lan.as_mut().unwrap();
     *host.menus.entry(conn).or_default().crafting.inventory = Some(menu);
-    host.play.entry(conn).or_default().server.chat_spam = 5;
+    game.server
+        .players
+        .by_conn_mut(host, conn)
+        .unwrap()
+        .server
+        .chat_spam = 5;
 }
 
 fn carried(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> Option<u32> {
@@ -43,19 +48,33 @@ fn menu_owners_stay_reachable_through_nested_guest_turns() {
             open_inventory(game, 12, 3);
             open_inventory(game, 13, 7);
             let outside = ServerDecisionTarget::admit(game, 12).unwrap();
-            assert!(game.server.lan.as_ref().unwrap().play.contains_key(&12));
+            assert!(
+                game.server
+                    .players
+                    .contains_conn(game.server.lan.as_ref().unwrap(), 12)
+            );
 
             let inside = game
                 .as_player(lp, 12, |game, lp| {
                     // The turn lifted the guest's play state, as before...
-                    assert!(!game.server.lan.as_ref().unwrap().play.contains_key(&12));
+                    assert!(
+                        !game
+                            .server
+                            .players
+                            .contains_conn(game.server.lan.as_ref().unwrap(), 12)
+                    );
                     // ...but not the menu: the owner is found, with the same identity, and its
                     // content is the guest's own.
                     let found = ServerDecisionTarget::admit(game, 12).unwrap();
                     assert_eq!(carried(game, 12), Some(3));
                     // A nested turn of another guest sees both guests' owners.
                     let nested = game.as_player(lp, 13, |game, _lp| {
-                        assert!(!game.server.lan.as_ref().unwrap().play.contains_key(&13));
+                        assert!(
+                            !game
+                                .server
+                                .players
+                                .contains_conn(game.server.lan.as_ref().unwrap(), 13)
+                        );
                         assert!(ServerDecisionTarget::admit(game, 13).is_ok());
                         assert!(ServerDecisionTarget::admit(game, 12).is_ok());
                         (carried(game, 12), carried(game, 13))
@@ -72,11 +91,21 @@ fn menu_owners_stay_reachable_through_nested_guest_turns() {
             assert_eq!(after.owner_id(), outside.owner_id());
             // The play state came back as it was.
             assert_eq!(
-                game.server.lan.as_ref().unwrap().play[&12].server.chat_spam,
+                game.server
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap()
+                    .server
+                    .chat_spam,
                 5
             );
             assert_eq!(
-                game.server.lan.as_ref().unwrap().play[&13].server.chat_spam,
+                game.server
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 13)
+                    .unwrap()
+                    .server
+                    .chat_spam,
                 5
             );
         });
@@ -107,7 +136,15 @@ fn a_panicking_turn_leaves_play_state_and_menus_restored() {
             assert!(panicked.is_err());
             let host = game.server.lan.as_ref().unwrap();
             // The swap is undone: the guest's play state is back, and the menu is as the turn left it.
-            assert_eq!(host.play[&12].server.chat_spam, 5);
+            assert_eq!(
+                game.server
+                    .players
+                    .by_conn(host, 12)
+                    .unwrap()
+                    .server
+                    .chat_spam,
+                5
+            );
             assert!(game.server.lan_guest_swaps.is_empty());
             assert_eq!(carried(game, 12), None);
             let after = ServerDecisionTarget::admit(game, 12).unwrap();
@@ -187,7 +224,7 @@ fn removing_a_fake_player_drops_its_menu_owners() {
             assert!(game.player_remove_fake(fake));
             let host = game.server.lan.as_ref().unwrap();
             assert!(!host.menus.contains_key(&conn));
-            assert!(!host.play.contains_key(&conn));
+            assert!(!game.server.players.contains_conn(host, conn));
             assert_eq!(carried(game, 12), Some(3));
             assert!(matches!(
                 ServerDecisionTarget::admit(game, conn),

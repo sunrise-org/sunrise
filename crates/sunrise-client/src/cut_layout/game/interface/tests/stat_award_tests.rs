@@ -140,12 +140,11 @@ fn lan_guest_awards_and_leave_game_apply_the_edited_amount() {
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .play
-                    .insert(12, Default::default());
+                *game
+                    .server
+                    .players
+                    .by_conn_mut(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap() = Default::default();
                 game.as_player(lp, 12, |game, lp| {
                     game.award_stat(lp, "mined", "minecraft:stone", 1);
                     assert_eq!(lp.common.pl.stats.get("mined", "minecraft:stone"), 2);
@@ -157,7 +156,11 @@ fn lan_guest_awards_and_leave_game_apply_the_edited_amount() {
                 .unwrap();
                 game.award_leave_game(lp, 12, 12, "guest12");
                 game.award_leave_game(lp, 12, 12, "guest12");
-                let play = game.server.lan.as_mut().unwrap().play.get_mut(&12).unwrap();
+                let play = game
+                    .server
+                    .players
+                    .by_conn_mut(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap();
                 assert_eq!(play.common.stats.get("custom", "minecraft:leave_game"), 2);
                 assert!(play.common.stats.take_dirty().contains(&(
                     "minecraft:custom".into(),
@@ -181,12 +184,11 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
     .into();
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
-            game.server
-                .lan
-                .as_mut()
-                .unwrap()
-                .play
-                .insert(12, Default::default());
+            *game
+                .server
+                .players
+                .by_conn_mut(game.server.lan.as_ref().unwrap(), 12)
+                .unwrap() = Default::default();
             game.with_turn(|game, lp| {
                 game.storage_scope(lp, |game, lp, _| {
                     game.storage_scope(lp, |game, lp, _| {
@@ -201,7 +203,10 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                         ((), true)
                     });
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().play[&12]
+                        game.server
+                            .players
+                            .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                            .unwrap()
                             .common
                             .stats
                             .get("custom", "minecraft:jump"),
@@ -212,7 +217,10 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                     ((), true)
                 });
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().play[&12]
+                    game.server
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                        .unwrap()
                         .common
                         .stats
                         .get("custom", "minecraft:jump"),
@@ -234,7 +242,10 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                     ((), false)
                 });
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().play[&12]
+                    game.server
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                        .unwrap()
                         .common
                         .stats
                         .get("custom", "minecraft:jump"),
@@ -252,7 +263,10 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                     ((), true)
                 });
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().play[&12]
+                    game.server
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                        .unwrap()
                         .common
                         .stats
                         .get("custom", "minecraft:jump"),
@@ -428,12 +442,11 @@ fn lan_real_break_and_jump(mods: mod_api::Mods, custom: &str, mode: Option<&Atom
             game.with_turn(|game, lp| {
                 game.build_registries();
                 game.set_allow_commands(true);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .play
-                    .insert(12, Default::default());
+                *game
+                    .server
+                    .players
+                    .by_conn_mut(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap() = Default::default();
                 game.server
                     .lan
                     .as_mut()
@@ -479,11 +492,8 @@ fn lan_real_break_and_jump(mods: mod_api::Mods, custom: &str, mode: Option<&Atom
                 );
                 let dirty = game
                     .server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .play
-                    .get_mut(&12)
+                    .players
+                    .by_conn_mut(game.server.lan.as_ref().unwrap(), 12)
                     .unwrap()
                     .common
                     .stats
@@ -491,11 +501,8 @@ fn lan_real_break_and_jump(mods: mod_api::Mods, custom: &str, mode: Option<&Atom
                 assert!(dirty.contains(&("minecraft:mined".into(), "minecraft:stone".into(), 2)));
                 assert!(
                     game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .play
-                        .get_mut(&12)
+                        .players
+                        .by_conn_mut(game.server.lan.as_ref().unwrap(), 12)
                         .unwrap()
                         .common
                         .stats
@@ -516,7 +523,11 @@ fn lan_real_break_and_jump(mods: mod_api::Mods, custom: &str, mode: Option<&Atom
                 }
                 game.guest_jump(lp, 12, [4.5, 64.0, 4.5], 0.0);
                 game.tick_guests(lp);
-                let play = &mut game.server.lan.as_mut().unwrap().play.get_mut(&12).unwrap();
+                let play = &mut game
+                    .server
+                    .players
+                    .by_conn_mut(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap();
                 assert_eq!(play.common.stats.get("custom", custom), 3);
                 assert_eq!(play.common.stats.get("custom", "minecraft:jump"), 0);
                 if mode.is_some() {
@@ -586,12 +597,11 @@ fn lan_noncanonical_rewrite_keeps_the_entire_original_award() {
     mod_platform::testing::with_mods(mods, || {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .play
-                    .insert(12, Default::default());
+                *game
+                    .server
+                    .players
+                    .by_conn_mut(game.server.lan.as_ref().unwrap(), 12)
+                    .unwrap() = Default::default();
                 for case in [6, 7] {
                     mode.store(case, Ordering::Relaxed);
                     game.as_player(lp, 12, |game, lp| {

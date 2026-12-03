@@ -1101,9 +1101,7 @@ impl ServerGame<'_> {
         }
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut turn))) {
             Ok(result) => {
-                if cfg!(not(any(test, feature = "test-support"))) {
-                    self.debug_assert_console_lease(&turn);
-                }
+                self.server.players.assert_at_rest(&turn);
                 self.release_turn(turn);
                 #[cfg(debug_assertions)]
                 self.server.levels.0.assert_at_rest();
@@ -1111,6 +1109,7 @@ impl ServerGame<'_> {
             }
             Err(payload) => {
                 self.server.levels.0.note_unwound();
+                self.server.players.recover_after_unwind(&mut turn);
                 self.release_turn_after_unwind(turn);
                 std::panic::resume_unwind(payload)
             }
@@ -1121,11 +1120,11 @@ impl ServerGame<'_> {
     fn take_turn(&mut self) -> server_side::ServerTurn {
         // Check both before taking either, so a nested call loses nothing.
         assert!(
-            self.server.own_player.is_some() && self.server.levels.0.has_last(),
+            self.server.players.console_at_home() && self.server.levels.0.has_last(),
             "no level at rest: this call is already inside a turn"
         );
         let (server, lv) = self.server.levels.0.take_last();
-        let player = self.server.own_player.take().expect("checked above");
+        let player = self.server.players.take_console().expect("checked above");
         server_side::ServerTurn {
             common: sunrise_gameplay_common::game::CommonTurn {
                 lv,
@@ -1144,7 +1143,7 @@ impl ServerGame<'_> {
             pl: server_pl,
         } = turn;
         let displaced = self.server.levels.0.rest(server, lv);
-        self.server.own_player = Some(server_side::lan_actions_server::PlayerBoxes {
+        self.server.players.put_console(server_side::PlayerRecord {
             common: pl,
             server: server_pl,
         });
@@ -1158,7 +1157,7 @@ impl ServerGame<'_> {
             pl: server_pl,
         } = turn;
         let displaced = self.server.levels.0.rest_after_unwind(server, lv);
-        self.server.own_player = Some(server_side::lan_actions_server::PlayerBoxes {
+        self.server.players.put_console(server_side::PlayerRecord {
             common: pl,
             server: server_pl,
         });

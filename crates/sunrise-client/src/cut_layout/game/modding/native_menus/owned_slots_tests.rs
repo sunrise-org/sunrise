@@ -1736,7 +1736,6 @@ fn owned_slot_queries_use_the_rule_a_click_will_apply() {
 fn menu_removed_precedes_player_container_close_with_live_handles() {
     with_owned_menu(false, |game, _rx, key| {
         game.with_turn(|game, lp| {
-            game.server.lan.as_mut().unwrap().play.entry(1).or_default();
             let player = game.player(lp, 123).unwrap();
             let (window, menu) = open(game, lp, key);
             let stored = ItemStack::new("minecraft:stick", 1);
@@ -1812,7 +1811,7 @@ fn menu_removed_runs_with_no_player_when_player_is_already_gone() {
             let stored = ItemStack::new("minecraft:diamond", 2);
             {
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                let mut guest = hub.guests.remove(0);
+                let mut guest = hub.guests.remove(0, &mut game.server.players);
                 guest.native_menu[1] = Some(stored.clone());
                 if let Some(menu) = guest.menu.as_mut() {
                     let closed = menu.native_removed(
@@ -2693,7 +2692,7 @@ fn a_departure_from_an_unenterable_level_still_closes_the_heard_menu() {
             sent(&rx);
             sunrise_gameplay_common::game::Dim::add_extra("test:unenterable");
             let mut host = game.server.lan.take().unwrap();
-            let mut gone = host.hub.guests.remove(0);
+            let mut gone = host.hub.guests.remove(0, &mut game.server.players);
             gone.dimension = "test:unenterable".to_owned();
             CLOSE_TRACE.with(|trace| trace.borrow_mut().clear());
             RECORD_CLOSE.set(true);

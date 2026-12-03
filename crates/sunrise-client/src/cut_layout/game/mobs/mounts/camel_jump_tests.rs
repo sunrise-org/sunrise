@@ -102,7 +102,19 @@ pub(crate) fn game<'a>(
         )
         .unwrap();
         let (tx, _rx) = mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 2,
+                uuid: 2,
+                entity_id: 2,
+                fake: false,
+                name: GUEST.into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            key,
             Joined {
                 conn: 2,
                 uuid: 2,
@@ -123,7 +135,14 @@ pub(crate) fn game<'a>(
         guest.loaded = true;
         // Its view, as the client sent it: straight down.
         guest.pitch = 90.0;
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let server = &mut game.server;
+        server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut server.players);
         // This fixture installs the guest without the normal login allocator.
         // Reserve its entity ID before commands allocate the camel and sensor mob.
         game.server.next_entity = game.server.next_entity.max(2);

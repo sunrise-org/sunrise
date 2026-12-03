@@ -399,7 +399,18 @@ pub(crate) mod tests {
                 }
             }
             let (tx, rx) = mpsc::channel();
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 14,
+                    uuid: 14,
+                    entity_id: 14,
+                    fake: false,
+                    name: "late".into(),
+                },
+            ).unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn: 14,
                     uuid: 14,
@@ -420,7 +431,7 @@ pub(crate) mod tests {
             guest.max_unacknowledged = 64;
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
             hub.ticks = 10;
-            hub.guests.push(guest);
+            hub.guests.push(guest, &mut game.server.players);
             // One tick: its level pass sends the chunks, its end flushes the passages.
             game.tick_lan(lp, false);
             let sent = packets(&rx);

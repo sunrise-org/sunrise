@@ -77,13 +77,20 @@ fn host_game<'a>(resources: &'a mut Option<Arc<Resources>>) -> TestServerGame<'a
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         open_to_lan(game, lp);
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .push(guest(GUEST));
+        let mut guest = guest(GUEST);
+        guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: guest.is_fake(),
+                name: guest.name.as_str().into(),
+            },
+        )
+        .unwrap();
+        let lan = game.server.lan.as_mut().unwrap();
+        lan.hub.guests.push(guest, &mut game.server.players);
     });
     fixture
 }

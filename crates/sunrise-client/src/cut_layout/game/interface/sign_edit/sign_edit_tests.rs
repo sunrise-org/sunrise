@@ -123,7 +123,19 @@ impl<'a> Edits<'a> {
                 (B, B_UUID, "EditB", [2.5, 100.0, 4.5]),
             ] {
                 let (tx, rx) = mpsc::channel();
+                let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: conn,
+                        uuid: uuid,
+                        entity_id: conn as i32,
+                        fake: false,
+                        name: name.into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    guest_key,
                     Joined {
                         conn,
                         uuid,
@@ -143,7 +155,13 @@ impl<'a> Edits<'a> {
                 guest.placed = true;
                 guest.loaded = true;
                 guest.dimension = "minecraft:overworld".into();
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut game.server.players);
                 inbox.push((conn, rx));
             }
             inbox

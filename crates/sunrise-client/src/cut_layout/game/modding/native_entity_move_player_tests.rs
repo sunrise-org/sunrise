@@ -94,7 +94,19 @@ fn a_cancelled_player_packet_sends_the_guest_a_correction() {
             .unwrap();
             let (tx, _rx) = std::sync::mpsc::channel();
             let guest_entity_id = game.take_entity_id() as i32;
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 1,
+                    uuid: 1,
+                    entity_id: guest_entity_id,
+                    fake: false,
+                    name: "Mover".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn: 1,
                     uuid: 1,
@@ -115,7 +127,14 @@ fn a_cancelled_player_packet_sends_the_guest_a_correction() {
             guest.loaded = true;
             guest.load_timeout = 0;
             guest.dimension = "minecraft:overworld".into();
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut server.players);
             game.sync_tick_chunks(lp);
             game.server.ticked_entities_through = game.server.next_entity;
             // The guest walks two blocks east; the listener cancels every move.
@@ -241,7 +260,19 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
             .unwrap();
             let (tx, rx) = std::sync::mpsc::channel();
             let guest_entity_id = game.take_entity_id() as i32;
+            let key = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: 1,
+                    uuid: 1,
+                    entity_id: guest_entity_id,
+                    fake: false,
+                    name: "Boater".into(),
+                },
+            )
+            .unwrap();
             let mut guest = Guest::new(
+                key,
                 Joined {
                     conn: 1,
                     uuid: 1,
@@ -266,7 +297,14 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
             // client the one that drives the boat.
             (guest.vehicle, guest.vehicle_order) = (Some(boat), 1);
             guest.vehicle_good = Some([start.x, start.y, start.z]);
-            game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .push(guest, &mut server.players);
             game.sync_tick_chunks(lp);
             game.server.ticked_entities_through = game.server.next_entity;
             // The driver's client sends the boat two blocks east; the listener

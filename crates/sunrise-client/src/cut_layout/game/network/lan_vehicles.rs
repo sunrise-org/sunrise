@@ -13,6 +13,20 @@ pub(crate) mod controller_tests {
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
     };
 
+    fn rekey(game: &mut sunrise_gameplay::game::ServerGame<'_>, guest: &mut Guest) {
+        guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: guest.is_fake(),
+                name: guest.name.as_str().into(),
+            },
+        )
+        .unwrap();
+    }
+
     fn guest(conn: u32, uuid: u128) -> Guest {
         guest_with_packets(conn, uuid).0
     }
@@ -21,6 +35,7 @@ pub(crate) mod controller_tests {
     fn guest_with_packets(conn: u32, uuid: u128) -> (Guest, mpsc::Receiver<sunrise_sim::lan::Out>) {
         let (tx, rx) = mpsc::channel();
         let mut g = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn,
                 uuid,
@@ -147,8 +162,10 @@ pub(crate) mod controller_tests {
             (driver.vehicle, driver.vehicle_order) = (Some(boat), 1);
             (passenger.vehicle, passenger.vehicle_order) = (Some(boat), 2);
             let (passenger_id, driver_id) = (passenger.entity_id, driver.entity_id);
-            host.hub.guests.push(passenger);
-            host.hub.guests.push(driver);
+            rekey(game, &mut passenger);
+            rekey(game, &mut driver);
+            host.hub.guests.push(passenger, &mut game.server.players);
+            host.hub.guests.push(driver, &mut game.server.players);
 
             let mut seated: Vec<_> = host
                 .hub
@@ -452,7 +469,15 @@ pub(crate) mod controller_tests {
 
         let (mut rider, packets) = guest_with_packets(2, 21);
         (rider.vehicle, rider.vehicle_order) = (Some(horse), 1);
-        game.server.lan.as_mut().unwrap().hub.guests.push(rider);
+        rekey(game, &mut rider);
+        let server = &mut game.server;
+        server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(rider, &mut server.players);
         (horse, packets)
     }
 

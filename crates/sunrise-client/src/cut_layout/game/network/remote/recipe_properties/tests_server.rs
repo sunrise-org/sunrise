@@ -61,8 +61,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
         server.server.world_root = root.to_owned();
         let (tx, rx) = std::sync::mpsc::channel();
         let host = server.server.lan.as_mut().unwrap();
-        host.play.entry(12).or_default();
-        host.hub.update_guest(12, |guest| {
+                host.hub.update_guest(12, |guest| {
             guest.sender = PlayerSender::new(tx, Arc::default());
         });
         server.reload_datapacks(lp, true, &[]).unwrap();
@@ -330,7 +329,6 @@ fn guest_stonecutter_waits_for_deferred_recipe_publication() {
             server.server.world_root = root.to_owned();
             let (tx, rx) = std::sync::mpsc::channel();
             let host = server.server.lan.as_mut().unwrap();
-            host.play.entry(12).or_default();
             host.hub.update_guest(12, |guest| {
                 guest.sender = PlayerSender::new(tx, Arc::default());
             });

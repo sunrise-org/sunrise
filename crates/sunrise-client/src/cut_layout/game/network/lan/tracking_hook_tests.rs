@@ -151,7 +151,25 @@ pub(crate) fn with_two_items(
                         PlayerSender::payload_executor_test_sender(transport.clone());
                     g.sender = sender;
                     readers.push(out);
-                    game.server.lan.as_mut().unwrap().hub.guests.push(g);
+                    g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: g.conn,
+                            uuid: g.uuid,
+                            entity_id: g.entity_id,
+                            fake: g.is_fake(),
+                            name: g.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                    let server = &mut game.server;
+                    server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .push(g, &mut server.players);
                 }
                 let mut items = [0; 2];
                 for (i, x) in [12.5, 4.5].into_iter().enumerate() {
@@ -329,7 +347,7 @@ fn a_leaving_player_hears_its_stops_after_logging_out() {
             let mut host = game.server.lan.take().unwrap();
             // The hub takes a leaving guest out of its list, and what it tracked stops
             // (`Hub::remove_guest`, `PlayerList.remove`), before it reports the leave.
-            let mut gone = host.hub.guests.remove(0);
+            let mut gone = host.hub.guests.remove(0, &mut game.server.players);
             gone.tracker.clear();
             game.server.lan = game.lan_process_events(
                 lp,

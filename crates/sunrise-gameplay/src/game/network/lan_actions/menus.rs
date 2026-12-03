@@ -236,7 +236,8 @@ impl crate::game::ServerGame<'_> {
         }
         // ServerPlayer.openMenu closes the menu that was open.
         let previous_window = self.server.lan.as_ref().and_then(|host| {
-            super::super::native_menus::open_menu_of(host, conn).map(|(window, ..)| window)
+            super::super::native_menus::open_menu_of(host, &self.server.players, conn)
+                .map(|(window, ..)| window)
         });
         self.guest_replace_menu_then(
             lp,
@@ -292,7 +293,12 @@ impl crate::game::ServerGame<'_> {
                 if lp.common.lv.world.block_entities.generation(&pos) != generation {
                     if let Some(container) = previous_window
                         && let Some(host) = game.server.lan.as_mut()
-                        && super::super::native_menus::open_menu_of(host, conn).is_none()
+                        && super::super::native_menus::open_menu_of(
+                            host,
+                            &game.server.players,
+                            conn,
+                        )
+                        .is_none()
                     {
                         host.hub
                             .send_to(conn, &C::ContainerClose(play::ContainerClose { container }));
@@ -304,20 +310,14 @@ impl crate::game::ServerGame<'_> {
                 };
                 // Park the opener's window-0 cursor and build the first contents from
                 // their inventory, even when an open through BlockEntityRef runs in their turn.
+                let mut window_refused = false;
                 let Some(menu_generation) = game.with_own_record(lp, gi, |host, _, world| {
                     if host
                         .hub
                         .open_menu_window(world, conn, menu, title, Some(pos), slots, items, extra)
                         .is_none()
                     {
-                        if let Some(container) = previous_window
-                            && super::super::native_menus::open_menu_of(host, conn).is_none()
-                        {
-                            host.hub.send_to(
-                                conn,
-                                &C::ContainerClose(play::ContainerClose { container }),
-                            );
-                        }
+                        window_refused = true;
                         return None;
                     }
                     host.hub.guests.update(gi, |g| {
@@ -331,6 +331,23 @@ impl crate::game::ServerGame<'_> {
                     });
                     Some(host.hub.guest(conn)?.menu_generation)
                 }) else {
+                    if window_refused
+                        && let Some(container) = previous_window
+                        && let Some(host) = game.server.lan.as_ref()
+                        && super::super::native_menus::open_menu_of(
+                            host,
+                            &game.server.players,
+                            conn,
+                        )
+                        .is_none()
+                    {
+                        game.server
+                            .lan
+                            .as_mut()
+                            .expect("the host was just read")
+                            .hub
+                            .send_to(conn, &C::ContainerClose(play::ContainerClose { container }));
+                    }
                     return Err(MenuOpen::Refused);
                 };
                 Ok(menu_generation)
@@ -639,7 +656,7 @@ impl crate::game::ServerGame<'_> {
             {
                 if window == 0 {
                     game.lan_crafting_removed(lp, conn, Some(0), MenuRemoval::Live);
-                } else if super::super::native_menus::open_menu_of(host, conn)
+                } else if super::super::native_menus::open_menu_of(host, &game.server.players, conn)
                     .is_some_and(|(active, ..)| active == window)
                 {
                     game.guest_replace_menu(lp, conn, tell, |_, _lp| ());
@@ -664,7 +681,7 @@ impl crate::game::ServerGame<'_> {
         let guest = &host.hub.guests[gi];
         let generation = guest.menu_generation;
         let hub_menu = guest.menu.as_ref().map(|menu| (menu.window, menu.slots));
-        let window = super::super::native_menus::open_menu_of(host, conn)
+        let window = super::super::native_menus::open_menu_of(host, &self.server.players, conn)
             .map(|(window, ..)| window)
             .or_else(|| hub_menu.map(|(window, _)| window));
         if let Some(container) = window {
@@ -849,7 +866,8 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
     ) {
         if let Some(window) = self.server.lan.as_ref().and_then(|host| {
-            super::super::native_menus::open_menu_of(host, conn).map(|(window, ..)| window)
+            super::super::native_menus::open_menu_of(host, &self.server.players, conn)
+                .map(|(window, ..)| window)
         }) {
             self.reply_menu_click(
                 lp,

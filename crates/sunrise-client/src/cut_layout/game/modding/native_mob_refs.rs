@@ -418,7 +418,19 @@ pub(crate) mod tests {
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
                 let (tx, _rx) = std::sync::mpsc::channel();
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 20,
+                        uuid: 20,
+                        entity_id: 20,
+                        fake: false,
+                        name: "holder".into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: 20,
                         uuid: 20,
@@ -436,7 +448,13 @@ pub(crate) mod tests {
                     10,
                 );
                 guest.placed = true;
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut game.server.players);
                 let cow = add_mob(game, lp, 12, "minecraft:cow");
                 let other = add_mob(game, lp, 13, "minecraft:cow");
                 lp.common
@@ -993,7 +1011,19 @@ pub(crate) mod tests {
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
                 let (tx, _rx) = mpsc::channel();
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 1,
+                        uuid: 123,
+                        entity_id: 20,
+                        fake: false,
+                        name: "guest".into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: 1,
                         uuid: 123,
@@ -1011,7 +1041,13 @@ pub(crate) mod tests {
                     8,
                 );
                 guest.placed = true;
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut game.server.players);
                 let zombie = game
                     .res
                     .mob_types()

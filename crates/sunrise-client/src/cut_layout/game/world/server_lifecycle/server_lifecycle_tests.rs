@@ -962,7 +962,16 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                 game.level = old;
                 game.level.name = "stopped".into();
                 if interrupted {
-                    game.server.interrupted_turns.push(12);
+                    let key = game
+                        .server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    game.server.players.mark_fault(key);
                 }
                 (old_player, prior_bytes)
             });

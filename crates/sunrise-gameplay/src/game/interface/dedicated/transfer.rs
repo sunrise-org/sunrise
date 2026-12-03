@@ -144,6 +144,9 @@ impl crate::game::ServerGame<'_> {
         if host.hub.transfers.is_none() {
             return json!({ "error": arrivals::OFF });
         }
+        if self.server.players.in_player_action() {
+            return json!({ "error": "busy" });
+        }
         match verb {
             "player-expect" => match self.server.lan.as_mut() {
                 Some(host) => arrivals::expect_request(&mut host.hub, args, Instant::now()),
@@ -157,7 +160,9 @@ impl crate::game::ServerGame<'_> {
             "player-import" => self.player_import(lp, args),
             "player-confirm" => self.player_confirm(lp, args),
             "player-release" => match self.server.lan.as_mut() {
-                Some(host) => arrivals::release_request(&mut host.hub, args),
+                Some(host) => {
+                    arrivals::release_request(&mut host.hub, args, &mut self.server.players)
+                }
                 None => json!({ "error": "the server is not open to players" }),
             },
             other => json!({ "error": format!("unknown request {other:?}") }),
@@ -306,8 +311,9 @@ impl crate::game::ServerGame<'_> {
                 g.advancements = progress;
                 g.advancements_loaded = true;
             }
-            if let Some(stats) = &done.stats {
-                let play = host.play.entry(g.conn).or_default();
+            if let Some(stats) = &done.stats
+                && let Some(play) = self.server.players.get_mut(g.player)
+            {
                 play.common.stats = crate::game::stats::Stats::from_json(stats);
                 play.common.stats.mark_all_dirty();
             }
@@ -378,7 +384,7 @@ impl crate::game::ServerGame<'_> {
         let encode_context = self.attachment_codec_context(lp);
         let host = self.server.lan.as_mut().expect("server host is present");
         let i = host.hub.imported_arrival(uuid, id)?;
-        let g = host.hub.guests.take_for_save(i);
+        let g = host.hub.guests.take_for_save(i, &mut self.server.players);
         let written = sunrise_sim::lan::playerdata::save_now_with_context(
             &g,
             &self.server.world_root,
@@ -393,7 +399,7 @@ impl crate::game::ServerGame<'_> {
         });
         let name = g.name.clone();
         let host = self.server.lan.as_mut().expect("server host is present");
-        host.hub.guests.insert(i, g);
+        host.hub.guests.insert(i, g, &mut self.server.players);
         written?;
         let announced = host.hub.confirm_arrival(uuid, id)?;
         let directory = sunrise_sim::lan::playerdata::directory(&self.server.world_root);
@@ -478,9 +484,10 @@ impl crate::game::ServerGame<'_> {
                 .advancements
                 .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)
         };
-        let stats = host
-            .play
-            .get(&conn)
+        let stats = self
+            .server
+            .players
+            .get(host.hub.guests[i].player)
             .map_or(Value::Null, |p| p.common.stats.to_json());
         let records = arrivals::Records {
             advancements,
@@ -619,7 +626,19 @@ mod tests {
                     true
                 );
                 let (tx, rx) = channel();
+                let held_key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 20,
+                        uuid: HELD_UUID,
+                        entity_id: 20,
+                        fake: false,
+                        name: "Alex".into(),
+                    },
+                )
+                .unwrap();
                 let mut held = Guest::new(
+                    held_key,
                     Joined {
                         conn: 20,
                         uuid: HELD_UUID,
@@ -642,7 +661,7 @@ mod tests {
                 held.center = Some((0, 0));
                 held.tracked_view = Some(((0, 0), 2));
                 held.sent_chunks = [(0, 0)].into_iter().collect();
-                hub.guests.push(held);
+                hub.guests.push(held, &mut game.server.players);
 
                 // In the parked Nether: (2, 0)'s 3×3 lit and resident, and (0, 0); then, between ticks
                 // just before the import, (2, 0) becomes ready against the view at (0, 0).

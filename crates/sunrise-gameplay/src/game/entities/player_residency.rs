@@ -182,11 +182,11 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             }
-            for (&conn, play) in &mut host.play {
-                let Some(index) = host.hub.guests.connection_index(conn) else {
+            for guest in host.hub.guests.iter() {
+                let conn = guest.conn;
+                let Some(play) = self.server.players.get_mut(guest.player) else {
                     continue;
                 };
-                let guest = &host.hub.guests[index];
                 let (owner, source) = play
                     .common
                     .hook
@@ -248,11 +248,10 @@ impl crate::game::ServerGame<'_> {
                     lp.common.pl.hook.as_mut()
                 } else {
                     caster.and_then(|conn| {
+                        let host = self.server.lan.as_ref()?;
                         self.server
-                            .lan
-                            .as_mut()?
-                            .play
-                            .get_mut(&conn)?
+                            .players
+                            .by_conn_mut(host, conn)?
                             .common
                             .hook
                             .as_mut()
@@ -364,7 +363,12 @@ impl crate::game::ServerGame<'_> {
                                 {
                                     return None;
                                 }
-                                host.play.get(&conn)?.common.hook.as_ref()?
+                                self.server
+                                    .players
+                                    .by_conn(host, conn)?
+                                    .common
+                                    .hook
+                                    .as_ref()?
                             };
                         if guest
                             .is_some_and(|guest| hook.caster_generation != guest.residency.join())

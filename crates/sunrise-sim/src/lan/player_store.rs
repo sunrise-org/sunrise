@@ -6,6 +6,106 @@ use std::num::NonZeroU32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlabFull;
 
+/// Whether a `GuestList` row currently carries the record's key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuestLink {
+    Listed,
+    Detached,
+}
+
+/// What a record keeps from its allocation to its retirement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActorIdentity {
+    pub conn: u32,
+    pub uuid: u128,
+    pub entity_id: i32,
+    pub fake: bool,
+    pub name: Box<str>,
+}
+
+/// The hub's view of the owner of the player records: it mints the keys rows carry.
+pub trait PlayerSlab {
+    fn allocate(&mut self, identity: ActorIdentity) -> Result<PlayerKey, SlabFull>;
+    fn is_live(&self, key: PlayerKey) -> bool;
+    fn set_link(&mut self, key: PlayerKey, link: GuestLink);
+    fn link(&self, key: PlayerKey) -> Option<GuestLink>;
+}
+
+/// A slab for fixtures: real generational keys, no records.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Default)]
+pub struct TestSlab(PlayerStore<GuestLink>);
+
+#[cfg(any(test, feature = "test-support"))]
+impl TestSlab {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A fresh live key, not yet listed.
+    pub fn alloc(&mut self) -> PlayerKey {
+        self.0
+            .insert(GuestLink::Detached)
+            .expect("a test slab never fills")
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl PlayerSlab for TestSlab {
+    fn allocate(&mut self, _identity: ActorIdentity) -> Result<PlayerKey, SlabFull> {
+        self.0.insert(GuestLink::Detached)
+    }
+
+    fn is_live(&self, key: PlayerKey) -> bool {
+        self.0.contains(key)
+    }
+
+    fn set_link(&mut self, key: PlayerKey, link: GuestLink) {
+        if let Some(slot) = self.0.get_mut(key) {
+            *slot = link;
+        }
+    }
+
+    fn link(&self, key: PlayerKey) -> Option<GuestLink> {
+        self.0.get(key).copied()
+    }
+}
+
+/// The slab of the running test's thread, for fixtures that build rows apart from the hub.
+#[cfg(test)]
+pub(crate) struct ThreadSlab;
+
+#[cfg(test)]
+thread_local! {
+    static THREAD_SLAB: std::cell::RefCell<TestSlab> = std::cell::RefCell::default();
+}
+
+#[cfg(test)]
+impl ThreadSlab {
+    pub(crate) fn alloc() -> PlayerKey {
+        THREAD_SLAB.with_borrow_mut(TestSlab::alloc)
+    }
+}
+
+#[cfg(test)]
+impl PlayerSlab for ThreadSlab {
+    fn allocate(&mut self, identity: ActorIdentity) -> Result<PlayerKey, SlabFull> {
+        THREAD_SLAB.with_borrow_mut(|slab| slab.allocate(identity))
+    }
+
+    fn is_live(&self, key: PlayerKey) -> bool {
+        THREAD_SLAB.with_borrow(|slab| slab.is_live(key))
+    }
+
+    fn set_link(&mut self, key: PlayerKey, link: GuestLink) {
+        THREAD_SLAB.with_borrow_mut(|slab| slab.set_link(key, link));
+    }
+
+    fn link(&self, key: PlayerKey) -> Option<GuestLink> {
+        THREAD_SLAB.with_borrow(|slab| slab.link(key))
+    }
+}
+
 enum Slot<T> {
     Vacant {
         generation: NonZeroU32,

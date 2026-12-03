@@ -57,7 +57,19 @@ impl Hooks for Probe {
 /// Guest 14 joins the two of `with_guests` (12 and 13, both at 3, 64, 5), standing at `position`.
 fn third_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, position: [f64; 3]) {
     let (tx, _rx) = std::sync::mpsc::channel();
+    let key = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: 14,
+            uuid: 14,
+            entity_id: 14,
+            fake: false,
+            name: "guest14".to_owned().into(),
+        },
+    )
+    .unwrap();
     let mut guest = Guest::new(
+        key,
         Joined {
             conn: 14,
             uuid: 14,
@@ -75,7 +87,13 @@ fn third_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, position: [f64
         10,
     );
     guest.placed = true;
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    game.server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut game.server.players);
 }
 
 /// Runs `test` with the probe listening and three guests, guest 14 standing apart at `FAR`.

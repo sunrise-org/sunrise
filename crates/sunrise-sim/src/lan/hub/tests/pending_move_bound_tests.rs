@@ -1,5 +1,6 @@
 //! `player_move`: how long a report may stay pending, and what ends one early.
 use super::pending_move_tests::*;
+use crate::lan::ThreadSlab;
 
 #[test]
 fn the_20th_tick_is_the_last_that_can_be_ruled_on() {
@@ -96,7 +97,7 @@ fn a_player_who_left_has_nothing_pending_and_a_late_ruling_is_ignored() {
     let mut hub = standing(true, vec![at(0.5)]);
     let conn = hub.guests[0].conn;
     drain(&mut hub);
-    let gone = hub.remove_guest(0, "gone");
+    let gone = hub.remove_guest(0, "gone", &mut ThreadSlab);
     assert!(gone.pending_move.is_some(), "it leaves with the guest");
     hub.resolve_move(conn, true);
     hub.resolve_move(conn, false);

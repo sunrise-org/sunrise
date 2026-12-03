@@ -1167,6 +1167,7 @@ pub mod tests {
         use sunrise_sim::lan::{Joined, PlayerSender};
         let (tx, _rx) = std::sync::mpsc::channel();
         Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn: 1,
                 uuid: 123,

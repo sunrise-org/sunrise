@@ -331,7 +331,19 @@ pub(crate) mod mob_pickup_sync_tests {
         )
         .unwrap();
         let (tx, rx) = mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 1,
+                uuid: 1,
+                entity_id: 1,
+                fake: false,
+                name: "PickupGuest".into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            key,
             Joined {
                 conn: 1,
                 uuid: 1,
@@ -349,7 +361,14 @@ pub(crate) mod mob_pickup_sync_tests {
             2,
         );
         guest.placed = true;
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let server = &mut game.server;
+        server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut server.players);
         rx
     }
 
@@ -450,7 +469,19 @@ pub(crate) mod mob_swing_sync_tests {
         )
         .unwrap();
         let (tx, rx) = mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 1,
+                uuid: 1,
+                entity_id: 1,
+                fake: false,
+                name: "SwingGuest".into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            key,
             Joined {
                 conn: 1,
                 uuid: 1,
@@ -468,7 +499,14 @@ pub(crate) mod mob_swing_sync_tests {
             2,
         );
         guest.placed = true;
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let server = &mut game.server;
+        server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut server.players);
         rx
     }
 

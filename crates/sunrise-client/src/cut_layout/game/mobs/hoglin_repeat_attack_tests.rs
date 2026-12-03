@@ -23,6 +23,31 @@ const NEAR_PIG: &str = "00006093-0000-0000-0000-00000000000d";
 const HOGLIN: &str = "00006093-0000-0000-0000-000000000001";
 const PIG: &str = "00006093-0000-0000-0000-00000000000b";
 
+fn push_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    mut guest: sunrise_sim::lan::guest::Guest,
+) {
+    let server = &mut game.server;
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
+}
+
 fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::ServerGame<'a> {
@@ -513,7 +538,7 @@ fn hoglin_broadcast_obeys_target_cancellation_and_redirection() {
                     let mut placed = guest(conn);
                     placed.loaded = true;
                     placed.position = [if conn == 12 { 4.0 } else { 2.0 }, 64.0, 0.0];
-                    game.server.lan.as_mut().unwrap().hub.guests.push(placed);
+                    push_guest(game, placed);
                 }
                 let attacker_id = game.guest_identity(12).unwrap().1;
                 let attacker = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, attacker_id));
@@ -759,7 +784,20 @@ fn host_with_guest(
         expected: false,
     };
     game.server.next_entity += 1;
+    let key = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: 2,
+            uuid: 2,
+            entity_id: i32::try_from(game.server.next_entity)
+                .expect("fixture entity ID fits the protocol"),
+            fake: false,
+            name: "HoglinGuest".into(),
+        },
+    )
+    .unwrap();
     let mut guest = Guest::new(
+        key,
         joined,
         i32::try_from(game.server.next_entity).expect("fixture entity ID fits the protocol"),
         guest_at,
@@ -767,7 +805,14 @@ fn host_with_guest(
     );
     guest.placed = true;
     guest.loaded = true;
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    let server = &mut game.server;
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
 }
 
 /// On LAN, `Who::Player` is each mob's own player (`mob_players`): a hoglin

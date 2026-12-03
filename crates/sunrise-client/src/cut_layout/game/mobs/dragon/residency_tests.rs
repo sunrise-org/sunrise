@@ -937,7 +937,10 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     Some(123)
                 );
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().play[&1]
+                    game.server
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), 1)
+                        .unwrap()
                         .common
                         .stats
                         .get("killed", "minecraft:ender_dragon"),

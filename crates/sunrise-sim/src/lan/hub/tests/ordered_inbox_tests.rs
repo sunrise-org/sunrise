@@ -45,7 +45,7 @@ fn provider_credit_survives_poll_inbox_and_derived_action_segment() {
     let reserved = provider.stats().reserved_bytes;
     assert!(reserved > 0);
     with_input_context(|ctx| {
-        drop(hub.poll(ctx));
+        drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
         assert_eq!(provider.stats().queued_items, 0);
         assert_eq!(provider.stats().reserved_bytes, reserved);
         let events = hub.drain_packets(ctx);
@@ -69,7 +69,7 @@ fn leaving_physical_guest_keeps_then_discards_its_queued_input_credit() {
         .send(NetEvent::Left(conn, "test departure".into()))
         .unwrap();
     with_input_context(|ctx| {
-        let events = hub.poll(ctx);
+        let events = hub.poll(ctx, &mut crate::lan::ThreadSlab);
         assert!(hub.guests.is_empty());
         assert!(provider.stats().reserved_bytes > 0);
         assert!(
@@ -88,7 +88,7 @@ fn derived_action_replies_wait_for_the_next_frozen_receiving_turn() {
     let provider = hub.lan.shared.events.clone();
     publish_packet(&hub, S::Punch(sunrise_protocol::packets::Empty));
     with_input_context(|ctx| {
-        drop(hub.poll(ctx));
+        drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
         let events = hub.drain_packets(ctx);
         for event in events {
             if matches!(event, HostEvent::Packet(_, _)) {
@@ -99,7 +99,7 @@ fn derived_action_replies_wait_for_the_next_frozen_receiving_turn() {
         assert!(hub.guests[0].inbox.is_empty());
         drop(hub.drain_packets(ctx)); // No new receiving turn, no feedback drain.
         assert_eq!(provider.stats().queued_items, 1);
-        drop(hub.poll(ctx));
+        drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
         drop(hub.drain_packets(ctx));
         assert_eq!(provider.stats().reserved_bytes, 0);
     });
@@ -148,7 +148,7 @@ fn raw_boundary_orders_earlier_actions_callback_effect_and_later_movement() {
         publish_raw(&hub, vec![7]);
         publish_packet(&hub, rotation(30.0));
         with_input_context(|ctx| {
-            drop(hub.poll(ctx));
+            drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
             let tick = hub.ticks;
             let events = hub.drain_packets(ctx);
             assert!(hub.packets_paused());
@@ -191,7 +191,7 @@ fn raw_boundary_orders_earlier_actions_callback_effect_and_later_movement() {
             assert_eq!(hub.guests[0].yaw, 30.0);
             assert_eq!(hub.ticks, tick, "resume must not poll or run maintenance");
             assert_eq!(provider.stats().queued_items, 1);
-            drop(hub.poll(ctx));
+            drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
             drop(hub.drain_packets(ctx));
             assert_eq!(hub.guests[0].yaw, 99.0);
             assert_eq!(provider.stats().reserved_bytes, 0);
@@ -211,7 +211,7 @@ fn raw_resume_initializes_guest_and_ticks_floating_only_once() {
         publish_raw(&hub, vec![1]);
         publish_raw(&hub, vec![2]);
         with_input_context(|ctx| {
-            drop(hub.poll(ctx));
+            drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
             for expected_paused in [true, true, false] {
                 drop(hub.drain_packets(ctx));
                 assert_eq!(hub.packets_paused(), expected_paused);
@@ -238,7 +238,7 @@ fn frozen_movement_does_not_discard_registered_raw_or_consume_later_movement() {
         publish_packet(&hub, rotation(30.0));
         with_input_context(|ctx| {
             let before = hub.guests[0].yaw;
-            drop(hub.poll(ctx));
+            drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
             let events = hub.drain_packets(ctx);
             assert!(events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
             assert_eq!(hub.guests[0].yaw, before);
@@ -263,7 +263,7 @@ fn cancelled_epoch_and_left_physical_connection_never_yield_raw_callbacks() {
         publish_raw(&hub, vec![1]);
         transport.close();
         with_input_context(|ctx| {
-            drop(hub.poll(ctx));
+            drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
             let events = hub.drain_packets(ctx);
             assert!(!events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
             drop(events);
@@ -279,7 +279,7 @@ fn cancelled_epoch_and_left_physical_connection_never_yield_raw_callbacks() {
             .send(NetEvent::Left(conn, "left physical incarnation".into()))
             .unwrap();
         with_input_context(|ctx| {
-            let events = hub.poll(ctx);
+            let events = hub.poll(ctx, &mut crate::lan::ThreadSlab);
             assert!(!events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
             drop(events);
             assert_eq!(provider.stats().reserved_bytes, 0);
@@ -301,7 +301,7 @@ fn large_private_raw_and_thousands_of_tiny_records_use_byte_credit_not_wire_caps
         let reserved = provider.stats().reserved_bytes;
         assert!(transport.reserve_ingress(8 << 20).is_err());
         with_input_context(|ctx| {
-            drop(hub.poll(ctx));
+            drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
             assert_eq!(provider.stats().reserved_bytes, reserved);
             assert_eq!(hub.guests[0].inbox.len(), 2001);
             let first = hub.drain_packets(ctx);
@@ -349,7 +349,7 @@ fn raw_disconnect_rejects_later_input_before_left_notification_is_polled() {
         publish_packet(&hub, rotation(30.0));
         publish_packet(&hub, S::Punch(sunrise_protocol::packets::Empty));
         with_input_context(|ctx| {
-            drop(hub.poll(ctx));
+            drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
             let first = hub.drain_packets(ctx);
             assert!(hub.packets_paused());
             assert_eq!(hub.guests[0].yaw, 10.0);
@@ -406,7 +406,7 @@ fn raw_never_overtakes_deferred_movement_and_cannot_reset_its_next_tick_deferral
                 publish_raw(&hub, vec![1]);
             }
             with_input_context(|ctx| {
-                drop(hub.poll(ctx));
+                drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
                 let first = hub.drain_packets(ctx);
                 assert_eq!(
                     hub.guests[0].yaw, 0.0,
@@ -434,7 +434,7 @@ fn raw_never_overtakes_deferred_movement_and_cannot_reset_its_next_tick_deferral
                 assert!(!hub.packets_paused());
                 assert!(!hub.guests[0].inbox.is_empty());
                 // Only the next receiving/tick turn may apply the deferred move.
-                drop(hub.poll(ctx));
+                drop(hub.poll(ctx, &mut crate::lan::ThreadSlab));
                 let second = hub.drain_packets(ctx);
                 assert_eq!(hub.guests[0].yaw, 10.0);
                 assert_eq!(

@@ -301,7 +301,7 @@ pub(crate) mod tests {
             })
             .unwrap();
             assert_eq!(
-                game.server.lan.as_ref().unwrap().play[&12]
+                game.server.players.by_conn(game.server.lan.as_ref().unwrap(), 12).unwrap()
                     .common
                     .stats
                     .get("custom", "minecraft:fill_cauldron"),

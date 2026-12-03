@@ -214,12 +214,14 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        let Some(host) = self.server.lan.as_mut() else {
+        let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         // ServerGamePacketListenerImpl.tick: the chat and command throttlers
         // decay one a tick, dead or alive.
-        let play = host.play.entry(conn).or_default();
+        let Some(play) = self.server.players.by_conn_mut(host, conn) else {
+            return;
+        };
         play.server.chat_spam = play.server.chat_spam.saturating_sub(1);
         play.server.command_spam = play.server.command_spam.saturating_sub(1);
         play.decay_recipe_checks();
@@ -307,10 +309,12 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         }
-        let Some(host) = self.server.lan.as_mut() else {
+        let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let play = host.play.entry(conn).or_default();
+        let Some(play) = self.server.players.by_conn_mut(host, conn) else {
+            return;
+        };
         // ServerGamePacketListenerImpl.tick's dropSpamThrottler.
         play.server.creative_drops = play.server.creative_drops.saturating_sub(1);
         let using = play.common.using.is_some();
@@ -344,7 +348,9 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };
-            let play = host.play.entry(conn).or_default();
+            let Some(play) = self.server.players.by_conn_mut(host, conn) else {
+                return;
+            };
             play.server.shield_cooldown = play.server.shield_cooldown.saturating_sub(1);
             // ServerItemCooldowns.onCooldownEnded: a finished entry is told to
             // the guest (a duration of 0 removes it).
@@ -364,7 +370,9 @@ impl crate::game::ServerGame<'_> {
                 &g.inventory,
                 g.selected,
             );
-            let play = host.play.entry(conn).or_default();
+            let Some(play) = self.server.players.by_conn_mut(host, conn) else {
+                return;
+            };
             if play.server.attack_item.as_ref() != held {
                 play.server.attack_ticks = 0;
                 play.server.attack_item = held.cloned();
@@ -391,8 +399,10 @@ impl crate::game::ServerGame<'_> {
         let sleeping = host.hub.guests[gi].sleeping;
         // ServerPlayer.doTick's updateScoreForCriteria: the health, food,
         // armor, experience and level objectives follow the guest.
-        let mut recorded =
-            std::mem::take(&mut host.play.entry(conn).or_default().server.score_recorded);
+        let Some(play) = self.server.players.by_conn_mut(host, conn) else {
+            return;
+        };
+        let mut recorded = std::mem::take(&mut play.server.score_recorded);
         let _ = self.as_player_at(lp, gi, conn, |g, lp| {
             // Exercise a panic in a normal borrowed tick, not in player placement.
             crate::game::dedicated::crash_fixture("guest", || {
@@ -413,8 +423,10 @@ impl crate::game::ServerGame<'_> {
             }
             g.record_player_scores(lp, &mut recorded);
         });
-        if let Some(host) = self.server.lan.as_mut() {
-            host.play.entry(conn).or_default().server.score_recorded = recorded;
+        if let Some(host) = self.server.lan.as_ref()
+            && let Some(play) = self.server.players.by_conn_mut(host, conn)
+        {
+            play.server.score_recorded = recorded;
         }
         self.lan_map_updates(lp, conn);
         // A hand-over freezes this player's inventory until its record is released.
@@ -468,9 +480,10 @@ impl crate::game::ServerGame<'_> {
 
         let Some((entity_id, changed)) = self.server.lan.as_ref().and_then(|host| {
             let g = guest_by_hint(&host.hub.guests, gi, conn).filter(|g| host.hub.here(g))?;
-            let last = host
-                .play
-                .get(&conn)
+            let last = self
+                .server
+                .players
+                .get(g.player)
                 .and_then(|play| play.server.last_equipment.as_deref());
             Some((g.entity_id as u32, guest_equipment_changed(g, last)))
         }) else {
@@ -486,7 +499,7 @@ impl crate::game::ServerGame<'_> {
                 .map(|epoch| mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, entity_id)));
             let index = slot as usize;
             let (from, to) = {
-                let Some(host) = self.server.lan.as_mut() else {
+                let Some(host) = self.server.lan.as_ref() else {
                     return;
                 };
                 let Some(g) =
@@ -494,7 +507,9 @@ impl crate::game::ServerGame<'_> {
                 else {
                     break;
                 };
-                let play = host.play.entry(conn).or_default();
+                let Some(play) = self.server.players.get_mut(g.player) else {
+                    return;
+                };
                 let current = guest_equipment_slot(g, slot);
                 let prev = play
                     .server
@@ -519,8 +534,8 @@ impl crate::game::ServerGame<'_> {
             };
             if let Some(living) = living {
                 self.dispatch_living_equipment_change(lp, living, slot, from.as_ref(), to.as_ref());
-                if let Some(host) = self.server.lan.as_mut()
-                    && let Some(play) = host.play.get_mut(&conn)
+                if let Some(host) = self.server.lan.as_ref()
+                    && let Some(play) = self.server.players.by_conn_mut(host, conn)
                 {
                     store_equipment_history(&mut play.server.last_equipment, index, to);
                 }
@@ -617,12 +632,14 @@ impl crate::game::ServerGame<'_> {
                 active_level = Some(dim);
                 // Most players aren't in any of the columns items reach.
                 self.server.pickup_columns = Some(Default::default());
-                if self
-                    .server
-                    .lan
-                    .as_ref()
-                    .is_some_and(|h| h.play.values().any(|p| p.common.hook.is_some()))
-                {
+                if self.server.lan.as_ref().is_some_and(|h| {
+                    h.hub.guests.iter().any(|g| {
+                        self.server
+                            .players
+                            .get(g.player)
+                            .is_some_and(|p| p.common.hook.is_some())
+                    })
+                }) {
                     self.refresh_hook_targets();
                 }
             }
@@ -718,15 +735,12 @@ impl crate::game::ServerGame<'_> {
                 if self.on_server_trip(conn) {
                     continue;
                 }
-                let Some(host) = self.server.lan.as_mut() else {
+                let Some(host) = self.server.lan.as_ref() else {
                     return;
                 };
-                host.play
-                    .entry(conn)
-                    .or_default()
-                    .server
-                    .level_up_sound
-                    .tick();
+                if let Some(play) = self.server.players.by_conn_mut(host, conn) {
+                    play.server.level_up_sound.tick();
+                }
                 if passenger {
                     self.advance_guest_entity_clock(lp, conn);
                 }
@@ -800,24 +814,32 @@ impl crate::game::ServerGame<'_> {
                         .connection_index(conn)
                         .filter(|&i| host.hub.here(&host.hub.guests[i]))
                 {
-                    if let Some((pos, _)) =
-                        host.play.get(&conn).and_then(|play| play.server.digging)
+                    if let Some((pos, _)) = self
+                        .server
+                        .players
+                        .by_conn(host, conn)
+                        .and_then(|play| play.server.digging)
                         && self
                             .common
                             .res
                             .facts()
                             .is_air(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
-                        && let Some(play) = host.play.get_mut(&conn)
+                        && let Some(play) = self.server.players.by_conn_mut(host, conn)
                     {
                         play.server.digging = None;
                         play.common.mining = None;
                     }
-                    let play = host.play.entry(conn).or_default();
-                    let digging = play.server.digging;
-                    if digging.is_some()
-                        || play.common.mining.is_some()
-                        || play.server.destroy_delay > 0
-                    {
+                    let (digging, busy) =
+                        self.server
+                            .players
+                            .by_conn(host, conn)
+                            .map_or((None, false), |play| {
+                                (
+                                    play.server.digging,
+                                    play.common.mining.is_some() || play.server.destroy_delay > 0,
+                                )
+                            });
+                    if digging.is_some() || busy {
                         let _ = self.as_player_at(lp, gi, conn, |g, lp| {
                             if let Some((pos, face)) = digging {
                                 g.server.forced_hit = Some(Hit {
@@ -838,8 +860,8 @@ impl crate::game::ServerGame<'_> {
                         // turned creative keeps its begun dig: `ServerPlayerGameMode.tick`
                         // goes on advancing its feedback whatever the mode (#7119).
                         if digging.is_some()
-                            && let Some(host) = self.server.lan.as_mut()
-                            && let Some(play) = host.play.get_mut(&conn)
+                            && let Some(host) = self.server.lan.as_ref()
+                            && let Some(play) = self.server.players.by_conn_mut(host, conn)
                             && play.common.mining.is_none()
                         {
                             play.server.digging = None;

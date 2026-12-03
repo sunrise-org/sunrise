@@ -2636,7 +2636,7 @@ impl crate::game::ServerGame<'_> {
                 .set_capture_tick(self.common.level_data.game_time);
         }
         // A panic something caught left a game that carried on: its record ends with the tick.
-        self.server.interrupted_turns.clear();
+        self.server.players.clear_faults();
         // `tickRateManager.tick()` once per server tick, before any level
         // (each `ServerLevel.tick` only reads `runsNormally`), and the native
         // `ServerTickStart` before that level work (NeoForge's
@@ -3268,6 +3268,9 @@ impl crate::game::ServerGame<'_> {
             dim != lp.common.lv.dim() && self.server.levels.0.is_parked(dim),
             "close_parked_level closes a parked level"
         );
+        if self.server.players.in_player_action() {
+            return Err(CloseFailure::Busy);
+        }
         let instance = self
             .server
             .levels
@@ -3393,6 +3396,10 @@ impl crate::game::ServerGame<'_> {
     /// The mods hear `dim`'s level close (`LevelEvent.Unload`), once for
     /// each open they heard.
     pub fn native_level_closed(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
+        if self.server.players.in_player_action() {
+            debug_assert!(false, "a level closes between player actions");
+            return;
+        }
         self.remove_level_fake_players(dim.id());
         if let Some(index) = self
             .server
@@ -3428,6 +3435,10 @@ impl crate::game::ServerGame<'_> {
     /// (`MinecraftServer.stopServer`'s `level.close()` loop), in vanilla's
     /// order of its levels: the Overworld, the Nether, the End.
     pub fn close_loaded_levels_for_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        debug_assert!(
+            !self.server.players.in_player_action(),
+            "the server stops between player actions"
+        );
         let dims = self.loaded_level_order(lp);
         for dim in dims {
             // Already closed this stop, wherever the shell now sits.

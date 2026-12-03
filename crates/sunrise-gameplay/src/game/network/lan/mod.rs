@@ -55,11 +55,7 @@ pub struct LanHost {
     /// The mods heard that everyone still here leaves with the server.
     pub players_told_left: bool,
     pub settings: LanSettings,
-    pub play: HashMap<u32, crate::game::server_side::lan_actions_server::PlayerBoxes>,
-    /// The host's (or the console's) boxes while a guest acts.
-    pub(in crate::game) local_player:
-        Option<crate::game::server_side::lan_actions_server::PlayerBoxes>,
-    /// Each guest's menu owners, outside `play` (`as_player` lifts that).
+    /// Each guest's menu owners, by connection.
     pub menus: HashMap<u32, super::lan_menus::GuestMenus>,
     /// Blocks broken this tick (their sound is a level event for the guests).
     pub broken: Vec<[f64; 3]>,
@@ -142,8 +138,8 @@ impl crate::game::ServerGame<'_> {
         let Some(play) = self
             .server
             .lan
-            .as_mut()
-            .and_then(|host| host.play.get_mut(&conn))
+            .as_ref()
+            .and_then(|host| self.server.players.by_conn_mut(host, conn))
         else {
             return;
         };
@@ -167,8 +163,8 @@ impl crate::game::ServerGame<'_> {
             && let Some(play) = self
                 .server
                 .lan
-                .as_mut()
-                .and_then(|host| host.play.get_mut(&conn))
+                .as_ref()
+                .and_then(|host| self.server.players.by_conn_mut(host, conn))
         {
             play.common
                 .stats
@@ -302,9 +298,9 @@ impl crate::game::ServerGame<'_> {
                     "loaded": g.loaded,
                     "game_mode": g.game_mode,
                     // ItemCooldowns: the ticks the shield an axe disabled stays down.
-                    "shield_cooldown": h.play.get(&g.conn).map_or(0, |p| p.server.shield_cooldown),
+                    "shield_cooldown": self.server.players.get(g.player).map_or(0, |p| p.server.shield_cooldown),
                     // The item the server has this guest using: its slot and ticks.
-                    "using": h.play.get(&g.conn).and_then(|p| p.using())
+                    "using": self.server.players.get(g.player).and_then(|p| p.using())
                         .map(|(slot, ticks)| json!({ "slot": slot, "ticks": ticks })),
                     "sneaking": g.sneaking,
                     // The server's Elytra glide (shared flag 7).
@@ -444,8 +440,6 @@ impl crate::game::ServerGame<'_> {
             hub,
             spawn_joins: Vec::new(),
             settings: LanSettings { port, ..settings },
-            play: HashMap::new(),
-            local_player: None,
             menus: HashMap::new(),
             broken: Vec::new(),
             mob_state: HashMap::new(),
@@ -486,6 +480,142 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// A guest the hub reports gone: logout, save, and the end of its session; `None` when the hub is lost.
+    fn depart_guest(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut guest: Box<sunrise_sim::lan::guest::Guest>,
+    ) -> Option<()> {
+        if !guest.participates_online() {
+            let mut host = self.server.lan.take()?;
+            self.cleanup_fake_player(&mut host, &guest);
+            self.server.lan = Some(host);
+            if self.announce_guest_left(&guest) {
+                self.native_player_logged_out(lp, guest.uuid, &guest.name);
+            }
+            return Some(());
+        }
+        let tell_logout = self.announce_guest_left(&guest);
+        // `ServerPlayer.disconnect` ejects passengers and wakes a sleeping player,
+        // then `PlayerList.remove` posts logout at entry (player still listed in
+        // join order so listener edits are saved), then
+        // `ServerLevel.removePlayerImmediately` -> `Player.remove` closes the menu.
+        if guest.placed {
+            let theirs = super::Dim::from_id(&guest.dimension);
+            let origin = self.origin(lp);
+            let removed = self.returning_to(
+                lp,
+                origin,
+                Return::Always,
+                move |g, lp| -> Option<Box<sunrise_sim::lan::guest::Guest>> {
+                    let mut guest = guest;
+                    if let Err(error) = g.enter_level(lp, theirs) {
+                        log::error!(
+                            "Could not remove player {} in {}: {error}",
+                            guest.name,
+                            theirs.id()
+                        );
+                        if tell_logout {
+                            guest = g.native_departing_guest_logout(lp, guest);
+                        }
+                        let held = guest.menu.as_ref().map(|menu| menu.window);
+                        if let Some(menu) = guest.menu.as_mut()
+                            && let Some(closed) = menu.native_removed(
+                                guest.uuid,
+                                guest.menu_generation,
+                                &mut guest.native_menu,
+                                false,
+                            )
+                        {
+                            g.deliver_menu_removed(lp, closed);
+                        }
+                        // The Open a listener heard gets its matching Close before the
+                        // tracked menu is forgotten below.
+                        if let Some(window) = held {
+                            let generation = guest.menu_generation;
+                            guest =
+                                g.native_departing_guest_menu_closed(lp, guest, window, generation);
+                        }
+                    } else {
+                        let (conn, uuid, name, carrier) = (
+                            guest.conn,
+                            guest.uuid,
+                            guest.name.clone(),
+                            guest.entity_id as u32,
+                        );
+                        let asleep = guest.bed.is_some();
+                        guest.disconnect_pending = true;
+                        let host = g.server.lan.as_mut()?;
+                        // Right behind the last of the players listed ahead of them who are still here.
+                        let at = host
+                            .hub
+                            .guests
+                            .iter()
+                            .rposition(|g| guest.listed_behind.contains(&g.conn))
+                            .map_or(0, |i| i + 1);
+                        host.hub.guests.insert(at, *guest, &mut g.server.players);
+                        host.hub.departing = Some(conn);
+                        // A player logging out carries no mob a mod seated on it.
+                        g.eject_player_riders(lp, Some(carrier));
+                        // ServerPlayer.disconnect: stopSleepInBed(true, false).
+                        if asleep && let Some(gi) = g.guest_index(conn) {
+                            g.wake_guest(lp, gi, true, false);
+                        }
+                        if tell_logout {
+                            g.native_player_logged_out(lp, uuid, &name);
+                        }
+                        g.guest_disconnected(lp, conn);
+                        let Some(host) = g.server.lan.as_mut() else {
+                            unreachable!("LanHost dropped inside a tick; closes are deferred")
+                        };
+                        host.hub.departing = None;
+                        let at = host
+                            .hub
+                            .guests
+                            .connection_index(conn)
+                            .expect("a leaving player stays listed while their menu closes");
+                        *guest = host.hub.guests.remove(at, &mut g.server.players);
+                        crate::game::record_departure!(
+                            theirs,
+                            carrier,
+                            "minecraft:player",
+                            Some("unloaded_with_player")
+                        );
+                    }
+                    Some(guest)
+                },
+            );
+            let guest_back = match removed {
+                Ok(g) | Err(LevelGone { value: g, .. }) => g,
+            }?;
+            guest = guest_back;
+        } else if tell_logout {
+            guest = self.native_departing_guest_logout(lp, guest);
+        }
+        self.lan_crafting_left(lp, &mut guest);
+        if guest.joined() {
+            self.award_leave_game(lp, guest.conn, guest.uuid, &guest.name);
+        }
+        // PlayerList.remove: the vehicle it alone rides goes too.
+        self.take_parent_vehicle(lp, &mut guest);
+        self.save_guest(lp, &mut guest);
+        let host = self.server.lan.as_mut()?;
+        host.forget_menus(guest.conn);
+        self.clear_guest_book_connection(guest.conn);
+        // PlayerList.remove after the logout: what it tracked stops (removePairing).
+        for e in guest.tracker.take_events() {
+            self.tell_tracking(lp, guest.uuid, &guest.name, &e);
+        }
+        self.server
+            .lan
+            .as_ref()?
+            .hub
+            .lan
+            .shared
+            .finish_leave(guest.conn);
+        Some(())
+    }
+
     /// The transport close, separate from player callbacks and saves so that
     /// server shutdown can still disconnect after one of those unwinds.
     pub fn lan_disconnect(
@@ -498,6 +628,7 @@ impl crate::game::ServerGame<'_> {
         };
         let had_guests = !host.hub.guests.is_empty();
         host.hub.disconnect_all();
+        self.server.players.close_session();
         if had_guests {
             // Give the network threads a moment to flush the disconnect packets.
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -564,7 +695,7 @@ impl crate::game::ServerGame<'_> {
             if !host.hub.guests[i].participates_in_player_simulation() {
                 continue;
             }
-            let mut g = host.hub.guests.take_for_save(i);
+            let mut g = host.hub.guests.take_for_save(i, &mut self.server.players);
             self.take_parent_vehicle(lp, &mut g);
             if self.save_guest(lp, &mut g) && owner == Some(g.uuid) {
                 owner_saved = true;
@@ -572,7 +703,7 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_mut() else {
                 break;
             };
-            host.hub.guests.insert(i, g);
+            host.hub.guests.insert(i, g, &mut self.server.players);
         }
         // These players are leaving: a menu a closing listener asked for never opens.
         for hold in holds {
@@ -805,7 +936,7 @@ impl crate::game::ServerGame<'_> {
             let Some(uuid) = self.records_uuid(host, guest.uuid) else {
                 continue;
             };
-            if let Some(play) = host.play.get(&guest.conn) {
+            if let Some(play) = self.server.players.get(guest.player) {
                 play.common
                     .stats
                     .write(&sunrise_gameplay_common::stats::player_json(
@@ -844,7 +975,7 @@ impl crate::game::ServerGame<'_> {
                 .advancements
                 .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION),
         )?;
-        if let Some(play) = host.play.get(&guest.conn) {
+        if let Some(play) = self.server.players.get(guest.player) {
             write("stats", &play.common.stats.to_json())?;
         }
         Ok(())
@@ -896,7 +1027,9 @@ impl crate::game::ServerGame<'_> {
             ),
         );
         stats.mark_all_dirty();
-        host.play.entry(conn).or_default().common.stats = stats;
+        if let Some(play) = self.server.players.by_conn_mut(host, conn) {
+            play.common.stats = stats;
+        }
     }
     /// The integrated server's owner into the world's player, for `Level::write`.
     /// Returns the owner's uuid and name when they were stored.
@@ -1733,136 +1866,18 @@ impl crate::game::ServerGame<'_> {
                         self.announce_login(lp, uuid, &name);
                     }
                 }
-                HostEvent::Left(mut guest) => {
-                    if !guest.participates_online() {
-                        let mut host = self.server.lan.take()?;
-                        self.cleanup_fake_player(&mut host, &guest);
-                        self.server.lan = Some(host);
-                        if self.announce_guest_left(&guest) {
-                            self.native_player_logged_out(lp, guest.uuid, &guest.name);
-                        }
-                        continue;
+                HostEvent::Left(guest) => {
+                    let key = guest.player;
+                    self.server.players.depart(key);
+                    let left = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        self.depart_guest(lp, guest)
+                    }));
+                    self.server.players.retire_departed();
+                    match left {
+                        Ok(Some(())) => {}
+                        Ok(None) => return None,
+                        Err(payload) => std::panic::resume_unwind(payload),
                     }
-                    let tell_logout = self.announce_guest_left(&guest);
-                    // `ServerPlayer.disconnect` ejects passengers and wakes a sleeping player,
-                    // then `PlayerList.remove` posts logout at entry (player still listed in
-                    // join order so listener edits are saved), then
-                    // `ServerLevel.removePlayerImmediately` -> `Player.remove` closes the menu.
-                    if guest.placed {
-                        let theirs = super::Dim::from_id(&guest.dimension);
-                        let origin = self.origin(lp);
-                        let removed = self.returning_to(
-                            lp,
-                            origin,
-                            Return::Always,
-                            move |g, lp| -> Option<Box<sunrise_sim::lan::guest::Guest>> {
-                                let mut guest = guest;
-                                if let Err(error) = g.enter_level(lp, theirs) {
-                                    log::error!(
-                                        "Could not remove player {} in {}: {error}",
-                                        guest.name,
-                                        theirs.id()
-                                    );
-                                    if tell_logout {
-                                        guest = g.native_departing_guest_logout(lp, guest);
-                                    }
-                                    let held = guest.menu.as_ref().map(|menu| menu.window);
-                                    if let Some(menu) = guest.menu.as_mut()
-                                        && let Some(closed) = menu.native_removed(
-                                            guest.uuid,
-                                            guest.menu_generation,
-                                            &mut guest.native_menu,
-                                            false,
-                                        )
-                                    {
-                                        g.deliver_menu_removed(lp, closed);
-                                    }
-                                    // The Open a listener heard gets its matching Close before the
-                                    // tracked menu is forgotten below.
-                                    if let Some(window) = held {
-                                        let generation = guest.menu_generation;
-                                        guest = g.native_departing_guest_menu_closed(
-                                            lp, guest, window, generation,
-                                        );
-                                    }
-                                } else {
-                                    let (conn, uuid, name, carrier) = (
-                                        guest.conn,
-                                        guest.uuid,
-                                        guest.name.clone(),
-                                        guest.entity_id as u32,
-                                    );
-                                    let asleep = guest.bed.is_some();
-                                    guest.disconnect_pending = true;
-                                    let host = g.server.lan.as_mut()?;
-                                    // Right behind the last of the players listed ahead of them who are still here.
-                                    let at = host
-                                        .hub
-                                        .guests
-                                        .iter()
-                                        .rposition(|g| guest.listed_behind.contains(&g.conn))
-                                        .map_or(0, |i| i + 1);
-                                    host.hub.guests.insert(at, *guest);
-                                    host.hub.departing = Some(conn);
-                                    // A player logging out carries no mob a mod seated on it.
-                                    g.eject_player_riders(lp, Some(carrier));
-                                    // ServerPlayer.disconnect: stopSleepInBed(true, false).
-                                    if asleep && let Some(gi) = g.guest_index(conn) {
-                                        g.wake_guest(lp, gi, true, false);
-                                    }
-                                    if tell_logout {
-                                        g.native_player_logged_out(lp, uuid, &name);
-                                    }
-                                    g.guest_disconnected(lp, conn);
-                                    let Some(host) = g.server.lan.as_mut() else {
-                                        unreachable!(
-                                            "LanHost dropped inside a tick; closes are deferred"
-                                        )
-                                    };
-                                    host.hub.departing = None;
-                                    let at = host.hub.guests.connection_index(conn).expect(
-                                        "a leaving player stays listed while their menu closes",
-                                    );
-                                    *guest = host.hub.guests.remove(at);
-                                    crate::game::record_departure!(
-                                        theirs,
-                                        carrier,
-                                        "minecraft:player",
-                                        Some("unloaded_with_player")
-                                    );
-                                }
-                                Some(guest)
-                            },
-                        );
-                        let guest_back = match removed {
-                            Ok(g) | Err(LevelGone { value: g, .. }) => g,
-                        }?;
-                        guest = guest_back;
-                    } else if tell_logout {
-                        guest = self.native_departing_guest_logout(lp, guest);
-                    }
-                    self.lan_crafting_left(lp, &mut guest);
-                    if guest.joined() {
-                        self.award_leave_game(lp, guest.conn, guest.uuid, &guest.name);
-                    }
-                    // PlayerList.remove: the vehicle it alone rides goes too.
-                    self.take_parent_vehicle(lp, &mut guest);
-                    self.save_guest(lp, &mut guest);
-                    let host = self.server.lan.as_mut()?;
-                    host.play.remove(&guest.conn);
-                    host.forget_menus(guest.conn);
-                    self.clear_guest_book_connection(guest.conn);
-                    // PlayerList.remove after the logout: what it tracked stops (removePairing).
-                    for e in guest.tracker.take_events() {
-                        self.tell_tracking(lp, guest.uuid, &guest.name, &e);
-                    }
-                    self.server
-                        .lan
-                        .as_ref()?
-                        .hub
-                        .lan
-                        .shared
-                        .finish_leave(guest.conn);
                 }
                 HostEvent::CloseInvalidContainer {
                     conn,
@@ -2079,7 +2094,9 @@ impl crate::game::ServerGame<'_> {
             Self::sync_hub_mod_flags(&mut host.hub);
             let pass = self.server.level_pass;
             let mut events = if pass.first {
-                sunrise_level::spans::time("lan_poll", || host.hub.poll(&mut ctx))
+                sunrise_level::spans::time("lan_poll", || {
+                    host.hub.poll(&mut ctx, &mut self.server.players)
+                })
             } else {
                 Vec::new()
             };
@@ -2849,12 +2866,9 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return;
         };
-        host.play
-            .entry(conn)
-            .or_default()
-            .common
-            .portal_player
-            .cooldown = cooldown;
+        if let Some(play) = self.server.players.by_conn_mut(host, conn) {
+            play.common.portal_player.cooldown = cooldown;
+        }
         self.refresh_parked_guest_protection(conn);
         self.native_player_load_from_file(lp, uuid, &name, &playerdata::directory(&root));
         let Some(host) = self.server.lan.as_mut() else {
@@ -3543,8 +3557,6 @@ impl LanHost {
             hub,
             players_told_left: false,
             spawn_joins: Vec::new(),
-            play: Default::default(),
-            local_player: None,
             menus: Default::default(),
             broken: Default::default(),
             mob_state: Default::default(),
@@ -5053,7 +5065,19 @@ pub(in crate::game) mod tests {
                     game.lan_host(lp, settings, net, config).unwrap();
                     let mut join = |conn: u32| {
                         let (tx, rx) = mpsc::channel();
+                        let key = sunrise_sim::lan::PlayerSlab::allocate(
+                            &mut game.server.players,
+                            sunrise_sim::lan::ActorIdentity {
+                                conn,
+                                uuid: conn as u128,
+                                entity_id: conn as i32,
+                                fake: false,
+                                name: format!("guest{conn}").into(),
+                            },
+                        )
+                        .unwrap();
                         let mut guest = Guest::new(
+                            key,
                             Joined {
                                 conn,
                                 uuid: conn as u128,
@@ -5071,7 +5095,14 @@ pub(in crate::game) mod tests {
                             2,
                         );
                         guest.placed = true;
-                        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                        let server = &mut game.server;
+                        server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .guests
+                            .push(guest, &mut server.players);
                         rx
                     };
                     let (sender, other) = (join(12), join(13));
@@ -5146,8 +5177,7 @@ pub(in crate::game) mod tests {
         });
     }
 
-    /// A guest who left takes its menu owners with it: the hub's leave event (`HostEvent::Left`)
-    /// removes them with the play state, and another guest's stay.
+    /// A guest who left takes its menu owners and its record with it (`HostEvent::Left`), and another guest's stay.
     #[test]
     #[ignore = "daily"]
     fn a_guest_who_left_has_no_menu_owners() {
@@ -5163,17 +5193,20 @@ pub(in crate::game) mod tests {
                 for conn in [12, 13] {
                     *host.menus.entry(conn).or_default().crafting.inventory =
                         Some(Box::new(Menu::new(Kind::Inventory)));
-                    host.play.entry(conn).or_default();
                 }
                 // The hub takes a guest out of its list before it reports the leave.
-                let guest = host.hub.guests.remove(0);
+                let guest = host.hub.guests.remove(0, &mut game.server.players);
                 assert_eq!(guest.conn, 12);
+                let key = guest.player;
                 let event = HostEvent::Left(Box::new(guest));
                 let host = game.server.lan.take().unwrap();
                 game.server.lan = game.lan_process_events(lp, host, [event], &[], [0.5, 64.0, 0.5]);
                 let host = game.server.lan.as_ref().unwrap();
                 assert!(!host.menus.contains_key(&12));
-                assert!(!host.play.contains_key(&12));
+                assert_eq!(
+                    game.server.players.home(key),
+                    crate::game::server_side::players::Home::Gone
+                );
                 assert!(host.menus.contains_key(&13));
                 assert!(matches!(
                     ServerDecisionTarget::admit(game, 12),
@@ -5334,7 +5367,19 @@ pub(in crate::game) mod tests {
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
                 let (tx, _rx) = std::sync::mpsc::channel();
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 12,
+                        uuid: 12,
+                        entity_id: PLAYER,
+                        fake: false,
+                        name: "guest12".into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: 12,
                         uuid: 12,
@@ -5356,7 +5401,14 @@ pub(in crate::game) mod tests {
                 faint_speed.ambient = true;
                 guest.effects.list =
                     vec![faint_speed.clone(), EffectInstance::new("slowness", 600, 0)];
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(guest, &mut server.players);
                 let kind = game
                     .res
                     .mob_types()
@@ -5630,7 +5682,19 @@ pub mod world_spawn_sync_tests {
         )
         .unwrap();
         let (tx, rx) = mpsc::channel();
+        let key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 1,
+                uuid: 1,
+                entity_id: 1,
+                fake: false,
+                name: "SpawnTest".into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            key,
             Joined {
                 conn: 1,
                 uuid: 1,
@@ -5649,7 +5713,14 @@ pub mod world_spawn_sync_tests {
         );
         guest.placed = true;
         guest.dimension = "minecraft:the_nether".into();
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        let server = &mut game.server;
+        server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut server.players);
         rx
     }
 }
@@ -5709,7 +5780,19 @@ mod late_pairing_tests {
                 };
                 game.lan_host(lp, settings, net, config).unwrap();
                 let (tx, rx) = std::sync::mpsc::channel();
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 12,
+                        uuid: 12,
+                        entity_id: 12,
+                        fake: false,
+                        name: "guest12".into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: 12,
                         uuid: 12,
@@ -5742,9 +5825,10 @@ mod late_pairing_tests {
                     .id("minecraft:diamond")
                     .unwrap();
                 {
-                    let host = game.server.lan.as_mut().unwrap();
-                    host.hub.guests.push(guest);
-                    host.states_next_entity = Some(game.server.next_entity);
+                    let server = &mut game.server;
+                    let host = server.lan.as_mut().unwrap();
+                    host.hub.guests.push(guest, &mut server.players);
+                    host.states_next_entity = Some(server.next_entity);
                 }
                 let world = &mut lp.common.lv.world;
                 if !world.chunks.contains_key(&(0, 0)) {
@@ -5968,7 +6052,19 @@ pub(in crate::game) mod merchant_packet_tests {
                     game.loop_context.clone(),
                 );
                 let (tx, rx) = mpsc::channel();
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: 1,
+                        uuid: 2,
+                        entity_id: 1,
+                        fake: false,
+                        name: "Test".into(),
+                    },
+                )
+                .unwrap();
                 let mut guest = Guest::new(
+                    key,
                     Joined {
                         conn: 1,
                         uuid: 2,
@@ -5996,7 +6092,7 @@ pub(in crate::game) mod merchant_packet_tests {
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 }
                 guest.inventory[0] = Some(sunrise_items::items::ItemStack::new("minecraft:emerald", 8));
-                hub.guests.push(guest);
+                hub.guests.push(guest, &mut game.server.players);
                 game.server.lan = Some(super::LanHost {
                     hub,
                     spawn_joins: Vec::new(),
@@ -6006,8 +6102,6 @@ pub(in crate::game) mod merchant_packet_tests {
                         guest_commands: false,
                         force_game_mode: false,
                     },
-                    play: Default::default(),
-                    local_player: None,
                     menus: Default::default(),
                     broken: Default::default(),
                     mob_state: Default::default(),
@@ -6374,7 +6468,25 @@ pub(in crate::game) mod merchant_packet_tests {
                             if case.starts_with("sound-replaces-suspended-menu") {
                                 let mut inner = sunrise_gameplay_common::game::server_side::native_item_places::tests::guest(2);
                                 inner.dimension = "minecraft:overworld".into();
-                                game.server.lan.as_mut().unwrap().hub.guests.push(inner);
+                                inner.player = sunrise_sim::lan::PlayerSlab::allocate(
+                                    &mut game.server.players,
+                                    sunrise_sim::lan::ActorIdentity {
+                                        conn: inner.conn,
+                                        uuid: inner.uuid,
+                                        entity_id: inner.entity_id,
+                                        fake: inner.is_fake(),
+                                        name: inner.name.as_str().into(),
+                                    },
+                                )
+                                .unwrap();
+                                let server = &mut game.server;
+                                server
+                                    .lan
+                                    .as_mut()
+                                    .unwrap()
+                                    .hub
+                                    .guests
+                                    .push(inner, &mut server.players);
                                 game.as_player(lp, 1, |game, lp| {
                                     game.as_player(lp, 2, |game, lp| {
                                         // A player-owned event (such as a cloud) can refresh prices

@@ -91,8 +91,10 @@ impl crate::game::ServerGame<'_> {
         } else {
             host.hub.chat_spam_threshold
         };
-        let uuid = host.hub.guests[i].uuid;
-        let play = host.play.entry(conn).or_default();
+        let (uuid, key) = (host.hub.guests[i].uuid, host.hub.guests[i].player);
+        let Some(play) = self.server.players.get_mut(key) else {
+            return;
+        };
         let count = if command {
             &mut play.server.command_spam
         } else {

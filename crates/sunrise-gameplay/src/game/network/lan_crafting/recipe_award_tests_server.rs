@@ -57,7 +57,13 @@ fn a_guest_crafting_take_teaches_the_recipe_and_counts_what_it_asked_for() {
             guest.recipes_unlocked.iter().any(|r| r == PLANKS),
             "the client hears of it (the toast)"
         );
-        let stats = &host.play.get(&conn).expect("the guest").common.stats;
+        let stats = &game
+            .server
+            .players
+            .by_conn(host, conn)
+            .expect("the guest")
+            .common
+            .stats;
         assert_eq!(stats.get("crafted", PLANKS), 2, "removeCount: half of four");
     });
 }

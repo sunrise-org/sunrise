@@ -1647,7 +1647,7 @@ fn hash_guest(
         .server
         .lan
         .as_ref()
-        .and_then(|host| host.play.get(&p.conn));
+        .and_then(|host| game.server.players.by_conn(host, p.conn));
     row.value("guest_play", play.is_some());
     if let Some(play) = play {
         row.value(

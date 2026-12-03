@@ -58,7 +58,11 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         // A refresh can run during the buyer's loan; it never mutates their stats.
-        let stats = host.play.get(&conn).map(|play| play.common.stats.clone());
+        let stats = self
+            .server
+            .players
+            .get(g.player)
+            .map(|play| play.common.stats.clone());
         let progress = g.advancements.clone();
         let changed = g.advancements_changed.clone();
         let unlocked = g.recipes_unlocked.clone();

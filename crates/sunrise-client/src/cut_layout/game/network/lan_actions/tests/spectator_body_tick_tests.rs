@@ -49,7 +49,10 @@ pub(crate) fn pearl_left(game: &sunrise_gameplay::game::ServerGame<'_>) -> Vec<i
         .guests
         .iter()
         .map(|g| {
-            host.play[&g.conn]
+            game.server
+                .players
+                .by_conn(host, g.conn)
+                .unwrap()
                 .common
                 .cooldowns
                 .remaining()
@@ -86,20 +89,16 @@ fn a_spectator_touching_an_unloaded_chunk_skips_its_tick_and_its_hooks() {
                 let edge = placed(3, 15.5, SPECTATOR);
                 // A survival player touching the same unloaded chunk still ticks.
                 let survivor_at_edge = placed(4, 15.5, 0);
-                game.server.lan.as_mut().unwrap().hub.guests.extend([
-                    survivor,
-                    watcher,
-                    edge,
-                    survivor_at_edge,
-                ]);
+                for guest in [survivor, watcher, edge, survivor_at_edge] {
+                    crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
+                        game, guest,
+                    );
+                }
                 for conn in 1..=4 {
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .by_conn_mut(game.server.lan.as_ref().unwrap(), conn)
                         .unwrap()
-                        .play
-                        .entry(conn)
-                        .or_default()
                         .common
                         .cooldowns
                         .add("minecraft:ender_pearl".into(), 5);
@@ -176,13 +175,29 @@ fn a_dead_spectator_touching_an_unloaded_chunk_does_not_tick_its_death() {
                     g.dead = true;
                     g
                 };
-                game.server
+                let mut first = dead(1, 8.5);
+                let mut second = dead(2, 15.5);
+                for g in [&mut first, &mut second] {
+                    g.player = sunrise_sim::lan::PlayerSlab::allocate(
+                        &mut game.server.players,
+                        sunrise_sim::lan::ActorIdentity {
+                            conn: g.conn,
+                            uuid: g.uuid,
+                            entity_id: g.entity_id,
+                            fake: g.is_fake(),
+                            name: g.name.as_str().into(),
+                        },
+                    )
+                    .unwrap();
+                }
+                let server = &mut game.server;
+                server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .extend([dead(1, 8.5), dead(2, 15.5)]);
+                    .extend([first, second], &mut server.players);
                 let death_times = |game: &sunrise_gameplay::game::ServerGame<'_>| -> Vec<u32> {
                     let host = game.server.lan.as_ref().unwrap();
                     host.hub.guests.iter().map(|g| g.death_time).collect()
@@ -231,13 +246,11 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                 let switcher = placed(2, 8.5, 0);
                 assert!(spectator.motion.is_none());
                 assert!(switcher.motion.is_none());
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .extend([spectator, switcher]);
+                for guest in [spectator, switcher] {
+                    crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
+                        game, guest,
+                    );
+                }
 
                 // Initialized from a spectator join without priming motion flags by hand.
                 game.as_player(lp, 1, |_g, lp| {

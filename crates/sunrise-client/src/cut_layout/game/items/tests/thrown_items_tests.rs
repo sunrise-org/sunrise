@@ -191,9 +191,21 @@ fn a_pickup_pitch_is_not_drawn_from_the_levels_random() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 let at = [3.0, 64.0, 5.0];
-                let (listener, rx) = guest(14, 14, at);
-                let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.guests.push(listener);
+                let (mut listener, rx) = guest(14, 14, at);
+                let server = &mut game.server;
+                listener.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: listener.conn,
+                        uuid: listener.uuid,
+                        entity_id: listener.entity_id,
+                        fake: listener.is_fake(),
+                        name: listener.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                let hub = &mut server.lan.as_mut().unwrap().hub;
+                hub.guests.push(listener, &mut server.players);
                 let C::Sound(pickup) =
                     hub.sound_packet("minecraft:entity.item.pickup", at, 0.2, 2.0, 7, 0)
                 else {

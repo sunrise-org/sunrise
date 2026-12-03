@@ -86,7 +86,19 @@ pub(crate) fn host(
     game.server.next_entity += 1;
     let guest_id = game.server.next_entity;
     let (tx, _rx) = mpsc::channel();
+    let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: 2,
+            uuid: 2,
+            entity_id: guest_id as i32,
+            fake: false,
+            name: "KnotGuest".into(),
+        },
+    )
+    .unwrap();
     let mut guest = Guest::new(
+        guest_key,
         Joined {
             conn: 2,
             uuid: 2,
@@ -105,5 +117,11 @@ pub(crate) fn host(
     );
     guest.placed = true;
     guest.loaded = true;
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    game.server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut game.server.players);
 }

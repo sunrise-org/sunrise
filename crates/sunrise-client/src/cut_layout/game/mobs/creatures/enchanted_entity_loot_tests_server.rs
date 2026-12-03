@@ -16,6 +16,31 @@ use {
     sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
 };
 
+fn push_guest(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    mut guest: sunrise_sim::lan::guest::Guest,
+) {
+    let server = &mut game.server;
+    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: guest.conn,
+            uuid: guest.uuid,
+            entity_id: guest.entity_id,
+            fake: guest.is_fake(),
+            name: guest.name.as_str().into(),
+        },
+    )
+    .unwrap();
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
+}
+
 /// A draw the listener makes from the level's random during `/loot ... kill`
 /// stays made: the roll's sequence is its own, and the level random moves.
 #[test]
@@ -83,7 +108,7 @@ fn a_kills_loot_uses_the_level_a_mod_answers() {
             game.with_turn(|game, lp| {
                 game.load_server_loot();
                 open_to_lan(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(5));
+                push_guest(game, guest(5));
                 // The mobs' ids, clear of the guest's.
                 game.server.next_entity = 1000;
                 game.as_player(lp, 5, |_g, lp| {
@@ -243,7 +268,7 @@ fn loot_kill_asks_with_the_commands_source_as_the_attacker() {
                 game.load_server_loot();
                 game.set_allow_commands(true);
                 open_to_lan(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(5));
+                push_guest(game, guest(5));
                 game.server.next_entity = 1000;
                 let victim = zombie(game, lp, Damage::mob(0, [0.0; 3]));
                 lp.common.lv.entities.mobs.last_mut().unwrap().health = 20.0;

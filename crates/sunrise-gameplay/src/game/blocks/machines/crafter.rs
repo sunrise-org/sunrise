@@ -378,7 +378,19 @@ pub(in crate::game) mod tests {
                 removed: false,
                 slot_changed_seen: None,
             });
-            game.server.lan.as_mut().unwrap().hub.guests.push(player);
+            player.player = sunrise_sim::lan::PlayerSlab::allocate(
+                &mut game.server.players,
+                sunrise_sim::lan::ActorIdentity {
+                    conn: player.conn,
+                    uuid: player.uuid,
+                    entity_id: player.entity_id,
+                    fake: player.is_fake(),
+                    name: player.name.as_str().into(),
+                },
+            )
+            .unwrap();
+            let lan = game.server.lan.as_mut().unwrap();
+            lan.hub.guests.push(player, &mut game.server.players);
             lp.common.lv.world.modified.clear();
 
             game.lan_crafter_slot_state(lp, 1, 1, 3, true);

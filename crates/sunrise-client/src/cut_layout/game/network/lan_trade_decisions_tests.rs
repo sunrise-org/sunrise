@@ -1219,7 +1219,10 @@ pub(crate) fn dirt(game: &sunrise_gameplay::game::ServerGame<'_>) -> u32 {
     count(game.server.lan.as_ref().unwrap().hub.guests[0].inventory[20].as_ref())
 }
 pub(crate) fn stat(game: &sunrise_gameplay::game::ServerGame<'_>) -> i32 {
-    game.server.lan.as_ref().unwrap().play[&12]
+    game.server
+        .players
+        .by_conn(game.server.lan.as_ref().unwrap(), 12)
+        .unwrap()
         .common
         .stats
         .values

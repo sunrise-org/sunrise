@@ -112,7 +112,19 @@ fn game(
         // Reserve the manually installed guest in the shared runtime ID allocator.
         game.server.next_entity = game.server.next_entity.max(2);
         let (tx, _rx) = mpsc::channel();
+        let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
+            &mut game.server.players,
+            sunrise_sim::lan::ActorIdentity {
+                conn: 2,
+                uuid: 2,
+                entity_id: 2,
+                fake: false,
+                name: GUEST.into(),
+            },
+        )
+        .unwrap();
         let mut guest = Guest::new(
+            guest_key,
             Joined {
                 conn: 2,
                 uuid: 2,
@@ -135,7 +147,13 @@ fn game(
         let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
         sword.data_mut().enchantments = vec![("minecraft:looting".into(), 3)];
         guest.inventory[0] = Some(sword);
-        game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .push(guest, &mut game.server.players);
         lp.common.pl.player.as_mut().unwrap().position = Vec3::new(4.5, 100.0, 4.5);
         lp.common.pl.inventory[lp.common.pl.selected] =
             Some(ItemStack::new("minecraft:diamond_sword", 1));

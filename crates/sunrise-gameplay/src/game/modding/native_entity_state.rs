@@ -293,7 +293,7 @@ impl crate::game::ServerGame<'_> {
             // The acting guest's state is in place for its turn (the entry of `guest_turn`).
             Target::Player => return Some(lp.common.pl.portal_player.cooldown),
             Target::Guest(conn) => {
-                let play = self.server.lan.as_ref()?.play.get(&conn);
+                let play = self.server.players.by_conn(self.server.lan.as_ref()?, conn);
                 return Some(play.map_or(0, |p| p.common.portal_player.cooldown));
             }
             Target::Falling(id) => {

@@ -965,7 +965,17 @@ pub(in crate::game) mod families {
                 lp.common.lv.entities.mobs.push(horse);
                 game.lan_open_mount(lp, 12, 60);
                 let host = game.server.lan.as_ref().unwrap();
-                window.set(host.play[&12].server.mount_window.as_ref().unwrap().window);
+                window.set(
+                    game.server
+                        .players
+                        .by_conn(host, 12)
+                        .unwrap()
+                        .server
+                        .mount_window
+                        .as_ref()
+                        .unwrap()
+                        .window,
+                );
             },
             |game, lp, _| game.lan_guest_packet(lp, 12, packet(window.get(), 1)),
             // The stone is no horse armor: the slot refuses it and the cursor keeps it.
@@ -1069,7 +1079,10 @@ pub(in crate::game) mod families {
                 let open = |game: &mut crate::game::ServerGame<'_>, lp: &mut ServerTurn, id| {
                     game.lan_open_mount(lp, 12, id);
                     let _ = menu_packets();
-                    game.server.lan.as_ref().unwrap().play[&12]
+                    game.server
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                        .unwrap()
                         .server
                         .mount_window
                         .as_ref()
@@ -2469,7 +2482,11 @@ pub mod item_part_tests {
                     horse.extra.tame = true;
                     lp.common.lv.entities.mobs.push(horse);
                     game.lan_open_mount(lp, 12, 62);
-                    let mount_win = game.server.lan.as_ref().unwrap().play[&12]
+                    let mount_win = game
+                        .server
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                        .unwrap()
                         .server
                         .mount_window
                         .as_ref()

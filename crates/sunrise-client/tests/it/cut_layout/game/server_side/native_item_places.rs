@@ -61,6 +61,29 @@ pub(crate) mod tests {
 
     use sunrise_sim::lan::PlayerSender;
 
+    /// Register `guest`'s record in the game's players and list the guest.
+    fn push_guest(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        mut guest: sunrise_sim::lan::guest::Guest,
+    ) {
+        guest.player = game
+            .server
+            .players
+            .allocate_with(
+                sunrise_sim::lan::ActorIdentity {
+                    conn: guest.conn,
+                    uuid: guest.uuid,
+                    entity_id: guest.entity_id,
+                    fake: guest.is_fake(),
+                    name: guest.name.as_str().into(),
+                },
+                Default::default(),
+            )
+            .unwrap();
+        let hub = &mut game.server.lan.as_mut().unwrap().hub;
+        hub.guests.push(guest, &mut game.server.players);
+    }
+
     /// `EntityType.getDimensions()` before any entity exists: zombie 0.6 x 1.95 with eyes at 1.74,
     /// cow 0.9 x 1.4 with eyes at 1.3, `zombie` as `minecraft:zombie`, nothing for a type that
     /// does not exist.
@@ -104,7 +127,7 @@ pub(crate) mod tests {
                 open_to_lan(game, lp);
                 let mut player = guest(1);
                 player.inventory[3] = Some(ItemStack::new("minecraft:paper", 16));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let host_before = lp.common.pl.inventory.clone();
                 let dropped_before = lp.common.lv.entities.dropped.len();
                 let inventory = |game: &sunrise_gameplay::game::ServerGame<'_>| {
@@ -216,7 +239,7 @@ pub(crate) mod tests {
                 player.selected = 3;
                 player.inventory[3] = Some(ItemStack::new("minecraft:paper", 16));
                 player.inventory[1] = Some(ItemStack::new("minecraft:paper", 16));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let inventory = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                     game.server.lan.as_ref().unwrap().hub.guests[0]
                         .inventory
@@ -266,7 +289,7 @@ pub(crate) mod tests {
                 let mut actor = guest(2);
                 actor.selected = 1;
                 actor.inventory[1] = Some(ItemStack::new("minecraft:paper", 16));
-                game.server.lan.as_mut().unwrap().hub.guests.push(actor);
+                push_guest(game, actor);
                 let hand = ItemPlace::PlayerHand {
                     player: 123,
                     hand: Hand::Main,
@@ -362,7 +385,7 @@ pub(crate) mod tests {
                 let mut player = guest(1);
                 player.inventory[0] = Some(ItemStack::new("minecraft:bucket", 3));
                 player.inventory[5] = Some(ItemStack::new("minecraft:lava_bucket", 1));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let slot = |slot| ItemPlace::PlayerSlot { player: 123, slot };
                 // Up to a bucket from the cauldron at `at` into the bucket in `slot`, or back.
                 let moved = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -438,7 +461,7 @@ pub(crate) mod tests {
                 open_to_lan(game, lp);
                 let mut guest = guest(1);
                 guest.inventory[0] = Some(ItemStack::new("minecraft:bucket", 3));
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+                push_guest(game, guest);
                 let host_before = lp.common.pl.inventory.clone();
                 let guest_inventory = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                     game.server.lan.as_ref().unwrap().hub.guests[0]
@@ -490,7 +513,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                push_guest(game, guest(1));
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let items = host
@@ -528,7 +551,7 @@ pub(crate) mod tests {
                 viewer.loaded = true;
                 viewer.load_timeout = 0;
                 viewer.sent_chunks.insert((0, 0));
-                game.server.lan.as_mut().unwrap().hub.guests.push(viewer);
+                push_guest(game, viewer);
 
                 // With no tickets every chunk is entity-ticking; the zombie must lie outside that
                 // range for the tracker to describe it idle (`ChunkMap.tick`).
@@ -764,13 +787,7 @@ pub(crate) mod tests {
                 open_to_lan(game, lp);
                 let mut player_guest = guest(1);
                 player_guest.carried = Some(ItemStack::new("minecraft:paper", 16));
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .push(player_guest);
+                push_guest(game, player_guest);
                 let player = game.player(lp, 123).unwrap();
                 let menu = game.player_container_menu(lp, player).unwrap();
                 let cursor = menu.cursor();
@@ -1036,13 +1053,7 @@ pub(crate) mod tests {
                 let mut player_guest = guest(1);
                 player_guest.sender = PlayerSender::new(tx, Arc::default());
                 player_guest.carried = Some(ItemStack::new("minecraft:stick", 1));
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .push(player_guest);
+                push_guest(game, player_guest);
 
                 // Sync initial inventory + cursor; subsequent tick sync sends no SetCursorItem.
                 game.server.lan.as_mut().unwrap().hub.send_inventory(0);
@@ -1375,13 +1386,7 @@ pub(crate) mod tests {
                 player_guest.sender = PlayerSender::new(tx, Arc::default());
                 let plain_paper = Some(ItemStack::new("minecraft:paper", 4));
                 player_guest.carried = plain_paper.clone();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .push(player_guest);
+                push_guest(game, player_guest);
                 game.server.lan.as_mut().unwrap().hub.send_inventory(0);
                 let _ = drain_packets(&rx);
 
@@ -1590,7 +1595,7 @@ pub(crate) mod tests {
                     player: 123,
                     slot: 3,
                 };
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
 
                 let name = Tag::String("live contents".into());
                 game.storage_transaction(lp, |host, lp, tx| {
@@ -1672,7 +1677,7 @@ pub(crate) mod tests {
                 let original = encode_extra_components(&banner).unwrap();
                 let mut player = guest(1);
                 player.inventory[3] = Some(banner);
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let place = ItemPlace::PlayerSlot {
                     player: 123,
                     slot: 3,
@@ -2371,7 +2376,7 @@ pub(crate) mod tests {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
                         open_to_lan(game, lp);
-                        game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                        push_guest(game, guest(1));
                         let slot = ItemPlace::PlayerSlot {
                             player: 123,
                             slot: 3,
@@ -2461,7 +2466,7 @@ pub(crate) mod tests {
                 map.data_mut().map_post_processing = Some(0);
                 let mut player = guest(1);
                 player.inventory[3] = Some(map.clone());
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
 
                 assert_eq!(
                     sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
@@ -2497,7 +2502,7 @@ pub(crate) mod tests {
                 let mut player = guest(1);
                 player.game_mode = 1;
                 player.inventory[0] = Some(ItemStack::new("minecraft:stick", 60));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let items = host
@@ -2570,7 +2575,7 @@ pub(crate) mod tests {
                     .enchantments
                     .push(("minecraft:binding_curse".into(), 1));
                 player.armor[0] = Some(helmet.clone());
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let items = host
@@ -2613,7 +2618,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                push_guest(game, guest(1));
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let items = host
@@ -2727,11 +2732,8 @@ pub(crate) mod tests {
                 let conn = guest.conn;
                 assert_eq!(
                     game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .play
-                        .get(&conn)
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), conn)
                         .unwrap()
                         .common
                         .stats
@@ -2759,11 +2761,8 @@ pub(crate) mod tests {
                 assert_eq!(game.map(source + 1).unwrap().scale, 1);
                 assert_eq!(
                     game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .play
-                        .get(&conn)
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), conn)
                         .unwrap()
                         .common
                         .stats
@@ -2792,11 +2791,8 @@ pub(crate) mod tests {
                 );
                 assert_eq!(
                     game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .play
-                        .get(&conn)
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), conn)
                         .unwrap()
                         .common
                         .stats
@@ -3187,7 +3183,10 @@ pub(crate) mod tests {
                 assert_eq!(game.map(source + 1).unwrap().scale, 2);
                 assert_eq!(game.map(source).unwrap().scale, 1);
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().play[&12]
+                    game.server
+                        .players
+                        .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                        .unwrap()
                         .common
                         .stats
                         .get("crafted", "minecraft:filled_map"),
@@ -3230,11 +3229,8 @@ pub(crate) mod tests {
                 assert_eq!(game.peek_map_id(), source + 1);
                 let crafted = game
                     .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .play
-                    .get(&12)
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
                     .map_or(0, |play| {
                         play.common.stats.get("crafted", "minecraft:filled_map")
                     });
@@ -3309,7 +3305,10 @@ pub(crate) mod tests {
                     assert!(game.map(source + 1).is_none());
                     assert_eq!(game.peek_map_id(), source + 1);
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().play[&12]
+                        game.server
+                            .players
+                            .by_conn(game.server.lan.as_ref().unwrap(), 12)
+                            .unwrap()
                             .common
                             .stats
                             .get("crafted", "minecraft:filled_map"),
@@ -3359,11 +3358,8 @@ pub(crate) mod tests {
                 assert_eq!(game.peek_map_id(), source + 1);
                 let crafted = game
                     .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .play
-                    .get(&12)
+                    .players
+                    .by_conn(game.server.lan.as_ref().unwrap(), 12)
                     .map_or(0, |play| {
                         play.common.stats.get("crafted", "minecraft:filled_map")
                     });
@@ -3393,8 +3389,8 @@ pub(crate) mod tests {
                     game.level_set_block(lp, level, [0, 64, 0], chest.unwrap(), flags),
                     Ok(true)
                 );
+                push_guest(game, guest(1));
                 let host = game.server.lan.as_mut().unwrap();
-                host.hub.guests.push(guest(1));
                 let title = sunrise_core::nbt::Tag::String("chest".into());
                 host.hub.open_container(
                     &lp.common.lv.world,
@@ -3500,7 +3496,7 @@ pub(crate) mod tests {
                 );
                 let mut player = guest(1);
                 player.inventory[8] = Some(ItemStack::new("minecraft:stick", 4));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let title = sunrise_core::nbt::Tag::String("chest".into());
                 game.server.lan.as_mut().unwrap().hub.open_container(
                     &lp.common.lv.world,
@@ -3552,7 +3548,7 @@ pub(crate) mod tests {
                 open_to_lan(game, lp);
                 let mut player = guest(1);
                 player.craft_result = Some(ItemStack::new("minecraft:oak_planks", 4));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let menu = menu_of(game, lp);
                 // `InventoryMenu`: 0 the result, 5 the head, 8 the feet.
                 let (result, head, feet) = (
@@ -3583,7 +3579,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                push_guest(game, guest(1));
                 let menu = menu_of(game, lp);
                 let grid = ItemPlace::MenuSlot { menu, slot: 1 };
                 let log = ItemResource::of(
@@ -3628,7 +3624,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                push_guest(game, guest(1));
                 let title = sunrise_core::nbt::Tag::String("shop".into());
                 let open =
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -3684,7 +3680,7 @@ pub(crate) mod tests {
                     game.level_set_block(lp, level, [0, 64, 0], furnace.unwrap(), flags),
                     Ok(true)
                 );
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                push_guest(game, guest(1));
                 game.server.lan.as_mut().unwrap().hub.open_container(
                     &lp.common.lv.world,
                     1,
@@ -3726,7 +3722,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                push_guest(game, guest(1));
                 let stale = menu_of(game, lp);
                 let title = sunrise_core::nbt::Tag::String("new".into());
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
@@ -3764,7 +3760,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                game.server.lan.as_mut().unwrap().hub.guests.push(guest(1));
+                push_guest(game, guest(1));
                 let menu = menu_of(game, lp);
                 let (grid, other) = (
                     ItemPlace::MenuSlot { menu, slot: 1 },
@@ -3810,7 +3806,7 @@ pub(crate) mod tests {
                 player.inventory[4] = Some(ItemStack::new("minecraft:stick", 60));
                 player.inventory[7] = Some(ItemStack::new("minecraft:stick", 10));
                 player.inventory[2] = Some(ItemStack::new("minecraft:stone", 1));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let before = inventories(game);
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
@@ -4163,7 +4159,7 @@ pub(crate) mod tests {
                 player.dead = true;
                 player.health = 0.0;
                 player.carried = Some(paper.clone());
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
 
                 let menu = menu_of(game, lp);
                 let cursor = ItemPlace::PlayerCursor { menu };
@@ -4474,7 +4470,7 @@ pub(crate) mod tests {
                 // A guest standing in the same cell, and no pig anywhere.
                 let mut player = guest(1);
                 player.position = [0.5, 63.0, 0.5];
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let player = host.entity(20).unwrap();
@@ -4947,7 +4943,7 @@ pub(crate) mod tests {
                 open_to_lan(game, lp);
                 let mut player = guest(1);
                 player.inventory[0] = Some(ItemStack::new("minecraft:bucket", 10));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let api = |name, count| ItemStack::new(name, count).try_into_api().unwrap();
                 let bucket = api("minecraft:bucket", 1);
                 let buckets = ItemResource::of(&bucket);
@@ -5218,7 +5214,7 @@ pub(crate) mod tests {
                 let level = with_cauldron(game, lp);
                 let mut player = guest(1);
                 player.inventory[0] = Some(ItemStack::new("minecraft:bucket", 16));
-                game.server.lan.as_mut().unwrap().hub.guests.push(player);
+                push_guest(game, player);
                 let slot = ItemPlace::PlayerSlot {
                     player: 123,
                     slot: 0,

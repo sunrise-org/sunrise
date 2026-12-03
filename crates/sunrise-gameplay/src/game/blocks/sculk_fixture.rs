@@ -464,27 +464,27 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.creative = lp.common.pl.mode == GameMode::Creative;
         let mut player = PlayerMotion::new(self.common.motion, Vec3::new(at[0], at[1], at[2]));
         player.spectator = lp.common.pl.mode == GameMode::Spectator;
-        lp.common.pl.player = Some(Box::new(player));
+        self.with_console_body(lp, Box::new(player), |game, lp| -> Result<String> {
         if s.trace_events {
-            self.common.previous_position = Vec3::new(at[0], at[1], at[2]);
+            game.common.previous_position = Vec3::new(at[0], at[1], at[2]);
         }
-        self.server_clear_acting_input(lp);
+        game.server_clear_acting_input(lp);
         // The oracle sets the new player's shift state for every scenario.
-        self.server_set_acting_sneak(lp, s.sneak);
-        self.server.sculk.tracker = WardenSpawnTracker::default();
+        game.server_set_acting_sneak(lp, s.sneak);
+        game.server.sculk.tracker = WardenSpawnTracker::default();
         if let Some(level) = s.warning {
-            self.server.sculk.tracker.set_warning_level(level);
+            game.server.sculk.tracker.set_warning_level(level);
         }
         // The blocks, in order (sculk block entities tick in the order they
         // were placed), with `Level.setBlock(pos, state, 2 | 16)` at game time 1000.
-        self.level_data.game_time = 1000;
+        game.level_data.game_time = 1000;
         let mut cells = Vec::new();
         for b in &s.blocks {
             let n = |i: usize| b[i].parse::<i32>().unwrap_or(0);
             if b[0] == "block" {
-                cells.push((BlockPos::new(n(1), n(2), n(3)), self.fixture_state(&b[4])?));
+                cells.push((BlockPos::new(n(1), n(2), n(3)), game.fixture_state(&b[4])?));
             } else {
-                let state = self.fixture_state(&b[7])?;
+                let state = game.fixture_state(&b[7])?;
                 for x in n(1).min(n(4))..=n(1).max(n(4)) {
                     for y in n(2).min(n(5))..=n(2).max(n(5)) {
                         for z in n(3).min(n(6))..=n(3).max(n(6)) {
@@ -494,19 +494,19 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        self.with_level(lp, |b, level, ticks| {
+        game.with_level(lp, |b, level, ticks| {
             for (pos, state) in cells {
                 b.set_block(level, ticks, pos, state, 2 | 16);
             }
         });
         lp.common.lv.level_events.clear();
         lp.lv.sculk.known = lp.common.lv.world.chunks.keys().copied().collect();
-        self.server.sculk.known_revision = Some(lp.common.lv.world.chunks.membership_revision());
-        self.sculk_sync_index(lp);
+        game.server.sculk.known_revision = Some(lp.common.lv.world.chunks.membership_revision());
+        game.sculk_sync_index(lp);
         let mut names: HashMap<u32, String> = HashMap::new();
         let mut sources: Vec<u32> = Vec::new();
         for spec in &s.mobs {
-            let kind = self
+            let kind = game
                 .common
                 .res
                 .mob_types()
@@ -539,10 +539,10 @@ impl crate::game::ServerGame<'_> {
             sources.push(id);
             lp.common.lv.entities.mobs.push(m);
         }
-        self.server.next_entity = self.server.next_entity.max(200_000);
+        game.server.next_entity = game.server.next_entity.max(200_000);
         lp.common.lv.world.day_time = 6000;
         lp.common.lv.world.random.set_seed(s.level_seed);
-        self.start_audio_capture();
+        game.start_audio_capture();
         let mut known: HashSet<u32> = lp
             .common
             .lv
@@ -562,11 +562,11 @@ impl crate::game::ServerGame<'_> {
         for t in 0..=s.ticks {
             dispense_fixture::start_recording();
             if t > 0 {
-                self.sculk_fixture_tick(lp, t, s, &sources, &known, names.len(), &mut seeded)?;
+                game.sculk_fixture_tick(lp, t, s, &sources, &known, names.len(), &mut seeded)?;
             }
             let mut lines: Vec<String> = Vec::new();
             for p in &s.watch {
-                let line = self.sculk_describe(lp, *p, &names);
+                let line = game.sculk_describe(lp, *p, &names);
                 if last.get(p) != Some(&line) {
                     last.insert(*p, line.clone());
                     lines.push(format!("blk {},{},{} {line}", p[0], p[1], p[2]));
@@ -577,7 +577,7 @@ impl crate::game::ServerGame<'_> {
                 for x in r[0]..=r[3] {
                     for y in r[1]..=r[4] {
                         for z in r[2]..=r[5] {
-                            let state = self.fixture_state_text(lp.common.lv.world.block(x, y, z));
+                            let state = game.fixture_state_text(lp.common.lv.world.block(x, y, z));
                             let before = region_last.insert([x, y, z], state.clone());
                             if t > 0 && before.as_ref() != Some(&state) {
                                 lines.push(format!("set {x},{y},{z} {state}"));
@@ -586,7 +586,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             }
-            let tr = self.server.sculk.tracker;
+            let tr = game.server.sculk.tracker;
             let dark = lp
                 .common
                 .pl
@@ -693,10 +693,10 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             // The sounds bound to an entity are the server's too.
-            let bound = std::mem::take(&mut self.server.bound_sounds)
+            let bound = std::mem::take(&mut game.server.bound_sounds)
                 .into_iter()
                 .map(|s| (s.name, s.at, s.volume, s.pitch));
-            for (sound, at, volume, pitch) in std::mem::take(&mut self.server.pending_sounds)
+            for (sound, at, volume, pitch) in std::mem::take(&mut game.server.pending_sounds)
                 .into_iter()
                 .map(|s| (s.event, s.position, s.volume, s.pitch))
                 .chain(bound)
@@ -722,8 +722,9 @@ impl crate::game::ServerGame<'_> {
                 let _ = writeln!(out, "{t} {line}");
             }
         }
-        self.stop_audio_capture();
+        game.stop_audio_capture();
         Ok(out)
+        })
     }
 
     /// One `ServerLevel.tick` of a scenario.

@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(open) = &guest.menu {
             (open.window == menu.fields().window).then_some(guest)
         } else {
-            let play = host.play.get(&guest.conn);
+            let play = self.server.players.by_conn(host, guest.conn);
             let menus = host.menus.get(&guest.conn);
             // A table's or station's click lifts its menu out while mods decide it: the
             // player still has that menu open, not the inventory menu, so it still refuses.

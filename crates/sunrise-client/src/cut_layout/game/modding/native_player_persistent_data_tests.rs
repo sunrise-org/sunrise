@@ -208,7 +208,14 @@ fn each_persistent_data_refusal_has_its_own_name_and_writes_nothing() {
                 .guests
                 .connection_index(13)
                 .unwrap();
-            game.server.lan.as_mut().unwrap().hub.guests.remove(index);
+            let server = &mut game.server;
+            server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove(index, &mut server.players);
             assert_eq!(
                 b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, None),
                 Err(Stale)

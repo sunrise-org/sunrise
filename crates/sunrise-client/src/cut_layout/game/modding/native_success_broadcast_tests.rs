@@ -86,7 +86,19 @@ fn with_operators(
                     hub.config.integrated = false;
                     for (conn, name) in PLAYERS {
                         let (tx, rx) = mpsc::channel();
+                        let key = sunrise_sim::lan::PlayerSlab::allocate(
+                            &mut game.server.players,
+                            sunrise_sim::lan::ActorIdentity {
+                                conn,
+                                uuid: u128::from(conn),
+                                entity_id: conn as i32,
+                                fake: false,
+                                name: name.into(),
+                            },
+                        )
+                        .unwrap();
                         let mut guest = Guest::new(
+                            key,
                             Joined {
                                 conn,
                                 uuid: u128::from(conn),
@@ -114,7 +126,7 @@ fn with_operators(
                         if let Some(level) = level {
                             hub.ops.insert(u128::from(conn), level);
                         }
-                        hub.guests.push(guest);
+                        hub.guests.push(guest, &mut game.server.players);
                         receivers.push((conn, rx));
                     }
                     game.server.next_entity = game.server.next_entity.max(NON_OP);

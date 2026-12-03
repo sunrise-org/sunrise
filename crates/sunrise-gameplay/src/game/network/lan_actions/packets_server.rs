@@ -617,8 +617,10 @@ impl crate::game::ServerGame<'_> {
         }
         // The window a packet names is the open one, as in vanilla's handlers. With no menu open
         // this is 0, so a container-0 packet asks the validity of no menu.
+        let players = &self.server.players;
         let open_window = |host: &LanHost| {
-            super::super::native_menus::open_menu_of(host, conn).map_or(0, |(window, _, _)| window)
+            super::super::native_menus::open_menu_of(host, players, conn)
+                .map_or(0, |(window, _, _)| window)
         };
         let may_act_in =
             |container| container == open_window(host) && !host.hub.guests[gi].spectator();
@@ -701,7 +703,7 @@ impl crate::game::ServerGame<'_> {
                     // The dig this START replaces, for an instant START to leave as it was. A
                     // creative or restricted START leaves it alone, its mining record included.
                     let previous = self.server.lan.as_ref().and_then(|host| {
-                        let play = host.play.get(&conn)?;
+                        let play = self.server.players.by_conn(host, conn)?;
                         Some((play.server.digging, play.server.destroy_pos))
                     });
                     enum StartDig {
@@ -745,7 +747,9 @@ impl crate::game::ServerGame<'_> {
                         let Some(host) = self.server.lan.as_mut() else {
                             return;
                         };
-                        let play = host.play.entry(conn).or_default();
+                        let Some(play) = self.server.players.by_conn_mut(host, conn) else {
+                            return;
+                        };
                         play.server.digging = Some((pos, face));
                         play.server.dig_start = host.hub.ticks;
                         play.server.last_progress = -1;
@@ -782,8 +786,8 @@ impl crate::game::ServerGame<'_> {
                             let (digging, destroy_pos) = previous.unwrap_or_default();
                             // Outside the turn the guest's mining is `play.mining` (a turn
                             // swaps it into `common.mining` and back).
-                            if let Some(host) = self.server.lan.as_mut()
-                                && let Some(play) = host.play.get_mut(&conn)
+                            if let Some(host) = self.server.lan.as_ref()
+                                && let Some(play) = self.server.players.by_conn_mut(host, conn)
                             {
                                 (
                                     play.server.digging,
@@ -792,8 +796,8 @@ impl crate::game::ServerGame<'_> {
                                 ) = (digging, earlier, destroy_pos);
                             }
                         } else {
-                            if let Some(host) = self.server.lan.as_mut()
-                                && let Some(play) = host.play.get_mut(&conn)
+                            if let Some(host) = self.server.lan.as_ref()
+                                && let Some(play) = self.server.players.by_conn_mut(host, conn)
                             {
                                 play.server.destroy_pos = Some(pos);
                             }
@@ -825,7 +829,9 @@ impl crate::game::ServerGame<'_> {
                     host.hub.ack(conn, a.sequence);
                     // ServerPlayerGameMode.abortDestroyBlock clears the dig and the crack; the
                     // clock `destroy_pos` names is left to the next START (#4124).
-                    host.play.entry(conn).or_default().dig_ended();
+                    if let Some(play) = self.server.players.by_conn_mut(host, conn) {
+                        play.dig_ended();
+                    }
                     host.hub
                         .send_authoritative_block(conn, &lp.common.lv.world, a.pos);
                     self.guest_crack_progress(conn, a.pos, -1);
@@ -894,9 +900,10 @@ impl crate::game::ServerGame<'_> {
                         return;
                     }
                     let changed = chosen != heard;
-                    let used = host
-                        .play
-                        .get(&conn)
+                    let used = self
+                        .server
+                        .players
+                        .by_conn(host, conn)
                         .and_then(|play| play.common.using)
                         .and_then(|(slot, _)| {
                             let guest = &host.hub.guests[gi];
@@ -1099,7 +1106,9 @@ impl crate::game::ServerGame<'_> {
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
                 };
-                let play = host.play.entry(conn).or_default();
+                let Some(play) = self.server.players.by_conn_mut(host, conn) else {
+                    return;
+                };
                 if play.server.creative_drops >= 1480 {
                     eprintln!(
                         "Player {} was dropping items too fast in creative mode, ignoring.",
@@ -1501,7 +1510,9 @@ impl crate::game::ServerGame<'_> {
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
                 };
-                host.play.entry(conn).or_default().server.suggestion = Some(payload);
+                if let Some(play) = self.server.players.by_conn_mut(host, conn) {
+                    play.server.suggestion = Some(payload);
+                }
                 self.guest_try_suggestions(lp, conn);
             }
             S::PlaceRecipe(p) => self.lan_place_recipe(lp, conn, &p),
@@ -1512,9 +1523,10 @@ impl crate::game::ServerGame<'_> {
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
                 };
-                let stats = host
-                    .play
-                    .get_mut(&conn)
+                let stats = self
+                    .server
+                    .players
+                    .by_conn_mut(host, conn)
                     .map(|p| p.common.stats.take_dirty())
                     .unwrap_or_default();
                 host.hub.send_stats(conn, &stats);

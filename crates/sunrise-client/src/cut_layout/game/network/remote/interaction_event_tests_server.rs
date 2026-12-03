@@ -136,8 +136,26 @@ fn powder_snow_placement_uses_the_bucket_event_and_contextual_levels() {
                 assert_eq!((sound.volume, sound.pitch), (2.0, -1.0));
                 assert_eq!(sound.except_entity, Some(12));
 
-                let (other, rx) = guest(13, 13, [0.5, 65.0, 0.5]);
-                game.server.lan.as_mut().unwrap().hub.guests.push(other);
+                let (mut other, rx) = guest(13, 13, [0.5, 65.0, 0.5]);
+                other.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: other.conn,
+                        uuid: other.uuid,
+                        entity_id: other.entity_id,
+                        fake: other.is_fake(),
+                        name: other.name.as_str().into(),
+                    },
+                )
+                .unwrap();
+                let server = &mut game.server;
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .push(other, &mut server.players);
                 game.lan_broadcast_effects(lp);
                 let id = game
                     .server
@@ -1566,7 +1584,19 @@ pub(crate) fn setup_interaction_guest(
     )
     .unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
+    let key = sunrise_sim::lan::PlayerSlab::allocate(
+        &mut game.server.players,
+        sunrise_sim::lan::ActorIdentity {
+            conn: 12,
+            uuid: 12,
+            entity_id: 12,
+            fake: false,
+            name: "interaction_guest".into(),
+        },
+    )
+    .unwrap();
     let mut guest = Guest::new(
+        key,
         Joined {
             conn: 12,
             uuid: 12,
@@ -1585,7 +1615,14 @@ pub(crate) fn setup_interaction_guest(
     );
     guest.placed = true;
     guest.game_mode = 1;
-    game.server.lan.as_mut().unwrap().hub.guests.push(guest);
+    let server = &mut game.server;
+    server
+        .lan
+        .as_mut()
+        .unwrap()
+        .hub
+        .guests
+        .push(guest, &mut server.players);
     rx
 }
 

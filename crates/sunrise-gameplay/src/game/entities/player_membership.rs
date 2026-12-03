@@ -154,7 +154,7 @@ fn check_actor_sources(
             }
             if acting != Some(guest.conn)
                 && !ctx.game.server.lan_guest_swaps.contains(&guest.conn)
-                && let Some(play) = host.play.get(&guest.conn)
+                && let Some(play) = ctx.game.server.players.get(guest.player)
             {
                 check_hook(
                     &play.common.hook,
@@ -377,7 +377,7 @@ fn project_recorder_actors(
                 && lp.pl.lan_acting != Some(guest.conn)
                 && !ctx.game.server.lan_guest_swaps.contains(&guest.conn)
         }) {
-            let Some(play) = host.play.get(&guest.conn) else {
+            let Some(play) = ctx.game.server.players.get(guest.player) else {
                 continue;
             };
             let Some(hook) = play.common.hook.as_ref() else {
@@ -566,7 +566,7 @@ fn resolve_hook_source<'a>(
                 if game.server.lan_guest_swaps.contains(&conn) {
                     return Ok(absent_actor(None));
                 }
-                let Some(play) = host.play.get(&conn) else {
+                let Some(play) = game.server.players.by_conn(host, conn) else {
                     return Ok(absent_actor(None));
                 };
                 &play.common.hook

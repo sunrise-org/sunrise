@@ -27,13 +27,25 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 game.server.world_root = lp.lv.save.0.root.clone();
                 let saved_board = open_lan(game, lp);
+                let mut joined = guest(123, 1);
+                joined.player = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn: joined.conn,
+                        uuid: joined.uuid,
+                        entity_id: joined.entity_id,
+                        fake: joined.is_fake(),
+                        name: joined.name.as_str().into(),
+                    },
+                )
+                .unwrap();
                 game.server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
                     .guests
-                    .push(guest(123, 1));
+                    .push(joined, &mut game.server.players);
                 let player = game.player(lp, 123).unwrap();
                 let text = mod_api::Text::literal;
                 assert_eq!(

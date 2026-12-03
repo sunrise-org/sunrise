@@ -71,7 +71,13 @@ pub(crate) fn fall(
     });
     (
         guest.motion.as_ref().unwrap().fall_distance,
-        host.play.get(&1).unwrap().common.adv_marks.fall,
+        g.server
+            .players
+            .by_conn(host, 1)
+            .unwrap()
+            .common
+            .adv_marks
+            .fall,
         done,
     )
 }

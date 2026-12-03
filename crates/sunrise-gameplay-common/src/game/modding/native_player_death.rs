@@ -49,6 +49,7 @@ pub mod tests {
 
         let (tx, _rx) = mpsc::channel();
         let mut guest = Guest::new(
+            sunrise_sim::lan::TestSlab::new().alloc(),
             Joined {
                 conn,
                 uuid,
