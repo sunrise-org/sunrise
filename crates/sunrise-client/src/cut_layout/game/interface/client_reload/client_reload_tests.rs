@@ -1502,17 +1502,18 @@ fn client_startup_finishes_configs_before_the_first_runtime_callback() {
                         // The event loop dispatches this before any per-tick work,
                         // even on the title screen, without a world or renderer.
                         started.native_client_tick_pre();
+                        // `clearResourcePacksOnError`: the title with the load-failure toast, no packs screen.
+                        assert_eq!(started.client.chat_ui.options.resource_error, None);
+                        assert!(!started.client.chat_ui.options.resource_packs_open());
+                        let id = sunrise_client_gameplay::game::toast_manager::SystemToastId::PackLoadFailure;
                         assert_eq!(
-                            started.client.chat_ui.options.resource_error.as_deref(),
-                            pack_error
+                            started.client.toast_manager.system_mut(id).is_some(),
+                            pack_error.is_some()
                         );
-                        let mut expected = vec!["setup", "Client", "Common", "screen"];
-                        if pack_error.is_some() {
-                            assert!(started.client.chat_ui.options.resource_packs_open());
-                            expected.push("screen");
-                        }
-                        expected.push("tick");
-                        assert_eq!(*seen.lock().unwrap(), expected);
+                        assert_eq!(
+                            *seen.lock().unwrap(),
+                            ["setup", "Client", "Common", "screen", "tick"]
+                        );
                     })
                 }
             });

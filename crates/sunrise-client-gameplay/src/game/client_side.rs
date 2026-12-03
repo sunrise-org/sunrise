@@ -291,6 +291,9 @@ pub(in crate::game) mod lightmap_expression_tests;
 pub(in crate::game) mod lightning;
 #[path = "runtime/loading_screen.rs"]
 pub mod loading_screen;
+#[cfg(all(test, feature = "client"))]
+#[path = "runtime/loading_screen_tests.rs"]
+mod loading_screen_tests;
 #[cfg(feature = "client")]
 #[path = "runtime/loading_window.rs"]
 pub mod loading_window;
