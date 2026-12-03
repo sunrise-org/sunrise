@@ -888,6 +888,11 @@ impl ServerGame<'_> {
         let level = fields.level;
         let [x, y, z] = fields.position;
         let key = (x, y, z);
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         let mut viewers: Vec<PlayerRef> = self
             .server
             .lan
@@ -899,7 +904,7 @@ impl ServerGame<'_> {
                 let spectator = if lp.pl.lan_acting_uuid == Some(g.uuid) {
                     self.common.spectator(&lp.common)
                 } else {
-                    g.spectator()
+                    sunrise_sim::lan::GuestRead::of(g, &players).is_some_and(|g| g.spectator())
                 };
                 g.participates_online()
                     && g.placed

@@ -339,9 +339,7 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => self
                 .command_guest_read(lp, conn)
                 .filter(|guest| {
-                    guest.participates_in_player_simulation()
-                        && guest.placed
-                        && guest.game_mode != 3
+                    guest.participates_in_player_simulation() && guest.placed && !guest.spectator()
                 })
                 .map(|guest| guest.bounds()),
             Target::Other(_) if server => lp
