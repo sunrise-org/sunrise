@@ -272,6 +272,20 @@ fn failed_join_placement_does_not_populate_user_cache() {
                 let saved_test_terrain =
                     std::mem::replace(&mut game.common.options.test_terrain, false);
                 game.adopt_level_dim(lp, Dim::Nether).unwrap();
+                // A legacy owner has no player file: its `Data.Player` snapshot is the only copy.
+                let saved = sunrise_sim::save::Level {
+                    position: Some([3.0, 64.0, 5.0]),
+                    food_exhaustion: 2.5,
+                    player_extra: Some(sunrise_core::nbt::Tag::compound([
+                        ("Fire", sunrise_core::nbt::Tag::Int(15)),
+                        ("Air", sunrise_core::nbt::Tag::Int(111)),
+                    ])),
+                    ..Default::default()
+                };
+                game.server.lan.as_mut().unwrap().owner = Some(crate::game::lan::Owner {
+                    uuid,
+                    saved: Some(Box::new(saved)),
+                });
 
                 let host = game.server.lan.take().unwrap();
                 game.server.lan = game.lan_process_events(
@@ -304,6 +318,18 @@ fn failed_join_placement_does_not_populate_user_cache() {
                 );
                 assert!(game.at_ref(lp).profile_by_uuid(uuid).is_none());
                 assert!(game.at_ref(lp).profile_by_name("Unplaced").is_none());
+                assert!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .owner
+                        .as_ref()
+                        .unwrap()
+                        .saved
+                        .is_some(),
+                    "the owner's snapshot survives an aborted placement"
+                );
 
                 // Once the target level is active, the join places the guest and populates the cache.
                 game.adopt_level_dim(lp, saved_dim).unwrap();
@@ -326,6 +352,17 @@ fn failed_join_placement_does_not_populate_user_cache() {
                         .guest(conn)
                         .unwrap()
                         .placed
+                );
+                use sunrise_sim::lan::PlayerBodies as _;
+                let lan = game.server.lan.as_ref().unwrap();
+                assert!(lan.owner.as_ref().unwrap().saved.is_none());
+                let key = lan.hub.guest(conn).unwrap().player;
+                let body = game.server.players.body_view(key).unwrap();
+                let motion = body.body.motion().expect("the retry built a body");
+                assert_eq!(
+                    (motion.fire_ticks, motion.air, motion.health.food.exhaustion),
+                    (15, 111, 2.5),
+                    "the retried join loads the owner's saved body again"
                 );
                 let cached = game
                     .server

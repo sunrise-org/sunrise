@@ -95,6 +95,11 @@ impl PreparedClick {
     pub fn player(&self) -> PlayerKey {
         self.player
     }
+
+    /// Whether the click's container is the player's own ender chest.
+    pub fn writes_ender(&self) -> bool {
+        self.source == Some(Slots::Ender)
+    }
 }
 
 /// Items detached from a closing hub menu that the game returns to the player or drops.

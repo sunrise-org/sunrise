@@ -336,7 +336,6 @@ pub struct Players {
     free: Option<u32>,
     console: ConsoleSlot,
     actor: Option<PlayerKey>,
-    outer_view: bool,
     depth: u32,
     serial: u32,
     live_in_stack: u32,
@@ -358,7 +357,6 @@ impl Players {
             free: None,
             console: ConsoleSlot::InTurn,
             actor: None,
-            outer_view: false,
             depth: 0,
             serial: 0,
             live_in_stack: 0,
@@ -475,26 +473,6 @@ impl Players {
 
     pub fn actor(&self) -> Option<PlayerKey> {
         self.actor
-    }
-
-    /// Whether the turn's boxes hold the outer actor's record, with the actor's body lent into them.
-    pub fn set_outer_view(&mut self, on: bool) {
-        self.outer_view = on;
-    }
-
-    /// The key whose record the turn's boxes hold: the actor's, or the outer player's while its view is on.
-    fn turn_holder(&self) -> Option<PlayerKey> {
-        let actor = self.actor?;
-        if !self.outer_view {
-            return Some(actor);
-        }
-        match self.live(actor)?.0 {
-            State::Acting {
-                outer: Outer::Player(outer),
-                ..
-            } => Some(*outer),
-            _ => None,
-        }
     }
 
     /// Whether a player's action is open, however deep.
@@ -783,7 +761,6 @@ impl Players {
             Outer::Console => None,
             Outer::Player(previous) => Some(previous),
         };
-        self.outer_view = false;
         self.depth -= 1;
         self.live_in_stack -= 1;
     }
@@ -1103,13 +1080,13 @@ pub struct ServerPlayers<'a> {
 }
 
 impl<'a> ServerPlayers<'a> {
-    /// `common` and `server` are the turn's boxes; they hold the record of `players.turn_holder()`.
+    /// `common` and `server` are the turn's boxes; they hold the record of `players.actor()`.
     pub fn new(
         players: &'a mut Players,
         common: &'a mut CommonPlayer,
         server: &'a mut ServerPlayer,
     ) -> Self {
-        let actor = players.turn_holder().map(|key| (key, common, server));
+        let actor = players.actor().map(|key| (key, common, server));
         Self { players, actor }
     }
 
@@ -1227,9 +1204,9 @@ pub struct ServerPlayersRef<'a> {
 }
 
 impl<'a> ServerPlayersRef<'a> {
-    /// `common` and `server` are the turn's boxes; they hold the record of `players.turn_holder()`.
+    /// `common` and `server` are the turn's boxes; they hold the record of `players.actor()`.
     pub fn new(players: &'a Players, common: &'a CommonPlayer, server: &'a ServerPlayer) -> Self {
-        let actor = players.turn_holder().map(|key| (key, common, server));
+        let actor = players.actor().map(|key| (key, common, server));
         Self { players, actor }
     }
 }
@@ -1309,10 +1286,12 @@ pub struct ClickRecord {
     craft2_result: Option<ItemStack>,
     inactive_inventory_carried: Option<ItemStack>,
     ender: Vec<Option<ItemStack>>,
+    lands_ender: bool,
 }
 
 impl ClickRecord {
-    pub fn copy_of(key: PlayerKey, record: PlayerPartsRef<'_>) -> Self {
+    /// `lands_ender`: the click's container is the ender chest, so `land` writes it back.
+    pub fn copy_of(key: PlayerKey, record: PlayerPartsRef<'_>, lands_ender: bool) -> Self {
         Self {
             key,
             inventory: record.items.inventory.to_vec(),
@@ -1325,20 +1304,22 @@ impl ClickRecord {
             craft2_result: record.craft2_result.clone(),
             inactive_inventory_carried: record.inactive_inventory_carried.clone(),
             ender: record.ender.to_vec(),
+            lands_ender,
         }
     }
 
-    /// Writes back what a click moves; the ender items stay as the game holds them.
+    /// Writes back what a click moves: the ender items only when the click is on that chest.
     pub fn land(self, record: &mut PlayerParts<'_>) {
         *record.items.inventory = self.inventory;
         *record.items.armor = self.armor;
         *record.items.offhand = self.offhand;
-        *record.items.equipment = self.equipment;
         *record.items.carried = self.carried;
-        *record.selected = self.selected;
         *record.craft2 = self.craft2;
         *record.craft2_result = self.craft2_result;
         *record.inactive_inventory_carried = self.inactive_inventory_carried;
+        if self.lands_ender {
+            *record.ender = self.ender;
+        }
     }
 }
 

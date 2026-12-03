@@ -36,24 +36,6 @@ fn reopen_outer_ender(
     outer.server.parked_in = None;
 }
 
-/// The outer player's turn state in `lp` with the guest's body in it, the guest's boxes in the outer record.
-fn view_as_outer(players: &mut Players, lp: &mut ServerTurn) {
-    let outer = outer_of(players);
-    std::mem::swap(&mut outer.common, &mut lp.common.pl);
-    std::mem::swap(&mut outer.server, &mut lp.pl);
-    std::mem::swap(&mut outer.common.player, &mut lp.common.pl.player);
-    players.set_outer_view(true);
-}
-
-/// The reverse of `view_as_outer`.
-fn view_as_guest(players: &mut Players, lp: &mut ServerTurn) {
-    players.set_outer_view(false);
-    let outer = outer_of(players);
-    std::mem::swap(&mut outer.common.player, &mut lp.common.pl.player);
-    std::mem::swap(&mut outer.server, &mut lp.pl);
-    std::mem::swap(&mut outer.common, &mut lp.common.pl);
-}
-
 /// How far a turn's setup got, in the order it ran; an unwinding setup undoes the stages reached, last first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Setup {
@@ -874,26 +856,15 @@ impl crate::game::ServerGame<'_> {
         // ServerPlayer.removeVehicle: the player who got out hears who still rides the vehicle,
         // in their order (`ClientboundSetPassengersPacket(oldVehicle)`), not an empty list.
         let baseline = baseline.expect("a turn that ran its action captured its baseline");
-        let leaving = self.server.lan.as_ref().and_then(|h| {
-            baseline
-                .vehicle
-                .filter(|_| guest_vehicle.is_none())
-                .map(|v| (v, h.hub.guests[i].entity_id as u32))
-        });
-        let aboard = match leaving {
+        // Every rider reads from its own record: the guest is acting with no vehicle, the others rest or are suspended.
+        let aboard = match baseline.vehicle.filter(|_| guest_vehicle.is_none()) {
             None => Ok(Vec::new()),
-            Some((v, me)) => {
-                view_as_outer(&mut self.server.players, lp);
-                let aboard = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    self.seated_passengers(lp, v)
-                        .into_iter()
-                        .filter(|&(_, id, _)| id != me)
-                        .map(|(_, id, _)| id as i32)
-                        .collect::<Vec<i32>>()
-                }));
-                view_as_guest(&mut self.server.players, lp);
-                aboard
-            }
+            Some(v) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.seated_passengers(lp, v)
+                    .into_iter()
+                    .map(|(_, id, _)| id as i32)
+                    .collect::<Vec<i32>>()
+            })),
         };
         let (still_aboard, aboard_fault) = match aboard {
             Ok(aboard) => (aboard, None),
@@ -1708,6 +1679,47 @@ mod tests {
         });
     }
 
+    /// Seating a guest on a general seat across a chunk edge holds the chunk it left and keeps the seat.
+    #[test]
+    #[ignore = "daily"]
+    fn seating_across_a_chunk_edge_holds_the_origin_chunk() {
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let stand = sunrise_sim::entities::ArmorStand::new(
+                    850,
+                    sunrise_core::geometry::Vec3::new(20.5, 64.0, 5.5),
+                    0.0,
+                );
+                lp.common.lv.entities.armor_stands.push(stand);
+                let before = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .teleport_counter;
+                let mut seat = None;
+                game.as_player(lp, 12, |game, lp| {
+                    let found = game.seat(lp, 850).expect("a stand is a seat");
+                    seat = Some(found.player_seat());
+                    game.board_seat(lp, 850, found);
+                })
+                .expect("guest 12 takes a turn");
+                let seat = seat.unwrap();
+                assert_eq!(rest_at(game, 12), [seat.x, seat.y, seat.z]);
+                assert!(
+                    (16.0..32.0).contains(&seat.x),
+                    "the seat is across the edge"
+                );
+                let g = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
+                assert_eq!(g.teleport_counter, before + 1, "one correction");
+                assert_eq!(g.held_ticket_chunk, Some((0, 0)), "the chunk it left");
+            });
+        });
+    }
+
     /// A guest hurt, or killed mid-dig, by the acting guest publishes to the resumed outer guest without a fault.
     #[test]
     #[ignore = "daily"]
@@ -1754,7 +1766,29 @@ mod tests {
         });
     }
 
-    /// A nested dismount tells the guest who got out the riders left in their own order, the outer guest's included.
+    /// The riders the last `SetPassengers` heard on `rx` names.
+    fn heard_passengers(rx: std::sync::mpsc::Receiver<sunrise_sim::lan::Out>) -> (i32, Vec<i32>) {
+        let left = rx
+            .try_iter()
+            .flat_map(|out| match out {
+                sunrise_sim::lan::Out::Packet(body) => vec![body],
+                sunrise_sim::lan::Out::Packets(bodies) => bodies,
+                sunrise_sim::lan::Out::Disconnect(_) => Vec::new(),
+            })
+            .filter_map(|body| {
+                let mut r = sunrise_protocol::buf::Reader::new(&body);
+                let id = r.varint().unwrap();
+                match sunrise_protocol::packets::play::Clientbound::decode(id, r.rest()).unwrap() {
+                    sunrise_protocol::packets::play::Clientbound::SetPassengers(p) => Some(p),
+                    _ => None,
+                }
+            })
+            .last()
+            .expect("the guest who got out hears who still rides");
+        (left.vehicle, left.passengers)
+    }
+
+    /// A nested dismount tells the guest who got out the riders left in their own order, the outer guest's and the console's included.
     #[test]
     #[ignore = "daily"]
     fn a_nested_dismount_tells_the_riders_left_in_their_own_order() {
@@ -1769,6 +1803,15 @@ mod tests {
                         body.presence.vehicle_order = order;
                     });
                 }
+                lp.common.pl.riding = Some(700);
+                game.server.riding_order = 4;
+                let mut body = sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5),
+                );
+                body.entity_id = 1;
+                let console = body.entity_id;
+                lp.common.pl.player = Some(Box::new(body));
                 game.as_player(lp, 12, |game, lp| {
                     lp.common.pl.riding = Some(700);
                     lp.pl.presence.vehicle_order = 5;
@@ -1776,28 +1819,38 @@ mod tests {
                         .expect("guest 14 takes a nested turn");
                 })
                 .expect("guest 12 takes a turn");
-                let left = heard
-                    .try_iter()
-                    .flat_map(|out| match out {
-                        sunrise_sim::lan::Out::Packet(body) => vec![body],
-                        sunrise_sim::lan::Out::Packets(bodies) => bodies,
-                        sunrise_sim::lan::Out::Disconnect(_) => Vec::new(),
-                    })
-                    .filter_map(|body| {
-                        let mut r = sunrise_protocol::buf::Reader::new(&body);
-                        let id = r.varint().unwrap();
-                        match sunrise_protocol::packets::play::Clientbound::decode(id, r.rest())
-                            .unwrap()
-                        {
-                            sunrise_protocol::packets::play::Clientbound::SetPassengers(p) => {
-                                Some(p)
-                            }
-                            _ => None,
-                        }
-                    })
-                    .last()
-                    .expect("the guest who got out hears who still rides");
-                assert_eq!((left.vehicle, left.passengers), (700, vec![13, 12]));
+                assert_eq!(heard_passengers(heard), (700, vec![13, console, 12]));
+            });
+        });
+    }
+
+    /// A top-level dismount tells the guest who got out the riders left, the console's included.
+    #[test]
+    #[ignore = "daily"]
+    fn a_top_level_dismount_keeps_the_console_among_the_riders_left() {
+        use crate::game::native_guest_turn_tests::{add_fixture_guest_listening, with_guest_body};
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                put_boat(lp, 700, [3.5, 64.0, 5.5]);
+                let heard = add_fixture_guest_listening(game, 14);
+                for (conn, order) in [(13, 3), (14, 1)] {
+                    with_guest_body(game, conn, |body| {
+                        *body.vehicle = Some(700);
+                        body.presence.vehicle_order = order;
+                    });
+                }
+                lp.common.pl.riding = Some(700);
+                game.server.riding_order = 4;
+                let mut body = sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5),
+                );
+                body.entity_id = 1;
+                let console = body.entity_id;
+                lp.common.pl.player = Some(Box::new(body));
+                game.as_player(lp, 14, |_, lp| lp.common.pl.riding = None)
+                    .expect("guest 14 takes a turn");
+                assert_eq!(heard_passengers(heard), (700, vec![13, console]));
             });
         });
     }

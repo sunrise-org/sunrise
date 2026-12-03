@@ -546,6 +546,8 @@ impl ServerGame<'_> {
                 return;
             };
             std::mem::replace(&mut p.position, before)
+        } else if let Some(seat) = self.seat(lp, vehicle) {
+            seat.player_seat()
         } else {
             before
         };

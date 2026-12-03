@@ -489,6 +489,75 @@ fn a_lan_hub_click_asks_the_same_questions_in_the_same_order() {
 
 #[test]
 #[ignore = "daily"]
+fn a_subscribed_ender_chest_click_lands_the_chest_and_the_cursor() {
+    use sunrise_protocol::packets::play::{ContainerClick, Serverbound};
+    use sunrise_sim::lan::menu::Slots;
+    with_mods(vec![ModEntry::new("rules", Box::new(Listener))], || {
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let host = game.server.lan.as_mut().unwrap();
+                let window = host
+                    .hub
+                    .open_menu_window(
+                        &lp.common.lv.world,
+                        12,
+                        "minecraft:generic_9x3",
+                        sunrise_core::nbt::Tag::String("test".into()),
+                        None,
+                        Slots::Ender,
+                        vec![None; 27],
+                        None,
+                        &mut game.server.players,
+                    )
+                    .expect("the ender menu opens");
+                let key = host.hub.guests[0].player;
+                let state = |game: &mut crate::game::ServerGame<'_>| {
+                    let parts = game.server.players.get_mut(key).unwrap().parts();
+                    (
+                        parts.ender[0].as_ref().map(|s| s.count),
+                        parts.items.carried.as_ref().map(|s| s.count),
+                    )
+                };
+                let set = |game: &mut crate::game::ServerGame<'_>, chest, cursor| {
+                    let parts = game.server.players.get_mut(key).unwrap().parts();
+                    parts.ender.fill(None);
+                    parts.ender[0] = chest;
+                    *parts.items.carried = cursor;
+                };
+                let click =
+                    |game: &mut crate::game::ServerGame<'_>,
+                     lp: &mut crate::game::server_side::ServerTurn| {
+                        game.lan_guest_packet(
+                            lp,
+                            12,
+                            Serverbound::ContainerClick(ContainerClick {
+                                container: window,
+                                state: 0,
+                                slot: 0,
+                                button: 0,
+                                input: 0,
+                                changed: Vec::new(),
+                                carried: None,
+                            }),
+                        );
+                    };
+                reset(None, false);
+                // Taking the stack moves it from the chest to the cursor, not into both.
+                set(game, Some(ItemStack::new("minecraft:stone", 5)), None);
+                click(game, lp);
+                assert_eq!(state(game), (None, Some(5)));
+                // Putting it in moves it from the cursor to the chest, not into neither.
+                set(game, None, Some(ItemStack::new("minecraft:stone", 3)));
+                click(game, lp);
+                assert_eq!(state(game), (Some(3), None));
+                assert!(!asked().is_empty());
+            })
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
 fn nested_menu_reads_use_base_slot_rules() {
     use sunrise_gameplay_common::game::api_values::test_snapshot;
     use sunrise_level::{chunk::Chunk, containers::BlockEntity};

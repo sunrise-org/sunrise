@@ -108,8 +108,12 @@ impl crate::game::ServerGame<'_> {
         seat: Seat,
     ) {
         let at = seat.player_seat();
+        let guest = lp.pl.lan_acting.is_some();
         if let Some(player) = lp.common.pl.player.as_mut() {
-            player.position = at;
+            // A guest keeps the origin until the hub samples its ticket chunk and teleports it to the seat.
+            if !guest {
+                player.position = at;
+            }
             player.velocity = Vec3::ZERO;
             player.fall_distance = 0.0;
         }

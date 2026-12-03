@@ -41,10 +41,11 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let key = click.player();
+        let lands_ender = click.writes_ender();
         // Slot rules read the record through the game, so they get a copy; the click lands it after.
-        let mut record = self
-            .slot_rules_listen(conn)
-            .then(|| ClickRecord::copy_of(key, record_view(&self.server.players, lp, key)));
+        let mut record = self.slot_rules_listen(conn).then(|| {
+            ClickRecord::copy_of(key, record_view(&self.server.players, lp, key), lands_ender)
+        });
         let outcome = self.with_lan_lifted(lp, |game, lp, host| match record.as_mut() {
             Some(record) => {
                 let at = crate::game::server_side::ServerAtRef {
@@ -170,6 +171,7 @@ impl crate::game::ServerGame<'_> {
                             let mut record = ClickRecord::copy_of(
                                 key,
                                 record_view(&game.server.players, lp, key),
+                                prepared.writes_ender(),
                             );
                             return host.hub.probe_carried_vanilla_override(
                                 prepared,

@@ -200,7 +200,7 @@ impl crate::game::ServerGame<'_> {
 /// single player.
 pub struct Owner {
     pub uuid: u128,
-    /// The world's player as loaded, until the owner joins.
+    /// The world's player as loaded, until the owner is placed.
     pub saved: Option<Box<sunrise_sim::save::Level>>,
 }
 
@@ -3061,7 +3061,7 @@ impl crate::game::ServerGame<'_> {
         let Some(key) = Players::key_of(host, conn) else {
             return;
         };
-        let owner = host.owner.as_mut();
+        let owner = host.owner.as_ref();
         let mut records =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         let (player, mut body, mut progress) =
@@ -3076,7 +3076,7 @@ impl crate::game::ServerGame<'_> {
                     &mut body,
                     &mut progress,
                     &root,
-                    o.saved.take().as_deref(),
+                    o.saved.as_deref(),
                 ),
                 None => playerdata::load(g, player, &mut body, &mut progress, &root),
             };
@@ -3284,6 +3284,23 @@ impl crate::game::ServerGame<'_> {
                 game.lan_update_waypoints(lp);
             };
         let _ = self.enter_returning_to(lp, origin, Return::Always, enter, body);
+        // The owner's snapshot stays until the placement holds, so a retried join loads it again.
+        let placed = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .is_some_and(|g| g.placed);
+        if placed
+            && let Some(owner) = self
+                .server
+                .lan
+                .as_mut()
+                .and_then(|host| host.owner.as_mut())
+            && owner.uuid == uuid
+        {
+            owner.saved = None;
+        }
     }
 
     /// Level events the game queued, for the guests (`process_level_events`).
