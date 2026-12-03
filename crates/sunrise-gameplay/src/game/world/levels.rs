@@ -3332,8 +3332,13 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() || self.server.levels.0.order.contains(&dim) {
             return;
         }
+        let in_place = dim == lp.common.lv.dim;
+        if !in_place && self.server.levels.0.parked_mut(dim).is_none() {
+            log::error!("{} opened with no level to open", dim.id());
+            return;
+        }
         let journal = self.common.resident_entities.table.borrow().producer();
-        if dim == lp.common.lv.dim {
+        if in_place {
             self.bind_resident_owners(lp, &journal, dim.key(), true);
             lp.common
                 .lv
@@ -3346,7 +3351,20 @@ impl crate::game::ServerGame<'_> {
                 .persist
                 .bind_exceptional_membership(&journal, dim.key());
         }
-        self.bind_dimension_attachments(lp, dim);
+        if let Some(level) = self.level(lp, dim.id()) {
+            let target = if in_place {
+                Some(&mut *lp.common.lv)
+            } else {
+                self.server.levels.0.parked_mut(dim).map(|p| &mut *p.lv)
+            };
+            if let Some(target) = target {
+                crate::game::attachment_index::bind_level_attachments(
+                    &mut self.common.attachment_indexes,
+                    target,
+                    level,
+                );
+            }
+        }
         let levels = &mut self.server.levels.0;
         levels.announce(dim);
         levels.open_incarnation(dim);
@@ -3731,6 +3749,10 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 
 use sunrise_gameplay_common::game::piston_push::carrying::CarryingGameExt1 as _;
+
+#[cfg(test)]
+#[path = "level_open_tests.rs"]
+mod level_open_tests;
 
 #[cfg(test)]
 mod tests {

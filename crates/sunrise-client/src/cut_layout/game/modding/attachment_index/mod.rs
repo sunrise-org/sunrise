@@ -163,7 +163,12 @@ mod tests {
 
                 game.enter_level(lp, Dim::Nether).unwrap();
                 lp.common.lv.world.attachments = saved();
-                game.bind_dimension_attachments(lp, Dim::Nether);
+                let nether_level = game.level(lp, Dim::Nether.id()).unwrap();
+                sunrise_gameplay::game::attachment_index::bind_level_attachments(
+                    &mut game.attachment_indexes,
+                    &mut lp.common.lv,
+                    nether_level,
+                );
                 let nether = game.attachment_indexes[&Dim::Nether].clone();
                 assert_eq!(nether.lock().unwrap().snapshot(&key).len(), 1);
                 game.enter_level(lp, Dim::Overworld).unwrap();

@@ -6,7 +6,7 @@ use std::{
 };
 use sunrise_mod_runtime::attachments::{AttachmentBatch, index::AttachmentIndex};
 
-pub(in crate::game) type Indexes = HashMap<Dim, Arc<Mutex<AttachmentIndex<AttachmentHolder>>>>;
+pub type Indexes = HashMap<Dim, Arc<Mutex<AttachmentIndex<AttachmentHolder>>>>;
 
 impl crate::game::CommonGame<'_> {
     pub fn attachment_validate_write(

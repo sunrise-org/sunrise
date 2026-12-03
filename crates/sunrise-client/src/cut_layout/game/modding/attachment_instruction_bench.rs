@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 use sunrise_core::{geometry::Vec3, position::ChunkPos};
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_sim::mobs::Mob;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood,
@@ -46,7 +47,12 @@ fn attachment_instruction_count() {
                     .expect("BenchMod registered");
                 game.options.dedicated = Some(Vec::new());
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
-                game.bind_dimension_attachments(lp, lp.common.lv.dim);
+                let level = game.level(lp, lp.common.lv.dim.id()).unwrap();
+                sunrise_gameplay::game::attachment_index::bind_level_attachments(
+                    &mut game.attachment_indexes,
+                    &mut lp.common.lv,
+                    level,
+                );
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let mut holders = Vec::new();
                 for id in 100..400 {

@@ -60,7 +60,7 @@ pub(in crate::game) mod api_values_server;
 #[path = "entities/armor_stands.rs"]
 pub(in crate::game) mod armor_stands;
 #[path = "modding/attachment_index/mod.rs"]
-pub(in crate::game) mod attachment_index;
+pub mod attachment_index;
 #[path = "blocks/beds.rs"]
 pub(in crate::game) mod beds;
 #[path = "mobs/beehives.rs"]

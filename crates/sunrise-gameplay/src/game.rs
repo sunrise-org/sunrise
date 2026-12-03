@@ -22,7 +22,7 @@ pub(in crate::game) use server_side::api_values_server;
 #[allow(unused_imports)]
 pub(in crate::game) use server_side::armor_stands;
 #[allow(unused_imports)]
-pub(in crate::game) use server_side::attachment_index;
+pub use server_side::attachment_index;
 #[allow(unused_imports)]
 pub(in crate::game) use server_side::attachment_sync;
 #[allow(unused_imports)]

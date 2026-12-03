@@ -1,0 +1,2 @@
+sunrise-gameplay game::server_side::levels::level_open_tests::a_parked_level_binds_its_own_world_under_its_own_dimension lib daily resources
+sunrise-gameplay game::server_side::levels::level_open_tests::opening_a_level_that_is_neither_in_place_nor_parked_announces_nothing lib daily resources
