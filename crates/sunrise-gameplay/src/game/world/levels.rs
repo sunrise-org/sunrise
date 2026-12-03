@@ -754,6 +754,8 @@ pub struct Levels {
     slots: Vec<LevelSlot>,
     /// Each slot's index by dimension; never iterated.
     slot_of: sunrise_core::fast_hash::FxHashMap<Dim, u32>,
+    /// 1-based slot index for Overworld, Nether, and End (`0` = absent); mirrors `slot_of`.
+    builtin_slots: [u32; 3],
     /// The level the last turn released and the next turn takes; `None` while a turn runs.
     last: Option<Dim>,
     /// The slot the level in hand came from, empty while it is in hand; `None` when that level has no slot.
@@ -946,6 +948,7 @@ impl Levels {
         );
         let detached = std::mem::take(&mut self.slots);
         self.slot_of.clear();
+        self.builtin_slots = [0; 3];
         self.held = None;
         self.order.clear();
         self.reset_generation = self
@@ -1001,21 +1004,47 @@ impl Levels {
                 .collect();
         }
         self.slot_of.clear();
+        self.builtin_slots = [0; 3];
         for (index, slot) in self.slots.iter().enumerate() {
             self.slot_of.insert(slot.dim, index as u32);
+            if let Some(b) = Self::builtin_slot_entry(slot.dim) {
+                self.builtin_slots[b] = (index as u32) + 1;
+            }
         }
     }
 
+    #[inline(always)]
+    fn builtin_slot_entry(dim: Dim) -> Option<usize> {
+        match dim {
+            Dim::Overworld => Some(0),
+            Dim::Nether => Some(1),
+            Dim::End => Some(2),
+            Dim::Extra(_) => None,
+        }
+    }
+
+    #[inline(always)]
+    fn slot_index(&self, dim: Dim) -> Option<usize> {
+        let raw = match dim {
+            Dim::Overworld => self.builtin_slots[0],
+            Dim::Nether => self.builtin_slots[1],
+            Dim::End => self.builtin_slots[2],
+            Dim::Extra(_) => return self.slot_of.get(&dim).map(|&index| index as usize),
+        };
+        raw.checked_sub(1).map(|index| index as usize)
+    }
+
+    #[inline(always)]
     fn has_empty_slot(&self, dim: Dim) -> bool {
-        self.slot_of
-            .get(&dim)
-            .is_some_and(|&index| self.slots[index as usize].level.is_none())
+        self.slot_index(dim)
+            .is_some_and(|index| self.slots[index].level.is_none())
     }
 
     /// The resting level in `dim`: `None` if there is none, or its slot is empty. Between turns the level the last turn released counts.
+    #[inline(always)]
     pub fn parked(&self, dim: Dim) -> Option<&Parked> {
-        let &index = self.slot_of.get(&dim)?;
-        self.slots[index as usize].level.as_ref()
+        let index = self.slot_index(dim)?;
+        self.slots[index].level.as_ref()
     }
 
     /// Whether a level rests in `dim`. Between turns the level the last turn released counts.
@@ -1046,18 +1075,20 @@ impl Levels {
     }
 
     /// Empties `dim`'s slot and keeps its place; the caller sets `held`.
+    #[inline(always)]
     pub(in crate::game) fn take_parked(&mut self, dim: Dim) -> Option<Parked> {
-        let &index = self.slot_of.get(&dim)?;
-        self.slots[index as usize].level.take()
+        let index = self.slot_index(dim)?;
+        self.slots[index].level.take()
     }
 
+    #[inline(always)]
     pub(in crate::game) fn has_last(&self) -> bool {
         self.last.is_some()
     }
 
     fn put(&mut self, dim: Dim, level: Parked, strict: bool) -> Option<Parked> {
-        if let Some(&index) = self.slot_of.get(&dim) {
-            let slot = &mut self.slots[index as usize];
+        if let Some(index) = self.slot_index(dim) {
+            let slot = &mut self.slots[index];
             if slot.level.is_some() {
                 debug_assert!(!strict, "{} already holds a level", dim.id());
                 log::error!(
@@ -1090,10 +1121,13 @@ impl Levels {
         let label = level.lv.dim;
         let displaced_slot;
         let displaced_level;
-        match self.held.filter(|home| self.slot_of.contains_key(home)) {
-            Some(home) if home != label => {
+        match self
+            .held
+            .filter(|&home| home != label && self.slot_index(home).is_some())
+        {
+            Some(home) => {
                 displaced_level = None;
-                displaced_slot = if let Some(&other) = self.slot_of.get(&label) {
+                displaced_slot = if let Some(other) = self.slot_index(label) {
                     debug_assert!(
                         !strict,
                         "{} was relabelled to {}, which is already open",
@@ -1113,7 +1147,7 @@ impl Levels {
                             .expect("closed shell generations exhausted");
                     }
                     self.order.retain(|&announced| announced != home);
-                    Some(self.slots.remove(other as usize))
+                    Some(self.slots.remove(other))
                 } else {
                     None
                 };
@@ -1127,7 +1161,7 @@ impl Levels {
                 self.held = now_held;
                 self.reorder();
             }
-            _ => {
+            None => {
                 displaced_slot = None;
                 displaced_level = self.put(label, level, strict);
                 self.held = now_held;
@@ -1155,8 +1189,8 @@ impl Levels {
         if self.closed_shell == Some(dim) {
             self.closed_shell = None;
         }
-        let &index = self.slot_of.get(&dim)?;
-        let slot = self.slots.remove(index as usize);
+        let index = self.slot_index(dim)?;
+        let slot = self.slots.remove(index);
         self.reorder();
         slot.level
     }
@@ -1166,13 +1200,13 @@ impl Levels {
         let Some(dim) = self.held.take() else {
             return;
         };
-        if let Some(&index) = self.slot_of.get(&dim) {
+        if let Some(index) = self.slot_index(dim) {
             debug_assert!(
-                self.slots[index as usize].level.is_none(),
+                self.slots[index].level.is_none(),
                 "{}'s slot is full while its level is in hand",
                 dim.id()
             );
-            self.slots.remove(index as usize);
+            self.slots.remove(index);
             self.reorder();
         }
     }
@@ -1217,6 +1251,7 @@ impl Levels {
     }
 
     /// Puts the level a turn held back to rest and names it as the one the next turn takes; returns any displaced level.
+    #[inline(always)]
     pub(in crate::game) fn rest(
         &mut self,
         server: Box<ServerLevel>,
@@ -1253,6 +1288,7 @@ impl Levels {
     }
 
     /// Takes the level the last turn released into hand.
+    #[inline(always)]
     pub(in crate::game) fn take_last(&mut self) -> (Box<ServerLevel>, Box<CommonLevel>) {
         let dim = self.last.take().expect("no level at rest");
         let mut level = self
@@ -1281,8 +1317,8 @@ impl Levels {
     #[cfg(any(test, feature = "test-support"))]
     pub fn drop_parked_slot_for_test(&mut self, dim: Dim) -> Option<Parked> {
         debug_assert!(self.held != Some(dim), "{} is the level in hand", dim.id());
-        let &index = self.slot_of.get(&dim)?;
-        let slot = self.slots.remove(index as usize);
+        let index = self.slot_index(dim)?;
+        let slot = self.slots.remove(index);
         self.reorder();
         slot.level
     }
@@ -1311,6 +1347,12 @@ impl Levels {
                 "{}'s index is stale",
                 slot.dim.id()
             );
+            assert_eq!(
+                self.slot_index(slot.dim),
+                Some(index),
+                "{}'s fast slot index is stale",
+                slot.dim.id()
+            );
             let level = slot.level.as_ref().unwrap_or_else(|| {
                 panic!(
                     "the open level {} is neither in a turn nor at rest",
@@ -1323,6 +1365,14 @@ impl Levels {
                 "slot {} holds {}",
                 slot.dim.id(),
                 level.lv.dim.id()
+            );
+        }
+        for dim in [Dim::Overworld, Dim::Nether, Dim::End] {
+            assert_eq!(
+                self.slot_index(dim),
+                self.slot_of.get(&dim).map(|&index| index as usize),
+                "{}'s fast slot index disagrees with slot_of",
+                dim.id()
             );
         }
         assert!(
@@ -1519,9 +1569,10 @@ impl Levels {
     }
 
     /// The level not in place, in `dim`.
+    #[inline(always)]
     pub fn parked_mut(&mut self, dim: Dim) -> Option<&mut Parked> {
-        let &index = self.slot_of.get(&dim)?;
-        self.slots[index as usize].level.as_mut()
+        let index = self.slot_index(dim)?;
+        self.slots[index].level.as_mut()
     }
 
     /// A parked level by its exact dimension identity, without swapping it in.
@@ -2161,10 +2212,8 @@ impl crate::game::ServerGame<'_> {
         p: &mut Parked,
     ) -> Dim {
         p.lv.world.game_time = lp.common.lv.world.game_time;
-        // The level's day time is its default clock's; a level without one follows the
-        // Overworld's.
-        let clock = self.common.level_clock_name(target);
-        p.lv.world.day_time = self.common.switch_clock(&mut lp.common, &clock);
+        // The level's day time follows its default clock, or the Overworld's when unset.
+        p.lv.world.day_time = self.common.switch_clock_for_dim(&mut lp.common, target);
         p.lv.world.end_clock = lp.common.lv.world.end_clock;
         p.lv.world
             .weather

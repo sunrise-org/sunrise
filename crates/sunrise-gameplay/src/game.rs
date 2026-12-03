@@ -1113,6 +1113,7 @@ impl ServerGame<'_> {
         }
     }
 
+    #[inline(always)]
     fn take_turn(&mut self) -> server_side::ServerTurn {
         // Check both before taking either, so a nested call loses nothing.
         assert!(
@@ -1131,6 +1132,7 @@ impl ServerGame<'_> {
         }
     }
 
+    #[inline(always)]
     pub(in crate::game) fn release_turn(&mut self, turn: server_side::ServerTurn) {
         let server_side::ServerTurn {
             common: sunrise_gameplay_common::game::CommonTurn { lv, pl },

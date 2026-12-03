@@ -1,13 +1,6 @@
-//! World clocks shared by server and client, plus hub clock snapshot calculation.
+//! World clocks shared by server and client.
 use super::chat_common::OVERWORLD_CLOCK;
 use sunrise_gameplay_common::world_clock::WorldClock;
-
-/// What the LAN hub's time packets carry, read from the clocks without touching the hub.
-pub struct HubClockSnapshot {
-    pub others: Vec<(String, i64, f32)>,
-    pub overworld_day: Option<i64>,
-    pub level_clock: Option<(String, f32)>,
-}
 
 impl crate::game::CommonGame<'_> {
     /// The clock `World.day_time` follows (`WorldCommandState::active_clock`).
@@ -41,12 +34,23 @@ impl crate::game::CommonGame<'_> {
         }
         if clock == self.active_clock() {
             lp.lv.world.day_time = total;
+        } else if let Some(entry) = self.ui.command_clocks.get_mut(clock) {
+            entry.0 = total;
         } else {
             self.ui
                 .command_clocks
-                .entry(clock.to_owned())
-                .or_default()
-                .0 = total;
+                .insert(clock.to_owned(), (total, WorldClock::default()));
+        }
+    }
+
+    /// Read-only view of `clock`'s rate and pause state, if initialized.
+    pub fn command_clock_state_ref(&self, clock: &str) -> Option<&WorldClock> {
+        if clock == OVERWORLD_CLOCK {
+            Some(&self.ui.clock)
+        } else if clock == "minecraft:the_end" {
+            Some(&self.ui.end_clock)
+        } else {
+            self.ui.command_clocks.get(clock).map(|(_, state)| state)
         }
     }
 
@@ -76,10 +80,10 @@ impl crate::game::CommonGame<'_> {
 
     /// Makes `to` the clock `World.day_time` follows and returns its new total.
     pub fn switch_clock(&mut self, lp: &mut crate::game::CommonTurn, to: &str) -> i64 {
-        let from = self.active_clock().to_owned();
-        if from == to {
+        if self.active_clock() == to {
             return lp.lv.world.day_time;
         }
+        let from = self.active_clock().to_owned();
         let total = lp.lv.world.day_time;
         if from == "minecraft:the_end" {
             lp.lv.world.end_clock = total;
@@ -88,9 +92,29 @@ impl crate::game::CommonGame<'_> {
         self.ui.active_clock = to.to_owned();
         if to == "minecraft:the_end" {
             lp.lv.world.end_clock
+        } else if let Some(entry) = self.ui.command_clocks.get(to) {
+            entry.0
         } else {
             self.ui.command_clocks.entry(to.to_owned()).or_default().0
         }
+    }
+
+    /// Makes `dim`'s default clock the active clock without allocating when unchanged.
+    pub fn switch_clock_for_dim(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        dim: crate::game::Dim,
+    ) -> i64 {
+        let target = self
+            .dimension_type_of(dim)
+            .default_clock
+            .as_deref()
+            .unwrap_or(OVERWORLD_CLOCK);
+        if self.active_clock() == target {
+            return lp.lv.world.day_time;
+        }
+        let owned = target.to_owned();
+        self.switch_clock(lp, &owned)
     }
 }
 

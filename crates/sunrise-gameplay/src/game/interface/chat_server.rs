@@ -24,18 +24,51 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if self.server.lan.is_none() {
-            return;
-        }
-        let snap = self.hub_clock_snapshot(lp);
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        for (name, total, rate) in snap.others {
-            host.hub.set_clock_state(&name, total, rate);
+        let common = &self.common;
+        let active = common.active_clock();
+        let advancing = common
+            .ui
+            .rules
+            .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME);
+        let guest_rate = |state: &WorldClock| {
+            if advancing && !state.paused {
+                state.rate
+            } else {
+                0.0
+            }
+        };
+        let default_clock = WorldClock::default();
+        let rate = guest_rate(
+            common
+                .command_clock_state_ref(active)
+                .unwrap_or(&default_clock),
+        );
+        if active != "minecraft:the_end" {
+            let end_total = common.command_clock_time(&lp.common, "minecraft:the_end");
+            host.hub.set_clock_state(
+                "minecraft:the_end",
+                end_total,
+                guest_rate(&common.ui.end_clock),
+            );
         }
-        host.hub.overworld_day = snap.overworld_day;
-        host.hub.level_clock = snap.level_clock;
+        for (name, (total, state)) in &common.ui.command_clocks {
+            if name.as_str() != active && name.as_str() != OVERWORLD_CLOCK {
+                host.hub.set_clock_state(name, *total, guest_rate(state));
+            }
+        }
+        if active == OVERWORLD_CLOCK {
+            host.hub.overworld_day = None;
+            host.hub.level_clock = None;
+        } else {
+            host.hub.overworld_day = Some(common.command_clock_time(&lp.common, OVERWORLD_CLOCK));
+            match &mut host.hub.level_clock {
+                Some((name, stored_rate)) if name.as_str() == active => *stored_rate = rate,
+                slot => *slot = Some((active.to_owned(), rate)),
+            }
+        }
     }
     /// Commands the game issues itself (the server console, harnesses, the
     /// control socket) run at the owner's level whatever Allow Commands says.
@@ -104,10 +137,9 @@ impl ServerGame<'_> {
                 }
             }
         }
-        // The level the world opens in follows its own default clock; the Overworld's total
-        // (level.dat's day time, already in World.day_time) goes to the table.
-        let clock = self.common.level_clock_name(lp.common.lv.dim);
-        lp.common.lv.world.day_time = self.common.switch_clock(&mut lp.common, &clock);
+        // The level the world opens in follows its own default clock; level.dat's day time goes to the table.
+        let dim = lp.common.lv.dim;
+        lp.common.lv.world.day_time = self.common.switch_clock_for_dim(&mut lp.common, dim);
         self.build_registries();
         self.common.sync_rules(&mut lp.common);
         self.carrier_world_opened(lp)

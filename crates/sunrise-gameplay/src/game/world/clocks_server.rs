@@ -1,6 +1,4 @@
 use super::chat_common::OVERWORLD_CLOCK;
-use sunrise_gameplay::world_clock::WorldClock;
-use sunrise_gameplay_common::game::clocks::HubClockSnapshot;
 
 impl crate::game::ServerGame<'_> {
     /// Advance every world clock (`ServerClockManager.tick`) when `advance_time` allows it.
@@ -15,6 +13,34 @@ impl crate::game::ServerGame<'_> {
             self.sync_hub_clocks(lp);
             return;
         }
+        let is_builtin = |name: &str| name == OVERWORLD_CLOCK || name == "minecraft:the_end";
+        let mod_clocks = mod_api::__private::world_clock_declarations();
+        let builtin_only = is_builtin(self.common.active_clock())
+            && self.common.ui.command_clocks.keys().all(|k| is_builtin(k))
+            && self
+                .common
+                .ui
+                .registries
+                .clocks
+                .iter()
+                .all(|k| is_builtin(k))
+            && mod_clocks.is_empty();
+        if builtin_only {
+            for name in [OVERWORLD_CLOCK, "minecraft:the_end"] {
+                let state = self.common.command_clock_state(name);
+                if state.paused {
+                    continue;
+                }
+                state.partial += state.rate;
+                let whole = state.partial.floor();
+                state.partial -= whole;
+                let total = self.common.command_clock_time(&lp.common, name) + whole as i64;
+                self.common
+                    .set_command_clock_time(&mut lp.common, name, total);
+            }
+            self.sync_hub_clocks(lp);
+            return;
+        }
         let mut names: Vec<String> = self.common.ui.command_clocks.keys().cloned().collect();
         let active = self.common.active_clock().to_owned();
         // ServerClockManager.init holds every `minecraft:world_clock` entry, including mod clocks.
@@ -25,7 +51,7 @@ impl crate::game::ServerGame<'_> {
         ]
         .into_iter()
         .chain(self.common.ui.registries.clocks.iter().cloned())
-        .chain(mod_api::__private::world_clock_declarations())
+        .chain(mod_clocks)
         {
             if !names.contains(&name) {
                 names.push(name);
@@ -44,55 +70,6 @@ impl crate::game::ServerGame<'_> {
                 .set_command_clock_time(&mut lp.common, &name, total);
         }
         self.sync_hub_clocks(lp);
-    }
-    /// The LAN hub's time packets, read from the clocks without touching the hub.
-    pub(in crate::game::server_side) fn hub_clock_snapshot(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) -> HubClockSnapshot {
-        let active = self.common.active_clock().to_owned();
-        let overworld = self.common.command_clock_time(&lp.common, OVERWORLD_CLOCK);
-        let advancing = self
-            .common
-            .ui
-            .rules
-            .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME);
-        // A paused clock, or `advance_time` off, is a rate of 0 to the guests, as for the Overworld's.
-        let guest_rate = |state: &WorldClock| {
-            if advancing && !state.paused {
-                state.rate
-            } else {
-                0.0
-            }
-        };
-        let rate = guest_rate(self.common.command_clock_state(&active));
-        let end_total = self
-            .common
-            .command_clock_time(&lp.common, "minecraft:the_end");
-        let others: Vec<(String, i64, f32)> = std::iter::once((
-            "minecraft:the_end".to_owned(),
-            end_total,
-            guest_rate(&self.common.ui.end_clock),
-        ))
-        .chain(
-            self.common
-                .ui
-                .command_clocks
-                .iter()
-                .map(|(name, (total, state))| (name.clone(), *total, guest_rate(state))),
-        )
-        .filter(|(name, _, _)| name.as_str() != active && name.as_str() != OVERWORLD_CLOCK)
-        .collect();
-        let (overworld_day, level_clock) = if active == OVERWORLD_CLOCK {
-            (None, None)
-        } else {
-            (Some(overworld), Some((active, rate)))
-        };
-        HubClockSnapshot {
-            others,
-            overworld_day,
-            level_clock,
-        }
     }
     /// `ServerClockInstance.packNetworkState`: overworld clock rate sent to clients.
     pub(in crate::game) fn network_clock_rate(&self) -> f32 {
