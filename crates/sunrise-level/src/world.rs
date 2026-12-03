@@ -20,6 +20,9 @@ pub use pending_entity::{EntityLoadReason, PendingEntity};
 mod modified;
 pub use modified::{ChunkMark, ModifiedChunks};
 
+mod time;
+pub use time::{DayClock, WorldTime};
+
 /// Sections (x, section index, z) waiting to be remeshed, kept by column
 /// (a bit per section index), so the mesh scheduler looks at each column once
 /// rather than at every section of it.
