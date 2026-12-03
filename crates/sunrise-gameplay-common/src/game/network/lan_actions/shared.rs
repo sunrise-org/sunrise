@@ -123,6 +123,7 @@ mod issue_6825_tests {
                     player: record.view(),
                     body: record.body_view(),
                     progress: record.progress_view(),
+                    mode: record.mode_view(),
                 }),
                 bounds,
                 4.0,

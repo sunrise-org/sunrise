@@ -213,11 +213,16 @@ pub(crate) mod world_spawn_sync_tests {
                 let mut host = game.server.lan.take().unwrap();
                 host.hub.guests.update(0, |guest| {
                     guest.dimension = "minecraft:overworld".into();
-                    guest.spawn = Some(guest_personal);
                     guest.loaded = true;
                 });
                 let key = host.hub.guests[0].player;
                 game.server.lan = Some(host);
+                *game.server.players.get_mut(key).unwrap().mode_parts().spawn =
+                    Some(sunrise_core::geometry::Vec3::new(
+                        guest_personal[0],
+                        guest_personal[1],
+                        guest_personal[2],
+                    ));
                 let mut body = game.server.players.get_mut(key).unwrap().body_parts();
                 body.body.set_health(0.0);
                 body.death.dead = true;
@@ -285,12 +290,13 @@ pub(crate) mod world_spawn_join_tests {
                 *body.yaw = 135.0;
                 *body.pitch = -20.0;
                 let record = game.server.players.get(guests[0].player).unwrap();
-                let (player, body, progress) = record.all_view();
+                let (player, body, progress, mode) = record.all_view();
                 sunrise_sim::lan::playerdata::save(
                     &guests[0],
                     player,
                     body,
                     progress,
+                    mode,
                     &game.server.world_root,
                     &Default::default(),
                 );

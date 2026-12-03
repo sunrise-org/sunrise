@@ -382,7 +382,7 @@ impl crate::game::ServerGame<'_> {
                         .players_team(&g.name)
                         .map(|t| t.name.clone()),
                     gamemode: Some(
-                        match g.game_mode {
+                        match g.game_mode() {
                             1 => "creative",
                             2 => "adventure",
                             3 => "spectator",
@@ -533,7 +533,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return adv::PlayerFacts::default();
         };
-        let Some((_, body, progress)) = self.server.players.all_view(g.player) else {
+        let Some((_, body, progress, _)) = self.server.players.all_view(g.player) else {
             return adv::PlayerFacts::default();
         };
         let stats =

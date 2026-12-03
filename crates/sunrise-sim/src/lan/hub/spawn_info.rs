@@ -1,7 +1,8 @@
 //! `CommonPlayerSpawnInfo` for a guest: the login, respawn and travel packets share it.
 
 use super::Hub;
-use crate::lan::PlayerProgress;
+use crate::lan::{PlayerProgress, player_parts::NO_RECORD};
+use sunrise_core::game_mode::GameMode;
 use sunrise_protocol::packets::play;
 
 impl Hub {
@@ -30,6 +31,7 @@ impl Hub {
         players: &impl PlayerProgress,
     ) -> play::SpawnInfo {
         let g = &self.guests[i];
+        let mode = players.mode_view(g.player).expect(NO_RECORD);
         let progress = self.progress_of(i, players);
         play::SpawnInfo {
             dimension_type: self.dimension_type,
@@ -41,8 +43,8 @@ impl Hub {
                     .copied()
                     .unwrap_or(self.config.seed),
             ),
-            game_type: g.game_mode,
-            previous_game_type: g.previous_game_mode,
+            game_type: mode.game_mode(),
+            previous_game_type: mode.previous_mode.map(GameMode::id),
             debug: self.debug_world,
             flat: self.flat_world,
             // Player.getLastDeathLocation.

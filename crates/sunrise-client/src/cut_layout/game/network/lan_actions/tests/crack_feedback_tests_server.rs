@@ -198,10 +198,12 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             .unwrap()
             .server
             .dig_start;
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.game_mode = 2;
-            g.abilities.update_for_mode(2);
-        });
+        {
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            let mut mode = game.server.players.get_mut(key).unwrap().mode_parts();
+            mode.set_mode(sunrise_core::game_mode::GameMode::Adventure);
+            mode.abilities.update_for_mode(2);
+        }
         let other = [1, 100, 0];
         lp.common
             .lv
@@ -242,16 +244,20 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         assert_eq!(cracks(&receivers[1]), [(1, pos, 255)]);
         game.lan_guest_packet(lp, 1, action(0));
         assert!(cracks(&receivers[1]).is_empty(), "fresh restricted START");
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.game_mode = 1;
-            g.abilities.update_for_mode(1);
-        });
+        {
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            let mut mode = game.server.players.get_mut(key).unwrap().mode_parts();
+            mode.set_mode(sunrise_core::game_mode::GameMode::Creative);
+            mode.abilities.update_for_mode(1);
+        }
         game.lan_guest_packet(lp, 1, action(0));
         assert!(cracks(&receivers[1]).is_empty(), "creative START");
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.game_mode = 0;
-            g.abilities.update_for_mode(0);
-        });
+        {
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            let mut mode = game.server.players.get_mut(key).unwrap().mode_parts();
+            mode.set_mode(sunrise_core::game_mode::GameMode::Survival);
+            mode.abilities.update_for_mode(0);
+        }
         let torch = BlockStateId(
             game.res
                 .facts()

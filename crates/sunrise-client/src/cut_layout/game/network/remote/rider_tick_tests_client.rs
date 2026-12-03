@@ -185,7 +185,7 @@ fn mounted_local_spectator_forces_flight_and_sends_abilities() {
                 game.tick_local_player(lp, Vec::new(), 7, None).unwrap();
 
                 assert!(lp.common.pl.player.as_ref().unwrap().flying);
-                assert!(game.remote_abilities().unwrap().flying);
+                assert!(game.remote_abilities(lp).unwrap().flying);
                 assert!(!game.client.remote.as_ref().unwrap().first_passenger);
 
                 game.send(lp, S::ClientTickEnd(Empty));

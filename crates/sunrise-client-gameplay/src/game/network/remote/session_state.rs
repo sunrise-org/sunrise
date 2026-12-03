@@ -328,8 +328,6 @@ pub struct Remote {
     pub(in crate::game) was_shared_flags: u8,
     pub(in crate::game) was_living_flags: u8,
     pub(in crate::game) last_recorded_pose: Option<sunrise_sim::pose::Pose>,
-    /// Live `LocalPlayer.abilities`, mutated in arrival order by `CHANGE_GAME_MODE` and `PlayerAbilities`.
-    pub(in crate::game) abilities: sunrise_sim::lan::abilities::PlayerAbilities,
     /// The old player's motion, from a Respawn with KEEP_ENTITY_DATA
     /// (`handleRespawn`: `newPlayer.setDeltaMovement(oldPlayer.getDeltaMovement())`),
     /// for the player made at the next teleport: a portal's teleport adds to it.

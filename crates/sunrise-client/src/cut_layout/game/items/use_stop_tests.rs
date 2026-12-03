@@ -78,8 +78,8 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
             // `with_game` binds the local player to UUID 123; the guest is another profile.
             let guest_uuid = 124;
             player.uuid = guest_uuid;
-            player.permission = 4;
             let key = push_guest(game, player);
+            game.server.players.get_mut(key).unwrap().server.permission = 4;
             game.server
                 .players
                 .get_mut(key)

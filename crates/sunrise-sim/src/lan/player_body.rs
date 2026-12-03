@@ -1,6 +1,6 @@
 //! A guest's body state beside its record: the body cell, what a body-less record holds, and the groups the rows no longer carry.
 use super::{
-    GuestView, PlayerKey, PlayerParts, PlayerPartsRef, PlayerProgress, PlayerRecords,
+    GuestView, ModePartsRef, PlayerKey, PlayerParts, PlayerPartsRef, PlayerProgress, PlayerRecords,
     ProgressPartsRef, guest::Guest,
 };
 use crate::{
@@ -460,13 +460,14 @@ pub trait PlayerBodies: PlayerRecords {
     fn both(&mut self, key: PlayerKey) -> Option<(PlayerParts<'_>, BodyParts<'_>)>;
 }
 
-/// A guest row, its record's items, body and progression: the read shape for reach, projection, hits and mod reads.
+/// A guest row, its record's items, body, progression and mode: the read shape for reach, projection, hits and mod reads.
 #[derive(Clone, Copy)]
 pub struct GuestRead<'a> {
     pub row: &'a Guest,
     pub player: PlayerPartsRef<'a>,
     pub body: BodyPartsRef<'a>,
     pub progress: ProgressPartsRef<'a>,
+    pub mode: ModePartsRef<'a>,
 }
 
 impl std::ops::Deref for GuestRead<'_> {
@@ -479,13 +480,26 @@ impl std::ops::Deref for GuestRead<'_> {
 
 impl<'a> GuestRead<'a> {
     pub fn of(row: &'a Guest, players: &'a impl PlayerProgress) -> Option<Self> {
-        let (player, body, progress) = players.all_view(row.player)?;
+        let (player, body, progress, mode) = players.all_view(row.player)?;
         Some(Self {
             row,
             player,
             body,
             progress,
+            mode,
         })
+    }
+
+    pub fn spectator(&self) -> bool {
+        self.mode.spectator()
+    }
+
+    pub fn creative(&self) -> bool {
+        self.mode.creative()
+    }
+
+    pub fn game_mode(&self) -> i32 {
+        self.mode.game_mode()
     }
 
     pub fn view(&self) -> GuestView<'a> {
@@ -500,23 +514,23 @@ impl<'a> GuestRead<'a> {
     }
 
     pub fn eye(&self) -> [f64; 3] {
-        self.row.eye(self.body)
+        self.row.eye(self.body, self.mode)
     }
 
     pub fn eye_height(&self) -> f64 {
-        self.row.eye_height(self.body)
+        self.row.eye_height(self.body, self.mode)
     }
 
     pub fn bounds(&self) -> Aabb {
-        self.row.bounds(self.body)
+        self.row.bounds(self.body, self.mode)
     }
 
     pub fn pose(&self) -> Pose {
-        self.row.pose(self.body)
+        self.row.pose(self.body, self.mode)
     }
 
     pub fn dimensions(&self) -> Dimensions {
-        self.row.dimensions(self.body)
+        self.row.dimensions(self.body, self.mode)
     }
 
     pub fn chunk(&self) -> (i32, i32) {
@@ -536,11 +550,12 @@ impl<'a> GuestRead<'a> {
     }
 
     pub fn blocks_building(&self) -> bool {
-        self.row.blocks_building(self.body)
+        self.row.blocks_building(self.body, self.mode)
     }
 
     pub fn within_block_range(&self, pos: [i32; 3], buffer: f64) -> bool {
-        self.row.within_block_range(self.body, pos, buffer)
+        self.row
+            .within_block_range(self.body, self.mode, pos, buffer)
     }
 
     pub fn within_interaction_range(
@@ -550,6 +565,6 @@ impl<'a> GuestRead<'a> {
         buffer: f64,
     ) -> bool {
         self.row
-            .within_interaction_range(context, self.body, pos, buffer)
+            .within_interaction_range(context, self.body, self.mode, pos, buffer)
     }
 }

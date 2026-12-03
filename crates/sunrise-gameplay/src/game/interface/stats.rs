@@ -476,13 +476,9 @@ impl crate::game::ServerGame<'_> {
                 .hub
                 .guests
                 .iter()
-                .filter(|g| {
-                    g.placed
-                        && g.participates_online()
-                        && g.dimension == level
-                        && g.game_mode != sunrise_sim::lan::guest::SPECTATOR
-                })
+                .filter(|g| g.placed && g.participates_online() && g.dimension == level)
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                .filter(|g| !g.spectator())
             {
                 let since = self
                     .server

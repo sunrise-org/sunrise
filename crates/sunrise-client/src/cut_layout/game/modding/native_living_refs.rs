@@ -142,6 +142,7 @@ pub(crate) mod tests {
                         .damage,
                     6
                 );
+                lp.common.pl.mode = sunrise_core::game_mode::GameMode::Creative;
                 lp.common.pl.creative = true;
                 assert!(
                     living
@@ -159,6 +160,7 @@ pub(crate) mod tests {
                         .damage,
                     6
                 );
+                lp.common.pl.mode = sunrise_core::game_mode::GameMode::Survival;
                 lp.common.pl.creative = false;
                 let mut unbreakable = stack.clone();
                 unbreakable.data_mut().set_other(
@@ -2578,23 +2580,13 @@ pub(crate) mod tests {
                     .body_parts()
                     .vehicle = None;
                 // Asleep: the rule's sleep half answers, over their body.
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(12, |g| g.sleeping = true);
+                game.server.players.get_mut(key).unwrap().common.sleeping = Some([0, 64, 0]);
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(living.can_use_portal(host), Some(false));
                 // A passenger crosses with its vehicle, not as its own
                 // traveller: the rule's riding half answers false.
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .update_guest(12, |g| g.sleeping = false);
+                game.server.players.get_mut(key).unwrap().common.sleeping = None;
                 *game
                     .server
                     .players

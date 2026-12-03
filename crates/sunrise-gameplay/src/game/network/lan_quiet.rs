@@ -142,13 +142,14 @@ impl crate::game::ServerGame<'_> {
         if !integrated && (!host.settings.guest_commands || !allowed) {
             return false;
         }
-        let Some((permission, uuid, name)) = host
+        let Some((key, uuid, name)) = host
             .hub
             .guest(conn)
-            .map(|g| (g.permission, g.uuid, g.name.clone()))
+            .map(|g| (g.player, g.uuid, g.name.clone()))
         else {
             return false;
         };
+        let permission = self.guest_permission(lp, key);
         let command = line.strip_prefix('/').unwrap_or(line);
         if !self.signable_arguments(permission, command).is_empty() {
             return false;

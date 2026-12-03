@@ -23,6 +23,15 @@ use {
     sunrise_gameplay_common::game::server_side::server_travel::credits_respawn_tests::received_packets,
 };
 
+fn saved_respawn(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+) -> Option<sunrise_sim::lan::SavedRespawn> {
+    let host = game.server.lan.as_ref().unwrap();
+    let record = game.server.players.by_conn(host, conn).unwrap();
+    record.mode_view().respawn_saved.cloned()
+}
+
 fn put_guest_in_end_exit(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -256,9 +265,13 @@ fn ordinary_end_exit(available: bool, veto: Option<Dim>, spectator: bool) {
             );
             put_guest_in_end_exit(game, lp);
             if spectator {
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.game_mode = sunrise_sim::lan::guest::SPECTATOR;
-                });
+                let host = game.server.lan.as_ref().unwrap();
+                game.server
+                    .players
+                    .by_conn_mut(host, 2)
+                    .unwrap()
+                    .mode_parts()
+                    .set_mode(sunrise_core::game_mode::GameMode::Spectator);
                 assert!(game.spectator_use_portal(lp, 2, 0, [0, 100, 0]));
             } else {
                 game.handle_server_portal(lp, 2);
@@ -288,8 +301,7 @@ fn ordinary_end_exit(available: bool, veto: Option<Dim>, spectator: bool) {
                 (Dim::Overworld, [0.5, 100.0, 0.5])
             };
             assert_eq!(
-                player
-                    .respawn_elsewhere
+                saved_respawn(game, 2)
                     .as_ref()
                     .map(|point| (point.0.as_str(), point.1)),
                 Some((Dim::Nether.id(), ANCHOR)),
@@ -432,10 +444,17 @@ fn cold_legacy_end_exit(point: [f64; 3], floor: [i32; 3], landing: [f64; 3]) {
             game.level.world_spawn_angle = [20.0, 5.0];
             assert!(!lp.lv.streaming.is_lit(0, 0));
             put_guest_in_end_exit(game, lp);
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.respawn_elsewhere = None;
-                g.spawn = Some(point);
-            });
+            let host = game.server.lan.as_ref().unwrap();
+            let mode = game
+                .server
+                .players
+                .by_conn_mut(host, 2)
+                .unwrap()
+                .mode_parts();
+            *mode.respawn_saved = None;
+            *mode.spawn = Some(sunrise_core::geometry::Vec3::new(
+                point[0], point[1], point[2],
+            ));
             let host = game.server.lan.as_ref().unwrap();
             let body = game
                 .server
@@ -523,10 +542,14 @@ fn an_end_exit_to_a_point_in_the_end_sends_no_respawn_packet() {
                 game.set_state_named(lp, [9, 100, 9], "minecraft:glass", &[])
                     .unwrap()
             );
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.respawn_elsewhere =
-                    Some((Dim::End.id().to_owned(), [9, 100, 9], 0.0, 0.0, false));
-            });
+            let host = game.server.lan.as_ref().unwrap();
+            *game
+                .server
+                .players
+                .by_conn_mut(host, 2)
+                .unwrap()
+                .mode_parts()
+                .respawn_saved = Some((Dim::End.id().to_owned(), [9, 100, 9], 0.0, 0.0, false));
             game.handle_server_portal(lp, 2);
             assert!(!game.on_server_trip(2));
             game.command_guest(2).unwrap();
@@ -769,8 +792,7 @@ fn a_forced_spawnpoint_on_a_respawn_anchor_still_depletes_with_its_sound() {
             game.build_registries();
             assert!(game.as_console(lp, |g, lp| g.run_command(lp, "spawnpoint Guest2 10 100 10")));
             let expected = (Dim::Nether.id().to_owned(), ANCHOR, 0.0, 0.0, true);
-            let hub = &mut game.server.lan.as_mut().unwrap().hub;
-            assert_eq!(hub.guests[0].respawn_elsewhere.as_ref(), Some(&expected));
+            assert_eq!(saved_respawn(game, 2).as_ref(), Some(&expected));
             let host = game.server.lan.as_ref().unwrap();
             let mut body = game
                 .server
@@ -784,7 +806,7 @@ fn a_forced_spawnpoint_on_a_respawn_anchor_still_depletes_with_its_sound() {
             let guest = game.command_guest_read(&*lp, 2).unwrap();
             assert!(!guest.body.death.dead);
             assert_eq!(guest.dimension, Dim::Nether.id());
-            assert_eq!(guest.respawn_elsewhere.as_ref(), Some(&expected));
+            assert_eq!(guest.mode.respawn_saved, Some(&expected));
             let sounds = anchor_sounds(&*game, &rx);
             assert_eq!(sounds.len(), 1);
             let sound = &sounds[0];
@@ -827,8 +849,7 @@ fn vetoing_the_spawn_copy_keeps_the_clone_point_and_suppresses_anchor_sound() {
         assert_eq!(player.dimension, Dim::Nether.id());
         assert_eq!(guest_at(game), [10.5, 101.0, 10.5]);
         assert_eq!(
-            player
-                .respawn_elsewhere
+            saved_respawn(game, 2)
                 .as_ref()
                 .map(|point| (point.0.as_str(), point.1)),
             Some((Dim::Overworld.id(), CLONE_POINT)),
@@ -845,8 +866,7 @@ fn completion_can_select_an_anchor_in_an_unloaded_chunk() {
         let player = game.command_guest(2).unwrap();
         assert_eq!(player.dimension, Dim::Nether.id());
         assert_eq!(
-            player
-                .respawn_elsewhere
+            saved_respawn(game, 2)
                 .as_ref()
                 .map(|point| (point.0.as_str(), point.1)),
             Some((Dim::End.id(), LATE_ANCHOR))
@@ -872,8 +892,7 @@ fn the_dead_original_can_change_the_point_copied_to_the_replacement() {
             "this respawn's destination was already found"
         );
         assert_eq!(
-            player
-                .respawn_elsewhere
+            saved_respawn(game, 2)
                 .as_ref()
                 .map(|point| (point.0.as_str(), point.1)),
             Some((Dim::Overworld.id(), CLONE_POINT)),

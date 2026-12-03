@@ -128,7 +128,9 @@ fn with_operators(
                             LEVEL_0_OP => Some(0),
                             _ => None,
                         };
-                        guest.permission = level.unwrap_or(0);
+                        let key = guest.player;
+                        game.server.players.get_mut(key).unwrap().server.permission =
+                            level.unwrap_or(0);
                         if let Some(level) = level {
                             hub.ops.insert(u128::from(conn), level);
                         }

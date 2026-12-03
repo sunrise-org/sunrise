@@ -751,13 +751,13 @@ mod tests {
                     // A creative guest with a full inventory takes the whole rest.
                     probe.answer(mod_api::TriState::Default);
                     set_first(game, stone());
+                    let host = game.server.lan.as_ref().unwrap();
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .by_conn_mut(host, 12)
                         .unwrap()
-                        .hub
-                        .update_guest(12, |g| g.game_mode = 1)
-                        .unwrap();
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Creative);
                     assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(3));
                     assert!(lp.common.lv.entities.dropped.is_empty());
                     assert_eq!(probe.take(), vec![(12, 3, None)]);

@@ -1676,7 +1676,7 @@ pub(crate) mod tests {
                     game.options.dedicated = dedicated.then(Vec::new);
                     assert!(game.native_simulates());
                     assert!(game.level(lp, lp.common.lv.dim().id()).is_some());
-                    assert!(game.level_in_place(lp, level));
+                    assert!(game.native_level_world_result(lp, level).is_ok());
                     assert!(game.native_level_write_allowed(lp, level, [-32, 64, 48]));
                 }
             })
@@ -1691,7 +1691,7 @@ pub(crate) mod tests {
                     .insert((-2, 3), Arc::new(Chunk::empty(-2, 3)));
                 assert!(!client.is_logical_server());
                 assert!(client.level(lp, lp.common.lv.dim().id()).is_none());
-                assert!(!client.level_in_place(lp, level));
+                assert!(client.native_level_world_result(lp, level).is_err());
                 assert!(client.native_current_level(lp).is_none());
             });
         });
@@ -2082,11 +2082,19 @@ pub(crate) mod tests {
                         10,
                     );
                     guest.placed = true;
+                    if id == 12 {
+                        // A player loaded from a file saved with a walking speed.
+                        game.server
+                            .players
+                            .get_mut(key)
+                            .unwrap()
+                            .mode_parts()
+                            .abilities
+                            .walking_speed = 0.25;
+                    }
                     let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
                     parts.seed([3.0, 64.0, 5.0]);
                     if id == 12 {
-                        // A player loaded from a file saved with a walking speed.
-                        guest.abilities.walking_speed = 0.25;
                         parts.carry.loaded_body = Some(sunrise_sim::lan::guest::SavedBody {
                             fire_ticks: 0,
                             air: 300,
@@ -2324,9 +2332,13 @@ pub(crate) mod tests {
                     assert!(game.player_set_abilities(lp, player, a));
                 })
                 .unwrap();
-                let kept = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();
-                assert_eq!(kept.game_mode, 1);
-                assert_eq!(kept.previous_game_mode, Some(0));
+                let kept = game.server.players.get(key12).unwrap().mode_view();
+                assert_eq!(kept.game_mode(), 1);
+                assert_eq!(
+                    kept.previous_mode
+                        .map(sunrise_core::game_mode::GameMode::id),
+                    Some(0)
+                );
                 assert_eq!(
                     lp.common.pl.previous_mode,
                     Some(sunrise_command::args::GameMode::Adventure)
@@ -2337,12 +2349,10 @@ pub(crate) mod tests {
                 // The turn's write is stored in the guest's record.
                 let stored = game
                     .server
-                    .lan
-                    .as_ref()
+                    .players
+                    .get(key12)
                     .unwrap()
-                    .hub
-                    .guest(12)
-                    .unwrap()
+                    .mode_view()
                     .abilities;
                 assert!(stored.may_fly && stored.walking_speed == 0.3);
                 game.with_player_swap(lp, 12, lp.common.lv.dim(), |game, lp| {
@@ -2435,45 +2445,59 @@ pub(crate) mod tests {
                 let root =
                     std::env::temp_dir().join(format!("abilities-force-{}", std::process::id()));
                 game.server.world_root = root.clone();
-                game.server
+                let key13 = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(13, |g| {
-                        g.game_mode = 1;
-                        g.abilities.update_for_mode(1);
-                        assert!(g.abilities.may_fly && g.abilities.instabuild);
-                        let record = game.server.players.get(g.player).unwrap();
-                        sunrise_sim::lan::playerdata::save(
-                            g,
-                            record.view(),
-                            record.body_view(),
-                            record.progress_view(),
-                            &root,
-                            &Default::default(),
-                        );
-                    })
-                    .unwrap();
+                    .guest(13)
+                    .unwrap()
+                    .player;
+                {
+                    let mut mode = game.server.players.get_mut(key13).unwrap().mode_parts();
+                    mode.set_mode(sunrise_core::game_mode::GameMode::Creative);
+                    mode.abilities.update_for_mode(1);
+                    assert!(mode.abilities.may_fly && mode.abilities.instabuild);
+                }
+                let record = game.server.players.get(key13).unwrap();
+                sunrise_sim::lan::playerdata::save(
+                    game.server.lan.as_ref().unwrap().hub.guest(13).unwrap(),
+                    record.view(),
+                    record.body_view(),
+                    record.progress_view(),
+                    record.mode_view(),
+                    &root,
+                    &Default::default(),
+                );
                 let joined = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                               lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                               force| {
                     let host = game.server.lan.as_mut().unwrap();
                     host.hub.config.default_game_mode = 0;
                     host.hub.config.force_game_mode = force;
-                    host.hub
-                        .update_guest(13, |g| {
-                            g.game_mode = 0;
-                            g.abilities = Default::default();
-                        })
-                        .unwrap();
+                    let key = host.hub.guest(13).unwrap().player;
+                    {
+                        let mut mode = game.server.players.get_mut(key).unwrap().mode_parts();
+                        mode.set_mode(sunrise_core::game_mode::GameMode::Survival);
+                        *mode.abilities = Default::default();
+                    }
                     game.lan_guest_joined(lp, 13, &[], [0.0, 64.0, 0.0], None);
-                    let g = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
+                    let key = game
+                        .server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(13)
+                        .unwrap()
+                        .player;
+                    let mode = game.server.players.get(key).unwrap().mode_view();
                     (
-                        g.game_mode,
-                        g.abilities.may_fly,
-                        g.abilities.instabuild,
-                        g.abilities.may_build,
+                        mode.game_mode(),
+                        mode.abilities.may_fly,
+                        mode.abilities.instabuild,
+                        mode.abilities.may_build,
                     )
                 };
                 assert_eq!(joined(game, lp, false), (1, true, true, true));
@@ -2717,14 +2741,20 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                 let fake = Guest::connectionless(fake_key, fake_id, 2, "fake".into(), 2, [0.0; 3]);
+                let fake_mode = {
+                    let mode = game.server.players.get(fake_key).unwrap().mode_view();
+                    (mode.game_mode(), mode.permission, mode.sleeping)
+                };
                 let mut fake_body = game.server.players.get_mut(fake_key).unwrap().body_parts();
                 fake_body.body.install(|_| Box::new(motion));
                 let fake_view = fake_body.view();
                 assert!(fake.placed && fake_view.body.motion().is_some());
                 assert!(fake.loaded && fake.client_loaded(fake_view));
                 assert!(!fake.participates_online() && !fake.participates_in_player_simulation());
-                assert_eq!((fake.game_mode, fake.permission, fake.input), (0, 0, 0));
-                assert!(fake_view.vehicle.is_none() && fake.bed.is_none() && fake.menu.is_none());
+                assert_eq!((fake_mode.0, fake_mode.1, fake.input), (0, 0, 0));
+                assert!(
+                    fake_view.vehicle.is_none() && fake_mode.2.is_none() && fake.menu.is_none()
+                );
                 let (tx, rx) = std::sync::mpsc::channel();
                 let real_key = game
                     .server
@@ -4335,7 +4365,7 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn block_property_write_changes_only_the_addressed_level() {
-        use mod_api::{BlockUpdateFlags, LevelWriteError};
+        use mod_api::BlockUpdateFlags;
         use std::sync::Arc;
         use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
         use sunrise_level::chunk::Chunk;
@@ -4404,7 +4434,7 @@ pub(crate) mod tests {
                             "true",
                             flags
                         ),
-                        Err(LevelWriteError::InTransaction)
+                        Ok(true)
                     );
                     ((), false)
                 });
@@ -6392,7 +6422,7 @@ pub(crate) mod tests {
             );
             assert!(
                 game.level_destroy_block(lp, level, [0, 64, 0], true, None, None, false)
-                    .is_none()
+                    .is_some()
             );
         });
     }

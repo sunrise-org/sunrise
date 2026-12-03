@@ -31,7 +31,7 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
                     game, lp, 2, 7,
                 );
                 lp.pl.lan_acting_name = Some("PearlTest".into());
-                lp.pl.lan_acting_permission = Some(4);
+                lp.pl.permission = 4;
                 lp.pl.lan_acting_entity = Some(2);
                 sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game, lp);
                 game.ui.difficulty = 0;

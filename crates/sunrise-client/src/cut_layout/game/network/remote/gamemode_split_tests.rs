@@ -290,7 +290,7 @@ pub(crate) fn assert_row_core(
     );
     assert_eq!(
         (
-            game.remote_walking_speed().to_bits(),
+            game.remote_walking_speed(lp).to_bits(),
             ab.walk_speed.to_bits()
         ),
         (want_walk_bits, want_walk_bits),

@@ -1392,9 +1392,13 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                 record.common.carried = matches!(input, PICKUP_ALL | PICKUP)
                     .then(|| stone(2))
                     .flatten();
+                record.mode_parts().set_mode(if input == CLONE {
+                    sunrise_core::game_mode::GameMode::Creative
+                } else {
+                    sunrise_core::game_mode::GameMode::Survival
+                });
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 hub.guests.update(0, |g| {
-                    g.game_mode = i32::from(input == CLONE);
                     g.native_menu[0] = (!matches!(input, PICKUP_ALL | PICKUP))
                         .then(|| stone(1))
                         .flatten();

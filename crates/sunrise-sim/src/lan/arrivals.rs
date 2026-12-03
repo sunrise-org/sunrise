@@ -425,6 +425,9 @@ pub fn check_exportable(
     let body = players
         .body_view(g.player)
         .expect(super::player_parts::NO_RECORD);
+    let mode = players
+        .mode_view(g.player)
+        .expect(super::player_parts::NO_RECORD);
     if g.held {
         Err("that player is held: it has not been handed over yet")
     } else if !g.placed {
@@ -433,7 +436,7 @@ pub fn check_exportable(
         Err("that player is leaving")
     } else if body.vehicle.is_some() {
         Err("that player is riding")
-    } else if g.sleeping {
+    } else if mode.is_sleeping() {
         Err("that player is asleep")
     } else if body.death.dead {
         Err("that player is dead")
@@ -471,7 +474,7 @@ pub fn export_record(
     }
     let id = freeze.then(new_handover_id).transpose()?;
     let g = &hub.guests[i];
-    let (player, body, progress) = players
+    let (player, body, progress, mode) = players
         .all_view(g.player)
         .expect(super::player_parts::NO_RECORD);
     let tag = super::playerdata::player_tag_with_context(
@@ -479,6 +482,7 @@ pub fn export_record(
         player,
         body,
         progress,
+        mode,
         &hub.encoder.items,
         hub.attachment_codec_context.as_ref(),
     );
@@ -504,7 +508,7 @@ pub fn export_record(
         "position": body.body.position(),
         "rotation": [body.yaw, body.pitch],
         "velocity": velocity,
-        "game_mode": g.game_mode,
+        "game_mode": mode.game_mode(),
         "player": super::base64(&bytes),
         "advancements": records.advancements,
         "stats": records.stats,
@@ -880,7 +884,8 @@ mod tests;
 #[cfg(test)]
 mod hub_tests {
     use crate::lan::{
-        Joined, Lan, NetConfig, Out, PlayerBodies, PlayerSender, TestSlab,
+        Joined, Lan, ModeParts, ModePartsRef, NetConfig, Out, PlayerBodies, PlayerRecords,
+        PlayerSender, TestSlab,
         chunks::ChunkEncoder,
         data,
         guest::Guest,
@@ -888,6 +893,7 @@ mod hub_tests {
     };
     use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
+    use sunrise_core::game_mode::GameMode;
     use sunrise_protocol::ids::play::clientbound as id;
 
     fn hub() -> Rig {
@@ -1049,6 +1055,17 @@ mod hub_tests {
             self.slab.body_parts(key).unwrap()
         }
 
+        /// The mode group of the guest at `index`.
+        fn mode(&mut self, index: usize) -> ModeParts<'_> {
+            let key = self.hub.guests[index].player;
+            self.slab.mode_parts(key).unwrap()
+        }
+
+        /// The mode group of `guest`, read.
+        fn mode_of(&self, guest: &Guest) -> ModePartsRef<'_> {
+            self.slab.mode_view(guest.player).unwrap()
+        }
+
         /// The body state of `guest`, read.
         fn body_of(&self, guest: &Guest) -> crate::lan::BodyPartsRef<'_> {
             self.slab.body_view(guest.player).unwrap()
@@ -1097,6 +1114,7 @@ mod hub_tests {
                 record.view(),
                 record.body_view(),
                 record.progress_view(),
+                record.mode_view(),
                 &Default::default(),
             )
         }
@@ -1160,7 +1178,8 @@ mod hub_tests {
         };
         let Rig { hub, slab } = hub;
         if let Some(i) = hub.begin_player_join(conn, &ctx, slab) {
-            hub.send_commands(i, hub.commands_packet(hub.guests[i].permission));
+            let permission = slab.mode_view(hub.guests[i].player).unwrap().permission;
+            hub.send_commands(i, hub.commands_packet(permission));
             hub.finish_player_join(i, &ctx, slab);
         }
     }
@@ -1859,8 +1878,11 @@ mod hub_tests {
             body.body.set_health(14.0);
             body.body.set_food(12, 5.0);
         }
-        g.game_mode = 1;
-        g.abilities.update_for_mode(g.game_mode);
+        {
+            let mut mode = hub.slab.mode_parts(g.player).unwrap();
+            mode.set_mode(GameMode::Creative);
+            mode.abilities.update_for_mode(1);
+        }
         let record = hub.slab.record_mut(g.player).unwrap();
         record.experience.level = 7;
         record.selected = 3;
@@ -1902,15 +1924,9 @@ mod hub_tests {
         *hub.body(0).vehicle = Some(77);
         assert_eq!(expect(&hub), Err("that player is riding"));
         *hub.body(0).vehicle = None;
-        {
-            let value = true;
-            hub.guests.update(0, |g| g.sleeping = value);
-        }
+        *hub.mode(0).sleeping = Some([0, 64, 0]);
         assert_eq!(expect(&hub), Err("that player is asleep"));
-        {
-            let value = false;
-            hub.guests.update(0, |g| g.sleeping = value);
-        }
+        *hub.mode(0).sleeping = None;
         hub.body(0).death.dead = true;
         assert_eq!(expect(&hub), Err("that player is dead"));
         hub.body(0).death.dead = false;
@@ -2611,6 +2627,7 @@ mod hub_tests {
                 record.view(),
                 record.body_view(),
                 record.progress_view(),
+                record.mode_view(),
                 world.path(),
                 &crate::items::Items::default(),
             )
@@ -2689,6 +2706,7 @@ mod hub_tests {
             record.view(),
             record.body_view(),
             record.progress_view(),
+            record.mode_view(),
             world.path(),
             &crate::items::Items::default(),
         )
@@ -2719,7 +2737,10 @@ mod hub_tests {
         let selected = hub.slab.record(g.player).unwrap().selected;
         let food = hub.body_of(g).body.food();
         let level = hub.xp_level_of(g);
-        assert_eq!((level, food, g.game_mode, selected), (7, 12, 1, 3));
+        assert_eq!(
+            (level, food, hub.mode_of(g).game_mode(), selected),
+            (7, 12, 1, 3)
+        );
         // The player already there is told it has come, as for a login.
         let told = ids(&seen);
         assert!(told.contains(&id::SYSTEM_CHAT), "{told:?}");
@@ -2746,7 +2767,7 @@ mod hub_tests {
             hub.position(1),
             hub.body_of(&hub.guests[1]).body.health(),
             hub.xp_level_of(&hub.guests[1]),
-            hub.guests[1].game_mode,
+            hub.mode_of(&hub.guests[1]).game_mode(),
         );
         let request =
             serde_json::json!({ "record": record, "parts": ["inventory", "ender_chest"] });
@@ -2756,7 +2777,10 @@ mod hub_tests {
         // Only the inventory came; the position, health, experience and mode are the held player's own.
         let health = hub.body_of(g).body.health();
         let level = hub.xp_level_of(g);
-        assert_eq!((hub.position(1), health, level, g.game_mode), before);
+        assert_eq!(
+            (hub.position(1), health, level, hub.mode_of(g).game_mode()),
+            before
+        );
         let record = hub.slab.record(g.player).unwrap();
         assert!(
             record.inventory[0].is_some(),
@@ -2932,7 +2956,7 @@ mod hub_tests {
             (
                 hub.xp_level_of(g),
                 hub.body_of(g).body.food(),
-                g.game_mode,
+                hub.mode_of(g).game_mode(),
                 hub.position(1)
             ),
             (7, 12, 1, [10.5, 70.0, -3.25])
@@ -3181,24 +3205,26 @@ mod hub_tests {
     #[test]
     fn the_game_mode_part_keeps_or_imports_the_whole_abilities_state() {
         let (mut source, i) = exported_guest();
-        source.guests.update(i, |g| {
-            g.game_mode = 1;
-            g.previous_game_mode = Some(2);
-            g.abilities.update_for_mode(1);
-            g.abilities.flying = true;
-            g.abilities.flying_speed = 0.2;
-            g.abilities.walking_speed = 0.3;
-        });
+        {
+            let mut mode = source.mode(i);
+            mode.set_mode(GameMode::Creative);
+            *mode.previous_mode = Some(GameMode::Adventure);
+            mode.abilities.update_for_mode(1);
+            mode.abilities.flying = true;
+            mode.abilities.flying_speed = 0.2;
+            mode.abilities.walking_speed = 0.3;
+        }
         let record = source.export(i, true, Default::default()).unwrap();
         let (_, mut hub, _seen, _mine) = held_in_a_second_hub();
-        let kept = hub.guests.update(1, |g| {
-            g.game_mode = 3;
-            g.previous_game_mode = Some(0);
-            g.abilities.update_for_mode(3);
-            g.abilities.flying_speed = 0.4;
-            g.abilities.walking_speed = 0.5;
-            g.abilities
-        });
+        let kept = {
+            let mut mode = hub.mode(1);
+            mode.set_mode(GameMode::Spectator);
+            *mode.previous_mode = Some(GameMode::Survival);
+            mode.abilities.update_for_mode(3);
+            mode.abilities.flying_speed = 0.4;
+            mode.abilities.walking_speed = 0.5;
+            *mode.abilities
+        };
         import_player(
             &mut hub,
             UUID_N,
@@ -3207,10 +3233,10 @@ mod hub_tests {
             }),
         )
         .unwrap();
-        let g = &hub.guests[1];
+        let mode = hub.mode_of(&hub.guests[1]);
         assert_eq!(
-            (g.game_mode, g.previous_game_mode, g.abilities),
-            (3, Some(0), kept)
+            (mode.game_mode(), mode.previous_mode, mode.abilities),
+            (3, Some(GameMode::Survival), kept)
         );
         import_player(
             &mut hub,
@@ -3220,11 +3246,15 @@ mod hub_tests {
             }),
         )
         .unwrap();
-        let g = &hub.guests[1];
-        assert_eq!((g.game_mode, g.previous_game_mode), (1, Some(2)));
-        assert!(g.abilities.flying && g.abilities.instabuild && g.abilities.may_fly);
+        let mode = hub.mode_of(&hub.guests[1]);
         assert_eq!(
-            (g.abilities.flying_speed, g.abilities.walking_speed),
+            (mode.game_mode(), mode.previous_mode),
+            (1, Some(GameMode::Adventure))
+        );
+        let abilities = mode.abilities;
+        assert!(abilities.flying && abilities.instabuild && abilities.may_fly);
+        assert_eq!(
+            (abilities.flying_speed, abilities.walking_speed),
             (0.2, 0.3)
         );
     }
@@ -3232,13 +3262,14 @@ mod hub_tests {
     #[test]
     fn held_arrival_syncs_own_player_info_before_teleport_without_publishing_early() {
         let (mut source, i) = exported_guest();
-        source.guests.update(i, |g| {
-            g.game_mode = 3;
-            g.abilities.update_for_mode(3);
-        });
+        {
+            let mut mode = source.mode(i);
+            mode.set_mode(GameMode::Spectator);
+            mode.abilities.update_for_mode(3);
+        }
         let record = source.export(i, true, Default::default()).unwrap();
         let (_, mut hub, seen, mine) = held_in_a_second_hub();
-        assert_eq!(hub.guests[1].game_mode, 0);
+        assert_eq!(hub.mode_of(&hub.guests[1]).game_mode(), 0);
         import_player(
             &mut hub,
             UUID_N,

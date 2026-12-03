@@ -279,12 +279,13 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             record.body_view().body.motion().unwrap().impulse.reset_grace_time,
             7
         );
-        let (player, body, progress) = record.all_view();
+        let (player, body, progress, mode) = record.all_view();
         playerdata::store(
             guest,
             player,
             body,
             progress,
+            mode,
             &mut saved_guest,
             None,
         );

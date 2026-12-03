@@ -771,10 +771,8 @@ fn a_plain_players_tree_and_completions_leave_out_the_paths_they_may_not_run() {
             host.hub.ops.insert(uuid, 4);
             game.resend_commands_filtered(lp);
         }
-        assert_eq!(
-            game.server.lan.as_ref().unwrap().hub.guests[0].permission,
-            4
-        );
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        assert_eq!(game.server.players.get(key).unwrap().server.permission, 4);
         assert_eq!(children(&last_tree(&rx), "warp"), ["admin", "go"]);
         assert_eq!(suggestions(game, lp, &rx, "warp "), ["admin", "go"]);
         assert_eq!(suggestions(game, lp, &rx, "warp go "), ["secret", "spawn"]);

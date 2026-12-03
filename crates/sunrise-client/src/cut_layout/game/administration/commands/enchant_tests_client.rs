@@ -116,10 +116,6 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
         let (mut hub, rx, _other) = test_hub("Enchant", Vec::new(), Some(sync));
         hub.config.integrated = true;
         let index = hub.guests.connection_index(1).unwrap();
-        hub.guests.update(index, |g| {
-            g.permission = 4;
-            g.game_mode = 1;
-        });
         let mut slot = None;
         with_game(|game| { game.with_turn(|game, lp2| {
             lp2.common.pl.player = None;
@@ -142,6 +138,9 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
                 hub.guests.update(at, |g| g.player = key);
             }
             let key = hub.guests[index].player;
+            let record = game.server.players.get_mut(key).unwrap();
+            record.server.permission = 4;
+            record.mode_parts().set_mode(sunrise_core::game_mode::GameMode::Creative);
             game.server.lan = Some(LanHost::for_test(hub));
             for packet in outgoing {
                 game.lan_guest_packet(lp2, 1, packet);

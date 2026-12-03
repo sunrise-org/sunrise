@@ -374,9 +374,6 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
             let (mut hub, _rx, _other) = test_hub("ThrowOnce", Vec::new(), Some(Arc::new(sync)));
             hub.config.integrated = true;
             let index = hub.guests.connection_index(1).unwrap();
-            hub.guests.update(index, |g| {
-                g.game_mode = 1;
-            });
             with_game(|server| {
                 server.with_turn(|server, lp| {
                     lp.common.pl.player = None;
@@ -405,8 +402,11 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
                         hub.guests.update(at, |g| g.player = key);
                     }
                     let key = hub.guests[index].player;
-                    server.server.players.get_mut(key).unwrap().common.inventory[0] =
-                        Some(ItemStack::new("minecraft:stone", 3));
+                    let record = server.server.players.get_mut(key).unwrap();
+                    record
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Creative);
+                    record.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
                     server.server.lan = Some(LanHost::for_test(hub));
                     for packet in outgoing {
                         server.lan_guest_packet(lp, 1, packet);

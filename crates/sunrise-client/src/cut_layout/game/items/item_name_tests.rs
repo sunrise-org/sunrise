@@ -55,13 +55,16 @@ fn with_item_name_pair(test: impl FnOnce(&mut IntegratedPair<'_, '_, '_>)) {
             game.build_registries();
             let conn = owner_connection(game);
             let permission = game.ui.registries.permission;
-            game.server
+            let key = game
+                .server
                 .lan
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .hub
-                .update_guest(conn, |guest| guest.permission = permission)
-                .expect("the connected owner");
+                .guest(conn)
+                .expect("the connected owner")
+                .player;
+            game.server.players.get_mut(key).unwrap().server.permission = permission;
         });
         test(pair);
     });

@@ -1686,7 +1686,9 @@ impl crate::game::ServerGame<'_> {
             let creative = match owner {
                 Some(Who::Player) => match guest {
                     Some(conn) if lp.pl.lan_acting == Some(conn) => lp.common.pl.creative,
-                    Some(conn) => self.command_guest(conn).is_some_and(|g| g.creative()),
+                    Some(conn) => self
+                        .command_guest_read(lp, conn)
+                        .is_some_and(|g| g.creative()),
                     None => lp.common.pl.creative,
                 },
                 _ => false,

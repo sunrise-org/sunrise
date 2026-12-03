@@ -5,7 +5,6 @@
 //! handle or a player who isn't online here.
 use crate::game::ServerGame;
 use mod_api::{BlockFace, GameMode, PlayerRef};
-use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::native_server::PlayerRead;
 use sunrise_gameplay_common::game::native_world_read_common::block_face_direction;
 use sunrise_items::items::ItemStack;
@@ -22,15 +21,23 @@ impl ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<u8> {
         Some(match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Guest(g)) => g.permission,
+            Some(PlayerRead::Guest(g)) => g.mode.permission,
             // The command being executed keeps its source snapshot in `ui.registries`.
             // A live handle instead sees the same permission as the outgoing tree.
             Some(PlayerRead::Acting { .. }) => match lp.pl.lan_acting {
-                Some(conn) => self.command_guest(conn)?.permission,
+                Some(_) => lp.pl.permission,
                 None if self.common.allow_commands() => 4,
                 None => 0,
             },
-            None => self.online_player_record(lp, player)?.permission,
+            None => {
+                let guest = self.online_player_record(lp, player)?;
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.player)?.permission
+            }
         })
     }
     /// `Player.hasInfiniteMaterials`: the `instabuild` ability, which
@@ -64,7 +71,7 @@ impl ServerGame<'_> {
         Some(match self.player_handle_read(lp, player)? {
             // The acting player's own: a guest's turn swaps theirs in.
             PlayerRead::Acting { .. } => lp.common.pl.previous_mode,
-            PlayerRead::Guest(guest) => guest.previous_game_mode.and_then(GameMode::from_id),
+            PlayerRead::Guest(guest) => guest.mode.previous_mode,
         })
     }
     /// `Player.mayUseItemAt(pos, face, stack)`: the game's own check for an
@@ -130,12 +137,20 @@ mod instabuild_tests {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 let (a, b) = (game.player(lp, 12).unwrap(), game.player(lp, 13).unwrap());
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.game_mode = 0;
-                    g.permission = 2;
-                    g.abilities.update_for_mode(0);
-                    g.abilities.instabuild = true;
-                });
+                let set = |game: &mut ServerGame<'_>, conn: u32, mode: GameMode, instabuild| {
+                    let host = game.server.lan.as_ref().unwrap();
+                    let mut parts = game
+                        .server
+                        .players
+                        .by_conn_mut(host, conn)
+                        .unwrap()
+                        .mode_parts();
+                    parts.set_mode(mode);
+                    *parts.permission = 2;
+                    parts.abilities.update_for_mode(mode.id());
+                    parts.abilities.instabuild = instabuild;
+                };
+                set(game, 12, GameMode::Survival, true);
                 assert_eq!(
                     a.has_infinite_materials(&SideGame::at_ref(&*game, lp)),
                     Some(true)
@@ -153,12 +168,7 @@ mod instabuild_tests {
                     (Some(true), Some(true))
                 );
 
-                game.server.lan.as_mut().unwrap().hub.guests.update(1, |g| {
-                    g.game_mode = 1;
-                    g.permission = 2;
-                    g.abilities.update_for_mode(1);
-                    g.abilities.instabuild = false;
-                });
+                set(game, 13, GameMode::Creative, false);
                 assert_eq!(
                     b.has_infinite_materials(&SideGame::at_ref(&*game, lp)),
                     Some(false)

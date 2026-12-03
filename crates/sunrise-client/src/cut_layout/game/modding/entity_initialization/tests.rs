@@ -907,11 +907,11 @@ fn player_construction_precedes_disk_load_and_clone() {
                         .hub
                         .update_guest(12, |guest| {
                             guest.dimension = source.id().to_owned();
-                            guest.spawn = Some([3.5, 64.0, 5.5]);
                             guest.player
                         })
                         .unwrap();
                     let record = game.server.players.get_mut(key).unwrap();
+                    record.common.spawn = Some(sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5));
                     record.server.data.won_game = !death;
                     record.body_parts().death.dead = death;
                     game.guest_respawn(lp, 12);

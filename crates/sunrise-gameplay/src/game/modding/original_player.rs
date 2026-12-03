@@ -212,6 +212,7 @@ impl crate::game::ServerGame<'_> {
             &mut sunrise_sim::lan::PlayerParts<'_>,
             &mut sunrise_sim::lan::BodyParts<'_>,
             &mut sunrise_sim::lan::ProgressParts<'_>,
+            &mut sunrise_sim::lan::ModeParts<'_>,
         ),
         after_clone: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
@@ -306,13 +307,16 @@ impl crate::game::ServerGame<'_> {
             &mut sunrise_sim::lan::PlayerParts<'_>,
             &mut sunrise_sim::lan::BodyParts<'_>,
             &mut sunrise_sim::lan::ProgressParts<'_>,
+            &mut sunrise_sim::lan::ModeParts<'_>,
         ),
     ) -> Option<()> {
         let host = self.server.lan.as_mut()?;
         let key = host.hub.guest(conn)?.player;
-        let (mut player, mut body, mut progress) = self.server.players.get_mut(key)?.all();
-        host.hub
-            .update_guest(conn, |g| restore(g, &mut player, &mut body, &mut progress))
+        let (mut player, mut body, mut progress, mut mode) =
+            self.server.players.get_mut(key)?.all();
+        host.hub.update_guest(conn, |g| {
+            restore(g, &mut player, &mut body, &mut progress, &mut mode)
+        })
     }
 
     /// `ServerPlayer.restoreFrom`: retain the old player's state before replacing any data.

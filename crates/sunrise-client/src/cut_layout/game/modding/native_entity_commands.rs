@@ -134,13 +134,16 @@ mod tests {
                     Some(GameMode::Survival)
                 );
                 for permission in [0, 2] {
-                    game.server
+                    let key = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(12, |guest| guest.permission = permission)
-                        .unwrap();
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    game.server.players.get_mut(key).unwrap().server.permission = permission;
                     game.as_player(lp, 12, |game, lp| {
                         let level = PermissionLevel::from_level(i32::from(
                             player
@@ -231,10 +234,19 @@ mod tests {
                 let player = game.player(lp, 12).unwrap();
                 let entity = player.entity();
                 let (tx, rx) = mpsc::channel();
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(13)
+                    .unwrap()
+                    .player;
+                game.server.players.get_mut(key).unwrap().server.permission = 2;
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 hub.ops.insert(13, 2);
                 hub.update_guest(13, |guest| {
-                    guest.permission = 2;
                     guest.sender = PlayerSender::new(tx, Arc::default());
                 })
                 .unwrap();

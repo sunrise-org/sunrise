@@ -566,7 +566,7 @@ impl crate::game::ServerGame<'_> {
         }
         let at = g.position();
         let dimensions = g.dimensions();
-        let (sneaking, sleeping) = (g.body.presence.sneaking, g.sleeping);
+        let (sneaking, sleeping) = (g.body.presence.sneaking, g.mode.is_sleeping());
         let riding = g.body.vehicle.is_some();
         if g.body
             .body

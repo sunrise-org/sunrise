@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
         uuid: u128,
         name: &str,
     ) -> Option<PlayerRef> {
-        if !self.level_in_place(lp, level)
+        if self.handle_dim(lp, level) != Ok(lp.common.lv.dim())
             || !self.server.lan_guest_swaps.is_empty()
             || !sunrise_sim::offline_name::valid_name(name)
         {
@@ -265,7 +265,6 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<PlayerRef> {
         lp.common.pl.player.as_ref()?;
         lp.pl.lan_acting_name.as_ref()?;
-        lp.pl.lan_acting_permission?;
         Some(mod_api::__private::game::player_ref(
             mod_api::EntityRef::new(
                 self.common.native_lifecycle.epoch()?,
@@ -485,7 +484,16 @@ impl crate::game::ServerGame<'_> {
         if !guest.participates_online() {
             return;
         }
-        let graph = host.hub.command_graph(guest.permission);
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let Some(mode) = sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.player) else {
+            return;
+        };
+        let permission = mode.permission;
+        let graph = host.hub.command_graph(permission);
         let mut hidden = Vec::new();
         if mod_api::__private::listened(mod_api::HookId::PlayerCommandsSent)
             && let Some(epoch) = self.common.native_lifecycle.epoch()
@@ -566,7 +574,7 @@ impl crate::game::ServerGame<'_> {
         Some(PlayerRead::Acting {
             mode: Some(self.common.mode_id(&lp.common)),
             body: Some(self.native_live_acting_body(lp)?),
-            abilities: lp.pl.acting_abilities,
+            abilities: lp.pl.lan_acting.is_some().then_some(lp.common.pl.abilities),
             last_death: self.common.level.last_death.as_ref(),
         })
     }
@@ -769,7 +777,7 @@ impl crate::game::ServerGame<'_> {
                     && !self.common.spectator(&lp.common)
                     && (lp.common.pl.sleeping.is_some() || !ignored(self))
             }
-            PlayerRead::Guest(guest) => self.guest_counts_for_sleep(guest.row),
+            PlayerRead::Guest(guest) => self.guest_counts_for_sleep(guest.row, guest.mode),
         })
     }
     /// Server arm for the dimension key of an online player (`ServerPlayer.level().dimension()`).
@@ -896,10 +904,8 @@ impl crate::game::ServerGame<'_> {
             .get_mut(player)
             .expect("a validated fake keeps its record");
         swap_kept(&mut play, slot);
-        host.hub.guests.update(gi, |guest| {
-            let (parts, body, progress) = slot.all();
-            state.swap(guest, parts, body, progress);
-        });
+        let (parts, body, progress, mode) = slot.all();
+        state.swap(parts, body, progress, mode);
         let menus = host.menus.insert(conn, Default::default());
         // This body is created with the setup's equipment and never reaches a body tick.
         // Install its modifiers before the first action or calculation of attack charge.
@@ -926,27 +932,24 @@ impl crate::game::ServerGame<'_> {
             .players
             .get_mut(player)
             .expect("a validated fake keeps its record");
-        let (held, other, position) = host.hub.guests.update(gi, |guest| {
-            let (parts, body, progress) = slot.all();
-            let held = parts
-                .items
-                .inventory
-                .get_mut(*parts.selected)
-                .and_then(Option::take)
-                .filter(|s| s.count > 0);
-            let other: Vec<sunrise_items::items::ItemStack> = parts
-                .items
-                .inventory
-                .iter_mut()
-                .chain([&mut *parts.items.offhand, &mut *parts.items.carried])
-                .chain(parts.items.armor.iter_mut())
-                .filter_map(Option::take)
-                .filter(|s| s.count > 0)
-                .collect();
-            let position = body.body.view().position();
-            state.swap(guest, parts, body, progress);
-            (held, other, position)
-        });
+        let (parts, body, progress, mode) = slot.all();
+        let held = parts
+            .items
+            .inventory
+            .get_mut(*parts.selected)
+            .and_then(Option::take)
+            .filter(|s| s.count > 0);
+        let other: Vec<sunrise_items::items::ItemStack> = parts
+            .items
+            .inventory
+            .iter_mut()
+            .chain([&mut *parts.items.offhand, &mut *parts.items.carried])
+            .chain(parts.items.armor.iter_mut())
+            .filter_map(Option::take)
+            .filter(|s| s.count > 0)
+            .collect();
+        let position = body.body.view().position();
+        state.swap(parts, body, progress, mode);
         host.menus.remove(&conn);
         if let Some(menus) = menus {
             host.menus.insert(conn, menus);
@@ -1020,7 +1023,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Option<PlayerRespawnConfig>> {
         let saved = match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { .. } => lp.pl.respawn_config.map(|c| c.saved()),
-            PlayerRead::Guest(guest) => guest.respawn_elsewhere.clone(),
+            PlayerRead::Guest(guest) => guest.mode.respawn_saved.cloned(),
         };
         let Some((dimension, [x, y, z], yaw, _pitch, forced)) = saved else {
             return Some(None);
@@ -1055,10 +1058,10 @@ impl crate::game::ServerGame<'_> {
         }
         let mut stored_here = false;
         self.native_as_player_handle(lp, player, |_game, lp| {
-            let Some(slot) = lp.pl.acting_abilities.as_mut() else {
+            if lp.pl.lan_acting.is_none() {
                 return;
-            };
-            *slot = stored;
+            }
+            lp.common.pl.abilities = stored;
             if let Some(body) = lp.common.pl.player.as_mut() {
                 body.invulnerable = stored.invulnerable;
                 body.may_fly = stored.may_fly;
@@ -1558,7 +1561,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<i32> {
         Some(match self.player_handle_read(lp, player)? {
             PlayerRead::Acting { .. } => lp.common.pl.sleep_timer,
-            PlayerRead::Guest(guest) => guest.sleep_timer,
+            PlayerRead::Guest(guest) => guest.mode.sleep_timer,
         })
     }
 
@@ -1577,14 +1580,11 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Some(PlayerRead::Guest(guest)) => {
-                let conn = guest.conn;
+                let key = guest.row.player;
                 self.server
-                    .lan
-                    .as_mut()
-                    .and_then(|host| {
-                        host.hub
-                            .update_guest(conn, |guest| guest.sleep_timer = ticks)
-                    })
+                    .players
+                    .get_mut(key)
+                    .map(|record| record.common.sleep_timer = ticks)
                     .is_some()
             }
             None => false,
@@ -2076,10 +2076,15 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn resend_commands_filtered(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        host.hub.refresh_permissions();
+        host.hub.refresh_permissions(&mut players);
         self.send_placed_command_trees(lp, true);
     }
 
@@ -2101,7 +2106,12 @@ impl crate::game::ServerGame<'_> {
             if guest.placed && guest.participates_online() {
                 let conn = guest.conn;
                 if send_permission {
-                    host.hub.send_permission_level(i);
+                    let players = crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
+                    host.hub.send_permission_level(i, &players);
                 }
                 self.send_player_command_tree(lp, conn);
             }
@@ -2316,9 +2326,17 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         at: mod_api::BlockSide,
     ) -> Option<mod_api::BlockCapabilitySite> {
+        let parts = self.handle_parts(lp, at.level).ok()?;
         let [x, y, z] = at.pos;
-        self.containers(lp)
-            .capability_site(at, lp.common.lv.world.block(x, y, z), false)
+        let containers = sunrise_gameplay_common::game::machine_containers::Containers {
+            world: &parts.common.world,
+            behaviours: self.common.res.behaviours(),
+            items: self.items(),
+            registry: self.common.pack.assets.registry,
+            brewing: Some(&self.stations().brewing),
+            mobs: &parts.common.entities.mobs,
+        };
+        containers.capability_site(at, parts.common.world.block(x, y, z), false)
     }
 
     pub(in crate::game) fn signal_level_mobs<'a>(
@@ -2428,7 +2446,7 @@ impl crate::game::ServerGame<'_> {
             return Some(PlayerRead::Acting {
                 mode: Some(self.common.mode_id(&lp.common)),
                 body: lp.common.pl.player.as_deref(),
-                abilities: sunrise_gameplay_common::game::Side::acting_abilities(&self.server, lp),
+                abilities: Some(lp.common.pl.abilities),
                 last_death: self.common.level.last_death.as_ref(),
             });
         }
@@ -2462,10 +2480,7 @@ impl crate::game::ServerGame<'_> {
                 PlayerRead::Acting {
                     mode: Some(self.common.mode_id(&lp.common)),
                     body: lp.common.pl.player.as_deref(),
-                    abilities: sunrise_gameplay_common::game::Side::acting_abilities(
-                        &self.server,
-                        lp,
-                    ),
+                    abilities: Some(lp.common.pl.abilities),
                     last_death: self.common.level.last_death.as_ref(),
                 },
                 sunrise_gameplay_common::game::Side::lan_acting_entity(&self.server, lp)?,
@@ -2500,10 +2515,7 @@ impl crate::game::ServerGame<'_> {
                 PlayerRead::Acting {
                     mode: Some(self.common.mode_id(&lp.common)),
                     body: Some(body),
-                    abilities: sunrise_gameplay_common::game::Side::acting_abilities(
-                        &self.server,
-                        lp,
-                    ),
+                    abilities: None,
                     last_death: self.common.level.last_death.as_ref(),
                 },
                 body.entity_id as u32,
@@ -2529,8 +2541,14 @@ use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
-/// What stays the fake's own while a scoped action runs on its temporary record: the ender chest, its presence, ride, death, carry, known movement, experience, score, advancements and data.
+/// What stays the fake's own while a scoped action runs on its temporary record: the ender chest, its presence, ride, death, carry, known movement, experience, score, advancements, data, permission, sleep and respawn fields.
 fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {
+    std::mem::swap(&mut a.server.permission, &mut b.server.permission);
+    std::mem::swap(&mut a.common.sleeping, &mut b.common.sleeping);
+    std::mem::swap(&mut a.common.sleep_timer, &mut b.common.sleep_timer);
+    std::mem::swap(&mut a.server.woke_from, &mut b.server.woke_from);
+    std::mem::swap(&mut a.common.spawn, &mut b.common.spawn);
+    std::mem::swap(&mut a.server.respawn_saved, &mut b.server.respawn_saved);
     std::mem::swap(&mut a.common.experience, &mut b.common.experience);
     std::mem::swap(&mut a.common.player_score, &mut b.common.player_score);
     std::mem::swap(&mut a.common.adv_progress, &mut b.common.adv_progress);

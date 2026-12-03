@@ -488,10 +488,15 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
                 .unwrap()
                 .body_parts()
                 .seed([0.5, 100.0, 0.5]);
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::from_id(game_mode).unwrap());
             guest.placed = true;
             guest.loaded = true;
             guest.load_timeout = 0;
-            guest.game_mode = game_mode;
             guest.dimension = "minecraft:overworld".into();
             game.server
                 .lan

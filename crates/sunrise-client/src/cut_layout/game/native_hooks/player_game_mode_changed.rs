@@ -32,14 +32,16 @@ mod player_game_mode_changed_tests {
             sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
                 game.with_turn(|game, lp| {
                     let mode = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                        game.server
+                        let key = game
+                            .server
                             .lan
                             .as_ref()
                             .unwrap()
                             .hub
                             .guest(13)
                             .unwrap()
-                            .game_mode
+                            .player;
+                        game.server.players.get(key).unwrap().mode_view().mode
                     };
                     game.as_player(lp, 13, |g, lp| {
                         g.set_game_mode(lp, GameMode::Survival);
@@ -47,12 +49,12 @@ mod player_game_mode_changed_tests {
                         assert_eq!(lp.common.pl.mode, GameMode::Adventure);
                     })
                     .unwrap();
-                    assert_eq!(mode(game), GameMode::Adventure.id());
+                    assert_eq!(mode(game), GameMode::Adventure);
                     let changed = game
                         .as_player(lp, 13, |g, lp| g.set_game_mode(lp, GameMode::Spectator))
                         .unwrap();
                     assert!(!changed, "a redirect to the current mode is no change");
-                    assert_eq!(mode(game), GameMode::Adventure.id());
+                    assert_eq!(mode(game), GameMode::Adventure);
                 });
             });
         });

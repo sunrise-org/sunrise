@@ -1425,7 +1425,9 @@ impl crate::game::ServerGame<'_> {
         // Entity.isInvulnerableToBase: the flag, unless a creative player hits.
         let creative = match causing {
             Some(Target::Player) => lp.common.pl.creative,
-            Some(Target::Guest(conn)) => self.command_guest(conn).is_some_and(|g| g.creative()),
+            Some(Target::Guest(conn)) => self
+                .command_guest_read(lp, conn)
+                .is_some_and(|g| g.creative()),
             _ => false,
         };
         let causing_id = causing
@@ -1517,8 +1519,8 @@ impl crate::game::ServerGame<'_> {
         let may_build = match causing {
             Some(Target::Player) => self.may_build(lp),
             Some(Target::Guest(conn)) => self
-                .command_guest(conn)
-                .is_none_or(|g| g.abilities.may_build),
+                .command_guest_read(lp, conn)
+                .is_none_or(|g| g.mode.abilities.may_build),
             _ => true,
         };
         if !may_build {

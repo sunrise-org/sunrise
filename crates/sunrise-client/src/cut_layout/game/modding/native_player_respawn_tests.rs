@@ -90,9 +90,16 @@ fn a_player_who_won_the_game_is_respawned_alive_as_the_button_does() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 let b = ServerAt { g: game, lp }.players().server_players()[1];
-                game.server.lan.as_mut().unwrap().hub.update_guest(13, |g| {
-                    g.spawn = Some([3.5, 64.0, 5.5]);
-                });
+                let key = game
+                    .server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(13, |g| g.player)
+                    .unwrap();
+                game.server.players.get_mut(key).unwrap().common.spawn =
+                    Some(sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5));
                 game.remove_old_player_for_clone(lp, 13, false);
                 let key = game
                     .server

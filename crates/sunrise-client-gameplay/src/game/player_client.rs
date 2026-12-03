@@ -113,12 +113,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     // Game mode & abilities.
-    pub(in crate::game) fn client_may_build(&self) -> bool {
-        self.remote_abilities().is_some_and(|a| a.may_build)
+    pub(in crate::game) fn client_may_build(&self, lp: &crate::game::ClientTurn) -> bool {
+        self.remote_abilities(lp).is_some_and(|a| a.may_build)
     }
 
-    pub(in crate::game) fn client_instabuild(&self) -> bool {
-        self.remote_abilities().is_some_and(|a| a.instabuild)
+    pub(in crate::game) fn client_instabuild(&self, lp: &crate::game::ClientTurn) -> bool {
+        self.remote_abilities(lp).is_some_and(|a| a.instabuild)
     }
 
     pub(in crate::game) fn client_player_info_game_mode(&self) -> Option<GameMode> {
@@ -142,7 +142,7 @@ impl crate::game::ClientGame<'_> {
         {
             return None;
         }
-        let mut a = *self.remote_abilities()?;
+        let mut a = *self.remote_abilities(lp)?;
         if let Some(body) = lp.common.pl.player.as_ref() {
             a.flying = body.flying;
             a.flying_speed = body.flying_speed;

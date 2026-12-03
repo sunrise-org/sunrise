@@ -20,10 +20,16 @@ impl crate::game::ServerGame<'_> {
         id != 0
             && ((id == self.own_entity_id(lp) && lp.common.pl.creative)
                 || self.server.lan.as_ref().is_some_and(|host| {
-                    host.hub
-                        .guests
-                        .iter()
-                        .any(|g| g.entity_id == id && g.creative())
+                    let players = crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    );
+                    host.hub.guests.iter().any(|g| {
+                        g.entity_id == id
+                            && sunrise_sim::lan::GuestRead::of(g, &players)
+                                .is_some_and(|g| g.creative())
+                    })
                 }))
     }
     /// Ask listeners about a nonliving entity damage source.
@@ -288,7 +294,9 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         match cause {
             Some(Target::Player) => lp.common.pl.creative,
-            Some(Target::Guest(conn)) => self.command_guest(conn).is_some_and(|g| g.creative()),
+            Some(Target::Guest(conn)) => self
+                .command_guest_read(lp, conn)
+                .is_some_and(|g| g.creative()),
             _ => false,
         }
     }

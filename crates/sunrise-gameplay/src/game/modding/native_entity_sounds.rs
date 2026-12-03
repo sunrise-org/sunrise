@@ -223,7 +223,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<bool> {
         Some(match self.native_entity_target(lp, entity)? {
             Target::Player => self.common.spectator(&lp.common),
-            Target::Guest(conn) => self.command_guest(conn)?.game_mode == 3,
+            Target::Guest(conn) => self.command_guest_read(lp, conn)?.spectator(),
             _ => false,
         })
     }

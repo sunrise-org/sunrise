@@ -32,11 +32,18 @@ fn glide(hand: usize, creative: bool, components: Option<&str>) -> u32 {
                     .as_mut()
                     .unwrap()
                     .hub
-                    .update_guest(12, |g| {
-                        g.game_mode = if creative { 1 } else { 0 };
-                        g.player
-                    })
+                    .update_guest(12, |g| g.player)
                     .unwrap();
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .mode_parts()
+                    .set_mode(if creative {
+                        sunrise_core::game_mode::GameMode::Creative
+                    } else {
+                        sunrise_core::game_mode::GameMode::Survival
+                    });
                 {
                     let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
                     parts.body.take();

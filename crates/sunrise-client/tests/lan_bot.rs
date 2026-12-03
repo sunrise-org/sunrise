@@ -34,7 +34,7 @@ use sunrise_protocol::{
         status,
     },
 };
-use sunrise_sim::lan::{PlayerBodies, PlayerProgress};
+use sunrise_sim::lan::{PlayerBodies, PlayerProgress, PlayerRecords};
 use sunrise_world::registry::BlockStateId;
 #[path = "../../sunrise-core/src/prepared_test_root.rs"]
 mod prepared_test_root;
@@ -211,10 +211,13 @@ impl Server {
             match event {
                 HostEvent::Joined(conn, _) => {
                     if let Some(i) = self.hub.begin_player_join(conn, &ctx, &mut self.slab) {
-                        self.hub.send_commands(
-                            i,
-                            self.hub.commands_packet(self.hub.guests[i].permission),
-                        );
+                        let permission = self
+                            .slab
+                            .mode_view(self.hub.guests[i].player)
+                            .unwrap()
+                            .permission;
+                        self.hub
+                            .send_commands(i, self.hub.commands_packet(permission));
                         self.hub.finish_player_join(i, &ctx, &mut self.slab);
                     }
                 }
@@ -453,8 +456,10 @@ fn recipe_settings_packets_update_only_the_players_book_and_survive_save() {
             }
             let mut saved = sunrise_client::save::Level::default();
             let guest = &s.hub.guests[0];
-            let (player, body, progress) = s.slab.all_view(guest.player).unwrap();
-            sunrise_client::lan::playerdata::store(guest, player, body, progress, &mut saved, None);
+            let (player, body, progress, mode) = s.slab.all_view(guest.player).unwrap();
+            sunrise_client::lan::playerdata::store(
+                guest, player, body, progress, mode, &mut saved, None,
+            );
             let mut reopened = sunrise_client::save::Level::default();
             reopened.read_player(&saved.player_tag(&Default::default()));
             assert_eq!(reopened.recipe_book.open, settings.open);
@@ -1769,8 +1774,8 @@ fn a_respawned_guest_is_immune_until_its_client_loads_the_world() {
         ticking: None,
     };
     s.hub.begin_respawn(0, at, None, false, &ctx, &mut s.slab);
-    s.hub
-        .send_commands(0, s.hub.commands_packet(s.hub.guests[0].permission));
+    let permission = s.slab.mode_view(s.hub.guests[0].player).unwrap().permission;
+    s.hub.send_commands(0, s.hub.commands_packet(permission));
     s.hub.finish_respawn(0, &mut s.slab);
     assert!(
         !client_loaded(&s.hub, &s.slab),
@@ -1781,8 +1786,8 @@ fn a_respawned_guest_is_immune_until_its_client_loads_the_world() {
     let change = s
         .hub
         .begin_level_change(0, at, 0.0, None, 0, &ctx, &mut s.slab);
-    s.hub
-        .send_commands(0, s.hub.commands_packet(s.hub.guests[0].permission));
+    let permission = s.slab.mode_view(s.hub.guests[0].player).unwrap().permission;
+    s.hub.send_commands(0, s.hub.commands_packet(permission));
     s.hub
         .finish_level_change(0, change, false, &ctx, &mut s.slab);
     assert!(

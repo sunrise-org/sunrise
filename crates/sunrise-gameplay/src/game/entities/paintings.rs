@@ -176,9 +176,9 @@ impl crate::game::ServerGame<'_> {
             Some(super::commands::Target::Guest(conn)) if lp.pl.lan_acting == Some(conn) => {
                 lp.common.pl.creative
             }
-            Some(super::commands::Target::Guest(conn)) => {
-                self.command_guest(conn).is_some_and(|g| g.creative())
-            }
+            Some(super::commands::Target::Guest(conn)) => self
+                .command_guest_read(lp, conn)
+                .is_some_and(|g| g.creative()),
             _ => by_player && lp.common.pl.creative,
         };
         self.drop_painting(lp, p, at, creative);

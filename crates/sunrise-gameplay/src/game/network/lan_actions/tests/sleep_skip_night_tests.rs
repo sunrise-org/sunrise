@@ -38,6 +38,17 @@ impl Hooks for Unsettle {
     }
 }
 
+/// Whether guest `gi` lies in a bed.
+pub(super) fn in_bed(game: &ServerGame<'_>, gi: usize) -> bool {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[gi].player;
+    game.server
+        .players
+        .get(key)
+        .unwrap()
+        .mode_view()
+        .is_sleeping()
+}
+
 /// Guest 12 in bed for 100 ticks at night, in the rain, in this level.
 pub(super) fn deep_asleep(
     game: &mut ServerGame<'_>,
@@ -54,9 +65,14 @@ pub(super) fn deep_asleep(
             g.dimension = level.clone();
         });
     let player = game.player(lp, 12).unwrap();
-    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-        g.bed = Some([5, 64, 5]);
-    });
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    *game
+        .server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .mode_parts()
+        .sleeping = Some([5, 64, 5]);
     assert!(player.set_sleep_timer(&mut SideGame::at(&mut *game, &mut *lp), 100));
     let clock = game.level_clock_name(lp.common.lv.dim());
     game.set_command_clock_time(&mut lp.common, &clock, 13_000);
@@ -90,21 +106,13 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
             );
             assert_eq!(game.command_clock_time(&lp.common, &clock), 13_000);
             assert!(game.level_data.weather.raining);
-            assert!(
-                game.server.lan.as_ref().unwrap().hub.guests[0]
-                    .bed
-                    .is_some()
-            );
+            assert!(in_bed(game, 0));
 
             // With no mod canceling, the same tick skips the night as vanilla does.
             game.tick_sleep(lp);
             assert_eq!(game.command_clock_time(&lp.common, &clock), 24_000);
             assert!(!game.level_data.weather.raining);
-            assert!(
-                game.server.lan.as_ref().unwrap().hub.guests[0]
-                    .bed
-                    .is_none()
-            );
+            assert!(!in_bed(game, 0));
         });
     });
 }
@@ -128,11 +136,7 @@ fn a_listener_that_unsettles_the_sleepers_keeps_the_night() {
             mod_platform::testing::with_mods(mods, || game.tick_sleep(lp));
             assert_eq!(game.command_clock_time(&lp.common, &clock), 13_000);
             assert!(game.level_data.weather.raining);
-            assert!(
-                game.server.lan.as_ref().unwrap().hub.guests[0]
-                    .bed
-                    .is_some()
-            );
+            assert!(in_bed(game, 0));
         });
     });
 }

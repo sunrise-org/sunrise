@@ -417,6 +417,7 @@ impl crate::game::ServerGame<'_> {
             record.view(),
             record.body_view(),
             record.progress_view(),
+            record.mode_view(),
             &self.server.world_root,
             self.common.res.items(),
             encode_context.as_ref(),

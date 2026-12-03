@@ -418,13 +418,13 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                                 .unwrap()
                                 .state
                         };
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                         game.server
-                            .lan
-                            .as_mut()
+                            .players
+                            .get_mut(key)
                             .unwrap()
-                            .hub
-                            .guests
-                            .update(0, |g| g.game_mode = 3);
+                            .mode_parts()
+                            .set_mode(sunrise_core::game_mode::GameMode::Spectator);
                         let old_state = state_of_guest(game);
                         click(game, lp, window);
                         assert_eq!(window_of_guest(game), Some(window));
@@ -432,12 +432,11 @@ fn a_blockless_mod_menu_closes_when_its_part_answers_false() {
                         assert_eq!(answer.asks.load(Ordering::Relaxed), before);
 
                         game.server
-                            .lan
-                            .as_mut()
+                            .players
+                            .get_mut(key)
                             .unwrap()
-                            .hub
-                            .guests
-                            .update(0, |g| g.game_mode = 0);
+                            .mode_parts()
+                            .set_mode(sunrise_core::game_mode::GameMode::Survival);
                         click(game, lp, window);
                         assert_eq!(window_of_guest(game), None);
                         assert_eq!(answer.asks.load(Ordering::Relaxed), before + 1);

@@ -3,7 +3,7 @@
 use super::areas::{ChunkArea, ChunkAreaMode, ChunkAreaRefusal, ChunkCap, ViewedCaps};
 use super::view::LINGER;
 use crate::lan::{
-    Out, PlayerBodies, TestSlab,
+    Out, PlayerBodies, PlayerRecords, TestSlab,
     data::SyncData,
     guest::Guest,
     hub::{Hub, HubConfig, TickCtx},
@@ -747,8 +747,15 @@ fn a_travel_into_a_viewed_level_swaps_it_with_the_level_left() {
         let change =
             hub.hub
                 .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub.commands_packet(
+                hub.slab
+                    .mode_view(hub.hub.guests[0].player)
+                    .unwrap()
+                    .permission,
+            ),
+        );
         hub.hub
             .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
@@ -815,8 +822,15 @@ fn a_travel_into_a_viewed_level_swaps_it_with_the_level_left() {
         let change =
             hub.hub
                 .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub.commands_packet(
+                hub.slab
+                    .mode_view(hub.hub.guests[0].player)
+                    .unwrap()
+                    .permission,
+            ),
+        );
         hub.hub
             .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
@@ -867,8 +881,15 @@ fn a_swap_forgets_the_views_chunks_past_the_players_view() {
         let change =
             hub.hub
                 .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub.commands_packet(
+                hub.slab
+                    .mode_view(hub.hub.guests[0].player)
+                    .unwrap()
+                    .permission,
+            ),
+        );
         hub.hub
             .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
@@ -909,8 +930,15 @@ fn a_revision_1_client_is_not_switched() {
         let change =
             hub.hub
                 .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub.commands_packet(
+                hub.slab
+                    .mode_view(hub.hub.guests[0].player)
+                    .unwrap()
+                    .permission,
+            ),
+        );
         hub.hub
             .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
@@ -1260,8 +1288,15 @@ fn a_travel_out_of_a_level_opened_after_login_does_not_swap_an_older_client() {
         let change =
             hub.hub
                 .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub.commands_packet(
+                hub.slab
+                    .mode_view(hub.hub.guests[0].player)
+                    .unwrap()
+                    .permission,
+            ),
+        );
         hub.hub
             .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
@@ -1494,8 +1529,15 @@ fn a_travel_is_followed_by_a_swap_from_revision_4() {
         let change =
             hub.hub
                 .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub.commands_packet(
+                hub.slab
+                    .mode_view(hub.hub.guests[0].player)
+                    .unwrap()
+                    .permission,
+            ),
+        );
         hub.hub
             .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
@@ -1539,8 +1581,15 @@ fn a_travel_with_the_epochs_spent_closes_the_view_first() {
         let change =
             hub.hub
                 .begin_level_change(0, [8.5, 64.0, 8.5], 0.0, None, 0, ctx, &mut hub.slab);
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub.commands_packet(
+                hub.slab
+                    .mode_view(hub.hub.guests[0].player)
+                    .unwrap()
+                    .permission,
+            ),
+        );
         hub.hub
             .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });

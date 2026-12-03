@@ -99,7 +99,8 @@ impl crate::game::ServerGame<'_> {
         }
         let host = self.server.lan.as_ref()?;
         let g = host.hub.guest(conn)?;
-        let dead = self.command_guest_read(lp, conn)?.body.death.dead;
+        let read = self.command_guest_read(lp, conn)?;
+        let (dead, spectator) = (read.body.death.dead, read.spectator());
         let menu = g.menu.as_ref().filter(|m| {
             p.container != 0
                 && m.window == p.container
@@ -112,7 +113,7 @@ impl crate::game::ServerGame<'_> {
         let at = quick_move_slot(p.input, i32::from(p.button), i32::from(p.slot), menu.size)?;
         // A shift-click during a drag only ends the drag (`doClick`'s resetQuickCraft).
         // The ordinary path also answers spectators and dead players.
-        if g.spectator() || dead || menu.drag.is_some() {
+        if spectator || dead || menu.drag.is_some() {
             return None;
         }
         let (size, window, menu_type) = (menu.size, menu.window, menu.mod_type);
@@ -527,14 +528,15 @@ impl Admitted {
         game: &'a crate::game::ServerGame<'_>,
     ) -> Option<&'a sunrise_sim::lan::menu::Menu> {
         let guest = game.server.lan.as_ref()?.hub.guest(self.conn)?;
-        let dead = game.command_guest_read(lp, self.conn)?.body.death.dead;
+        let read = game.command_guest_read(lp, self.conn)?;
+        let (dead, spectator) = (read.body.death.dead, read.spectator());
         let open = guest.menu.as_ref()?;
         (guest.menu_generation == self.menu_generation
             && open.window == self.window
             && open.slots == Slots::Block(self.pos)
             && open.size == self.size
             && open.drag.is_none()
-            && !guest.spectator()
+            && !spectator
             && !dead
             && lp
                 .common

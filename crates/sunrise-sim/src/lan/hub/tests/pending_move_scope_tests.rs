@@ -34,8 +34,11 @@ fn the_first_tick_after_a_join_is_not_heard_and_the_second_is() {
     let conn = hub.guests[0].conn;
     with_input_context(|ctx| {
         if let Some(i) = hub.hub.begin_player_join(conn, ctx, &mut hub.slab) {
-            hub.hub
-                .send_commands(i, hub.hub.commands_packet(hub.hub.guests[i].permission));
+            hub.hub.send_commands(
+                i,
+                hub.hub
+                    .commands_packet(mode_of(&hub.hub, &hub.slab, i).permission),
+            );
             hub.hub.finish_player_join(i, ctx, &mut hub.slab);
         }
     });
@@ -78,8 +81,11 @@ fn the_first_tick_after_a_level_change_is_not_heard_and_the_second_is() {
         let change =
             hub.hub
                 .begin_level_change(0, [0.0, 64.0, 0.0], 0.0, None, 0, ctx, &mut hub.slab);
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub
+                .commands_packet(mode_of(&hub.hub, &hub.slab, 0).permission),
+        );
         hub.hub
             .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
@@ -144,8 +150,11 @@ fn a_respawn_is_a_teleport_not_a_first_tick_and_the_first_report_after_it_is_hea
             ctx,
             &mut hub.slab,
         );
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub
+                .commands_packet(mode_of(&hub.hub, &hub.slab, 0).permission),
+        );
         hub.hub.finish_respawn(0, &mut hub.slab);
     });
     assert_eq!(hub.guests[0].level_entered, 0, "the same level");
@@ -313,8 +322,11 @@ fn the_baseline_is_the_destination_of_every_server_side_teleport() {
             ctx,
             &mut hub.slab,
         );
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub
+                .commands_packet(mode_of(&hub.hub, &hub.slab, 0).permission),
+        );
         hub.hub.finish_respawn(0, &mut hub.slab);
     });
     assert_eq!(baseline(&hub), ([0.5, 64.0, 0.5], [30.0, 5.0]), "a respawn");
@@ -322,8 +334,11 @@ fn the_baseline_is_the_destination_of_every_server_side_teleport() {
         let change =
             hub.hub
                 .begin_level_change(0, [100.5, 49.0, 0.5], 90.0, None, 0, ctx, &mut hub.slab);
-        hub.hub
-            .send_commands(0, hub.hub.commands_packet(hub.hub.guests[0].permission));
+        hub.hub.send_commands(
+            0,
+            hub.hub
+                .commands_packet(mode_of(&hub.hub, &hub.slab, 0).permission),
+        );
         hub.hub
             .finish_level_change(0, change, false, ctx, &mut hub.slab);
     });
@@ -344,8 +359,11 @@ fn the_baseline_is_where_the_player_joined() {
     let conn = hub.guests[0].conn;
     with_input_context(|ctx| {
         if let Some(i) = hub.hub.begin_player_join(conn, ctx, &mut hub.slab) {
-            hub.hub
-                .send_commands(i, hub.hub.commands_packet(hub.hub.guests[i].permission));
+            hub.hub.send_commands(
+                i,
+                hub.hub
+                    .commands_packet(mode_of(&hub.hub, &hub.slab, i).permission),
+            );
             hub.hub.finish_player_join(i, ctx, &mut hub.slab);
         }
     });

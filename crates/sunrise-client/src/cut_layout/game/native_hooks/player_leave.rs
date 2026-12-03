@@ -101,17 +101,18 @@ pub(crate) use crate::game::server_side::native_hooks_server::player_leave::play
         }
         first_of_two_leaves(
             |game| {
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(12, |g| {
-                        g.bed = Some([5, 64, 5]);
-                        g.sleeping = true;
-                        g.sleep_timer = 10;
-                    })
-                    .unwrap();
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                let mode = game.server.players.get_mut(key).unwrap().mode_parts();
+                *mode.sleeping = Some([5, 64, 5]);
+                *mode.sleep_timer = 10;
             },
             |_, told| {
                 assert_eq!(told.len(), 2, "{told:?}");

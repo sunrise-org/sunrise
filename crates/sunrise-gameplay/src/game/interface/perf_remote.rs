@@ -70,7 +70,12 @@ fn window(wanted: &Wanted) -> String {
 
 impl ServerGame<'_> {
     /// A `sunrise:perf` payload from `conn`.
-    pub(in crate::game::server_side) fn guest_perf(&mut self, conn: u32, data: &[u8]) {
+    pub(in crate::game::server_side) fn guest_perf(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+        data: &[u8],
+    ) {
         let Some(guest) = self
             .server
             .lan
@@ -97,7 +102,17 @@ impl ServerGame<'_> {
             }
             None => Held::Nothing,
         };
-        match judge(&guest.brand, guest.permission, &request, held) {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let Some(permission) = sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.player)
+            .map(|m| m.permission)
+        else {
+            return;
+        };
+        match judge(&guest.brand, permission, &request, held) {
             Verdict::Ignore => {}
             Verdict::Refuse(why) => {
                 if why == Refusal::Denied {

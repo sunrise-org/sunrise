@@ -2,7 +2,7 @@
 //! merchant menu as the host's (`sunrise_client::menu`, `Kind::Merchant`),
 //! with vanilla's packets: OpenScreen (`minecraft:merchant`), MerchantOffers,
 //! the select trade packet, container clicks and the content sync after each.
-use super::lan_crafting::{NO_RECORD, progress_record_view, record_view};
+use super::lan_crafting::{NO_RECORD, mode_record_view, progress_record_view, record_view};
 use super::stacked_on_other::Pickup;
 use sunrise_gameplay_common::game::{
     lan_actions::guest_within_entity_range,
@@ -471,7 +471,7 @@ impl crate::game::ServerGame<'_> {
         }
         menu.set_player_item(40, player.items.offhand.clone());
         menu.selected = player.selected;
-        menu.creative = g.creative();
+        menu.creative = mode_record_view(&self.server.players, lp, g.player).creative();
         menu.carried = player.items.carried.clone();
         for (i, s) in gm.slots.iter().enumerate() {
             menu.set_slot(&env, i, s.clone());

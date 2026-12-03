@@ -820,6 +820,14 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .ok_or(MoveWriteError::Unavailable)?;
             let guest = host.hub.guest(conn).ok_or(MoveWriteError::Stale)?;
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            let spectator = sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.player)
+                .ok_or(MoveWriteError::Stale)?
+                .spectator();
             let from = if acting {
                 lp.common
                     .pl
@@ -829,18 +837,13 @@ impl crate::game::ServerGame<'_> {
                     .position
                     .components()
             } else {
-                let players = crate::game::server_side::players::ServerPlayersRef::new(
-                    &self.server.players,
-                    &lp.common.pl,
-                    &lp.pl,
-                );
                 players
                     .body_view(guest.player)
                     .ok_or(MoveWriteError::Stale)?
                     .body
                     .position()
             };
-            (from, guest.spectator(), guest.player)
+            (from, spectator, guest.player)
         };
         let delta = if !spectator && mover == MoverType::Piston {
             let time = self.level_data.game_time;

@@ -322,16 +322,16 @@ impl crate::game::ClientGame<'_> {
         r.level_key = level_key;
         if new_logical_player {
             self.client.drop_spam_throttler = Default::default();
-            r.abilities = sunrise_sim::lan::abilities::PlayerAbilities::default();
+            lp.common.pl.abilities = sunrise_sim::lan::abilities::PlayerAbilities::default();
             r.own_player_info = std::cell::OnceCell::new();
             // The new LocalPlayer, admitted now, counts its ticks from 0.
             r.own_tick_count = 0;
         } else if let Some((flying, flying_speed)) = body_flight {
-            r.sync_body_flight(flying, flying_speed);
+            r.sync_body_flight(lp, flying, flying_speed);
         }
         r.has_logical_player = true;
         // handleLogin/handleRespawn run adjustPlayer(newPlayer) before setLocalMode.
-        r.abilities.update_for_mode(adjust_mode.id());
+        lp.common.pl.abilities.update_for_mode(adjust_mode.id());
         r.flat = spawn.flat;
         r.loaded_sent = false;
         // A replacement LevelLoadingScreen starts its bar from nothing (the
@@ -1057,7 +1057,6 @@ impl crate::game::ClientGame<'_> {
             was_living_flags: 0,
             last_recorded_pose: None,
             carried: std::cell::Cell::new(None),
-            abilities: sunrise_sim::lan::abilities::PlayerAbilities::default(),
             respawn_velocity: None,
             loaded_sent: false,
             heard_level: None,

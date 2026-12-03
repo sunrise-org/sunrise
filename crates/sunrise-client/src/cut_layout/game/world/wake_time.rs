@@ -58,13 +58,20 @@ pub(crate) mod tests {
         crate::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
                 lp.common.pl.player = None;
-                let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-                for i in 0..guests.len() {
-                    guests.update(i, |guest| {
-                        guest.bed = Some([3, 64, 5]);
-                        guest.sleeping = true;
-                        guest.sleep_timer = 100;
-                    });
+                let keys: Vec<_> = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .iter()
+                    .map(|guest| guest.player)
+                    .collect();
+                for key in keys {
+                    let mode = game.server.players.get_mut(key).unwrap().mode_parts();
+                    *mode.sleeping = Some([3, 64, 5]);
+                    *mode.sleep_timer = 100;
                 }
                 let noon = TimeMarker {
                     ticks: 6_000,

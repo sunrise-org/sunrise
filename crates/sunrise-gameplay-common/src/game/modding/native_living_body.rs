@@ -628,7 +628,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<bool> {
         match self.native_living_read_target(lp, living)? {
             Target::Player => Some(lp.common.pl.sleeping.is_some()),
-            Target::Guest(conn) => Some(self.command_guest(conn)?.sleeping),
+            Target::Guest(conn) => Some(self.command_guest_read(lp, conn)?.mode.is_sleeping()),
             Target::Mob(id) => Some(
                 lp.common
                     .lv
@@ -654,10 +654,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<[i32; 3]> {
         match self.native_living_read_target(lp, living)? {
             Target::Player => lp.common.pl.sleeping,
-            Target::Guest(conn) => {
-                let g = self.command_guest(conn)?;
-                g.bed.filter(|_| g.sleeping)
-            }
+            Target::Guest(conn) => self.command_guest_read(lp, conn)?.mode.sleeping,
             Target::Mob(id) => villager::sleeping_pos(
                 lp.common
                     .lv

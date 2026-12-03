@@ -133,8 +133,14 @@ impl Host {
             if let HostEvent::Joined(conn, _) = event
                 && let Some(i) = self.hub.begin_player_join(conn, &ctx, &mut self.slab)
             {
+                let permission = sunrise_sim::lan::PlayerRecords::mode_view(
+                    &self.slab,
+                    self.hub.guests[i].player,
+                )
+                .unwrap()
+                .permission;
                 self.hub
-                    .send_commands(i, self.hub.commands_packet(self.hub.guests[i].permission));
+                    .send_commands(i, self.hub.commands_packet(permission));
                 self.hub.finish_player_join(i, &ctx, &mut self.slab);
             }
         }

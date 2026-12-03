@@ -19,6 +19,7 @@ use std::{
     sync::Arc,
     time::Instant,
 };
+use sunrise_core::game_mode::GameMode;
 use sunrise_game_data::{Result, text::Text};
 pub use sunrise_gameplay_common::game::lan_common::{LanSettings, sync};
 use sunrise_gameplay_common::game::{
@@ -41,7 +42,7 @@ use sunrise_protocol::{
 };
 use sunrise_sim::{
     lan::{
-        self, NetConfig, PlayerBodies as _, PlayerProgress as _,
+        self, NetConfig, PlayerBodies as _, PlayerProgress as _, PlayerRecords as _,
         chunks::ChunkEncoder,
         configuration_tasks::{Configured, PreparedSpawn},
         data::{BIOME_REGISTRY, SyncData},
@@ -242,7 +243,11 @@ pub(in crate::game::server_side) fn enforce_guest_game_mode(
         .hub
         .guests
         .iter()
-        .filter(|g| g.game_mode != mode && !(spares_operators && g.permission >= 2))
+        .filter(|g| {
+            players.mode_view(g.player).is_some_and(|record| {
+                record.game_mode() != mode && !(spares_operators && record.permission >= 2)
+            })
+        })
         .map(|g| g.conn)
         .collect();
     for conn in stale {
@@ -301,12 +306,13 @@ impl crate::game::ServerGame<'_> {
                 },
                 "guests": h.hub.guests.iter().map(|g| {
                     let body = players.body_view(g.player).expect("a listed guest has a record");
+                    let mode = players.mode_view(g.player).expect("a listed guest has a record");
                     json!({
                     "name": g.name,
                     "position": body.body.position(),
                     "placed": g.placed,
                     "loaded": g.loaded,
-                    "game_mode": g.game_mode,
+                    "game_mode": mode.game_mode(),
                     // ItemCooldowns: the ticks the shield an axe disabled stays down.
                     "shield_cooldown": self.server.players.get(g.player).map_or(0, |p| p.server.shield_cooldown),
                     // The item the server has this guest using: its slot and ticks.
@@ -315,7 +321,7 @@ impl crate::game::ServerGame<'_> {
                     "sneaking": body.presence.sneaking,
                     // The server's Elytra glide (shared flag 7).
                     "fall_flying": body.body.fall_flying(),
-                    "sleeping": g.bed,
+                    "sleeping": mode.sleeping,
                     "health": body.body.health(),
                     // The server's body: its air supply and golden hearts.
                     "air": body.body.motion().map(|m| m.air),
@@ -554,7 +560,10 @@ impl crate::game::ServerGame<'_> {
                             guest.name.clone(),
                             guest.entity_id as u32,
                         );
-                        let asleep = guest.bed.is_some();
+                        let asleep =
+                            ServerPlayersRef::new(&g.server.players, &lp.common.pl, &lp.pl)
+                                .mode_view(guest.player)
+                                .is_some_and(|mode| mode.is_sleeping());
                         let (relisted, ()) = g
                             .with_relisted_departing_guest(lp, guest, |g, lp| {
                                 // A player logging out carries no mob a mod seated on it.
@@ -726,7 +735,7 @@ impl crate::game::ServerGame<'_> {
                 let encode_context = self.attachment_codec_context(lp);
                 let records =
                     ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-                let (player, body, progress) = records
+                let (player, body, progress, mode) = records
                     .all_view(guest.player)
                     .expect("a saved guest has a record");
                 if self
@@ -741,6 +750,7 @@ impl crate::game::ServerGame<'_> {
                         player,
                         body,
                         progress,
+                        mode,
                         &mut self.common.level,
                         &self.server.world_root,
                         self.common.res.items(),
@@ -752,6 +762,7 @@ impl crate::game::ServerGame<'_> {
                         player,
                         body,
                         progress,
+                        mode,
                         &self.server.world_root,
                         self.common.res.items(),
                         encode_context.as_ref(),
@@ -875,7 +886,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut records =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let (_, body, progress) = records
+        let (_, body, progress, _) = records
             .all(guest.player)
             .expect("a leaving guest has a record");
         let saved = progress
@@ -949,7 +960,7 @@ impl crate::game::ServerGame<'_> {
             });
             let mut records =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-            let (_, body, progress) = records.all(key).expect("a waiting guest has a record");
+            let (_, body, progress, _) = records.all(key).expect("a waiting guest has a record");
             if let Some(sunrise_core::nbt::Tag::Compound(p)) = &mut progress.data.persistent {
                 p.remove(&"RootVehicle".into());
             }
@@ -1124,7 +1135,7 @@ impl crate::game::ServerGame<'_> {
             let key = host.hub.guests[i].player;
             let records =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-            let (player, body, progress) =
+            let (player, body, progress, mode) =
                 records.all_view(key).expect("a stored guest has a record");
             host.hub.guests.update(i, |g| {
                 let held = live.map(|a| std::mem::replace(&mut g.attachments, a));
@@ -1133,6 +1144,7 @@ impl crate::game::ServerGame<'_> {
                     player,
                     body,
                     progress,
+                    mode,
                     &mut self.common.level,
                     vehicle,
                     encode_context.as_ref(),
@@ -3064,7 +3076,7 @@ impl crate::game::ServerGame<'_> {
         let owner = host.owner.as_ref();
         let mut records =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let (player, mut body, mut progress) =
+        let (player, mut body, mut progress, mut mode) =
             records.all(key).expect("a joining guest has a record");
         let Some((known, name, cooldown)) = host.hub.update_guest(conn, |g| {
             // PlayerList.loadPlayerData: the owner gets the world's player file,
@@ -3075,10 +3087,13 @@ impl crate::game::ServerGame<'_> {
                     player,
                     &mut body,
                     &mut progress,
+                    mode.reborrow(),
                     &root,
                     o.saved.as_deref(),
                 ),
-                None => playerdata::load(g, player, &mut body, &mut progress, &root),
+                None => {
+                    playerdata::load(g, player, &mut body, &mut progress, mode.reborrow(), &root)
+                }
             };
             // `PrepareSpawnTask.start`: a saved level the world no longer has is the world
             // spawn's (the Overworld when that one is gone too); the saved position and
@@ -3088,7 +3103,7 @@ impl crate::game::ServerGame<'_> {
             }
             // PlayerEvent.LoadFromFile: the player's data is read and applied,
             // the player not yet placed.
-            g.apply_loaded_motion(&mut body, progress.as_ref(), true);
+            g.apply_loaded_motion(&mut body, progress.as_ref(), mode.view(), true);
             let yaw = *body.yaw;
             if let Some(motion) = body.body.motion_mut()
                 && progress.data.persistent.is_some()
@@ -3119,9 +3134,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut records =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let mut body = records
-            .body_parts(key)
-            .expect("a joining guest has a record");
+        let (_, mut body, _, mut mode) = records.all(key).expect("a joining guest has a record");
         if host
             .hub
             .update_guest(conn, |g| {
@@ -3141,11 +3154,12 @@ impl crate::game::ServerGame<'_> {
                     );
                 }
                 if !known || force {
-                    g.game_mode = default_mode;
+                    let chosen = GameMode::from_id(default_mode).unwrap_or(GameMode::Survival);
+                    mode.set_mode(chosen);
                     // ServerPlayerGameMode.setGameModeForPlayer: the abilities of the mode chosen.
-                    g.abilities.update_for_mode(default_mode);
+                    mode.abilities.update_for_mode(chosen.id());
                 }
-                let spectator = g.spectator();
+                let spectator = mode.view().spectator();
                 let (yaw, pitch) = (*body.yaw, *body.pitch);
                 if let Some(motion) = body.body.motion_mut() {
                     if let Some(prepared) = prepared {
@@ -3156,10 +3170,10 @@ impl crate::game::ServerGame<'_> {
                     motion.pitch = pitch;
                     motion.spectator = spectator;
                     motion.local_spectator = spectator;
-                    motion.may_fly = g.abilities.may_fly;
-                    motion.flying = g.abilities.flying;
-                    motion.flying_speed = g.abilities.flying_speed;
-                    motion.invulnerable = g.abilities.invulnerable || g.handover.is_some();
+                    motion.may_fly = mode.abilities.may_fly;
+                    motion.flying = mode.abilities.flying;
+                    motion.flying_speed = mode.abilities.flying_speed;
+                    motion.invulnerable = mode.abilities.invulnerable || g.handover.is_some();
                 }
             })
             .is_none()
@@ -3626,7 +3640,12 @@ impl crate::game::ServerGame<'_> {
         lp.lv.streaming.extra = host
             .hub
             .loading_chunks(
-                |g| sunrise_gameplay_common::game_modes::loads_chunks(rule, g.spectator()),
+                |g| {
+                    let spectator = players
+                        .mode_view(g.player)
+                        .is_some_and(|mode| mode.spectator());
+                    sunrise_gameplay_common::game_modes::loads_chunks(rule, spectator)
+                },
                 &players,
             )
             .map(|chunk| (chunk, radius))
@@ -3665,7 +3684,10 @@ impl crate::game::ServerGame<'_> {
             let body = players
                 .body_view(g.player)
                 .expect("a placed guest has a record");
-            let to = g.pose(body);
+            let mode = players
+                .mode_view(g.player)
+                .expect("a placed guest has a record");
+            let to = g.pose(body, mode);
             let from = host.poses.insert(g.conn, to).unwrap_or_default();
             if from != to {
                 changed.push((g.uuid, g.name.clone(), from, to));

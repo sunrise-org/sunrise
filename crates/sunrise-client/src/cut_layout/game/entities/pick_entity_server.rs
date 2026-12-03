@@ -187,8 +187,13 @@ pub(crate) mod tests {
                             .unwrap()
                             .body_parts()
                             .seed([0.5, 65.0, 0.5]);
+                        game.server
+                            .players
+                            .get_mut(key)
+                            .unwrap()
+                            .mode_parts()
+                            .set_mode(sunrise_core::game_mode::GameMode::Creative);
                         hub.guests.update(gi, |g| {
-                            g.game_mode = 1;
                             g.placed = true;
                             g.dimension = "minecraft:overworld".into();
                         });

@@ -81,7 +81,7 @@ impl crate::game::ServerGame<'_> {
                     return None;
                 }
                 Some(PlayerFacts {
-                    mode: g.game_mode,
+                    mode: g.game_mode(),
                     alive: !g.body.death.dead && g.body.body.health() > 0.0,
                     invulnerable: g.body.body.motion().is_some_and(|p| {
                         p.invulnerable
@@ -267,7 +267,7 @@ impl crate::game::ServerGame<'_> {
                 if g.dimension != lp.common.lv.dim().id()
                     || g.body.death.dead
                     || g.body.body.health() <= 0.0
-                    || matches!(g.game_mode, 1 | 3)
+                    || matches!(g.game_mode(), 1 | 3)
                     || g.body.body.motion().is_some_and(|p| {
                         p.health.permanently_invulnerable || p.health.invulnerable_time > 0
                     })

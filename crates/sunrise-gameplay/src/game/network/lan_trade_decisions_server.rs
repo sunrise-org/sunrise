@@ -1,6 +1,6 @@
 use super::{
     decided_action::{DecidedTarget, Epoch},
-    lan_crafting::{NO_RECORD, record_view},
+    lan_crafting::{NO_RECORD, mode_record_view, record_view},
     lan_trading::{MerchantRun, opaque_villager},
     stacked_on_other::Pickup,
 };
@@ -311,7 +311,7 @@ impl crate::game::ServerGame<'_> {
                 identity,
                 stamp: owner.stamp(),
                 hub_generation: guest.menu_generation,
-                creative: guest.creative(),
+                creative: mode_record_view(&self.server.players, lp, guest.player).creative(),
                 map_id: None,
             };
             if input == Input::Throw && button != 0 && previous.is_none() {
@@ -590,7 +590,7 @@ impl TakeReads {
                 .iter()
                 .any(|m| m.core.id == mob && m.alive() && !m.removed)
             && guest.menu_generation == self.hub_generation
-            && guest.creative() == self.creative
+            && mode_record_view(&game.server.players, lp, guest.player).creative() == self.creative
             && self.map_id.is_none_or(|id| game.peek_map_id() == id)
     }
 }

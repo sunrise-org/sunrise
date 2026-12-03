@@ -1100,8 +1100,11 @@ impl crate::game::ClientGame<'_> {
         )
     }
     /// Live client `Abilities` (`LocalPlayer.abilities`) when connected to a server.
-    pub fn remote_abilities(&self) -> Option<&sunrise_sim::lan::abilities::PlayerAbilities> {
-        self.client.remote.as_ref().map(|r| &r.abilities)
+    pub fn remote_abilities<'a>(
+        &self,
+        lp: &'a crate::game::ClientTurn,
+    ) -> Option<&'a sunrise_sim::lan::abilities::PlayerAbilities> {
+        self.client.remote.as_ref().map(|_| &lp.common.pl.abilities)
     }
     /// The attack clicks queued for the next tick (`KeyMapping.click`, not yet handled).
     pub(in crate::game) fn remote_attack_clicks_queued(&self) -> u32 {

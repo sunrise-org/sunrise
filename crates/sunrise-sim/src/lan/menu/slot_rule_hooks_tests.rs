@@ -380,6 +380,7 @@ fn installed_slot_rules_change_mod_menu_placement() {
                 player,
                 body: record.body_view(),
                 progress: record.progress_view(),
+                mode: record.mode_view(),
             },
         )
     };
@@ -463,6 +464,7 @@ fn installed_slot_rules_change_mod_menu_placement() {
                 player,
                 body: record.body_view(),
                 progress: record.progress_view(),
+                mode: record.mode_view(),
             },
         )
     };

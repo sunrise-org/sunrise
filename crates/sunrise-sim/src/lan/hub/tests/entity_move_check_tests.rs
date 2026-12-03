@@ -3,6 +3,7 @@
 //! told it moved wrongly, and one that stops at its side is not.
 use super::*;
 use crate::entity_solids::{Candidate, SolidKind};
+use sunrise_core::game_mode::GameMode;
 use sunrise_core::geometry::{Aabb, Vec3};
 
 /// A stone floor with its top at y 5 and air above it.
@@ -201,12 +202,10 @@ fn a_report_ending_inside_a_new_solid_entity_is_refused_however_small_or_creativ
             "a small penetration: {wrongly} {refused}"
         );
 
-        hub.guests
-            .update(0, |g| g.game_mode = crate::lan::guest::CREATIVE);
+        mode_parts_of(hub, slab, 0).set_mode(GameMode::Creative);
         let (wrongly, refused, _) = hub.collide(0, [23.0, 5.0, 20.5], ctx, &*slab);
         assert!(!wrongly && refused, "creative: {wrongly} {refused}");
-        hub.guests
-            .update(0, |g| g.game_mode = crate::lan::guest::SURVIVAL);
+        mode_parts_of(hub, slab, 0).set_mode(GameMode::Survival);
 
         // Already overlapping it: a small move within it adds nothing new.
         parts_of(hub, slab, 0).body.set_position([22.3, 5.0, 20.5]);

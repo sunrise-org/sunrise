@@ -3,8 +3,8 @@
 use super::commands::Target;
 use super::lan_crafting::NO_RECORD;
 use crate::game::server_side::players::ServerPlayersRef;
-use sunrise_sim::lan::PlayerBodies as _;
 use sunrise_sim::lan::waypoints::{self, PLAYER_RANGE};
+use sunrise_sim::lan::{PlayerBodies as _, PlayerRecords as _};
 use sunrise_sim::motion::MotionEvent;
 
 impl crate::game::ServerGame<'_> {
@@ -61,7 +61,7 @@ impl crate::game::ServerGame<'_> {
             uuid: g.uuid,
             conn: Some(g.conn),
             position: body.map_or(state.body.position(), |p| p.position.components()),
-            spectator: g.spectator(),
+            spectator: players.mode_view(g.player).expect(NO_RECORD).spectator(),
             transmit_range: body.map_or(PLAYER_RANGE, |p| {
                 p.attributes
                     .computed_value_of("minecraft:waypoint_transmit_range")

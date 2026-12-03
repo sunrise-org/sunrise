@@ -18,7 +18,10 @@ impl crate::game::ServerGame<'_> {
         let motion = lp.common.pl.player.as_ref();
         let body = crate::game::server_side::players::turn_body_view(&lp.common.pl, &lp.pl);
         let (position, eye_height) = motion.map_or_else(
-            || (body.body.position(), g.eye_height(body)),
+            || {
+                let mode = crate::game::server_side::players::turn_mode_view(&lp.common.pl, &lp.pl);
+                (body.body.position(), g.eye_height(body, mode))
+            },
             |p| {
                 (
                     [p.position.x, p.position.y, p.position.z],
@@ -121,7 +124,9 @@ impl crate::game::ServerGame<'_> {
             else {
                 return;
             };
-            guest.spectator()
+            sunrise_sim::lan::PlayerRecords::mode_view(&self.server.players, guest.player)
+                .expect("a guest that is not acting has its record in its slot")
+                .spectator()
         };
         if spectator || !self.container_openers_changed_for(lp, pos, partner, open) {
             return;

@@ -9,10 +9,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_items::equipment::{BODY, CHEST, SADDLE};
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::{
-    lan::guest::SPECTATOR,
-    mobs::{Mob, finalize},
-};
+use sunrise_sim::mobs::{Mob, finalize};
 
 use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
@@ -272,10 +269,12 @@ fn spectator_touching_unloaded_chunk_skips_equipment_change_hook() {
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
             let mut body = game.server.players.get_mut(key).unwrap().body_parts();
             body.body.set_position([8.5, 64.0, 8.5]);
-            let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update(0, |g| {
-                g.game_mode = SPECTATOR;
-            });
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Spectator);
 
             // Spectator touching an unloaded chunk skips `ServerPlayer.doTick`'s
             // body (`super.tick()` -> `detectEquipmentUpdates`).

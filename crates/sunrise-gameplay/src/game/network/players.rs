@@ -6,8 +6,9 @@ use sunrise_items::{equipment::Equipment, items::ItemStack};
 pub use sunrise_sim::lan::PlayerKey;
 use sunrise_sim::lan::{
     ActorIdentity, BodyCell, BodyParts, BodyPartsRef, BodyRef, Bodyless, ENDER_SLOTS, GuestLink,
-    INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerBodies, PlayerParts, PlayerPartsRef, PlayerProgress,
-    PlayerRecords, PlayerSlab, ProgressParts, ProgressPartsRef, SlabFull,
+    INVENTORY_SLOTS, ItemsMut, ItemsRef, ModeParts, ModePartsRef, PlayerBodies, PlayerParts,
+    PlayerPartsRef, PlayerProgress, PlayerRecords, PlayerSlab, ProgressParts, ProgressPartsRef,
+    SlabFull,
 };
 
 /// A player's two boxes: in its slot between actions, in the turn while it acts.
@@ -56,12 +57,67 @@ impl PlayerRecord {
         turn_progress_view(&self.common, &self.server)
     }
 
-    pub fn all(&mut self) -> (PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>) {
+    pub fn mode_parts(&mut self) -> ModeParts<'_> {
+        turn_mode_parts(&mut self.common, &mut self.server)
+    }
+
+    pub fn mode_view(&self) -> ModePartsRef<'_> {
+        turn_mode_view(&self.common, &self.server)
+    }
+
+    pub fn all(
+        &mut self,
+    ) -> (
+        PlayerParts<'_>,
+        BodyParts<'_>,
+        ProgressParts<'_>,
+        ModeParts<'_>,
+    ) {
         turn_all(&mut self.common, &mut self.server)
     }
 
-    pub fn all_view(&self) -> (PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>) {
+    pub fn all_view(
+        &self,
+    ) -> (
+        PlayerPartsRef<'_>,
+        BodyPartsRef<'_>,
+        ProgressPartsRef<'_>,
+        ModePartsRef<'_>,
+    ) {
         turn_all_view(&self.common, &self.server)
+    }
+}
+
+/// A player's mode, abilities, permission, sleep and respawn fields out of its two boxes, wherever they are.
+pub fn turn_mode_parts<'a>(
+    common: &'a mut CommonPlayer,
+    server: &'a mut ServerPlayer,
+) -> ModeParts<'a> {
+    ModeParts::new(
+        &mut common.mode,
+        &mut common.creative,
+        &mut common.previous_mode,
+        &mut common.abilities,
+        &mut server.permission,
+        &mut common.sleeping,
+        &mut common.sleep_timer,
+        &mut server.woke_from,
+        &mut common.spawn,
+        &mut server.respawn_saved,
+    )
+}
+
+pub fn turn_mode_view<'a>(common: &'a CommonPlayer, server: &'a ServerPlayer) -> ModePartsRef<'a> {
+    ModePartsRef {
+        mode: common.mode,
+        previous_mode: common.previous_mode,
+        abilities: common.abilities,
+        permission: server.permission,
+        sleeping: common.sleeping,
+        sleep_timer: common.sleep_timer,
+        woke_from: server.woke_from,
+        spawn: common.spawn,
+        respawn_saved: server.respawn_saved.as_ref(),
     }
 }
 
@@ -100,7 +156,12 @@ pub fn turn_progress_view<'a>(
 pub fn turn_all<'a>(
     common: &'a mut CommonPlayer,
     server: &'a mut ServerPlayer,
-) -> (PlayerParts<'a>, BodyParts<'a>, ProgressParts<'a>) {
+) -> (
+    PlayerParts<'a>,
+    BodyParts<'a>,
+    ProgressParts<'a>,
+    ModeParts<'a>,
+) {
     let items = PlayerParts {
         items: ItemsMut {
             inventory: &mut common.inventory,
@@ -138,17 +199,35 @@ pub fn turn_all<'a>(
         recipes_unlocked: &mut common.adv_unlocked,
         data: &mut server.data,
     };
-    (items, body, progress)
+    let mode = ModeParts::new(
+        &mut common.mode,
+        &mut common.creative,
+        &mut common.previous_mode,
+        &mut common.abilities,
+        &mut server.permission,
+        &mut common.sleeping,
+        &mut common.sleep_timer,
+        &mut server.woke_from,
+        &mut common.spawn,
+        &mut server.respawn_saved,
+    );
+    (items, body, progress, mode)
 }
 
 pub fn turn_all_view<'a>(
     common: &'a CommonPlayer,
     server: &'a ServerPlayer,
-) -> (PlayerPartsRef<'a>, BodyPartsRef<'a>, ProgressPartsRef<'a>) {
+) -> (
+    PlayerPartsRef<'a>,
+    BodyPartsRef<'a>,
+    ProgressPartsRef<'a>,
+    ModePartsRef<'a>,
+) {
     (
         turn_view(common, server),
         turn_body_view(common, server),
         turn_progress_view(common, server),
+        turn_mode_view(common, server),
     )
 }
 
@@ -1033,6 +1112,14 @@ impl PlayerRecords for Players {
     fn view(&self, key: PlayerKey) -> Option<PlayerPartsRef<'_>> {
         self.get(key).map(PlayerRecord::view)
     }
+
+    fn mode_parts(&mut self, key: PlayerKey) -> Option<ModeParts<'_>> {
+        self.get_mut(key).map(PlayerRecord::mode_parts)
+    }
+
+    fn mode_view(&self, key: PlayerKey) -> Option<ModePartsRef<'_>> {
+        self.get(key).map(PlayerRecord::mode_view)
+    }
 }
 
 impl PlayerBodies for Players {
@@ -1061,14 +1148,24 @@ impl PlayerProgress for Players {
     fn all(
         &mut self,
         key: PlayerKey,
-    ) -> Option<(PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>)> {
+    ) -> Option<(
+        PlayerParts<'_>,
+        BodyParts<'_>,
+        ProgressParts<'_>,
+        ModeParts<'_>,
+    )> {
         self.get_mut(key).map(PlayerRecord::all)
     }
 
     fn all_view(
         &self,
         key: PlayerKey,
-    ) -> Option<(PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>)> {
+    ) -> Option<(
+        PlayerPartsRef<'_>,
+        BodyPartsRef<'_>,
+        ProgressPartsRef<'_>,
+        ModePartsRef<'_>,
+    )> {
         self.get(key).map(PlayerRecord::all_view)
     }
 }
@@ -1132,6 +1229,20 @@ impl PlayerRecords for ServerPlayers<'_> {
             _ => self.players.view(key),
         }
     }
+
+    fn mode_parts(&mut self, key: PlayerKey) -> Option<ModeParts<'_>> {
+        match &mut self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_mode_parts(common, server)),
+            _ => self.players.mode_parts(key),
+        }
+    }
+
+    fn mode_view(&self, key: PlayerKey) -> Option<ModePartsRef<'_>> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_mode_view(common, server)),
+            _ => self.players.mode_view(key),
+        }
+    }
 }
 
 impl PlayerBodies for ServerPlayers<'_> {
@@ -1179,7 +1290,12 @@ impl PlayerProgress for ServerPlayers<'_> {
     fn all(
         &mut self,
         key: PlayerKey,
-    ) -> Option<(PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>)> {
+    ) -> Option<(
+        PlayerParts<'_>,
+        BodyParts<'_>,
+        ProgressParts<'_>,
+        ModeParts<'_>,
+    )> {
         match &mut self.actor {
             Some((actor, common, server)) if *actor == key => Some(turn_all(common, server)),
             _ => self.players.all(key),
@@ -1189,7 +1305,12 @@ impl PlayerProgress for ServerPlayers<'_> {
     fn all_view(
         &self,
         key: PlayerKey,
-    ) -> Option<(PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>)> {
+    ) -> Option<(
+        PlayerPartsRef<'_>,
+        BodyPartsRef<'_>,
+        ProgressPartsRef<'_>,
+        ModePartsRef<'_>,
+    )> {
         match &self.actor {
             Some((actor, common, server)) if *actor == key => Some(turn_all_view(common, server)),
             _ => self.players.all_view(key),
@@ -1220,6 +1341,17 @@ impl PlayerRecords for ServerPlayersRef<'_> {
         match &self.actor {
             Some((actor, common, server)) if *actor == key => Some(turn_view(common, server)),
             _ => self.players.view(key),
+        }
+    }
+
+    fn mode_parts(&mut self, _key: PlayerKey) -> Option<ModeParts<'_>> {
+        None
+    }
+
+    fn mode_view(&self, key: PlayerKey) -> Option<ModePartsRef<'_>> {
+        match &self.actor {
+            Some((actor, common, server)) if *actor == key => Some(turn_mode_view(common, server)),
+            _ => self.players.mode_view(key),
         }
     }
 }
@@ -1258,14 +1390,24 @@ impl PlayerProgress for ServerPlayersRef<'_> {
     fn all(
         &mut self,
         _key: PlayerKey,
-    ) -> Option<(PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>)> {
+    ) -> Option<(
+        PlayerParts<'_>,
+        BodyParts<'_>,
+        ProgressParts<'_>,
+        ModeParts<'_>,
+    )> {
         None
     }
 
     fn all_view(
         &self,
         key: PlayerKey,
-    ) -> Option<(PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>)> {
+    ) -> Option<(
+        PlayerPartsRef<'_>,
+        BodyPartsRef<'_>,
+        ProgressPartsRef<'_>,
+        ModePartsRef<'_>,
+    )> {
         match &self.actor {
             Some((actor, common, server)) if *actor == key => Some(turn_all_view(common, server)),
             _ => self.players.all_view(key),
@@ -1356,6 +1498,14 @@ impl PlayerRecords for ClickRecord {
             inactive_inventory_carried: &self.inactive_inventory_carried,
             ender: &self.ender,
         })
+    }
+
+    fn mode_parts(&mut self, _key: PlayerKey) -> Option<ModeParts<'_>> {
+        None
+    }
+
+    fn mode_view(&self, _key: PlayerKey) -> Option<ModePartsRef<'_>> {
+        None
     }
 }
 

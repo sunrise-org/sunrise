@@ -71,7 +71,6 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                 hub.update_guest(OWNER, |g| {
                                     g.sender = PlayerSender::new(tx.clone(), Arc::default());
                                     g.load_timeout = 0;
-                                    g.permission = 4;
                                     g.rests_on_ground = grounded;
                                 })
                                 .unwrap();
@@ -85,6 +84,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                     .unwrap()
                                     .player;
                                 let record = server.server.players.get_mut(key).unwrap();
+                                *record.mode_parts().permission = 4;
                                 let mut parts = record.body_parts();
                                 parts.body.set_position(start.components());
                                 parts.body.set_on_ground(grounded);

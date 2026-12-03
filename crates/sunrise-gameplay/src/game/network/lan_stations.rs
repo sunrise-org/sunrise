@@ -4,7 +4,7 @@
 //! container clicks, `ServerboundContainerButtonClickPacket`, the content and
 //! data slot sync after each (`broadcastChanges`), and the inputs back into
 //! the inventory when the menu closes (`AbstractContainerMenu.clearContainer`).
-use super::lan_crafting::{NO_RECORD, record_view};
+use super::lan_crafting::{NO_RECORD, mode_record_view, record_view};
 use crate::game::ServerGame;
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use mod_api::item::menu::AnvilCraftInputs;
@@ -208,11 +208,9 @@ impl ServerGame<'_> {
             .as_ref()
             .and_then(|host| host.hub.guests.iter().position(|g| g.conn == conn))
             .filter(|&gi| {
-                !self
-                    .server
-                    .lan
-                    .as_ref()
-                    .is_some_and(|h| h.hub.guests[gi].spectator())
+                !self.server.lan.as_ref().is_some_and(|h| {
+                    mode_record_view(&self.server.players, lp, h.hub.guests[gi].player).spectator()
+                })
             });
         if let Some(gi) = guest {
             let smithing_before = (gs.kind == StationKind::Smithing).then(|| {
@@ -480,22 +478,22 @@ impl ServerGame<'_> {
             .as_ref()
             .and_then(|host| host.hub.guests.iter().position(|g| g.conn == conn))
             .filter(|&gi| {
-                !self
-                    .server
-                    .lan
-                    .as_ref()
-                    .is_some_and(|h| h.hub.guests[gi].spectator())
+                !self.server.lan.as_ref().is_some_and(|h| {
+                    mode_record_view(&self.server.players, lp, h.hub.guests[gi].player).spectator()
+                })
             });
         if let Some(gi) = guest
             && let Some(mut menu) = self.lectern_menu(lp, key)
         {
             menu.set_quick_craft_state(drag);
             // Player.mayBuild: survival and creative.
-            let may_build = self
-                .server
-                .lan
-                .as_ref()
-                .is_some_and(|host| matches!(host.hub.guests[gi].game_mode, 0 | 1));
+            let may_build = self.server.lan.as_ref().is_some_and(|host| {
+                matches!(
+                    mode_record_view(&self.server.players, lp, host.hub.guests[gi].player)
+                        .game_mode(),
+                    0 | 1
+                )
+            });
             if self
                 .guest_menu_op_decided(lp, gi, &mut menu, click, None, |menu, env| {
                     menu.may_build = may_build;
@@ -778,7 +776,7 @@ impl ServerGame<'_> {
                         .expect(NO_RECORD)
                         .data
                         .xp_seed,
-                    g.creative(),
+                    players.mode_view(g.player).expect(NO_RECORD).creative(),
                     g.conn,
                     g.uuid,
                     g.entity_id,

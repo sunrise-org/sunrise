@@ -739,8 +739,8 @@ impl<'r> crate::game::ServerGame<'r> {
                     (self.may_build(lp), self.may_interact_at(lp, pos))
                 }
                 Some(Target::Guest(conn)) => (
-                    self.command_guest(conn)
-                        .is_none_or(|g| g.abilities.may_build),
+                    self.command_guest_read(lp, conn)
+                        .is_none_or(|g| g.mode.abilities.may_build),
                     self.as_player(lp, conn, |g, lp| g.may_interact_at(lp, pos))
                         .unwrap_or(true),
                 ),
@@ -989,7 +989,9 @@ impl<'r> crate::game::ServerGame<'r> {
         let creative = match resolved {
             Some(Who::Player) => match info.guest {
                 Some(conn) if lp.pl.lan_acting == Some(conn) => lp.common.pl.creative,
-                Some(conn) => self.command_guest(conn).is_some_and(|g| g.creative()),
+                Some(conn) => self
+                    .command_guest_read(lp, conn)
+                    .is_some_and(|g| g.creative()),
                 None => lp.common.pl.creative,
             },
             _ => false,

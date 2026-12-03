@@ -94,8 +94,8 @@ mod tests {
                     }
                     let followed = game.orb_followed(lp);
                     let first = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                    let body = game.server.players.get(first.player).unwrap().body_view();
-                    let half = first.eye_height(body) / 2.0;
+                    let record = game.server.players.get(first.player).unwrap();
+                    let half = first.eye_height(record.body_view(), record.mode_view()) / 2.0;
                     let eye = |x: f64| [x, 64.0 + half, 0.0];
                     let targets: Vec<_> =
                         (0..3).map(|i| game.orb_target(lp, i, &followed)).collect();

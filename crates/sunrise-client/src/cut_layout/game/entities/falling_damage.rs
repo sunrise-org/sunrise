@@ -88,7 +88,7 @@ mod tests {
                     lp.pl.lan_acting_uuid = Some(123);
                     lp.pl.lan_acting_entity = Some(20);
                     lp.pl.lan_acting_name = Some("Steve".into());
-                    lp.pl.lan_acting_permission = Some(0);
+                    lp.pl.permission = 0;
                 });
                 test(game, &log);
             })

@@ -120,6 +120,7 @@ fn exercise(reopen: bool) {
                                 record.view(),
                                 record.body_view(),
                                 record.progress_view(),
+                                record.mode_view(),
                                 &mut level,
                                 None,
                             );
@@ -129,18 +130,20 @@ fn exercise(reopen: bool) {
                                 record.view(),
                                 record.body_view(),
                                 record.progress_view(),
+                                record.mode_view(),
                                 root.path(),
                                 &Default::default(),
                             )
                             .unwrap();
                             record.common.inventory.fill(None);
                             let reopened = sunrise_sim::save::Level::read(root.path()).unwrap();
-                            let (parts, mut body, mut progress) = record.all();
+                            let (parts, mut body, mut progress, mode) = record.all();
                             assert!(playerdata::load_owner(
                                 g,
                                 parts,
                                 &mut body,
                                 &mut progress,
+                                mode,
                                 root.path(),
                                 Some(&reopened)
                             ));

@@ -780,6 +780,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.using = None;
         lp.common.pl.sleeping = Some(head);
         lp.common.pl.sleep_timer = 0;
+        lp.pl.woke_from = None;
         // LivingEntity.startSleeping and ServerPlayer.startSleeping: setPosToBed
         // and connection.teleport.
         if let Some(p) = lp.common.pl.player.as_mut() {
@@ -2384,17 +2385,14 @@ impl crate::game::ServerGame<'_> {
         // PlayerWakeUpEvent: heard at the start of stopSleepInBed, still in bed;
         // a listener may have woken the player, so the sleep is read after it.
         self.native_acting_bed_leave(lp, wake_immediately, update_level);
-        let Some(head) = lp.common.pl.sleeping.take() else {
+        let Some(head) = lp.common.pl.sleeping else {
             return;
         };
-        lp.common.pl.sleep_timer = if wake_immediately { 0 } else { 100 };
         // The active guest's live body wakes here; the hub owns its wake
         // animation and sleeping metadata, not the suspended outer actor.
         if let Some(i) = lp.pl.lan_acting.and_then(|conn| self.guest_index(conn))
             && let Some(host) = self.server.lan.as_mut()
         {
-            // The live turn may have changed its bed since entry.
-            host.hub.guests.update(i, |guest| guest.bed = Some(head));
             let mut records = crate::game::server_side::players::ServerPlayers::new(
                 &mut self.server.players,
                 &mut lp.common.pl,
@@ -2403,8 +2401,10 @@ impl crate::game::ServerGame<'_> {
             host.hub.wake(i, wake_immediately, &mut records);
             // This live body applies the stand-up pose below, not the later
             // wake_woken_guests pass over stored guest bodies.
-            host.hub.guests.update(i, |guest| guest.woke_from = None);
+            lp.pl.woke_from = None;
         }
+        lp.common.pl.sleeping = None;
+        lp.common.pl.sleep_timer = if wake_immediately { 0 } else { 100 };
         let stand = self.bed_wake_pose(lp, head, lp.common.pl.yaw);
         if let Some(p) = lp.common.pl.player.as_mut() {
             if let Some((at, yaw)) = stand {
@@ -2637,8 +2637,9 @@ impl crate::game::ServerGame<'_> {
                     h.hub
                         .guests
                         .simulation_iter()
-                        .filter(|g| h.hub.here(g) && !g.spectator())
+                        .filter(|g| h.hub.here(g))
                         .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                        .filter(|g| !g.spectator())
                         .map(|g| g.position())
                 }))
                 .collect();
@@ -2681,7 +2682,9 @@ impl crate::game::ServerGame<'_> {
                             h.hub
                                 .guests
                                 .simulation_iter()
-                                .filter(|g| h.hub.here(g) && !g.spectator())
+                                .filter(|g| h.hub.here(g))
+                                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                                .filter(|g| !g.spectator())
                         })
                         .filter_map(|g| g.menu.as_ref().and_then(|m| m.pos)),
                 )

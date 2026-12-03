@@ -1484,10 +1484,17 @@ impl crate::game::ServerGame<'_> {
             self.perf_captures_done(done);
             // DedicatedServer.sendLowDiskSpaceWarning: the operators hear of it
             // (no window drains the toasts here).
-            if sunrise_sim::chunk_io::PROCESS_REPORTS.take().low_disk_space
-                && let Some(host) = self.server.lan.as_ref()
-            {
-                host.hub.send_low_disk_space_warning();
+            if sunrise_sim::chunk_io::PROCESS_REPORTS.take().low_disk_space {
+                self.with_turn(|g, lp| {
+                    if let Some(host) = g.server.lan.as_ref() {
+                        let players = crate::game::server_side::players::ServerPlayersRef::new(
+                            &g.server.players,
+                            &lp.common.pl,
+                            &lp.pl,
+                        );
+                        host.hub.send_low_disk_space_warning(&players);
+                    }
+                });
             }
             // `PlayerList.tick` reads `MinecraftServer.playerIdleTimeout`
             // every tick, so `/setidletimeout` changes it while the server runs.
@@ -1618,7 +1625,13 @@ impl crate::game::ServerGame<'_> {
             // holds the world loaded around it as a placed player does.
             h.hub
                 .loading_chunks(
-                    |g| super::game_mode::loads_chunks(rule, g.spectator()),
+                    |g| {
+                        super::game_mode::loads_chunks(
+                            rule,
+                            sunrise_sim::lan::PlayerRecords::mode_view(&players, g.player)
+                                .is_some_and(|m| m.spectator()),
+                        )
+                    },
                     &players,
                 )
                 .next()

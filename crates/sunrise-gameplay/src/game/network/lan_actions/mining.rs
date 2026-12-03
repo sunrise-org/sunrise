@@ -23,7 +23,9 @@ impl crate::game::ServerGame<'_> {
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let guest = &host.hub.guests[gi];
         let body = players.body_view(guest.player).expect(NO_RECORD);
-        if !guest.within_interaction_range(context, body, pos, 1.0) {
+        let mode =
+            sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.player).expect(NO_RECORD);
+        if !guest.within_interaction_range(context, body, mode, pos, 1.0) {
             return Err(ActionRefused::OutOfReach);
         }
         let (min_y, max_y) = (
@@ -47,12 +49,7 @@ impl crate::game::ServerGame<'_> {
         // A survival player reaches `destroyBlock` only through its digging, which makes no
         // progress on a block of destroy time -1 (bedrock, barriers, command blocks): only a
         // creative one breaks those.
-        let creative = self
-            .server
-            .lan
-            .as_ref()
-            .is_some_and(|host| host.hub.guests[gi].creative());
-        if !creative && self.common.res.facts().get(before).hardness < 0.0 {
+        if !mode.creative() && self.common.res.facts().get(before).hardness < 0.0 {
             return Ok(false);
         }
         self.guest_destroy_at(lp, gi, conn, pos)

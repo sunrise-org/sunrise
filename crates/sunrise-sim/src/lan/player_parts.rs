@@ -1,5 +1,5 @@
 //! One player's item state as lent by its record, and the stores that lend it.
-use super::{PlayerKey, guest::Guest};
+use super::{ModeParts, ModePartsRef, PlayerKey, guest::Guest};
 use crate::items::ItemStack;
 use sunrise_items::equipment::Equipment;
 
@@ -129,6 +129,9 @@ impl<'a> PlayerPartsRef<'a> {
 pub trait PlayerRecords {
     fn parts(&mut self, key: PlayerKey) -> Option<PlayerParts<'_>>;
     fn view(&self, key: PlayerKey) -> Option<PlayerPartsRef<'_>>;
+    /// Mode, abilities, permission, sleep and respawn fields of one record.
+    fn mode_parts(&mut self, key: PlayerKey) -> Option<ModeParts<'_>>;
+    fn mode_view(&self, key: PlayerKey) -> Option<ModePartsRef<'_>>;
 }
 
 /// A guest row together with its record: the read shape for menus, reach and mod reads.

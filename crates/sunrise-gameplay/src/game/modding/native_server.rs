@@ -49,7 +49,8 @@ pub mod fake_action_tests {
         }
         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         let player = game.fake_player(lp, level, 2, "fake").unwrap();
-        let host = game.server.lan.as_mut().unwrap();
+        let mode = sunrise_core::game_mode::GameMode::from_id(mode).unwrap();
+        let host = game.server.lan.as_ref().unwrap();
         let conn = |uuid| {
             host.hub
                 .guests
@@ -59,10 +60,6 @@ pub mod fake_action_tests {
                 .conn
         };
         let (fake, real) = (conn(2), conn(1));
-        host.hub.guests.update_all(|g| {
-            g.game_mode = mode;
-            g.abilities.update_for_mode(mode);
-        });
         let keys: Vec<_> = host.hub.guests.iter().map(|g| g.player).collect();
         for key in keys {
             let record = game
@@ -70,6 +67,9 @@ pub mod fake_action_tests {
                 .players
                 .get_mut(key)
                 .expect("a listed guest has a record at rest");
+            let mut modes = record.mode_parts();
+            modes.set_mode(mode);
+            modes.abilities.update_for_mode(mode.id());
             record.body_parts().body.set_position([0.5, 64.0, 0.5]);
             let record = record.parts();
             let slot = *record.selected;

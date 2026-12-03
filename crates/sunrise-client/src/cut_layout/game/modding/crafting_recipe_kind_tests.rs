@@ -194,16 +194,12 @@ fn registered_crafting_remainder_drops_through_server_item_toss() {
                         .recipes
                         .contains("recipe_probe:literal")
                 );
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.game_mode = 0);
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 {
                     let record = game.server.players.get_mut(key).unwrap();
+                    record
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Survival);
                     record.common.carried = None;
                     record.common.inventory = vec![Some(ItemStack::new("minecraft:stone", 64)); 36];
                     record.server.craft2 = Default::default();

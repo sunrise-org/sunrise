@@ -791,15 +791,9 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 let stick = ItemStack::new("minecraft:stick", 32);
                 let cursor_stack = ItemStack::new("minecraft:paper", 1);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.game_mode = 1;
-                    });
+                guest_record_mut(game, 0)
+                    .mode_parts()
+                    .set_mode(sunrise_core::game_mode::GameMode::Creative);
                 guest_record_mut(game, 0).common.inventory[0] = Some(stick.clone());
                 guest_record_mut(game, 0).common.carried = Some(cursor_stack.clone());
                 let player = game.player(lp, 12).unwrap();
@@ -2571,9 +2565,14 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 open_to_lan(game, lp);
-                let mut player = guest(1);
-                player.game_mode = 1;
+                let player = guest(1);
                 let player_key = push_guest(game, player);
+                game.server
+                    .players
+                    .get_mut(player_key)
+                    .unwrap()
+                    .mode_parts()
+                    .set_mode(sunrise_core::game_mode::GameMode::Creative);
                 game.server
                     .players
                     .get_mut(player_key)
@@ -2672,16 +2671,9 @@ pub(crate) mod tests {
                 };
                 assert_eq!(take(host), Ok(0));
                 // A creative player takes it off (`ArmorSlot.mayPickup`'s `isCreative`).
-                {
-                    let value = 1;
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| guest.game_mode = value);
-                }
+                guest_record_mut(game, 0)
+                    .mode_parts()
+                    .set_mode(sunrise_core::game_mode::GameMode::Creative);
                 assert_eq!(
                     take(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }),
                     Ok(1)

@@ -1598,10 +1598,8 @@ fn server_services_preserve_identity_and_message_delivery() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
+            let keys = [guests[0].player, guests[1].player];
             guests.update(0, |g| {
-                g.permission = 3;
-                g.game_mode = 1;
-                g.abilities.update_for_mode(1);
                 g.set_address("192.0.2.12:25565".parse().unwrap());
                 g.brand = "test client".into();
                 assert!(
@@ -1611,9 +1609,20 @@ fn server_services_preserve_identity_and_message_delivery() {
                 );
             });
             guests.update(1, |g| {
-                g.permission = 1;
                 g.set_address("[2001:db8::13]:25566".parse().unwrap());
             });
+            let record = game.server.players.get_mut(keys[0]).unwrap();
+            record.server.permission = 3;
+            record
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Creative);
+            record.common.abilities.update_for_mode(1);
+            game.server
+                .players
+                .get_mut(keys[1])
+                .unwrap()
+                .server
+                .permission = 1;
             let players = mod_api::Players::server_players(&ServerAtRef { g: game, lp: &*lp });
             assert_eq!(
                 players.iter().map(|p| p.uuid()).collect::<Vec<_>>(),
@@ -1717,13 +1726,16 @@ fn server_services_preserve_identity_and_message_delivery() {
                 );
                 // The command source keeps its snapshot while the live permission changes.
                 for (permission, can_use) in [(1, false), (3, true)] {
-                    game.server
+                    let key = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(12, |guest| guest.permission = permission)
-                        .unwrap();
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    game.server.players.get_mut(key).unwrap().server.permission = permission;
                     assert_eq!(
                         a.permission_level(&ServerAtRef { g: game, lp: &*lp }),
                         Some(permission)

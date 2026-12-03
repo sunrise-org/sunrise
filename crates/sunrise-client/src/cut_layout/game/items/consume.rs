@@ -49,9 +49,13 @@ pub(crate) mod teleport_hook_tests {
                     lp.pl.lan_acting_uuid = Some(7);
                     lp.pl.lan_acting_name = Some("ConsumedStackTest".into());
                     lp.pl.lan_acting_entity = Some(2);
-                    lp.pl.lan_acting_permission = Some(4);
+                    lp.pl.permission = 4;
                     sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game, lp);
-                    lp.common.pl.creative = false;
+                    sunrise_gameplay::game::server_side::players::turn_mode_parts(
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    )
+                    .set_mode(sunrise_core::game_mode::GameMode::Survival);
                     let mut consumed = ItemStack::new("minecraft:chorus_fruit", 7);
                     consumed.damage = 3;
                     consumed.data_mut().set_loot_name(

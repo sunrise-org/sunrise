@@ -56,8 +56,8 @@ use sunrise_protocol::packets::play::{self, Clientbound as C};
 #[allow(unused_imports)]
 use sunrise_sim::{
     lan::{
-        BodyParts, Bodyless, GuestRead, PlayerParts, ProgressParts, abilities::PlayerAbilities,
-        data::component_nbt, guest::Guest,
+        BodyParts, Bodyless, GuestRead, ModeParts, PlayerParts, ProgressParts,
+        abilities::PlayerAbilities, data::component_nbt, guest::Guest,
     },
     motion::PlayerMotion,
 };
@@ -523,7 +523,7 @@ impl PlayerRead<'_> {
     pub(in crate::game) fn mode(&self) -> Option<i32> {
         match self {
             Self::Acting { mode, .. } => *mode,
-            Self::Guest(guest) => Some(guest.game_mode),
+            Self::Guest(guest) => Some(guest.mode.game_mode()),
         }
     }
 
@@ -538,7 +538,7 @@ impl PlayerRead<'_> {
             Self::Acting {
                 abilities: Some(a), ..
             } => a.instabuild,
-            Self::Guest(guest) => guest.abilities.instabuild,
+            Self::Guest(guest) => guest.mode.abilities.instabuild,
             Self::Acting { mode, .. } => *mode == Some(1),
         }
     }
@@ -548,7 +548,7 @@ impl PlayerRead<'_> {
             Self::Acting {
                 abilities: Some(a), ..
             } => a.may_build,
-            Self::Guest(guest) => guest.abilities.may_build,
+            Self::Guest(guest) => guest.mode.abilities.may_build,
             Self::Acting { mode, .. } => mode.is_some_and(|m| m < 2),
         }
     }
@@ -590,7 +590,7 @@ impl PlayerRead<'_> {
                 a.flying = body.flying;
                 a
             }
-            Self::Guest(guest) => guest.abilities,
+            Self::Guest(guest) => guest.mode.abilities,
         };
         Some(mod_api::PlayerAbilities::from(
             mod_api::__private::built::PlayerAbilities {
@@ -828,9 +828,8 @@ pub struct ScopedPlayerState {
     pub(in crate::game) yaw: f32,
     pub(in crate::game) pitch: f32,
     pub(in crate::game) head_yaw: f32,
-    pub(in crate::game) game_mode: i32,
-    pub(in crate::game) previous_game_mode: Option<i32>,
-    pub(in crate::game) abilities: PlayerAbilities,
+    pub(in crate::game) game_mode: GameMode,
+    pub(in crate::game) previous_game_mode: Option<GameMode>,
     pub(in crate::game) sneaking: bool,
     pub(in crate::game) inventory: Vec<Option<sunrise_items::items::ItemStack>>,
     pub(in crate::game) selected: usize,
@@ -876,9 +875,8 @@ impl ScopedPlayerState {
             yaw: setup.yaw,
             pitch: setup.pitch,
             head_yaw: setup.yaw,
-            game_mode: 0,
+            game_mode: GameMode::Survival,
             previous_game_mode: None,
-            abilities: PlayerAbilities::default(),
             sneaking: setup.secondary_use,
             inventory,
             selected: 0,
@@ -892,18 +890,18 @@ impl ScopedPlayerState {
 
     pub fn swap(
         &mut self,
-        guest: &mut Guest,
         player: PlayerParts<'_>,
         mut body: BodyParts<'_>,
         progress: ProgressParts<'_>,
+        mut mode: ModeParts<'_>,
     ) {
         body.body.swap_raw(&mut self.motion, &mut self.bodyless);
         std::mem::swap(&mut self.yaw, body.yaw);
         std::mem::swap(&mut self.pitch, body.pitch);
         std::mem::swap(&mut self.head_yaw, &mut body.presence.head_yaw);
-        std::mem::swap(&mut self.game_mode, &mut guest.game_mode);
-        std::mem::swap(&mut self.previous_game_mode, &mut guest.previous_game_mode);
-        std::mem::swap(&mut self.abilities, &mut guest.abilities);
+        let held = mode.mode();
+        mode.set_mode(std::mem::replace(&mut self.game_mode, held));
+        std::mem::swap(&mut self.previous_game_mode, mode.previous_mode);
         std::mem::swap(&mut self.sneaking, &mut body.presence.sneaking);
         std::mem::swap(&mut self.inventory, player.items.inventory);
         std::mem::swap(&mut self.selected, player.selected);
@@ -1192,15 +1190,22 @@ pub mod tests {
     #[cfg(test)]
     #[test]
     fn player_reads_use_guest_mode_and_abilities() {
-        let mut guest = player_guest();
-        let record = sunrise_sim::lan::TestRecord::new();
-        guest.abilities.flying_speed = 0.08;
-        let read = PlayerRead::Guest(GuestRead {
-            row: &guest,
-            player: record.view(),
-            body: record.body_view(),
-            progress: record.progress_view(),
-        });
+        fn read_of<'a>(
+            guest: &'a Guest,
+            record: &'a sunrise_sim::lan::TestRecord,
+        ) -> PlayerRead<'a> {
+            PlayerRead::Guest(GuestRead {
+                row: guest,
+                player: record.view(),
+                body: record.body_view(),
+                progress: record.progress_view(),
+                mode: record.mode_view(),
+            })
+        }
+        let guest = player_guest();
+        let mut record = sunrise_sim::lan::TestRecord::new();
+        record.abilities.flying_speed = 0.08;
+        let read = read_of(&guest, &record);
         assert_eq!(read.mode(), Some(0));
         assert_eq!(
             read.food(),
@@ -1221,15 +1226,10 @@ pub mod tests {
                 }
             ))
         );
-        guest.game_mode = 1;
-        guest.abilities.update_for_mode(1);
-        guest.abilities.flying = true;
-        let read = PlayerRead::Guest(GuestRead {
-            row: &guest,
-            player: record.view(),
-            body: record.body_view(),
-            progress: record.progress_view(),
-        });
+        record.mode_parts().set_mode(GameMode::Creative);
+        record.abilities.update_for_mode(1);
+        record.abilities.flying = true;
+        let read = read_of(&guest, &record);
         assert_eq!(read.mode(), Some(1));
         assert_eq!(
             read.abilities(),
@@ -1245,16 +1245,9 @@ pub mod tests {
                 }
             ))
         );
-        guest.game_mode = 3;
-        guest.abilities.update_for_mode(3);
-        let abilities = PlayerRead::Guest(GuestRead {
-            row: &guest,
-            player: record.view(),
-            body: record.body_view(),
-            progress: record.progress_view(),
-        })
-        .abilities()
-        .unwrap();
+        record.mode_parts().set_mode(GameMode::Spectator);
+        record.abilities.update_for_mode(3);
+        let abilities = read_of(&guest, &record).abilities().unwrap();
         assert!(!abilities.may_build && !abilities.instabuild && abilities.may_fly);
     }
 

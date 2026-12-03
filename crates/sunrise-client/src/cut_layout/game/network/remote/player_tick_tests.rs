@@ -183,9 +183,6 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
                 open_to_lan(game, lp);
                 let mut g = guest(1);
                 g.loaded = true;
-                g.bed = Some([0, 0, 0]);
-                g.sleeping = true;
-                g.sleep_timer = 4;
                 let mut other = guest(2);
                 other.loaded = true;
                 crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
@@ -208,6 +205,14 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
                     .common
                     .cooldowns
                     .add("minecraft:ender_pearl".into(), 3);
+                let mode = game
+                    .server
+                    .players
+                    .by_conn_mut(host, 1)
+                    .unwrap()
+                    .mode_parts();
+                *mode.sleeping = Some([0, 0, 0]);
+                *mode.sleep_timer = 4;
                 let diamond = ItemStack::new("minecraft:diamond", 2);
                 game.spawn_item(lp, diamond.clone(), [0.0; 3], [0.0; 3], 0);
                 let level = game.level(lp, "minecraft:overworld").unwrap();
@@ -246,15 +251,10 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
                 assert_eq!(observations[2].diamonds, 0);
                 drop(observations);
                 // The missing bed is a living-entity continuation failure: immediate wake.
-                assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].sleep_timer,
-                    0
-                );
-                assert!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0]
-                        .bed
-                        .is_none()
-                );
+                let host = game.server.lan.as_ref().unwrap();
+                let woken = game.server.players.by_conn(host, 1).unwrap().mode_view();
+                assert_eq!(woken.sleep_timer, 0);
+                assert!(woken.sleeping.is_none());
                 assert!(lp.common.pl.inventory.iter().all(Option::is_none));
                 heard.lock().unwrap().clear();
                 // A real zero-health death-screen tick still gets both endpoints,

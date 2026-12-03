@@ -2,7 +2,7 @@
 use sunrise_core::geometry::Vec3;
 #[allow(unused_imports)]
 use sunrise_sim::{
-    lan::{BodyParts, ProgressPartsRef, guest::Guest, hub::CommittedMove},
+    lan::{BodyParts, ModePartsRef, ProgressPartsRef, guest::Guest, hub::CommittedMove},
     motion::{MotionResources, PlayerMotion},
 };
 
@@ -12,6 +12,7 @@ pub fn initialize(
     guest: &Guest,
     body: &mut BodyParts<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
 ) {
     let [x, y, z] = body.body.view().position();
     let p = Vec3::new(x, y, z);
@@ -25,7 +26,7 @@ pub fn initialize(
             0.0
         }
     });
-    let spectator = guest.spectator();
+    let spectator = mode.spectator();
     motion.spectator = spectator;
     motion.local_spectator = spectator;
     if let Some(tick_count) = body.carry.carried_tick_count.take() {
@@ -41,7 +42,7 @@ pub fn initialize(
     // The first body after joining burns, breathes and falls on as saved.
     if let Some(saved) = body.carry.loaded_body.take() {
         saved.apply(&mut motion);
-        motion.set_walking_speed_base(guest.abilities.walking_speed);
+        motion.set_walking_speed_base(mode.abilities.walking_speed);
         // LivingEntity.readAdditionalSaveData: the saved attributes.
         motion.apply_saved_attributes(
             progress

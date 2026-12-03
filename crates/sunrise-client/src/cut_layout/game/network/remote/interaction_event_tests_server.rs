@@ -1614,13 +1614,11 @@ pub(crate) fn setup_interaction_guest(
         10,
     );
     guest.placed = true;
-    guest.game_mode = 1;
-    game.server
-        .players
-        .get_mut(key)
-        .unwrap()
-        .body_parts()
-        .seed([0.5, 64.0, 3.5]);
+    let record = game.server.players.get_mut(key).unwrap();
+    record.body_parts().seed([0.5, 64.0, 3.5]);
+    record
+        .mode_parts()
+        .set_mode(sunrise_core::game_mode::GameMode::Creative);
     let server = &mut game.server;
     server
         .lan

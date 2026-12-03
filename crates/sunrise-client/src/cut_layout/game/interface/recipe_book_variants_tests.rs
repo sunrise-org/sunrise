@@ -279,14 +279,13 @@ fn clicked_multi_display_recipe_sends_exact_ghost_and_ordinary_placement_sends_n
     let (mut game, rx) = game(&mut resources);
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "setblock 12 100 11 minecraft:crafting_table"));
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |g| g.game_mode = 0);
         let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .mode_parts()
+            .set_mode(sunrise_core::game_mode::GameMode::Survival);
         let book = &mut game
             .server
             .players
@@ -476,10 +475,12 @@ fn a_recipe_click_listener_replacing_the_menu_stops_the_placement() {
                 lp.common.lv.world.set(3, 64, 6, table).unwrap();
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.sender = PlayerSender::new(tx, Arc::default());
-                    g.game_mode = 0;
                 });
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 let record = game.server.players.get_mut(key).unwrap();
+                record
+                    .mode_parts()
+                    .set_mode(sunrise_core::game_mode::GameMode::Survival);
                 record
                     .server
                     .data

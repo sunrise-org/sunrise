@@ -263,11 +263,17 @@ pub mod tests {
                             .update(0, |guest| {
                                 guest.carried =
                                     Some(sunrise_items::items::ItemStack::new(item, carried));
-                                guest.game_mode = if creative {
-                                    sunrise_sim::lan::guest::CREATIVE
-                                } else {
-                                    0
-                                };
+                            });
+                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        game.server
+                            .players
+                            .get_mut(key)
+                            .unwrap()
+                            .mode_parts()
+                            .set_mode(if creative {
+                                sunrise_core::game_mode::GameMode::Creative
+                            } else {
+                                sunrise_core::game_mode::GameMode::Survival
                             });
                         let kind = if creative { 2 << 2 } else { 0 };
                         for (slot, button) in
@@ -317,13 +323,13 @@ pub mod tests {
                             assert_eq!(result.0 + result.1 + result.2, existing + carried);
                         }
                     }
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .get_mut(key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| guest.game_mode = 0);
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Survival);
                     game.world.block_entities.get_mut(&pos).unwrap().slots_mut()[0] =
                         Some(sunrise_items::items::ItemStack::new("minecraft:dirt", 2));
                     let mut prediction = Menu::new(if is_mod {
@@ -648,7 +654,15 @@ pub mod tests {
                             use_menu(game, lp);
                             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
                             assert!(guest.menu.is_none());
-                            assert_eq!(guest.spectator(), switch.is_some());
+                            assert_eq!(
+                                game.server
+                                    .players
+                                    .get(guest.player)
+                                    .unwrap()
+                                    .mode_view()
+                                    .spectator(),
+                                switch.is_some()
+                            );
                             assert_eq!(count(game, lp), 0, "{block}");
                             assert_eq!(take_signals(game, lp), (vec![], vec![], vec![]), "{block}");
                         },
@@ -677,7 +691,15 @@ pub mod tests {
                                     Some(true)
                                 );
                                 let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                                assert!(!guest.spectator());
+                                assert!(
+                                    !game
+                                        .server
+                                        .players
+                                        .get(guest.player)
+                                        .unwrap()
+                                        .mode_view()
+                                        .spectator()
+                                );
                                 assert!(guest.menu.is_none());
                                 assert_eq!(count(game, lp), 1);
                                 assert_eq!(take_signals(game, lp), (vec![], vec![], vec![]));
@@ -723,15 +745,13 @@ pub mod tests {
                             "{block}"
                         );
                     }
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .get_mut(key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.game_mode = 3;
-                        });
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Spectator);
                     assert_eq!(
                         game.open_block_menu(lp, 12, pos),
                         sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
@@ -740,14 +760,11 @@ pub mod tests {
                     game.guest_close_all(lp, 12);
                     assert_eq!(take_signals(game, lp), (vec![], vec![], vec![]), "{block}");
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .get_mut(key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.game_mode = 0;
-                        });
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Survival);
                 }
                 TEST_POSTED_EVENTS.with(|posted| *posted.borrow_mut() = None);
             })
@@ -1146,7 +1163,8 @@ pub(in crate::game) mod respawn_position_tests {
                         body.seed([0.5, 64.0, 0.5]);
                         body.death.dead = true;
                     }
-                    player.spawn = Some([5.5, 64.0, 5.5]);
+                    *game.server.players.get_mut(key).unwrap().mode_parts().spawn =
+                        Some(sunrise_core::geometry::Vec3::new(5.5, 64.0, 5.5));
                     game.server
                         .lan
                         .as_mut()
@@ -1163,7 +1181,6 @@ pub(in crate::game) mod respawn_position_tests {
                         (uuid, level, missing),
                         (123, LevelDimension::Overworld, false)
                     );
-                    let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     let body = game.server.players.body_view(key).unwrap();
                     assert!(!body.death.dead);
                     assert_eq!(
@@ -1171,7 +1188,8 @@ pub(in crate::game) mod respawn_position_tests {
                         [original[0] + 10.0, original[1], original[2]]
                     );
                     assert_eq!(body.yaw, 180.0);
-                    assert_eq!((g.spawn, &g.respawn_elsewhere), (None, &None));
+                    let mode = game.server.players.get(key).unwrap().mode_view();
+                    assert_eq!((mode.spawn, mode.respawn_saved), (None, None));
                 })
             });
         });
@@ -1231,7 +1249,8 @@ pub(in crate::game) mod respawn_position_tests {
                         body.death.dead = true;
                         (*body.yaw, *body.pitch) = (90.0, 30.0);
                     }
-                    player.spawn = Some([5.5, 64.0, 5.5]);
+                    *game.server.players.get_mut(key).unwrap().mode_parts().spawn =
+                        Some(sunrise_core::geometry::Vec3::new(5.5, 64.0, 5.5));
                     game.server
                         .lan
                         .as_mut()
@@ -1245,12 +1264,14 @@ pub(in crate::game) mod respawn_position_tests {
                         panic!("heard {heard:?}");
                     };
                     assert_eq!((yaw, pitch), (0.0, 0.0), "told the respawn facing");
-                    let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                     let body = game.server.players.body_view(key).unwrap();
                     assert!(!body.death.dead);
                     assert_eq!(body.body.position(), found);
                     assert_eq!((body.yaw, body.pitch), (0.0, 0.0));
-                    assert_eq!(g.spawn, Some([5.5, 64.0, 5.5]));
+                    assert_eq!(
+                        game.server.players.get(key).unwrap().mode_view().spawn,
+                        Some(sunrise_core::geometry::Vec3::new(5.5, 64.0, 5.5))
+                    );
                 })
             });
         });

@@ -97,7 +97,7 @@ impl crate::game::ClientGame<'_> {
         }
         self.reset_attack_strength(lp);
         if let Some(remote) = self.client.remote.as_mut()
-            && remote.abilities.instabuild
+            && lp.common.pl.abilities.instabuild
         {
             remote.destroy_delay = 5;
         }

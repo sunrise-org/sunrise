@@ -251,7 +251,12 @@ pub(crate) mod vehicle_damage_command_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.game_mode = 1;
+            game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Creative);
             game.server
                 .players
                 .get_mut(guest_key)
@@ -273,8 +278,16 @@ pub(crate) mod vehicle_damage_command_tests {
                 .ops
                 .insert(sunrise_protocol::crypto::offline_uuid(name), 2);
         }
-        host.hub.refresh_permissions();
-        assert!(host.hub.guests.iter().all(|guest| guest.permission == 2));
+        host.hub.refresh_permissions(&mut game.server.players);
+        assert!(host.hub.guests.iter().all(|guest| {
+            game.server
+                .players
+                .get(guest.player)
+                .unwrap()
+                .server
+                .permission
+                == 2
+        }));
         receivers
     }
 
@@ -293,7 +306,11 @@ pub(crate) mod vehicle_damage_command_tests {
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 1, 99,
                 );
-                lp.common.pl.creative = true;
+                sunrise_gameplay::game::server_side::players::turn_mode_parts(
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                )
+                .set_mode(sunrise_core::game_mode::GameMode::Creative);
                 assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
                 assert!(game.run_command(lp, "attribute @s minecraft:armor base set 2"));
                 let host_uuid = game.acting_uuid(lp);
@@ -305,7 +322,7 @@ pub(crate) mod vehicle_damage_command_tests {
                     assert_eq!(g.uuid, sunrise_protocol::crypto::offline_uuid(name));
                     assert_eq!(g.body.body.health(), 20.0);
                     assert!(g.loaded && g.placed);
-                    assert_eq!(g.game_mode, 1);
+                    assert_eq!(g.game_mode(), 1);
                     assert_eq!(
                         game.for_player(lp, Target::Guest(conn), |_, lp| lp
                             .common

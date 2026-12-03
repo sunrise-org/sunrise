@@ -189,7 +189,7 @@ fn a_change_of_level_and_a_respawn_clear_a_guests_exclusions() {
         .unwrap();
     assert_eq!(boxes(&hub, &slab), 1);
     let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 0.0, None, 0, &ctx, &mut slab);
-    hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+    hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
     hub.finish_level_change(0, change, false, &ctx, &mut slab);
     assert_eq!(boxes(&hub, &slab), 0, "a change of level");
     parts_of(&hub, &mut slab, 0)
@@ -199,7 +199,7 @@ fn a_change_of_level_and_a_respawn_clear_a_guests_exclusions() {
         .unwrap();
     hub.remove_player_for_respawn(0, &mut slab);
     hub.begin_respawn(0, [0.5, 64.0, 0.5], None, false, &ctx, &mut slab);
-    hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+    hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
     hub.finish_respawn(0, &mut slab);
     assert_eq!(boxes(&hub, &slab), 0, "a respawn");
 }

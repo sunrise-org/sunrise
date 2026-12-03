@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(self.lan_status(lp));
             }
             OwnerRequest::ServerOptions(reply) => {
-                let _ = reply.send(self.server_options());
+                let _ = reply.send(self.server_options(lp));
             }
             OwnerRequest::ApplyWorldOptions {
                 before,

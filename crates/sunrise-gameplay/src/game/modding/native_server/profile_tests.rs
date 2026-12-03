@@ -171,7 +171,14 @@ fn check_profile_reads(
             && guest.uuid == uuid
         {
             assert_eq!(
-                PermissionLevel::from_level(i32::from(guest.permission)),
+                PermissionLevel::from_level(i32::from(
+                    game.server
+                        .players
+                        .get(guest.player)
+                        .unwrap()
+                        .mode_view()
+                        .permission
+                )),
                 expected,
                 "hub dispatch permission for {name} (allow={allow}, guest_commands={guest_commands}) must agree with profile_permission_level"
             );

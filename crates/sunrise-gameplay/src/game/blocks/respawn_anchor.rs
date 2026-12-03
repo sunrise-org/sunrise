@@ -29,9 +29,7 @@ pub struct RespawnConfig {
     pub forced: bool,
 }
 
-/// A respawn point as a player's save keeps it (`respawn`): dimension,
-/// block, yaw, pitch and whether it is forced.
-pub(in crate::game) type SavedRespawn = (String, [i32; 3], f32, f32, bool);
+pub use sunrise_sim::lan::SavedRespawn;
 
 impl RespawnConfig {
     /// `RespawnData.of`: the yaw wrapped to [-180, 180).

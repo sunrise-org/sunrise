@@ -3,8 +3,9 @@ use super::PlayerKey;
 #[cfg(any(test, feature = "test-support"))]
 use super::{
     BodyCarry, BodyCell, BodyParts, BodyPartsRef, Bodyless, DeathState, ENDER_SLOTS,
-    INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerBodies, PlayerData, PlayerParts, PlayerPartsRef,
-    PlayerPresence, PlayerProgress, PlayerRecords, ProgressParts, ProgressPartsRef,
+    INVENTORY_SLOTS, ItemsMut, ItemsRef, ModeParts, ModePartsRef, PlayerBodies, PlayerData,
+    PlayerParts, PlayerPartsRef, PlayerPresence, PlayerProgress, PlayerRecords, ProgressParts,
+    ProgressPartsRef, SavedRespawn, abilities::PlayerAbilities,
 };
 #[cfg(any(test, feature = "test-support"))]
 use crate::motion::PlayerMotion;
@@ -16,7 +17,7 @@ use crate::{
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 #[cfg(any(test, feature = "test-support"))]
-use sunrise_core::geometry::Vec3;
+use sunrise_core::{game_mode::GameMode, geometry::Vec3};
 #[cfg(any(test, feature = "test-support"))]
 use sunrise_items::equipment::Equipment;
 
@@ -79,6 +80,17 @@ pub struct TestRecord {
     pub advancements_changed: BTreeSet<usize>,
     pub recipes_unlocked: Vec<String>,
     pub data: PlayerData,
+    /// With `creative`, written only by `ModeParts`.
+    pub mode: GameMode,
+    pub creative: bool,
+    pub previous_mode: Option<GameMode>,
+    pub abilities: PlayerAbilities,
+    pub permission: u8,
+    pub sleeping: Option<[i32; 3]>,
+    pub sleep_timer: i32,
+    pub woke_from: Option<[i32; 3]>,
+    pub spawn: Option<Vec3>,
+    pub respawn_saved: Option<SavedRespawn>,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -111,6 +123,15 @@ impl std::fmt::Debug for TestRecord {
             .field("advancements_changed", &self.advancements_changed)
             .field("recipes_unlocked", &self.recipes_unlocked)
             .field("data", &self.data)
+            .field("mode", &self.mode)
+            .field("previous_mode", &self.previous_mode)
+            .field("abilities", &self.abilities)
+            .field("permission", &self.permission)
+            .field("sleeping", &self.sleeping)
+            .field("sleep_timer", &self.sleep_timer)
+            .field("woke_from", &self.woke_from)
+            .field("spawn", &self.spawn)
+            .field("respawn_saved", &self.respawn_saved)
             .finish_non_exhaustive()
     }
 }
@@ -147,6 +168,16 @@ impl TestRecord {
             advancements_changed: BTreeSet::new(),
             recipes_unlocked: Vec::new(),
             data: PlayerData::default(),
+            mode: GameMode::Survival,
+            creative: false,
+            previous_mode: None,
+            abilities: PlayerAbilities::default(),
+            permission: 0,
+            sleeping: None,
+            sleep_timer: 0,
+            woke_from: None,
+            spawn: None,
+            respawn_saved: None,
         }
     }
 
@@ -263,7 +294,43 @@ impl TestRecord {
         }
     }
 
-    pub fn all(&mut self) -> (PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>) {
+    pub fn mode_parts(&mut self) -> ModeParts<'_> {
+        ModeParts::new(
+            &mut self.mode,
+            &mut self.creative,
+            &mut self.previous_mode,
+            &mut self.abilities,
+            &mut self.permission,
+            &mut self.sleeping,
+            &mut self.sleep_timer,
+            &mut self.woke_from,
+            &mut self.spawn,
+            &mut self.respawn_saved,
+        )
+    }
+
+    pub fn mode_view(&self) -> ModePartsRef<'_> {
+        ModePartsRef {
+            mode: self.mode,
+            previous_mode: self.previous_mode,
+            abilities: self.abilities,
+            permission: self.permission,
+            sleeping: self.sleeping,
+            sleep_timer: self.sleep_timer,
+            woke_from: self.woke_from,
+            spawn: self.spawn,
+            respawn_saved: self.respawn_saved.as_ref(),
+        }
+    }
+
+    pub fn all(
+        &mut self,
+    ) -> (
+        PlayerParts<'_>,
+        BodyParts<'_>,
+        ProgressParts<'_>,
+        ModeParts<'_>,
+    ) {
         (
             PlayerParts {
                 items: ItemsMut {
@@ -298,11 +365,35 @@ impl TestRecord {
                 recipes_unlocked: &mut self.recipes_unlocked,
                 data: &mut self.data,
             },
+            ModeParts::new(
+                &mut self.mode,
+                &mut self.creative,
+                &mut self.previous_mode,
+                &mut self.abilities,
+                &mut self.permission,
+                &mut self.sleeping,
+                &mut self.sleep_timer,
+                &mut self.woke_from,
+                &mut self.spawn,
+                &mut self.respawn_saved,
+            ),
         )
     }
 
-    pub fn all_view(&self) -> (PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>) {
-        (self.view(), self.body_view(), self.progress_view())
+    pub fn all_view(
+        &self,
+    ) -> (
+        PlayerPartsRef<'_>,
+        BodyPartsRef<'_>,
+        ProgressPartsRef<'_>,
+        ModePartsRef<'_>,
+    ) {
+        (
+            self.view(),
+            self.body_view(),
+            self.progress_view(),
+            self.mode_view(),
+        )
     }
 }
 
@@ -372,6 +463,14 @@ impl PlayerRecords for TestSlab {
     fn view(&self, key: PlayerKey) -> Option<PlayerPartsRef<'_>> {
         self.record(key).map(TestRecord::view)
     }
+
+    fn mode_parts(&mut self, key: PlayerKey) -> Option<ModeParts<'_>> {
+        self.record_mut(key).map(TestRecord::mode_parts)
+    }
+
+    fn mode_view(&self, key: PlayerKey) -> Option<ModePartsRef<'_>> {
+        self.record(key).map(TestRecord::mode_view)
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -402,14 +501,24 @@ impl PlayerProgress for TestSlab {
     fn all(
         &mut self,
         key: PlayerKey,
-    ) -> Option<(PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>)> {
+    ) -> Option<(
+        PlayerParts<'_>,
+        BodyParts<'_>,
+        ProgressParts<'_>,
+        ModeParts<'_>,
+    )> {
         self.record_mut(key).map(TestRecord::all)
     }
 
     fn all_view(
         &self,
         key: PlayerKey,
-    ) -> Option<(PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>)> {
+    ) -> Option<(
+        PlayerPartsRef<'_>,
+        BodyPartsRef<'_>,
+        ProgressPartsRef<'_>,
+        ModePartsRef<'_>,
+    )> {
         self.record(key).map(TestRecord::all_view)
     }
 }

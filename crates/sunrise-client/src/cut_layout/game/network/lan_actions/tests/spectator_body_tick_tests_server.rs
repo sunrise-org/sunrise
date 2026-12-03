@@ -3,13 +3,14 @@ use crate::game::lan_actions::tick::spectator_body_tick_tests::luck_left;
 use crate::game::lan_actions::tick::spectator_body_tick_tests::pearl_left;
 use crate::game::lan_actions::tick::spectator_body_tick_tests::placed;
 use crate::game::lan_actions::tick::spectator_body_tick_tests::seed_at;
+use crate::game::lan_actions::tick::spectator_body_tick_tests::set_mode;
 use mod_api::HostSide;
 use std::sync::Arc;
+use sunrise_core::game_mode::GameMode;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::lan::guest::SPECTATOR;
 use sunrise_sim::motion::PlayerMotion;
 
 #[test]
@@ -25,11 +26,8 @@ fn leftover_sleep_countdown_waits_at_the_unloaded_edge_then_resumes() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let mut loaded = placed(1, SPECTATOR);
-                let mut edge = placed(2, SPECTATOR);
-                loaded.sleep_timer = 105;
-                edge.sleep_timer = 105;
-                assert!(loaded.bed.is_none() && edge.bed.is_none());
+                let mut loaded = placed(1);
+                let mut edge = placed(2);
                 for (g, x) in [(&mut loaded, 8.5), (&mut edge, 15.5)] {
                     g.player = sunrise_sim::lan::PlayerSlab::allocate(
                         &mut game.server.players,
@@ -42,6 +40,10 @@ fn leftover_sleep_countdown_waits_at_the_unloaded_edge_then_resumes() {
                         },
                     )
                     .unwrap();
+                    let mut mode = game.server.players.get_mut(g.player).unwrap().mode_parts();
+                    mode.set_mode(GameMode::Spectator);
+                    *mode.sleep_timer = 105;
+                    assert!(mode.sleeping.is_none());
                     game.server
                         .players
                         .get_mut(g.player)
@@ -59,14 +61,18 @@ fn leftover_sleep_countdown_waits_at_the_unloaded_edge_then_resumes() {
                     .extend([loaded, edge], &mut server.players);
                 game.tick_guests(lp);
                 let timers = |game: &sunrise_gameplay::game::ServerGame<'_>| -> Vec<i32> {
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
+                    let host = game.server.lan.as_ref().unwrap();
+                    host.hub
                         .guests
                         .iter()
-                        .map(|g| g.sleep_timer)
+                        .map(|g| {
+                            game.server
+                                .players
+                                .get(g.player)
+                                .unwrap()
+                                .mode_view()
+                                .sleep_timer
+                        })
                         .collect()
                 };
                 assert_eq!(timers(game), [106, 105]);
@@ -117,7 +123,7 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                     }
                     lp.common.lv.world.chunks.remove(&(1, 0));
                     assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
-                    let watcher = placed(1, SPECTATOR);
+                    let watcher = placed(1);
                     let mut motion = PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5));
                     motion.spectator = true;
                     motion.local_spectator = true;
@@ -125,6 +131,7 @@ fn pre_teleport_to_unloaded_edge_keeps_the_resolved_body_tick() {
                     crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
                         game, watcher,
                     );
+                    set_mode(game, 1, GameMode::Spectator);
                     seed_at(game, 1, 8.5);
                     give_luck(game, 1);
                     let record = game

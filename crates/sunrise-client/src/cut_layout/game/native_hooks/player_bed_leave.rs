@@ -54,18 +54,27 @@ pub(crate) mod player_bed_leave_tests {
         game.server.players.get_mut(key).unwrap().body_parts()
     }
 
+    fn mode_of<'a>(
+        game: &'a sunrise_gameplay::game::ServerGame<'_>,
+        conn: u32,
+    ) -> sunrise_sim::lan::ModePartsRef<'a> {
+        let key = sunrise_gameplay::game::server_side::Players::key_of(
+            game.server.lan.as_ref().unwrap(),
+            conn,
+        )
+        .unwrap();
+        game.server.players.get(key).unwrap().mode_view()
+    }
+
     fn in_bed(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32) {
-        game.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .update_guest(conn, |g| {
-                g.bed = Some([5, 64, 5]);
-                g.sleeping = true;
-                g.sleep_timer = 10;
-            })
-            .unwrap();
+        let key = sunrise_gameplay::game::server_side::Players::key_of(
+            game.server.lan.as_ref().unwrap(),
+            conn,
+        )
+        .unwrap();
+        let mode = game.server.players.get_mut(key).unwrap().mode_parts();
+        *mode.sleeping = Some([5, 64, 5]);
+        *mode.sleep_timer = 10;
         let mut body = parts(game, conn);
         body.death.dead = false;
         body.body.set_health(20.0);
@@ -104,7 +113,7 @@ pub(crate) mod player_bed_leave_tests {
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(false, true, Some([5, 64, 5]))]
                     );
-                    assert!(!game.command_guest(12).unwrap().sleeping);
+                    assert!(!mode_of(game, 12).is_sleeping());
                 });
             });
         });
@@ -133,15 +142,14 @@ pub(crate) mod player_bed_leave_tests {
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(false, true, Some([5, 64, 5]))]
                     );
-                    let guest = game.command_guest(12).unwrap();
-                    assert!(!guest.sleeping && guest.bed.is_none());
+                    assert!(!mode_of(game, 12).is_sleeping());
                     in_bed(game, 12);
                     game.wake_guests(lp);
                     assert_eq!(
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(false, false, Some([5, 64, 5]))]
                     );
-                    assert!(!game.command_guest(12).unwrap().sleeping);
+                    assert!(!mode_of(game, 12).is_sleeping());
                 });
             });
         });
@@ -176,8 +184,8 @@ pub(crate) mod player_bed_leave_tests {
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(true, true, Some([5, 64, 5]))]
                     );
-                    assert_eq!(game.command_guest(12).unwrap().sleep_timer, 0);
-                    assert!(!game.command_guest(12).unwrap().sleeping);
+                    assert_eq!(mode_of(game, 12).sleep_timer, 0);
+                    assert!(!mode_of(game, 12).is_sleeping());
 
                     lp.common.lv.world.set(5, 64, 5, bed).unwrap();
                     in_bed(game, 12);
@@ -191,7 +199,7 @@ pub(crate) mod player_bed_leave_tests {
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(true, true, Some([5, 64, 5]))]
                     );
-                    assert_eq!(game.command_guest(12).unwrap().sleep_timer, 0);
+                    assert_eq!(mode_of(game, 12).sleep_timer, 0);
 
                     lp.common.lv.world.day_time = 6000;
                     assert!(!game.bed_can_sleep_now(lp));
@@ -201,7 +209,7 @@ pub(crate) mod player_bed_leave_tests {
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(false, true, Some([5, 64, 5]))]
                     );
-                    assert_eq!(game.command_guest(12).unwrap().sleep_timer, 100);
+                    assert_eq!(mode_of(game, 12).sleep_timer, 100);
                     // A missing bed at daytime is still a generic wake, not a
                     // bed-rule refusal just because sleeping would be disallowed.
                     lp.common.lv.world.set(5, 64, 5, air).unwrap();
@@ -211,7 +219,7 @@ pub(crate) mod player_bed_leave_tests {
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(true, true, Some([5, 64, 5]))]
                     );
-                    assert_eq!(game.command_guest(12).unwrap().sleep_timer, 0);
+                    assert_eq!(mode_of(game, 12).sleep_timer, 0);
                 });
             })
         });
@@ -246,7 +254,7 @@ pub(crate) mod player_bed_leave_tests {
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(true, true, Some([5, 64, 5]))]
                     );
-                    assert_eq!(game.command_guest(12).unwrap().sleep_timer, 0);
+                    assert_eq!(mode_of(game, 12).sleep_timer, 0);
 
                     lp.common.lv.world.set(5, 64, 5, bed).unwrap();
                     in_bed(game, 12);
@@ -264,7 +272,7 @@ pub(crate) mod player_bed_leave_tests {
                         std::mem::take(&mut *heard.lock().unwrap()),
                         [(true, true, Some([5, 64, 5]))]
                     );
-                    assert_eq!(game.command_guest(12).unwrap().sleep_timer, 0);
+                    assert_eq!(mode_of(game, 12).sleep_timer, 0);
 
                     for acting in [false, true] {
                         in_bed(game, 12);
@@ -282,8 +290,8 @@ pub(crate) mod player_bed_leave_tests {
                             std::mem::take(&mut *heard.lock().unwrap()),
                             [(true, true, Some([5, 64, 5]))]
                         );
-                        assert_eq!(game.command_guest(12).unwrap().sleep_timer, 0);
-                        assert!(!game.command_guest(12).unwrap().sleeping);
+                        assert_eq!(mode_of(game, 12).sleep_timer, 0);
+                        assert!(!mode_of(game, 12).is_sleeping());
                     }
                 })
             })
@@ -314,9 +322,9 @@ pub(crate) mod player_bed_leave_tests {
                         lp.common.lv.world.day_time = time;
                         in_bed(game, 12);
                         game.guest_sleep_tick(lp, game.guest_index(12).unwrap(), true);
-                        let guest = game.command_guest(12).unwrap();
-                        assert!(!guest.sleeping);
-                        assert_eq!(guest.sleep_timer, expected);
+                        let mode = mode_of(game, 12);
+                        assert!(!mode.is_sleeping());
+                        assert_eq!(mode.sleep_timer, expected);
                     }
                 })
             })

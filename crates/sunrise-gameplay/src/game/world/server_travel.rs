@@ -21,7 +21,7 @@ use sunrise_gameplay_common::game::end_state::GatewayJob;
 use sunrise_gameplay_common::game::entity_memory::OffLevel;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::join_seq::JoinSeq;
-use sunrise_sim::lan::{PlayerBodies as _, PlayerProgress as _};
+use sunrise_sim::lan::{PlayerBodies as _, PlayerProgress as _, PlayerRecords as _};
 use sunrise_sim::nether_portal::PLAYER_DELAY;
 use sunrise_sim::{lan::hub::TickCtx, world_spawn::PlayerSpawnFinder};
 
@@ -469,7 +469,7 @@ impl crate::game::ServerGame<'_> {
                 host.hub.here(g)
                     && g.loaded
                     && players.body_view(g.player).is_some_and(|b| !b.death.dead)
-                    && !g.spectator()
+                    && players.mode_view(g.player).is_some_and(|m| !m.spectator())
             })
             .map(|g| g.conn)
             .collect();
@@ -813,11 +813,12 @@ impl crate::game::ServerGame<'_> {
         };
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let state = players.body_view(g.player).expect(NO_RECORD);
+        let mode = players.mode_view(g.player).expect(NO_RECORD);
         let [x, y, z] = state.body.position();
         let (at, invulnerable, sleeping, riding, seen_credits) = (
             Vec3::new(x, y, z),
-            g.creative(),
-            g.sleeping,
+            mode.creative(),
+            mode.is_sleeping(),
             state.vehicle.is_some(),
             players
                 .progress_view(g.player)
@@ -1105,8 +1106,10 @@ impl crate::game::ServerGame<'_> {
                 || lp.common.lv.entities.boats.iter().any(|b| b.core.id == *id)
                 || lp.common.lv.entities.carts.iter().any(|c| c.core.id == *id)
         });
-        let player =
-            (target == Dim::End && plan.is_none() && g.spectator()).then(|| PlayerId::guest(g));
+        let player = (target == Dim::End
+            && plan.is_none()
+            && players.mode_view(g.player).expect(NO_RECORD).spectator())
+        .then(|| PlayerId::guest(g));
         let source = lp.common.lv.dim();
         let departure_level = LevelId::loaded(lp, self, source);
         let source_level = player.and(departure_level);
@@ -1285,17 +1288,16 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let source = Dim::from_id(&guest.dimension);
-        let config = guest
-            .respawn_elsewhere
-            .as_ref()
-            .and_then(RespawnConfig::from_saved);
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let mode = players.mode_view(guest.player).expect(NO_RECORD);
+        let config = mode.respawn_saved.and_then(RespawnConfig::from_saved);
         let (dim, target, world_spawn, legacy_personal_point) = if let Some(c) = config {
             let [x, y, z] = c.pos.map(f64::from);
             (c.dim, Vec3::new(x + 0.5, y, z + 0.5), false, false)
-        } else if let Some([x, y, z]) = guest.spawn {
+        } else if let Some(spawn) = mode.spawn {
             (
                 Dim::Overworld,
-                Vec3::new(x, y, z),
+                spawn,
                 false,
                 matches!(action, SpawnAction::EndExit),
             )

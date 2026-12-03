@@ -145,7 +145,12 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.game_mode = 0;
+            game.server
+                .players
+                .get_mut(guest_key)
+                .unwrap()
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Survival);
             game.server
                 .players
                 .get_mut(guest_key)
@@ -170,7 +175,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
                 (
                     guest.uuid,
                     body.body.health(),
-                    guest.game_mode,
+                    record.mode_view().game_mode(),
                     body.body.position()
                 ),
                 (77, 20.0, 0, [4.5, 100.0, 4.5])
@@ -180,6 +185,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
                 record.view(),
                 body,
                 record.progress_view(),
+                record.mode_view(),
                 &Default::default(),
             );
             let respawn = tag

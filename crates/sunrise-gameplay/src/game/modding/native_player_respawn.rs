@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
             .ok_or(RespawnTargetUnavailable::Stale)?
         {
             PlayerRead::Acting { .. } => lp.pl.respawn_config.map(|c| c.saved()),
-            PlayerRead::Guest(guest) => guest.respawn_elsewhere.clone(),
+            PlayerRead::Guest(guest) => guest.mode.respawn_saved.cloned(),
         };
         let config = saved.as_ref().and_then(RespawnConfig::from_saved);
         let back = lp.common.lv.dim();

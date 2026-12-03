@@ -142,12 +142,12 @@ impl crate::game::ClientGame<'_> {
         None
     }
 
-    /// Reads live `Remote::abilities` with predicted `flying` and `flying_speed` from the body.
+    /// Reads live `CommonPlayer.abilities` with predicted `flying` and `flying_speed` from the body.
     pub(in crate::game) fn client_abilities(
         &self,
         lp: &crate::game::ClientTurn,
     ) -> Option<PlayerAbilities> {
-        let mut a = *self.remote_abilities()?;
+        let mut a = *self.remote_abilities(lp)?;
         if let Some(body) = lp.common.pl.player.as_ref() {
             a.flying = body.flying;
             a.flying_speed = body.flying_speed;

@@ -246,9 +246,13 @@ fn issue_7119_a_guest_turned_creative_keeps_its_dig_and_breaks_nothing_on_the_ti
                 .is_some(),
             "the survival START began a dig"
         );
-        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-            g.game_mode = sunrise_sim::lan::guest::CREATIVE;
-        });
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .mode_parts()
+            .set_mode(sunrise_core::game_mode::GameMode::Creative);
         for _ in 0..6 {
             game.tick_guests(lp);
         }

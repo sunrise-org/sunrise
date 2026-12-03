@@ -302,8 +302,16 @@ fn use_item(
             .update_guest(VIEWER, |g| {
                 g.last_action_tick = 0;
                 g.ack_up_to.set(-1);
-                g.game_mode = if kind == "spectator" { 3 } else { 0 };
             });
+        set_mode(
+            game,
+            VIEWER,
+            if kind == "spectator" {
+                sunrise_core::game_mode::GameMode::Spectator
+            } else {
+                sunrise_core::game_mode::GameMode::Survival
+            },
+        );
         look(game, VIEWER, 17.0, -12.0);
         let host = game.server.lan.as_ref().unwrap();
         game.server
@@ -350,12 +358,21 @@ fn use_item(
         );
         game.level.enabled_features = saved;
     }
+    set_mode(game, VIEWER, sunrise_core::game_mode::GameMode::Survival);
+}
+
+fn set_mode(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+    mode: sunrise_core::game_mode::GameMode,
+) {
+    let host = game.server.lan.as_ref().unwrap();
     game.server
-        .lan
-        .as_mut()
+        .players
+        .by_conn_mut(host, conn)
         .unwrap()
-        .hub
-        .update_guest(VIEWER, |g| g.game_mode = 0);
+        .mode_parts()
+        .set_mode(mode);
 }
 
 fn input(shift: bool) -> S {
@@ -415,8 +432,7 @@ fn spectate(
 ) {
     let shoot = |uuid| S::TeleportToEntity(play::TeleportToEntity { uuid });
     let _peer = join(game, lp, 2, true);
-    let host = game.server.lan.as_mut().unwrap();
-    host.hub.update_guest(VIEWER, |g| g.game_mode = 3);
+    set_mode(game, VIEWER, sunrise_core::game_mode::GameMode::Spectator);
     place(game, 2, [10.5, 104.0, 7.5]);
     look(game, 2, -35.0, 20.0);
     packet_tick(game, lp, VIEWER, [shoot(2)]);
@@ -544,8 +560,8 @@ fn spectate(
             let player = host.players().acting_player().unwrap();
             let entity = player.entity();
             let level = entity.level(host).unwrap();
-            let in_place = level.in_place(host);
             let dim = level.dimension().id(host).unwrap().to_owned();
+            let in_place = dim == host.dimension();
             let pos = entity.position(host).unwrap();
             self.0.lock().unwrap().push((
                 event.from.to_owned(),

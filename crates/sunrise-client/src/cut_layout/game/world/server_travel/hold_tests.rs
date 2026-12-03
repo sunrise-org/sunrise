@@ -421,17 +421,16 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                 assert!(game.ui.rules.set_string("respawn_radius", "0"));
                 let elsewhere =
                     personal.then(|| (lp.common.lv.dim().id().into(), pos, 93.0, 12.0, true));
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        if let Some(elsewhere) = elsewhere {
-                            guest.respawn_elsewhere = Some(elsewhere);
-                        }
-                    });
+                if let Some(elsewhere) = elsewhere {
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    *game
+                        .server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .mode_parts()
+                        .respawn_saved = Some(elsewhere);
+                }
                 edit(game, |body| {
                     body.death.dead = true;
                     body.body.set_health(0.0);

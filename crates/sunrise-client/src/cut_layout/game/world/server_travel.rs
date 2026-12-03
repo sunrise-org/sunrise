@@ -151,12 +151,22 @@ pub(crate) mod tests {
                     (true, true, false, false, false),
                     (false, false, false, false, false),
                 ] {
-                    game.server
+                    let key = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(12, |g| g.sleeping = sleeping);
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    *game
+                        .server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .mode_parts()
+                        .sleeping = sleeping.then_some([3, 64, 5]);
                     let motion = body.then(|| {
                         sunrise_sim::motion::PlayerMotion::new(
                             game.common.motion,
@@ -188,12 +198,22 @@ pub(crate) mod tests {
                 }
                 // Marked inside last tick with the wait at its threshold, then mounted: handlePortal
                 // asks canUsePortal again, so the player stays and the wait does not grow.
-                game.server
+                let key = game
+                    .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(12, |g| g.sleeping = false);
+                    .guest(12)
+                    .unwrap()
+                    .player;
+                *game
+                    .server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .mode_parts()
+                    .sleeping = None;
                 let motion = sunrise_sim::motion::PlayerMotion::new(
                     game.common.motion,
                     Vec3::new(3.5, 64.0, 5.5),
@@ -898,11 +918,7 @@ pub(crate) mod credits_respawn_tests {
 
     use sunrise_protocol::packets::play::{self, Clientbound as C, Serverbound as S};
 
-    use sunrise_sim::lan::{
-        NetConfig, Out,
-        guest::{InboxItem, SPECTATOR},
-        hub::HubConfig,
-    };
+    use sunrise_sim::lan::{NetConfig, Out, guest::InboxItem, hub::HubConfig};
 
     /// `ServerGamePacketListenerImpl.handleClientCommand(PERFORM_RESPAWN)` for a
     /// player who won the game: `restartClientLoadTimerAfterRespawn`, so the
@@ -914,12 +930,11 @@ pub(crate) mod credits_respawn_tests {
         let mut resources = None;
         let (_scratch, mut fixture, rx) = server_with_a_nether_anchor(&mut resources);
         let game = fixture.game_mut();
-        game.with_turn(|game, lp| {let host = game.server.lan.as_mut().unwrap();
-        host.hub.guests.update(0, |g| {
-            g.spawn = Some([0.5, 100.0, 0.5]);
-            g.respawn_elsewhere = None;
-        });
-        let key = host.hub.guests[0].player;
+        game.with_turn(|game, lp| {
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        let mode = game.server.players.get_mut(key).unwrap().mode_parts();
+        *mode.spawn = Some(sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5));
+        *mode.respawn_saved = None;
         game.server.players.get_mut(key).unwrap().server.data.persistent =
             Some(sunrise_core::nbt::Tag::compound([(
                 "NeoForgeData",
@@ -934,6 +949,7 @@ pub(crate) mod credits_respawn_tests {
                     ),
                 ]),
             )]));
+        let host = game.server.lan.as_mut().unwrap();
         let mut body = game.server.players.by_conn_mut(host, 2).unwrap().body_parts();
         body.body.set_health(13.0);
         body.body.set_food(9, 2.0);
@@ -1048,7 +1064,13 @@ pub(crate) mod credits_respawn_tests {
                 .unwrap()
                 .body_parts()
                 .seed([0.5, 100.0, 0.5]);
-            guest.respawn_elsewhere = Some((Dim::Nether.id().into(), ANCHOR, 0.0, 0.0, false));
+            *game
+                .server
+                .players
+                .get_mut(player)
+                .unwrap()
+                .mode_parts()
+                .respawn_saved = Some((Dim::Nether.id().into(), ANCHOR, 0.0, 0.0, false));
             game.server
                 .lan
                 .as_mut()
@@ -1117,7 +1139,13 @@ pub(crate) mod credits_respawn_tests {
             assert_eq!(guest.dimension, "minecraft:the_nether");
             // PlayerList.respawn copies the point when its block resolved.
             assert_eq!(
-                guest.respawn_elsewhere.as_ref().map(|r| r.1),
+                game.server
+                    .players
+                    .get(guest.player)
+                    .unwrap()
+                    .mode_view()
+                    .respawn_saved
+                    .map(|r| r.1),
                 Some(ANCHOR),
                 "the point stays the player's own"
             );
@@ -1141,10 +1169,15 @@ pub(crate) mod credits_respawn_tests {
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.game_mode = SPECTATOR;
                 g.dimension = "minecraft:the_end".into();
             });
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Spectator);
             game.server
                 .players
                 .get_mut(key)

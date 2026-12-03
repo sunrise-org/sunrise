@@ -89,7 +89,7 @@ pub(crate) mod tests {
                     let hub = &mut game.server.lan.as_mut().unwrap().hub;
                     hub.config.integrated = false;
                     hub.ops.insert(12, 4);
-                    hub.refresh_permissions();
+                    hub.refresh_permissions(&mut game.server.players);
                     hub.update_guest(12, |g| g.sender = PlayerSender::new(sent, Arc::default()));
                     game.send_player_command_tree(lp, 12);
                     // GameProfileArgument requires a player-only selector.
@@ -465,11 +465,21 @@ pub(crate) mod tests {
                             game.with_turn(|game, lp| {
                                 game.build_registries();
                                 let (sent, received) = std::sync::mpsc::channel();
-                                game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                                    g.permission = 2;
-                                    g.sender =
-                                        sunrise_sim::lan::PlayerSender::new(sent, Arc::default());
-                                });
+                                let key = game
+                                    .server
+                                    .lan
+                                    .as_mut()
+                                    .unwrap()
+                                    .hub
+                                    .update_guest(12, |g| {
+                                        g.sender = sunrise_sim::lan::PlayerSender::new(
+                                            sent,
+                                            Arc::default(),
+                                        );
+                                        g.player
+                                    })
+                                    .unwrap();
+                                game.server.players.get_mut(key).unwrap().server.permission = 2;
                                 game.register_native_commands(lp);
                                 let delivered: Vec<_> =
                                     command_delivery_packets(&received).collect();
@@ -489,15 +499,17 @@ pub(crate) mod tests {
                                         .iter()
                                         .any(|&i| tree.nodes[i as usize].name == "before")
                                 );
+                                let key = game
+                                    .server
+                                    .lan
+                                    .as_ref()
+                                    .unwrap()
+                                    .hub
+                                    .guest(12)
+                                    .unwrap()
+                                    .player;
                                 assert_eq!(
-                                    game.server
-                                        .lan
-                                        .as_ref()
-                                        .unwrap()
-                                        .hub
-                                        .guest(12)
-                                        .unwrap()
-                                        .permission,
+                                    game.server.players.get(key).unwrap().server.permission,
                                     2
                                 );
                                 assert_eq!(registrations.load(Ordering::Relaxed), 1);
@@ -1032,13 +1044,8 @@ pub(crate) mod tests {
                                 Some(&Value::Vec3([1.5, 64.25, -2.0]))
                             );
                             drop(heard);
-                            game.server
-                                .lan
-                                .as_mut()
-                                .unwrap()
-                                .hub
-                                .update_guest(12, |g| g.permission = 4)
-                                .unwrap();
+                            let key = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap().player;
+                            game.server.players.get_mut(key).unwrap().server.permission = 4;
                             let inventory = game
                                 .server
                                 .players
@@ -1425,7 +1432,15 @@ pub(crate) mod fake_action_tests {
                 drop(acting);
                 assert_eq!(held(game, 2), Some(ItemStack::new("minecraft:diamond", 1)));
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
-                assert_eq!(guest.game_mode, 1);
+                assert_eq!(
+                    game.server
+                        .players
+                        .get(guest.player)
+                        .unwrap()
+                        .mode_view()
+                        .game_mode(),
+                    1
+                );
                 assert_eq!(
                     game.server
                         .players

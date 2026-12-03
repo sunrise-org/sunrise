@@ -304,7 +304,8 @@ fn player_sees_follows_the_trackers_rules() {
                 Ok(true)
             );
             let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update_connection(12, |g| g.permission = 3);
+            let key = guests.update_connection(12, |g| g.player).unwrap();
+            game.server.players.get_mut(key).unwrap().server.permission = 3;
             assert_eq!(
                 a.sees(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -314,7 +315,13 @@ fn player_sees_follows_the_trackers_rules() {
             );
             assert!(game.player_hide(b, None));
             let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-            guests.update_connection(13, |g| g.game_mode = 3);
+            let key = guests.update_connection(13, |g| g.player).unwrap();
+            game.server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Spectator);
             assert_eq!(
                 a.sees(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

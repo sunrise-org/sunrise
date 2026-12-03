@@ -1201,14 +1201,13 @@ pub(crate) mod tests {
                     None
                 );
                 {
-                    let value = 1;
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .get_mut(key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| guest.game_mode = value);
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Creative);
                 }
                 assert!(!mob.set_target(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -1223,14 +1222,13 @@ pub(crate) mod tests {
                 );
                 assert_eq!(lp.common.lv.entities.mobs[0].ai.target, Some(Who::Player));
                 {
-                    let value = 0;
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .get_mut(key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| guest.game_mode = value);
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Survival);
                 }
                 {
                     let value = "minecraft:the_nether".into();

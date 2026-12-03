@@ -23,11 +23,24 @@ impl mod_api::Hooks for Log {
 }
 
 /// A loaded guest, UUID `conn + 122`; `seed_at` stands its record.
-pub(crate) fn placed(conn: u32, game_mode: i32) -> sunrise_sim::lan::guest::Guest {
+pub(crate) fn placed(conn: u32) -> sunrise_sim::lan::guest::Guest {
     let mut g = guest(conn);
     g.loaded = true;
-    g.game_mode = game_mode;
     g
+}
+
+/// Sets the game mode of the record of connection `conn`.
+pub(crate) fn set_mode(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    conn: u32,
+    mode: sunrise_core::game_mode::GameMode,
+) {
+    game.server
+        .players
+        .by_conn_mut(game.server.lan.as_ref().unwrap(), conn)
+        .unwrap()
+        .mode_parts()
+        .set_mode(mode);
 }
 
 /// Gives the record of connection `conn` 100 ticks of luck.
@@ -112,11 +125,11 @@ fn a_spectator_touching_an_unloaded_chunk_skips_its_tick_and_its_hooks() {
                 assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
                 // Box half-width 0.3, inflated by 1: x 7.2..9.8 stays in chunk 0,
                 // while x 14.2..16.8 (Mth.ceil 17) reaches chunk 1.
-                let survivor = placed(1, 0);
-                let watcher = placed(2, SPECTATOR);
-                let edge = placed(3, SPECTATOR);
+                let survivor = placed(1);
+                let watcher = placed(2);
+                let edge = placed(3);
                 // A survival player touching the same unloaded chunk still ticks.
-                let survivor_at_edge = placed(4, 0);
+                let survivor_at_edge = placed(4);
                 for guest in [survivor, watcher, edge, survivor_at_edge] {
                     crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
                         game, guest,
@@ -124,6 +137,9 @@ fn a_spectator_touching_an_unloaded_chunk_skips_its_tick_and_its_hooks() {
                 }
                 for (conn, x) in [(1, 8.5), (2, 8.5), (3, 15.5), (4, 15.5)] {
                     seed_at(game, conn, x);
+                }
+                for conn in [2, 3] {
+                    set_mode(game, conn, sunrise_core::game_mode::GameMode::Spectator);
                 }
                 for conn in 1..=4 {
                     give_luck(game, conn);
@@ -201,8 +217,8 @@ fn a_dead_spectator_touching_an_unloaded_chunk_does_not_tick_its_death() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let mut first = placed(1, SPECTATOR);
-                let mut second = placed(2, SPECTATOR);
+                let mut first = placed(1);
+                let mut second = placed(2);
                 for (g, x) in [(&mut first, 8.5), (&mut second, 15.5)] {
                     g.player = sunrise_sim::lan::PlayerSlab::allocate(
                         &mut game.server.players,
@@ -215,6 +231,12 @@ fn a_dead_spectator_touching_an_unloaded_chunk_does_not_tick_its_death() {
                         },
                     )
                     .unwrap();
+                    game.server
+                        .players
+                        .get_mut(g.player)
+                        .unwrap()
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Spectator);
                     let mut body = game.server.players.get_mut(g.player).unwrap().body_parts();
                     body.seed([x, 64.0, 8.5]);
                     body.body.set_health(0.0);
@@ -284,13 +306,14 @@ fn guest_body_projects_spectator_flags_on_init_and_hub_mode_change() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                let spectator = placed(1, SPECTATOR);
-                let switcher = placed(2, 0);
+                let spectator = placed(1);
+                let switcher = placed(2);
                 for guest in [spectator, switcher] {
                     crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(
                         game, guest,
                     );
                 }
+                set_mode(game, 1, sunrise_core::game_mode::GameMode::Spectator);
                 for conn in [1, 2] {
                     seed_at(game, conn, 8.5);
                     let host = game.server.lan.as_ref().unwrap();

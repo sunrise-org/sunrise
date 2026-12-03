@@ -220,7 +220,7 @@ mod tests {
                 game.with_turn(|game, lp| {
                     let player = acting_player(game, lp);
                     lp.pl.lan_acting_name = Some("LevelProbe".into());
-                    lp.pl.lan_acting_permission = Some(0);
+                    lp.pl.permission = 0;
                     // A player's turn on the server thread: `acting_player` names the
                     // body `bind_local_player` gave the turn.
                     lp.pl.lan_acting = Some(1);

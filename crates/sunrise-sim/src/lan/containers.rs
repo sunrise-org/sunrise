@@ -1121,7 +1121,8 @@ impl Hub {
         if !window_ok {
             return None;
         }
-        if self.guests[i].spectator() {
+        let mode = players.mode_view(self.guests[i].player).expect(NO_RECORD);
+        if mode.spectator() {
             // A spectator's click changes nothing, and sendAllDataToRemote
             // takes back what its client predicted.
             self.resend_menu(conn, p.container, world, players);
@@ -1258,6 +1259,10 @@ impl Hub {
         players: &mut impl PlayerRecords,
     ) -> (Vec<ItemStack>, Vec<usize>) {
         let loop_context = &self.loop_context;
+        let creative = players
+            .mode_view(self.guests[prepared.i].player)
+            .expect(NO_RECORD)
+            .creative();
         let player = players
             .parts(self.guests[prepared.i].player)
             .expect(NO_RECORD);
@@ -1265,6 +1270,7 @@ impl Hub {
             let mut view = View {
                 guest,
                 player,
+                creative,
                 container: prepared.items.as_deref_mut(),
                 shulker: prepared.shulker,
                 container_limits: std::mem::take(&mut prepared.container_limits),
@@ -1340,6 +1346,10 @@ impl Hub {
             _ => return None,
         };
         let loop_context = &self.loop_context;
+        let creative = players
+            .mode_view(self.guests[prepared.i].player)
+            .expect(NO_RECORD)
+            .creative();
         let player = players
             .parts(self.guests[prepared.i].player)
             .expect(NO_RECORD);
@@ -1347,6 +1357,7 @@ impl Hub {
             View {
                 guest,
                 player,
+                creative,
                 container: prepared.items.as_deref_mut(),
                 shulker: prepared.shulker,
                 container_limits: Vec::new(),
@@ -1371,6 +1382,10 @@ impl Hub {
         players: &mut impl PlayerRecords,
     ) -> bool {
         let loop_context = &self.loop_context;
+        let creative = players
+            .mode_view(self.guests[prepared.i].player)
+            .expect(NO_RECORD)
+            .creative();
         let mut player = players
             .parts(self.guests[prepared.i].player)
             .expect(NO_RECORD);
@@ -1387,6 +1402,7 @@ impl Hub {
             let mut view = View {
                 guest,
                 player: player.reborrow(),
+                creative,
                 container: prepared.items.as_deref_mut(),
                 shulker: prepared.shulker,
                 container_limits: prepared.container_limits.clone(),

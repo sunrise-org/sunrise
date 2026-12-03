@@ -1,5 +1,8 @@
 //! A player's progression beside its record: experience, score, effects, advancements, recipes and saved data.
-use super::{BodyParts, BodyPartsRef, PlayerBodies, PlayerKey, PlayerParts, PlayerPartsRef};
+use super::{
+    BodyParts, BodyPartsRef, ModeParts, ModePartsRef, PlayerBodies, PlayerKey, PlayerParts,
+    PlayerPartsRef,
+};
 use crate::{
     advancements::Progress,
     effects::{ModifiedEffectParticles, PlayerEffects},
@@ -85,14 +88,24 @@ impl<'a> ProgressParts<'a> {
 pub trait PlayerProgress: PlayerBodies {
     fn progress_parts(&mut self, key: PlayerKey) -> Option<ProgressParts<'_>>;
     fn progress_view(&self, key: PlayerKey) -> Option<ProgressPartsRef<'_>>;
-    /// Items, body and progression of one record at once (disjoint borrows).
+    /// Items, body, progression and mode of one record at once (disjoint borrows).
     fn all(
         &mut self,
         key: PlayerKey,
-    ) -> Option<(PlayerParts<'_>, BodyParts<'_>, ProgressParts<'_>)>;
+    ) -> Option<(
+        PlayerParts<'_>,
+        BodyParts<'_>,
+        ProgressParts<'_>,
+        ModeParts<'_>,
+    )>;
     /// The read form of `all`: one lookup.
     fn all_view(
         &self,
         key: PlayerKey,
-    ) -> Option<(PlayerPartsRef<'_>, BodyPartsRef<'_>, ProgressPartsRef<'_>)>;
+    ) -> Option<(
+        PlayerPartsRef<'_>,
+        BodyPartsRef<'_>,
+        ProgressPartsRef<'_>,
+        ModePartsRef<'_>,
+    )>;
 }

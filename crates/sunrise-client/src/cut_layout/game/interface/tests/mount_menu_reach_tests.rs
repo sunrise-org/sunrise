@@ -247,7 +247,7 @@ fn box_face(
 #[ignore = "daily"]
 fn a_guests_mount_menu_holds_to_its_own_entity_interaction_range_plus_four() {
     let mut resources = None;
-    let (mut fixture, mut guest) = guest_beside_a_donkey(&mut resources, 6.5);
+    let (mut fixture, guest) = guest_beside_a_donkey(&mut resources, 6.5);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(
@@ -260,7 +260,12 @@ fn a_guests_mount_menu_holds_to_its_own_entity_interaction_range_plus_four() {
             "the menu stayed open 7.5 blocks from the donkey's box"
         );
         // Creative's entity interaction range is 5, so the menu holds to 9.
-        guest.game_mode = 1;
+        game.server
+            .players
+            .get_mut(guest.player)
+            .unwrap()
+            .mode_parts()
+            .set_mode(sunrise_core::game_mode::GameMode::Creative);
         move_guest(game, lp, &guest, 8.0);
         assert!(
             game.lan_mount_valid(lp, &guest, DONKEY),

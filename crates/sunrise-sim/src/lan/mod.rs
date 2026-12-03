@@ -47,6 +47,7 @@ mod packet_capture;
 mod payload_bounds_tests;
 mod player_body;
 pub mod player_key;
+mod player_mode;
 mod player_parts;
 mod player_progress;
 pub mod player_shown;
@@ -70,6 +71,7 @@ pub use player_body::{
     HealthApply, PlayerBodies, PlayerPresence,
 };
 pub use player_key::PlayerKey;
+pub use player_mode::{ModeParts, ModePartsRef, SavedRespawn};
 pub use player_parts::{
     ENDER_SLOTS, GuestView, INVENTORY_SLOTS, ItemsMut, ItemsRef, PlayerParts, PlayerPartsRef,
     PlayerRecords,

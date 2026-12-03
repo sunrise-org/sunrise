@@ -665,7 +665,7 @@ impl ServerGame<'_> {
                     && g.loaded
                     && !g.body.death.dead
                     && !g.spectator()
-                    && g.game_mode != 1
+                    && g.game_mode() != 1
                 {
                     let at = g.position();
                     let eye = [at[0], at[1] + 1.62, at[2]];

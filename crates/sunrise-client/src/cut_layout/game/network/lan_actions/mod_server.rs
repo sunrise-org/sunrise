@@ -21,6 +21,12 @@ pub(crate) mod tests {
         let server = &mut game.server;
         server.players.get_mut(key).unwrap().body_parts().seed(at);
         server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .mode_parts()
+            .set_mode(sunrise_core::game_mode::GameMode::Creative);
+        server
             .lan
             .as_mut()
             .unwrap()
@@ -372,7 +378,6 @@ pub(crate) mod tests {
                         10,
                     );
                     guest.placed = true;
-                    guest.game_mode = 1;
                     guest
                 };
                 push_guest(game, make_guest(12, 12, 12));
@@ -452,7 +457,11 @@ pub(crate) mod tests {
                     point: [5.5, 65.0, 4.5],
                     ..hit
                 };
-                lp.common.pl.creative = false;
+                sunrise_gameplay::game::server_side::players::turn_mode_parts(
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                )
+                .set_mode(sunrise_core::game_mode::GameMode::Survival);
                 for (answer, expected, bucket, item_calls) in [
                     (Some(Answer::Success), cauldron, "minecraft:water_bucket", 3),
                     (None, full, "minecraft:bucket", 3),
@@ -760,14 +769,11 @@ pub(crate) mod tests {
                     let saturation = body.view().body.saturation();
                     body.body.set_food(10, saturation);
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .get_mut(key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.game_mode = 0;
-                        });
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Survival);
                     *user.empty_food.lock().unwrap() = food_write;
                     game.lan_guest_packet(
                         lp, 12,
@@ -787,14 +793,13 @@ pub(crate) mod tests {
                     assert_eq!(user.item_uses.load(SeqCst), item_calls);
                 }
                 {
-                    let value = 1;
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                     game.server
-                        .lan
-                        .as_mut()
+                        .players
+                        .get_mut(key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| guest.game_mode = value);
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Creative);
                 }
                 lp.common.lv.world.set(0, 64, 4, stone).unwrap();
                 game.lan_guest_packet(
@@ -915,7 +920,11 @@ pub(crate) mod tests {
                     (2, 64, 0),
                     sunrise_level::containers::BlockEntity::Beehive(Box::default()),
                 );
-                lp.common.pl.creative = true;
+                sunrise_gameplay::game::server_side::players::turn_mode_parts(
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                )
+                .set_mode(sunrise_core::game_mode::GameMode::Creative);
                 game.break_block(lp, [2, 64, 0]).unwrap();
                 assert!(
                     lp.common.lv
@@ -1070,8 +1079,9 @@ pub(crate) mod respawn_world_point_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.spawn = Some(personal);
             let server = &mut game.server;
+            *server.players.get_mut(key).unwrap().mode_parts().spawn =
+                Some(Vec3::new(personal[0], personal[1], personal[2]));
             let mut body = server.players.get_mut(key).unwrap().body_parts();
             body.seed([0.5, 100.0, 0.5]);
             body.body.set_health(0.0);
@@ -1256,8 +1266,15 @@ pub(crate) mod guest_close_listener_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.game_mode = if conn == 3 { 3 } else { 0 };
             let server = &mut game.server;
+            if conn == 3 {
+                server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .mode_parts()
+                    .set_mode(sunrise_core::game_mode::GameMode::Spectator);
+            }
             let mut body = server.players.get_mut(key).unwrap().body_parts();
             body.seed([4.5, 100.0, 4.5]);
             body.body.set_on_ground(true);

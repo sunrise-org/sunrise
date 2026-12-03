@@ -113,13 +113,14 @@ fn only_mob(game: &mut ServerGame<'_>, lp: &mut ServerTurn, dim: Dim) -> EntityR
 }
 
 fn set_rotation(game: &mut ServerGame<'_>, conn: u32, yaw: f32, pitch: f32) {
-    game.server
-        .lan
-        .as_mut()
+    let host = game.server.lan.as_ref().unwrap();
+    *game
+        .server
+        .players
+        .by_conn_mut(host, conn)
         .unwrap()
-        .hub
-        .update_guest(conn, |guest| guest.permission = 4)
-        .unwrap();
+        .mode_parts()
+        .permission = 4;
     super::native_guest_turn_tests::with_guest_body(game, conn, |body| {
         *body.yaw = yaw;
         *body.pitch = pitch;

@@ -12,7 +12,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
     ) -> Option<bool> {
         let g = self.command_guest_read(lp, conn)?;
-        if g.abilities.flying || g.body.body.on_ground() || g.body.vehicle.is_some() {
+        if g.mode.abilities.flying || g.body.body.on_ground() || g.body.vehicle.is_some() {
             return Some(false);
         }
         self.as_player(lp, conn, |game, lp| {
@@ -35,7 +35,15 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.hub.guest(conn))
-            .map(|g| (g.player, g.creative()))
+            .and_then(|g| {
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                let mode = sunrise_sim::lan::PlayerRecords::mode_view(&players, g.player)?;
+                Some((g.player, mode.creative()))
+            })
         else {
             return;
         };

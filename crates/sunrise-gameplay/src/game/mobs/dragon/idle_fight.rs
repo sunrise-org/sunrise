@@ -63,10 +63,16 @@ impl crate::game::ServerGame<'_> {
             && lp.common.pl.player.is_some()
             && loads(self.common.spectator(&lp.common));
         let guests = self.server.lan.as_ref().is_some_and(|h| {
-            h.hub
-                .guests
-                .iter()
-                .any(|g| g.placed_in(level.id()) && loads(g.spectator()))
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            h.hub.guests.iter().any(|g| {
+                g.placed_in(level.id())
+                    && sunrise_sim::lan::PlayerRecords::mode_view(&players, g.player)
+                        .is_some_and(|m| loads(m.spectator()))
+            })
         });
         forced || host || guests || !self.portal_tickets_in(lp, level).is_empty()
     }

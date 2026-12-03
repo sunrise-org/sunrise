@@ -399,7 +399,7 @@ impl crate::game::ClientGame<'_> {
                 player.flying_speed
             });
             if let Some(speed) = speed {
-                self.set_remote_flying_speed(speed);
+                self.set_remote_flying_speed(lp, speed);
             }
         } else {
             lp.common.pl.selected = sunrise_client::mouse::ScrollWheelHandler::next_selection(

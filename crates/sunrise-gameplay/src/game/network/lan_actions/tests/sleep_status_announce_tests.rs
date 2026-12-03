@@ -43,8 +43,15 @@ fn one_sleeper(game: &mut ServerGame<'_>) -> mpsc::Receiver<Out> {
     let (tx, rx) = mpsc::channel();
     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
         g.sender = PlayerSender::new(tx, Arc::new(AtomicUsize::new(0)));
-        g.bed = Some([5, 64, 5]);
     });
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    *game
+        .server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .mode_parts()
+        .sleeping = Some([5, 64, 5]);
     rx
 }
 

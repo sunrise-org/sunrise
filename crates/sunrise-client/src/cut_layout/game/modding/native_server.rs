@@ -1060,11 +1060,14 @@ pub(crate) mod fake_action_tests {
                     .as_mut()
                     .unwrap()
                     .hub
-                    .update_guest(conn, |guest| {
-                        guest.previous_game_mode = Some(3);
-                        guest.player
-                    })
+                    .update_guest(conn, |guest| guest.player)
                     .unwrap();
+                game.server
+                    .players
+                    .get_mut(fake_key)
+                    .unwrap()
+                    .common
+                    .previous_mode = Some(sunrise_core::game_mode::GameMode::Spectator);
                 let mut body = game.server.players.get_mut(fake_key).unwrap().body_parts();
                 *body.yaw = 31.0;
                 *body.pitch = 12.0;
@@ -1128,11 +1131,14 @@ pub(crate) mod fake_action_tests {
                         body.yaw,
                         body.pitch,
                         record.common.selected,
-                        guest.game_mode
+                        record.mode_view().game_mode()
                     ),
                     (31.0, 12.0, 3, 1)
                 );
-                assert_eq!(guest.previous_game_mode, Some(3));
+                assert_eq!(
+                    record.common.previous_mode,
+                    Some(sunrise_core::game_mode::GameMode::Spectator)
+                );
                 assert_eq!(
                     record.common.offhand,
                     Some(ItemStack::new("minecraft:apple", 2))
@@ -1741,8 +1747,9 @@ pub(crate) mod player_rule_tests {
                     }),
                     Some(Some(respawn(nether, [1, 2, 3], -90.0, true)))
                 );
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].respawn_elsewhere,
+                    game.server.players.get(key).unwrap().server.respawn_saved,
                     Some((nether.into(), [1, 2, 3], -90.0, 0.0, true)),
                     "the record a respawn reads"
                 );
@@ -1797,8 +1804,9 @@ pub(crate) mod player_rule_tests {
                     }),
                     Some(None)
                 );
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].respawn_elsewhere,
+                    game.server.players.get(key).unwrap().server.respawn_saved,
                     None
                 );
             });
@@ -1976,7 +1984,7 @@ pub(crate) mod player_rule_tests {
                 lp.pl.lan_acting_uuid = Some(99);
                 lp.pl.lan_acting_entity = Some(20);
                 lp.pl.lan_acting_name = Some("Acting".into());
-                lp.pl.lan_acting_permission = Some(0);
+                lp.pl.permission = 0;
                 let acting = game.native_acting_player(lp).unwrap();
                 assert_eq!(
                     acting.language(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -2021,9 +2029,8 @@ pub(crate) mod player_rule_tests {
                 );
 
                 // A player in bed at 100 ticks is one of the deep sleepers the night waits for.
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.bed = Some([5, 64, 5]);
-                });
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server.players.get_mut(key).unwrap().common.sleeping = Some([5, 64, 5]);
                 assert!(a.set_sleep_timer(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     100
@@ -2036,7 +2043,7 @@ pub(crate) mod player_rule_tests {
                     Some(100)
                 );
                 assert_eq!(
-                    game.server.lan.as_ref().unwrap().hub.guests[0].sleep_timer,
+                    game.server.players.get(key).unwrap().common.sleep_timer,
                     100
                 );
                 assert_eq!(game.sleep_counts(lp), (active, sleeping + 1, deep + 1));
@@ -2096,13 +2103,7 @@ pub(crate) mod player_rule_tests {
                     Some(true),
                     "in bed"
                 );
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |g| g.bed = None);
+                game.server.players.get_mut(key).unwrap().common.sleeping = None;
                 assert_eq!(
                     a.counts_for_sleep(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
@@ -2128,9 +2129,13 @@ pub(crate) mod player_rule_tests {
                 );
 
                 // A spectator is never counted.
-                game.server.lan.as_mut().unwrap().hub.guests.update(1, |g| {
-                    g.game_mode = 3;
-                });
+                let spectator_key = game.server.lan.as_ref().unwrap().hub.guests[1].player;
+                game.server
+                    .players
+                    .get_mut(spectator_key)
+                    .unwrap()
+                    .mode_parts()
+                    .set_mode(sunrise_core::game_mode::GameMode::Spectator);
                 assert_eq!(
                     b.counts_for_sleep(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,

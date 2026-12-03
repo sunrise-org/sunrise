@@ -73,7 +73,7 @@ fn block_items_notify_after_setup_and_before_consumption() {
             )));
             bind_local_player(game, lp, 20, 123);
             lp.pl.lan_acting_name = Some("Placer".into());
-            lp.pl.lan_acting_permission = Some(0);
+            lp.pl.permission = 0;
             lp.common.pl.creative = false;
             lp.common.pl.yaw = 0.0;
 

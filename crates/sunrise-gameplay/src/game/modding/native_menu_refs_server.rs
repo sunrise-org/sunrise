@@ -747,7 +747,12 @@ impl crate::game::ServerGame<'_> {
         let creative = if acting {
             self.instabuild(lp)
         } else {
-            guest.creative()
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.row.player)?.creative()
         };
         let (player_slots, player_armor, player_offhand) = (
             guest.player.items.inventory,

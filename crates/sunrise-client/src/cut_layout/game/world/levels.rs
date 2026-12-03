@@ -722,9 +722,12 @@ pub(crate) mod tests {
                 guest.loaded = true;
                 guest.dimension = Dim::Overworld.id().into();
                 // Creative: no fall or suffocation where the teleports below land.
-                guest.game_mode = sunrise_sim::lan::guest::CREATIVE;
                 let motion = game.motion;
-                let mut body = game.server.players.get_mut(key).unwrap().body_parts();
+                let record = game.server.players.get_mut(key).unwrap();
+                record
+                    .mode_parts()
+                    .set_mode(sunrise_core::game_mode::GameMode::Creative);
+                let mut body = record.body_parts();
                 body.seed([0.5, 80.0, 0.5]);
                 body.body.install(|_| {
                     Box::new(sunrise_sim::motion::PlayerMotion::new(

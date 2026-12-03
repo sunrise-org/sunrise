@@ -22,15 +22,12 @@ impl crate::game::ServerGame<'_> {
             self.is_logical_server(),
             "set_mode is server-only; remote clients use set_local_mode"
         );
-        let changed = mode != lp.common.pl.mode;
-        if changed {
-            lp.common.pl.previous_mode = Some(lp.common.pl.mode);
-        }
-        lp.common.pl.mode = mode;
-        lp.common.pl.creative = mode == GameMode::Creative;
+        let changed =
+            crate::game::server_side::players::turn_mode_parts(&mut lp.common.pl, &mut lp.pl)
+                .change_game_mode(mode);
         // GameType.updatePlayerAbilities applies at once.
-        if let Some(a) = lp.pl.acting_abilities.as_mut() {
-            a.update_for_mode(mode.id());
+        if lp.pl.lan_acting.is_some() {
+            lp.common.pl.abilities.update_for_mode(mode.id());
         }
         if let Some(p) = lp.common.pl.player.as_mut() {
             p.invulnerable = mode == GameMode::Creative || mode == GameMode::Spectator;
@@ -75,8 +72,8 @@ impl crate::game::ServerGame<'_> {
                 && let Some(p) = lp.common.pl.player.as_mut()
             {
                 p.flying = false;
-                if let Some(a) = lp.pl.acting_abilities.as_mut() {
-                    a.flying = false;
+                if lp.pl.lan_acting.is_some() {
+                    lp.common.pl.abilities.flying = false;
                 }
             }
         }

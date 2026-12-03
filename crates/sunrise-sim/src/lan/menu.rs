@@ -768,6 +768,8 @@ pub fn write_links(
 pub struct View<'a> {
     pub guest: &'a mut Guest,
     pub player: PlayerParts<'a>,
+    /// The guest's game mode is creative (`Abilities.instabuild`'s infinite materials).
+    pub creative: bool,
     /// The container's slots, or None for the inventory menu.
     pub container: Option<&'a mut [Option<ItemStack>]>,
     /// The container is a shulker box (`ShulkerBoxSlot`).
@@ -961,7 +963,7 @@ impl View<'_> {
     fn may_pickup_item(&self, i: usize, stack: Option<&ItemStack>, rules: &dyn Rules) -> bool {
         if self.container.is_none()
             && (5..=8).contains(&i)
-            && !self.guest.creative()
+            && !self.creative
             && stack.is_some_and(|s| rules.enchantments().prevents_armor_change(s))
         {
             return false;
@@ -1338,7 +1340,7 @@ pub fn click(
             input::SWAP => swap(view, slot, button, rules, &mut drops),
             input::CLONE => {
                 if view.player.items.carried.is_none()
-                    && view.guest.creative()
+                    && view.creative
                     && let Ok(i) = usize::try_from(slot)
                     && let Some(stack) = view.get(i)
                 {
@@ -1735,7 +1737,7 @@ fn add_to_inventory(
     let added = crate::menu::inventory_add(
         &mut inventory,
         *view.player.selected,
-        view.guest.creative(),
+        view.creative,
         rules.items(),
         &mut stack,
     );
@@ -1822,7 +1824,7 @@ fn quick_craft(
             // fields reset instead of collecting slots.
             let usable = match kind {
                 0 | 1 => true,
-                2 => view.guest.creative(),
+                2 => view.creative,
                 _ => false,
             };
             *drag = (usable && drag.is_none() && view.player.items.carried.is_some())
@@ -2081,6 +2083,7 @@ pub(crate) mod tests {
             guest: &mut guest,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -2114,6 +2117,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -2159,6 +2163,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -2210,6 +2215,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -2290,6 +2296,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -2325,6 +2332,7 @@ pub(crate) mod tests {
             guest: &mut guest,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -2479,6 +2487,7 @@ pub(crate) mod tests {
                 guest: &mut g,
                 player: rec.parts(),
                 container: Some(&mut read),
+                creative: false,
                 shulker: false,
                 container_limits: Vec::new(),
 
@@ -2770,6 +2779,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut read),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -2803,6 +2813,7 @@ pub(crate) mod tests {
             guest: &mut guest,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -2840,6 +2851,7 @@ pub(crate) mod tests {
                     guest: &mut guest,
                     player: rec.parts(),
                     container: Some(&mut chest),
+                    creative: false,
                     shulker: false,
                     container_limits: Vec::new(),
 
@@ -2893,6 +2905,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -2953,7 +2966,7 @@ pub(crate) mod tests {
         assert_eq!(*view.player.items.carried, None);
         // With infinite materials a clone drag goes through: both slots fill
         // and vanilla subtracts the placed counts from the cursor.
-        view.guest.game_mode = crate::lan::guest::CREATIVE;
+        view.creative = true;
         *view.player.items.carried = Some(ItemStack::new("minecraft:stone", 64));
         click(&mut view, &mut drag, 0, 2 << 2, input::QUICK_CRAFT, &rules);
         click(
@@ -3018,6 +3031,7 @@ pub(crate) mod tests {
             guest: &mut guest,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3061,6 +3075,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3125,6 +3140,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3172,6 +3188,7 @@ pub(crate) mod tests {
             let mut drag = None;
             let mut view = View {
                 guest: &mut g,
+                creative: false,
                 player: rec.parts(),
                 container: Some(&mut container),
                 shulker,
@@ -3225,6 +3242,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: None,
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3309,6 +3327,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3359,6 +3378,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3410,6 +3430,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3449,12 +3470,12 @@ pub(crate) mod tests {
                 let mut cursed = ItemStack::new("minecraft:diamond_chestplate", 1);
                 cursed.set_crafting_enchantments(vec![(enchantment.into(), 1)]);
                 rec.armor[1] = Some(cursed);
-                g.game_mode = game_mode;
                 let mut drag = None;
                 let mut view = View {
                     guest: &mut g,
                     player: rec.parts(),
                     container: None,
+                    creative: game_mode == crate::lan::guest::CREATIVE,
                     shulker: false,
                     container_limits: Vec::new(),
 
@@ -3487,12 +3508,12 @@ pub(crate) mod tests {
                 let mut cursed = ItemStack::new("minecraft:diamond_chestplate", 1);
                 cursed.set_crafting_enchantments(vec![("minecraft:binding_curse".into(), 1)]);
                 rec.armor[1] = Some(cursed);
-                g.game_mode = game_mode;
                 let mut drag = None;
                 let mut view = View {
                     guest: &mut g,
                     player: rec.parts(),
                     container: None,
+                    creative: game_mode == crate::lan::guest::CREATIVE,
                     shulker: false,
                     container_limits: Vec::new(),
 
@@ -3533,6 +3554,7 @@ pub(crate) mod tests {
                 guest: &mut g,
                 player: rec.parts(),
                 container: None,
+                creative: false,
                 shulker: false,
                 container_limits: Vec::new(),
 
@@ -3550,6 +3572,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: None,
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3614,6 +3637,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: None,
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3665,6 +3689,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: vec![Some(10); 3],
 
@@ -3706,6 +3731,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3758,6 +3784,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: None,
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3806,6 +3833,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3831,6 +3859,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -3882,6 +3911,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
 
@@ -4034,6 +4064,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
             loop_context: &context,
@@ -4227,6 +4258,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
             loop_context: &context,
@@ -4331,6 +4363,7 @@ pub(crate) mod tests {
             guest: &mut g,
             player: rec.parts(),
             container: Some(&mut chest),
+            creative: false,
             shulker: false,
             container_limits: Vec::new(),
             loop_context: &context,
@@ -4427,6 +4460,7 @@ pub(crate) mod tests {
                 guest: &mut g,
                 player: rec.parts(),
                 container: Some(&mut chest),
+                creative: false,
                 shulker: false,
                 container_limits: Vec::new(),
                 loop_context: &context,
@@ -4525,6 +4559,7 @@ pub(crate) mod tests {
                     guest: &mut guest,
                     player: rec.parts(),
                     container: Some(&mut [None, None]),
+                    creative: false,
                     shulker: false,
                     container_limits: Vec::new(),
                     loop_context: env.loop_context,
@@ -4801,6 +4836,7 @@ pub(crate) mod tests {
                 player: rec.view(),
                 body: rec.body_view(),
                 progress: rec.progress_view(),
+                mode: rec.mode_view(),
             }
         ));
         // Broken: the menu closes, as `activeChest.stillValid` does.
@@ -4813,6 +4849,7 @@ pub(crate) mod tests {
                 player: rec.view(),
                 body: rec.body_view(),
                 progress: rec.progress_view(),
+                mode: rec.mode_view(),
             }
         ));
         // Replaced at the same position: a new entity, so still invalid.
@@ -4827,6 +4864,7 @@ pub(crate) mod tests {
                 player: rec.view(),
                 body: rec.body_view(),
                 progress: rec.progress_view(),
+                mode: rec.mode_view(),
             }
         ));
         // A blockless ender chest stays valid without a block entity.
@@ -4841,6 +4879,7 @@ pub(crate) mod tests {
                 player: rec.view(),
                 body: rec.body_view(),
                 progress: rec.progress_view(),
+                mode: rec.mode_view(),
             }
         ));
     }
@@ -4861,6 +4900,7 @@ pub(crate) mod tests {
                 guest: &mut g,
                 player: rec.parts(),
                 container: Some(&mut chest),
+                creative: false,
                 shulker: false,
                 container_limits: Vec::new(),
                 loop_context: &crate::test_resources::loop_context(
@@ -4892,7 +4932,7 @@ pub(crate) mod tests {
 
             // Creative CLONE (middle-click) strips instance identity from the cloned cursor stack.
             *view.player.items.carried = None;
-            view.guest.game_mode = 1; // creative
+            view.creative = true;
             click(&mut view, &mut drag, 0, 2, input::CLONE, &rules);
             let cloned = view
                 .player

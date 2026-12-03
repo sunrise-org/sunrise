@@ -7,7 +7,7 @@
 //! written back, and the slots go to the client after each change, as
 //! `broadcastChanges` does.
 use super::lan::LanHost;
-use super::lan_crafting::record_view;
+use super::lan_crafting::{mode_record_view, record_view};
 use crate::game::server_side::levels::LevelId;
 use crate::game::server_side::players::{Players, ServerPlayers};
 use sunrise_gameplay_common::game::lan_menu_data::{GuestMenuEffects, MountClickWindow};
@@ -217,7 +217,7 @@ impl crate::game::ServerGame<'_> {
             window: open.window,
             mob: open.mob,
         };
-        if !host.hub.guests[gi].spectator()
+        if !mode_record_view(&self.server.players, lp, host.hub.guests[gi].player).spectator()
             && let Some(index) = lp
                 .common
                 .lv

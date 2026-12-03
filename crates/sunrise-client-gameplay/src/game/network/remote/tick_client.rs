@@ -634,8 +634,8 @@ impl crate::game::ClientGame<'_> {
             self.remote_tick_using(lp);
         }
         if flying != was_flying {
-            if let Some(r) = self.client.remote.as_mut() {
-                r.abilities.flying = flying;
+            if self.client.remote.is_some() {
+                lp.common.pl.abilities.flying = flying;
             }
             self.send(
                 lp,

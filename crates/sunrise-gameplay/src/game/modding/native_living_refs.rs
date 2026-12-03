@@ -536,10 +536,11 @@ impl ServerGame<'_> {
             Target::Guest(conn) => {
                 let g = self.command_guest_read(lp, conn)?;
                 let p = g.body.body.motion()?;
-                Some(
-                    self.common
-                        .can_use_portal_of(p, g.body.vehicle.is_some(), g.sleeping),
-                )
+                Some(self.common.can_use_portal_of(
+                    p,
+                    g.body.vehicle.is_some(),
+                    g.mode.is_sleeping(),
+                ))
             }
             Target::Mob(id) => {
                 let m = lp

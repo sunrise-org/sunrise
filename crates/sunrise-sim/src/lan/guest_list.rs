@@ -152,7 +152,10 @@ impl GuestList {
         let mut viewers = Vec::new();
         let mut player_attachments = crate::fast_hash::FxHashMap::default();
         for g in self.rows.iter_mut() {
-            let (spectator, sunrise) = (g.spectator(), g.is_sunrise());
+            let mode = players
+                .mode_view(g.player)
+                .expect(super::player_parts::NO_RECORD);
+            let (spectator, sunrise) = (mode.spectator(), g.is_sunrise());
             let is_visible = visible(g);
             let general_entity = is_visible && g.negotiated_general_entity();
             let attachment_sender =
@@ -187,7 +190,7 @@ impl GuestList {
             viewers.push(super::entity::Viewer {
                 entity_id: g.entity_id,
                 spectator,
-                permission: g.permission,
+                permission: mode.permission,
                 sunrise,
                 general_entity,
                 attachment_sender,

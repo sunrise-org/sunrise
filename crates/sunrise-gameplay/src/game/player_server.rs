@@ -160,19 +160,22 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> bool {
-        lp.pl.acting_abilities.map_or(
-            matches!(lp.common.pl.mode, GameMode::Survival | GameMode::Creative),
-            |a| a.may_build,
-        )
+        if lp.pl.lan_acting.is_some() {
+            lp.common.pl.abilities.may_build
+        } else {
+            matches!(lp.common.pl.mode, GameMode::Survival | GameMode::Creative)
+        }
     }
 
     pub(in crate::game) fn server_instabuild(
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> bool {
-        lp.pl
-            .acting_abilities
-            .map_or(lp.common.pl.creative, |a| a.instabuild)
+        if lp.pl.lan_acting.is_some() {
+            lp.common.pl.abilities.instabuild
+        } else {
+            lp.common.pl.creative
+        }
     }
 
     pub(in crate::game) fn server_player_info_game_mode(

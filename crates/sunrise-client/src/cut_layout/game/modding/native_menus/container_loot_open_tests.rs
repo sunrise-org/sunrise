@@ -17,7 +17,7 @@ use sunrise_level::{
     containers::{BlockEntity, ModContainer},
 };
 use sunrise_protocol::packets::play::Clientbound as C;
-use sunrise_sim::lan::{Out, data::component_nbt, guest::SPECTATOR};
+use sunrise_sim::lan::{Out, data::component_nbt};
 
 const KEY: (i32, i32, i32) = (0, 64, 0);
 /// Guest 1 of `mod_menu_guest`.
@@ -145,15 +145,13 @@ fn a_refused_open_leaves_a_mod_containers_table_waiting() {
             sent(rx);
 
             // RandomizableContainerBlockEntity.canOpen: no spectator while the table waits.
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
             game.server
-                .lan
-                .as_mut()
+                .players
+                .get_mut(key)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| {
-                    guest.game_mode = SPECTATOR;
-                });
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Spectator);
             assert_eq!(game.open_block_menu(lp, CONN, KEY), MenuOpen::Refused);
             assert!(
                 game.block_loot_pending(lp, KEY),

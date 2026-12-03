@@ -121,7 +121,7 @@ fn with_player(
     lp.pl.lan_acting_uuid = Some(123);
     lp.pl.lan_acting_entity = Some(20);
     lp.pl.lan_acting_name = Some("Breaker".into());
-    lp.pl.lan_acting_permission = Some(0);
+    lp.pl.permission = 0;
     game.set_mode(lp, mode);
     lp.common.pl.inventory[lp.common.pl.selected] = held;
     // The acting player as a hook would name them: this server's entity 20.

@@ -158,7 +158,7 @@ impl crate::game::ServerGame<'_> {
                 && g.uuid == uuid
                 && g.dimension == lp.common.lv.dim().id()
                 && view.vehicle.is_none()
-                && !g.spectator())
+                && !record.mode_view().spectator())
             .then_some((g, record))
         })?;
         let view = record.body_view();
@@ -169,9 +169,10 @@ impl crate::game::ServerGame<'_> {
         body.yaw = view.yaw;
         body.pitch = view.pitch;
         body.sprinting = view.body.sprinting();
-        body.may_fly = g.creative();
-        body.flying = g.abilities.flying;
-        body.flying_speed = g.abilities.flying_speed;
+        let mode = record.mode_view();
+        body.may_fly = mode.creative();
+        body.flying = mode.abilities.flying;
+        body.flying_speed = mode.abilities.flying_speed;
         body.fall_flying = view.body.fall_flying();
         let items = record.view().items;
         body.glider = glide_wear::gliding_slots(
@@ -206,12 +207,10 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         level: mod_api::LevelRef,
     ) -> Option<(&'a World, bool)> {
-        self.level_in_place(lp, level)
+        (self.handle_dim(lp, level) == Ok(lp.common.lv.dim()))
             .then_some((&lp.common.lv.world, false))
     }
 }
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
 #[cfg(test)]
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;

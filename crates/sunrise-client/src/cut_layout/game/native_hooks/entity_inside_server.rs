@@ -821,8 +821,6 @@ pub(crate) mod sweep_tests {
                 player.mod_fire_immune = true;
                 let mut guest = guest(1);
                 guest.loaded = true;
-                guest.game_mode = 1;
-                guest.abilities.invulnerable = true;
                 guest.moves.push(GuestMove {
                     position: [1.5, 100.0, 0.5],
                     delta: [1.0, 0.0, 0.0],
@@ -841,6 +839,9 @@ pub(crate) mod sweep_tests {
                 ).unwrap();
                 let key = guest.player;
                 game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);
+                let mut mode = game.server.players.get_mut(key).unwrap().mode_parts();
+                mode.set_mode(sunrise_core::game_mode::GameMode::Creative);
+                mode.abilities.invulnerable = true;
                 let mut body = game.server.players.get_mut(key).unwrap().body_parts();
                 body.body.install(|_| Box::new(player));
                 body.seed([1.5, 100.0, 0.5]);

@@ -3,7 +3,9 @@
 use mod_api::{PlayerRef, PlayerWorldRefusal as Refusal};
 use sunrise_gameplay_common::game::native_server::PlayerRead;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::lan::{PlayerBodies as _, guest::Guest, player_shown::player_shown};
+use sunrise_sim::lan::{
+    PlayerBodies as _, PlayerRecords as _, guest::Guest, player_shown::player_shown,
+};
 use sunrise_world::registry::BlockStateId;
 
 /// `BlockPos.asLong` packs x and z in 26 signed bits and y in 12: a value outside wraps.
@@ -113,19 +115,26 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|lan| lan.hub.hidden.get(&t.uuid).copied());
-        let watching = crate::game::server_side::players::ServerPlayersRef::new(
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
             &self.server.players,
             &lp.common.pl,
             &lp.pl,
-        )
-        .body_view(t.player)
-        .expect(crate::game::lan_crafting::NO_RECORD)
-        .presence
-        .watching;
+        );
+        let watching = players
+            .body_view(t.player)
+            .expect(crate::game::lan_crafting::NO_RECORD)
+            .presence
+            .watching;
+        let v_mode = players
+            .mode_view(v.player)
+            .expect(crate::game::lan_crafting::NO_RECORD);
+        let t_mode = players
+            .mode_view(t.player)
+            .expect(crate::game::lan_crafting::NO_RECORD);
         Ok(player_shown(
-            v.spectator(),
-            v.permission,
-            t.spectator(),
+            v_mode.spectator(),
+            v_mode.permission,
+            t_mode.spectator(),
             watching,
             hidden,
         ))

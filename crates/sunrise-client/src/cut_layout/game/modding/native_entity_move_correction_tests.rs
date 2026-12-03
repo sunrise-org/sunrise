@@ -194,12 +194,13 @@ fn hosted_guest_starting<R>(
                 .guests
                 .push(guest, &mut server.players);
             game.server
-                .lan
-                .as_mut()
+                .players
+                .get_mut(key)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.game_mode = mode);
+                .mode_parts()
+                .set_mode(
+                    sunrise_core::game_mode::GameMode::from_id(mode).expect("a game mode id"),
+                );
             game.sync_tick_chunks(lp);
             game.server.ticked_entities_through = game.server.next_entity;
             (rx, at)

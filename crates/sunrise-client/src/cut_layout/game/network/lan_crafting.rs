@@ -96,7 +96,7 @@ mod machine_recipe_placement_tests {
             let record = game.server.players.get_mut(key).unwrap();
             record.body_parts().seed([8.5, 200.0, 8.5]);
             record.common.selected = 1;
-            guest.permission = 2;
+            *record.mode_parts().permission = 2;
             let server = &mut game.server;
             server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
             let clock = game.level_data.game_time;

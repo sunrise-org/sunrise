@@ -60,12 +60,20 @@ impl crate::game::ServerGame<'_> {
         // A native mod's command, for every player its level allows,
         // whether the world allows commands or not (game/modding/native_server.rs).
         let allowed = self.common.options.dedicated.is_some() || self.common.allow_commands();
+        let permission_of = |key| {
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            sunrise_sim::lan::PlayerRecords::mode_view(&players, key).map(|mode| mode.permission)
+        };
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
         let integrated = host.hub.config.integrated;
         if let Some(level) = self.server.native_commands.0.level(command)
-            && let Some(permission) = host.hub.guest(conn).map(|g| g.permission)
+            && let Some(permission) = host.hub.guest(conn).and_then(|g| permission_of(g.player))
             && permission >= level
         {
             host.commands.push(GuestCommand {
@@ -93,7 +101,7 @@ impl crate::game::ServerGame<'_> {
         }
         // The guest's own level (Commands.performCommand with the player's
         // source): an operator's on a dedicated server, never the host's.
-        let Some(permission) = host.hub.guest(conn).map(|g| g.permission) else {
+        let Some(permission) = host.hub.guest(conn).and_then(|g| permission_of(g.player)) else {
             return;
         };
         host.commands.push(GuestCommand {
@@ -117,7 +125,14 @@ impl crate::game::ServerGame<'_> {
         let (Ok(id), Ok(text)) = (r.varint(), r.string(32500)) else {
             return;
         };
-        let Some(permission) = host.hub.guest(conn).map(|g| g.permission) else {
+        let Some(permission) = host.hub.guest(conn).and_then(|g| {
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            sunrise_sim::lan::PlayerRecords::mode_view(&players, g.player).map(|m| m.permission)
+        }) else {
             return;
         };
         let Some((player_uuid, player_name)) =

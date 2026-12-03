@@ -13,8 +13,12 @@ impl Hub {
         players: &mut impl PlayerBodies,
     ) {
         let body = self.body_of(i, players);
+        let sleeping = players
+            .mode_view(self.guests[i].player)
+            .expect(NO_RECORD)
+            .is_sleeping();
         let kick = self.guests.update(i, |g| {
-            if g.client_is_floating && !g.sleeping && body.vehicle.is_none() && !body.death.dead {
+            if g.client_is_floating && !sleeping && body.vehicle.is_none() && !body.death.dead {
                 g.above_ground_ticks += 1;
                 if g.above_ground_ticks > maximum_flying_ticks(PLAYER_GRAVITY) {
                     events.push(HostEvent::Warn(format!(
@@ -246,14 +250,13 @@ impl Hub {
                 }
                 // handlePlayerAbilities: the client flies only if it may.
                 S::PlayerAbilities(p) => {
-                    self.guests.update(i, |g| {
-                        let flying = p.flags & 2 != 0 && g.abilities.may_fly;
-                        // The change is the game's to announce (the mods may refuse it).
-                        if flying != g.abilities.flying {
-                            g.abilities.flying = flying;
-                            events.push(HostEvent::Flight { conn, flying });
-                        }
-                    });
+                    let mode = players.mode_parts(self.guests[i].player).expect(NO_RECORD);
+                    let flying = p.flags & 2 != 0 && mode.abilities.may_fly;
+                    // The change is the game's to announce (the mods may refuse it).
+                    if flying != mode.abilities.flying {
+                        mode.abilities.flying = flying;
+                        events.push(HostEvent::Flight { conn, flying });
+                    }
                 }
                 S::MovePlayerPos(p) => {
                     self.move_player(
@@ -553,7 +556,12 @@ impl Hub {
                     return true;
                 }
                 // A UUID teleport can change the world the next packet runs in.
-                packet @ S::TeleportToEntity(_) if self.guests[i].spectator() => {
+                packet @ S::TeleportToEntity(_)
+                    if players
+                        .mode_view(self.guests[i].player)
+                        .expect(NO_RECORD)
+                        .spectator() =>
+                {
                     spectator_source.get_or_insert_with(|| self.config.dimension.clone());
                     events.push(HostEvent::Packet(conn, Box::new(packet)));
                     events.push(HostEvent::InputCredits(credits));
@@ -683,6 +691,10 @@ impl Hub {
             .then(|| self.carry_plan(i, to, &*players))
             .flatten();
         let reference = self.carry_speed_delta(i, to, plan.as_ref());
+        let sleeping = players
+            .mode_view(self.guests[i].player)
+            .expect(NO_RECORD)
+            .is_sleeping();
         let body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         let begin = self.guests.update(i, |g| {
             let owner = self.singleplayer_owner == Some(g.uuid);
@@ -694,7 +706,7 @@ impl Hub {
             }
             let d = reference.unwrap_or_else(|| [0, 1, 2].map(|k| to[k] - g.first_good[k]));
             let moved = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            if g.sleeping {
+            if sleeping {
                 if moved > 1.0 {
                     (*body.yaw, *body.pitch) = (yaw, pitch);
                     return std::ops::ControlFlow::Break(true);
@@ -786,12 +798,13 @@ impl Hub {
         let floating = ctx.collision.is_some() && {
             let g = &self.guests[i];
             let body = self.body_of(i, players);
+            let mode = players.mode_view(g.player).expect(NO_RECORD);
             let progress = self.progress_of(i, players);
             to[1] - body.body.position()[1] >= -0.03125
                 && !stands
-                && !g.spectator()
+                && !mode.spectator()
                 && !self.config.allow_flight
-                && !g.creative()
+                && !mode.creative()
                 && progress.effects.get("levitation").is_none()
                 && !body.body.fall_flying()
                 && !body
@@ -829,7 +842,8 @@ impl Hub {
         world: &World,
         players: &impl PlayerBodies,
     ) -> bool {
-        let d = self.guests[i].dimensions(self.body_of(i, players));
+        let mode = players.mode_view(self.guests[i].player).expect(NO_RECORD);
+        let d = self.guests[i].dimensions(self.body_of(i, players), mode);
         let half = f64::from(d.width) / 2.0 + 0.0625;
         let lo = [at[0] - half, at[1] - 0.0625 - 0.55, at[2] - half];
         let hi = [
@@ -873,7 +887,8 @@ impl Hub {
         }
         let conn = self.guests[i].conn;
         let body = self.body_of(i, players);
-        let d = self.guests[i].dimensions(body);
+        let mode = players.mode_view(self.guests[i].player).expect(NO_RECORD);
+        let d = self.guests[i].dimensions(body, mode);
         let half = f64::from(d.width) / 2.0;
         let at = body.body.position();
         // `box.minY - 9.999999747378752E-6`, which is (double) 1.0E-5f.

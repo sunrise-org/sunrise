@@ -1404,16 +1404,16 @@ pub struct ServerPlayer {
     pub death: sunrise_sim::lan::DeathState,
     pub data: sunrise_sim::lan::PlayerData,
     pub lan_acting: Option<u32>,
-    /// The abilities of the server player whose turn it is (`as_player`): their record's
-    /// copy, which the turn reads and writes and the put-back at the end of `guest_turn` stores. None outside a turn.
-    pub(in crate::game::server_side) acting_abilities:
-        Option<sunrise_sim::lan::abilities::PlayerAbilities>,
+    /// Their persistent permission level: an op's above 0 (`PlayerList.isOp`).
+    pub permission: u8,
+    /// The bed they last woke from, until they sleep again.
+    pub woke_from: Option<[i32; 3]>,
+    /// The saved respawn point; `respawn_config` is its live form during a turn.
+    pub respawn_saved: Option<sunrise_sim::lan::SavedRespawn>,
     /// The name of the guest `lan_acting` acts for (`Player.getName`).
     pub lan_acting_name: Option<String>,
     /// Their UUID (`Player.getUUID`).
     pub lan_acting_uuid: Option<u128>,
-    /// Their permission level: an op's above 0 (`PlayerList.isOp`).
-    pub lan_acting_permission: Option<u8>,
     /// The spawn protection radius that holds the acting guest back
     /// (`DedicatedServer.isUnderSpawnProtection` before the position test):
     /// None for an operator, without operators, or off a dedicated server.
@@ -1637,10 +1637,11 @@ impl ServerState {
             death: Default::default(),
             data: Default::default(),
             lan_acting: None,
-            acting_abilities: None,
+            permission: 0,
+            woke_from: None,
+            respawn_saved: None,
             lan_acting_name: None,
             lan_acting_uuid: None,
-            lan_acting_permission: None,
             lan_acting_spawn_protection: None,
             lan_acting_entity: None,
             lan_acting_fake: false,
@@ -1943,12 +1944,6 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     }
     fn lan_guest_swaps(&self) -> &[u32] {
         &self.lan_guest_swaps
-    }
-    fn acting_abilities(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-    ) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
-        lp.pl.acting_abilities
     }
     fn native_command_filter(&self) -> bool {
         self.native_command_filter

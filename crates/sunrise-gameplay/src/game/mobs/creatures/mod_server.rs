@@ -210,7 +210,7 @@ fn a_hand_egg_checks_and_spawns_the_type_named_by_its_component() {
             );
             let key = (4, 64, 4);
             for op in [false, true] {
-                lp.pl.lan_acting_permission = Some(if op { 2 } else { 0 });
+                game.common.ui.registries.permission = if op { 2 } else { 0 };
                 lp.common
                     .lv
                     .world

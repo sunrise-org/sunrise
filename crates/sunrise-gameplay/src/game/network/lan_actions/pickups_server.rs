@@ -294,7 +294,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some((mode, position, id, uuid)) = self.command_guest_read(lp, conn).map(|g| {
             (
-                g.game_mode,
+                g.game_mode(),
                 g.position(),
                 g.entity_id,
                 sunrise_sim::lan::playerdata::uuid_ints(g.uuid),

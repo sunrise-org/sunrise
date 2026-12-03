@@ -440,10 +440,11 @@ mod tests {
                         "NeoForgeData",
                         Tag::Compound(neoforge_data),
                     )]));
+                    game.server.players.get_mut(key).unwrap().common.spawn =
+                        Some(sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5));
                     let host = game.server.lan.as_mut().unwrap();
                     host.hub.guests.update(0, |guest| {
                         guest.dimension = dimension.id().to_owned();
-                        guest.spawn = Some([3.5, 64.0, 5.5]);
                     });
                     let attachments = host.hub.guests.attachments_mut(12).unwrap();
                     let envelope = |value, copied| {
@@ -718,10 +719,11 @@ mod tests {
                         body.body.set_position([0.5, 64.0, 0.5]);
                         body.death.dead = death;
                         body.body.set_health(if death { 0.0 } else { 20.0 });
+                        game.server.players.get_mut(key).unwrap().common.spawn =
+                            Some(sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5));
                         let host = game.server.lan.as_mut().unwrap();
                         host.hub.guests.update(0, |guest| {
                             guest.dimension = dim.id().to_owned();
-                            guest.spawn = Some([3.5, 64.0, 5.5]);
                         });
                         let attachments = host.hub.guests.attachments_mut(12).unwrap();
                         VALUE.set(attachments, Holder::Level, 19).unwrap();
@@ -911,11 +913,11 @@ mod tests {
                             let mut body = game.server.players.get_mut(key).unwrap().body_parts();
                             body.death.dead = true;
                             body.body.set_health(0.0);
-                            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                                g.spawn = (!missing).then_some([7.5, 64.0, 5.5]);
-                                g.respawn_elsewhere = missing.then(|| {
-                                    (Dim::Nether.id().to_owned(), [0, 100, 0], 0.0, 0.0, false)
-                                });
+                            let record = game.server.players.get_mut(key).unwrap();
+                            record.common.spawn = (!missing)
+                                .then(|| sunrise_core::geometry::Vec3::new(7.5, 64.0, 5.5));
+                            record.server.respawn_saved = missing.then(|| {
+                                (Dim::Nether.id().to_owned(), [0, 100, 0], 0.0, 0.0, false)
                             });
                             game.enter_level(lp, Dim::End).unwrap();
                             let player = game.player(lp, 12).unwrap();
@@ -991,10 +993,12 @@ mod tests {
                     game.with_turn(|game, lp| {
                         game.options.dedicated = Some(Vec::new());
                         game.enter_level(lp, Dim::End).unwrap();
+                        let spawn_key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                        game.server.players.get_mut(spawn_key).unwrap().common.spawn =
+                            Some(sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5));
                         let host = game.server.lan.as_mut().unwrap();
                         host.hub.guests.update(0, |guest| {
                             guest.dimension = Dim::End.id().to_owned();
-                            guest.spawn = Some([3.5, 64.0, 5.5]);
                         });
                         let attachments = host.hub.guests.attachments_mut(12).unwrap();
                         VALUE.set(attachments, Holder::Level, 73).unwrap();
@@ -1073,10 +1077,9 @@ mod tests {
                 mod_platform::testing::with_mods(mods.into(), || {
                     with_guests(|game| {
                         game.with_turn(|game, lp| {
-                            game.server.lan.as_mut().unwrap().hub.update_guest(12, |g| {
-                                g.spawn = Some([3.5, 64.0, 5.5]);
-                            });
                             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                            game.server.players.get_mut(key).unwrap().common.spawn =
+                                Some(sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5));
                             let mut body = game.server.players.get_mut(key).unwrap().body_parts();
                             body.death.dead = true;
                             body.body.set_health(0.0);
@@ -1303,10 +1306,9 @@ mod tests {
                         let mut body = game.server.players.get_mut(key).unwrap().body_parts();
                         body.death.dead = true;
                         body.body.set_health(0.0);
+                        game.server.players.get_mut(key).unwrap().common.spawn =
+                            Some(sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5));
                         let host = game.server.lan.as_mut().unwrap();
-                        host.hub.guests.update(0, |guest| {
-                            guest.spawn = Some([3.5, 64.0, 5.5]);
-                        });
                         let attachments = host.hub.guests.attachments_mut(12).unwrap();
                         RETAINED.set(attachments, Holder::Level, 17).unwrap();
                         SAVED.set(attachments, Holder::Level, 31).unwrap();

@@ -530,8 +530,14 @@ pub(in crate::game) mod tests {
                         );
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.loaded = true;
-                            g.game_mode = sunrise_sim::lan::guest::SPECTATOR;
                         });
+                        let host = game.server.lan.as_ref().unwrap();
+                        game.server
+                            .players
+                            .by_conn_mut(host, 12)
+                            .unwrap()
+                            .mode_parts()
+                            .set_mode(sunrise_core::game_mode::GameMode::Spectator);
                         let camera = |game: &ServerGame<'_>| {
                             game.server.cmds.0.guest_cameras.get(&12).map(|c| c.id)
                         };

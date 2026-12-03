@@ -25,7 +25,7 @@ pub(crate) fn fresh_player(
     lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
     bind_local_player(game, lp, 7, 7);
     lp.pl.lan_acting_name = Some("attempts".into());
-    lp.pl.lan_acting_permission = Some(4);
+    lp.pl.permission = 4;
     game.set_game_mode(lp, GameMode::Survival);
     game.set_game_mode(lp, mode);
     game.remove_player_effects(lp, None);

@@ -1164,14 +1164,17 @@ fn heard_with_targets(
                 .update_guest(PLAYER, |guest| {
                     guest.loaded = true;
                     guest.load_timeout = 0;
-                    if flying {
-                        let mode = GameMode::Creative.id();
-                        guest.change_game_mode(mode);
-                        guest.abilities.update_for_mode(mode);
-                        guest.abilities.flying = true;
-                    }
                 })
                 .unwrap();
+            if flying {
+                let record = game.server.players.get_mut(key).unwrap();
+                record.mode_parts().change_game_mode(GameMode::Creative);
+                record
+                    .common
+                    .abilities
+                    .update_for_mode(GameMode::Creative.id());
+                record.common.abilities.flying = true;
+            }
             game.server.next_entity = 100;
             mob(
                 game,

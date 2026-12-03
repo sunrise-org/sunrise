@@ -22,8 +22,8 @@
 //! What the record holds that no part names (the compound's keys Sunrise does not
 //! model) is taken when every part is.
 use super::{
-    BodyParts, BodyPartsRef, PlayerParts, PlayerPartsRef, PlayerProgress, ProgressParts,
-    ProgressPartsRef,
+    BodyParts, BodyPartsRef, ModeParts, ModePartsRef, PlayerParts, PlayerPartsRef, PlayerProgress,
+    ProgressParts, ProgressPartsRef, SavedRespawn,
     guest::{Guest, SavedBody},
     hub::Hub,
     player_parts::NO_RECORD,
@@ -31,7 +31,11 @@ use super::{
 };
 use crate::save::Level;
 use serde_json::Value;
-use sunrise_core::nbt::{Limits, Tag, read_named};
+use sunrise_core::{
+    game_mode::GameMode,
+    geometry::Vec3,
+    nbt::{Limits, Tag, read_named},
+};
 use sunrise_world::attributes::{Definition, entity::Catalog};
 
 /// The parts of a record, in the order the replies list them.
@@ -338,9 +342,9 @@ fn check_values(level: &Level, attributes: &Catalog) -> Result<(), String> {
     Ok(())
 }
 
-struct GameMode {
-    mode: i32,
-    previous: Option<i32>,
+struct KeptMode {
+    mode: GameMode,
+    previous: Option<GameMode>,
     abilities: super::abilities::PlayerAbilities,
 }
 
@@ -357,9 +361,9 @@ struct Kept {
     experience: Option<(i32, f32, i32, i32)>,
     health: Option<(f32, Option<f32>, i32, f32)>,
     effects: Option<crate::effects::PlayerEffects>,
-    game_mode: Option<GameMode>,
+    game_mode: Option<KeptMode>,
     position: Option<([f64; 3], [f64; 3], f32, f32, f32, bool, Option<[i32; 4]>)>,
-    spawn: Option<(Option<[f64; 3]>, Option<(String, [i32; 3], f32, f32, bool)>)>,
+    spawn: Option<(Option<Vec3>, Option<SavedRespawn>)>,
     recipes: Option<crate::recipe_book::Settings>,
     /// The body's values: its fall goes with the position, its air and fire with the
     /// health.
@@ -381,6 +385,7 @@ impl Kept {
         player: PlayerPartsRef<'_>,
         body: BodyPartsRef<'_>,
         progress: ProgressPartsRef<'_>,
+        mode: ModePartsRef<'_>,
         parts: &[&str],
     ) -> Self {
         let has = |p: &str| parts.contains(&p);
@@ -411,10 +416,10 @@ impl Kept {
                 body.body.saturation(),
             )),
             effects: (!has("effects")).then(|| progress.effects.clone()),
-            game_mode: (!has("game_mode")).then_some(GameMode {
-                mode: g.game_mode,
-                previous: g.previous_game_mode,
-                abilities: g.abilities,
+            game_mode: (!has("game_mode")).then_some(KeptMode {
+                mode: mode.mode,
+                previous: mode.previous_mode,
+                abilities: mode.abilities,
             }),
             position: (!has("position")).then_some((
                 body.body.position(),
@@ -425,7 +430,7 @@ impl Kept {
                 body.body.on_ground(),
                 body.carry.saved_vehicle,
             )),
-            spawn: (!has("spawn_point")).then(|| (g.spawn, g.respawn_elsewhere.clone())),
+            spawn: (!has("spawn_point")).then(|| (mode.spawn, mode.respawn_saved.cloned())),
             recipes: (!has("recipe_book")).then(|| progress.data.recipe_book.clone()),
             body: body
                 .body
@@ -453,6 +458,7 @@ impl Kept {
         player: PlayerParts<'_>,
         body: &mut BodyParts<'_>,
         progress: &mut ProgressParts<'_>,
+        mut mode: ModeParts<'_>,
         parts: &[&str],
     ) {
         let has = |p: &str| parts.contains(&p);
@@ -486,10 +492,10 @@ impl Kept {
         if let Some(effects) = self.effects {
             *progress.effects = effects;
         }
-        if let Some(mode) = self.game_mode {
-            g.game_mode = mode.mode;
-            g.previous_game_mode = mode.previous;
-            g.abilities = mode.abilities;
+        if let Some(kept) = self.game_mode {
+            mode.set_mode(kept.mode);
+            *mode.previous_mode = kept.previous;
+            *mode.abilities = kept.abilities;
         }
         if let Some((position, previous, yaw, pitch, head, ground, vehicle)) = self.position {
             g.place(body, position); // loaded before `addEntity`: the tickets start there
@@ -500,7 +506,7 @@ impl Kept {
             body.carry.saved_vehicle = vehicle;
         }
         if let Some((spawn, elsewhere)) = self.spawn {
-            (g.spawn, g.respawn_elsewhere) = (spawn, elsewhere);
+            (*mode.spawn, *mode.respawn_saved) = (spawn, elsewhere);
         }
         if let Some(recipes) = self.recipes {
             progress.data.recipe_book = recipes;
@@ -613,6 +619,7 @@ pub fn import_player(
         players.view(guest.player).expect(NO_RECORD),
         players.body_view(guest.player).expect(NO_RECORD),
         players.progress_view(guest.player).expect(NO_RECORD),
+        players.mode_view(guest.player).expect(NO_RECORD),
         &request.parts,
     );
     // `apply` fills the slots a record holds and leaves the others as they are, which is right
@@ -621,7 +628,8 @@ pub fn import_player(
     // record leaves empty being empty afterwards.
     let whole = request.parts.len() == PARTS.len();
     hub.guests.update(i, |g| {
-        let (mut player, mut body, mut progress) = players.all(g.player).expect(NO_RECORD);
+        let (mut player, mut body, mut progress, mut mode) =
+            players.all(g.player).expect(NO_RECORD);
         let previous_effects = (!whole && request.parts.contains(&"effects"))
             .then(|| std::mem::take(&mut *progress.effects));
         if request.parts.contains(&"inventory") {
@@ -637,8 +645,22 @@ pub fn import_player(
         if request.parts.contains(&"ender_chest") {
             player.ender.iter_mut().for_each(|slot| *slot = None);
         }
-        playerdata::apply(g, player.reborrow(), &mut body, &mut progress, &level);
-        kept.restore(g, player, &mut body, &mut progress, &request.parts);
+        playerdata::apply(
+            g,
+            player.reborrow(),
+            &mut body,
+            &mut progress,
+            mode.reborrow(),
+            &level,
+        );
+        kept.restore(
+            g,
+            player,
+            &mut body,
+            &mut progress,
+            mode.reborrow(),
+            &request.parts,
+        );
         // What the request says of where the player stands wins over the record.
         let a = &request.arrival;
         if let Some(p) = a.position {
@@ -670,7 +692,7 @@ pub fn import_player(
         if whole && let Some(motion) = body.body.motion_mut() {
             motion.attributes.reset_to_supplier();
         }
-        g.apply_loaded_motion(&mut body, progress.as_ref(), whole);
+        g.apply_loaded_motion(&mut body, progress.as_ref(), mode.view(), whole);
     });
     // Everything the import changed reaches the client now, so that a proxy sees the
     // player as it will be; the player stays held until it is placed or dropped.

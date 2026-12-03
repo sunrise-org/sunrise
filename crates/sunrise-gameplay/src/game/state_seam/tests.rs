@@ -321,7 +321,7 @@ impl Hooks for TravelListener {
     fn level_load(&self, host: &mut dyn ServerHost, event: &mut mod_api::LevelLoadEvent<'_>) {
         if event.dimension == Dim::End.id() {
             assert_eq!(host.dimension(), Dim::End.id());
-            assert!(host.level(event.dimension).unwrap().in_place(host));
+            assert!(host.level(event.dimension).is_some());
             self.events.lock().unwrap().push("load");
         }
     }
@@ -385,15 +385,13 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             open_fixture_hub(game, lp);
             let out = add_player(game, A);
             let watcher = add_player(game, B);
+            let host = game.server.lan.as_ref().unwrap();
             game.server
-                .lan
-                .as_mut()
+                .players
+                .by_conn_mut(host, A)
                 .unwrap()
-                .hub
-                .update_guest(A, |guest| {
-                    guest.game_mode = 3;
-                })
-                .unwrap();
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Spectator);
             prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
             game.set_state_named(lp, HIT, "minecraft:end_portal", &[])
                 .unwrap();

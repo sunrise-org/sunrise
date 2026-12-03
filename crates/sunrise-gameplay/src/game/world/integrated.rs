@@ -899,12 +899,18 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The world options screen's state, read on the server.
-    pub(in crate::game::server_side) fn server_options(&self) -> ServerOptions {
+    pub(in crate::game::server_side) fn server_options(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> ServerOptions {
         let owner = self.server.serving.as_ref().map(|s| s.owner);
         let host = self.server.lan.as_ref();
         let personal_mode = host
             .and_then(|h| h.hub.guests.iter().find(|g| Some(g.uuid) == owner))
-            .map_or(self.common.level.mode(), |g| g.game_mode);
+            .map_or(self.common.level.mode(), |g| {
+                crate::game::lan_crafting::mode_record_view(&self.server.players, lp, g.player)
+                    .game_mode()
+            });
         let published = self.published_port();
         ServerOptions {
             default_mode: self.common.level.mode(),

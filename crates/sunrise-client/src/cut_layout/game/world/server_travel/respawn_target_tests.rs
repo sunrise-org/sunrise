@@ -82,10 +82,14 @@ fn a_broken_bed_gives_the_world_spawn_with_missing_respawn_block() {
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.level.world_spawn_angle = [45.0, 10.0];
-            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                g.respawn_elsewhere =
-                    Some((Dim::Overworld.id().into(), [5, 100, 5], 0.0, 0.0, false));
-            });
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            *game
+                .server
+                .players
+                .get_mut(key)
+                .unwrap()
+                .mode_parts()
+                .respawn_saved = Some((Dim::Overworld.id().into(), [5, 100, 5], 0.0, 0.0, false));
             light_the_world_spawn(game, lp);
             let target = respawn_target(game, lp).unwrap();
             assert_eq!(target.level, game.level(lp, Dim::Overworld.id()).unwrap());
@@ -108,13 +112,14 @@ fn no_respawn_point_gives_the_world_spawn() {
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             game.level.world_spawn_angle = [45.0, 10.0];
-            game.server
-                .lan
-                .as_mut()
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+            *game
+                .server
+                .players
+                .get_mut(key)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.respawn_elsewhere = None);
+                .mode_parts()
+                .respawn_saved = None;
             assert_eq!(
                 respawn_target(game, lp),
                 Err(RespawnTargetUnavailable::Loading),

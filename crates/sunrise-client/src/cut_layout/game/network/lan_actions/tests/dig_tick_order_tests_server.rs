@@ -5,7 +5,6 @@ use sunrise_gameplay::game::lan_actions::tick::dig_tick_order_tests::Observe;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::Dim;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::lan::guest::SPECTATOR;
 use {
     sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan,
     sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
@@ -186,9 +185,6 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                             player.loaded = true;
                             let spec = conn == 3;
                             let x = if spec { 15 } else { 5 + conn as i32 };
-                            if spec {
-                                player.game_mode = SPECTATOR;
-                            }
                             let pos = [x, 63, 8];
                             lp.common
                                 .lv
@@ -197,12 +193,13 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                                 .unwrap();
                             crate::cut_layout::game::server_side::native_entity_refs::tests::push_guest(game, player);
                             let host = game.server.lan.as_ref().unwrap();
-                            game.server
-                                .players
-                                .by_conn_mut(host, conn)
-                                .unwrap()
-                                .body_parts()
-                                .seed([f64::from(x) + 0.5, 64.0, 8.5]);
+                            let record = game.server.players.by_conn_mut(host, conn).unwrap();
+                            if spec {
+                                record
+                                    .mode_parts()
+                                    .set_mode(sunrise_core::game_mode::GameMode::Spectator);
+                            }
+                            record.body_parts().seed([f64::from(x) + 0.5, 64.0, 8.5]);
                             if spec {
                                 let guest = host.hub.guest(conn).unwrap();
                                 let read =

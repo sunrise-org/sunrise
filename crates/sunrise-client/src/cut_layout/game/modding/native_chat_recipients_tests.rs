@@ -125,8 +125,8 @@ fn join_guest(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> m
         2,
     );
     guest.placed = true;
-    guest.permission = 4;
     let server = &mut game.server;
+    server.players.get_mut(key).unwrap().server.permission = 4;
     server
         .players
         .get_mut(key)
@@ -696,12 +696,16 @@ fn guest_public_command_selectors_change_display_not_the_signed_body() {
                             .all(|row| row.2 == "waves to guest12")
                     );
                     asked.lock().unwrap().clear();
-                    game.server
+                    let key = game
+                        .server
                         .lan
-                        .as_mut()
+                        .as_ref()
                         .unwrap()
                         .hub
-                        .update_guest(12, |guest| guest.permission = 0);
+                        .guest(12)
+                        .unwrap()
+                        .player;
+                    game.server.players.get_mut(key).unwrap().server.permission = 0;
                     assert!(game.guest_message_command(lp, 12, "me waves to @s", None));
                     let C::DisguisedChat(chat) = packets(&second)
                         .find(|p| matches!(p, C::DisguisedChat(_)))

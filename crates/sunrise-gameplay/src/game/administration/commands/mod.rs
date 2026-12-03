@@ -2783,10 +2783,10 @@ pub(in crate::game) mod forced_respawn_tests {
                                 g.run_command(lp, "spawnpoint guest12 5 64 5 45 10")
                             }));
                             let config = game
-                                .command_guest(12)
+                                .command_guest_read(lp, 12)
                                 .unwrap()
-                                .respawn_elsewhere
-                                .as_ref()
+                                .mode
+                                .respawn_saved
                                 .and_then(RespawnConfig::from_saved)
                                 .unwrap();
                             assert!(config.forced);
@@ -2803,7 +2803,7 @@ pub(in crate::game) mod forced_respawn_tests {
                             let guest = game.command_guest_read(lp, 12).unwrap();
                             assert!(!guest.body.death.dead, "{block} at height {height}");
                             assert_eq!(
-                                guest.respawn_elsewhere.is_some(),
+                                guest.mode.respawn_saved.is_some(),
                                 allowed,
                                 "{block} at height {height}"
                             );

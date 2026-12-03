@@ -72,8 +72,8 @@ fn finish_hit_uses_registered_guest_context_and_restores_the_host() {
         guest.dimension = "minecraft:overworld".into();
         guest.placed = true;
         guest.loaded = true;
-        guest.permission = 4;
         let server = &mut game.server;
+        server.players.get_mut(key).unwrap().server.permission = 4;
         server.players.get_mut(key).unwrap().body_parts().seed([6.5, 200.0, 6.5]);
         server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
         let host_uuid = game.acting_player_uuid(lp);

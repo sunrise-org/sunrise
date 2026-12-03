@@ -1688,15 +1688,13 @@ fn a_drag_and_a_creative_clone_never_ask_the_pickup_rule() {
             let mut menu = prediction(&[(SHOWN, stone(5))], None);
             menu.creative = true;
             serve(game, lp, &menu);
+            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
             game.server
-                .lan
-                .as_mut()
+                .players
+                .get_mut(key)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |guest| {
-                    guest.game_mode = sunrise_sim::lan::guest::CREATIVE;
-                });
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Creative);
             menu.click(
                 &game.menu_env(
                     lp,

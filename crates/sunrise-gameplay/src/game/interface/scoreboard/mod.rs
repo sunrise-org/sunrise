@@ -946,11 +946,17 @@ impl crate::game::ServerGame<'_> {
 
 /// The host and guests that have entered the world, rebuilt from live state.
 #[cfg(test)]
-pub(in crate::game) fn local_tab_players(me: TabPlayer, guests: &[Guest]) -> Vec<TabPlayer> {
+pub(in crate::game) fn local_tab_players(
+    me: TabPlayer,
+    guests: &[Guest],
+    records: &impl sunrise_sim::lan::PlayerRecords,
+) -> Vec<TabPlayer> {
     let mut players = vec![me];
     players.extend(guests.iter().filter(|g| g.placed).map(|g| {
         let mut player = TabPlayer::new(g.uuid, &g.name);
-        player.game_mode = g.game_mode;
+        player.game_mode = records
+            .mode_view(g.player)
+            .map_or(0, |mode| mode.game_mode());
         player.latency = g.latency.load(std::sync::atomic::Ordering::Relaxed);
         player
     }));
@@ -1061,12 +1067,12 @@ pub(in crate::game) mod tab_list_tests {
         mpsc,
     };
     use sunrise_protocol::packets::configuration::ClientInformation;
-    use sunrise_sim::lan::{Joined, PlayerSender};
+    use sunrise_sim::lan::{Joined, PlayerSender, TestSlab};
 
-    fn guest(uuid: u128, name: &str) -> Guest {
+    fn guest(slab: &mut TestSlab, uuid: u128, name: &str) -> Guest {
         let (tx, _rx) = mpsc::channel();
         Guest::new(
-            sunrise_sim::lan::TestSlab::new().alloc(),
+            slab.alloc(),
             Joined {
                 conn: uuid as u32,
                 uuid,
@@ -1089,13 +1095,14 @@ pub(in crate::game) mod tab_list_tests {
     #[cfg(any())]
     fn lan_tab_list_tracks_join_and_disconnect() {
         let me = TabPlayer::new(1, PLAYER_NAME);
-        let mut guests = vec![guest(2, "Alex")];
-        let players = local_tab_players(me.clone(), &guests);
+        let mut slab = TestSlab::new();
+        let mut guests = vec![guest(&mut slab, 2, "Alex")];
+        let players = local_tab_players(me.clone(), &guests, &slab);
         assert_eq!(players.as_slice(), std::slice::from_ref(&me));
         assert!(!tab_list::visible(true, true, true, players.len(), false));
 
         guests[0].placed = true;
-        let players = local_tab_players(me.clone(), &guests);
+        let players = local_tab_players(me.clone(), &guests, &slab);
         assert_eq!(players.len(), 2);
         assert_eq!(players[0], me);
         assert_eq!(players[1].uuid, 2);
@@ -1104,7 +1111,7 @@ pub(in crate::game) mod tab_list_tests {
         assert!(!tab_list::visible(true, false, true, players.len(), false));
 
         guests.clear();
-        let players = local_tab_players(me, &guests);
+        let players = local_tab_players(me, &guests, &slab);
         assert_eq!(players.len(), 1);
         assert!(!tab_list::visible(true, true, true, players.len(), false));
         assert!(tab_list::visible(true, true, true, players.len(), true));
@@ -1117,12 +1124,16 @@ pub(in crate::game) mod tab_list_tests {
     #[test]
     fn lan_tab_list_reads_current_guest_state() {
         let me = TabPlayer::new(1, PLAYER_NAME);
-        let mut guests = vec![guest(2, "Alex"), guest(3, "Grumm")];
+        let mut slab = TestSlab::new();
+        let mut guests = vec![guest(&mut slab, 2, "Alex"), guest(&mut slab, 3, "Grumm")];
         for guest in &mut guests {
             guest.placed = true;
         }
-        guests[0].game_mode = sunrise_level::profile_lookup::SPECTATOR;
-        let players = local_tab_players(me.clone(), &guests);
+        slab.record_mut(guests[0].player)
+            .unwrap()
+            .mode_parts()
+            .set_mode(sunrise_core::game_mode::GameMode::Spectator);
+        let players = local_tab_players(me.clone(), &guests, &slab);
         assert_eq!(players.len(), 3);
         assert_eq!(
             players[1].game_mode,
@@ -1135,10 +1146,13 @@ pub(in crate::game) mod tab_list_tests {
         );
         assert_eq!(players[2].name, "Grumm");
 
-        guests[0].game_mode = 1;
+        slab.record_mut(guests[0].player)
+            .unwrap()
+            .mode_parts()
+            .set_mode(sunrise_core::game_mode::GameMode::Creative);
         guests[0].latency.store(123, Ordering::Relaxed);
         guests.remove(1);
-        let players = local_tab_players(me, &guests);
+        let players = local_tab_players(me, &guests, &slab);
         assert_eq!(players.len(), 2);
         assert_eq!(players[1].game_mode, 1);
         assert_eq!(players[1].latency, 123);

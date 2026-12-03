@@ -1,5 +1,7 @@
 use super::*;
-use crate::game::server_side::players::{ServerPlayersRef, turn_body_parts, turn_body_view};
+use crate::game::server_side::players::{
+    ServerPlayersRef, turn_body_parts, turn_body_view, turn_mode_view,
+};
 use crate::game::server_side::{Players, ServerPlayers, ServerTurn};
 use sunrise_sim::lan::guest::Guest;
 use sunrise_sim::lan::{
@@ -62,6 +64,8 @@ struct TurnBaseline {
     sprinting: bool,
     vehicle: Option<u32>,
     teleports: i32,
+    mode: GameMode,
+    abilities: sunrise_sim::lan::abilities::PlayerAbilities,
 }
 
 impl TurnBaseline {
@@ -75,6 +79,8 @@ impl TurnBaseline {
             sprinting: body.sprinting(),
             vehicle: lp.common.pl.riding,
             teleports,
+            mode: lp.common.pl.mode,
+            abilities: lp.common.pl.abilities,
         }
     }
 
@@ -359,12 +365,13 @@ impl crate::game::ServerGame<'_> {
                     .unwrap_or(0) as i32
             });
         let carry_before = at_rest.filter(|_| fresh).map(|b| b.carry.clone());
-        if fresh && let Some((_, mut body, progress)) = self.server.players.all(player_key) {
+        if fresh && let Some((_, mut body, progress, mode)) = self.server.players.all(player_key) {
             super::guest_body::initialize(
                 self.common.motion,
                 &host.hub.guests[i],
                 &mut body,
                 progress.as_ref(),
+                mode.view(),
             );
         }
         // Refusal must leave canonical records and loan state untouched.
@@ -394,10 +401,8 @@ impl crate::game::ServerGame<'_> {
         self.server.lan_guest_swaps.push(conn);
         // `ServerPlayer.permissions()`: the guest's own command level for its
         // turn, so game-master checks see it (not the host's).
-        let permission = std::mem::replace(
-            &mut self.common.ui.registries.permission,
-            host.hub.guests[i].permission,
-        );
+        let permission =
+            std::mem::replace(&mut self.common.ui.registries.permission, lp.pl.permission);
         // The guest's boxes are in the game's place and the outer player's in its slot.
         let (outer_reach, swings, host_ender) = {
             let outer = outer_of(&mut self.server.players);
@@ -466,8 +471,8 @@ impl crate::game::ServerGame<'_> {
             }
             let g = &host.hub.guests[i];
             let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
-            let abilities = g.abilities;
-            let spectator = g.spectator();
+            let abilities = lp.common.pl.abilities;
+            let spectator = turn_mode_view(&lp.common.pl, &lp.pl).spectator();
             // `ServerPlayer.isInvulnerableTo`'s connection term, as of now.
             let client_loaded = g.client_loaded(turn_body_view(&lp.common.pl, &lp.pl));
             let motion = lp
@@ -506,15 +511,14 @@ impl crate::game::ServerGame<'_> {
             }
             reach(&mut stage, Setup::OuterOut);
             let g = &host.hub.guests[i];
-            let eye = g.eye_height(turn_body_view(&lp.common.pl, &lp.pl));
+            let eye = g.eye_height(
+                turn_body_view(&lp.common.pl, &lp.pl),
+                turn_mode_view(&lp.common.pl, &lp.pl),
+            );
             lp.common.pl.eye = eye as f32;
-            lp.pl.acting_abilities = Some(g.abilities);
             // Until the reach is worked out below, the turn sees the outer player's.
             (lp.common.pl.entity_reach, lp.common.pl.block_reach) = outer_reach;
-            let (game_mode, guest_previous) = (g.game_mode, g.previous_game_mode);
-            self.set_mode_raw(lp, game_mode);
             self.common.sync_main_hand(&mut lp.common);
-            lp.common.pl.previous_mode = guest_previous.map(crate::game::game_mode::mode_from_id);
             // The host's held keys stay theirs: the guest holds only sneak, and a
             // screen the guest opens (`keys.clear()`) leaves the host walking.
             let sneaking = lp.pl.presence.sneaking;
@@ -553,15 +557,11 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_mut() else {
                 unreachable!("LanHost dropped inside a guest turn; closes are deferred");
             };
-            let g = &host.hub.guests[i];
             lp.common.pl.station = None;
-            // The guest's bed, sleep counter and respawn point; the host's
-            // respawn point, anchor and action bar stay theirs.
-            lp.common.pl.sleeping = g.bed;
-            lp.common.pl.sleep_timer = g.sleep_timer;
-            lp.common.pl.spawn = g.spawn.map(|s| Vec3::new(s[0], s[1], s[2]));
-            lp.pl.respawn_config = g
-                .respawn_elsewhere
+            // The live anchor point of the guest's saved respawn; the host's stays theirs.
+            lp.pl.respawn_config = lp
+                .pl
+                .respawn_saved
                 .as_ref()
                 .and_then(RespawnConfig::from_saved);
             let simulated = host.hub.guests[i].participates_in_player_simulation();
@@ -579,7 +579,6 @@ impl crate::game::ServerGame<'_> {
             reach(&mut stage, Setup::OuterLoaned);
             lp.common.pl.adv_loaded = true;
             lp.pl.lan_acting = Some(conn);
-            lp.pl.lan_acting_permission = Some(g.permission);
             lp.pl.lan_acting_entity = Some(g.entity_id as u32);
             lp.pl.lan_acting_spawn_protection = spawn_protection;
             lp.pl.lan_acting_name = Some(g.name.clone());
@@ -838,10 +837,8 @@ impl crate::game::ServerGame<'_> {
             .then_some(guest_table)
             .flatten();
         let opened_station = lp.common.pl.station.take();
-        let bed = lp.common.pl.sleeping;
-        let guest_sleep_timer = lp.common.pl.sleep_timer;
-        let guest_spawn = lp.common.pl.spawn.map(|s| [s.x, s.y, s.z]);
-        let guest_respawn = lp.pl.respawn_config.take();
+        lp.pl.respawn_saved =
+            RespawnConfig::kept(lp.pl.respawn_saved.take(), lp.pl.respawn_config.take());
         self.common.level.spawn = level_spawn;
         let guest_vehicle = lp.common.pl.riding;
         let crate::game::server_side::acting_state::ServerPendingGuestUi {
@@ -850,9 +847,7 @@ impl crate::game::ServerGame<'_> {
             command_block: guest_command_block,
             mount: guest_mount,
         } = self.server_replace_pending_guest_ui(lp, Default::default());
-        let new_mode = self.common.mode_id(&lp.common);
-        let turn_previous = lp.common.pl.previous_mode;
-        let turn_abilities = lp.pl.acting_abilities.take();
+        let turn_mode = lp.common.pl.mode;
         // ServerPlayer.removeVehicle: the player who got out hears who still rides the vehicle,
         // in their order (`ClientboundSetPassengersPacket(oldVehicle)`), not an empty list.
         let baseline = baseline.expect("a turn that ran its action captured its baseline");
@@ -891,13 +886,6 @@ impl crate::game::ServerGame<'_> {
             let left_vehicle = baseline.vehicle.filter(|_| guest_vehicle.is_none());
             if guest_vehicle.is_none() {
                 g.vehicle_good = None;
-            }
-            let fell_asleep = bed.is_some() && g.bed.is_none();
-            (g.bed, g.sleep_timer, g.spawn) = (bed, guest_sleep_timer, guest_spawn);
-            g.respawn_elsewhere = RespawnConfig::kept(g.respawn_elsewhere.take(), guest_respawn);
-            g.sleeping = g.bed.is_some();
-            if fell_asleep {
-                g.woke_from = None;
             }
             swap_book(&mut self.common.level, &mut lp.pl.data);
             self.common.level.player_impulse_grace = grace;
@@ -1022,28 +1010,15 @@ impl crate::game::ServerGame<'_> {
                 }
                 None => {}
             }
-            let g = &host.hub.guests[i];
-            if new_mode != g.game_mode {
-                let guest_conn = g.conn;
-                host.hub.set_game_mode(
-                    guest_conn,
-                    new_mode,
-                    &lp.common.lv.world,
-                    Some(self.common.collision),
-                    &mut players,
-                );
-            }
-            // The turn's previous mode as `Game::set_mode` kept it: the mode left by its last change.
-            host.hub.guests.update(i, |g| {
-                g.previous_game_mode = turn_previous.map(GameMode::id);
-                // The turn's abilities: the mode change's flags first, then a mod's writes, as in vanilla.
-                if let Some(now) = turn_abilities
-                    && now != g.abilities
-                {
-                    g.abilities = now;
-                    g.send(&g.abilities_packet());
-                }
-            });
+            // The mode change's flags first, then a mod's writes, as in vanilla.
+            host.hub.apply_game_mode_transition(
+                conn,
+                (baseline.mode, baseline.abilities),
+                turn_mode,
+                &lp.common.lv.world,
+                Some(self.common.collision),
+                &mut players,
+            );
             let guest_dead = self
                 .server
                 .players
@@ -1339,16 +1314,6 @@ impl crate::game::ServerGame<'_> {
             .definition(source)
             .map_or("minecraft:generic", |d| d.name.as_str());
         host.hub.damage_event(id, kind, None, None, at, &players);
-    }
-
-    /// The game mode fields without `set_mode`'s side effects on the host.
-    pub(in crate::game) fn set_mode_raw(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        id: i32,
-    ) {
-        lp.common.pl.mode = crate::game::game_mode::mode_from_id(id);
-        lp.common.pl.creative = lp.common.pl.mode == GameMode::Creative;
     }
 
     /// `LivingEntity.playHurtSound` for a guest: the server's `Entity.playSound`

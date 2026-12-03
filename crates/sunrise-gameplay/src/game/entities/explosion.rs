@@ -2309,7 +2309,7 @@ impl crate::game::ServerGame<'_> {
             // tryAwardExperience checks the TNT owner's own abilities.
             let award = match lp.pl.combat.0.blast_guest {
                 Some(conn) => self
-                    .command_guest(conn)
+                    .command_guest_read(lp, conn)
                     .is_some_and(|g| !g.creative() && !g.spectator()),
                 None => {
                     lp.pl.combat.0.blast_owner_player

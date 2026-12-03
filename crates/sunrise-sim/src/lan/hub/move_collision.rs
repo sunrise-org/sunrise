@@ -3,7 +3,7 @@
 //! player are the same boxes its client moves it through.
 use super::{Guest, Hub, TickCtx};
 use crate::entity_solids::{Mover as Rule, Side, Solids};
-use crate::lan::{BodyPartsRef, PlayerBodies, player_parts::NO_RECORD};
+use crate::lan::{BodyPartsRef, ModePartsRef, PlayerBodies, player_parts::NO_RECORD};
 use crate::{
     collisions::{EntityCollisions, SceneCollisions},
     items::ItemStack,
@@ -91,8 +91,9 @@ impl Hub {
         let g = &self.guests[i];
         let held = players.view(g.player).expect(NO_RECORD).main_hand();
         let body = players.body_view(g.player).expect(NO_RECORD);
+        let mode = players.mode_view(g.player).expect(NO_RECORD);
         let movement = Vec3::new(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-        let d = g.dimensions(body);
+        let d = g.dimensions(body, mode);
         let half = f64::from(d.width) / 2.0;
         let bounds = Aabb::new(
             Vec3::new(from[0] - half, from[1], from[2] - half),
@@ -136,6 +137,7 @@ impl Hub {
         &self,
         g: &Guest,
         body: BodyPartsRef<'_>,
+        mode: ModePartsRef<'_>,
         from: [f64; 3],
         to: [f64; 3],
         out: &mut Vec<Aabb>,
@@ -144,7 +146,7 @@ impl Hub {
         if self.move_solids.is_empty() {
             return;
         }
-        let d = g.dimensions(body);
+        let d = g.dimensions(body, mode);
         let half = f64::from(d.width) / 2.0;
         let at = |p: [f64; 3]| {
             Aabb::new(
@@ -207,7 +209,8 @@ impl Hub {
         let Some(binding) = ctx.collision else {
             return (false, false, false);
         };
-        if g.spectator() || g.sleeping {
+        let mode = players.mode_view(g.player).expect(NO_RECORD);
+        if mode.spectator() || mode.is_sleeping() {
             return (false, false, false);
         }
         // The solid entities (`Entity.collide`'s `getEntityCollisions`) meeting the move's swept
@@ -217,7 +220,7 @@ impl Hub {
         let held = players.view(g.player).expect(NO_RECORD).main_hand();
         let body = players.body_view(g.player).expect(NO_RECORD);
         let mut entities = self.move_boxes.lock().unwrap_or_else(|e| e.into_inner());
-        self.solid_boxes(g, body, from, to, &mut entities);
+        self.solid_boxes(g, body, mode, from, to, &mut entities);
         let mut scene = EntityCollisions {
             blocks: SceneCollisions {
                 world: ctx.world,
@@ -249,13 +252,14 @@ impl Hub {
             // A move with no exclusions pays this one check.
             if body.presence.collision_exclusions.is_empty() {
                 return check_move(
-                    g, body, held, from, to, requested, movement, overridden, &mut scene,
+                    g, body, mode, held, from, to, requested, movement, overridden, &mut scene,
                 );
             }
             let boxes = body.presence.collision_exclusions.boxes();
             check_move(
                 g,
                 body,
+                mode,
                 held,
                 from,
                 to,
@@ -329,6 +333,7 @@ where
 fn check_move<W>(
     g: &Guest,
     body: BodyPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     held: Option<&ItemStack>,
     from: [f64; 3],
     to: [f64; 3],
@@ -342,7 +347,7 @@ where
 {
     // getBoundingBox: the box of the body's pose (swimming and crawling
     // are 0.6 tall), so a swimmer under a ceiling isn't sent back.
-    let d = g.dimensions(body);
+    let d = g.dimensions(body, mode);
     let (half, height) = (f64::from(d.width) / 2.0, f64::from(d.height));
     let at = |p: [f64; 3]| {
         Aabb::new(
@@ -368,7 +373,7 @@ where
     // the unobstructed-start check below - belong to the distance test alone
     // (review round 1): an overridden move is refused for a creative guest
     // and from an obstructed start too.
-    let moved_wrongly = !g.creative()
+    let moved_wrongly = !mode.creative()
         && done.is_some_and(|done| {
             let (dx, dz) = (requested.x - done.x, requested.z - done.z);
             dx * dx + dz * dz > 0.0625

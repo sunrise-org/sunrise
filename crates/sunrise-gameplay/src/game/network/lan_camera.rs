@@ -11,7 +11,7 @@ pub(in crate::game) use sunrise_gameplay::lan::guest_rules::{
     CameraExtra, GuestCamera, camera_ends,
 };
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::lan::PlayerBodies as _;
+use sunrise_sim::lan::{PlayerBodies as _, PlayerRecords as _};
 
 impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.isAlive` of the camera, with where it is and how it
@@ -114,7 +114,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(g) = host.hub.guests.iter().find(|g| g.entity_id == id) {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             let dead = players.body_view(g.player).expect(NO_RECORD).death.dead;
-            return !g.spectator() && !dead;
+            return !players.mode_view(g.player).expect(NO_RECORD).spectator() && !dead;
         }
         if self.camera_extra(lp, id).is_some() {
             return true;
@@ -168,7 +168,11 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let g = &host.hub.guests[gi];
-        if !g.loaded || !g.spectator() {
+        let spectator = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .mode_view(g.player)
+            .expect(NO_RECORD)
+            .spectator();
+        if !g.loaded || !spectator {
             return;
         }
         let conn = g.conn;
@@ -348,16 +352,18 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let g = &host.hub.guests[gi];
-        let sneaking = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let sneaking = players
             .body_view(g.player)
             .expect(NO_RECORD)
             .presence
             .sneaking;
+        let spectator = players.mode_view(g.player).expect(NO_RECORD).spectator();
         let state = self.camera_state(lp, camera.id);
         if camera_ends(
             state.is_some(),
             sneaking,
-            g.spectator(),
+            spectator,
             g.teleport_counter != camera.teleports,
         ) {
             self.guest_set_camera(lp, gi, None);

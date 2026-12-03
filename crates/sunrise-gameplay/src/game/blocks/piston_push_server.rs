@@ -885,7 +885,7 @@ impl crate::game::ServerGame<'_> {
                     host.hub.guests.iter().find(|g| g.conn == conn)?,
                     &players,
                 )?;
-                if g.body.death.dead || g.game_mode == 3 {
+                if g.body.death.dead || g.spectator() {
                     return None;
                 }
                 let p = g.position();

@@ -1584,12 +1584,6 @@ pub trait Side:
     fn lan_guest_swaps(&self) -> &[u32] {
         &[]
     }
-    fn acting_abilities(
-        &self,
-        _lp: &crate::game::Turn<Self::TurnSide>,
-    ) -> Option<sunrise_sim::lan::abilities::PlayerAbilities> {
-        None
-    }
     fn native_command_filter(&self) -> bool {
         false
     }
@@ -1731,6 +1725,8 @@ pub struct CommonPlayer {
     pub creative: bool,
     /// The game mode; `creative` mirrors `mode == Creative`.
     pub mode: sunrise_command::args::GameMode,
+    /// `Player.getAbilities()`; the body's flight flags follow it.
+    pub abilities: sunrise_sim::lan::abilities::PlayerAbilities,
     /// Item being used (eaten): hotbar slot and ticks used.
     pub using: Option<(usize, u32)>,
     /// `getUseDuration` at the use's start, as a mod left it (`game/items/item_use.rs`).
@@ -1818,6 +1814,7 @@ impl Default for CommonPlayer {
             use_delay: Default::default(),
             creative: Default::default(),
             mode: sunrise_command::args::GameMode::Survival,
+            abilities: Default::default(),
             using: Default::default(),
             use_duration: Default::default(),
             use_start: Default::default(),
@@ -3856,6 +3853,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             use_delay: 0,
             creative,
             mode,
+            abilities: Default::default(),
             using: None,
             use_duration: 0,
             use_start,

@@ -3,7 +3,7 @@ use crate::game::server_side::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::{LevelGone, Return};
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use crate::game::{commands::Target, server_travel::SpawnAction};
-use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerProgress as _};
+use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerProgress as _, PlayerRecords as _};
 
 impl crate::game::ServerGame<'_> {
     /// Where a guest stands and whether it sneaks, from its record.
@@ -100,13 +100,17 @@ impl crate::game::ServerGame<'_> {
             .and_then(|c| c.killing_blow())
             .unwrap_or_else(|| ("minecraft:player_attack".into(), None));
         let g = &host.hub.guests[gi];
+        let game_mode = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .mode_view(g.player)
+            .expect(NO_RECORD)
+            .game_mode();
         let view = sunrise_sim::advancements::EntityView {
             kind: "minecraft:player".into(),
             position: at,
             sneaking: self.guest_stance(lp, g).1,
             input_sneak: g.input & 32 != 0,
             gamemode: Some(
-                match g.game_mode {
+                match game_mode {
                     1 => "creative",
                     2 => "adventure",
                     3 => "spectator",
@@ -349,7 +353,7 @@ impl crate::game::ServerGame<'_> {
                     read.body.body.position(),
                     read.eye_height(),
                     read.progress.experience,
-                    g.game_mode == SPECTATOR,
+                    read.spectator(),
                 )
             };
             let last_death = Some((g.dimension.clone(), at.map(|v| v.floor() as i32)));
@@ -660,11 +664,16 @@ impl crate::game::ServerGame<'_> {
         copy_spawn: bool,
         missing: bool,
     ) {
-        let Some(old) = self.command_guest(conn) else {
+        let Some(key) = self.command_guest(conn).map(|g| g.player) else {
             return;
         };
-        let old_spawn = old.spawn;
-        let old_saved = old.respawn_elsewhere.clone();
+        let (old_spawn, old_saved) = {
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let Some(old) = players.mode_view(key) else {
+                return;
+            };
+            (old.spawn, old.respawn_saved.cloned())
+        };
         let old_config = old_saved.as_ref().and_then(RespawnConfig::from_saved);
         if let Some(host) = self.server.lan.as_ref()
             && let Some(play) = self.server.players.by_conn_mut(host, conn)
@@ -683,7 +692,7 @@ impl crate::game::ServerGame<'_> {
             conn,
             to.dim,
             was_death,
-            |g, player, body, progress| {
+            |g, player, body, progress, mode| {
                 let previous = body.body.take();
                 let food = (!was_death)
                     .then(|| previous.as_ref().map(|old| old.health.food))
@@ -710,15 +719,15 @@ impl crate::game::ServerGame<'_> {
                     let max_health = made.max_health();
                     body.body.set_health(max_health);
                 }
-                g.spawn = None;
-                g.respawn_elsewhere = None;
+                *mode.spawn = None;
+                *mode.respawn_saved = None;
                 if was_death {
                     body.death.dead = false;
                     body.death.death_canceled = false;
                     body.death.death_time = 0;
                     body.body.set_food(20, 5.0);
                     let mut xp = *progress.experience;
-                    let keep_inventory = keep_inventory_rule || g.game_mode == SPECTATOR;
+                    let keep_inventory = keep_inventory_rule || mode.mode() == GameMode::Spectator;
                     if !keep_inventory {
                         player.items.inventory.fill(None);
                         player.items.armor.fill(None);
@@ -735,7 +744,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(food) = food {
                     body.body.set_food(food.food, food.saturation);
                 }
-                g.apply_loaded_motion(body, progress.as_ref(), false);
+                g.apply_loaded_motion(body, progress.as_ref(), mode.view(), false);
                 if let Some(motion) = body.body.motion_mut() {
                     if let Some(food) = food {
                         // Exhaustion and the heal timer ride along; food and saturation are already set.
@@ -762,31 +771,26 @@ impl crate::game::ServerGame<'_> {
                     legacy.map(|at| {
                         RespawnConfig::forced(
                             Dim::Overworld,
-                            at.map(|c| c.floor() as i32),
+                            at.components().map(|c| c.floor() as i32),
                             0.0,
                             0.0,
                         )
                     })
                 });
-                let accepted = game.as_player(lp, conn, |g, lp| {
+                game.as_player(lp, conn, |g, lp| {
                     if !g.set_respawn_point(lp, config) {
-                        return false;
+                        return;
                     }
                     // Keep the save's legacy point as a literal position, not a block lookup.
-                    if let Some([x, y, z]) = legacy {
-                        lp.common.pl.spawn = Some(Vec3::new(x, y, z));
+                    if let Some(at) = legacy {
+                        lp.common.pl.spawn = Some(at);
                         lp.pl.respawn_config = None;
                     }
-                    true
-                });
-                if accepted == Some(true)
-                    && config.is_none()
-                    && let Some(host) = game.server.lan.as_mut()
-                {
                     // A config in a missing dimension is preserved in the save.
-                    host.hub
-                        .update_guest(conn, |g| g.respawn_elsewhere = old_saved);
-                }
+                    if config.is_none() {
+                        lp.pl.respawn_saved = old_saved;
+                    }
+                });
             },
         ) {
             return;
@@ -866,11 +870,12 @@ impl crate::game::ServerGame<'_> {
                 )
             });
         } else {
-            if let Some(config) = self
-                .command_guest(conn)
-                .and_then(|g| g.respawn_elsewhere.as_ref())
-                .and_then(RespawnConfig::from_saved)
-            {
+            if let Some(config) = self.command_guest(conn).and_then(|g| {
+                ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                    .mode_view(g.player)?
+                    .respawn_saved
+                    .and_then(RespawnConfig::from_saved)
+            }) {
                 // PlayerList.respawn uses Level.getBlockState, which loads the saved point's
                 // column to FULL (unless it is outside the level's addressable bounds).
                 let origin = self.origin(lp);
@@ -920,11 +925,16 @@ impl crate::game::ServerGame<'_> {
             let Some(guest) = self.command_guest(conn) else {
                 return;
             };
-            let from = crate::game::game_mode::mode_from_id(guest.game_mode);
+            let (uuid, name, key) = (guest.uuid, guest.name.clone(), guest.player);
+            let Some(from) = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                .mode_view(key)
+                .map(|mode| mode.mode)
+            else {
+                return;
+            };
             if !self.common.level.hardcore || from == GameMode::Spectator {
                 return;
             }
-            let (uuid, name) = (guest.uuid, guest.name.clone());
             let (mut cancel, mut to) = (false, GameMode::Spectator);
             self.native_player_game_mode_changed(lp, uuid, &name, from, &mut to, &mut cancel);
             if !cancel

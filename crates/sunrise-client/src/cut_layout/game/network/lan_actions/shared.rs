@@ -350,7 +350,11 @@ let player = sunrise_sim::lan::PlayerSlab::allocate(
             game.server.lan.as_mut().unwrap().hub.guests[0].placed
                 && game.server.lan.as_mut().unwrap().hub.guests[0].loaded
         );
-        assert_eq!(game.server.lan.as_mut().unwrap().hub.guests[0].game_mode, 0);
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        assert_eq!(
+            game.server.players.get(key).unwrap().mode_view().mode,
+            sunrise_core::game_mode::GameMode::Survival
+        );
         let mut planks = ItemStack::new("minecraft:oak_planks", 5);
         planks.data_mut().set_other(
             "minecraft:use_cooldown",

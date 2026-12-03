@@ -2,7 +2,7 @@
 //! player state (inventory, health, game mode) that the host's gameplay code
 //! operates on when it acts for them.
 use super::{
-    BodyParts, BodyPartsRef, GuestRead, HealthApply, Joined, PlayerKey, PlayerParts,
+    BodyParts, BodyPartsRef, GuestRead, HealthApply, Joined, ModePartsRef, PlayerKey, PlayerParts,
     PlayerPartsRef, PlayerSender, ProgressPartsRef, entity::Tracker,
 };
 use crate::item_sync::net_stack::network_stack_projecting;
@@ -239,31 +239,13 @@ pub struct Guest {
     /// (back to `None`) at an accepted move, the teleport's ack, a passenger or
     /// vehicle move, a camera change and a placement.
     pub held_ticket_chunk: Option<(i32, i32)>,
-    pub game_mode: i32,
-    /// `previousPlayerGameType`: the mode left last, which the game mode
-    /// switcher goes back to; none until the mode first changes.
-    pub previous_game_mode: Option<i32>,
-    /// The permission level (0 none, 2 game masters, 4 owners).
-    pub permission: u8,
     /// The last `ServerboundPlayerInputPacket` flags (forward 1, backward 2,
     /// left 4, right 8, jump 16, shift 32, sprint 64).
     pub input: u8,
     /// `ServerGamePacketListenerImpl.lastGoodX/Y/Z` of the vehicle it controls.
     pub vehicle_good: Option<[f64; 3]>,
-    pub sleeping: bool,
-    /// The bed (its head) the player sleeps in (`LivingEntity.getSleepingPos`),
-    /// `Player.sleepCounter`, and the bed last told to the player itself.
-    pub bed: Option<[i32; 3]>,
-    pub woke_from: Option<[i32; 3]>,
-    pub sleep_timer: i32,
+    /// The bed last told to the player itself.
     pub sent_bed: Option<[i32; 3]>,
-    /// Where the player respawns (a bed's spot; `ServerPlayer.respawnConfig`),
-    /// None for the world spawn.
-    pub spawn: Option<[f64; 3]>,
-    /// A block-resolved personal respawn point: its dimension, block, yaw,
-    /// pitch and whether it is forced, as the player's save keeps it
-    /// (`respawn`).
-    pub respawn_elsewhere: Option<(String, [i32; 3], f32, f32, bool)>,
     /// Pending ClientboundPlayerPositionPacket id; movement is ignored until
     /// the client accepts it (ServerGamePacketListenerImpl.awaitingPositionFromClient).
     pub awaiting_teleport: Option<(i32, [f64; 3])>,
@@ -462,9 +444,6 @@ pub struct Guest {
     /// saves neither its player file nor its records, since the other server has the
     /// player now.
     pub released: bool,
-    /// `Player.getAbilities`: set from the game mode when it changes, and
-    /// written by server mods. Saved with the player.
-    pub abilities: super::abilities::PlayerAbilities,
     /// The level the player is in (`ServerPlayer.level().dimension()`): the
     /// hub's level passes only reach the players in theirs.
     pub dimension: String,
@@ -513,11 +492,11 @@ impl<'a> LiveGuestView<'a> {
             uuid: row.uuid,
             position: guest.body.body.position(),
             eye_height: motion.map_or_else(
-                || row.eye_height(guest.body),
+                || row.eye_height(guest.body, guest.mode),
                 |m| f64::from(m.dimensions.eye_height),
             ),
-            creative: row.creative(),
-            spectator: row.spectator(),
+            creative: guest.mode.creative(),
+            spectator: guest.mode.spectator(),
             motion,
             inventory: guest.player.items.inventory,
             selected: guest.player.selected,
@@ -833,18 +812,9 @@ impl Guest {
             brand: j.brand,
             recipe_sync: Default::default(),
             held_ticket_chunk: None,
-            game_mode: SURVIVAL,
-            previous_game_mode: None,
-            permission: 0,
             input: 0,
             vehicle_good: None,
-            sleeping: false,
-            bed: None,
-            woke_from: None,
-            sleep_timer: 0,
             sent_bed: None,
-            spawn: None,
-            respawn_elsewhere: None,
             awaiting_teleport: None,
             landing: false,
             tp_held: false,
@@ -924,7 +894,6 @@ impl Guest {
             arrival_recentered: false,
             quiet_leave: false,
             released: false,
-            abilities: Default::default(),
             dimension: "minecraft:overworld".into(),
             menu: None,
             next_window: 0,
@@ -938,10 +907,6 @@ impl Guest {
             scoreboard_synced: false,
             personal_sidebar: None,
         }
-    }
-    /// `ServerPlayer.onUpdateAbilities`: the guest's abilities, speeds included.
-    pub fn abilities_packet(&self) -> play::Clientbound {
-        play::Clientbound::PlayerAbilities(self.abilities.packet())
     }
     pub fn send(&self, packet: &play::Clientbound) {
         if !self.participates_online() {
@@ -1092,9 +1057,11 @@ impl Guest {
         &mut self,
         body: &mut BodyParts<'_>,
         progress: ProgressPartsRef<'_>,
+        mode: ModePartsRef<'_>,
         reload_attributes: bool,
     ) {
-        let spectator = self.spectator();
+        let spectator = mode.spectator();
+        let abilities = mode.abilities;
         let BodyParts {
             body: cell,
             yaw,
@@ -1108,7 +1075,7 @@ impl Guest {
         if let Some(saved) = carry.loaded_body.take() {
             saved.apply(motion);
             if reload_attributes {
-                motion.set_walking_speed_base(self.abilities.walking_speed);
+                motion.set_walking_speed_base(abilities.walking_speed);
                 motion.apply_saved_attributes(
                     progress
                         .data
@@ -1127,10 +1094,10 @@ impl Guest {
         motion.pitch = **pitch;
         motion.spectator = spectator;
         motion.local_spectator = spectator;
-        motion.may_fly = self.abilities.may_fly;
-        motion.flying = self.abilities.flying;
-        motion.flying_speed = self.abilities.flying_speed;
-        motion.invulnerable = self.abilities.invulnerable || self.handover.is_some();
+        motion.may_fly = abilities.may_fly;
+        motion.flying = abilities.flying;
+        motion.flying_speed = abilities.flying_speed;
+        motion.invulnerable = abilities.invulnerable || self.handover.is_some();
         let mut status = progress.effects.status();
         status.protection = std::mem::take(&mut motion.status.protection);
         motion.status = status;
@@ -1166,31 +1133,17 @@ impl Guest {
         let at = body.body.position();
         ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
     }
-    pub fn creative(&self) -> bool {
-        self.game_mode == CREATIVE
-    }
     /// ServerGamePacketListenerImpl.hasClientLoaded: not dead (waitingForRespawn) and
     /// loaded, or waited for long enough. Until then the player's actions are ignored.
     pub fn client_loaded(&self, body: BodyPartsRef<'_>) -> bool {
         !body.death.dead && self.load_timeout == 0
     }
-    /// `ServerPlayerGameMode.changeGameModeForPlayer`: the mode left becomes
-    /// the previous one; the mode already in use changes nothing.
-    pub fn change_game_mode(&mut self, mode: i32) {
-        if mode != self.game_mode {
-            self.previous_game_mode = Some(self.game_mode);
-            self.game_mode = mode;
-        }
-    }
-    pub fn spectator(&self) -> bool {
-        self.game_mode == SPECTATOR
-    }
     /// Whether `EntityGetter.isUnobstructed` counts this player: not a spectator
     /// (`EntitySelector.NO_SPECTATORS`) and not removed. A dead player stays in
     /// the level, and blocks building, until `LivingEntity.tickDeath` removes it
     /// at its twentieth death tick ([`Self::body_present`]).
-    pub fn blocks_building(&self, body: BodyPartsRef<'_>) -> bool {
-        self.body_present(body) && !self.spectator()
+    pub fn blocks_building(&self, body: BodyPartsRef<'_>, mode: ModePartsRef<'_>) -> bool {
+        self.body_present(body) && !mode.spectator()
     }
     /// Its client's `minecraft:brand` is Sunrise's: it reads the protocol's
     /// extensions, such as a native mod's particle (`Particle::sunrise_only`).
@@ -1202,14 +1155,14 @@ impl Guest {
     /// body's own pose (`Entity.getPose`) once its server tick has run
     /// (swimming, crawling, crouching); else crouching while the shift key is
     /// held and it isn't flying.
-    pub fn pose(&self, body: BodyPartsRef<'_>) -> Pose {
-        if self.sleeping {
+    pub fn pose(&self, body: BodyPartsRef<'_>, mode: ModePartsRef<'_>) -> Pose {
+        if mode.is_sleeping() {
             Pose::Sleeping
         } else if body.body.fall_flying() {
             Pose::FallFlying
         } else if let Some(m) = body.body.motion() {
             m.pose
-        } else if body.presence.sneaking && !self.abilities.flying {
+        } else if body.presence.sneaking && !mode.abilities.flying {
             Pose::Crouching
         } else {
             Pose::Standing
@@ -1218,8 +1171,8 @@ impl Guest {
     /// `Avatar.POSES` for the guest's pose, with its scale attribute: also for
     /// a pose the client has announced (gliding) before the body's own tick
     /// has taken it.
-    pub fn dimensions(&self, body: BodyPartsRef<'_>) -> Dimensions {
-        let pose = self.pose(body);
+    pub fn dimensions(&self, body: BodyPartsRef<'_>, mode: ModePartsRef<'_>) -> Dimensions {
+        let pose = self.pose(body, mode);
         match body.body.motion() {
             Some(m) if m.pose == pose => m.dimensions,
             Some(m) => pose.dimensions(m.scale),
@@ -1227,28 +1180,34 @@ impl Guest {
         }
     }
     /// `Entity.getBoundingBox`.
-    pub fn bounds(&self, body: BodyPartsRef<'_>) -> Aabb {
+    pub fn bounds(&self, body: BodyPartsRef<'_>, mode: ModePartsRef<'_>) -> Aabb {
         let [x, y, z] = body.body.position();
-        let d = self.dimensions(body);
+        let d = self.dimensions(body, mode);
         let half = f64::from(d.width) / 2.0;
         Aabb::new(
             Vec3::new(x - half, y, z - half),
             Vec3::new(x + half, y + f64::from(d.height), z + half),
         )
     }
-    pub fn eye_height(&self, body: BodyPartsRef<'_>) -> f64 {
-        f64::from(self.dimensions(body).eye_height)
+    pub fn eye_height(&self, body: BodyPartsRef<'_>, mode: ModePartsRef<'_>) -> f64 {
+        f64::from(self.dimensions(body, mode).eye_height)
     }
     /// `Player.isWithinBlockInteractionRange(pos, buffer)` for the guest, using
     /// its body's eye height and current `block_interaction_range` attribute.
-    pub fn within_block_range(&self, body: BodyPartsRef<'_>, pos: [i32; 3], buffer: f64) -> bool {
+    pub fn within_block_range(
+        &self,
+        body: BodyPartsRef<'_>,
+        mode: ModePartsRef<'_>,
+        pos: [i32; 3],
+        buffer: f64,
+    ) -> bool {
         let motion = body.body.motion();
         let eye_height = motion.map_or_else(
-            || self.eye_height(body),
+            || self.eye_height(body, mode),
             |m| f64::from(m.dimensions.eye_height),
         );
         let [x, y, z] = body.body.position();
-        block_reach(motion, self.creative(), [x, y + eye_height, z], pos, buffer)
+        block_reach(motion, mode.creative(), [x, y + eye_height, z], pos, buffer)
     }
     /// [`Self::within_block_range`], then a mod's `block_interaction_range` answer.
     /// Menu validity and sign editing use a `buffer` of 4.0; block use and break
@@ -1257,17 +1216,18 @@ impl Guest {
         &self,
         context: &LoopContext,
         body: BodyPartsRef<'_>,
+        mode: ModePartsRef<'_>,
         pos: [i32; 3],
         buffer: f64,
     ) -> bool {
-        let mut within = self.within_block_range(body, pos, buffer);
+        let mut within = self.within_block_range(body, mode, pos, buffer);
         native_block_interaction_range(context, self.uuid, block_pos(pos), buffer, &mut within);
         within
     }
     /// Where the guest's eyes are: its feet raised by its pose's eye height.
-    pub fn eye(&self, body: BodyPartsRef<'_>) -> [f64; 3] {
+    pub fn eye(&self, body: BodyPartsRef<'_>, mode: ModePartsRef<'_>) -> [f64; 3] {
         let at = body.body.position();
-        [at[0], at[1] + self.eye_height(body), at[2]]
+        [at[0], at[1] + self.eye_height(body, mode), at[2]]
     }
     /// The open menu's packets told the client every inventory slot: the
     /// inventory menu's own sync has nothing to add. Sent again, it could land
@@ -1390,7 +1350,8 @@ mod tests {
     use sunrise_protocol::buf::{Codec, Reader};
     use sunrise_protocol::item::{Component, component};
 
-    use crate::lan::{PlayerBodies, TestSlab};
+    use crate::lan::{ModePartsRef, PlayerBodies, PlayerRecords, TestSlab};
+    use sunrise_core::game_mode::GameMode;
 
     fn view<'a>(slab: &'a TestSlab, guest: &Guest) -> BodyPartsRef<'a> {
         slab.body_view(guest.player).unwrap()
@@ -1398,6 +1359,10 @@ mod tests {
 
     fn parts<'a>(slab: &'a mut TestSlab, guest: &Guest) -> BodyParts<'a> {
         slab.body_parts(guest.player).unwrap()
+    }
+
+    fn mode<'a>(slab: &'a TestSlab, guest: &Guest) -> ModePartsRef<'a> {
+        slab.mode_view(guest.player).unwrap()
     }
 
     fn guest_at(position: [f64; 3]) -> (Guest, TestSlab) {
@@ -1458,7 +1423,7 @@ mod tests {
     #[test]
     fn a_dead_player_blocks_building_until_its_body_is_removed() {
         let (mut g, mut slab) = guest_at([0.5, 64.0, 0.5]);
-        assert!(g.blocks_building(view(&slab, &g)));
+        assert!(g.blocks_building(view(&slab, &g), mode(&slab, &g)));
         {
             let mut body = parts(&mut slab, &g);
             body.body.set_health(0.0);
@@ -1466,13 +1431,18 @@ mod tests {
         }
         for tick in 1..20 {
             assert!(!g.tick_death(&mut parts(&mut slab, &g)), "tick {tick}");
-            assert!(g.blocks_building(view(&slab, &g)), "tick {tick}");
+            assert!(
+                g.blocks_building(view(&slab, &g), mode(&slab, &g)),
+                "tick {tick}"
+            );
         }
         assert!(g.tick_death(&mut parts(&mut slab, &g)));
-        assert!(!g.blocks_building(view(&slab, &g)));
+        assert!(!g.blocks_building(view(&slab, &g), mode(&slab, &g)));
         parts(&mut slab, &g).body.set_health(20.0);
-        g.change_game_mode(SPECTATOR);
-        assert!(!g.blocks_building(view(&slab, &g)));
+        slab.mode_parts(g.player)
+            .unwrap()
+            .change_game_mode(GameMode::Spectator);
+        assert!(!g.blocks_building(view(&slab, &g), mode(&slab, &g)));
     }
 
     #[test]
@@ -1494,30 +1464,34 @@ mod tests {
 
     #[test]
     fn a_block_action_must_be_within_reach() {
-        let (mut g, mut slab) = guest_at([0.5, 64.0, 0.5]);
+        let (g, mut slab) = guest_at([0.5, 64.0, 0.5]);
         assert!(view(&slab, &g).body.motion().is_none());
-        assert!(g.within_block_range(view(&slab, &g), [4, 65, 0], 0.0));
+        assert!(g.within_block_range(view(&slab, &g), mode(&slab, &g), [4, 65, 0], 0.0));
         // Exactly 4.5 blocks.
-        assert!(!g.within_block_range(view(&slab, &g), [5, 65, 0], 0.0));
+        assert!(!g.within_block_range(view(&slab, &g), mode(&slab, &g), [5, 65, 0], 0.0));
         // Survival (4.5 + 1 from the eyes): five blocks off horizontally,
         // not one further.
-        assert!(g.within_block_range(view(&slab, &g), [5, 64, 0], 1.0));
-        assert!(!g.within_block_range(view(&slab, &g), [6, 64, 0], 1.0));
+        assert!(g.within_block_range(view(&slab, &g), mode(&slab, &g), [5, 64, 0], 1.0));
+        assert!(!g.within_block_range(view(&slab, &g), mode(&slab, &g), [6, 64, 0], 1.0));
         // Creative's 5.0 reaches one block further.
-        g.game_mode = CREATIVE;
-        assert!(g.within_block_range(view(&slab, &g), [5, 65, 0], 0.0));
+        slab.mode_parts(g.player)
+            .unwrap()
+            .set_mode(GameMode::Creative);
+        assert!(g.within_block_range(view(&slab, &g), mode(&slab, &g), [5, 65, 0], 0.0));
         parts(&mut slab, &g).body.set_position([0.0, 64.0, 0.5]);
         // Exactly 5 blocks.
-        assert!(!g.within_block_range(view(&slab, &g), [5, 65, 0], 0.0));
+        assert!(!g.within_block_range(view(&slab, &g), mode(&slab, &g), [5, 65, 0], 0.0));
         parts(&mut slab, &g).body.set_position([0.5, 64.0, 0.5]);
-        assert!(g.within_block_range(view(&slab, &g), [6, 64, 0], 1.0));
-        assert!(!g.within_block_range(view(&slab, &g), [7, 64, 0], 1.0));
+        assert!(g.within_block_range(view(&slab, &g), mode(&slab, &g), [6, 64, 0], 1.0));
+        assert!(!g.within_block_range(view(&slab, &g), mode(&slab, &g), [7, 64, 0], 1.0));
         // With no body yet the sneak flag gives the eye height: a block at
         // the edge above is gone once crouched.
-        g.game_mode = SURVIVAL;
-        assert!(g.within_block_range(view(&slab, &g), [0, 71, 0], 1.0));
+        slab.mode_parts(g.player)
+            .unwrap()
+            .set_mode(GameMode::Survival);
+        assert!(g.within_block_range(view(&slab, &g), mode(&slab, &g), [0, 71, 0], 1.0));
         parts(&mut slab, &g).presence.sneaking = true;
-        assert!(!g.within_block_range(view(&slab, &g), [0, 71, 0], 1.0));
+        assert!(!g.within_block_range(view(&slab, &g), mode(&slab, &g), [0, 71, 0], 1.0));
     }
 
     /// A shulker box's `minecraft:container` crosses to a guest, so its
@@ -1606,8 +1580,8 @@ mod tests {
         let (g, mut slab) = guest_at([0.0, 64.0, 0.5]);
         let mut body = PlayerMotion::new(&motion_tables, Vec3::new(0.0, 64.0, 0.5));
         let attribute = "minecraft:block_interaction_range";
-        assert!(g.within_block_range(view(&slab, &g), [6, 65, 0], 4.0));
-        assert!(!g.within_block_range(view(&slab, &g), [12, 65, 0], 4.0));
+        assert!(g.within_block_range(view(&slab, &g), mode(&slab, &g), [6, 65, 0], 4.0));
+        assert!(!g.within_block_range(view(&slab, &g), mode(&slab, &g), [12, 65, 0], 4.0));
 
         set_base(&mut body, attribute, 1.0);
         {
@@ -1615,7 +1589,7 @@ mod tests {
             parts.body.install(|_| Box::new(body));
             parts.body.settle(HealthApply::Always);
         }
-        assert!(!g.within_block_range(view(&slab, &g), [6, 65, 0], 4.0));
+        assert!(!g.within_block_range(view(&slab, &g), mode(&slab, &g), [6, 65, 0], 4.0));
 
         let body = parts(&mut slab, &g).body.into_motion_mut().unwrap();
         let key = body.attributes.key(attribute).unwrap();
@@ -1625,18 +1599,18 @@ mod tests {
             .edit(&handle, |a, observer| a.add_permanent(bonus, observer))
             .unwrap();
         // The dirty modifier counts on the next reach check, before a tick.
-        assert!(g.within_block_range(view(&slab, &g), [12, 65, 0], 4.0));
+        assert!(g.within_block_range(view(&slab, &g), mode(&slab, &g), [12, 65, 0], 4.0));
 
         // An announced glide does not change reach until the body changes pose.
         parts(&mut slab, &g).body.set_fall_flying(true);
-        assert!(g.within_block_range(view(&slab, &g), [0, 81, 0], 4.0));
+        assert!(g.within_block_range(view(&slab, &g), mode(&slab, &g), [0, 81, 0], 4.0));
         parts(&mut slab, &g)
             .body
             .into_motion_mut()
             .unwrap()
             .set_pose(Pose::FallFlying)
             .unwrap();
-        assert!(!g.within_block_range(view(&slab, &g), [0, 81, 0], 4.0));
+        assert!(!g.within_block_range(view(&slab, &g), mode(&slab, &g), [0, 81, 0], 4.0));
     }
 
     fn assert_dims(got: Dimensions, want: (f32, f32, f32), what: &str) {
@@ -1710,9 +1684,9 @@ mod tests {
                 parts.body.set_fall_flying(true);
             }
             let body = view(&slab, &g);
-            assert_eq!(g.pose(body), Pose::FallFlying);
+            assert_eq!(g.pose(body, mode(&slab, &g)), Pose::FallFlying);
             assert_ne!(body.body.motion().unwrap().pose, Pose::FallFlying);
-            let d = g.dimensions(body);
+            let d = g.dimensions(body, mode(&slab, &g));
             assert_dims(
                 d,
                 (side, side, side * (0.4 / 0.6)),

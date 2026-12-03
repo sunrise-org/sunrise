@@ -155,6 +155,10 @@ impl Hub {
             stands,
             floating,
         } = m;
+        let spectator = players
+            .mode_view(self.guests[i].player)
+            .expect(NO_RECORD)
+            .spectator();
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             g.client_is_floating = floating;
@@ -171,8 +175,8 @@ impl Hub {
                 g.moves_from_ground = was_on_ground;
             }
             let on_ground = flags & 1 != 0;
-            let jump_yaw = (was_on_ground && !on_ground && moved[1] > 0.0 && !g.spectator())
-                .then_some(*body.yaw);
+            let jump_yaw =
+                (was_on_ground && !on_ground && moved[1] > 0.0 && !spectator).then_some(*body.yaw);
             let movement = GuestMove {
                 position,
                 delta: moved,

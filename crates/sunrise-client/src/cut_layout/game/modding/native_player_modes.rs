@@ -14,18 +14,20 @@ mod tests {
     use sunrise_level::chunk::Chunk;
 
     fn set_mode(game: &mut sunrise_gameplay::game::ServerGame<'_>, uuid: u128, mode: i32) {
-        game.server
+        let key = game
+            .server
             .lan
-            .as_mut()
+            .as_ref()
             .unwrap()
             .hub
             .guests
-            .update_all(|g| {
-                if g.uuid == uuid {
-                    g.game_mode = mode;
-                    g.abilities.update_for_mode(mode);
-                }
-            });
+            .iter()
+            .find(|g| g.uuid == uuid)
+            .map(|g| g.player)
+            .unwrap();
+        let mut parts = game.server.players.get_mut(key).unwrap().mode_parts();
+        parts.set_mode(sunrise_core::game_mode::GameMode::from_id(mode).unwrap());
+        parts.abilities.update_for_mode(mode);
     }
 
     /// A stack that, in adventure mode, places on `block` only.

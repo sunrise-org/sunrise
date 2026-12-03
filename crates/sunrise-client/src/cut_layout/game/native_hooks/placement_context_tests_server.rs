@@ -68,7 +68,7 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
                         )));
                         bind_local_player(game, lp, 20, 123);
                         lp.pl.lan_acting_name = Some("Placer".into());
-                        lp.pl.lan_acting_permission = Some(0);
+                        lp.pl.permission = 0;
                         game.set_mode_id(lp, 0);
 
                         for (occupy_target, z) in [(false, 2), (true, 7)] {
@@ -218,7 +218,7 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
                         )));
                         bind_local_player(game, lp, 20, 123);
                         lp.pl.lan_acting_name = Some("Placer".into());
-                        lp.pl.lan_acting_permission = Some(0);
+                        lp.pl.permission = 0;
                         game.set_mode_id(lp, 0);
 
                         // Server player placement looking south (yaw 0, pitch 15) must report `Player`,
@@ -377,7 +377,7 @@ fn substituted_placement_uses_the_held_item_preclear_and_selected_placed_by() {
                 )));
                 bind_local_player(game, lp, 20, 123);
                 lp.pl.lan_acting_name = Some("Placer".into());
-                lp.pl.lan_acting_permission = Some(0);
+                lp.pl.permission = 0;
                 game.set_mode_id(lp, 0);
 
                 let registry = game.pack.assets.registry;

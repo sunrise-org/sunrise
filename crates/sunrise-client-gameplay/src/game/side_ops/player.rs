@@ -68,10 +68,10 @@ impl SideOps for crate::game::client_side::ClientState {
         game.client_apply_equipment(lp)
     }
     fn side_may_build(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> bool {
-        game.client_may_build()
+        game.client_may_build(lp)
     }
     fn side_instabuild(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> bool {
-        game.client_instabuild()
+        game.client_instabuild(lp)
     }
     fn side_player_info_game_mode(
         lp: &crate::game::ClientTurn,

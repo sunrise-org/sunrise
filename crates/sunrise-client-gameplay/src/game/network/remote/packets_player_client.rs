@@ -289,20 +289,21 @@ impl crate::game::ClientGame<'_> {
             self.native_client_player_logging_in(lp, p.player_id, remote.profile);
         }
     }
-    /// `C::PlayerAbilities`: mutates `Remote::abilities` in arrival order, preserving `may_build`.
+    /// `C::PlayerAbilities`: mutates `CommonPlayer.abilities` in arrival order, preserving `may_build`.
     pub(in crate::game) fn apply_player_abilities_packet(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         p: play::PlayerAbilities,
     ) {
         lp.common.pl.creative = p.flags & 8 != 0;
-        if let Some(r) = self.client.remote.as_mut() {
-            r.abilities.invulnerable = p.flags & 1 != 0;
-            r.abilities.flying = p.flags & 2 != 0;
-            r.abilities.may_fly = p.flags & 4 != 0;
-            r.abilities.instabuild = p.flags & 8 != 0;
-            r.abilities.flying_speed = p.flying_speed;
-            r.abilities.walking_speed = p.walking_speed;
+        if self.client.remote.is_some() {
+            let a = &mut lp.common.pl.abilities;
+            a.invulnerable = p.flags & 1 != 0;
+            a.flying = p.flags & 2 != 0;
+            a.may_fly = p.flags & 4 != 0;
+            a.instabuild = p.flags & 8 != 0;
+            a.flying_speed = p.flying_speed;
+            a.walking_speed = p.walking_speed;
         }
         self.apply_remote_abilities(lp);
     }

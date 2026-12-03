@@ -15,7 +15,7 @@ fn login_limit(
     hub.guests.update(0, |g| g.placed = false);
     with_input_context(|ctx| {
         if let Some(i) = hub.begin_player_join(1, ctx, slab) {
-            hub.send_commands(i, hub.commands_packet(hub.guests[i].permission));
+            hub.send_commands(i, hub.commands_packet(mode_of(hub, slab, i).permission));
             hub.finish_player_join(i, ctx, slab);
         }
     });

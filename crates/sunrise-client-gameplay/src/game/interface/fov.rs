@@ -104,7 +104,7 @@ impl ClientGame<'_> {
         });
         Some(FovPlayer {
             flying: p.flying,
-            walking_speed: self.remote_walking_speed(),
+            walking_speed: self.remote_walking_speed(lp),
             // Player.aiStep keeps `speed` as the float movement speed attribute.
             movement_speed: f64::from(p.speed),
             using,

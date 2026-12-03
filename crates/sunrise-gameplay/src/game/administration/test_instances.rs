@@ -203,15 +203,10 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         p: play::TestInstanceBlockAction,
     ) {
-        let Some(g) = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.hub.guest(conn))
-        else {
+        let Some(g) = self.command_guest_read(lp, conn) else {
             return;
         };
-        let allowed = g.abilities.instabuild && g.permission >= 2;
+        let allowed = g.mode.abilities.instabuild && g.mode.permission >= 2;
         let reply = self
             .as_player_messaged(lp, conn, |game, lp| {
                 allowed
@@ -598,3 +593,4 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;

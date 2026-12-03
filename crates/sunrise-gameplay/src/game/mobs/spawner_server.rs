@@ -12,8 +12,8 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> bool {
         lp.pl
-            .lan_acting_permission
-            .unwrap_or(self.common.ui.registries.permission)
+            .lan_acting
+            .map_or(self.common.ui.registries.permission, |_| lp.pl.permission)
             > 0
     }
 }

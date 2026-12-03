@@ -536,7 +536,7 @@ pub(crate) mod tests {
                     assert_eq!(g.position(), [at.x, at.y, at.z]);
                     assert_eq!(g.body.body.motion().unwrap().velocity, Vec3::ZERO);
                     assert_eq!(g.pose(), Pose::Sleeping);
-                    assert_eq!(g.sleep_timer, 0);
+                    assert_eq!(g.mode.sleep_timer, 0);
                     assert_eq!(game.living_sleeping_pos(lp, living), Some([5, 64, 5]));
                     assert_eq!(
                         game.pack
@@ -561,9 +561,9 @@ pub(crate) mod tests {
                     })
                     .unwrap();
                     let g = game.command_guest_read(lp, 12).unwrap();
-                    assert!(!g.sleeping && g.bed.is_none());
+                    assert!(!g.mode.is_sleeping() && g.mode.sleeping.is_none());
                     // Generic LivingEntity.stopSleeping uses stopSleepInBed(true, true).
-                    assert_eq!(g.sleep_timer, 0);
+                    assert_eq!(g.mode.sleep_timer, 0);
                     assert_eq!(g.pose(), Pose::Standing);
                     assert_ne!(g.position(), [at.x, at.y, at.z]);
                     sync_guests(game, lp);
@@ -831,12 +831,12 @@ pub(crate) mod tests {
             Self {
                 position: Some(Vec3::new(x, y, z)),
                 velocity: g.body.body.motion().map(|p| p.velocity),
-                sleeping: g.sleeping,
+                sleeping: g.mode.is_sleeping(),
                 jumping: g.body.body.motion().map(|p| p.jumping),
-                bed: g.bed,
-                timer: g.sleep_timer,
-                spawn: g.spawn.map(|p| Vec3::new(p[0], p[1], p[2])),
-                woke_from: g.woke_from,
+                bed: g.mode.sleeping,
+                timer: g.mode.sleep_timer,
+                spawn: g.mode.spawn,
+                woke_from: g.mode.woke_from,
                 awaiting_teleport: g.awaiting_teleport,
                 teleport_counter: g.teleport_counter,
             }

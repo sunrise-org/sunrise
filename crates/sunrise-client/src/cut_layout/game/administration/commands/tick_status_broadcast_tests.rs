@@ -135,7 +135,12 @@ fn lan_game<'a>(
             .body_parts()
             .seed([8.5, 66.0, 8.5]);
         guest.loaded = true;
-        guest.permission = 2;
+        game.server
+            .players
+            .get_mut(guest_key)
+            .unwrap()
+            .server
+            .permission = 2;
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         // An operator (`PlayerList.isOp`): listed in ops.json.
         hub.ops.insert(7, 2);

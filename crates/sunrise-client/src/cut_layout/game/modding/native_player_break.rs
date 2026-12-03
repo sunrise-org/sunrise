@@ -35,7 +35,7 @@ mod tests {
         // The host acts, whose entity the hooks name as 0 while no guest acts.
         lp.pl.lan_acting_entity = Some(0);
         lp.pl.lan_acting_name = Some("Breaker".into());
-        lp.pl.lan_acting_permission = Some(0);
+        lp.pl.permission = 0;
         game.set_mode(lp, GameMode::Survival);
         lp.common.pl.inventory[lp.common.pl.selected] = Some(held);
         game.native_acting_player(lp).unwrap()

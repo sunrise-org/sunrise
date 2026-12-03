@@ -99,10 +99,15 @@ pub(crate) mod tests {
                 );
                 guest.placed = true;
                 guest.loaded = true;
-                if spectator {
-                    guest.game_mode = 3;
-                }
                 let server = &mut game.server;
+                if spectator {
+                    server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::Spectator);
+                }
                 let mut body = server.players.get_mut(key).unwrap().body_parts();
                 body.seed([x, 64.0, 0.5]);
                 body.death.dead = dead;

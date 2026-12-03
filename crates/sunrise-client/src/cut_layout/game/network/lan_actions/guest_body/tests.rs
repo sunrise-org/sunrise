@@ -54,8 +54,8 @@ fn init(
     guest: &Guest,
     record: &mut sunrise_gameplay::game::server_side::PlayerRecord,
 ) {
-    let (_, mut body, progress) = record.all();
-    initialize(resources, guest, &mut body, progress.as_ref());
+    let (_, mut body, progress, mode) = record.all();
+    initialize(resources, guest, &mut body, progress.as_ref(), mode.view());
 }
 
 pub(crate) fn guest(entity_id: i32) -> Guest {
@@ -100,17 +100,18 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
         level.singleplayer_file = true;
         let mut g = guest(entity_id);
         let mut record = record();
-        let (player, mut body, mut progress) = record.all();
+        let (player, mut body, mut progress, mut mode) = record.all();
         playerdata::load_owner(
             &mut g,
             player,
             &mut body,
             &mut progress,
+            mode.reborrow(),
             world.path(),
             Some(&level),
         );
         let seed_at_load = progress.data.xp_seed;
-        initialize(&resources, &g, &mut body, progress.as_ref());
+        initialize(&resources, &g, &mut body, progress.as_ref(), mode.view());
         assert_eq!(
             progress.data.xp_seed, seed_at_load,
             "the first body draws no seed"
@@ -247,8 +248,14 @@ fn accepted_hit_moves_through_teleport_restore_but_not_respawn() {
     for restore_all in [true, false] {
         let player = guest(2);
         let mut record = record();
-        let (_, mut body, progress) = record.all();
-        initialize(&resources, &player, &mut body, progress.as_ref());
+        let (_, mut body, progress, mode) = record.all();
+        initialize(
+            &resources,
+            &player,
+            &mut body,
+            progress.as_ref(),
+            mode.view(),
+        );
         body.body.motion_mut().unwrap().health.accepted_hit = Some(hit.clone());
         let previous = body.take_body(restore_all).unwrap();
         if restore_all {
@@ -267,7 +274,13 @@ fn accepted_hit_moves_through_teleport_restore_but_not_respawn() {
                 "a new living identity inherits no accepted blow"
             );
         }
-        initialize(&resources, &player, &mut body, progress.as_ref());
+        initialize(
+            &resources,
+            &player,
+            &mut body,
+            progress.as_ref(),
+            mode.view(),
+        );
         assert!(
             body.carry.carried_hit.is_none(),
             "initialization consumes the pending owner once"
@@ -300,12 +313,24 @@ fn entity_tick_count_moves_through_teleport_bodies_but_respawn_starts_at_zero() 
 
     let guest = guest(2);
     let mut record = record();
-    let (_, mut body, progress) = record.all();
-    initialize(&resources, &guest, &mut body, progress.as_ref());
+    let (_, mut body, progress, mode) = record.all();
+    initialize(
+        &resources,
+        &guest,
+        &mut body,
+        progress.as_ref(),
+        mode.view(),
+    );
     body.body.motion_mut().unwrap().health.tick_count = 123;
     body.take_body(true);
     assert_eq!(body.carry.carried_tick_count, Some(123));
-    initialize(&resources, &guest, &mut body, progress.as_ref());
+    initialize(
+        &resources,
+        &guest,
+        &mut body,
+        progress.as_ref(),
+        mode.view(),
+    );
     assert_eq!(body.body.motion().unwrap().health.tick_count, 123);
 
     body.take_body(true);
@@ -313,7 +338,13 @@ fn entity_tick_count_moves_through_teleport_bodies_but_respawn_starts_at_zero() 
     assert!(body.body.motion().is_none());
     body.take_body(false);
     assert_eq!(body.carry.carried_tick_count, None);
-    initialize(&resources, &guest, &mut body, progress.as_ref());
+    initialize(
+        &resources,
+        &guest,
+        &mut body,
+        progress.as_ref(),
+        mode.view(),
+    );
     assert_eq!(body.body.motion().unwrap().health.tick_count, 0);
 }
 

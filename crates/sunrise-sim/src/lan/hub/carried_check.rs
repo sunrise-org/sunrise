@@ -45,10 +45,11 @@ impl Hub {
     ) -> Option<Plan> {
         let g = &self.guests[i];
         let body = players.body_view(g.player).expect(NO_RECORD);
-        if body.vehicle.is_some() || g.spectator() || g.sleeping {
+        let mode = players.mode_view(g.player).expect(NO_RECORD);
+        if body.vehicle.is_some() || mode.spectator() || mode.is_sleeping() {
             return None;
         }
-        let dimensions = g.dimensions(body);
+        let dimensions = g.dimensions(body, mode);
         let body = Body {
             half_width: f64::from(dimensions.width) / 2.0,
             height: f64::from(dimensions.height),

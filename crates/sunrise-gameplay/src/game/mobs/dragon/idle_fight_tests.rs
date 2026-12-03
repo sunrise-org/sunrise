@@ -28,11 +28,7 @@ use sunrise_protocol::{
         play::{BossAction, Clientbound as C},
     },
 };
-use sunrise_sim::lan::{
-    Joined, NetConfig, Out, PlayerSender,
-    guest::{Guest, SPECTATOR},
-    hub::HubConfig,
-};
+use sunrise_sim::lan::{Joined, NetConfig, Out, PlayerSender, guest::Guest, hub::HubConfig};
 
 /// The fight's tick hook: how often it fired, whether it cancels, and the
 /// answers of `LevelRef::dragon_fight_reset_spike_crystals` while it writes.
@@ -412,13 +408,13 @@ fn the_fight_ticks_from_its_levels_opening_and_not_for_a_lone_skipped_spectator(
             // makes it 19, so the next tick scans.
             tick(game, lp, 1);
             assert_eq!(log.ticks() - before, 1, "the fight ticks again");
+            let host = game.server.lan.as_ref().unwrap();
             game.server
-                .lan
-                .as_mut()
+                .players
+                .by_conn_mut(host, 2)
                 .unwrap()
-                .hub
-                .guests
-                .update(0, |g| g.game_mode = SPECTATOR);
+                .mode_parts()
+                .set_mode(sunrise_core::game_mode::GameMode::Spectator);
             let before = log.ticks();
             tick(game, lp, 340);
             assert!(

@@ -82,12 +82,20 @@ impl crate::game::ServerGame<'_> {
 
     /// Whether a player in the level in place still sleeps in `head`.
     fn player_in_bed(&self, lp: &crate::game::server_side::ServerTurn, head: [i32; 3]) -> bool {
+        use sunrise_sim::lan::PlayerRecords as _;
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
         lp.common.pl.sleeping == Some(head)
             || self.server.lan.as_ref().is_some_and(|h| {
-                h.hub
-                    .guests
-                    .iter()
-                    .any(|g| g.bed == Some(head) && g.dimension == lp.common.lv.dim().id())
+                h.hub.guests.iter().any(|g| {
+                    g.dimension == lp.common.lv.dim().id()
+                        && players
+                            .mode_view(g.player)
+                            .is_some_and(|m| m.sleeping == Some(head))
+                })
             })
     }
 

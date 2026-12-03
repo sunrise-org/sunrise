@@ -119,7 +119,7 @@ impl Hub {
             Some(Refusal::Pending)
         } else if body.vehicle.is_some() {
             Some(Refusal::Riding)
-        } else if g.sleeping {
+        } else if players.mode_view(g.player).expect(NO_RECORD).is_sleeping() {
             Some(Refusal::Sleeping)
         } else {
             None
@@ -242,6 +242,10 @@ impl Hub {
     ) {
         let info = self.spawn_info(i, 0, ctx.sea_level, &*players);
         self.close_container_for(i, players);
+        let abilities = players
+            .mode_view(self.guests[i].player)
+            .expect(NO_RECORD)
+            .abilities_packet();
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             // A new player: a mod's collision exclusions were the dead one's (#3717).
@@ -254,7 +258,7 @@ impl Hub {
             g.sent_health_data = false;
             g.sent_pose = crate::pose::Pose::Standing;
             // ServerPlayer.restoreFrom: the game mode again (onUpdateAbilities).
-            g.send(&g.abilities_packet());
+            g.send(&abilities);
             // The new player faces the level's respawn direction (snapTo), or
             // the one its TeleportTransition carries.
             [*body.yaw, *body.pitch] = rotation.unwrap_or(ctx.spawn_angle);
@@ -305,7 +309,7 @@ impl Hub {
         });
         self.send_active_effects(i, &*players);
         self.send_level_info(i, ctx, true, None);
-        self.send_permission_level(i);
+        self.send_permission_level(i, &*players);
     }
 
     /// `ServerGamePacketListenerImpl.handleClientCommand` taking the player `PlayerList.respawn` returned: the
@@ -415,7 +419,7 @@ impl Hub {
             difficulty: ctx.difficulty,
             locked: ctx.difficulty_locked,
         }));
-        self.send_permission_level(i);
+        self.send_permission_level(i, &*players);
         LevelChange {
             keep_motion: false,
             at,
@@ -488,7 +492,12 @@ impl Hub {
             self.send_position_correction(i, None, 0, [0.0; 3], 0.0, velocity, players);
         }
         let g = &self.guests[i];
-        g.send(&g.abilities_packet());
+        g.send(
+            &players
+                .mode_view(g.player)
+                .expect(NO_RECORD)
+                .abilities_packet(),
+        );
         self.send_level_info(i, ctx, !portal, viewed_weather);
         // PlayerList.sendAllPlayerInfo: the inventory and the held slot.
         self.send_inventory(i, players);

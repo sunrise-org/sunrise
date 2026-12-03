@@ -52,6 +52,23 @@ pub(in crate::game) struct ChatBroadcasts {
 type Signed = Vec<(String, ChatMessage)>;
 
 impl crate::game::ServerGame<'_> {
+    /// The permission level of the guest whose record is `key`.
+    pub(in crate::game) fn guest_permission(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: sunrise_sim::lan::PlayerKey,
+    ) -> u8 {
+        use sunrise_sim::lan::PlayerRecords as _;
+        crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        )
+        .mode_view(key)
+        .expect(crate::game::lan_crafting::NO_RECORD)
+        .permission
+    }
+
     /// CommandDispatcher.parse with the guest's permission level.
     fn parse_as(&mut self, permission: u8, command: &str) -> ParseResults {
         let level = std::mem::replace(&mut self.common.ui.registries.permission, permission);
@@ -128,8 +145,9 @@ impl crate::game::ServerGame<'_> {
         if !host.hub.try_handle_chat(i, command, true) {
             return;
         }
-        let permission = host.hub.guests[i].permission;
+        let key = host.hub.guests[i].player;
         let secure = host.hub.enforces_secure_chat();
+        let permission = self.guest_permission(lp, key);
         if secure && !self.signable_arguments(permission, command).is_empty() {
             let Some(host) = self.server.lan.as_ref() else {
                 return;
@@ -174,7 +192,8 @@ impl crate::game::ServerGame<'_> {
             && host.hub.try_handle_chat(i, &p.command, true)
         {
             ran = true;
-            let permission = host.hub.guests[i].permission;
+            let key = host.hub.guests[i].player;
+            let permission = self.guest_permission(lp, key);
             let parsed = self.signable_arguments(permission, &p.command);
             let Some(host) = self.server.lan.as_mut() else {
                 return;
@@ -396,7 +415,7 @@ impl crate::game::ServerGame<'_> {
         let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn) else {
             return false;
         };
-        let permission = host.hub.guests[i].permission;
+        let permission = self.guest_permission(lp, host.hub.guests[i].player);
         let parse = self.parse_as(permission, command);
         let Ok((context, id)) = parse.executable() else {
             return false;

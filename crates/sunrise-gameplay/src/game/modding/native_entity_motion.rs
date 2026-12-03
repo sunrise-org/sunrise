@@ -315,12 +315,12 @@ impl crate::game::ServerGame<'_> {
                     .players
                     .get(guest.player)
                     .expect("a parked guest's record is at rest");
-                let (view, parts) = (record.view(), record.body_view());
+                let (view, parts, mode) = (record.view(), record.body_view(), record.mode_view());
                 let [x, y, z] = parts.body.position();
                 (
                     world,
                     Vec3::new(x, y, z),
-                    guest.bounds(parts),
+                    guest.bounds(parts, mode),
                     parts.presence.sneaking,
                     view.main_hand(),
                     view.items.armor,

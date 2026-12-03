@@ -213,7 +213,13 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return Err(ActionRefused::Stale);
         };
-        if host.hub.guests[gi].spectator() {
+        let spectator = {
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            sunrise_sim::lan::PlayerRecords::mode_view(&players, host.hub.guests[gi].player)
+                .expect(NO_RECORD)
+                .spectator()
+        };
+        if spectator {
             return Ok(false);
         }
         // handleAttack: a target inside the world border, then
@@ -701,9 +707,10 @@ impl crate::game::ServerGame<'_> {
             return Err(ActionRefused::Stale);
         };
         let g = &host.hub.guests[gi];
-        let players = ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let key = g.player;
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let player = players
-            .view(g.player)
+            .view(key)
             .expect("a listed guest row has a reachable player record");
         let held = if hand == Hand::Off {
             player.items.offhand.as_ref()
@@ -720,6 +727,9 @@ impl crate::game::ServerGame<'_> {
         else {
             return Ok(false);
         };
+        let spectator = sunrise_sim::lan::PlayerRecords::mode_view(&players, key)
+            .expect(NO_RECORD)
+            .spectator();
         let held = &held;
         if !self
             .common
@@ -728,8 +738,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Ok(false);
         }
-        let (spectator, spawn_egg) = (g.spectator(), held.item.ends_with("_spawn_egg"));
-        let key = g.player;
+        let spawn_egg = held.item.ends_with("_spawn_egg");
         if let Some((yaw, pitch)) = rotation {
             let mut players =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
@@ -821,7 +830,9 @@ impl crate::game::ServerGame<'_> {
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let guest = &host.hub.guests[gi];
         let body = players.body_view(guest.player).expect(NO_RECORD);
-        if !guest.within_interaction_range(context, body, hit.pos, 1.0) {
+        let mode =
+            sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.player).expect(NO_RECORD);
+        if !guest.within_interaction_range(context, body, mode, hit.pos, 1.0) {
             return Err(ActionRefused::OutOfReach);
         }
         let inside = (0..3).all(|k| (hit.point[k] - f64::from(hit.pos[k]) - 0.5).abs() < 1.0000001);
@@ -846,7 +857,11 @@ impl crate::game::ServerGame<'_> {
             .map(|(player, level)| ActorInLevel { player, level });
         let (spectator, min_y, max_y) =
             if let Some((level, player)) = active_views(lp, self, level, gi) {
-                let spectator = player.guest.spectator();
+                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+                let spectator =
+                    sunrise_sim::lan::PlayerRecords::mode_view(&players, player.guest.player)
+                        .expect(NO_RECORD)
+                        .spectator();
                 let (min, max) = level.build_limits();
                 (spectator, min, max)
             } else {

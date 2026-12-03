@@ -826,7 +826,7 @@ pub(crate) mod builtin_component_delivery_tests {
             guest.dimension = "minecraft:overworld".into();
             guest.placed = true;
             guest.loaded = true;
-            guest.permission = 2;
+            game.server.players.get_mut(guest_key).unwrap().server.permission = 2;
             game.server.players.get_mut(guest_key).unwrap().body_parts().seed([8.5, 200.0, 8.5]);
             game.server.players.get_mut(guest_key).unwrap().common.selected = 1;
             game.server.lan.as_mut().unwrap().hub.guests.push(guest, &mut game.server.players);

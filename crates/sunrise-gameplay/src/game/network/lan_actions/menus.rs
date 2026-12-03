@@ -12,6 +12,13 @@ fn guest_view<'a>(
     GuestView { row: guest, player }
 }
 
+fn guest_spectator(guest: &sunrise_sim::lan::guest::Guest, players: &impl PlayerRecords) -> bool {
+    players
+        .mode_view(guest.player)
+        .expect("a listed guest row has a reachable player record")
+        .spectator()
+}
+
 impl crate::game::ServerGame<'_> {
     /// Finish the menu handoff after the guest's use. As in
     /// `ChestBlock.useWithoutItem`, the block has already decided its use
@@ -139,7 +146,7 @@ impl crate::game::ServerGame<'_> {
         let (spectator, hand) = host.hub.guest(conn).map_or((false, None), |g| {
             let player = guest_view(g, &players).player;
             (
-                g.spectator(),
+                guest_spectator(g, &players),
                 player
                     .items
                     .inventory
@@ -469,7 +476,14 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .position(|b| b.core.id as i32 == pos.2 && b.chest);
         let spectator_pending = boat.is_some_and(|i| {
-            host.hub.guest(conn).is_some_and(|g| g.spectator())
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            host.hub
+                .guest(conn)
+                .is_some_and(|g| guest_spectator(g, &players))
                 && self.boat_loot_pending(lp, lp.common.lv.entities.boats[i].core.id)
         });
         let denied = if spectator_pending {
@@ -867,12 +881,17 @@ impl crate::game::ServerGame<'_> {
             None
         };
         if let Some(at) = at {
+            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
             let spect = self
                 .server
                 .lan
                 .as_ref()
                 .and_then(|host| host.hub.guest(conn))
-                .is_some_and(|g| g.spectator());
+                .is_some_and(|g| guest_spectator(g, &players));
             let ctx = sunrise_level::sculk::Context {
                 source: Some(sunrise_sim::mobs::Who::Player.into()),
                 spectator: spect,

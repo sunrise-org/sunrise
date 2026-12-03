@@ -1,8 +1,8 @@
 //! Guests' saved state: `players/data/<uuid>.dat` in the vanilla player
 //! compound, through the same code that saves the host.
 use super::{
-    BodyParts, BodyPartsRef, ENDER_SLOTS, PlayerData, PlayerParts, PlayerPartsRef, ProgressParts,
-    ProgressPartsRef,
+    BodyParts, BodyPartsRef, ENDER_SLOTS, ModeParts, ModePartsRef, PlayerData, PlayerParts,
+    PlayerPartsRef, ProgressParts, ProgressPartsRef,
     guest::{Guest, SavedBody},
 };
 use crate::{
@@ -16,6 +16,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use sunrise_core::{game_mode::GameMode, geometry::Vec3};
 use sunrise_protocol::crypto::uuid_string;
 use {
     sunrise_core::nbt::Tag,
@@ -129,6 +130,7 @@ pub fn load(
     player: PlayerParts<'_>,
     body: &mut BodyParts<'_>,
     progress: &mut ProgressParts<'_>,
+    mode: ModeParts<'_>,
     world: &Path,
 ) -> bool {
     let Some(tag) = read_saved(world, guest.uuid) else {
@@ -137,7 +139,7 @@ pub fn load(
     let mut level = Level::default();
     level.read_player(&tag);
     level.player_extra = Some(tag);
-    apply_loaded(guest, player, body, progress, &level);
+    apply_loaded(guest, player, body, progress, mode, &level);
     true
 }
 
@@ -154,18 +156,26 @@ pub fn load_owner(
     mut player: PlayerParts<'_>,
     body: &mut BodyParts<'_>,
     progress: &mut ProgressParts<'_>,
+    mut mode: ModeParts<'_>,
     world: &Path,
     saved: Option<&Level>,
 ) -> bool {
     if let Some(level) = saved.filter(|l| l.singleplayer_file) {
-        apply_loaded(guest, player, body, progress, level);
+        apply_loaded(guest, player, body, progress, mode, level);
         return level.position.is_some();
     }
-    if load(guest, player.reborrow(), body, progress, world) {
+    if load(
+        guest,
+        player.reborrow(),
+        body,
+        progress,
+        mode.reborrow(),
+        world,
+    ) {
         return true;
     }
     saved.is_some_and(|level| {
-        apply_loaded(guest, player, body, progress, level);
+        apply_loaded(guest, player, body, progress, mode, level);
         level.position.is_some()
     })
 }
@@ -178,6 +188,7 @@ pub fn save_owner(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     level: &mut Level,
     world: &Path,
     items: &crate::items::Items,
@@ -187,6 +198,7 @@ pub fn save_owner(
         player,
         body,
         progress,
+        mode,
         level,
         world,
         items,
@@ -200,6 +212,7 @@ pub fn save_owner_with_context(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     level: &mut Level,
     world: &Path,
     items: &crate::items::Items,
@@ -209,7 +222,16 @@ pub fn save_owner_with_context(
     // — the server's own profile on every save, never the stale `singleplayer_uuid` a
     // world arrived with (a Realms download, a server world). The player file written is
     // then the owner's own, not another player's the world happened to name.
-    store_with_context(guest, player, body, progress, level, None, encode_context);
+    store_with_context(
+        guest,
+        player,
+        body,
+        progress,
+        mode,
+        level,
+        None,
+        encode_context,
+    );
     level.player_uuid = Some(uuid_ints(guest.uuid));
     match level.write_player(world, items) {
         Ok(()) => true,
@@ -343,9 +365,10 @@ fn apply_loaded(
     player: PlayerParts<'_>,
     body: &mut BodyParts<'_>,
     progress: &mut ProgressParts<'_>,
+    mode: ModeParts<'_>,
     level: &Level,
 ) {
-    apply_player_fields(guest, player, body, progress, level);
+    apply_player_fields(guest, player, body, progress, mode, level);
     if let Some(data) = saved_attachments(level) {
         guest.attachments.read_saved_over(data.clone());
     }
@@ -387,9 +410,10 @@ pub fn apply(
     player: PlayerParts<'_>,
     body: &mut BodyParts<'_>,
     progress: &mut ProgressParts<'_>,
+    mode: ModeParts<'_>,
     level: &Level,
 ) {
-    apply_player_fields(guest, player, body, progress, level);
+    apply_player_fields(guest, player, body, progress, mode, level);
     let attachments = saved_attachments(level).map_or_else(Default::default, |data| {
         sunrise_mod_runtime::attachments::Attachments::from_nbt(data.clone())
     });
@@ -401,6 +425,7 @@ fn apply_player_fields(
     player: PlayerParts<'_>,
     body: &mut BodyParts<'_>,
     progress: &mut ProgressParts<'_>,
+    mut mode: ModeParts<'_>,
     level: &Level,
 ) {
     body.body.stage();
@@ -424,27 +449,28 @@ fn apply_player_fields(
     *progress.score = level.player_score;
     progress.data.xp_seed = level.xp_seed;
     *progress.effects = crate::effects::PlayerEffects::from_saved(&level.active_effects);
-    guest.game_mode = level.mode();
-    guest.previous_game_mode = level.previous_game_mode;
+    let loaded_mode = GameMode::from_id(level.mode()).unwrap_or(GameMode::Survival);
+    mode.set_mode(loaded_mode);
+    *mode.previous_mode = level.previous_game_mode.and_then(GameMode::from_id);
     // `Player.readAdditionalSaveData`, then `ServerPlayerGameMode.setGameModeForPlayer`
     // (`GameType.updatePlayerAbilities`) as the player is placed: the mode's flags
     // win, flying (creative) and the speeds stay as saved.
-    guest.abilities = level
+    *mode.abilities = level
         .abilities
         .unwrap_or_else(|| crate::lan::abilities::PlayerAbilities {
             flying: level.flying,
             flying_speed: level.fly_speed.filter(|s| s.is_finite()).unwrap_or(0.05),
             ..Default::default()
         });
-    guest.abilities.update_for_mode(guest.game_mode);
+    mode.abilities.update_for_mode(loaded_mode.id());
     *player.selected = (level.selected_slot.max(0) as usize).min(8);
     // A point that is the world spawn is none of the player's own: it
     // respawns wherever the world spawn is then (`setworldspawn`).
-    guest.spawn = level
+    *mode.spawn = level
         .spawn
         .filter(|s| Some(s.map(|v| v.floor() as i32)) != level.world_spawn)
-        .map(|s| [s[0] + 0.5, s[1], s[2] + 0.5]);
-    guest.respawn_elsewhere = level.respawn_elsewhere.clone();
+        .map(|s| Vec3::new(s[0] + 0.5, s[1], s[2] + 0.5));
+    *mode.respawn_saved = level.respawn_elsewhere.clone();
     progress.data.persistent = level.player_extra.clone();
     progress.data.seen_credits = level.seen_credits;
     progress.data.post_effects.clone_from(&level.post_effects);
@@ -512,6 +538,7 @@ pub fn player_tag_with_context(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> Tag {
@@ -524,6 +551,7 @@ pub fn player_tag_with_context(
         player,
         body,
         progress,
+        mode,
         &mut level,
         None,
         encode_context,
@@ -537,9 +565,18 @@ pub fn player_tag(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     items: &crate::items::Items,
 ) -> Tag {
-    player_tag_with_context(guest, player, body, progress, items, CodecContext::empty())
+    player_tag_with_context(
+        guest,
+        player,
+        body,
+        progress,
+        mode,
+        items,
+        CodecContext::empty(),
+    )
 }
 
 /// Save a leaving guest, including its saved vehicle tree. Returns whether the file was replaced.
@@ -548,6 +585,7 @@ pub fn save(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
 ) -> bool {
@@ -556,6 +594,7 @@ pub fn save(
         player,
         body,
         progress,
+        mode,
         world,
         items,
         CodecContext::empty(),
@@ -568,12 +607,13 @@ pub fn save_with_context(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> bool {
     let file = path(world, guest.uuid);
-    let tag = player_tag_with_context(guest, player, body, progress, items, encode_context);
+    let tag = player_tag_with_context(guest, player, body, progress, mode, items, encode_context);
     back_up_unreadable_player(&file);
     match write_dat(&file, tag) {
         Ok(()) => true,
@@ -591,6 +631,7 @@ pub fn save_now(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
 ) -> Result<(), String> {
@@ -599,6 +640,7 @@ pub fn save_now(
         player,
         body,
         progress,
+        mode,
         world,
         items,
         CodecContext::empty(),
@@ -611,12 +653,13 @@ pub fn save_now_with_context(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     world: &Path,
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> Result<(), String> {
     let file = path(world, guest.uuid);
-    let tag = player_tag_with_context(guest, player, body, progress, items, encode_context);
+    let tag = player_tag_with_context(guest, player, body, progress, mode, items, encode_context);
     back_up_unreadable_player(&file);
     crate::save::write_dat_durable(&file, tag)
         .map_err(|e| format!("{} is not saved: {e}", file.display()))
@@ -669,6 +712,7 @@ impl Autosaves {
         player: PlayerPartsRef<'_>,
         body: BodyPartsRef<'_>,
         progress: ProgressPartsRef<'_>,
+        mode: ModePartsRef<'_>,
         world: &Path,
         items: &crate::items::Items,
     ) {
@@ -677,6 +721,7 @@ impl Autosaves {
             player,
             body,
             progress,
+            mode,
             world,
             items,
             CodecContext::empty(),
@@ -689,12 +734,14 @@ impl Autosaves {
         player: PlayerPartsRef<'_>,
         body: BodyPartsRef<'_>,
         progress: ProgressPartsRef<'_>,
+        mode: ModePartsRef<'_>,
         world: &Path,
         items: &crate::items::Items,
         encode_context: CodecContext<'_>,
     ) {
         let file = path(world, guest.uuid);
-        let tag = player_tag_with_context(guest, player, body, progress, items, encode_context);
+        let tag =
+            player_tag_with_context(guest, player, body, progress, mode, items, encode_context);
         let snapshot = Snapshot {
             uuid: guest.uuid,
             name: guest.name.clone(),
@@ -826,6 +873,7 @@ pub fn store_with_context(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     level: &mut Level,
     vehicle: Option<Tag>,
     encode_context: CodecContext<'_>,
@@ -873,17 +921,17 @@ pub fn store_with_context(
     level.player_score = progress.score;
     level.xp_seed = progress.data.xp_seed;
     level.active_effects = progress.effects.saved();
-    level.game_mode = guest.game_mode;
+    level.game_mode = mode.game_mode();
     // ServerPlayer.addAdditionalSaveData: previousPlayerGameType, when there
     // is one (storeNullable).
-    level.previous_game_mode = guest.previous_game_mode;
-    level.creative = guest.game_mode == 1;
-    level.flying = guest.abilities.flying;
-    level.fly_speed = Some(guest.abilities.flying_speed);
-    level.abilities = Some(guest.abilities);
+    level.previous_game_mode = mode.previous_mode.map(GameMode::id);
+    level.creative = mode.creative();
+    level.flying = mode.abilities.flying;
+    level.fly_speed = Some(mode.abilities.flying_speed);
+    level.abilities = Some(mode.abilities);
     level.selected_slot = player.selected as i32;
-    level.spawn = guest.spawn.map(|s| [s[0] - 0.5, s[1], s[2] - 0.5]);
-    level.respawn_elsewhere = guest.respawn_elsewhere.clone();
+    level.spawn = mode.spawn.map(|s| [s.x - 0.5, s.y, s.z - 0.5]);
+    level.respawn_elsewhere = mode.respawn_saved.cloned();
     level.on_ground = body.body.on_ground();
     // LivingEntity.addAdditionalSaveData: FallFlying is isFallFlying().
     level.fall_flying = body.body.fall_flying();
@@ -1010,6 +1058,7 @@ pub fn store(
     player: PlayerPartsRef<'_>,
     body: BodyPartsRef<'_>,
     progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
     level: &mut Level,
     vehicle: Option<Tag>,
 ) {
@@ -1018,6 +1067,7 @@ pub fn store(
         player,
         body,
         progress,
+        mode,
         level,
         vehicle,
         CodecContext::empty(),
@@ -1090,6 +1140,7 @@ mod tests {
                 self.record.view(),
                 self.record.body_view(),
                 self.record.progress_view(),
+                self.record.mode_view(),
                 world,
                 &Default::default(),
             )
@@ -1101,6 +1152,7 @@ mod tests {
                 self.record.view(),
                 self.record.body_view(),
                 self.record.progress_view(),
+                self.record.mode_view(),
                 level,
                 world,
                 &Default::default(),
@@ -1113,6 +1165,7 @@ mod tests {
                 self.record.view(),
                 self.record.body_view(),
                 self.record.progress_view(),
+                self.record.mode_view(),
                 world,
                 &Default::default(),
             );
@@ -1124,36 +1177,59 @@ mod tests {
                 self.record.view(),
                 self.record.body_view(),
                 self.record.progress_view(),
+                self.record.mode_view(),
                 level,
                 vehicle,
             );
         }
 
         fn load_from(&mut self, world: &Path) -> bool {
-            let (player, mut body, mut progress) = self.record.all();
-            load(&mut self.guest, player, &mut body, &mut progress, world)
+            let (player, mut body, mut progress, mode) = self.record.all();
+            load(
+                &mut self.guest,
+                player,
+                &mut body,
+                &mut progress,
+                mode,
+                world,
+            )
         }
 
         fn load_owner_from(&mut self, world: &Path, saved: Option<&Level>) -> bool {
-            let (player, mut body, mut progress) = self.record.all();
+            let (player, mut body, mut progress, mode) = self.record.all();
             load_owner(
                 &mut self.guest,
                 player,
                 &mut body,
                 &mut progress,
+                mode,
                 world,
                 saved,
             )
         }
 
         fn apply_level(&mut self, level: &Level) {
-            let (player, mut body, mut progress) = self.record.all();
-            apply(&mut self.guest, player, &mut body, &mut progress, level);
+            let (player, mut body, mut progress, mode) = self.record.all();
+            apply(
+                &mut self.guest,
+                player,
+                &mut body,
+                &mut progress,
+                mode,
+                level,
+            );
         }
 
         fn apply_loaded_level(&mut self, level: &Level) {
-            let (player, mut body, mut progress) = self.record.all();
-            apply_loaded(&mut self.guest, player, &mut body, &mut progress, level);
+            let (player, mut body, mut progress, mode) = self.record.all();
+            apply_loaded(
+                &mut self.guest,
+                player,
+                &mut body,
+                &mut progress,
+                mode,
+                level,
+            );
         }
     }
 
@@ -2062,6 +2138,11 @@ mod tests {
         assert_eq!((body.food_exhaustion, body.food_tick_timer), (2.75, 37));
     }
 
+    fn modes(g: &Held) -> (i32, Option<i32>) {
+        let mode = g.record.mode_view();
+        (mode.game_mode(), mode.previous_mode.map(GameMode::id))
+    }
+
     #[test]
     fn the_previous_game_mode_is_kept_and_saved() {
         // ServerPlayerGameMode.changeGameModeForPlayer: the mode left becomes
@@ -2069,18 +2150,18 @@ mod tests {
         // ServerPlayer.addAdditionalSaveData writes previousPlayerGameType (an
         // int) only when there is one.
         let mut g = guest();
-        assert_eq!(g.previous_game_mode, None);
+        assert_eq!(g.record.previous_mode, None);
         let (tag, _) = round_trip(&g);
         assert_eq!(tag.get("previousPlayerGameType"), None);
-        g.change_game_mode(1);
-        assert_eq!((g.game_mode, g.previous_game_mode), (1, Some(0)));
-        g.change_game_mode(1);
-        assert_eq!((g.game_mode, g.previous_game_mode), (1, Some(0)));
-        g.change_game_mode(3);
-        assert_eq!((g.game_mode, g.previous_game_mode), (3, Some(1)));
+        g.record.mode_parts().change_game_mode(GameMode::Creative);
+        assert_eq!(modes(&g), (1, Some(0)));
+        g.record.mode_parts().change_game_mode(GameMode::Creative);
+        assert_eq!(modes(&g), (1, Some(0)));
+        g.record.mode_parts().change_game_mode(GameMode::Spectator);
+        assert_eq!(modes(&g), (3, Some(1)));
         let (tag, back) = round_trip(&g);
         assert_eq!(tag.get("previousPlayerGameType"), Some(&Tag::Int(1)));
-        assert_eq!((back.game_mode, back.previous_game_mode), (3, Some(1)));
+        assert_eq!(modes(&back), (3, Some(1)));
     }
 
     #[test]
@@ -2301,8 +2382,8 @@ mod tests {
         );
     }
 
-    fn abilities(g: &Guest) -> (i8, f32) {
-        match g.abilities_packet() {
+    fn abilities(g: &Held) -> (i8, f32) {
+        match g.record.mode_view().abilities_packet() {
             sunrise_protocol::packets::play::Clientbound::PlayerAbilities(p) => {
                 (p.flags, p.flying_speed)
             }
@@ -2319,17 +2400,17 @@ mod tests {
         let dir = world("fly-speed");
         let mut g = guest();
         assert_eq!(abilities(&g).1, 0.05);
-        g.abilities.flying_speed = 2.5;
-        g.abilities.walking_speed = 0.3;
-        g.game_mode = 1;
-        g.abilities.update_for_mode(1);
-        g.abilities.flying = true;
+        g.record.abilities.flying_speed = 2.5;
+        g.record.abilities.walking_speed = 0.3;
+        g.record.mode_parts().set_mode(GameMode::Creative);
+        g.record.abilities.update_for_mode(1);
+        g.record.abilities.flying = true;
         assert_eq!(abilities(&g), (1 | 2 | 4 | 8, 2.5));
-        g.game_mode = 0;
-        g.abilities.update_for_mode(0);
+        g.record.mode_parts().set_mode(GameMode::Survival);
+        g.record.abilities.update_for_mode(0);
         assert_eq!(abilities(&g), (0, 2.5));
-        g.abilities.may_build = false;
-        g.abilities.instabuild = true;
+        g.record.abilities.may_build = false;
+        g.record.abilities.instabuild = true;
         g.save_to(&dir);
         let tag = read_dat(&path(&dir, g.uuid)).unwrap();
         let saved = |key: &str| tag.get("abilities").and_then(|a| a.get(key)).cloned();
@@ -2340,11 +2421,14 @@ mod tests {
         let mut back = guest();
         assert!(back.load_from(&dir));
         assert_eq!(
-            (back.abilities.flying_speed, back.abilities.walking_speed),
+            (
+                back.record.abilities.flying_speed,
+                back.record.abilities.walking_speed
+            ),
             (2.5, 0.3)
         );
         // Placed in survival: the mode's flags win over the file's.
-        assert!(back.abilities.may_build && !back.abilities.instabuild);
+        assert!(back.record.abilities.may_build && !back.record.abilities.instabuild);
         // A vanilla file's own speed is read, and one without is 0.05.
         let mut level = Level::default();
         level.read_player(&Tag::compound([(
@@ -2353,14 +2437,14 @@ mod tests {
         )]));
         let mut other = guest();
         other.apply_level(&level);
-        assert_eq!(other.abilities.flying_speed, 0.1);
+        assert_eq!(other.record.abilities.flying_speed, 0.1);
         level.read_player(&Tag::compound([(
             "abilities",
             Tag::Compound(Default::default()),
         )]));
         other.apply_level(&level);
-        assert_eq!(other.abilities.flying_speed, 0.05);
-        assert_eq!(other.abilities.walking_speed, 0.1);
+        assert_eq!(other.record.abilities.flying_speed, 0.05);
+        assert_eq!(other.record.abilities.walking_speed, 0.1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2369,13 +2453,13 @@ mod tests {
     fn non_finite_ability_speeds_round_trip() {
         let dir = world("non-finite-speeds");
         let mut g = guest();
-        g.abilities.flying_speed = f32::INFINITY;
-        g.abilities.walking_speed = f32::NAN;
+        g.record.abilities.flying_speed = f32::INFINITY;
+        g.record.abilities.walking_speed = f32::NAN;
         g.save_to(&dir);
         let mut back = guest();
         assert!(back.load_from(&dir));
-        assert_eq!(back.abilities.flying_speed, f32::INFINITY);
-        assert!(back.abilities.walking_speed.is_nan());
+        assert_eq!(back.record.abilities.flying_speed, f32::INFINITY);
+        assert!(back.record.abilities.walking_speed.is_nan());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

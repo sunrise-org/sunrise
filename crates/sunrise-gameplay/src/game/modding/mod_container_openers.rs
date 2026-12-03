@@ -184,17 +184,18 @@ impl ServerGame<'_> {
                     &mut lp.pl,
                 );
                 for g in host.hub.guests.as_slice() {
-                    let holds = sunrise_sim::lan::GuestRead::of(g, &players).is_some_and(|read| {
-                        g.placed_in(dim)
-                            && !g.spectator()
+                    let holds = sunrise_sim::lan::GuestRead::of(g, &players).and_then(|read| {
+                        (g.placed_in(dim)
+                            && !read.spectator()
                             && read.bounds().intersects(area)
                             && menus
                                 .get(&g.conn)
-                                .is_some_and(|m| m.menu_holds(g.menu.as_ref(), pos, generation))
+                                .is_some_and(|m| m.menu_holds(g.menu.as_ref(), pos, generation)))
+                        .then(|| read.creative())
                     });
-                    if holds {
+                    if let Some(creative) = holds {
                         count += 1;
-                        let fallback = if g.creative() { 5.0 } else { 4.5 };
+                        let fallback = if creative { 5.0 } else { 4.5 };
                         let reach = players
                             .body_parts(g.player)
                             .and_then(|mut parts| {

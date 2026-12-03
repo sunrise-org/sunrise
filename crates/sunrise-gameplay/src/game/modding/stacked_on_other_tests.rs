@@ -208,6 +208,17 @@ pub(in crate::game) fn guest_view<'a>(
     let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
     game.server.players.get(key).unwrap().view()
 }
+/// Puts the first guest's record in `mode`, keeping its `creative` cache in step.
+#[cfg(test)]
+fn set_guest_mode(game: &mut crate::game::ServerGame<'_>, mode: sunrise_core::game_mode::GameMode) {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    game.server
+        .players
+        .get_mut(key)
+        .unwrap()
+        .mode_parts()
+        .set_mode(mode);
+}
 #[cfg(test)]
 pub(in crate::game) fn reset_local(game: &mut crate::game::ServerGame<'_>, lp: &mut ServerTurn) {
     lp.common.pl.inventory = vec![None; lp.common.pl.inventory.len()];
@@ -235,12 +246,16 @@ fn with_local_furnace(
     use sunrise_sim::lan::menu::Slots;
 
     with_local(|game, lp| {
-        let game_mode = if lp.common.pl.creative { 1 } else { 0 };
+        let mode = if lp.common.pl.creative {
+            sunrise_core::game_mode::GameMode::Creative
+        } else {
+            sunrise_core::game_mode::GameMode::Survival
+        };
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         let players = &mut game.server.players;
         let key = hub.guests[0].player;
         let inventory_menu = hub.guests[0].menu_before_replacement(players.view(key).unwrap());
-        hub.guests.update(0, |guest| guest.game_mode = game_mode);
+        players.get_mut(key).unwrap().mode_parts().set_mode(mode);
         // The local inventory and furnace share one cursor, so leave nothing to park.
         let carried = players.parts(key).unwrap().items.carried.take();
         hub.open_menu_window(
@@ -336,8 +351,13 @@ pub(in crate::game) fn local_menu_ops(
     use sunrise_protocol::packets::play::{ContainerClick, Serverbound};
     let inv = lp.common.pl.inventory.clone();
     let carried = lp.common.pl.carried.clone();
-    let game_mode = if lp.common.pl.creative { 1 } else { 0 };
+    let mode = if lp.common.pl.creative {
+        sunrise_core::game_mode::GameMode::Creative
+    } else {
+        sunrise_core::game_mode::GameMode::Survival
+    };
     let container_pos = lp.common.pl.container;
+    set_guest_mode(game, mode);
     {
         let player = guest_items(game);
         let len = player.items.inventory.len().min(inv.len());
@@ -352,7 +372,6 @@ pub(in crate::game) fn local_menu_ops(
         .hub
         .guests
         .update(0, |guest| {
-            guest.game_mode = game_mode;
             assert_eq!(guest.menu.as_ref().and_then(|menu| menu.pos), container_pos);
             guest.menu.as_ref().map_or(0, |menu| menu.window)
         });
@@ -2142,15 +2161,7 @@ pub mod item_part_tests {
                 assert!(trace().is_empty());
 
                 // LAN hub: 2-slot drag and creative middle-button 1-slot drag do NOT dispatch.
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| {
-                        guest.game_mode = 1;
-                    });
+                set_guest_mode(game, sunrise_core::game_mode::GameMode::Creative);
                 {
                     let player = guest_items(game);
                     *player.items.carried = Some(ItemStack::new("minecraft:stick", 2));
@@ -2182,13 +2193,7 @@ pub mod item_part_tests {
                 // LAN inventory (window 0): 1-slot right drag dispatches; direct PICKUP during
                 // active drag resets drag without dispatching.
                 game.guest_close_all(lp, 12);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .update(0, |guest| guest.game_mode = 0);
+                set_guest_mode(game, sunrise_core::game_mode::GameMode::Survival);
                 {
                     let player = guest_items(game);
                     *player.items.inventory = vec![None; player.items.inventory.len()];

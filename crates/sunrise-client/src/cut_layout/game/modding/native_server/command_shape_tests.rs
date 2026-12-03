@@ -68,15 +68,18 @@ fn with_shaped_commands(
                 let rx = game.with_turn(|game, lp| {
                     game.build_registries();
                     let (tx, rx) = std::sync::mpsc::channel();
-                    game.server
+                    let key = game
+                        .server
                         .lan
                         .as_mut()
                         .unwrap()
                         .hub
                         .update_guest(12, |guest| {
                             guest.sender = PlayerSender::new(tx, Arc::default());
-                            guest.permission = 2;
-                        });
+                            guest.player
+                        })
+                        .unwrap();
+                    game.server.players.get_mut(key).unwrap().server.permission = 2;
                     game.register_native_commands(lp);
                     rx
                 });

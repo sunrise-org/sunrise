@@ -220,6 +220,7 @@ pub(crate) mod tests {
                     saved_record.view(),
                     saved_record.body_view(),
                     saved_record.progress_view(),
+                    saved_record.mode_view(),
                     &world,
                     &Default::default(),
                 );
@@ -229,12 +230,14 @@ pub(crate) mod tests {
                 let mut fresh_record =
                     sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
                 assert_eq!(fresh_record.server.data.last_death, None);
-                let (fresh_parts, mut fresh_body, mut fresh_progress) = fresh_record.all();
+                let (fresh_parts, mut fresh_body, mut fresh_progress, fresh_mode) =
+                    fresh_record.all();
                 assert!(playerdata::load(
                     &mut fresh,
                     fresh_parts,
                     &mut fresh_body,
                     &mut fresh_progress,
+                    fresh_mode,
                     &world
                 ));
                 assert_eq!(
@@ -319,11 +322,14 @@ pub(crate) mod tests {
                         .as_mut()
                         .unwrap()
                         .hub
-                        .update_guest(13, |guest| {
-                            guest.game_mode = mode;
-                            guest.player
-                        })
+                        .update_guest(13, |guest| guest.player)
                         .unwrap();
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .mode_parts()
+                        .set_mode(sunrise_core::game_mode::GameMode::from_id(mode).unwrap());
                     let mut body = game.server.players.get_mut(key).unwrap().body_parts();
                     body.body.set_health(0.0);
                     body.death.dead = true;

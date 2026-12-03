@@ -727,10 +727,17 @@ pub(crate) mod tests {
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             for spectate in [true, false] {
-                game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                    g.game_mode = if spectate { 3 } else { 0 };
-                });
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                game.server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .mode_parts()
+                    .set_mode(if spectate {
+                        sunrise_core::game_mode::GameMode::Spectator
+                    } else {
+                        sunrise_core::game_mode::GameMode::Survival
+                    });
                 game.server
                     .players
                     .get_mut(key)

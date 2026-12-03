@@ -82,7 +82,6 @@ pub(crate) fn scene<'a>(
         guest.placed = true;
         guest.loaded = true;
         guest.dimension = "minecraft:overworld".into();
-        guest.game_mode = 0;
         guest.load_timeout = 0;
         guest.player = sunrise_sim::lan::PlayerSlab::allocate(
             &mut g.server.players,

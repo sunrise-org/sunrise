@@ -1,7 +1,7 @@
 use super::*;
 use crate::game::lan_crafting::NO_RECORD;
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
-use sunrise_sim::lan::PlayerBodies as _;
+use sunrise_sim::lan::{PlayerBodies as _, PlayerRecords as _};
 
 impl crate::game::ServerGame<'_> {
     /// `PlayerList.broadcastSystemMessage` of the advancements guests made
@@ -119,11 +119,12 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn guest_counts_for_sleep(
         &self,
         g: &sunrise_sim::lan::guest::Guest,
+        mode: sunrise_sim::lan::ModePartsRef<'_>,
     ) -> bool {
         g.placed
             && g.participates_in_player_simulation()
-            && !g.spectator()
-            && (g.bed.is_some()
+            && !mode.spectator()
+            && (mode.is_sleeping()
                 || !self
                     .server
                     .lan
@@ -138,27 +139,30 @@ impl crate::game::ServerGame<'_> {
         gi: usize,
         body: bool,
     ) {
-        let Some(host) = self.server.lan.as_mut() else {
+        let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         let key = host.hub.guests[gi].player;
-        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-        let (identity, bed, gone, uuid) = host.hub.guests.update(gi, |g| {
-            let was_deep = g.sleep_timer >= 100;
+        let uuid = host.hub.guests[gi].uuid;
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let (bed, deep_sleep) = {
+            let mode = players.mode_parts(key).expect(NO_RECORD);
+            let was_deep = *mode.sleep_timer >= 100;
             if body {
-                g.sleep_timer =
-                    sunrise_gameplay_common::game::tick_sleep_timer(g.sleep_timer, g.bed.is_some());
+                *mode.sleep_timer = sunrise_gameplay_common::game::tick_sleep_timer(
+                    *mode.sleep_timer,
+                    mode.sleeping.is_some(),
+                );
             }
-            let deep_sleep = !was_deep && g.sleep_timer >= 100 && g.bed.is_some();
-            let identity = deep_sleep.then(|| (g.uuid, g.name.clone()));
+            let deep_sleep = !was_deep && *mode.sleep_timer >= 100 && mode.sleeping.is_some();
+            (*mode.sleeping, deep_sleep)
+        };
+        let gone = {
             let body = players.body_view(key).expect(NO_RECORD);
-            (
-                identity,
-                g.bed,
-                body.death.dead || body.body.health() <= 0.0,
-                g.uuid,
-            )
-        });
+            body.death.dead || body.body.health() <= 0.0
+        };
+        let identity = deep_sleep.then(|| (uuid, host.hub.guests[gi].name.clone()));
         if let Some(head) = bed {
             let block = lp.common.lv.world.block(head[0], head[1], head[2]);
             let bed_exists = self.common.res.facts().get(block).name.ends_with("_bed");
@@ -246,14 +250,13 @@ impl crate::game::ServerGame<'_> {
             count(lp.common.pl.sleeping.is_some(), lp.common.pl.sleep_timer);
         }
         if let Some(host) = self.server.lan.as_ref() {
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             // A native mod's ignored players count only once in bed.
-            for g in host
-                .hub
-                .guests
-                .iter()
-                .filter(|g| self.guest_counts_for_sleep(g))
-            {
-                count(g.bed.is_some(), g.sleep_timer);
+            for g in host.hub.guests.iter() {
+                let mode = players.mode_view(g.player).expect(NO_RECORD);
+                if self.guest_counts_for_sleep(g, mode) {
+                    count(mode.is_sleeping(), mode.sleep_timer);
+                }
             }
         }
         (active, sleeping, deep)
@@ -297,7 +300,11 @@ impl crate::game::ServerGame<'_> {
         let g = &host.hub.guests[gi];
         let conn = g.conn;
         let player = g.uuid;
-        if let Some(head) = g.bed
+        let bed = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .mode_view(g.player)
+            .expect(NO_RECORD)
+            .sleeping;
+        if let Some(head) = bed
             && mod_api::__private::listened(mod_api::HookId::PlayerBedLeave)
         {
             let name = g.name.clone();
@@ -314,9 +321,13 @@ impl crate::game::ServerGame<'_> {
         let mut players =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         host.hub.wake(gi, wake_immediately, &mut players);
-        if host.hub.here(&host.hub.guests[gi])
-            && let Some(head) = host.hub.guests.update(gi, |g| g.woke_from.take())
-        {
+        let woke = if host.hub.here(&host.hub.guests[gi]) {
+            let key = host.hub.guests[gi].player;
+            players.mode_parts(key).and_then(|m| m.woke_from.take())
+        } else {
+            None
+        };
+        if let Some(head) = woke {
             self.wake_guest_from(lp, gi, head);
         }
     }
@@ -378,12 +389,18 @@ impl crate::game::ServerGame<'_> {
         };
         let count = host.hub.guests.len();
         for gi in 0..count {
-            let Some(host) = self.server.lan.as_mut() else {
+            let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
-            if host.hub.here(&host.hub.guests[gi])
-                && let Some(head) = host.hub.guests.update(gi, |g| g.woke_from.take())
-            {
+            let woke = if host.hub.here(&host.hub.guests[gi]) {
+                let key = host.hub.guests[gi].player;
+                let mut players =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                players.mode_parts(key).and_then(|m| m.woke_from.take())
+            } else {
+                None
+            };
+            if let Some(head) = woke {
                 self.wake_guest_from(lp, gi, head);
             }
         }

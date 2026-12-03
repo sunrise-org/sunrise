@@ -294,8 +294,14 @@ fn issue_6828_pick_accepts_the_strict_boundary() {
         give_body(game, motion);
         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
             g.dimension = "minecraft:overworld".into();
-            g.game_mode = sunrise_sim::lan::guest::CREATIVE;
         });
+        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+        game.server
+            .players
+            .get_mut(key)
+            .unwrap()
+            .mode_parts()
+            .set_mode(sunrise_core::game_mode::GameMode::Creative);
         game.lan_guest_packet(
             lp,
             1,

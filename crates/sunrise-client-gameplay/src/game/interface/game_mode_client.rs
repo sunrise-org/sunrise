@@ -17,8 +17,15 @@ impl crate::game::ClientGame<'_> {
         }
         lp.common.pl.mode = mode;
         self.update_world_options_personal_mode(mode.id());
-        if let (Some(r), Some(p)) = (self.client.remote.as_mut(), lp.common.pl.player.as_ref()) {
-            r.sync_body_flight(p.flying, p.flying_speed);
+        if let (Some(r), Some((flying, flying_speed))) = (
+            self.client.remote.as_ref(),
+            lp.common
+                .pl
+                .player
+                .as_ref()
+                .map(|p| (p.flying, p.flying_speed)),
+        ) {
+            r.sync_body_flight(lp, flying, flying_speed);
         }
         self.finish_local_mode_update(lp, mode);
     }
@@ -43,7 +50,7 @@ impl crate::game::ClientGame<'_> {
             .remote
             .as_mut()
             .expect("set_local_mode requires a remote client");
-        lp.common.pl.creative = r.update_local_mode_abilities(mode.id());
+        lp.common.pl.creative = r.update_local_mode_abilities(lp, mode.id());
         self.apply_remote_abilities(lp);
         let local_spectator = self.common.spectator(&lp.common);
         if let Some(player) = lp.common.pl.player.as_mut() {

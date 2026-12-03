@@ -1,7 +1,7 @@
 use super::*;
 use crate::game::lan_crafting::NO_RECORD;
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
-use sunrise_sim::lan::{GuestRead, PlayerBodies as _};
+use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerRecords as _};
 
 fn guest_by_hint(
     guests: &sunrise_sim::lan::guest_list::GuestList,
@@ -394,7 +394,10 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let sleeping = host.hub.guests[gi].sleeping;
+        let sleeping = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .mode_view(host.hub.guests[gi].player)
+            .expect(NO_RECORD)
+            .is_sleeping();
         // ServerPlayer.doTick's updateScoreForCriteria: the health, food,
         // armor, experience and level objectives follow the guest.
         let Some(play) = self.server.players.by_conn_mut(host, conn) else {

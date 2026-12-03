@@ -243,7 +243,7 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return false;
         };
-        if guest.spectator() {
+        if self.guest_spectating(lp, guest) {
             return false;
         }
         if usize::try_from(click.slot).is_ok_and(|slot| slot >= open.slot_count()) {
@@ -290,7 +290,7 @@ impl crate::game::ServerGame<'_> {
             self.reply_menu_click(lp, conn, ClickReply::Resend(click.container));
             return true;
         }
-        if guest.spectator() {
+        if self.guest_spectating(lp, guest) {
             self.reply_menu_click(lp, conn, ClickReply::Resend(click.container));
             return true;
         }
@@ -334,7 +334,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let slots = sunrise_sim::menu::Kind::Inventory.slot_count();
-        if guest.spectator() || usize::try_from(click.slot).is_ok_and(|slot| slot >= slots) {
+        if self.guest_spectating(lp, guest)
+            || usize::try_from(click.slot).is_ok_and(|slot| slot >= slots)
+        {
             return false;
         }
         let (uuid, generation) = (guest.uuid, guest.menu_generation);
@@ -369,7 +371,7 @@ impl crate::game::ServerGame<'_> {
         {
             return true;
         }
-        if skip_default || guest.spectator() {
+        if skip_default || self.guest_spectating(lp, guest) {
             // The client predicted the unmodified click: resend what the inventory holds.
             self.reply_menu_click(lp, conn, ClickReply::Inventory);
             return true;
@@ -404,7 +406,10 @@ impl crate::game::ServerGame<'_> {
             {
                 return false;
             }
-            if open.slots == Slots::Native && open.owned_slots().is_none() && !guest.spectator() {
+            if open.slots == Slots::Native
+                && open.owned_slots().is_none()
+                && !self.guest_spectating(lp, guest)
+            {
                 // Display menus do not move items unless their slots were explicitly backed.
                 if let Some(applied) = self.place_menu_click(
                     lp,
@@ -495,6 +500,26 @@ impl crate::game::ServerGame<'_> {
         }
         true
     }
+    /// Reads `guest`'s mode group, live in the acting turn.
+    fn guest_mode<R>(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        guest: &sunrise_sim::lan::guest::Guest,
+        read: impl FnOnce(sunrise_sim::lan::ModePartsRef<'_>) -> R,
+    ) -> R {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        read(
+            sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.player)
+                .expect("a listed guest row has a reachable player record"),
+        )
+    }
+    fn guest_spectating(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        guest: &sunrise_sim::lan::guest::Guest,
+    ) -> bool {
+        self.guest_mode(lp, guest, |mode| mode.spectator())
+    }
     /// A guest's client started or stopped flying (the hub applied it): the
     /// mods hear it with the guest's state swapped in, and when one cancels,
     /// the guest keeps what they had and is sent their abilities again, as
@@ -522,11 +547,27 @@ impl crate::game::ServerGame<'_> {
         if !cancel {
             return;
         }
-        if let Some(host) = self.server.lan.as_mut() {
-            let _ = host.hub.update_guest(conn, |g| {
-                g.abilities.flying = !flying;
-                g.send(&g.abilities_packet());
-            });
+        let Some(key) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .map(|g| g.player)
+        else {
+            return;
+        };
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
+        let Some(mode) = sunrise_sim::lan::PlayerRecords::mode_parts(&mut players, key) else {
+            return;
+        };
+        mode.abilities.flying = !flying;
+        let packet = mode.view().abilities_packet();
+        if let Some(host) = self.server.lan.as_ref() {
+            host.hub.send_to(conn, &packet);
         }
     }
     /// A packet from a guest that the hub does not handle itself.
@@ -585,7 +626,9 @@ impl crate::game::ServerGame<'_> {
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let guest = &host.hub.guests[gi];
         let body = players.body_view(guest.player).expect(NO_RECORD);
-        guest.within_interaction_range(&host.hub.loop_context, body, pos, buffer)
+        let mode =
+            sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.player).expect(NO_RECORD);
+        guest.within_interaction_range(&host.hub.loop_context, body, mode, pos, buffer)
     }
     pub(in crate::game::server_side) fn lan_guest_packet_inner(
         &mut self,
@@ -669,8 +712,8 @@ impl crate::game::ServerGame<'_> {
             super::super::native_menus::open_menu_of(host, players, conn)
                 .map_or(0, |(window, _, _)| window)
         };
-        let may_act_in =
-            |container| container == open_window(host) && !host.hub.guests[gi].spectator();
+        let watching = self.guest_spectating(lp, &host.hub.guests[gi]);
+        let may_act_in = |container| container == open_window(host) && !watching;
         let validate_menu = match &packet {
             S::ContainerClick(click) => {
                 // handleContainerClick ignores another window's click. A spectator's
@@ -678,7 +721,7 @@ impl crate::game::ServerGame<'_> {
                 if click.container != open_window(host) {
                     return;
                 }
-                !host.hub.guests[gi].spectator()
+                !watching
             }
             // handleContainerButtonClick, handleContainerSlotStateChanged and handlePlaceRecipe
             // act only for the open window and a player who isn't a spectator.
@@ -694,8 +737,13 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let spectator = host.hub.guests[gi].spectator();
-        let permission = host.hub.guests[gi].permission;
+        let (spectator, permission) = {
+            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let mode =
+                sunrise_sim::lan::PlayerRecords::mode_view(&players, host.hub.guests[gi].player)
+                    .expect(NO_RECORD);
+            (mode.spectator(), mode.permission)
+        };
         match packet {
             S::PlayerAction(a) => match a.action {
                 0 => {
@@ -1171,7 +1219,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(host) = self.server.lan.as_ref() else {
                     return;
                 };
-                if !host.hub.guests[gi].creative() {
+                if !self.guest_mode(lp, &host.hub.guests[gi], |mode| mode.creative()) {
                     return;
                 }
                 let Some(stack) = self.item_from_network(&p.item) else {
@@ -1201,11 +1249,11 @@ impl crate::game::ServerGame<'_> {
             }
             S::SetCreativeModeSlot(p) => {
                 // Slot 0 is the crafting result: not a slot to set.
-                let Some(host) = self.server.lan.as_mut() else {
+                let Some(host) = self.server.lan.as_ref() else {
                     return;
                 };
                 let g = &host.hub.guests[gi];
-                if !g.creative() || !(1..46).contains(&p.slot) {
+                if !self.guest_mode(lp, g, |mode| mode.creative()) || !(1..46).contains(&p.slot) {
                     return;
                 }
                 let item = self.item_from_network(&p.item);
@@ -1373,7 +1421,7 @@ impl crate::game::ServerGame<'_> {
                 self.guest_recipe_check(lp, conn, &p.data);
             }
             S::CustomPayload(p) if p.channel == sunrise_sim::perf_net::CHANNEL => {
-                self.guest_perf(conn, &p.data)
+                self.guest_perf(lp, conn, &p.data)
             }
             S::ChatCommandSigned(p) => self.guest_signed_command(lp, conn, p),
             // ServerCommonPacketListenerImpl.handleCustomClickAction: the server only logs
@@ -1491,7 +1539,7 @@ impl crate::game::ServerGame<'_> {
                             return;
                         };
                         for g in &host.hub.guests {
-                            if g.permission >= 2 {
+                            if self.guest_mode(lp, g, |mode| mode.permission) >= 2 {
                                 g.send(&C::SystemChat(play::SystemChat {
                                     content: content.clone(),
                                     overlay: false,

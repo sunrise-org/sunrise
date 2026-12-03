@@ -13,7 +13,7 @@ pub(in crate::game) use sunrise_gameplay::lan::mob_players::{
 use sunrise_gameplay_common::lan::mob_players::GuestViews;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::{
-    lan::{GuestRead, PlayerBodies, PlayerProgress},
+    lan::{GuestRead, PlayerBodies, PlayerProgress, PlayerRecords},
     mobs::{MobEvent, PlayerView, Who},
     projectiles::{Hit, Projectile},
 };
@@ -184,6 +184,11 @@ impl ServerGame<'_> {
             .players
             .body_view(g.player)
             .ok_or(ViewLoan::Other)?;
+        let mode = self
+            .server
+            .players
+            .mode_view(g.player)
+            .ok_or(ViewLoan::Other)?;
         let p = body.body.motion().ok_or(ViewLoan::Other)?;
         let play = self.server.players.get(g.player).ok_or(ViewLoan::Other)?;
         let combat = play.server.combat.0.record().ok_or(ViewLoan::Other)?;
@@ -212,16 +217,12 @@ impl ServerGame<'_> {
             || g.released
             || g.respawning
             || g.handover.is_some()
-            || !matches!(g.game_mode, 0..=3)
-            || g.previous_game_mode.is_some_and(|id| !matches!(id, 0..=3))
         {
             return Err(ViewLoan::Other);
         }
         // The acting copy can compare unequal to the parked values when they contain NaN.
         let acting_rotation = [body.yaw, body.pitch];
-        let acting_abilities = g.abilities;
         if (body.vehicle.is_none() && acting_rotation != [body.yaw, body.pitch])
-            || acting_abilities != g.abilities
             || host
                 .hub
                 .guests
@@ -234,8 +235,7 @@ impl ServerGame<'_> {
             || play.common.craft_grid.len() != 9
             || play.common.craft_grid.iter().any(Option::is_some)
             || !play.common.stats.events.is_empty()
-            || g.respawn_elsewhere.is_some()
-            || g.sleeping != g.bed.is_some()
+            || mode.respawn_saved.is_some()
             || (body.vehicle.is_none() && g.vehicle_good.is_some())
             || self.server.rotation_forced
             || !self.server.teleport_notes.is_empty()
@@ -255,12 +255,12 @@ impl ServerGame<'_> {
         if p.entity_id != g.entity_id
             || p.yaw.to_bits() != body.yaw.to_bits()
             || p.pitch.to_bits() != body.pitch.to_bits()
-            || p.spectator != g.spectator()
-            || p.local_spectator != g.spectator()
-            || p.may_fly != g.abilities.may_fly
-            || p.flying != g.abilities.flying
-            || p.flying_speed.to_bits() != g.abilities.flying_speed.to_bits()
-            || p.invulnerable != g.abilities.invulnerable
+            || p.spectator != mode.spectator()
+            || p.local_spectator != mode.spectator()
+            || p.may_fly != mode.abilities.may_fly
+            || p.flying != mode.abilities.flying
+            || p.flying_speed.to_bits() != mode.abilities.flying_speed.to_bits()
+            || p.invulnerable != mode.abilities.invulnerable
             || p.client_loaded != g.client_loaded(body)
             || p.is_passenger != body.vehicle.is_some()
             || !p.collision_exclusions.is_empty()
@@ -335,7 +335,7 @@ impl ServerGame<'_> {
             invulnerable: p.invulnerable
                 || p.health.permanently_invulnerable
                 || p.health.invulnerable_time > 0,
-            creative: g.creative() || g.spectator(),
+            creative: mode.creative() || mode.spectator(),
             sneaking: body.presence.sneaking,
             swimming: p.swimming,
             look: view_vector(body.yaw, body.pitch),
@@ -358,7 +358,7 @@ impl ServerGame<'_> {
                 .count() as f32
                 / 4.0,
             invisible: play.common.potion_effects.get("invisibility").is_some(),
-            spectator: g.spectator(),
+            spectator: mode.spectator(),
             gold_armor: self.piglin_safe_armor(&play.common.armor, |_, tagged| tagged),
             hurt_by: combat.last_hurt_by.as_ref().and_then(|((id, _), at)| {
                 (self.level_data.game_time - at <= 100).then_some((Who::Mob(*id), *at))
@@ -379,8 +379,8 @@ impl ServerGame<'_> {
             uuid: sunrise_sim::lan::playerdata::uuid_ints(uuid),
             allies: Default::default(),
             remote: true,
-            sleeping: g.bed.is_some(),
-            sleep_timer: g.sleep_timer,
+            sleeping: mode.is_sleeping(),
+            sleep_timer: mode.sleep_timer,
             passenger: body.vehicle.is_some(),
             riding_vehicle: body.vehicle,
             vehicle: body.vehicle.and_then(|id| self.mob_player_vehicle(lp, id)),

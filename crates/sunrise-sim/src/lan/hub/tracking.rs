@@ -301,7 +301,7 @@ impl Hub {
         let events = crate::spans::time("lan_containers", || {
             self.sync_containers(ctx.world, players)
         });
-        self.sync_hidden();
+        self.sync_hidden(&*players);
         crate::spans::time("lan_track_entities", || {
             self.track_entities(ctx, entity_attachments, players)
         });

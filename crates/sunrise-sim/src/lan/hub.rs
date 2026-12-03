@@ -5,8 +5,9 @@
 //! turns what they send into events for the gameplay code. It runs on the
 //! game thread inside the tick, only when the world is open to the network.
 use super::{
-    ActorIdentity, BodyPartsRef, GuestRead, Lan, NetEvent, PlayerBodies, PlayerPartsRef,
-    PlayerProgress, PlayerRecords, PlayerSlab, ProgressParts, ProgressPartsRef,
+    ActorIdentity, BodyPartsRef, GuestRead, Lan, ModePartsRef, NetEvent, PlayerBodies,
+    PlayerPartsRef, PlayerProgress, PlayerRecords, PlayerSlab, ProgressParts, ProgressPartsRef,
+    abilities::PlayerAbilities,
     bodies::{BodyPose, BodyResolution},
     chunk_watch::{ChunkWatchKind, ChunkWatchLog},
     chunks::ChunkEncoder,
@@ -26,6 +27,7 @@ use crate::{
     world::World,
 };
 use std::sync::{Arc, Mutex, atomic::Ordering};
+use sunrise_core::game_mode::GameMode;
 use sunrise_core::random::LegacyRandom;
 use sunrise_protocol::ids::play::clientbound as ids;
 use sunrise_protocol::{
@@ -1431,9 +1433,13 @@ impl Hub {
     }
     /// `DedicatedServer.sendLowDiskSpaceWarning`: the players with
     /// `PermissionLevel.ADMINS` (3) or more get `ClientboundLowDiskSpaceWarningPacket`.
-    pub fn send_low_disk_space_warning(&self) {
+    pub fn send_low_disk_space_warning(&self, players: &impl PlayerRecords) {
         let body = C::LowDiskSpaceWarning(sunrise_protocol::packets::Empty).encode();
-        for g in self.guests.iter().filter(|g| g.placed && g.permission >= 3) {
+        for g in self
+            .guests
+            .iter()
+            .filter(|g| g.placed && permission_of(g, players) >= 3)
+        {
             g.sender.send(body.clone());
         }
     }
@@ -1560,7 +1566,7 @@ impl Hub {
     /// and gets back those it sees again (an ADD_PLAYER entry). A change
     /// checks the client's entity pairs again, so the tracker follows too.
     /// Nothing runs while nobody is hidden.
-    fn sync_hidden(&mut self) {
+    fn sync_hidden(&mut self, players: &impl PlayerRecords) {
         if self.hidden.is_empty() && self.guests.iter().all(|g| g.tab_hidden.is_empty()) {
             return;
         }
@@ -1582,7 +1588,7 @@ impl Hub {
                 if i == j {
                     continue;
                 }
-                let hide = !self.sees(viewer.permission, other.uuid);
+                let hide = !self.sees(permission_of(viewer, players), other.uuid);
                 if hide == viewer.tab_hidden.contains(&other.uuid) {
                     continue;
                 }
@@ -1596,7 +1602,7 @@ impl Hub {
                         entries: vec![self.player_info(
                             other.uuid,
                             &other.name,
-                            other.game_mode,
+                            game_mode_of(other, players),
                             other.latency.load(Ordering::Relaxed),
                         )],
                     })
@@ -1677,6 +1683,8 @@ impl Hub {
         };
         *ctx.next_entity += 1;
         slab.body_parts(player).expect(NO_RECORD).seed(ctx.spawn);
+        let default_mode =
+            GameMode::from_id(self.config.default_game_mode).unwrap_or(GameMode::Survival);
         let mut guest = Guest::new(
             player,
             j,
@@ -1686,9 +1694,13 @@ impl Hub {
         );
         self.bind_raw_player(&guest, entity_id);
         guest.last_action_tick = self.ticks;
-        guest.game_mode = self.config.default_game_mode;
-        guest.abilities.update_for_mode(guest.game_mode);
-        guest.permission = self.default_permission(guest.uuid, &guest.name);
+        let permission = self.default_permission(guest.uuid, &guest.name);
+        {
+            let mut mode = slab.mode_parts(player).expect(NO_RECORD);
+            mode.set_mode(default_mode);
+            mode.abilities.update_for_mode(default_mode.id());
+            *mode.permission = permission;
+        }
         guest.joined_tick = self.ticks;
         guest.dimension = self.config.dimension.clone();
         self.guests.push(guest, slab);
@@ -1763,7 +1775,7 @@ impl Hub {
             difficulty: ctx.difficulty,
             locked: ctx.difficulty_locked,
         }));
-        g.send(&g.abilities_packet());
+        g.send(&abilities_packet_of(g, &*players));
         g.send(&C::SetHeldSlot(play::SetHeldSlot {
             slot: players.view(g.player).expect(NO_RECORD).selected as i32,
         }));
@@ -1785,7 +1797,7 @@ impl Hub {
             g.send(&C::UpdateTags(self.sync.tags_for_brand(&g.brand)));
         }
         crate::data_map_net::sync_connection(&g.sender);
-        self.send_permission_level(i);
+        self.send_permission_level(i, &*players);
         Some(i)
     }
 
@@ -1797,7 +1809,8 @@ impl Hub {
         players: &mut impl PlayerProgress,
     ) {
         let g = &self.guests[i];
-        let (conn, name, uuid, mode, held) = (g.conn, g.name.clone(), g.uuid, g.game_mode, g.held);
+        let mode = game_mode_of(g, &*players);
+        let (conn, name, uuid, held) = (g.conn, g.name.clone(), g.uuid, g.held);
         self.send_initial_recipe_book(i, &*players);
         // PlayerList.placeNewPlayer broadcasts the join line before
         // players.add: the others read it, the newcomer doesn't (nor those
@@ -1814,7 +1827,7 @@ impl Hub {
                 .iter()
                 .filter(|g| g.placed && g.conn != conn && g.participates_online())
             {
-                if self.sees(g.permission, uuid) {
+                if self.sees(permission_of(g, &*players), uuid) {
                     g.sender.send(joined.clone());
                 }
             }
@@ -1833,7 +1846,7 @@ impl Hub {
         let mut entries = Vec::new();
         // Players a native mod hid from the newcomer stay out of its list,
         // and a hidden newcomer out of theirs.
-        let permission = self.guests[i].permission;
+        let permission = permission_of(&self.guests[i], &*players);
         let mut hidden = Vec::new();
         for o in self
             .guests
@@ -1847,7 +1860,7 @@ impl Hub {
             entries.push(self.player_info(
                 o.uuid,
                 &o.name,
-                o.game_mode,
+                game_mode_of(o, &*players),
                 o.latency.load(Ordering::Relaxed),
             ));
         }
@@ -1871,7 +1884,7 @@ impl Hub {
             // adds a player only with its list entry).
             self.guests.update_all(|g| {
                 if (g.placed || g.held) && g.participates_online() {
-                    if level.is_some_and(|l| g.permission < l) {
+                    if level.is_some_and(|l| permission_of(g, &*players) < l) {
                         g.tab_hidden.insert(uuid);
                     } else {
                         g.sender.send(newcomer.clone());
@@ -1915,7 +1928,7 @@ impl Hub {
     ) -> bool {
         let (mode, conn, uuid) = {
             let g = &self.guests[i];
-            (g.game_mode, g.conn, g.uuid)
+            (game_mode_of(g, &*players), g.conn, g.uuid)
         };
         // The effects the login sent from this server's own file and the import took away:
         // `send_active_effects` only adds, and the client would go on predicting with them.
@@ -1958,7 +1971,7 @@ impl Hub {
             }
         }
         let g = &self.guests[i];
-        g.send(&g.abilities_packet());
+        g.send(&abilities_packet_of(g, &*players));
         g.send(&C::PlayerInfoUpdate(play::PlayerInfoUpdate {
             actions: 4,
             entries: vec![play::PlayerInfo {
@@ -1971,7 +1984,7 @@ impl Hub {
             event: game_event::CHANGE_GAME_MODE,
             param: mode as f32,
         }));
-        g.send(&g.abilities_packet());
+        g.send(&abilities_packet_of(g, &*players));
         g.send(&C::SetHeldSlot(play::SetHeldSlot {
             slot: players.view(g.player).expect(NO_RECORD).selected as i32,
         }));
@@ -1981,7 +1994,7 @@ impl Hub {
         // The login sent the book of this server's file; the import may have brought another
         // (`ServerRecipeBook.sendInitialRecipeBook` replaces what the client has).
         self.send_initial_recipe_book(i, &*players);
-        let permission = self.guests[i].permission;
+        let permission = permission_of(&self.guests[i], &*players);
         let entries: Vec<_> = self
             .guests
             .iter()
@@ -1995,7 +2008,7 @@ impl Hub {
                 self.player_info(
                     o.uuid,
                     &o.name,
-                    o.game_mode,
+                    game_mode_of(o, &*players),
                     o.latency.load(Ordering::Relaxed),
                 )
             })
@@ -2017,7 +2030,7 @@ impl Hub {
         }
         let (name, uuid, mode, conn) = {
             let g = &self.guests[i];
-            (g.name.clone(), g.uuid, g.game_mode, g.conn)
+            (g.name.clone(), g.uuid, game_mode_of(g, &*players), g.conn)
         };
         if announce {
             let joined = C::SystemChat(play::SystemChat {
@@ -2030,7 +2043,7 @@ impl Hub {
                 .iter()
                 .filter(|g| g.placed && g.participates_online() && g.conn != conn)
             {
-                if self.sees(g.permission, uuid) {
+                if self.sees(permission_of(g, &*players), uuid) {
                     g.sender.send(joined.clone());
                 }
             }
@@ -2054,7 +2067,7 @@ impl Hub {
         let level = self.hidden.get(&uuid).copied();
         self.guests.update_all(|g| {
             if g.participates_online() && (g.placed || g.held) {
-                if level.is_some_and(|l| g.permission < l) {
+                if level.is_some_and(|l| permission_of(g, &*players) < l) {
                     g.tab_hidden.insert(uuid);
                 } else {
                     g.sender.send(newcomer.clone());
@@ -2265,21 +2278,20 @@ impl Hub {
     /// PlayerList.sendPlayerPermissionLevel: the op level as an entity event
     /// (24 + level), sent before the commands that level may use.
     #[sunrise_mod_api_macros::replaceable]
-    pub fn send_permission_level(&self, i: usize) {
+    pub fn send_permission_level(&self, i: usize, players: &impl PlayerRecords) {
         let g = &self.guests[i];
         g.send(&C::EntityEvent(play::EntityEvent {
             id: g.entity_id,
-            event: 24 + g.permission.min(4) as i8,
+            event: 24 + permission_of(g, players).min(4) as i8,
         }));
     }
 
     /// Recompute every guest's level from the operator list and settings.
-    pub fn refresh_permissions(&mut self) {
+    pub fn refresh_permissions(&mut self, players: &mut impl PlayerRecords) {
         for i in 0..self.guests.len() {
-            {
-                let value = self.default_permission(self.guests[i].uuid, &self.guests[i].name);
-                self.guests.update(i, |guest| guest.permission = value);
-            }
+            let value = self.default_permission(self.guests[i].uuid, &self.guests[i].name);
+            let mode = players.mode_parts(self.guests[i].player).expect(NO_RECORD);
+            *mode.permission = value;
         }
     }
 
@@ -3123,6 +3135,7 @@ impl Hub {
                 let equipment = self.guest_equipment(i, players);
                 let g = &self.guests[i];
                 let body = self.body_of(i, players);
+                let mode = players.mode_view(g.player).expect(NO_RECORD);
                 let progress = self.progress_of(i, players);
                 let motion = body.body.motion();
                 let mut state = self.player_state(
@@ -3131,10 +3144,14 @@ impl Hub {
                     body.body.position(),
                     (body.yaw, body.pitch, body.presence.head_yaw),
                     body.body.on_ground(),
-                    (body.presence.sneaking, body.body.sprinting(), g.sleeping),
-                    guest_body(g, body, progress),
+                    (
+                        body.presence.sneaking,
+                        body.body.sprinting(),
+                        mode.is_sleeping(),
+                    ),
+                    guest_body(body, mode, progress),
                     body.presence.living_flags,
-                    g.bed,
+                    mode.sleeping,
                     &g.info,
                     body.body.health(),
                     equipment,
@@ -3147,7 +3164,7 @@ impl Hub {
                     motion.map_or([0.0; 3], |m| [m.velocity.x, m.velocity.y, m.velocity.z]);
                 state.needs_sync = g.needs_sync;
                 state.sync_velocity = g.sync_velocity;
-                state.spectator = g.spectator();
+                state.spectator = mode.spectator();
                 state.watching = body.presence.watching;
                 state.hidden = self.hidden.get(&g.uuid).copied();
                 stuck_meta(&mut state.meta, &mut state.defaults, body.presence.stuck);
@@ -3265,16 +3282,13 @@ impl Hub {
     /// starts the wake-up fade (100).
     pub fn wake(&mut self, i: usize, wake_immediately: bool, players: &mut impl PlayerBodies) {
         let position = self.body_of(i, players).body.position();
+        let mode = players.mode_parts(self.guests[i].player).expect(NO_RECORD);
+        let Some(head) = mode.sleeping.take() else {
+            return;
+        };
+        *mode.woke_from = Some(head);
+        *mode.sleep_timer = if wake_immediately { 0 } else { 100 };
         let Some((id, at)) = self.guests.update(i, |g| {
-            let head = g.bed.take();
-            if head.is_none() && !g.sleeping {
-                return None;
-            }
-            if let Some(head) = head {
-                g.woke_from = Some(head);
-            }
-            g.sleeping = false;
-            g.sleep_timer = if wake_immediately { 0 } else { 100 };
             if g.sent_bed.take().is_some() {
                 g.sent_pose = crate::pose::Pose::Standing;
                 g.send(&C::SetEntityData(play::SetEntityData {
@@ -3327,11 +3341,15 @@ impl Hub {
     fn sync_player_state(&mut self, i: usize, players: &mut impl PlayerProgress) {
         // LivingEntity.startSleeping / stopSleeping: the pose and the bed go
         // to the player too (its client lies down in the bed from them).
+        let bed = players
+            .mode_view(self.guests[i].player)
+            .expect(NO_RECORD)
+            .sleeping;
         self.guests.update(i, |g| {
-            if g.bed != g.sent_bed {
-                g.sent_bed = g.bed;
-                let pose = if g.bed.is_some() { 2 } else { 0 };
-                g.sent_pose = if g.bed.is_some() {
+            if bed != g.sent_bed {
+                g.sent_bed = bed;
+                let pose = if bed.is_some() { 2 } else { 0 };
+                g.sent_pose = if bed.is_some() {
                     crate::pose::Pose::Sleeping
                 } else {
                     crate::pose::Pose::Standing
@@ -3340,7 +3358,7 @@ impl Hub {
                     id: g.entity_id,
                     values: vec![
                         (6, serializer::POSE, Value::Id(pose)),
-                        (14, serializer::OPTIONAL_BLOCK_POS, Value::OptPos(g.bed)),
+                        (14, serializer::OPTIONAL_BLOCK_POS, Value::OptPos(bed)),
                     ],
                 }));
             }
@@ -3359,8 +3377,9 @@ impl Hub {
         // go out on the next tick, after the first chunk batch (#5560). This
         // server's first batch waits for the player's chunks to be ready, so
         // they wait for it too: a slow load must not put them before it.
-        let (_, mut body, progress) = players.all(self.guests[i].player).expect(NO_RECORD);
+        let (_, mut body, progress, mode) = players.all(self.guests[i].player).expect(NO_RECORD);
         let progress = progress.as_ref();
+        let mode = mode.view();
         self.guests.update(i, |g| {
             let after_first_batch = g.unacknowledged > 0 || g.max_unacknowledged > 1;
             if let Some(m) = body
@@ -3409,7 +3428,7 @@ impl Hub {
             let shared = shared_flags(
                 view.presence.sneaking,
                 view.body.sprinting(),
-                &guest_body(g, view, progress),
+                &guest_body(view, mode, progress),
             );
             if shared != g.sent_shared {
                 g.sent_shared = shared;
@@ -3418,7 +3437,7 @@ impl Hub {
                     values: vec![(0, serializer::BYTE, Value::Byte(shared))],
                 }));
             }
-            let pose = g.pose(view);
+            let pose = g.pose(view, mode);
             if matches!(
                 pose,
                 crate::pose::Pose::Standing | crate::pose::Pose::Crouching
@@ -3844,54 +3863,100 @@ impl Hub {
         collision: Option<&BlockCollisionRegistry<'_>>,
         players: &mut impl PlayerBodies,
     ) {
+        let Some(to) = GameMode::from_id(mode) else {
+            return;
+        };
         let Some(player) = self.guest(conn).map(|g| g.player) else {
             return;
         };
-        let body = players.body_view(player).expect(NO_RECORD);
-        let Some((uuid, online)) = self
-            .update_guest(conn, |g| {
-                if g.game_mode == mode {
-                    return None;
-                }
-                g.change_game_mode(mode);
-                g.abilities.update_for_mode(mode);
-                if !g.spectator()
-                    && g.abilities.flying
-                    && let Some(binding) = collision
-                {
-                    let mut scene = SceneCollisions {
-                        world,
-                        binding,
-                        subject: None,
-                    };
-                    if in_range_of_ground(&mut scene, g.bounds(body)) {
-                        g.abilities.flying = false;
-                    }
-                }
-                g.send(&g.abilities_packet());
-                Some((g.uuid, g.participates_online()))
-            })
-            .flatten()
-        else {
+        let Some(now) = players.mode_view(player) else {
             return;
         };
+        let from = (now.mode, now.abilities);
+        self.apply_game_mode_transition(conn, from, to, world, collision, players);
+    }
+
+    /// `ServerPlayer.setGameMode` for a record already holding `to`, or about to: from the mode and abilities the player had, `false` when nothing changed.
+    pub fn apply_game_mode_transition(
+        &mut self,
+        conn: u32,
+        from: (GameMode, PlayerAbilities),
+        to: GameMode,
+        world: &World,
+        collision: Option<&BlockCollisionRegistry<'_>>,
+        players: &mut impl PlayerBodies,
+    ) -> bool {
+        let Some(player) = self.guest(conn).map(|g| g.player) else {
+            return false;
+        };
+        let Some(now) = players.mode_view(player) else {
+            return false;
+        };
+        let abilities_changed = now.abilities != from.1;
+        if to == from.0 {
+            // Only a mod's write to the abilities: the client hears them, nobody else.
+            if abilities_changed && let Some(g) = self.guest(conn) {
+                g.send(&now.abilities_packet());
+            }
+            return abilities_changed;
+        }
+        {
+            let mut mode = players.mode_parts(player).expect(NO_RECORD);
+            mode.change_game_mode(to);
+            mode.abilities.update_for_mode(to.id());
+        }
+        let may_land = {
+            let mode = players.mode_view(player).expect(NO_RECORD);
+            !mode.spectator() && mode.abilities.flying
+        };
+        if may_land && let Some(binding) = collision {
+            let bounds = {
+                let body = players.body_view(player).expect(NO_RECORD);
+                let mode = players.mode_view(player).expect(NO_RECORD);
+                self.guest(conn)
+                    .expect("the guest was found above")
+                    .bounds(body, mode)
+            };
+            let mut scene = SceneCollisions {
+                world,
+                binding,
+                subject: None,
+            };
+            if in_range_of_ground(&mut scene, bounds) {
+                players
+                    .mode_parts(player)
+                    .expect(NO_RECORD)
+                    .abilities
+                    .flying = false;
+            }
+        }
+        let packet = players
+            .mode_view(player)
+            .expect(NO_RECORD)
+            .abilities_packet();
+        let Some(g) = self.guest(conn) else {
+            return false;
+        };
+        g.send(&packet);
+        let (uuid, online) = (g.uuid, g.participates_online());
         if online {
             self.broadcast(&C::PlayerInfoUpdate(play::PlayerInfoUpdate {
                 actions: 4,
                 entries: vec![play::PlayerInfo {
                     uuid,
-                    game_mode: Some(mode),
+                    game_mode: Some(to.id()),
                     ..Default::default()
                 }],
             }));
         }
-        self.update_guest(conn, |g| {
+        if let Some(g) = self.guest(conn) {
             g.send(&C::GameEvent(play::GameEvent {
                 event: game_event::CHANGE_GAME_MODE,
-                param: mode as f32,
+                param: to.id() as f32,
             }));
-            g.send(&g.abilities_packet());
-        });
+            g.send(&packet);
+        }
+        true
     }
 
     /// A player's nickname changed (None: their name again): kept for chat,
@@ -4019,17 +4084,21 @@ fn ticking_state(rate: f32, frozen: bool) -> C {
 }
 
 /// What the others see of a guest's body, from its server-side state.
-pub fn guest_body(g: &Guest, body: BodyPartsRef<'_>, progress: ProgressPartsRef<'_>) -> BodyFlags {
+pub fn guest_body(
+    body: BodyPartsRef<'_>,
+    mode: ModePartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
+) -> BodyFlags {
     let m = body.body.motion();
     BodyFlags {
         gliding: body.body.fall_flying(),
         swimming: m.is_some_and(|m| m.swimming),
         pose: m.map(|m| m.pose),
-        flying: g.abilities.flying,
+        flying: mode.abilities.flying,
         spin_attack: m.is_some_and(|m| m.auto_spin_attack_ticks > 0),
         on_fire: m.is_some_and(crate::motion::PlayerMotion::is_on_fire),
         // ServerPlayer.updateInvisibilityStatus: a spectator is always invisible.
-        invisible: progress.effects.get("invisibility").is_some() || g.spectator(),
+        invisible: progress.effects.get("invisibility").is_some() || mode.spectator(),
         glowing: progress.effects.get("glowing").is_some(),
     }
 }
@@ -4060,6 +4129,21 @@ fn shared_flags(sneaking: bool, sprinting: bool, body: &BodyFlags) -> i8 {
         shared |= -128;
     }
     shared
+}
+
+fn permission_of(g: &Guest, players: &impl PlayerRecords) -> u8 {
+    players.mode_view(g.player).expect(NO_RECORD).permission
+}
+
+fn game_mode_of(g: &Guest, players: &impl PlayerRecords) -> i32 {
+    players.mode_view(g.player).expect(NO_RECORD).game_mode()
+}
+
+fn abilities_packet_of(g: &Guest, players: &impl PlayerRecords) -> C {
+    players
+        .mode_view(g.player)
+        .expect(NO_RECORD)
+        .abilities_packet()
 }
 
 /// The profile properties the player list gives a player: those it logged
@@ -4129,6 +4213,24 @@ pub(super) mod tests {
         i: usize,
     ) -> crate::lan::BodyPartsRef<'a> {
         slab.body_view(hub.guests[i].player).unwrap()
+    }
+
+    /// The mode parts of the record behind guest `i`.
+    pub(super) fn mode_parts_of<'a>(
+        hub: &Hub,
+        slab: &'a mut crate::lan::TestSlab,
+        i: usize,
+    ) -> crate::lan::ModeParts<'a> {
+        slab.mode_parts(hub.guests[i].player).unwrap()
+    }
+
+    /// The mode values of the record behind guest `i`.
+    pub(super) fn mode_of<'a>(
+        hub: &Hub,
+        slab: &'a crate::lan::TestSlab,
+        i: usize,
+    ) -> crate::lan::ModePartsRef<'a> {
+        slab.mode_view(hub.guests[i].player).unwrap()
     }
 
     /// Moves guest `i`'s record to `x`, `z` at its current height.
@@ -4587,8 +4689,7 @@ pub(super) mod tests {
         assert_eq!(drain(&rx).0, [flags(0), pose(Pose::Standing)]);
         hub.sync_player_state(0, &mut slab);
         assert!(drain(&rx).0.is_empty());
-        hub.guests.update(0, |g| g.bed = Some([1, 64, 2]));
-        hub.guests.update(0, |g| g.sleeping = true);
+        *mode_parts_of(&hub, &mut slab, 0).sleeping = Some([1, 64, 2]);
         hub.sync_player_state(0, &mut slab);
         assert_eq!(
             drain(&rx).0,
@@ -4613,12 +4714,10 @@ pub(super) mod tests {
         hub.sync_player_state(0, &mut slab);
         assert!(drain(&rx).0.is_empty(), "wake already sent Standing");
         // The non-wake bed-delta publisher also owns its exact existing frame.
-        hub.guests.update(0, |g| g.bed = Some([1, 64, 2]));
-        hub.guests.update(0, |g| g.sleeping = true);
+        *mode_parts_of(&hub, &mut slab, 0).sleeping = Some([1, 64, 2]);
         hub.sync_player_state(0, &mut slab);
         drain(&rx);
-        hub.guests.update(0, |g| g.bed = None);
-        hub.guests.update(0, |g| g.sleeping = false);
+        *mode_parts_of(&hub, &mut slab, 0).sleeping = None;
         hub.sync_player_state(0, &mut slab);
         assert_eq!(
             drain(&rx).0,
@@ -4664,7 +4763,7 @@ pub(super) mod tests {
             ticking: None,
         };
         let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 0.0, None, 0, &ctx, &mut slab);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         hub.finish_level_change(0, change, false, &ctx, &mut slab);
         assert_eq!(drain(&rx).1, [3]);
         assert_eq!(hub.guests[0].sent_pose, Pose::Crouching);
@@ -4678,7 +4777,7 @@ pub(super) mod tests {
         drain(&rx);
         hub.remove_player_for_respawn(0, &mut slab);
         hub.begin_respawn(0, [0.5, 64.0, 0.5], Some([0.0; 2]), false, &ctx, &mut slab);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         hub.finish_respawn(0, &mut slab);
         assert_eq!(drain(&rx).1, [0]);
         assert_eq!(hub.guests[0].sent_pose, Pose::Standing);
@@ -4738,7 +4837,7 @@ pub(super) mod tests {
 
     #[test]
     fn integrated_default_permission_matches_custom_level_before_ops() {
-        let (mut hub, _rx, _slab) = hub_with_a_guest();
+        let (mut hub, _rx, mut slab) = hub_with_a_guest();
         let owner_uuid = 99u128;
         let guest_uuid = hub.guests[0].uuid;
         let guest_name = hub.guests[0].name.clone();
@@ -4752,19 +4851,19 @@ pub(super) mod tests {
 
         hub.allow_commands = true;
         hub.config.guest_commands = false;
-        hub.refresh_permissions();
-        assert_eq!(hub.guests[0].permission, 0);
+        hub.refresh_permissions(&mut slab);
+        assert_eq!(mode_of(&hub, &slab, 0).permission, 0);
         assert_eq!(hub.default_permission(guest_uuid, &guest_name), 0);
         assert_eq!(hub.default_permission(owner_uuid, "Owner"), 4);
 
         hub.config.guest_commands = true;
-        hub.refresh_permissions();
-        assert_eq!(hub.guests[0].permission, 2);
+        hub.refresh_permissions(&mut slab);
+        assert_eq!(mode_of(&hub, &slab, 0).permission, 2);
         assert_eq!(hub.default_permission(guest_uuid, &guest_name), 2);
 
         hub.allow_commands = false;
-        hub.refresh_permissions();
-        assert_eq!(hub.guests[0].permission, 3);
+        hub.refresh_permissions(&mut slab);
+        assert_eq!(mode_of(&hub, &slab, 0).permission, 3);
         assert_eq!(hub.default_permission(guest_uuid, &guest_name), 3);
         assert_eq!(hub.default_permission(owner_uuid, "Owner"), 0);
     }
@@ -4776,13 +4875,13 @@ pub(super) mod tests {
             sync.commands = Some(crate::lan::commands::CommandTree {
                 root: serde_json::json!({"type":"root","children":{}}),
             });
-            let (mut hub, rx, _slab) = hub_with_sync(sync);
-            hub.guests.update(0, |guest| guest.permission = level);
+            let (mut hub, rx, mut slab) = hub_with_sync(sync);
+            *mode_parts_of(&hub, &mut slab, 0).permission = level;
             for refresh in [false, true] {
                 if refresh {
                     hub.set_mod_commands(7, serde_json::json!({"children":{"plugin":{"type":"literal","executable":true}}}));
                 }
-                hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+                hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
                 let crate::lan::Out::Packet(body) = rx.try_recv().unwrap() else {
                     panic!("packet");
                 };
@@ -4841,7 +4940,7 @@ pub(super) mod tests {
                     .collect(),
             ),
         );
-        let (mut hub, rx, _slab) = hub_with_sync(sync);
+        let (mut hub, rx, mut slab) = hub_with_sync(sync);
         let rule = crate::gamerules::Rule {
             name: "example:enabled".into(),
             category: "example:machines".into(),
@@ -4853,8 +4952,8 @@ pub(super) mod tests {
             crate::gamerules::RuleRegistry::with_mod_rules(&["example:machines".into()], &[rule])
                 .unwrap(),
         );
-        hub.guests.update(0, |guest| guest.permission = 2);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        *mode_parts_of(&hub, &mut slab, 0).permission = 2;
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         let crate::lan::Out::Packet(body) = rx.try_recv().unwrap() else {
             panic!("packet")
         };
@@ -4907,8 +5006,8 @@ pub(super) mod tests {
         );
         let (mut hub, rx, mut slab) = hub_with_sync(sync);
         hub.rule_registry = Arc::new(crate::gamerules::RuleRegistry::vanilla());
-        hub.guests.update(0, |g| g.permission = 2);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        *mode_parts_of(&hub, &mut slab, 0).permission = 2;
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         let crate::lan::Out::Packet(body) = rx.try_recv().unwrap() else {
             panic!("expected packet")
         };
@@ -5180,7 +5279,7 @@ pub(super) mod tests {
     /// Installation never bypasses the per-recipient send.
     #[test]
     fn stored_mod_commands_are_not_sent_until_asked() {
-        let (mut hub, rx, _slab) = hub_with_a_guest();
+        let (mut hub, rx, slab) = hub_with_a_guest();
         let trees = |rx: &std::sync::mpsc::Receiver<crate::lan::Out>| {
             let mut sent = 0;
             while let Ok(out) = rx.try_recv() {
@@ -5199,7 +5298,7 @@ pub(super) mod tests {
         assert!(!hub.set_mod_commands(0, first));
         assert_eq!(hub.mod_commands_key(), Some(0));
         assert_eq!(trees(&rx), 0, "installing the tree sends no packets");
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         assert_eq!(trees(&rx), 1);
     }
 
@@ -5436,7 +5535,7 @@ pub(super) mod tests {
             ticking: None,
         };
         let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 0.0, None, 0, &ctx, &mut slab);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         hub.finish_level_change(0, change, false, &ctx, &mut slab);
         let _ = shared_flags_sent(&rx);
         parts_of(&hub, &mut slab, 0).presence.sneaking = false;
@@ -5537,7 +5636,7 @@ pub(super) mod tests {
             .set(&book, flags);
         open(&mut hub);
         let change = hub.begin_level_change(0, [100.5, 49.0, 0.5], 0.0, None, 0, &ctx, &mut slab);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         hub.finish_level_change(0, change, false, &ctx, &mut slab);
         assert!(hub.guests[0].menu.is_none());
         let book_of = |slab: &crate::lan::TestSlab| {
@@ -5552,7 +5651,7 @@ pub(super) mod tests {
         open(&mut hub);
         hub.remove_player_for_respawn(0, &mut slab);
         hub.begin_respawn(0, [0.5, 64.0, 0.5], None, false, &ctx, &mut slab);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         hub.finish_respawn(0, &mut slab);
         assert!(hub.guests[0].menu.is_none());
         assert_eq!(book_of(&slab), flags);
@@ -5590,7 +5689,7 @@ pub(super) mod tests {
         slab.record_mut(key).unwrap().selected = 4;
         hub.remove_player_for_respawn(0, &mut slab);
         hub.begin_respawn(0, [0.5, 64.0, 0.5], None, false, &ctx, &mut slab);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         while rx.try_recv().is_ok() {}
         hub.finish_respawn(0, &mut slab);
         let mut held = Vec::new();
@@ -5792,12 +5891,12 @@ pub(super) mod tests {
             hub.guests.update(0, |g| g.placed = value);
         }
         if let Some(i) = hub.begin_player_join(2, &ctx, &mut slab) {
-            hub.send_commands(i, hub.commands_packet(hub.guests[i].permission));
+            hub.send_commands(i, hub.commands_packet(mode_of(&hub, &slab, i).permission));
             hub.finish_player_join(i, &ctx, &mut slab);
         }
         assert!(rx.try_recv().is_err());
         if let Some(i) = hub.begin_player_join(1, &ctx, &mut slab) {
-            hub.send_commands(i, hub.commands_packet(hub.guests[i].permission));
+            hub.send_commands(i, hub.commands_packet(mode_of(&hub, &slab, i).permission));
             hub.finish_player_join(i, &ctx, &mut slab);
         }
         let mut saw_list = false;
@@ -6678,12 +6777,15 @@ pub(super) mod tests {
             direction: 0,
             sequence: 0,
         });
-        drain_then_move(action, |_| {})
+        drain_then_move(action, |_, _| {})
     }
 
     /// [`drain_action_then_move`] for any packet, with `setup` applied to
     /// the guest first.
-    fn drain_then_move(first: S, setup: impl FnOnce(&mut Guest)) -> MovedAfter {
+    fn drain_then_move(
+        first: S,
+        setup: impl FnOnce(&mut Guest, crate::lan::ModeParts<'_>),
+    ) -> MovedAfter {
         let (mut hub, _rx, mut slab) = hub_with_a_guest();
         let before = {
             let body = view_of(&hub, &slab, 0);
@@ -6691,7 +6793,7 @@ pub(super) mod tests {
         };
         hub.guests.update(0, |guest| {
             guest.load_timeout = 0;
-            setup(guest);
+            setup(guest, slab.mode_parts(guest.player).unwrap());
             let inbox = &mut guest.inbox;
             inbox.push_back(crate::lan::guest::InboxItem::uncredited(first));
             inbox.push_back(crate::lan::guest::InboxItem::uncredited(S::MovePlayerPos(
@@ -6787,9 +6889,8 @@ pub(super) mod tests {
             action: 0,
             data: 0,
         });
-        let (hub, slab, handled, before) = drain_then_move(leave, |guest| {
-            guest.bed = Some([5, 64, 5]);
-            guest.sleeping = true;
+        let (hub, slab, handled, before) = drain_then_move(leave, |_, mode| {
+            *mode.sleeping = Some([5, 64, 5]);
         });
         assert!(
             matches!(
@@ -6807,8 +6908,8 @@ pub(super) mod tests {
             "the move did not wait for the wake"
         );
         assert_eq!(
-            (g.bed, g.sleeping),
-            (Some([5, 64, 5]), true),
+            mode_of(&hub, &slab, 0).sleeping,
+            Some([5, 64, 5]),
             "the hub woke the guest"
         );
         let body = slab.body_view(g.player).unwrap();
@@ -7563,7 +7664,7 @@ pub(super) mod tests {
                 ticking: None,
             };
             let change = hub.begin_level_change(0, [0.5, 64.0, 0.5], 0.0, None, 0, &ctx, &mut slab);
-            hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+            hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
             hub.finish_level_change(0, change, true, &ctx, &mut slab);
             // The nether's chunks: the level left and the new one are a run
             // each, which names its level once.
@@ -8246,10 +8347,13 @@ pub(super) mod tests {
         let (mut hub, rx, mut slab) = hub_with_a_guest();
         let conn = hub.guests[0].conn;
         let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
-        hub.guests.update(0, |g| g.game_mode = 1);
+        mode_parts_of(&hub, &mut slab, 0).set_mode(GameMode::Creative);
         hub.set_game_mode(conn, 2, &world, None, &mut slab);
         hub.set_game_mode(conn, 3, &world, None, &mut slab);
-        assert_eq!(hub.guests[0].previous_game_mode, Some(2));
+        assert_eq!(
+            mode_of(&hub, &slab, 0).previous_mode,
+            Some(GameMode::Adventure)
+        );
         while rx.try_recv().is_ok() {}
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
@@ -8276,7 +8380,7 @@ pub(super) mod tests {
         assert_eq!(hub.spawn_info(0, 0, 63, &slab).previous_game_type, Some(2));
         hub.set_dimension("minecraft:the_nether");
         let change = hub.begin_level_change(0, [10.5, 64.0, 10.5], 0.0, None, 0, &ctx, &mut slab);
-        hub.send_commands(0, hub.commands_packet(hub.guests[0].permission));
+        hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         hub.finish_level_change(0, change, false, &ctx, &mut slab);
         let mut respawn_prev = None;
         while let Ok(out) = rx.try_recv() {
@@ -8357,13 +8461,15 @@ pub(super) mod tests {
         assert_eq!(drain_kinds(&second), ["player_info:Some(3)"]);
 
         // Same-mode call leaves custom abilities alone and sends no packets.
-        hub.guests.update(0, |g| {
-            g.abilities.flying = false;
-            g.abilities.flying_speed = 0.25;
-        });
+        {
+            let mode = mode_parts_of(&hub, &mut slab, 0);
+            mode.abilities.flying = false;
+            mode.abilities.flying_speed = 0.25;
+        }
         hub.set_game_mode(conn, 3, &world, None, &mut slab);
-        assert!(!hub.guests[0].abilities.flying);
-        assert_eq!(hub.guests[0].abilities.flying_speed, 0.25);
+        let abilities = mode_of(&hub, &slab, 0).abilities;
+        assert!(!abilities.flying);
+        assert_eq!(abilities.flying_speed, 0.25);
         assert!(drain_kinds(&first).is_empty());
         assert!(drain_kinds(&second).is_empty());
     }

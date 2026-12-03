@@ -329,14 +329,19 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
 
             // A spectator is refused even with the current opening.
             let mode = pair.call(move |server, _| {
-                server
+                let key = server
                     .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(conn, |g| std::mem::replace(&mut g.game_mode, 3))
+                    .guest(conn)
                     .unwrap()
+                    .player;
+                let mut parts = server.server.players.get_mut(key).unwrap().mode_parts();
+                let was = parts.mode();
+                parts.set_mode(sunrise_core::game_mode::GameMode::Spectator);
+                was
             });
             send_from(pair, reopened, "spectator");
             wait_for_edit(pair, &witness, "spectator", false, "before close");
@@ -344,14 +349,22 @@ fn typed_menu_edits_resolve_only_the_current_valid_opening() {
             // Replace the backing in the same server turn as the validity assertion,
             // so a periodic invalid-menu close cannot make the assertion pass by itself.
             pair.call(move |server, lp| {
-                server
+                let key = server
                     .server
                     .lan
-                    .as_mut()
+                    .as_ref()
                     .unwrap()
                     .hub
-                    .update_guest(conn, |g| g.game_mode = mode)
-                    .unwrap();
+                    .guest(conn)
+                    .unwrap()
+                    .player;
+                server
+                    .server
+                    .players
+                    .get_mut(key)
+                    .unwrap()
+                    .mode_parts()
+                    .set_mode(mode);
                 let player = server.player(lp, uuid).unwrap();
                 let menu = player
                     .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {
