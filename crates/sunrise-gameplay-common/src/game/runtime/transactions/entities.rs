@@ -1,18 +1,4 @@
-//! Entities a transaction adds and removes (#796). An abort takes out every entity that joined
-//! since the transaction opened, with its attachment map, residency and saved memory, and tells
-//! no one. A removal inside one only marks the entity, whose handle reads stale at once; the root
-//! commit removes it as a removal outside one does, and an abort unmarks it. While one is open in
-//! the level the game is in, mods hear of joins and leaves at the root commit only (the joins, in
-//! the order the entities were added, before the removals' effects), and an abort tells them
-//! nothing. Construction (`entity_constructing`, a mob's finalize) stays at the spawn
-//! call. A transaction journals every level it touches, each in its own `LevelJournal`: spawns,
-//! removals and anonymous records in any level are kept and told at the root commit, in that level.
-//! While a root commit tells, whatever its listeners ask for waits behind it (`Committing`).
-//!
-//! Join numbers, not ids, name what a transaction added: every kind takes one as it is put in its
-//! list, the kinds whose id comes late too, so an aborted spawn just burns its id. Bolts and
-//! thrown potions have none and are kept by their lists' lengths. A traveller that arrived from
-//! another level inside the transaction is left where it arrived: travel is not journaled.
+//! Entities a transaction adds and removes: an abort takes joined entities out, and the root commit tells joins and removes marked ones.
 use super::{Frame, KeptAttachments, LevelJournals, LevelKey};
 use crate::game::Dim;
 use crate::game::commands_common::Target;
@@ -58,6 +44,7 @@ impl EntityJournal {
 }
 
 /// A removal waiting for the root commit.
+#[derive(Clone, Copy)]
 pub enum Removal {
     /// The mob is marked already; a killed one's effects that act on removal wait.
     Mob {
@@ -121,11 +108,7 @@ pub enum TellState {
     Sealed,
 }
 
-/// A root commit telling one level's joins and leaves, kept in `OpenTransactions` while it does.
-/// Whatever a listener of the commit asks for meanwhile (a spawn, a removal, a transaction of its
-/// own) is queued behind what is being told, so no flush a listener starts sees the commit's
-/// half-told batches: the entities the transaction added and removed are never announced,
-/// and each batch keeps its `loaded_from_disk` and bound.
+/// A root commit telling one level's joins and leaves; what its listeners ask for meanwhile queues behind it.
 pub struct Committing {
     pub level: LevelKey,
     pub state: TellState,
@@ -198,8 +181,7 @@ impl EntityJournal {
 }
 
 impl crate::game::CommonGame<'_> {
-    /// Holds `announcement` for the root commit when a transaction is open, or for the end of the
-    /// commit being told in the level the game is in: true when it waits.
+    /// Holds `announcement` for the open transaction or the commit being told in this level: true when it waits.
     pub fn hold_announcement(
         &mut self,
         lp: &mut crate::game::CommonTurn,
@@ -252,8 +234,7 @@ impl crate::game::CommonGame<'_> {
             journal.lifetimes.arrivals.insert(id);
         }
     }
-    /// `entity_remove` of `target`, which `entity` names, inside a transaction: marked now and
-    /// removed at the root commit. False, with nothing done, when none is open.
+    /// `entity_remove` of `target` inside a transaction or a commit being told: marked now, removed later; false when neither is open.
     pub fn journal_removal(
         &mut self,
         lp: &mut crate::game::CommonTurn,
@@ -263,7 +244,7 @@ impl crate::game::CommonGame<'_> {
     ) -> bool {
         let key = LevelKey::of(&lp.lv);
         let Some(journal) = self.transactions.level_mut(key) else {
-            return false;
+            return self.queue_commit_removal(lp, entity, target, killed);
         };
         match target {
             Target::Mob(id) => {
@@ -279,6 +260,31 @@ impl crate::game::CommonGame<'_> {
             }
             _ => journal.lifetimes.removals.push(Removal::Other(entity)),
         }
+        true
+    }
+    /// A removal asked while no frame is open but a commit of this level still takes work: it waits behind what is being told.
+    fn queue_commit_removal(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        entity: EntityRef,
+        target: Target,
+        killed: bool,
+    ) -> bool {
+        let Some(commit) = committing_in(&mut self.transactions.committing, LevelKey::of(&lp.lv))
+        else {
+            return false;
+        };
+        let removal = match target {
+            Target::Mob(id) => {
+                for mob in lp.lv.entities.mobs.iter_mut().filter(|m| m.core.id == id) {
+                    mob.removed = true;
+                }
+                Removal::Mob { id, killed }
+            }
+            _ => Removal::Other(entity),
+        };
+        commit.removed.push(entity.id());
+        commit.queue.push(Step::Remove(vec![removal]));
         true
     }
     /// Mark an admitted kill invisible now, leaving its effects to the root commit.

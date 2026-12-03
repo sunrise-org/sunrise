@@ -98,16 +98,14 @@ impl crate::game::ServerGame<'_> {
         self.common.previous_position = feet;
         lp.common.pl.hook.discard();
         lp.common.pl.player_attachments.retire();
-        self.common.resident_entities.local_player.renew();
         Ok(Some(Box::new(player)))
     }
 
-    /// What follows the body's installation: its equipment, eye height and the clock.
+    /// What follows the body's lease: its equipment, eye height and the clock.
     pub(in crate::game) fn finish_spawn_settle(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        self.bind_local_player_residency(lp);
         self.apply_equipment(lp);
         lp.common.pl.eye = 1.62;
         self.common.clock.reset();
@@ -115,5 +113,3 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
-
-use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;

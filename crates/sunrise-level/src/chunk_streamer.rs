@@ -1321,7 +1321,14 @@ impl ChunkState {
         }
         self.decorated.insert((x, z));
         for ([bx, by, bz], state) in writes.blocks {
-            let _ = world.set(bx, by, bz, sunrise_world::registry::BlockStateId(state));
+            let previous = world.block(bx, by, bz).0;
+            if world
+                .set(bx, by, bz, sunrise_world::registry::BlockStateId(state))
+                .is_ok()
+                && previous != state
+            {
+                world.watched_writes.push(((bx, by, bz), previous, state));
+            }
         }
         for (i, proto) in region.into_iter().enumerate() {
             // A final chunk keeps its own chunk: only what decoration wrote

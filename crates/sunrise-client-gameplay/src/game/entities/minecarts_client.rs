@@ -798,10 +798,7 @@ impl ClientGame<'_> {
     }
 }
 
-/// Calls `render` with the scene of a block drawn with no block entity data: `world` at
-/// `game_time`, no sign, banner or skull data and every chest lid shut. Shared by
-/// [`ClientGame::special_block_model`] and `StandaloneGeometry`, which sizes the special part in
-/// an empty world before any level is loaded.
+/// Renders a block with no block-entity data in `world` at `game_time`.
 pub(in crate::game) fn with_default_scene(
     gui: &crate::game::UiResources,
     world: &sunrise_level::world::World,

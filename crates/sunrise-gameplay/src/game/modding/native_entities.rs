@@ -282,6 +282,40 @@ impl crate::game::ServerGame<'_> {
         kept
     }
 
+    /// Files the joins of a commit that unwound before it told them: membership only, no admission hook.
+    pub(in crate::game::server_side) fn file_unwound_joins(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        removed: &[u32],
+    ) {
+        if !self.common.is_logical_server()
+            || mod_api::__private::mods().is_empty()
+            || !self.joins_pending(lp)
+        {
+            return;
+        }
+        self.assign_pending_join_ids(lp);
+        let latest = sunrise_sim::join_seq::JoinSeq::latest();
+        while let Some((slot, id, seq)) =
+            self.next_unannounced(lp, lp.common.lv.persist.joined_seq, removed, Some(latest))
+        {
+            lp.common.lv.persist.joined_seq = seq;
+            let (kind, at) = self.slot_kind_and_position(lp, slot);
+            let kind = kind.into_owned();
+            if self.refresh_join_slot(lp, id, slot).is_some() {
+                self.file_admitted_join(lp, id, kind, at);
+            }
+        }
+        if self.common.native_lifecycle.held_joins.is_empty() {
+            lp.common.lv.persist.joined_seq = lp.common.lv.persist.joined_seq.max(latest);
+        }
+        lp.common
+            .lv
+            .persist
+            .admitted_joins
+            .retain(|&(seq, _)| seq > lp.common.lv.persist.joined_seq);
+    }
+
     #[inline(always)]
     fn construct_held_join_batch(
         &mut self,

@@ -123,11 +123,9 @@ impl ClientGame<'_> {
         let ViewedWorld {
             mut world,
             block_entities: mut sent,
-            game_time,
             weather,
             ..
         } = entered;
-        self.common.level_data.game_time = game_time;
         self.common.level_data.weather = weather;
         lp.common.lv.world.weather = world.weather;
         let mut columns: Vec<(i32, i32)> = world.chunks.keys().copied().collect();

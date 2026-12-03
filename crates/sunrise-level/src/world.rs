@@ -803,8 +803,7 @@ impl World {
     ) -> crate::Result<()> {
         self.set_watching(x, y, z, state, notify, &[])
     }
-    /// `set_with_notification` that also records a write to a state `sculk_watched` marks (by id)
-    /// in `watched_writes`.
+    /// `set_with_notification` that also records a write to a state `sculk_watched` marks in `watched_writes`.
     pub fn set_watching(
         &mut self,
         x: i32,
@@ -817,7 +816,6 @@ impl World {
         let Some(chunk) = self.chunks.get_mut(&(x >> 4, z >> 4)) else {
             return Err("write outside resident chunks".into());
         };
-        let (min_y, sections) = (chunk.min_y(), chunk.sections.len() as i32);
         if chunk.section_index(y).is_none() {
             return Err("write outside world height".into());
         }
@@ -829,37 +827,55 @@ impl World {
             {
                 self.invalidate_replaced_group((x, y, z));
             }
-            self.block_entities
-                .state_changed((x, y, z), previous, state.0);
-            let watches = |id: u32| sculk_watched.get(id as usize).copied().unwrap_or(false);
-            if watches(previous) || watches(state.0) {
-                self.watched_writes.push(((x, y, z), previous, state.0));
-            }
-            self.revision = self.revision.wrapping_add(1);
-            if notify && let Some(log) = &mut self.block_log {
-                log.push((x, y, z));
-            }
-            if let Some(writes) = &mut self.path_writes {
-                writes.push(((x, y, z), previous, state.0));
-            }
-            self.modified.insert((x >> 4, z >> 4));
-            // The mesher reads a 3x3x3 neighbourhood for AO, and a connected texture's `above`
-            // test reads the cell two above a face's block, so a write marks the sections it
-            // can reach: this section, the one above only on its top layer, the one below on
-            // its bottom two layers, and a neighbour column only on a chunk
-            // border (the diagonal only where both borders meet).
-            self.mark_remesh_at(x, y, z, min_y, sections, true);
-            if self.chunks.get(&(x >> 4, z >> 4)).is_some_and(|c| c.lit) {
-                self.light_edits.push(((x, y, z), previous, state.0));
-            } else {
-                for dz in -1..=1 {
-                    for dx in -1..=1 {
-                        self.dirty_light.insert(((x >> 4) + dx, (z >> 4) + dz));
-                    }
+            self.record_stored_write(
+                (x, y, z),
+                BlockStateId(previous),
+                state,
+                notify,
+                sculk_watched,
+            );
+        }
+        Ok(())
+    }
+    /// The bookkeeping of a write storage already holds, without storing it again: metadata, save mark, remesh, light and watched writes.
+    pub fn record_stored_write(
+        &mut self,
+        (x, y, z): (i32, i32, i32),
+        previous: BlockStateId,
+        state: BlockStateId,
+        notify: bool,
+        sculk_watched: &[bool],
+    ) {
+        let Some(chunk) = self.chunks.get(&(x >> 4, z >> 4)) else {
+            return;
+        };
+        let (min_y, sections) = (chunk.min_y(), chunk.sections.len() as i32);
+        let (previous, state) = (previous.0, state.0);
+        self.block_entities
+            .state_changed((x, y, z), previous, state);
+        let watches = |id: u32| sculk_watched.get(id as usize).copied().unwrap_or(false);
+        if watches(previous) || watches(state) {
+            self.watched_writes.push(((x, y, z), previous, state));
+        }
+        self.revision = self.revision.wrapping_add(1);
+        if notify && let Some(log) = &mut self.block_log {
+            log.push((x, y, z));
+        }
+        if let Some(writes) = &mut self.path_writes {
+            writes.push(((x, y, z), previous, state));
+        }
+        self.modified.insert((x >> 4, z >> 4));
+        // AO reads a 3x3x3 neighbourhood and connected textures two cells up, so every section the write reaches remeshes.
+        self.mark_remesh_at(x, y, z, min_y, sections, true);
+        if self.chunks.get(&(x >> 4, z >> 4)).is_some_and(|c| c.lit) {
+            self.light_edits.push(((x, y, z), previous, state));
+        } else {
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    self.dirty_light.insert(((x >> 4) + dx, (z >> 4) + dz));
                 }
             }
         }
-        Ok(())
     }
     /// `getHeight(Heightmap.Types.WORLD_SURFACE, x, z)`: one above the highest
     /// block that isn't `air`, or the column's minimum Y (also where the chunk
@@ -1312,8 +1328,7 @@ pub enum ChunkResend {
     WaitingLight { from_seq: u64 },
 }
 
-/// The game rules and difficulty a player's health reads (`Player.isInvulnerableTo`,
-/// natural regeneration), carried by `LevelData`.
+/// The game rules and difficulty a player's health reads, carried by `LevelData`.
 #[derive(Clone, Copy, Debug)]
 pub struct HealthRules {
     pub difficulty: sunrise_world::food::Difficulty,

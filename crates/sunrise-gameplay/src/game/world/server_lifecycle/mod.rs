@@ -192,16 +192,28 @@ impl ServerGame<'_> {
         if dedicated && self.server.lan.is_some() {
             crate::game::server_side::dedicated::log("INFO", "Saving players");
         }
-        // An unwound action can leave frames open; settle them before any player or world save.
-        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
-            self.abort_abandoned_transactions(lp, 0);
-            assert!(
-                self.common.transactions.committing.is_empty(),
-                "a root commit is still running at server stop"
-            );
-        })) {
-            self.server.levels.0.note_unwound();
-            result = Err(shutdown_panic(payload.as_ref()).into());
+        // An unwound action can leave frames open; settle each before any player or world save.
+        while !self.common.transactions.is_empty() {
+            let open = self.common.transactions.len();
+            if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
+                self.abort_abandoned_transactions(lp, open - 1);
+            })) {
+                self.server.levels.0.note_unwound();
+                if result.is_ok() {
+                    result = Err(shutdown_panic(payload.as_ref()).into());
+                }
+            }
+            if self.common.transactions.len() >= open {
+                break;
+            }
+        }
+        let unsettled =
+            !self.common.transactions.is_empty() || !self.common.transactions.committing.is_empty();
+        if unsettled {
+            log::error!("Sunrise: a transaction did not settle at server stop; nothing is saved");
+            if result.is_ok() {
+                result = Err("a transaction did not settle at server stop".into());
+            }
         }
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_players_leaving(lp))) {
@@ -244,7 +256,9 @@ impl ServerGame<'_> {
         // `free_player_beds` can enter another level and trigger callbacks before
         // players are written.
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
-        let save_started = if self.server.world_adopted
+        let save_started = if unsettled {
+            Err("a transaction did not settle at server stop".into())
+        } else if self.server.world_adopted
             && self.server.session.0.locked()
             && mod_api::__private::enabled_listened(mod_api::HookId::WorldSaveStart)
         {
@@ -260,7 +274,9 @@ impl ServerGame<'_> {
         } else {
             Ok(())
         };
-        let owner_saved = match catch_unwind(AssertUnwindSafe(|| self.save_leaving_guests(lp))) {
+        let owner_saved = match catch_unwind(AssertUnwindSafe(|| {
+            !unsettled && self.save_leaving_guests(lp)
+        })) {
             Ok(saved) => saved,
             Err(payload) => {
                 self.server.levels.0.note_unwound();

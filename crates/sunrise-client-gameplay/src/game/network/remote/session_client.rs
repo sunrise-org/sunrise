@@ -371,6 +371,10 @@ impl crate::game::ClientGame<'_> {
             streaming.biome_zoom = sunrise_core::biome::BiomeZoom::new(spawn.seed);
             self.client.streaming = streaming;
             level.world.day_time = lp.common.lv.world.day_time;
+            lp.common.lv.entities.mobs.clear();
+            self.clear_remote_objects(lp);
+            self.clear_remote_projectiles(lp);
+            lp.common.lv.entities.dropped.clear();
             self.install_client_world(lp, level.world, Dim::from_id(&spawn.dimension));
             if let Some(remote) = self.client.remote.as_ref() {
                 lp.common
@@ -381,14 +385,11 @@ impl crate::game::ClientGame<'_> {
             }
             // The border and weather belong to this ClientLevel, not the connection.
             lp.common.lv.border = Default::default();
+            self.common.level_data.weather = Default::default();
             // A same-level respawn keeps the level; a replacement retires the
             // old handles and adopts the epoch already given to Load listeners.
             self.native_lifecycle_open_at(lp, level.handle.epoch());
             self.native_lifecycle_world_ready(lp);
-            lp.common.lv.entities.mobs.clear();
-            self.clear_remote_objects(lp);
-            self.clear_remote_projectiles(lp);
-            lp.common.lv.entities.dropped.clear();
             self.clear_client_level_particles();
             let old_dim = self
                 .client

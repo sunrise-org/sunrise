@@ -1,8 +1,7 @@
 //! The name of one player record: a slot index and the generation of its occupant.
 use std::num::NonZeroU32;
 
-/// Names a player record in a [`PlayerStore`](super::PlayerStore). A key whose record was removed
-/// stays refused after its slot is reused, because the slot's generation moved on.
+/// Names a player record in a [`PlayerStore`](super::PlayerStore); a removed record's key stays refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PlayerKey {
     index: u32,

@@ -1578,7 +1578,8 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<()> {
-        if lp.common.pl.player.take().is_some() {
+        if lp.common.pl.player.is_some() {
+            self.server_remove_local_player_body(lp);
             return Ok(());
         }
         let deadline = Instant::now() + Duration::from_secs(600);

@@ -43,7 +43,7 @@ struct Detached {
     generation: u64,
 }
 
-/// One level's share of a root commit: what Phase F settled and what Phase N has already published.
+/// One level's share of a root commit: what finalizing settled and what publication has already done.
 struct LevelRun {
     key: LevelKey,
     blocks: indexmap::IndexMap<Pos, KeptBlock, FxBuild>,
@@ -390,13 +390,13 @@ impl crate::game::ServerGame<'_> {
         let mount_replies = std::mem::take(&mut frame.mount_replies);
         let departed = std::mem::take(&mut frame.departed);
         let snapshot_journals = std::mem::take(&mut frame.snapshot_journals);
-        let mut snapshot_panic = None;
-        match (commit, root) {
+        let snapshot_panic = match (commit, root) {
             (true, false) => {
                 self.merge_into_outer(*frame);
                 if let Some(outer) = self.common.transactions.last_mut() {
                     outer.snapshot_journals.merge_child(snapshot_journals);
                 }
+                None
             }
             (true, true) => {
                 self.server_root_commit(lp, frame);
@@ -404,12 +404,10 @@ impl crate::game::ServerGame<'_> {
                     .transactions
                     .snapshot_journals
                     .enqueue_root_commit(snapshot_journals);
+                None
             }
-            (false, _) => {
-                self.server_roll_back(lp, frame, root);
-                snapshot_panic = snapshot_journals.abort();
-            }
-        }
+            (false, _) => self.server_roll_back(lp, frame, root, snapshot_journals),
+        };
         self.common.close_departures(departed);
         if let Some(outer) = self.common.transactions.last_mut() {
             outer.trades.refused_clicks.extend(merchant_corrections);
@@ -1339,7 +1337,7 @@ impl crate::game::ServerGame<'_> {
         self.retire_levels(lp, &keys);
     }
 
-    /// Phase F: settles one level's storage metadata with no callback, and decides each cell's final row.
+    /// Settles one level's storage metadata with no callback, and decides each cell's final row.
     fn finalize_level(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1372,13 +1370,17 @@ impl crate::game::ServerGame<'_> {
         for (&pos, kept) in &run.blocks {
             let now = world.block(pos.0, pos.1, pos.2);
             run.now.insert(pos, now);
+            world.modified.insert((pos.0 >> 4, pos.2 >> 4));
             let removed = journal.removed_block_entities.remove(&pos);
             let journaled_removal = removed.is_some();
             let removed = removed.flatten();
             let Some(replay) = kept.replay else {
                 continue;
             };
-            if world.block_entities.get(&pos).is_none() && journaled_removal {
+            if world.block_entities.get(&pos).is_none()
+                && journaled_removal
+                && journal.no_creation.contains(&pos)
+            {
                 run.absent.insert(pos);
             }
             let was = replay.state;
@@ -1434,7 +1436,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Phase N for one entry, in its level: coalesced per cell, as ordinary writes always were.
+    /// Publishes one entry in its level, coalesced per cell as ordinary writes always were.
     fn notify_in_level(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1518,33 +1520,47 @@ impl crate::game::ServerGame<'_> {
         if now == was && detached.is_none() {
             return;
         }
+        if now != was {
+            let watched = self.common.level_data.sculk_watched.clone();
+            (lp.common.lv.world).record_stored_write(pos, was, now, false, &watched);
+        }
         let at = BlockPos::new(pos.0, pos.1, pos.2);
         let removal_runs =
             flags & sunrise_world::level::flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0;
-        let mut displaced = None;
-        let mut removal = None;
+        let mut removal_updates = None;
         if let Some(Detached { row, generation }) = detached
             && removal_runs
         {
-            displaced = take_replay_row(&mut lp.common.lv.world, pos);
-            reinstate(&mut lp.common.lv.world, pos, *row, generation);
             self.ensure_stateful_entity_table(lp);
-            let (pre, spawns, orbs) = self.with_level_access(lp, false, |_, level, _| {
-                let spawn_start = level.spill.spawns.len();
-                let orb_start = level.spill.orbs.len();
-                let pre = level.pre_remove_entity(at, was, true);
-                let spawns = level.spill.spawns.split_off(spawn_start);
-                let orbs = level.spill.orbs.split_off(orb_start);
-                (pre, spawns, orbs)
-            });
-            self.publish_removal_spawns(lp, spawns, orbs);
-            removal = Some(pre);
+            let displaced = take_replay_row(&mut lp.common.lv.world, pos);
+            reinstate(&mut lp.common.lv.world, pos, *row, generation);
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                self.with_level_access(lp, false, |_, level, _| {
+                    let spawn_start = level.spill.spawns.len();
+                    let orb_start = level.spill.orbs.len();
+                    let pre = level.pre_remove_entity(at, was, true);
+                    let updates = level.finish_remove_entity(at, was, pre);
+                    let spawns = level.spill.spawns.split_off(spawn_start);
+                    let orbs = level.spill.orbs.split_off(orb_start);
+                    (updates, spawns, orbs)
+                })
+            }));
+            let world = &mut lp.common.lv.world;
+            if world.block_entities.generation(&pos) == Some(generation) {
+                world.block_entities.remove(&pos);
+            }
+            if let Some((row, generation)) = displaced {
+                reinstate(world, pos, *row, generation);
+            }
+            match outcome {
+                Ok((updates, spawns, orbs)) => {
+                    removal_updates = Some(updates);
+                    self.publish_removal_spawns(lp, spawns, orbs);
+                }
+                Err(payload) => resume_unwind(payload),
+            }
         }
         self.with_level(lp, |b, level, ticks| {
-            let removal_updates = removal.map(|pre| level.finish_remove_entity(at, was, pre));
-            if let Some((row, generation)) = displaced {
-                reinstate(level.world, pos, *row, generation);
-            }
             let changed = b.publish_committed_block(
                 level,
                 ticks,
@@ -1573,7 +1589,7 @@ impl crate::game::ServerGame<'_> {
         journals: &[Box<LevelJournal>],
         mine: &[usize],
     ) {
-        let mut owed: Vec<(LevelKey, Vec<u32>)> = Vec::new();
+        let mut owed: Vec<(LevelKey, Vec<entities::Removal>, Vec<u32>)> = Vec::new();
         for &index in mine {
             let Some(commit) = self.common.transactions.committing.get_mut(index) else {
                 continue;
@@ -1581,23 +1597,48 @@ impl crate::game::ServerGame<'_> {
             if commit.state == TellState::Sealed {
                 continue;
             }
-            let mut mobs = Vec::new();
+            let mut removals = Vec::new();
             for step in &mut commit.queue {
-                if let entities::Step::Remove(removals) = step {
-                    for removal in std::mem::take(removals) {
-                        match removal {
-                            entities::Removal::Mob { id, .. } => mobs.push(id),
-                            entities::Removal::Other(_) | entities::Removal::Kill(_) => {
-                                log::error!("Sunrise: a removal was lost when a commit unwound");
-                            }
-                        }
-                    }
+                if let entities::Step::Remove(held) = step {
+                    removals.append(held);
                 }
             }
             commit.state = TellState::Sealed;
-            owed.push((commit.level, mobs));
+            owed.push((commit.level, removals, commit.removed.clone()));
         }
-        for (key, mobs) in owed {
+        for (key, removals, removed) in owed {
+            let filed = self.in_level_key(lp, key, |game, lp| {
+                let filing =
+                    catch_unwind(AssertUnwindSafe(|| game.file_unwound_joins(lp, &removed)));
+                if filing.is_err() {
+                    log::error!("Sunrise: joins could not be filed after a commit unwound");
+                }
+                for removal in &removals {
+                    let settled = catch_unwind(AssertUnwindSafe(|| match *removal {
+                        entities::Removal::Mob { .. } => {}
+                        entities::Removal::Other(entity) => {
+                            if let Some(target) = game.native_entity_target(lp, entity) {
+                                game.remove_target_now(lp, entity, target);
+                            }
+                        }
+                        entities::Removal::Kill(entity) => {
+                            if let Some(target) = game.native_entity_target(lp, entity) {
+                                game.kill_target_in_level(lp, target);
+                            }
+                        }
+                    }));
+                    if settled.is_err() {
+                        log::error!("Sunrise: a removal failed while a commit unwound");
+                    }
+                }
+            });
+            if filed.is_none() {
+                log::error!("Sunrise: a level left before its unwound commit settled");
+            }
+            let mobs = removals.iter().filter_map(|removal| match removal {
+                entities::Removal::Mob { id, .. } => Some(*id),
+                _ => None,
+            });
             let mut gone = Vec::new();
             if let Some(PhysicalLevel { level, .. }) = self.server.levels.0.physical_level(lp, key)
             {
@@ -1622,7 +1663,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         mut frame: Box<Frame>,
         root: bool,
-    ) {
+        snapshot_journals: mod_api::__private::SnapshotJournalFrame,
+    ) -> Option<Box<dyn std::any::Any + Send>> {
         self.common.roll_back_in_flight(&mut frame);
         self.common
             .scratch_roll_back(std::mem::take(&mut frame.scratch_kept));
@@ -1678,25 +1720,28 @@ impl crate::game::ServerGame<'_> {
         self.common
             .restore_travelled(std::mem::take(&mut frame.travelled));
         self.expire_armed_caches(&mut frame.armed_caches);
-        for out in &restored {
-            if out.reshaped.is_empty() {
-                continue;
-            }
-            let reshaped = out.reshaped.clone();
-            let told = self.in_level_key(lp, out.key, |game, lp| {
-                for pos in reshaped {
-                    let at = BlockPos::new(pos.0, pos.1, pos.2);
-                    let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
-                    game.with_level(lp, |b, level, ticks| {
-                        let block = b.block(state);
-                        b.update_neighbors_at(level, ticks, at, block);
-                    });
+        let snapshot_panic = snapshot_journals.abort();
+        let shapes = catch_unwind(AssertUnwindSafe(|| {
+            for out in &restored {
+                if out.reshaped.is_empty() {
+                    continue;
                 }
-            });
-            if told.is_none() {
-                log::error!("Sunrise: a level left before its restored shapes were told");
+                let reshaped = out.reshaped.clone();
+                let told = self.in_level_key(lp, out.key, |game, lp| {
+                    for pos in reshaped {
+                        let at = BlockPos::new(pos.0, pos.1, pos.2);
+                        let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
+                        game.with_level(lp, |b, level, ticks| {
+                            let block = b.block(state);
+                            b.update_neighbors_at(level, ticks, at, block);
+                        });
+                    }
+                });
+                if told.is_none() {
+                    log::error!("Sunrise: a level left before its restored shapes were told");
+                }
             }
-        }
+        }));
         if root {
             let keys: Vec<LevelKey> = restored.iter().map(|out| out.key).collect();
             self.retire_levels(lp, &keys);
@@ -1708,6 +1753,10 @@ impl crate::game::ServerGame<'_> {
                     .lifetimes
                     .keep_arrivals(out.arrivals);
             }
+        }
+        match shapes {
+            Ok(()) => snapshot_panic,
+            Err(payload) => Some(payload),
         }
     }
 
@@ -2534,7 +2583,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// The step `next` of the queue of the commit at `index`, with the entities never to join.
+    /// The step `next` of the queue of the commit at `index`, with the entities never to join; a removal step gives one removal at a time.
     fn commit_step(
         &mut self,
         index: usize,
@@ -2544,12 +2593,22 @@ impl crate::game::ServerGame<'_> {
         let commit = self.common.transactions.committing.get_mut(index)?;
         let step = match commit.queue.get_mut(next)? {
             entities::Step::Tell(announcement) => entities::Step::Tell(*announcement),
-            entities::Step::Remove(removals) if run => {
-                entities::Step::Remove(std::mem::take(removals))
+            entities::Step::Remove(removals) if run && !removals.is_empty() => {
+                entities::Step::Remove(vec![removals[0]])
             }
             entities::Step::Remove(_) => entities::Step::Remove(Vec::new()),
         };
         Some((step, commit.removed.clone()))
+    }
+
+    /// Drops the removal at the head of step `next` once it has run, so an unwind still finds it queued.
+    fn settle_first_removal(&mut self, index: usize, next: usize) {
+        if let Some(commit) = self.common.transactions.committing.get_mut(index)
+            && let Some(entities::Step::Remove(removals)) = commit.queue.get_mut(next)
+            && !removals.is_empty()
+        {
+            removals.remove(0);
+        }
     }
 
     /// Publish an item spawned by `preRemoveSideEffects` before returning to the block write.
@@ -2600,7 +2659,12 @@ impl crate::game::ServerGame<'_> {
                 entities::Step::Tell(announcement) => {
                     self.tell_announcement(lp, announcement, &removed)
                 }
-                entities::Step::Remove(removals) => self.remove_committed(lp, index, removals),
+                entities::Step::Remove(removals) if removals.is_empty() => {}
+                entities::Step::Remove(removals) => {
+                    self.remove_committed(lp, index, removals);
+                    self.settle_first_removal(index, next);
+                    continue;
+                }
             }
             next += 1;
         }

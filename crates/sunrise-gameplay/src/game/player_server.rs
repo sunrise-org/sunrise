@@ -263,10 +263,12 @@ impl crate::game::ServerGame<'_> {
             "the console already holds a body"
         );
         lp.common.pl.player = Some(body);
+        self.common.resident_entities.local_player.renew();
+        self.server_bind_local_player_residency(lp);
         self.server.console_lease_depth += 1;
     }
 
-    /// Runs `f` with `body` installed as the console's, and retires it on return, error and unwind.
+    /// Runs `f` with `body` leased as the console's, binding its residency and retiring it on return, error and unwind.
     pub(in crate::game) fn with_console_body<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

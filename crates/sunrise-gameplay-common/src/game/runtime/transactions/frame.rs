@@ -4,7 +4,7 @@ use indexmap::{IndexMap, IndexSet};
 use mod_api::{PlayerRef, RecipeBookTypeKey};
 use std::cell::Cell;
 use std::sync::{Arc, atomic::AtomicBool};
-use sunrise_core::fast_hash::{FxBuild, FxHashMap};
+use sunrise_core::fast_hash::{FxBuild, FxHashMap, FxHashSet};
 use sunrise_mod_runtime::attachments::Holder;
 use sunrise_sim::{
     join_seq::{JoinSeq, visibility::PassLease},
@@ -19,6 +19,8 @@ pub struct LevelJournal {
     pub block_entities: IndexMap<Pos, Kept, FxBuild>,
     /// Rows moved out of storage when their block was replaced; the first `Some` wins.
     pub removed_block_entities: FxHashMap<Pos, Option<RemovedRow>>,
+    /// Cells whose empty row is deliberate, so the commit creates none: removed by a mod, or staged with no entity.
+    pub no_creation: FxHashSet<Pos>,
     /// A decorated pot lives in its chunk's saved block-entity tags, not the slot table.
     pub saved_pots: FxHashMap<Pos, Option<sunrise_core::nbt::Tag>>,
     /// Each item slot a slot-only write changed, for a block entity not kept whole.
@@ -70,6 +72,7 @@ impl LevelJournal {
             key,
             block_entities: Default::default(),
             removed_block_entities: Default::default(),
+            no_creation: Default::default(),
             saved_pots: Default::default(),
             slots: Default::default(),
             energy_only: Default::default(),
@@ -102,6 +105,7 @@ impl LevelJournal {
     pub fn reset(&mut self) {
         self.block_entities.clear();
         self.removed_block_entities.clear();
+        self.no_creation.clear();
         self.saved_pots.clear();
         self.slots.clear();
         self.energy_only.clear();
@@ -134,6 +138,7 @@ impl LevelJournal {
     pub fn is_lightweight(&self) -> bool {
         self.block_entities.is_empty()
             && self.removed_block_entities.is_empty()
+            && self.no_creation.is_empty()
             && self.saved_pots.is_empty()
             && self.slots.is_empty()
             && self.blocks.is_empty()
@@ -238,6 +243,10 @@ impl LevelJournal {
                 *first = removed;
             }
         }
+        for pos in child.blocks.keys() {
+            self.no_creation.remove(pos);
+        }
+        self.no_creation.extend(child.no_creation.drain());
         for (pos, block) in child.blocks.drain(..) {
             self.blocks
                 .entry(pos)

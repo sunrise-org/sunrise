@@ -1,8 +1,7 @@
 use std::sync::Arc;
 use sunrise_level::world::{HealthRules, WeatherParams};
 
-/// The state every level of a game shares (`ServerLevelData`, `DerivedLevelData`): one store, read by
-/// whichever level is in place and by the ones parked.
+/// Game-wide level data shared across the active and parked levels.
 #[derive(Clone, Debug, Default)]
 pub struct LevelData {
     pub game_time: i64,

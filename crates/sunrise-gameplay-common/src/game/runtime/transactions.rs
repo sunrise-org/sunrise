@@ -1,41 +1,4 @@
-//! `host.transaction` (#41 §7): NeoForge 26.3's `TransactionContext` and `SnapshotJournal`, kept by
-//! the game at the storage level, so a mod's handlers hold no state and write no journal.
-//!
-//! A capability write applies in place and keeps its storage's first before-image per depth.
-//! Game-held vanilla containers defer implicit changed/comparator effects to root commit;
-//! nested commits hand their snapshots and waiting work to the parent. An abort restores
-//! storage quietly and discards those commit effects. Raw mod-owned storage writes and
-//! restores synthesize no notice. Explicit notifications a mod issues run immediately and
-//! survive abort: the journal restores storage, not observer calls or scheduled comparator
-//! ticks that already happened.
-//!
-//! A frame belongs to no level: each one keeps a `LevelJournal` for every level it wrote, keyed by
-//! that level's storage lifetime (`LevelKey`), and one set of global journals. Every write journals
-//! into the innermost frame, whichever level is installed.
-//!
-//! Covered here: block entities (item and data slots, saved compound, queued client update fields,
-//! custom name, lock, loot roll, attachments), a hopper's cooldown and cauldron and composter
-//! block states. The attachment map of every other holder (an entity, a player, a chunk,
-//! the level) is kept on the first access to it through `attachment_map`.
-//! A block's tentative write lands in live storage (`World::set_stored`) and is final: the root
-//! commit only publishes it (removal and placement callbacks, light, updates and packets). A jukebox is
-//! told at the root commit from its record before and after, so a disc swapped in one
-//! transaction changes the song. A player's inventory (slots, armour, off hand, cursor) is kept
-//! whole on its first write, from wherever the player's state lives then: the acting fields
-//! or a parked guest's record. On abort, the journal follows that storage through guest turns.
-//! An item a write drops from a player waits for
-//! the root commit too. Item entities keep their stack, pickup delay, target and velocity on
-//! first write. Extraction removes a drained item at root commit if it is still empty.
-//! `ItemEntity.setItem` leaves an empty item for the tick to discard. General entity views
-//! keep velocity, rotation and fall distance on first write. A guest's menu storage (ender chest,
-//! crafting grid, a mod's chest menu) is kept whole on its first write through a menu slot; a
-//! crafting grid changed by the transaction has its result made again at the root commit.
-//! `LivingRef::set_health` keeps the player's synced float storage and unpublished update
-//! events, or the mob's health and sync dirtiness. This does not journal other health,
-//! damage, death or attribute operations. Mob effect writes keep their effect lists, dirty bit,
-//! health and absorption, and the attribute modifier rows the effects own.
-//! An entity added inside one goes at an abort, one removed is only marked until the root
-//! commit, and mods hear of joins and leaves at the root commit (`transactions/entities.rs`).
+//! `host.transaction`: the game keeps each frame's journals at the storage level, so a mod's handlers hold no state.
 use super::{BlockEntity, BlockStateId, Dim, lan_menu_data::MountClickWindow};
 use crate::game::{GameGameExt1 as _, resident_state::ResidentStateGameExt1 as _};
 use mod_api::{
@@ -1100,8 +1063,16 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
     }
 
+    /// A level the open transaction writes keeps its removed rows' attachment maps bound until the root settles.
+    fn hold_level_retirement(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
+        let entities = &mut lp.common.lv.world.block_entities;
+        if !self.transactions.is_empty() && !entities.defers_retirement() {
+            entities.defer_retirement();
+        }
+    }
     /// Keeps the block entity at `pos` as it is if a transaction is open.
     fn journal_block_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, pos: Pos) {
+        self.hold_level_retirement(lp);
         self.side_tx_journal_block_entity(lp, pos);
     }
     /// Puts back a removed block entity and its generation where none stands there now.
@@ -1120,12 +1091,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
     }
 
-    /// Records an explicit `BlockEntityRef::remove` inside an open transaction: captures the
-    /// original row in `block_entities`, marks `removed_block_entities` with a `None` sentinel
-    /// without overwriting any earlier `Some(row)` queued for `preRemoveSideEffects` replay,
-    /// and queues the deferred `setRemoved` effects to run at root commit.
-    /// Returns `true` if a transaction is open (effects deferred), or `false` if outside a
-    /// transaction (caller runs effects immediately).
+    /// An explicit `BlockEntityRef::remove`: true when a transaction defers its effects to the root commit, false when the caller runs them now.
     fn journal_explicit_remove_block_entity(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
@@ -1138,12 +1104,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         let Some(frame) = common.transactions.last_mut() else {
             return false;
         };
-        frame
-            .levels
-            .entry(key)
-            .removed_block_entities
-            .entry(pos)
-            .or_insert(None);
+        let journal = frame.levels.entry(key);
+        journal.removed_block_entities.entry(pos).or_insert(None);
+        journal.no_creation.insert(pos);
         frame.push_after(AfterAt::Level(key), After::BlockEntityRemoved(effects));
         true
     }
@@ -1329,9 +1292,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
         changed
     }
-    /// Sets the block at `pos` to `state`. In a transaction, written to storage in place, keeping
-    /// the old state, and published with its updates at the root commit; otherwise at once
-    /// (`Level.setBlock`).
+    /// Sets the block at `pos` to `state`: in place and published at the root commit inside a transaction, else at once.
     fn journal_set_block(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
@@ -1358,6 +1319,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         if self.transactions.is_empty() {
             return self.level_set_with_flags(lp, pos, state, flags).is_ok();
         }
+        self.hold_level_retirement(lp);
         let level = LevelKey::of(&lp.common.lv);
         let placement = self.captures_placement(level);
         let common = self.common_mut();
@@ -1386,6 +1348,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             );
         }
         let journal = frame.levels.entry(level);
+        journal.no_creation.remove(&key);
         let block = journal.blocks.entry(key).or_insert(KeptBlock {
             state: old,
             replay: None,
@@ -1478,6 +1441,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         let level = LevelKey::of(&lp.common.lv);
         let generation = lp.common.lv.world.block_entities.generation(&pos);
         let common = self.common_mut();
+        if let Some(journal) = common.transactions.level_mut(level) {
+            journal.no_creation.insert(pos);
+        }
         let staged = common
             .transactions
             .last_mut()
