@@ -35,7 +35,7 @@ Piglin.finalizeSpawn	port	crates/sunrise-sim/src/mobs/finalize.rs::Ctx::piglin	b
 Piglin.populateDefaultEquipmentSlots	port	crates/sunrise-sim/src/mobs/finalize.rs::Ctx::populate	golden armour at 10 percent per adult slot
 Piglin.mobInteract	port	crates/sunrise-gameplay/src/game/mobs/piglins.rs::Game::give_piglin	a gold ingot handed over starts admiring
 Piglin.setBaby	port	crates/sunrise-sim/src/mobs/finalize.rs::set_baby	gap: minor: sets the baby age only; the speed modifier is not set in this fn
-Piglin.customServerAiStep	port	crates/sunrise-sim/src/mobs/ai.rs::custom_server_ai_step	brain_tick (forget_outdated_memories and the sensor in brain_start, then the goals), brain_step (the activity update), then zombification_tick, inside server_ai_step; the rest of the brain tick is the registered goal set (register_piglin)
+Piglin.customServerAiStep	port	crates/sunrise-sim/src/mobs/ai/server.rs::custom_server_ai_step	brain_tick (forget_outdated_memories and the sensor in brain_start, then the goals), brain_step (the activity update), then zombification_tick, inside server_ai_step; the rest of the brain tick is the registered goal set (register_piglin)
 Piglin.finishConversion	port	crates/sunrise-sim/src/mobs/piglin.rs::zombification_tick	the conversion cancels an admiring and drops the admired item, then drops the piglin's carried inventory; gap: minor: the inventory drains before an admiring that expired this tick finishes (#4824)
 Piglin.hurtServer	inline	crates/sunrise-sim/src/mobs/piglin.rs::celebrate	gap: player: a hit by a player does not stop an admiring piglin or start its admiring-disabled wait; babies do not flee the attacker
 Piglin.canUseNonMeleeWeapon	port	crates/sunrise-gameplay/src/game/mobs/piglins.rs::Game::piglin_wanted	gap: minor: checks the preferred-weapons tag only, not the usable-crossbow tag or the kinetic weapon component
@@ -107,7 +107,7 @@ WitherSkeleton.getArrow	port	crates/sunrise-sim/src/mobs/undead.rs::perform_rang
 Spider.registerGoals	port	crates/sunrise-sim/src/mobs/hostile.rs::register	spider goals: leap at target and the spider melee that gives up in bright light
 Spider.canBeAffected	port	crates/sunrise-sim/src/mobs.rs::Mob::can_be_affected	poison, and CaveSpider takes the same arm by inheritance
 Spider.isClimbing	skip:other		getter; Sunrise reads the mob's climbing field
-Spider.setClimbing	inline	crates/sunrise-sim/src/mobs/ai.rs::ai_step	climbing set from the horizontal collision each tick
+Spider.setClimbing	inline	crates/sunrise-sim/src/mobs/ai/step_motion.rs::ai_step	climbing set from the horizontal collision each tick
 Spider.getVehicleAttachmentPoint	port	crates/sunrise-sim/src/mobs/riders.rs::vehicle_attachment	0.3125 of the scale when the vehicle's box is no wider than the spider's; a wider one falls to the type's vehicle attachment, which is its feet
 Spider.SpiderEffectsGroupData.setRandomEffect	port	crates/sunrise-sim/src/mobs/finalize.rs::Ctx::spider	hard-difficulty effect: speed, strength, regeneration or invisibility
 AngerManagement.codec	port	crates/sunrise-sim/src/entity_nbt.rs::warden_anger_to_nbt	the `anger` compound: `suspects` as {uuid, anger} pairs, read back by warden_anger_from_nbt; a warden writes no `angry_at` or `anger_end_time`, which are NeutralMob's
