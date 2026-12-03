@@ -18,11 +18,7 @@ impl Session for Quiet {
     fn closed(&mut self) {}
 }
 fn worker(poll: &Poll) -> Arc<Worker> {
-    Arc::new(Worker {
-        waker: Waker::new(poll.registry(), WAKER).unwrap(),
-        inbox: Mutex::new(Inbox::default()),
-        load: AtomicUsize::new(1),
-    })
+    Arc::new(Worker::new(poll.registry(), 1).unwrap())
 }
 fn outbox(worker: Arc<Worker>) -> Arc<Outbox> {
     // Rebind the fresh, unadopted outbox to our private worker. The global

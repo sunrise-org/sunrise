@@ -291,13 +291,12 @@ struct HeldFor {
 #[derive(Default)]
 struct HoldRegistry {
     entries: Vec<HeldFor>,
-    wake: Vec<Arc<io_pool::Worker>>,
 }
 
 impl Drop for HoldRegistry {
     fn drop(&mut self) {
         let _ = HOLD_DEPTH.try_with(|d| d.set(0));
-        release_entries(&mut self.entries, &mut self.wake);
+        release_entries(&mut self.entries);
     }
 }
 
@@ -344,85 +343,30 @@ fn publish_held_locked(held: &mut Held, held_bytes: &AtomicUsize, to: &To, pendi
     shrink_held_if_oversized(held);
 }
 
-fn publish_held_locked_for_wake(
-    held: &mut Held,
-    held_bytes: &AtomicUsize,
-    to: &To,
-    pending: &AtomicUsize,
-    wake: &mut Vec<Arc<io_pool::Worker>>,
-) {
-    if held.bodies.is_empty() {
-        held.bytes = 0;
-        held_bytes.store(0, Ordering::Relaxed);
-        shrink_held_if_oversized(held);
-        return;
-    }
-    let bytes = std::mem::take(&mut held.bytes);
-    held_bytes.store(0, Ordering::Relaxed);
-    match to {
-        To::Disabled => {
-            held.bodies.clear();
-            pending.fetch_sub(bytes, Ordering::Relaxed);
-        }
-        To::Channel(tx) => {
-            let out = unshared_drain(&mut held.bodies);
-            if tx.send(out).is_err() {
-                pending.fetch_sub(bytes, Ordering::Relaxed);
-            }
-        }
-        To::Pool(outbox, _) => {
-            if let Some(worker) = outbox.push_drain_for_wake(&mut held.bodies, None)
-                && !wake.iter().any(|w| Arc::ptr_eq(w, worker))
-            {
-                wake.push(Arc::clone(worker));
-            }
-        }
-    }
-    shrink_held_if_oversized(held);
-}
-
-fn release_entries(entries: &mut Vec<HeldFor>, wake: &mut Vec<Arc<io_pool::Worker>>) {
-    for entry in entries.iter() {
+fn release_entries(entries: &mut Vec<HeldFor>) {
+    for entry in entries.drain(..) {
         let mut held = entry
             .held
             .inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         held.registered = false;
-        publish_held_locked_for_wake(
-            &mut held,
-            &entry.held.bytes,
-            &entry.to,
-            &entry.pending,
-            wake,
-        );
-    }
-    entries.clear();
-    for worker in wake.drain(..) {
-        worker.wake();
+        publish_held_locked(&mut held, &entry.held.bytes, &entry.to, &entry.pending);
     }
 }
 
 fn release_held() {
-    let (mut entries, mut wake) = match HOLD_REGISTRY.try_with(|r| {
+    let mut entries = match HOLD_REGISTRY.try_with(|r| {
         r.try_borrow_mut()
-            .map(|mut reg| {
-                (
-                    std::mem::take(&mut reg.entries),
-                    std::mem::take(&mut reg.wake),
-                )
-            })
+            .map(|mut reg| std::mem::take(&mut reg.entries))
             .ok()
     }) {
         Ok(Some(taken)) => taken,
         _ => return,
     };
-    release_entries(&mut entries, &mut wake);
+    release_entries(&mut entries);
     if entries.capacity() > io_pool::HELD_KEEP {
         entries = Vec::new();
-    }
-    if wake.capacity() > io_pool::HELD_KEEP {
-        wake = Vec::new();
     }
     let _ = HOLD_REGISTRY.try_with(|r| {
         if let Ok(mut reg) = r.try_borrow_mut() {
@@ -431,9 +375,6 @@ fn release_held() {
             } else {
                 entries.append(&mut reg.entries);
                 reg.entries = entries;
-            }
-            if reg.wake.is_empty() {
-                reg.wake = wake;
             }
         }
     });
@@ -1442,12 +1383,10 @@ impl Drop for PreparedPayload {
 }
 
 pub fn flush_all<'a>(senders: impl IntoIterator<Item = &'a PlayerSender>) {
-    let mut wake: Vec<Arc<io_pool::Worker>> = Vec::new();
     for s in senders {
         let mut held = s.held();
-        publish_held_locked_for_wake(&mut held, &s.held.bytes, &s.to, &s.pending, &mut wake);
+        publish_held_locked(&mut held, &s.held.bytes, &s.to, &s.pending);
     }
-    wake.into_iter().for_each(|w| w.wake());
 }
 
 /// LegacyQueryHandler: the pre-1.7 server list ping. What the first read

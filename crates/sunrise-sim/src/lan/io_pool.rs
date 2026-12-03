@@ -11,11 +11,13 @@ use super::Body;
 use mio::{Events, Interest, Poll, Registry, Token, Waker};
 #[cfg(feature = "net-trace")]
 use std::sync::atomic::AtomicI64;
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::atomic::AtomicU64;
 use std::{
     io::{ErrorKind, Read, Write},
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -227,29 +229,23 @@ impl Outbox {
             drop(self.queued_body(body));
         }
     }
-    fn finish_list(&self, mut q: MutexGuard<'_, Queue>) -> Option<&Arc<Worker>> {
+    fn finish_list(&self, mut q: MutexGuard<'_, Queue>) {
         let At::Slot(slot) = q.at else {
-            return None;
+            return;
         };
         if std::mem::replace(&mut q.listed, true) {
-            return None;
+            return;
         }
         drop(q);
-        self.worker
-            .post(|i| i.serve.push(slot))
-            .then_some(&self.worker)
+        self.worker.post(|i| i.serve.push(slot));
     }
-    fn push_drain_checked(
-        &self,
-        bodies: &mut Vec<Body>,
-        end: Option<End>,
-    ) -> Result<Option<&Arc<Worker>>, ()> {
+    pub(super) fn push_drain(&self, bodies: &mut Vec<Body>, end: Option<End>) -> bool {
         let mut q = self.queue();
         match (q.at, q.end) {
             (At::Closed, _) => {
                 drop(q);
                 self.refund_drain(bodies);
-                return Err(());
+                return false;
             }
             (_, None) => {
                 let count = bodies.len();
@@ -275,25 +271,26 @@ impl Outbox {
             }
             (_, Some(End::Disconnect)) if end == Some(End::Close) => {
                 q.end = end;
-                let wake = self.finish_list(q);
+                self.finish_list(q);
                 self.refund_drain(bodies);
-                return Ok(wake);
+                return true;
             }
             (_, Some(_)) => {
                 drop(q);
                 self.refund_drain(bodies);
-                return Err(());
+                return false;
             }
         }
-        Ok(self.finish_list(q))
+        self.finish_list(q);
+        true
     }
-    fn push_one_checked(&self, body: Body, end: Option<End>) -> Result<Option<&Arc<Worker>>, ()> {
+    pub(super) fn push_one(&self, body: Body, end: Option<End>) -> bool {
         let mut q = self.queue();
         match (q.at, q.end) {
             (At::Closed, _) => {
                 drop(q);
                 drop(self.queued_body(body));
-                return Err(());
+                return false;
             }
             (_, None) => {
                 #[cfg(feature = "test-support")]
@@ -313,46 +310,22 @@ impl Outbox {
             }
             (_, Some(End::Disconnect)) if end == Some(End::Close) => {
                 q.end = end;
-                let wake = self.finish_list(q);
+                self.finish_list(q);
                 drop(self.queued_body(body));
-                return Ok(wake);
+                return true;
             }
             (_, Some(_)) => {
                 drop(q);
                 drop(self.queued_body(body));
-                return Err(());
+                return false;
             }
         }
-        Ok(self.finish_list(q))
-    }
-    pub(super) fn push_drain_for_wake(
-        &self,
-        bodies: &mut Vec<Body>,
-        end: Option<End>,
-    ) -> Option<&Arc<Worker>> {
-        self.push_drain_checked(bodies, end).ok().flatten()
-    }
-    pub(super) fn push_drain(&self, bodies: &mut Vec<Body>, end: Option<End>) -> bool {
-        let Ok(wake) = self.push_drain_checked(bodies, end) else {
-            return false;
-        };
-        if let Some(worker) = wake {
-            worker.wake();
-        }
-        true
-    }
-    pub(super) fn push_one(&self, body: Body, end: Option<End>) -> bool {
-        let Ok(wake) = self.push_one_checked(body, end) else {
-            return false;
-        };
-        if let Some(worker) = wake {
-            worker.wake();
-        }
+        self.finish_list(q);
         true
     }
     #[cfg(test)]
-    pub(super) fn push(&self, mut bodies: Vec<Body>, end: Option<End>) -> Option<&Arc<Worker>> {
-        self.push_drain_for_wake(&mut bodies, end)
+    pub(super) fn push(&self, mut bodies: Vec<Body>, end: Option<End>) -> bool {
+        self.push_drain(&mut bodies, end)
     }
     #[cfg(test)]
     pub(super) fn send(&self, mut bodies: Vec<Body>, end: Option<End>) {
@@ -437,18 +410,8 @@ impl Outbox {
         self.list(q);
         true
     }
-    /// Have the thread look at this outbox, if it is on one and not listed already.
-    fn list(&self, mut q: MutexGuard<'_, Queue>) {
-        let At::Slot(slot) = q.at else {
-            return;
-        };
-        if std::mem::replace(&mut q.listed, true) {
-            return;
-        }
-        drop(q);
-        if self.worker.post(|i| i.serve.push(slot)) {
-            self.worker.wake();
-        }
+    fn list(&self, q: MutexGuard<'_, Queue>) {
+        self.finish_list(q);
     }
     /// Serve `queue`'s `Droppable` sends on this connection's thread.
     pub(super) fn attach_droppable(
@@ -495,34 +458,57 @@ impl Outbox {
     }
 }
 
-/// What a network thread is told between polls.
 #[derive(Default)]
 struct Inbox {
-    /// Connections with something in their outbox.
     serve: Vec<usize>,
-    /// Pipes with bytes to read.
     read: Vec<usize>,
     adopt: Vec<Adopted>,
 }
+impl Inbox {
+    fn is_empty(&self) -> bool {
+        self.serve.is_empty() && self.read.is_empty() && self.adopt.is_empty()
+    }
+}
 
-/// One network thread, as the others see it.
 pub(super) struct Worker {
     waker: Waker,
     inbox: Mutex<Inbox>,
-    /// Its connections, to give a new one to the least busy.
     load: AtomicUsize,
+    armed: AtomicBool,
+    #[cfg(any(test, feature = "test-support"))]
+    wakes: AtomicU64,
 }
 impl Worker {
-    /// Change the inbox: whether the thread needs waking for it (it was empty).
-    fn post(&self, f: impl FnOnce(&mut Inbox)) -> bool {
-        let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
-        let empty = inbox.serve.is_empty() && inbox.read.is_empty() && inbox.adopt.is_empty();
-        f(&mut inbox);
-        empty
+    fn new(registry: &Registry, load: usize) -> std::io::Result<Self> {
+        Ok(Self {
+            waker: Waker::new(registry, WAKER)?,
+            inbox: Mutex::default(),
+            load: AtomicUsize::new(load),
+            armed: AtomicBool::new(false),
+            #[cfg(any(test, feature = "test-support"))]
+            wakes: AtomicU64::new(0),
+        })
     }
-    pub(super) fn wake(&self) {
-        if let Err(e) = self.waker.wake() {
-            log::warn!("[lan] waking a network thread: {e}");
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn wakes(&self) -> u64 {
+        self.wakes.load(Ordering::Relaxed)
+    }
+    fn post(&self, f: impl FnOnce(&mut Inbox)) {
+        f(&mut self.inbox.lock().unwrap_or_else(PoisonError::into_inner));
+        if self.armed.swap(false, Ordering::SeqCst) {
+            self.wake();
+        }
+    }
+    fn wake(&self) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.wakes.fetch_add(1, Ordering::Relaxed);
+        loop {
+            match self.waker.wake() {
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return log::warn!("[lan] waking a network thread: {e}"),
+                Ok(()) => return,
+            }
         }
     }
 }
@@ -531,7 +517,6 @@ struct Pool {
     workers: Vec<Arc<Worker>>,
 }
 
-/// The pool, started the first time: one thread per two cores.
 fn pool() -> Result<&'static Pool, String> {
     static POOL: OnceLock<Result<Pool, String>> = OnceLock::new();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
@@ -544,11 +529,7 @@ fn start(threads: usize) -> std::io::Result<Pool> {
     let mut workers = Vec::new();
     for n in 0..threads {
         let poll = Poll::new()?;
-        let worker = Arc::new(Worker {
-            waker: Waker::new(poll.registry(), WAKER)?,
-            inbox: Mutex::default(),
-            load: AtomicUsize::new(0),
-        });
+        let worker = Arc::new(Worker::new(poll.registry(), 0)?);
         let mine = worker.clone();
         // Mod payload handlers run on these threads (the server's network root).
         std::thread::Builder::new()
@@ -560,7 +541,6 @@ fn start(threads: usize) -> std::io::Result<Pool> {
     Ok(Pool { workers })
 }
 
-/// A connection handed to its thread.
 struct Adopted {
     socket: Socket,
     reader: ConnReader,
@@ -570,8 +550,6 @@ struct Adopted {
     timeout: Duration,
 }
 
-/// Serve a connection from now on, on its outbox's thread: `timeout` is how
-/// long it may read nothing, or have a write wait.
 pub(super) fn adopt(
     socket: Socket,
     (reader, writer): (ConnReader, ConnWriter),
@@ -589,9 +567,7 @@ pub(super) fn adopt(
         session,
         timeout,
     };
-    if worker.post(|i| i.adopt.push(adopted)) {
-        worker.wake();
-    }
+    worker.post(|i| i.adopt.push(adopted));
 }
 
 #[derive(Default)]
@@ -619,6 +595,24 @@ impl Drop for ScratchGuard<'_> {
     }
 }
 
+fn poll_armed(
+    poll: &mut Poll,
+    events: &mut Events,
+    worker: &Worker,
+    timeout: Duration,
+) -> std::io::Result<()> {
+    worker.armed.store(true, Ordering::SeqCst);
+    let pending = !worker
+        .inbox
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_empty();
+    let wait = if pending { Duration::ZERO } else { timeout };
+    let polled = poll.poll(events, Some(wait));
+    worker.armed.store(false, Ordering::SeqCst);
+    polled
+}
+
 fn run(mut poll: Poll, worker: &Arc<Worker>) {
     let mut events = Events::with_capacity(1024);
     let mut conns: Vec<Option<Conn>> = Vec::new();
@@ -627,8 +621,8 @@ fn run(mut poll: Poll, worker: &Arc<Worker>) {
     let mut scratch = ServeScratch::default();
     let mut sweep_at = Instant::now() + SWEEP;
     loop {
-        let wait = sweep_at.saturating_duration_since(Instant::now());
-        if let Err(e) = poll.poll(&mut events, Some(wait))
+        let timeout = sweep_at.saturating_duration_since(Instant::now());
+        if let Err(e) = poll_armed(&mut poll, &mut events, worker, timeout)
             && e.kind() != ErrorKind::Interrupted
         {
             log::warn!("[lan] network poll: {e}");
@@ -802,9 +796,7 @@ impl Conn {
                 pipe.set_nonblocking(true);
                 let worker = worker.clone();
                 pipe.on_ready(move || {
-                    if worker.post(|inbox| inbox.read.push(i)) {
-                        worker.wake();
-                    }
+                    worker.post(|inbox| inbox.read.push(i));
                 });
                 Io::Memory(pipe)
             }
@@ -1465,7 +1457,7 @@ mod tests {
         assert_eq!(served.next(), Seen::Closed);
         // Nothing after the kick, and nothing queued once closed.
         assert!(served.seen.try_recv().is_err());
-        assert!(served.outbox.push(vec![body(4, 1).into()], None).is_none());
+        assert!(!served.outbox.push(vec![body(4, 1).into()], None));
     }
 
     #[test]
@@ -2126,11 +2118,7 @@ mod tests {
 
     fn detached_outbox(capped: bool) -> (Arc<Outbox>, Arc<AtomicUsize>, Arc<Worker>) {
         let poll = Poll::new().unwrap();
-        let worker = Arc::new(Worker {
-            waker: Waker::new(poll.registry(), WAKER).unwrap(),
-            inbox: Mutex::default(),
-            load: AtomicUsize::new(0),
-        });
+        let worker = Arc::new(Worker::new(poll.registry(), 0).unwrap());
         let pending = Arc::new(AtomicUsize::new(0));
         let mut outbox = Outbox::new(pending.clone(), capped).unwrap();
         Arc::get_mut(&mut outbox).unwrap().worker = worker.clone();
@@ -2249,11 +2237,7 @@ mod tests {
     #[test]
     fn worker_scratch_refunds_on_close_frame_error_and_shrinks_high_water() {
         let poll = Poll::new().unwrap();
-        let worker = Arc::new(Worker {
-            waker: Waker::new(poll.registry(), WAKER).unwrap(),
-            inbox: Mutex::default(),
-            load: AtomicUsize::new(1),
-        });
+        let worker = Arc::new(Worker::new(poll.registry(), 1).unwrap());
         let (tx, _rx) = channel();
         let make_conn = |tcp_framing: bool| {
             let pending = Arc::new(AtomicUsize::new(0));
@@ -2332,6 +2316,105 @@ mod tests {
             let _guard = ScratchGuard(&mut scratch);
         }
         assert_eq!(scratch.bodies.capacity(), 0);
+    }
+
+    #[test]
+    fn armed_wake_gate_deterministic_steps() {
+        let mut poll = Poll::new().unwrap();
+        let mut events = Events::with_capacity(8);
+        let worker = Worker::new(poll.registry(), 0).unwrap();
+
+        worker.armed.store(true, Ordering::SeqCst);
+        worker.post(|i| i.serve.push(1));
+        worker.post(|i| i.serve.push(2));
+        assert_eq!(worker.wakes(), 1);
+        poll.poll(&mut events, Some(Duration::ZERO)).unwrap();
+        assert!(events.iter().any(|e| e.token() == WAKER));
+
+        worker.armed.store(false, Ordering::SeqCst);
+        worker.post(|i| i.serve.push(3));
+        assert_eq!(worker.wakes(), 1);
+        assert_eq!(worker.inbox.lock().unwrap().serve, [1, 2, 3]);
+    }
+
+    #[test]
+    fn armed_wake_gate_post_after_recheck_wakes_promptly() {
+        let mut poll = Poll::new().unwrap();
+        let mut events = Events::with_capacity(8);
+        let worker = Arc::new(Worker::new(poll.registry(), 0).unwrap());
+        let (go_tx, go_rx) = channel();
+        let producer_worker = worker.clone();
+        let producer = std::thread::spawn(move || {
+            go_rx.recv().unwrap();
+            producer_worker.post(|i| i.serve.push(99));
+        });
+
+        worker.armed.store(true, Ordering::SeqCst);
+        assert!(worker.inbox.lock().unwrap().is_empty());
+        let started = Instant::now();
+        go_tx.send(()).unwrap();
+        let polled = poll.poll(&mut events, Some(Duration::from_secs(5)));
+        worker.armed.store(false, Ordering::SeqCst);
+        let elapsed = started.elapsed();
+        polled.unwrap();
+        producer.join().unwrap();
+
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "post after re-check took {elapsed:?} instead of waking promptly"
+        );
+        assert!(events.iter().any(|e| e.token() == WAKER));
+        assert_eq!(worker.wakes(), 1);
+        assert_eq!(worker.inbox.lock().unwrap().serve, [99]);
+    }
+
+    #[test]
+    fn armed_wake_gate_eight_producers_stress_no_lost_wake() {
+        const PRODUCERS: usize = 8;
+        const POSTS_PER_PRODUCER: usize = 100_000;
+        const EXPECTED: usize = PRODUCERS * POSTS_PER_PRODUCER;
+        const ITERATIONS: usize = 20;
+        const LONG_SWEEP: Duration = Duration::from_secs(10);
+
+        for iter in 0..ITERATIONS {
+            let mut poll = Poll::new().unwrap();
+            let worker = Arc::new(Worker::new(poll.registry(), 0).unwrap());
+            let worker_handle = {
+                let worker = worker.clone();
+                std::thread::spawn(move || {
+                    let mut events = Events::with_capacity(16);
+                    let mut taken = 0usize;
+                    let started = Instant::now();
+                    while taken < EXPECTED {
+                        assert!(
+                            started.elapsed() < Duration::from_secs(5),
+                            "iter {iter}: worker stalled at {taken}/{EXPECTED}"
+                        );
+                        let _ = poll_armed(&mut poll, &mut events, &worker, LONG_SWEEP);
+                        let drained = std::mem::take(
+                            &mut worker
+                                .inbox
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .serve,
+                        );
+                        taken += drained.len();
+                    }
+                    taken
+                })
+            };
+            std::thread::scope(|scope| {
+                for p in 0..PRODUCERS {
+                    let worker = worker.clone();
+                    scope.spawn(move || {
+                        for k in 0..POSTS_PER_PRODUCER {
+                            worker.post(|i| i.serve.push(p * POSTS_PER_PRODUCER + k));
+                        }
+                    });
+                }
+            });
+            assert_eq!(worker_handle.join().unwrap(), EXPECTED);
+        }
     }
 }
 
