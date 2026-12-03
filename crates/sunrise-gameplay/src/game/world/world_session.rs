@@ -2,6 +2,44 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sunrise_game_data::Result;
 use sunrise_sim::{lan::playerdata::Autosaves, save::SaveDir, save::SessionLock};
 
+/// A world's lock taken before any session holds it: the saves it covers retire before the lock goes.
+pub struct HeldLock {
+    saves: Vec<Arc<SaveDir>>,
+    lock: Option<SessionLock>,
+}
+
+impl HeldLock {
+    pub fn new(lock: SessionLock) -> Self {
+        Self {
+            saves: Vec::new(),
+            lock: Some(lock),
+        }
+    }
+
+    /// A save directory opened under this lock, retired with it.
+    pub fn hold(&mut self, save: &Arc<SaveDir>) {
+        if !self.saves.iter().any(|known| Arc::ptr_eq(known, save)) {
+            self.saves.push(save.clone());
+        }
+    }
+
+    fn into_parts(mut self) -> (SessionLock, Vec<Arc<SaveDir>>) {
+        let lock = self.lock.take().expect("a held lock is taken once");
+        (lock, std::mem::take(&mut self.saves))
+    }
+}
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        for save in std::mem::take(&mut self.saves) {
+            if let Err(error) = save.retire() {
+                log::error!("{error}");
+            }
+        }
+        self.lock = None;
+    }
+}
+
 /// An open world's lock, its save directories and player autosaves, all finished before the lock goes.
 #[derive(Default)]
 pub struct WorldSession {
@@ -17,9 +55,23 @@ impl WorldSession {
         self.lock.is_some()
     }
 
-    /// The world just prepared holds this lock.
+    /// The world just prepared holds this lock; a lock already held goes after its saves retire.
     pub fn set_lock(&mut self, lock: SessionLock) {
+        if self.lock.is_some()
+            && let Err(error) = self.release()
+        {
+            log::error!("{error}");
+        }
         self.lock = Some(lock);
+    }
+
+    /// Take over a prepared world's lock together with the saves it covers.
+    pub(in crate::game) fn adopt(&mut self, held: HeldLock) {
+        let (lock, saves) = held.into_parts();
+        self.set_lock(lock);
+        for save in &saves {
+            self.register(save);
+        }
     }
 
     /// Let the lock go with nothing retired, for a fixture that took one without opening a world.
@@ -161,6 +213,67 @@ mod tests {
 
         assert_eq!(listing(dir.path()), before);
         drop(lock);
+    }
+
+    #[test]
+    fn a_dropped_held_lock_retires_a_save_a_live_locator_still_holds_before_the_lock_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = save_in(dir.path());
+        let locator = save.clone();
+        let mut held = HeldLock::new(SessionLock::acquire(dir.path()).unwrap());
+        held.hold(&save);
+        drop(save);
+        for x in 0..4 {
+            locator.save_entities_later(entities(x)).unwrap();
+        }
+
+        assert!(SessionLock::acquire(dir.path()).is_err());
+        drop(held);
+
+        let lock = SessionLock::acquire(dir.path()).expect("the world is free once dropped");
+        let error = locator.save_entities_later(entities(9)).unwrap_err();
+        assert!(error.downcast_ref::<SaveClosed>().is_some());
+        let disk = save_in(dir.path());
+        for x in 0..4 {
+            assert_eq!(disk.load_entities(x * 32, 0).unwrap().len(), 1);
+        }
+        drop(lock);
+    }
+
+    #[test]
+    fn an_adopted_held_lock_keeps_its_save_open_until_the_session_releases() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = save_in(dir.path());
+        let mut held = HeldLock::new(SessionLock::acquire(dir.path()).unwrap());
+        held.hold(&save);
+        let mut session = WorldSession::default();
+
+        session.adopt(held);
+
+        assert!(session.locked());
+        save.save_entities_later(entities(1)).unwrap();
+        assert!(SessionLock::acquire(dir.path()).is_err());
+        session.release().unwrap();
+        assert!(save.save_entities_later(entities(2)).is_err());
+        assert!(SessionLock::acquire(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn replacing_a_live_lock_retires_the_saves_it_covered_first() {
+        let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let save = save_in(first.path());
+        let mut session = WorldSession::default();
+        session.set_lock(SessionLock::acquire(first.path()).unwrap());
+        session.register(&save);
+        save.save_entities_later(entities(1)).unwrap();
+
+        session.set_lock(SessionLock::acquire(second.path()).unwrap());
+
+        let error = save.save_entities_later(entities(2)).unwrap_err();
+        assert!(error.downcast_ref::<SaveClosed>().is_some());
+        assert!(SessionLock::acquire(first.path()).is_ok());
+        assert!(SessionLock::acquire(second.path()).is_err());
+        assert!(session.locked());
     }
 
     #[test]

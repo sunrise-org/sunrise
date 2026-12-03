@@ -506,6 +506,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         mut prepared: world_loading::PreparedWorld,
     ) -> Result<function_pack_stack::PackStack> {
+        self.check_world_adoption(lp, Dim::from_id(&prepared.level.dimension))?;
         self.server.server_loot.0 = Default::default();
         self.server.world_root.clone_from(&prepared.save_root);
         self.server.world_adopted = false;
@@ -532,16 +533,11 @@ impl crate::game::ServerGame<'_> {
         let world_loading::PreparedWorld {
             save_root,
             level,
-            session_lock,
+            held,
             rand_sequences,
             ..
         } = prepared;
         let dim = Dim::from_id(&level.dimension);
-        if let Err(error) = self.server.levels.0.check_adoption(lp.common.lv.dim(), dim) {
-            // The save closes before `session_lock` is dropped with this return.
-            let _ = save.retire();
-            return Err(error);
-        }
         lp.common.lv.end.set_locator(locator);
         self.server.level_shapes = shapes;
         let root = self.common.options.resources.clone();
@@ -550,8 +546,7 @@ impl crate::game::ServerGame<'_> {
         self.server.structure_spawns =
             sunrise_sim::mobs::spawn_selection::StructureSpawns::load(&root);
         // Native tag reads use the lock to tell that the tag tables are ready.
-        self.server.session.0.set_lock(session_lock);
-        self.server.session.0.register(&save);
+        self.server.session.0.adopt(held);
         self.resolve_parts(lp)?;
         self.refresh_recipe_property_context();
         // Warm this world's pack-aware loot data before gameplay can unpack

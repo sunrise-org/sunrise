@@ -27,6 +27,18 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// Whether the turn is the registry's own and its level can start a new lifetime as `dim`.
+    pub(in crate::game) fn check_world_adoption(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) -> Result<()> {
+        if !self.server.levels.0.owns_turn(lp) {
+            return Err("the turn adopting a world is not the level registry's".into());
+        }
+        self.server.levels.0.check_adoption(lp.common.lv.dim(), dim)
+    }
+
     /// Adopts a replacement world under a fresh identity and updates held-slot ownership before returning the old world to drop.
     pub(in crate::game::server_side) fn adopt_world(
         &mut self,
@@ -34,10 +46,7 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
         world: sunrise_level::world::World,
     ) -> Result<sunrise_level::world::World> {
-        self.server
-            .levels
-            .0
-            .check_adoption(lp.common.lv.dim(), dim)?;
+        self.check_world_adoption(lp, dim)?;
         let old = lp.common.lv.replace_world(dim, world);
         self.server
             .levels
@@ -53,10 +62,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Result<()> {
-        self.server
-            .levels
-            .0
-            .check_adoption(lp.common.lv.dim(), dim)?;
+        self.check_world_adoption(lp, dim)?;
         lp.common.lv.begin_lifetime_for_test(dim);
         self.server
             .levels

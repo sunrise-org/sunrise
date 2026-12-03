@@ -166,6 +166,46 @@ fn adopting_a_parked_dimension_is_refused_even_without_a_held_slot() {
 
 #[test]
 #[ignore = "daily"]
+fn a_world_whose_dimension_is_already_parked_is_refused_before_startup_changes_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            game.enter_level(lp, Dim::Nether).unwrap();
+            assert!(game.server.levels.0.parked_mut(Dim::Overworld).is_some());
+            let (root, locked, before) = (
+                game.server.world_root.clone(),
+                game.server.session.0.locked(),
+                lp.common.lv.instance_id(),
+            );
+            let request = crate::game::world_loading::WorldRequest {
+                owner: None,
+                chunk_reports: sunrise_sim::chunk_io::PROCESS_REPORTS.clone(),
+                stem_order: None,
+                save_root: dir.path().to_path_buf(),
+                folder: "refused".into(),
+                name: Some("refused".into()),
+                seed: Some(1),
+                creative: false,
+                create: None,
+                rule_registry: game.common.level.rule_registry.clone(),
+            };
+            let prepared = game.prepare_world_and_rules(request).unwrap();
+
+            let Err(error) = game.finish_open_world(lp, prepared) else {
+                panic!("the parked dimension was adopted");
+            };
+
+            assert!(error.to_string().contains("already open"), "{error}");
+            assert_eq!(game.server.world_root, root);
+            assert_eq!(game.server.session.0.locked(), locked);
+            assert_eq!(lp.common.lv.instance_id(), before);
+            assert!(sunrise_sim::save::SessionLock::acquire(dir.path()).is_ok());
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
 fn replace_world_commits_fresh_identity_before_dropping_a_panicking_old_world() {
     struct PanicOnDrop;
     impl Drop for PanicOnDrop {

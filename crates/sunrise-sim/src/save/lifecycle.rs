@@ -49,7 +49,10 @@ pub(super) struct Lifecycle {
     admission: Mutex<Admission>,
     changed: Condvar,
     refusal_logged: std::sync::atomic::AtomicBool,
+    #[cfg(any(test, feature = "test-support"))]
     injected: Mutex<Option<std::io::Error>>,
+    #[cfg(test)]
+    writers_started: std::sync::atomic::AtomicUsize,
 }
 
 impl Default for Lifecycle {
@@ -62,7 +65,10 @@ impl Default for Lifecycle {
             }),
             changed: Condvar::new(),
             refusal_logged: Default::default(),
+            #[cfg(any(test, feature = "test-support"))]
             injected: Default::default(),
+            #[cfg(test)]
+            writers_started: Default::default(),
         }
     }
 }
@@ -78,6 +84,16 @@ impl Lifecycle {
         self.changed
             .wait(admission)
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(test)]
+    pub(super) fn note_writer_started(&self) {
+        self.writers_started.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(super) fn writers_started(&self) -> usize {
+        self.writers_started.load(Ordering::Relaxed)
     }
 }
 
@@ -158,6 +174,7 @@ impl SaveDir {
     }
 
     #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn inject_retire_error_for_test(&self, error: std::io::Error) {
         let mut injected = self
             .lifecycle
@@ -170,6 +187,7 @@ impl SaveDir {
     /// Drain and join the writer, then close every cached region file. Every failure is logged.
     fn retire_io(&self) -> Vec<String> {
         let mut failures = Vec::new();
+        self.outstanding.begin_drain();
         let writer = self
             .writer
             .lock()
@@ -183,13 +201,17 @@ impl SaveDir {
         if let Err(error) = self.outstanding.write_result(true) {
             failures.push(error.to_string());
         }
-        let injected = self
-            .lifecycle
-            .injected
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        failures.extend(injected.map(|error| error.to_string()));
+        failures.extend(self.outstanding.take_record_failures());
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            let injected = self
+                .lifecycle
+                .injected
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            failures.extend(injected.map(|error| error.to_string()));
+        }
         for (folder, cache) in [
             (Folder::Region, &self.regions),
             (Folder::Entities, &self.entity_regions),

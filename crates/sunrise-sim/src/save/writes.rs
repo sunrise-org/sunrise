@@ -122,6 +122,9 @@ impl Drop for QueuedWrite {
     }
 }
 
+/// Records whose snapshot callbacks and codecs have run, ready to enqueue under a write ticket.
+pub(super) struct Captured(Vec<((i32, i32), Record)>);
+
 /// Writes still queued or running, with a condition to wait for none.
 #[derive(Default)]
 pub(super) struct Outstanding {
@@ -133,6 +136,65 @@ pub(super) struct Outstanding {
     done: Condvar,
     /// What the folder's writes make stale: the portal blocks a search read from saved chunks.
     portals: saved_portals::SavedPortals,
+    // Set when `retire` starts: only records still queued then fail it; barriers never read these.
+    draining: std::sync::atomic::AtomicBool,
+    record_failures: Mutex<RecordFailures>,
+}
+
+/// The per-record failures of the writes `retire` drained, the first few spelled out.
+#[derive(Default)]
+struct RecordFailures {
+    count: usize,
+    first: Vec<String>,
+}
+
+impl Outstanding {
+    const SPELLED_OUT: usize = 8;
+
+    pub(super) fn begin_drain(&self) {
+        self.draining.store(true, Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_draining(&self) -> bool {
+        self.draining.load(Ordering::Acquire)
+    }
+
+    fn record_failure(&self, folder: Folder, key: (i32, i32), error: &std::io::Error) {
+        if !self.draining.load(Ordering::Acquire) {
+            return;
+        }
+        let mut failures = self
+            .record_failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        failures.count += 1;
+        if failures.first.len() < Self::SPELLED_OUT {
+            failures.first.push(format!(
+                "writing {} record [{}, {}]: {error}",
+                folder.name(),
+                key.0,
+                key.1
+            ));
+        }
+    }
+
+    pub(super) fn take_record_failures(&self) -> Vec<String> {
+        let failures = std::mem::take(
+            &mut *self
+                .record_failures
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let mut out = failures.first;
+        if failures.count > out.len() {
+            out.push(format!(
+                "{} more queued records failed to write",
+                failures.count - out.len()
+            ));
+        }
+        out
+    }
 }
 
 #[derive(Clone)]
@@ -211,7 +273,12 @@ impl SaveDir {
             .into_iter()
             .map(|(k, t)| (k, t.map_or(Record::Delete, |t| Record::Tag(Arc::new(t)))))
             .collect();
-        self.queue_with(ticket, Folder::of(folder), records, wait)
+        self.queue_with(
+            ticket,
+            Folder::of(folder),
+            self.capture_records(Folder::of(folder), records),
+            wait,
+        )
     }
     pub(super) fn queue(
         &self,
@@ -219,14 +286,30 @@ impl SaveDir {
         records: Vec<((i32, i32), Record)>,
         wait: bool,
     ) -> Result<()> {
+        let records = self.capture_records(folder, records);
         self.queue_with(&self.admit()?, folder, records, wait)
+    }
+    /// Run snapshot callbacks and persistence codecs on the caller, before any write admission.
+    pub(super) fn capture_records(
+        &self,
+        folder: Folder,
+        records: Vec<((i32, i32), Record)>,
+    ) -> Captured {
+        Captured(if folder == Folder::Region {
+            records
+                .into_iter()
+                .map(|(key, record)| (key, self.capture_disk_record(record)))
+                .collect()
+        } else {
+            records
+        })
     }
     /// One admission covers the enqueue and the flush that follows it.
     pub(super) fn queue_with(
         &self,
         ticket: &WriteTicket<'_>,
         folder: Folder,
-        records: Vec<((i32, i32), Record)>,
+        records: Captured,
         wait: bool,
     ) -> Result<()> {
         self.enqueue_records(ticket, folder, records, None)?;
@@ -240,23 +323,10 @@ impl SaveDir {
         &self,
         _ticket: &WriteTicket<'_>,
         folder: Folder,
-        records: Vec<((i32, i32), Record)>,
+        Captured(records): Captured,
         eviction: Option<&EvictionWrites>,
     ) -> Result<()> {
         if !records.is_empty() {
-            // Run snapshot callbacks and persistence codecs on the server thread before
-            // publishing pending records or taking writer locks.
-            let records: Vec<_> = if folder == Folder::Region {
-                records
-                    .into_iter()
-                    .map(|(key, record)| (key, self.capture_disk_record(record)))
-                    .collect()
-            } else {
-                records
-            };
-            if records.is_empty() {
-                return Ok(());
-            }
             let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
             let writer = writer.get_or_insert_with(|| {
                 self.start_writer(fs::File::sync_data, RegionFile::sync_all)
@@ -340,6 +410,8 @@ impl SaveDir {
         );
         let pending = self.pending.clone();
         let outstanding = self.outstanding.clone();
+        #[cfg(test)]
+        self.lifecycle.note_writer_started();
         // Callbacks have run before handoff; the writer owns region I/O and completion.
         let thread = std::thread::Builder::new()
             .stack_size(sunrise_threads::GAME_THREAD_STACK_BYTES)
@@ -423,6 +495,7 @@ impl SaveDir {
                                     Ok(record) => record.map(|record| (job, record)),
                                     Err(error) => {
                                         job.refuse_eviction();
+                                        outstanding.record_failure(kind, job.key, &error);
                                         reporting.report(kind, job.key, &error);
                                         None
                                     }
@@ -440,6 +513,7 @@ impl SaveDir {
                             }
                         }
                         for (key, error) in outcome.failed_records {
+                            outstanding.record_failure(kind, key, &error);
                             reporting.report(kind, key, &error);
                         }
                         if let Some(error) = outcome.sync_error {

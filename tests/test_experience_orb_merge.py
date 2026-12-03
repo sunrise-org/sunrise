@@ -57,10 +57,12 @@ trait Locate { fn locate(&self, join: u32) -> Option<usize>; }
 impl Locate for Vec<ExperienceOrb> {
     fn locate(&self, join: u32) -> Option<usize> { self.iter().position(|o| o.core.join == join) }
 }
+#[derive(Clone, Copy)]
 struct Dim;
 impl Dim { fn id(&self) -> &'static str { "minecraft:overworld" } }
 struct EntityStore { orbs: Vec<ExperienceOrb> }
 struct CommonLevel { entities: EntityStore, dim: Dim }
+impl CommonLevel { fn dim(&self) -> Dim { self.dim } }
 struct CommonTurn { lv: Box<CommonLevel> }
 struct CommonGame { remote: Option<()> }
 impl CommonGame {

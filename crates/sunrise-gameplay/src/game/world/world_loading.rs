@@ -31,7 +31,8 @@ pub struct WorldRequest {
 pub struct PreparedWorld {
     pub save_root: PathBuf,
     pub level: Level,
-    pub session_lock: sunrise_sim::save::SessionLock,
+    /// The world's session lock with its primary save: a failed start retires the save before the lock goes.
+    pub(in crate::game) held: super::world_session::HeldLock,
     pub rand_sequences: sunrise_items::random_sequences::RandomSequences,
     /// The owner's offline UUID and the account's, when an older world moved its
     /// owner at open (`playerdata::migrate_owner`): entities migrate as they load.
@@ -194,7 +195,9 @@ impl WorldRequest {
         )?;
         sunrise_sim::save::upgrade_older_world_with(&save_root, upgrade)?;
         sunrise_sim::save::migrate_legacy(&save_root)?;
-        let session_lock = sunrise_sim::save::SessionLock::acquire(&save_root)?;
+        let held = super::world_session::HeldLock::new(sunrise_sim::save::SessionLock::acquire(
+            &save_root,
+        )?);
         // RandomSequences: the world's data/minecraft/random_sequences.dat.
         let rand_sequences = super::trading::read_random_sequences(&save_root);
         let existing = Level::read_with_registry(&save_root, rule_registry.clone());
@@ -324,7 +327,7 @@ impl WorldRequest {
         Ok(PreparedWorld {
             save_root,
             level,
-            session_lock,
+            held,
             rand_sequences,
             owner_migration,
             created,
@@ -397,6 +400,7 @@ impl PreparedWorld {
             self.save_reporter.clone(),
         )?;
         drop(streaming_step);
+        self.held.hold(&save);
         streaming.radius = settings.render_distance;
         let mut world =
             sunrise_gameplay_common::game::authoritative_world_for_mods(res, level.seed);

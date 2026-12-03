@@ -1,3 +1,4 @@
+use super::writes::Captured;
 use super::*;
 
 /// One dimension folder (`dimensions/minecraft/<name>`). Region files are
@@ -34,6 +35,12 @@ pub struct SaveDir {
     /// The Overworld's old-world blending cache, read when a save is requested
     /// (installed where `SavedOldWorld` is made for this same folder).
     blending_lookup: OnceLock<BlendingLookup>,
+}
+
+/// A chunk save's region and POI records, past their snapshot callbacks and codecs.
+struct ChunkSaves {
+    region: Captured,
+    poi: Captured,
 }
 
 impl SaveDir {
@@ -810,7 +817,8 @@ impl SaveDir {
         if self.tables.get().is_none() {
             return Ok(());
         }
-        self.queue_with(ticket, Folder::Poi, self.poi_records(chunks), wait)
+        let records = self.capture_records(Folder::Poi, self.poi_records(chunks));
+        self.queue_with(ticket, Folder::Poi, records, wait)
     }
 
     fn poi_records(&self, chunks: &[Arc<Chunk>]) -> Vec<((i32, i32), Record)> {
@@ -841,18 +849,18 @@ impl SaveDir {
         registry: &'static BlockRegistry,
         biomes: &Arc<Biomes>,
     ) -> Result<usize> {
-        self.enqueue_chunk_saves(&self.admit()?, chunks, registry, biomes, None)?;
+        let saves = self.capture_chunk_saves(chunks, registry, biomes)?;
+        self.enqueue_chunk_saves(&self.admit()?, saves, None)?;
         Ok(chunks.len())
     }
 
-    fn enqueue_chunk_saves(
+    /// Run the chunks' snapshot callbacks and codecs; the caller admits the write afterwards.
+    fn capture_chunk_saves(
         &self,
-        ticket: &WriteTicket<'_>,
         chunks: &[Arc<Chunk>],
         registry: &'static BlockRegistry,
         biomes: &Arc<Biomes>,
-        eviction: Option<&EvictionWrites>,
-    ) -> Result<()> {
+    ) -> Result<ChunkSaves> {
         let encoding = self.encoding_for_save_later(chunks, registry, biomes)?;
         let records = chunks
             .iter()
@@ -864,8 +872,20 @@ impl SaveDir {
                 )
             })
             .collect();
-        self.enqueue_records(ticket, Folder::Region, records, eviction)?;
-        self.enqueue_records(ticket, Folder::Poi, self.poi_records(chunks), eviction)
+        Ok(ChunkSaves {
+            region: self.capture_records(Folder::Region, records),
+            poi: self.capture_records(Folder::Poi, self.poi_records(chunks)),
+        })
+    }
+
+    fn enqueue_chunk_saves(
+        &self,
+        ticket: &WriteTicket<'_>,
+        saves: ChunkSaves,
+        eviction: Option<&EvictionWrites>,
+    ) -> Result<()> {
+        self.enqueue_records(ticket, Folder::Region, saves.region, eviction)?;
+        self.enqueue_records(ticket, Folder::Poi, saves.poi, eviction)
     }
 
     /// Save the records required by an idle column eviction and wait for queued
@@ -880,11 +900,17 @@ impl SaveDir {
         entities: Vec<((i32, i32), Vec<Tag>)>,
     ) -> Result<HashSet<(i32, i32)>> {
         let eviction = EvictionWrites::default();
-        let ticket = self.admit()?;
-        if !chunks.is_empty() {
-            self.enqueue_chunk_saves(&ticket, chunks, registry, biomes, Some(&eviction))?;
-        }
+        let saves = if chunks.is_empty() {
+            None
+        } else {
+            Some(self.capture_chunk_saves(chunks, registry, biomes)?)
+        };
         let records = self.entity_records(entities, Some(&eviction));
+        let records = self.capture_records(Folder::Entities, records);
+        let ticket = self.admit()?;
+        if let Some(saves) = saves {
+            self.enqueue_chunk_saves(&ticket, saves, Some(&eviction))?;
+        }
         self.enqueue_records(&ticket, Folder::Entities, records, Some(&eviction))?;
         self.wait_for_writes(&ticket)?;
         Ok(eviction.refused())

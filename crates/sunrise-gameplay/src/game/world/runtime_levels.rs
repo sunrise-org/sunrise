@@ -1033,8 +1033,13 @@ impl crate::game::ServerGame<'_> {
             self.enter_level(lp, Dim::Overworld)?;
         }
         let mut retired = Ok(());
+        let mut unpublished = false;
         if self.server.levels.0.is_parked(dim) {
-            match self.close_parked_level(lp, dim) {
+            let closed = self.close_parked_level_then(lp, dim, |game| {
+                game.unpublish_runtime_level(id);
+                unpublished = true;
+            });
+            match closed {
                 Ok(()) => {}
                 Err(why @ CloseFailure::Closed(_)) => retired = Err(why),
                 Err(CloseFailure::Open(why)) => {
@@ -1047,7 +1052,9 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // Closed either way: the level leaves every table, and a save that did not retire is reported.
-        self.unpublish_runtime_level(id);
+        if !unpublished {
+            self.unpublish_runtime_level(id);
+        }
         retired
     }
 

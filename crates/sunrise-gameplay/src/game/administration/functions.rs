@@ -313,6 +313,10 @@ impl crate::game::ServerGame<'_> {
                         )
                         .map_err(|error| ReloadStageError::DataSource(error.to_string()))?,
                 );
+                // The resolved dimension is known now; refuse before anything publishes.
+                let dim = sunrise_gameplay_common::game::Dim::from_id(&opening.level.dimension);
+                self.check_world_adoption(lp, dim)
+                    .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
             }
             let wire = super::lan::sync::prepare_world_sync_data(
                 &resources,

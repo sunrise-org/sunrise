@@ -1,4 +1,5 @@
 use super::*;
+use mod_api::Hooks;
 use std::time::Duration;
 
 fn record() -> NamedTag {
@@ -82,7 +83,7 @@ fn every_write_after_retire_is_refused_and_touches_no_file() {
     )])));
 
     assert_eq!(listing(dir.path()), before);
-    assert!(save.writer.lock().unwrap().is_none());
+    assert_eq!(save.lifecycle.writers_started(), 1);
 }
 
 #[test]
@@ -99,13 +100,12 @@ fn a_write_admitted_before_retire_lands_before_retire_returns() {
     }
     assert!(!retiring.is_finished());
 
-    save.queue_with(
-        &ticket,
+    let records = save.capture_records(
         Folder::Region,
         vec![((0, 0), Record::Tag(Arc::new(record())))],
-        true,
-    )
-    .unwrap();
+    );
+    save.queue_with(&ticket, Folder::Region, records, true)
+        .unwrap();
     drop(ticket);
     retiring.join().unwrap().unwrap();
 
@@ -155,7 +155,113 @@ fn retire_never_starts_a_writer_and_is_idempotent() {
     save.retire().unwrap();
     save.retire().unwrap();
 
-    assert!(save.writer.lock().unwrap().is_none());
+    assert_eq!(save.lifecycle.writers_started(), 0);
+}
+
+#[derive(Default)]
+struct RetireOnSave {
+    save: Arc<Mutex<Option<Arc<SaveDir>>>>,
+    retired: Arc<Mutex<Option<bool>>>,
+}
+
+#[mod_api::sunrise_mod]
+impl Hooks for RetireOnSave {
+    fn chunk_data_save(
+        &self,
+        _: &dyn mod_api::ChunkDiskHost,
+        _: &mut mod_api::ChunkDataSaveEvent<'_>,
+    ) {
+        let Some(save) = self.save.lock().unwrap().clone() else {
+            return;
+        };
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(save.retire().is_ok());
+        });
+        let retired = receive.recv_timeout(Duration::from_secs(5));
+        *self.retired.lock().unwrap() = Some(retired == Ok(true));
+    }
+}
+
+#[test]
+fn a_save_callback_that_retires_the_save_finishes_and_the_write_is_then_refused() {
+    let (registry, biomes) = super::loot_tests::fixture();
+    let registry: &'static BlockRegistry = Box::leak(Box::new(registry));
+    let biomes = Arc::new(biomes);
+    let dir = tempfile::tempdir().unwrap();
+    let save = Arc::new(SaveDir::new(
+        dir.path().to_path_buf(),
+        LevelShape::OVERWORLD,
+        Some(Default::default()),
+    ));
+    let slot = Arc::new(Mutex::new(Some(save.clone())));
+    let retired = Arc::new(Mutex::new(None));
+    let hook = RetireOnSave {
+        save: slot.clone(),
+        retired: retired.clone(),
+    };
+    let mods = vec![mod_api::ModEntry::new("retire_on_save", Box::new(hook))].into();
+    mod_platform::testing::with_mods(mods, || {
+        super::chunk_disk_tests::context(&save);
+        let before = listing(dir.path());
+
+        let saved = save.save_later(&[Arc::new(Chunk::empty(2, -3))], registry, &biomes);
+
+        assert_eq!(*retired.lock().unwrap(), Some(true));
+        assert!(refused(saved));
+        assert_eq!(listing(dir.path()), before);
+        assert_eq!(save.lifecycle.writers_started(), 0);
+    });
+    slot.lock().unwrap().take();
+}
+
+fn blocked_entity_record(save: &SaveDir) {
+    fs::create_dir_all(save.region_path("entities", 0, 0)).unwrap();
+    save.save_entities_later(vec![((0, 0), vec![Tag::compound([("id", Tag::Int(1))])])])
+        .unwrap();
+}
+
+#[test]
+fn a_record_that_fails_in_the_drain_fails_every_retire() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = Arc::new(open(dir.path()));
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    *save.writer.lock().unwrap() = Some(save.start_writer(
+        move |file| {
+            let _ = gate.recv();
+            file.sync_data()
+        },
+        RegionFile::sync_all,
+    ));
+    save.write_records("region", vec![((0, 0), Some(record()))], false)
+        .unwrap();
+    blocked_entity_record(&save);
+
+    let retiring = std::thread::spawn({
+        let save = save.clone();
+        move || save.retire()
+    });
+    while !save.outstanding.is_draining() {
+        std::thread::yield_now();
+    }
+    release.send(()).unwrap();
+    let first = retiring.join().unwrap().unwrap_err();
+    let second = save.retire().unwrap_err();
+
+    assert!(first.to_string().contains("entities record [0, 0]"));
+    assert_eq!(first.failures(), second.failures());
+}
+
+#[test]
+fn a_record_that_failed_before_the_close_leaves_the_barrier_and_retire_succeeding() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = open(dir.path());
+    blocked_entity_record(&save);
+
+    save.flush().unwrap();
+    assert_eq!(save.record_save_failures(), 1);
+
+    save.retire().unwrap();
 }
 
 #[test]

@@ -3293,6 +3293,16 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> std::result::Result<(), CloseFailure> {
+        self.close_parked_level_then(lp, dim, |_| {})
+    }
+
+    /// As `close_parked_level`; `then` runs once the close is committed and its save retired, even if a destructor panicked.
+    pub(in crate::game) fn close_parked_level_then(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+        then: impl FnOnce(&mut Self),
+    ) -> std::result::Result<(), CloseFailure> {
         debug_assert!(
             !dim.is_builtin(),
             "built-in levels stay open until server shutdown"
@@ -3339,9 +3349,17 @@ impl crate::game::ServerGame<'_> {
             Ok(Ok(())) => {
                 self.native_level_closed(lp, dim);
                 let save = self.server.levels.0.parked_save_dir(dim).cloned();
-                self.server.levels.0.close_slot(dim);
+                let removed = self.server.levels.0.close_slot(dim);
+                // The streamer's drop drains in-flight saves first; a panicking destructor must not skip the retire.
+                let unwound =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(removed))).err();
                 // The close is committed: the save closes for good, whatever it reports.
-                match save.map(|save| self.server.session.0.retire_save(&save)) {
+                let retired = save.map(|save| self.server.session.0.retire_save(&save));
+                then(self);
+                if let Some(payload) = unwound {
+                    std::panic::resume_unwind(payload);
+                }
+                match retired {
                     Some(Err(why)) => Err(CloseFailure::Closed(why)),
                     _ => Ok(()),
                 }
@@ -3899,6 +3917,89 @@ mod tests {
 
     #[test]
     #[ignore = "daily"]
+    fn a_panicking_destructor_of_a_closed_level_still_retires_its_save_and_unpublishes_it() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use mod_api::{RuntimeGenerator, RuntimeLevel};
+        use sunrise_sim::save::{LevelShape, SaveClosed};
+        struct PanicOnDrop;
+        impl Drop for PanicOnDrop {
+            fn drop(&mut self) {
+                panic!("parked drop");
+            }
+        }
+        sunrise_gameplay_common::game::in_own_process(
+            "game::server_side::levels::tests::a_panicking_destructor_of_a_closed_level_still_retires_its_save_and_unpublishes_it",
+            || {
+                mod_platform::testing::with_mods(Vec::new().into(), || {
+                    with_game(|game| {
+                        let panic_key =
+                            sunrise_mod_runtime::attachments::CheckedAttachmentType::new(
+                                sunrise_mod_runtime::attachments::AttachmentType {
+                                    namespace: "test",
+                                    name: "closed_level_drop_panic",
+                                    default: || PanicOnDrop,
+                                    codec: None,
+                                    copy_on_death: false,
+                                    sync_codec: None,
+                                },
+                            )
+                            .unwrap();
+                        game.with_turn(|game, lp| {
+                            let root = tempfile::tempdir().unwrap();
+                            game.server.world_root = root.path().to_path_buf();
+                            lp.lv.save.0 = Arc::new(SaveDir::new(
+                                game.server.world_root.clone(),
+                                LevelShape::OVERWORLD,
+                                Some(Default::default()),
+                            ));
+                            let id = "test_drop:panic";
+                            let flat =
+                                RuntimeLevel::new("minecraft:overworld", RuntimeGenerator::Flat, 1);
+                            game.runtime_level_open(id, flat).unwrap();
+                            game.apply_runtime_levels(lp);
+                            let custom = Dim::extra(id).unwrap();
+                            game.enter_level(lp, custom).unwrap();
+                            lp.common.lv.world.attachments.unbind_index();
+                            panic_key
+                                .set(
+                                    &mut lp.common.lv.world.attachments,
+                                    sunrise_mod_runtime::attachments::Holder::Level,
+                                    PanicOnDrop,
+                                )
+                                .unwrap();
+                            game.enter_level(lp, Dim::Overworld).unwrap();
+                            let save = game
+                                .server
+                                .levels
+                                .0
+                                .parked_save_dir(custom)
+                                .unwrap()
+                                .clone();
+                            game.runtime_level_unload(lp, id).unwrap();
+
+                            let unload =
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    game.apply_runtime_levels(lp)
+                                }));
+
+                            let payload = unload.expect_err("the destructor panicked");
+                            assert_eq!(
+                                payload.downcast_ref::<&str>().copied(),
+                                Some("parked drop")
+                            );
+                            let refused = save.save_entities(Vec::new()).unwrap_err();
+                            assert!(refused.downcast_ref::<SaveClosed>().is_some());
+                            assert!(!game.runtime_level_is_open(id));
+                            assert!(Dim::extra(id).is_none());
+                        });
+                    });
+                });
+            },
+        );
+    }
+
+    #[test]
+    #[ignore = "daily"]
     fn a_switch_whose_level_closed_returns_level_gone_and_does_not_reopen_it() {
         use crate::game::native_entity_refs::tests::with_game;
         use mod_api::{RuntimeGenerator, RuntimeLevel};
@@ -4098,6 +4199,7 @@ mod tests {
                             Some("body panic"),
                             "displaced destructor panic must not mask the body panic"
                         );
+                        #[cfg(debug_assertions)]
                         game.server.levels.0.assert_at_rest();
                         let after_displace_dim = game.with_turn(|_, lp| lp.common.lv.dim());
                         assert_eq!(after_displace_dim, Dim::Nether);
