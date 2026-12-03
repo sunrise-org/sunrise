@@ -704,16 +704,16 @@ impl Loading {
                     self.menu.pack_selection_revision =
                         self.menu.pack_selection_revision.wrapping_add(1);
                     self.save_menu_settings();
-                    self.menu.reload_packs = true;
+                    self.reload_chosen_packs();
                 }
                 Event::ReloadTextures => {
                     self.save_menu_settings();
-                    self.menu.reload_packs = true;
+                    self.reload_chosen_packs();
                 }
                 Event::PackOptions { entries, chosen } => {
                     packs::save_pack_options(&entries, chosen);
                     self.menu.options.pack_configs = packs::pack_configs(&self.vanilla_root);
-                    self.menu.reload_packs = true;
+                    self.reload_chosen_packs();
                 }
                 Event::OpenPackFolder => {
                     let dir = packs::packs_dir();
@@ -1540,6 +1540,12 @@ impl Loading {
         }
     }
 
+    /// A load the player asked for: its own load, not a recovery.
+    fn reload_chosen_packs(&mut self) {
+        self.rollback = super::loading_screen::Rollback::None;
+        self.menu.reload_packs = true;
+    }
+
     pub(in crate::game::client_side) fn restart_menu_resources(&mut self) -> Result<()> {
         if !self.menu.reload_packs || self.loaded.is_none() {
             return Ok(());
@@ -1558,8 +1564,6 @@ impl Loading {
         }
         self.loaded = None;
         self.delivered = false;
-        // A new selection starts a load of its own, not a recovery.
-        self.rollback = super::loading_screen::Rollback::None;
         if let Some(handle) = self.handle.take() {
             handle.join().map_err(|payload| {
                 format!("resource loader panicked: {}", panic_text(payload.as_ref()))

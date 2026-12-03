@@ -190,7 +190,51 @@ fn a_lightmap_the_device_refuses_loads_the_start_again_without_the_packs() {
             matches!(loading.menu.pending, Some(PendingWorldEntry::Local { ref folder, .. }) if folder == "queued")
         );
         assert!(loading.options.is_some() && loading.gui.is_some());
+        recovery_starts_the_game(&mut loading);
     });
+}
+
+/// `clearResourcePacksOnError`: the load without the packs starts the game, then `addResourcePackLoadFailToast(null)`.
+fn recovery_starts_the_game(loading: &mut Loading) {
+    // The event loop's own steps: the restart keeps the load a recovery, and the loader runs it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    while loading.menu.reload_packs || !loading.delivered {
+        loading.poll_menu_resources().unwrap();
+        assert_eq!(loading.rollback, Rollback::Recovering);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the load without the packs never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    if let Some(error) = &loading.error {
+        panic!("the loading screen failed: {error}");
+    }
+    let loaded = loading.take_worker_result().unwrap().unwrap();
+    assert_eq!(loaded.pack_error, None);
+    let mut game = match loading.finish(loaded) {
+        Ok(Handoff::Game(game)) => game,
+        Ok(_) => panic!("the load without the packs started no game"),
+        Err(error) => panic!("the load without the packs failed: {error}"),
+    };
+    let id = crate::game::toast_manager::SystemToastId::PackLoadFailure;
+    let toast = game
+        .client
+        .toast_manager
+        .system_mut(id)
+        .expect("the load-failure toast");
+    let title = sunrise_game_data::text::Text::translate("resourcePack.load_fail", &[]);
+    assert!(toast.title == title && toast.message.is_none());
+    // The title, with no packs screen over it, and the queued world still on its way.
+    assert!(!game.client.chat_ui.options.resource_packs_open());
+    assert_eq!(game.client.chat_ui.options.resource_error, None);
+    assert!(
+        matches!(game.client.pending_entry.0, Some(PendingWorldEntry::Local { ref folder, .. }) if folder == "queued")
+    );
+    assert!(matches!(
+        game.client.settings.file.get("startedCleanly"),
+        Some(sunrise_client::options_file::V::Bool(true))
+    ));
 }
 
 /// `abortResourcePackRecovery`: the queued world is dropped and the title screen shows the load-failure toast; the generation waits for a new selection.
