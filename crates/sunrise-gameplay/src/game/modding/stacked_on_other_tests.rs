@@ -246,11 +246,26 @@ fn with_local_furnace(
     use sunrise_sim::lan::menu::Slots;
 
     with_local(|game, lp| {
+        use sunrise_level::containers::{BlockEntity, Furnace, FurnaceKind};
         let mode = if lp.common.pl.creative {
             sunrise_core::game_mode::GameMode::Creative
         } else {
             sunrise_core::game_mode::GameMode::Survival
         };
+        // Capture the furnace identity now so later payload inserts can preserve it.
+        lp.common.lv.world.block_entities.insert(
+            pos,
+            BlockEntity::Furnace(Furnace {
+                kind: FurnaceKind::Furnace,
+                items: [None, None, None],
+                lit_remaining: 0,
+                lit_total: 0,
+                cooking_timer: 0,
+                cooking_total: 0,
+                speed: 1.0,
+                recipes_used: Default::default(),
+            }),
+        );
         let hub = &mut game.server.lan.as_mut().unwrap().hub;
         let players = &mut game.server.players;
         let key = hub.guests[0].player;

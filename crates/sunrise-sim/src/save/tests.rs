@@ -2423,6 +2423,32 @@ fn mod_block_entity_item_slots_round_trip_as_unsigned_bytes() {
     );
 }
 
+/// Vanilla starts both totals at 0 and only loads 400/20 when omitted.
+#[test]
+fn a_new_brewing_stand_saves_zero_totals() {
+    use crate::containers::BlockEntity;
+    let fresh = BlockEntity::for_block("minecraft:brewing_stand").expect("a stand");
+    let tag = block_entity_encode::encode(
+        (1, 2, 3),
+        &fresh,
+        "minecraft:brewing_stand",
+        &Default::default(),
+    );
+    assert_eq!(tag.get("total_brew_time"), Some(&Tag::Int(0)));
+    assert_eq!(tag.get("total_fuel"), Some(&Tag::Int(0)));
+    let totals = |tag: &Tag| match decode_block_entity(tag).expect("stand").1 {
+        BlockEntity::Brewing(b) => (b.total_brew_time, b.total_fuel),
+        _ => panic!("not a stand"),
+    };
+    assert_eq!(totals(&tag), (0, 0));
+    let Tag::Compound(mut old) = tag else {
+        panic!("not a compound");
+    };
+    old.remove(&"total_brew_time".into());
+    old.remove(&"total_fuel".into());
+    assert_eq!(totals(&Tag::Compound(old)), (400, 20));
+}
+
 /// `CopperGolemStatueBlockEntity.createStatue`: the golem's styled custom
 /// name lives in the statue's components, through every weathering stage,
 /// a save and its item.

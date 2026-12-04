@@ -487,7 +487,7 @@ fn apply_player_fields(
     let motion = level.motion.map(|v| if v.abs() > 10.0 { 0.0 } else { v });
     body.carry.loaded_body = Some(SavedBody {
         // Entity.load: `getShortOr("Fire", 0)` narrows; Air and TicksFrozen are ints.
-        fire_ticks: i32::from(short("Fire", -20) as i16),
+        fire_ticks: i32::from(short("Fire", 0) as i16),
         air: short("Air", 300),
         fall_distance: level.fall_distance,
         velocity: motion,
@@ -979,7 +979,7 @@ pub fn store_with_context(
             .get_or_insert_with(|| sunrise_core::nbt::Tag::Compound(Default::default()));
         if let sunrise_core::nbt::Tag::Compound(map) = extra {
             let short = |v: i32| sunrise_core::nbt::Tag::Short(v.clamp(-32768, 32767) as i16);
-            map.insert("Fire".into(), short(saved_body.fire_ticks));
+            map.insert("Fire".into(), Tag::Short(saved_body.fire_ticks as i16));
             map.insert("Air".into(), short(saved_body.air));
             // Entity.saveWithoutId writes TicksFrozen only above 0, so a
             // count from the file the player thawed since does not come back.
@@ -2099,10 +2099,14 @@ mod tests {
     /// `Entity.load` reads a player's `Fire` with `getShortOr` too: an int
     /// 40000 in the player file is -25536, not half an hour of burning.
     #[test]
-    fn a_players_saved_fire_is_narrowed_to_a_short() {
-        for (saved, expected) in [(Tag::Int(40000), -25536), (Tag::Short(60), 60)] {
+    fn a_players_saved_fire_defaults_to_zero_and_is_narrowed_to_a_short() {
+        for (saved, expected) in [
+            (None, 0),
+            (Some(Tag::Int(40000)), -25536),
+            (Some(Tag::Short(60)), 60),
+        ] {
             let level = Level {
-                player_extra: Some(Tag::compound([("Fire", saved)])),
+                player_extra: saved.map(|fire| Tag::compound([("Fire", fire)])),
                 ..Level::default()
             };
             let mut g = guest();
@@ -2143,6 +2147,46 @@ mod tests {
     fn modes(g: &Held) -> (i32, Option<i32>) {
         let mode = g.record.mode_view();
         (mode.game_mode(), mode.previous_mode.map(GameMode::id))
+    }
+
+    #[test]
+    fn player_fire_vanilla_guest_save_round_trips_the_low_short() {
+        let mut player = guest();
+        player.apply_level(&Level::default());
+        for (ticks, expected) in [
+            (32_768, -32_768_i16),
+            (-32_769, 32_767),
+            (160, 160),
+            (0, 0),
+            (-20, -20),
+            (32_767, 32_767),
+            (-32_768, -32_768),
+            (i32::MAX, -1),
+            (i32::MIN, 0),
+        ] {
+            player.record.carry.loaded_body.as_mut().unwrap().fire_ticks = ticks;
+            let (saved, loaded) = round_trip(&player);
+            assert_eq!(saved.get("Fire"), Some(&Tag::Short(expected)), "{ticks}");
+            let bytes = sunrise_core::nbt::write_named(
+                &sunrise_core::nbt::NamedTag {
+                    name: "".into(),
+                    tag: saved,
+                },
+                sunrise_core::nbt::Limits::saved(),
+            )
+            .unwrap();
+            let [hi, lo] = expected.to_be_bytes();
+            let field = [2, 0, 4, b'F', b'i', b'r', b'e', hi, lo];
+            assert!(
+                bytes.windows(field.len()).any(|part| part == field),
+                "{ticks}"
+            );
+            assert_eq!(
+                loaded.record.carry.loaded_body.unwrap().fire_ticks,
+                i32::from(expected),
+                "{ticks}"
+            );
+        }
     }
 
     #[test]

@@ -9,6 +9,21 @@ use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::execution_role::ExecutionRole;
 use sunrise_level::chunk::Chunk;
 
+// Match the guest's tracked view to its position so broadcasts keep the seeded chunks.
+fn settle_view(
+    g: &mut sunrise_sim::lan::guest::Guest,
+    players: &mut sunrise_gameplay::game::server_side::players::Players,
+    key: (i32, i32),
+) {
+    let mut body = players.get_mut(g.player).unwrap().body_parts();
+    let y = body.body.view().position()[1];
+    body.body
+        .set_position([f64::from(key.0 * 16) + 8.0, y, f64::from(key.1 * 16) + 8.0]);
+    g.center = Some(key);
+    g.center_sent = Some(key);
+    g.tracked_view = Some((key, g.view_distance));
+}
+
 /// A stone roof over the chunk (100, 100), all eight neighbours loaded around it.
 fn roofed(
     game: &mut sunrise_gameplay_common::game::CommonGame<'_>,
@@ -311,10 +326,11 @@ fn resend_waits_for_the_relight_before_sending_to_an_interior_holder() {
             );
 
             let (tx, rx) = std::sync::mpsc::channel();
+            let players = &mut game.server.players;
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.sender = PlayerSender::new(tx, Arc::default());
                 g.dimension = "minecraft:overworld".into();
-                g.center = Some(key);
+                settle_view(g, players, key);
                 g.sent_chunks
                     .extend((99..=101).flat_map(|x| (99..=101).map(move |z| (x, z))));
             });
@@ -407,10 +423,11 @@ fn later_light_check_does_not_prevent_chunk_resend() {
             column.lit = true;
 
             let (tx, rx) = std::sync::mpsc::channel();
+            let players = &mut game.server.players;
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.sender = PlayerSender::new(tx, Arc::default());
                 g.dimension = "minecraft:overworld".into();
-                g.center = Some(key);
+                settle_view(g, players, key);
                 g.sent_chunks
                     .extend((99..=101).flat_map(|x| (99..=101).map(move |z| (x, z))));
             });
@@ -525,10 +542,11 @@ fn resend_after_air_check_does_not_wait_for_later_column_relight() {
             let level = game.level(lp, "minecraft:overworld").unwrap();
             let key = (100, 100);
             let (tx, rx) = std::sync::mpsc::channel();
+            let players = &mut game.server.players;
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.sender = PlayerSender::new(tx, Arc::default());
                 g.dimension = "minecraft:overworld".into();
-                g.center = Some(key);
+                settle_view(g, players, key);
                 g.sent_chunks.insert(key);
             });
             lp.lv.streaming.paused = false;

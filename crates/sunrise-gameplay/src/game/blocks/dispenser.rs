@@ -2041,28 +2041,35 @@ pub mod tests {
     use sunrise_sim::mobs::Mob;
 
     #[cfg(test)]
-    #[cfg(any())]
     #[test]
     #[ignore = "daily"]
     fn a_dispenser_keeps_the_egg_if_its_type_cannot_spawn_in_peaceful() {
+        use crate::game::server_side::creatures_server::peaceful_fixture;
         use {
             sunrise_gameplay_common::game::execution_role::ExecutionRole,
             sunrise_gameplay_common::game::server_side::commands::peaceful_tests,
         };
 
-        peaceful_tests::with_types(ExecutionRole::IntegratedServer, |game| {
-            let egg = peaceful_tests::trader_egg();
-            let dispense = |game: &mut crate::game::ServerGame<'_>| {
-                game.dispense_spawn_egg((4, 64, 4), Direction::Up, egg.clone())
-                    .unwrap()
-                    .0
-            };
-            assert_eq!(dispense(game).unwrap().count, 1);
-            assert!(game.entities.mobs.is_empty());
-            game.set_difficulty_forced(2);
-            assert!(dispense(game).is_none());
-            assert_eq!(game.entities.mobs.len(), 1);
-            assert_eq!(game.entities.mobs[0].kind.id, peaceful_tests::TRADER);
+        peaceful_fixture::with_types(ExecutionRole::IntegratedServer, |game| {
+            game.with_turn(|game, lp| {
+                let egg = peaceful_tests::trader_egg();
+                let dispense =
+                    |game: &mut crate::game::ServerGame<'_>,
+                     lp: &mut crate::game::server_side::ServerTurn| {
+                        game.dispense_spawn_egg(lp, (4, 64, 4), Direction::Up, egg.clone())
+                            .unwrap()
+                            .0
+                    };
+                assert_eq!(dispense(game, lp).unwrap().count, 1);
+                assert!(lp.common.lv.entities.mobs.is_empty());
+                game.set_difficulty_forced(lp, 2);
+                assert!(dispense(game, lp).is_none());
+                assert_eq!(lp.common.lv.entities.mobs.len(), 1);
+                assert_eq!(
+                    lp.common.lv.entities.mobs[0].kind.id,
+                    peaceful_tests::TRADER
+                );
+            });
         });
     }
 

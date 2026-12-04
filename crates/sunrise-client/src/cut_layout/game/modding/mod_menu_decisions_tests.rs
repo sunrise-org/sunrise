@@ -1183,10 +1183,16 @@ fn a_panicking_live_quick_move_rolls_back_and_disables_only_its_callback() {
     with_publication_mods(|| {
         with_live_depot_guests(|game| {
             game.with_turn(|game, lp| {
-                let window = open_live_depot(game, lp);
+                open_live_depot(game, lp);
+                // Read the live window: a reopened menu gets a new one.
                 let click =
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+                        let window = game.server.lan.as_ref().unwrap().hub.guests[0]
+                            .menu
+                            .as_ref()
+                            .unwrap()
+                            .window;
                         game.lan_guest_packet(lp, 12, container_click(window, 0, 1));
                     };
                 // An explicit transaction spans the subject and guest inventory, then panics.
@@ -1223,6 +1229,11 @@ fn a_panicking_live_quick_move_rolls_back_and_disables_only_its_callback() {
                     .world
                     .block_entities
                     .replace(POS, BlockEntity::Mod(Box::new(healthy)));
+                // Reopen to capture the replacement depot's generation.
+                assert_eq!(
+                    game.open_block_menu(lp, 12, POS),
+                    sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
+                );
                 script(Script {
                     take: true,
                     ..Script::default()

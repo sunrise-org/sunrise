@@ -12,6 +12,10 @@ use crate::game::commands::without_knots;
 use crate::game::commands::wrap_degrees;
 use crate::game::server_side::lan_entities::{advance_entity_id_counter, commit_next_entity_id};
 use crate::game::server_side::levels::{LevelId, NotEntered};
+#[cfg(test)]
+use crate::game::server_side::server_lifecycle::interrupted_turn_tests::{
+    Cut as TurnCut, probe as turn_probe,
+};
 use mod_api::CommandFeedback;
 use sunrise_command::{
     Arg, CommandError, Context,
@@ -2043,6 +2047,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         command: &str,
     ) -> bool {
+        #[cfg(test)]
+        turn_probe(self, lp, TurnCut::Command);
         let d = self.common.ui.dispatcher.0.clone();
         let parse = d.parse(command, &self.common.ui.registries);
         let result = match parse.executable() {
@@ -2552,6 +2558,14 @@ mod persistent_component_tests {
     #[test]
     #[ignore = "daily"]
     fn native_persistent_components_are_available_to_give() {
+        // Keep the process-wide component registry out of the rest of the shard (#7456).
+        sunrise_gameplay_common::game::in_own_process(
+            "game::server_side::commands_server::persistent_component_tests::native_persistent_components_are_available_to_give",
+            native_persistent_components_are_available_to_give_case,
+        );
+    }
+
+    fn native_persistent_components_are_available_to_give_case() {
         sunrise_protocol::item::custom::install(1000, vec!["example:marker".into()]).unwrap();
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {

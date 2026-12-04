@@ -58,10 +58,10 @@ pub trait LevelBlocksBackend {
     /// replaces the block's rule, so a block whose Part answers is never `NoVerticalLook`.
     ///
     /// Returns `Ok(None)` for vanilla's `null`, a part's `Some(None)`, an unknown block
-    /// or item key, an unloaded or out-of-bounds destination, or a non-finite hit or
-    /// player rotation. `context.source` selects between player (`BlockPlaceContext`)
-    /// and directional (`DirectionalPlaceContext`) placement rules. `None` in
-    /// `context.item` means an empty hand.
+    /// or item key, an unloaded or out-of-bounds destination, or a non-finite hit,
+    /// player rotation or `rotation` override. `context.source` selects between player
+    /// (`BlockPlaceContext`) and directional (`DirectionalPlaceContext`) placement rules.
+    /// `None` in `context.item` means an empty hand.
     #[game_method(native_level_state_for_placement)]
     fn level_state_for_placement(
         &self,

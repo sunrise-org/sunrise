@@ -821,6 +821,7 @@ pub(crate) mod tests {
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
             game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 spawn(game, lp);
                 let health = "minecraft:max_health";
                 let stand = living(game, lp, 13);

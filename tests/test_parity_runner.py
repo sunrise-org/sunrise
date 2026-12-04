@@ -548,9 +548,12 @@ class DependencyPathTests(unittest.TestCase):
             self.assertEqual((local.read_bytes(), shared.read_bytes()), before)
 
     def test_fixture_fallback_selects_and_runs_past_old_and_incomplete_passes(self):
+        # Two variants of the fixtures program, each with its own owners: the client one, and a second one with
+        # fewer, as a variant the mapping may name.
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(parity, "ROOT", Path(temp)), \
                 mock.patch.object(parity, "SHARED", Path(temp, "shared")), \
-                mock.patch.object(parity, "STATE_DIR", Path(temp, "state")):
+                mock.patch.object(parity, "STATE_DIR", Path(temp, "state")), \
+                mock.patch.dict(parity.FIXTURE_VARIANTS, {f"{parity.FIXTURE_BINARY}-no-default-features": "lean"}):
             root = Path(temp)
             marker = root / "crates/sunrise-mod-api-gen/source-layout"
             marker.parent.mkdir(parents=True)

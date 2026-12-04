@@ -1,4 +1,8 @@
 use super::*;
+#[cfg(test)]
+use crate::game::server_side::server_lifecycle::interrupted_turn_tests::{
+    Cut as TurnCut, probe as turn_probe,
+};
 
 /// The hook points. Each does nothing in Sunrise.
 impl crate::game::ServerGame<'_> {
@@ -2175,6 +2179,8 @@ impl crate::game::ServerGame<'_> {
         to: &mut i32,
         cancel: &mut bool,
     ) {
+        #[cfg(test)]
+        turn_probe(self, lp, TurnCut::Early);
         self.fire_food_level_changed(lp, player, name, from, to, cancel);
     }
     /// An item frame (`minecraft:item_frame`, `minecraft:glow_item_frame`) or

@@ -827,6 +827,10 @@ fn a_parked_main_payload_does_not_retire_the_bundle_listener() {
     with_probe(|game, witness| {
         game.with_here(|game, lp| {
             let (local, _reader, mut writer) = connect_probe(game, lp);
+            // Refund the join's ingress credit before it can admit the parked MAIN payload.
+            if !game.client.remote.as_ref().unwrap().joined {
+                game.drain_test_remote_join(lp);
+            }
             let old = game.client.remote.as_ref().unwrap().session.cookies.clone();
             let key = "bundle_probe:after_refusal";
             for packet in [

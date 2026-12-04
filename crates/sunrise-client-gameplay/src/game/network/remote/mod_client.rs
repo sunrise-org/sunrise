@@ -1639,11 +1639,6 @@ impl ServicesKeys {
 #[path = "level_sound_tests_client.rs"]
 pub(in crate::game) mod level_sound_tests;
 
-#[cfg(feature = "client")]
-#[cfg(test)]
-#[path = "frozen_screen_effects_tests_client.rs"]
-pub(in crate::game) mod frozen_screen_effects_tests;
-
 #[cfg(all(test, feature = "client"))]
 #[path = "client_break_progress_tests.rs"]
 mod client_break_progress_tests;

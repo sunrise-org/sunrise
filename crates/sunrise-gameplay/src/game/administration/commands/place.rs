@@ -20,16 +20,13 @@ pub(in crate::game) fn num(n: impl std::fmt::Display) -> Text {
     Text::literal(n.to_string())
 }
 
+/// Decodes a template NBT from the world's saved file first, else the selected data-pack view.
 pub fn read_template_data(
     saved: &std::path::Path,
-    prepared: &std::path::Path,
     resource: Option<sunrise_assets::resource_source::Resource>,
 ) -> Option<Tag> {
     let saved = std::iter::once_with(|| std::fs::read(saved).ok());
-    let resources = std::iter::once_with(|| match resource {
-        Some(resource) => resource.read().ok(),
-        None => std::fs::read(prepared).ok(),
-    });
+    let resources = std::iter::once_with(|| resource.and_then(|resource| resource.read().ok()));
     for bytes in saved.chain(resources).flatten() {
         let Ok(raw) = Compression::Gzip.decode(&bytes, 1 << 28) else {
             continue;
@@ -39,6 +36,17 @@ pub fn read_template_data(
         }
     }
     None
+}
+
+/// Resolves `data/<ns>/structure/<path>.nbt` from the selected, filtered `DataPacks` view.
+pub fn template_resource(
+    data: &sunrise_level::datapack::DataPacks,
+    ns: &str,
+    path: &str,
+) -> Option<sunrise_assets::resource_source::Resource> {
+    let id = sunrise_core::identifier::Identifier::from_parts(ns, &format!("structure/{path}.nbt"))
+        .ok()?;
+    data.stack(&id).pop().map(|(_, resource)| resource)
 }
 
 impl crate::game::ServerGame<'_> {
@@ -307,3 +315,102 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use sunrise_assets::resource_source::{Resource, ResourceSource};
+    use sunrise_level::{
+        datapack::{DataPack, DataPacks},
+        pack_meta::filter_of,
+    };
+
+    fn template_bytes(marker: &str) -> Vec<u8> {
+        let named = nbt::NamedTag {
+            name: "".into(),
+            tag: Tag::compound([("marker", Tag::String(marker.into()))]),
+        };
+        Compression::Gzip
+            .encode(&nbt::write_named(&named, Limits::templates()).unwrap())
+            .unwrap()
+    }
+
+    fn pack(id: &str, files: &[(&str, &str)]) -> DataPack {
+        let files = files
+            .iter()
+            .map(|(name, marker)| ((*name).to_owned(), Resource::bytes(template_bytes(marker))))
+            .collect::<BTreeMap<_, _>>();
+        DataPack::from_source(id.to_owned(), ResourceSource::indexed(files))
+    }
+
+    /// Empty pack carrying a single `pack.mcmeta` `filter.block` rule above lower templates.
+    fn blocker(namespace: &str, path: &str) -> DataPack {
+        let meta = serde_json::json!({
+            "filter": {"block": [{"namespace": namespace, "path": path}]}
+        });
+        DataPack::from_source("file/blocker".to_owned(), ResourceSource::default())
+            .with_filter(filter_of(&meta))
+    }
+
+    fn marker(data: &DataPacks, ns: &str, path: &str) -> Option<Tag> {
+        let saved = std::path::Path::new("sunrise-template-tests/missing.nbt");
+        read_template_data(saved, template_resource(data, ns, path))?
+            .get("marker")
+            .cloned()
+    }
+
+    #[test]
+    fn a_filter_hides_a_lower_packs_template() {
+        let low = pack("file/low", &[("data/example/structure/hut.nbt", "low")]);
+        let data = DataPacks::new(&[&low, &blocker("^example$", "^structure/hut[.]nbt$")]);
+        assert_eq!(template_resource(&data, "example", "hut"), None);
+    }
+
+    #[test]
+    fn a_filter_hides_the_builtin_vanilla_template_too() {
+        let vanilla = pack(
+            "vanilla",
+            &[("data/minecraft/structure/igloo/bottom.nbt", "vanilla")],
+        );
+        let data = DataPacks::new(&[
+            &vanilla,
+            &blocker("^minecraft$", "^structure/igloo/bottom[.]nbt$"),
+        ]);
+        assert_eq!(template_resource(&data, "minecraft", "igloo/bottom"), None);
+    }
+
+    #[test]
+    fn an_unfiltered_template_resolves_from_the_selected_view() {
+        let low = pack("file/low", &[("data/example/structure/hut.nbt", "low")]);
+        let data = DataPacks::new(&[&low]);
+        assert_eq!(
+            marker(&data, "example", "hut"),
+            Some(Tag::String("low".into()))
+        );
+    }
+
+    #[test]
+    fn a_disabled_layer_provides_no_template() {
+        // A world with `vanilla` disabled selects no `minecraft` layer at all.
+        assert_eq!(
+            template_resource(&DataPacks::new(&[]), "minecraft", "igloo/bottom"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_saved_template_wins_over_the_selected_view() {
+        let low = pack("file/low", &[("data/example/structure/hut.nbt", "packed")]);
+        let data = DataPacks::new(&[&low]);
+        let root =
+            std::env::temp_dir().join(format!("sunrise-template-saved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let saved = root.join("generated/example/structures/hut.nbt");
+        std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+        std::fs::write(&saved, template_bytes("saved")).unwrap();
+        let tag = read_template_data(&saved, template_resource(&data, "example", "hut")).unwrap();
+        assert_eq!(tag.get("marker"), Some(&Tag::String("saved".into())));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

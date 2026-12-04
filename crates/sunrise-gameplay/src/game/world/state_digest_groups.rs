@@ -861,14 +861,7 @@ fn transient(
         (e.luck, e.lure, e.last_deflected_by, random_words(&e.random)).hash(h);
         e.medium
             .as_ref()
-            .map(|medium| {
-                (
-                    medium.mod_id,
-                    &medium.answered,
-                    &medium.loot_table,
-                    medium.lure_ticks,
-                )
-            })
+            .map(|medium| (medium.mod_id, &medium.loot_table, medium.lure_ticks))
             .hash(h);
         entity_shared(
             game,

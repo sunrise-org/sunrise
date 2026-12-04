@@ -77,10 +77,8 @@ pub fn write_mob(
         fall_distance: m.fall_distance,
     };
     // `Entity.saveWithoutId` consumes these live values in its own order.
-    map.saved.insert(
-        "Fire".into(),
-        Tag::Short(m.fire_ticks.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16),
-    );
+    map.saved
+        .insert("Fire".into(), Tag::Short(m.fire_ticks as i16));
     map.saved.insert("Air".into(), Tag::Short(m.air as i16));
     map.saved.insert(
         "Invulnerable".into(),

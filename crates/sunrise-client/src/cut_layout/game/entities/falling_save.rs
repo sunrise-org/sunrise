@@ -159,7 +159,7 @@ mod tests {
                                     None,
                                     None,
                                 );
-                                game.server.ordered.announced = JoinSeq::MAX;
+                                game.server.ordered.late_from = JoinSeq::MAX;
                                 lp.lv.chunk_ticking.tickets.update(None);
                                 game.begin_ordered_ticks(lp);
                                 game.run_ordered_ticks(lp, JoinSeq::MAX, false).unwrap();

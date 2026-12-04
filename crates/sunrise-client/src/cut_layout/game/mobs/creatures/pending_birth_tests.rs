@@ -8,9 +8,11 @@
 //! installed for the test only.
 
 use mod_api::{
-    BabyEntitySpawnEvent, Flow, Hooks, MobSplitEvent, PendingMobSpec, ServerHost, UnspawnedMobError,
+    BabyEntitySpawnEvent, EquipmentSlot, Flow, Hooks, MobSplitEvent, PendingMobSpec, ServerHost,
+    UnspawnedMobError,
 };
 use std::sync::{Arc, Mutex};
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::{commands_common::Target, creatures::Mob};
 use {
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
@@ -59,7 +61,12 @@ pub(crate) fn with_split(
         Box::new(Split(Box::new(listener))),
     )]
     .into();
-    mod_platform::testing::with_mods(mods, || with_game(run));
+    mod_platform::testing::with_mods(mods, || {
+        sunrise_gameplay::game::native_entity_refs::tests::with_game_at(
+            crate::prepared_test_root::prepared_root(&[]),
+            run,
+        )
+    });
 }
 
 pub(crate) fn with_baby(
@@ -1623,6 +1630,77 @@ fn split_listener_can_remove_the_live_parents_oozing() {
                 game.complete_mob_removal_for_test(lp, join, true);
                 assert!(removed.load(Ordering::Relaxed));
                 assert_vanilla_children(&spawned(game, lp), "minecraft:slime", first);
+            });
+        },
+    );
+}
+
+/// Split listener reads the dead parent's drop chance and writes child flags that survive spawn.
+#[test]
+#[ignore = "daily"]
+fn split_listener_reads_the_parents_drop_chance_and_child_flags_reach_the_spawn() {
+    if run_fresh_cases(
+        "cut_layout::game::creatures::pending_birth_tests::split_listener_reads_the_parents_drop_chance_and_child_flags_reach_the_spawn",
+        "SUNRISE_SPLIT_DROP_CHANCE_CASE",
+        &["drop_chance"],
+    ) {
+        return;
+    }
+    let heard: Arc<Mutex<Option<Option<f32>>>> = Arc::new(Mutex::new(None));
+    let record = heard.clone();
+    with_split(
+        move |host, event| {
+            let parent = host.living(host.entity(event.parent).unwrap()).unwrap();
+            assert_eq!(parent.health(host), Some(0.0));
+            *record.lock().unwrap() = Some(parent.equipment_drop_chance(host, EquipmentSlot::Head));
+            for i in 0..event.children.len() {
+                let mut child = event.children.get_mut(i).unwrap();
+                child.set_no_ai(true).unwrap();
+                child.set_invulnerable(true).unwrap();
+            }
+            Flow::Continue
+        },
+        |game| {
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 1));
+                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                // Head slot (index 5) carries a distinct non-default drop chance.
+                dying.health = 0.0;
+                dying.extra.drop_chances =
+                    Some(Box::new([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]));
+                let first = game.server.next_entity + 1;
+                lp.common.lv.entities.mobs.push(dying);
+                game.native_joins_skip(lp);
+                let join = lp.common.lv.entities.mobs[0].core.join;
+                game.complete_mob_removal_for_test(lp, join, true);
+                assert_eq!(
+                    *heard.lock().unwrap(),
+                    Some(Some(0.6)),
+                    "the split listener read the parent's recorded head drop chance"
+                );
+                let kids = spawned(game, lp);
+                assert_vanilla_children(&kids, "minecraft:slime", first);
+                for kid in &kids {
+                    let id = kid.core.id;
+                    assert!(kid.no_ai, "NoAI on the joined child {id}");
+                    assert!(
+                        kid.invulnerable_flag,
+                        "Invulnerable on the joined child {id}"
+                    );
+                    // Verify handle reads and saved NBT keys on each joined child.
+                    let handle = game.entity(lp, id).unwrap();
+                    let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                    assert_eq!(mod_api::MobRef::new(handle).no_ai(&at), Some(true));
+                    assert_eq!(handle.permanently_invulnerable(&at), Some(true));
+                    let nbt = handle
+                        .nbt(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                        .unwrap();
+                    assert_eq!(nbt.get(&"NoAI".into()), Some(&mod_api::Tag::Byte(1)));
+                    assert_eq!(
+                        nbt.get(&"Invulnerable".into()),
+                        Some(&mod_api::Tag::Byte(1))
+                    );
+                }
             });
         },
     );

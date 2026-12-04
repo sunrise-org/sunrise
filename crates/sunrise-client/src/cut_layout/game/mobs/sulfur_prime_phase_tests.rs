@@ -47,6 +47,8 @@ fn game<'a>(
     .unwrap();
     game.with_turn(|game, lp| {
         game.build_registries();
+        // A world open publishes the registry snapshots; this game opens no world.
+        game.install_root_registry_snapshots();
         game.set_allow_commands(true);
         lp.common
             .lv

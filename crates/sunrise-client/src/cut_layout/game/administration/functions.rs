@@ -532,6 +532,125 @@ pub(crate) mod tests {
         });
         assert!(ran, "the prepared-resource fixture must run this case");
     }
+    /// Verifies `/place template` follows selected/filtered packs and cache invalidation (#7103).
+    #[cfg(feature = "client")]
+    #[test]
+    #[ignore = "daily"]
+    fn place_template_reads_follow_the_selected_filtered_view() {
+        use std::{io::Write, path::PathBuf};
+        use {
+            sunrise_core::{nbt, nbt::Limits},
+            sunrise_world::compression::Compression,
+        };
+        let root = std::env::temp_dir().join(format!(
+            "template-filter-view-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let scratch = Scratch(root);
+        std::fs::create_dir_all(scratch.0.join("datapacks")).unwrap();
+        let template = |marker: &str| {
+            let named = nbt::NamedTag {
+                name: "".into(),
+                tag: Tag::compound([("marker", Tag::String(marker.into()))]),
+            };
+            Compression::Gzip
+                .encode(&nbt::write_named(&named, Limits::templates()).unwrap())
+                .unwrap()
+        };
+        let write_pack = |name: &str, mcmeta: &[u8], files: &[(&str, Vec<u8>)]| {
+            let path = scratch.0.join("datapacks").join(name);
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            zip.start_file("pack.mcmeta", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(mcmeta).unwrap();
+            for (file, bytes) in files {
+                zip.start_file(*file, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(bytes).unwrap();
+            }
+            zip.finish().unwrap();
+            format!("file/{name}")
+        };
+        let templates = write_pack(
+            "templates.zip",
+            b"{}",
+            &[(
+                "data/generation_test/structure/probe.nbt",
+                template("packed"),
+            )],
+        );
+        // `zz-blocker` sorts after `templates` so its filter hides the lower template.
+        let blocker = write_pack(
+            "zz-blocker.zip",
+            br#"{"filter":{"block":[{"namespace":"^generation_test$","path":"^structure/probe[.]nbt$"}]}}"#,
+            &[],
+        );
+        let mut ran = false;
+        sunrise_gameplay::game::native_entity_refs::tests::with_game_at(
+            crate::prepared_test_root::prepared_root(&[]),
+            |game| {
+                game.with_turn(|game, lp| {
+                    ran = true;
+                    game.server.world_root = scratch.0.clone();
+                    game.set_allow_commands(true);
+                    game.reload_datapacks(lp, false, &[]).unwrap();
+                    let marker = |game: &sunrise_gameplay::game::ServerGame<'_>| {
+                        game.read_template_tag("generation_test:probe")
+                            .and_then(|tag| tag.get("marker").cloned())
+                    };
+                    let packed = Some(Tag::String("packed".into()));
+                    // Both `file/` packs start enabled; the blocker's filter hides the lower template.
+                    assert_eq!(marker(game), None, "a filter hides the lower template");
+                    assert!(game.run_command(lp, &format!("datapack disable \"{blocker}\"")));
+                    assert_eq!(marker(game), packed);
+                    assert!(game.run_command(lp, &format!("datapack disable \"{templates}\"")));
+                    assert_eq!(marker(game), None, "a disabled pack resolves nothing");
+                    assert!(game.run_command(lp, &format!("datapack enable \"{templates}\"")));
+                    assert_eq!(marker(game), packed);
+                    assert!(game.run_command(lp, &format!("datapack enable \"{blocker}\"")));
+                    assert_eq!(marker(game), None);
+                    assert!(game.run_command(lp, &format!("datapack disable \"{blocker}\"")));
+                    assert_eq!(marker(game), packed);
+                    // A builtin vanilla template goes through the same view.
+                    let vanilla = |game: &sunrise_gameplay::game::ServerGame<'_>| {
+                        game.read_template_tag("minecraft:igloo/bottom").is_some()
+                    };
+                    assert!(vanilla(game), "vanilla is on");
+                    assert!(game.run_command(lp, "datapack disable \"vanilla\""));
+                    assert!(!vanilla(game), "a disabled vanilla resolves nothing");
+                    assert!(game.run_command(lp, "datapack enable \"vanilla\""));
+                    assert!(vanilla(game));
+                    // A saved template keeps precedence over the filtered view.
+                    assert!(game.run_command(lp, &format!("datapack enable \"{blocker}\"")));
+                    assert_eq!(marker(game), None);
+                    let saved = scratch
+                        .0
+                        .join("generated/generation_test/structures/probe.nbt");
+                    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+                    std::fs::write(&saved, template("saved")).unwrap();
+                    assert_eq!(marker(game), Some(Tag::String("saved".into())));
+                    std::fs::remove_file(&saved).unwrap();
+                    // A pack change clears the manager's cache.
+                    assert!(game.run_command(lp, &format!("datapack disable \"{blocker}\"")));
+                    assert_eq!(marker(game), packed);
+                    assert!(game.template_entry("generation_test:probe").is_some());
+                    assert!(game.run_command(lp, &format!("datapack disable \"{templates}\"")));
+                    assert!(game.template_entry("generation_test:probe").is_none());
+                });
+            },
+        );
+        assert!(ran, "the prepared-resource fixture must run this case");
+    }
     #[test]
     #[ignore = "daily"]
     fn function_pack_rejects_invalid_ordinary_lines_before_execution() {

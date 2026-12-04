@@ -2070,7 +2070,7 @@ pub mod tests {
         resolve_fixture_key_tables(&game).unwrap();
         game.with_turn(|game, lp| {
             game.reset_entity_residency(lp);
-            game.install_root_block_transformers();
+            game.install_root_registry_snapshots();
             game.native_lifecycle
                 .begin_open(Some(mod_api::Authority::IntegratedServer));
             lp.common

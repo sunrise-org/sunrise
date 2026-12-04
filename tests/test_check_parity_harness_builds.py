@@ -47,8 +47,7 @@ class HarnessBuildTests(unittest.TestCase):
         status, lines = self.run_check({
             "test_world_parity.py": 'run(["cargo", "test", "--locked", "-p", "sunrise-world", "--lib", "x"])\n'
                                     "binary = lab.test_binary('sunrise-world')\n",
-            "test_fixture_parity.py": "run([lab.parity_fixtures(), 'v'])\n"
-                                      "run([lab.parity_fixtures(client=False), 'u'])\n",
+            "test_fixture_parity.py": "run([lab.parity_fixtures(), 'v'])\n",
             "test_probe_parity.py": "run(['cargo', 'build', '-p', 'sunrise-client', '--example', 'probe'])\n",
             "helper.py": 'run(["cargo", "test", "-p", "sunrise-client", "--lib"])\n',
             "test_other_loop_parity.py": "for package in ('sunrise-sim', 'sunrise-gameplay'):\n"

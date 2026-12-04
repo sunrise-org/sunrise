@@ -177,7 +177,7 @@ pub(crate) mod tests {
             // pointer, and sets `missTime`.
             game.client.screen = Screen::Inventory;
             lp.common.pl.craft_size = 3;
-            game.common.clicks.miss_time = 0;
+            game.client.clicks.miss_time = 0;
             ClientInputClientHost::set_mouse_grabbed(
                 &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                 true,
@@ -187,7 +187,7 @@ pub(crate) mod tests {
             assert!(ClientInputClientHost::is_mouse_grabbed(
                 &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }
             ));
-            assert_eq!(game.common.clicks.miss_time, 10000);
+            assert_eq!(game.client.clicks.miss_time, 10000);
         });
     }
 }

@@ -316,6 +316,7 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
                                 yaw: 0.0,
                                 pitch: 15.0,
                                 sneaking: false,
+                                rotation: None,
                             },
                         ),
                         (
@@ -339,6 +340,7 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
                                 yaw: 90.0,
                                 pitch: -20.0,
                                 sneaking: false,
+                                rotation: None,
                             },
                         ),
                     ]

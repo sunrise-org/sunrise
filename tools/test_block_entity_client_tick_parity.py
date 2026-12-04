@@ -39,7 +39,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import lab, test_rust_parity as base, test_model_baking_parity as baking
+from tools import lab, oracle_harness as harness, test_rust_parity as base, test_model_baking_parity as baking
 
 PARITY = lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity'
 TEST = 'cut_layout::game::client_side::spawner_client_tick_tests::client_ticks_match_the_vanilla_cases'
@@ -285,8 +285,9 @@ def main():
         env['SUNRISE_TEST_RESOURCES'] = str(args.resources.resolve())
         env['SUNRISE_CLIENT_TICK_CASES'] = str(inputs)
         env['SUNRISE_CLIENT_TICK_OUT'] = str(build / 'rust.jsonl')
-        log = run([binaries[0], TEST, '--exact', '--ignored', '--nocapture'], 'game', cwd=scratch, env=env)
-        assert '1 passed; 0 failed' in log.read_text(encoding='utf-8'), 'the game test did not run'
+        text = harness.run_tests([binaries[0], TEST, '--exact', '--ignored', '--nocapture'], build, 'game',
+                                 timeout=3600, outputs=[build / 'rust.jsonl'], cwd=scratch, env=env)
+        assert '1 passed; 0 failed' in text, 'the game test did not run'
     rust = [json.loads(l) for l in (build / 'rust.jsonl').read_text().splitlines()]
     assert len(rust) == len(chosen), (len(rust), len(chosen))
     failed = 0

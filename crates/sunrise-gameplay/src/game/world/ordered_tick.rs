@@ -24,9 +24,8 @@ pub struct OrderedTicks {
     pub born: JoinSeq,
     /// The last join number ticked, if any: later ones are still to come.
     pub done: Option<JoinSeq>,
-    /// Joins below this have had their spawn packet; the ones above joined
-    /// since (a summoned falling block, a lit TNT) and tick after it goes out.
-    pub announced: JoinSeq,
+    /// TNT and falling blocks from this join onward are eligible only in the legacy late pass.
+    pub late_from: JoinSeq,
     /// For each batch of another kind, in tick order (see [`Batch`]): the
     /// lowest join number among it and every batch after it.
     suffix_min: [JoinSeq; Batch::COUNT],
@@ -99,19 +98,19 @@ impl OrderedCut {
         cut: JoinSeq,
         late: bool,
     ) -> Self {
-        let (done, born, announced) = (
+        let (done, born, late_from) = (
             game.server.ordered.done,
             game.server.ordered.born,
-            game.server.ordered.announced,
+            game.server.ordered.late_from,
         );
-        // An earlier orb turn can advance `done` past TNT or falling blocks awaiting spawn packets.
+        // An earlier orb turn can advance `done` past bodies reserved for the late pass.
         let wanted = |j: JoinSeq| (late || done.is_none_or(|d| j > d)) && j < cut && j < born;
         let mut pending = std::mem::take(&mut game.server.ordered.pending_buf);
         pending.clear();
         let mut offer = |j: JoinSeq, kind: Pending| {
             let right_pass = match kind {
                 Pending::Orb | Pending::Dragon | Pending::Other => !late,
-                Pending::Tnt | Pending::Falling => late == (j >= announced),
+                Pending::Tnt | Pending::Falling => late == (j >= late_from),
             };
             if right_pass && wanted(j) {
                 pending.push((j, kind));
@@ -189,7 +188,7 @@ impl crate::game::ServerGame<'_> {
             *slot = lowest;
         }
         self.server.ordered = OrderedTicks {
-            announced: self.server.ordered.announced,
+            late_from: self.server.ordered.late_from,
             born: JoinSeq::upcoming(),
             done: None,
             suffix_min,

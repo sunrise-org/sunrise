@@ -170,7 +170,7 @@ impl crate::game::ClientGame<'_> {
                         self.finish_close_world(lp)?;
                     }
                     self.common.clock.reset();
-                    self.common.previous = Instant::now();
+                    self.client.previous = Instant::now();
                     Ok(false)
                 }
             }

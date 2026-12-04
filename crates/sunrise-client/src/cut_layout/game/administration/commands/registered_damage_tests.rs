@@ -776,7 +776,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
             Some(Who::Player),
             [86, 0, 0, 3],
         );
-        let pig_large_id = spawn_test_projectile(
+        let _pig_large_id = spawn_test_projectile(
             game,
             lp, ProjectileKind::LargeFireball { power: 1 },
             Vec3::new(4.5, 64.0, 4.5),
@@ -925,9 +925,17 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
             0.0
         );
 
+        // Spawn a fresh pig-owned fireball because the player's blast claimed the original.
+        let pig_large_after = spawn_test_projectile(
+            game,
+            lp, ProjectileKind::LargeFireball { power: 1 },
+            Vec3::new(4.5, 64.0, 4.5),
+            Some(Who::Mob(pig_id)),
+            [86, 0, 0, 5],
+        );
         let (blast_mob_id, _) = spawn_ghast(game, lp, 31, 500.0);
         game.native_explode(
-            lp, Some((pig_large_id, Target::Projectile(pig_large_id))),
+            lp, Some((pig_large_after, Target::Projectile(pig_large_after))),
             [4.5, 64.0, 4.5],
             3.0,
             false,

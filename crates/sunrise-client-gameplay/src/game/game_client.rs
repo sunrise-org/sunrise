@@ -2070,10 +2070,10 @@ impl crate::game::ClientGame<'_> {
                         sunrise_level::spans::thread_cpu()
                     };
                     sunrise_threads::work::tick_start();
-                    let previous = self.common.previous;
+                    let previous = self.client.previous;
                     let elapsed = now.duration_since(previous);
                     self.client.frame_ticks = elapsed.as_secs_f32() * 20.0;
-                    self.common.previous = now;
+                    self.client.previous = now;
                     let booked = self.client.profile.unbooked.take();
                     let started = self
                         .client

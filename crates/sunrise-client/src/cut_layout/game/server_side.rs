@@ -310,6 +310,9 @@ pub(crate) mod storage_alias_tests;
 #[path = "runtime/test_pos_guest_tests.rs"]
 pub(crate) mod test_pos_guest_tests;
 #[cfg(test)]
+#[path = "mobs/trial_spawner_ominous_tests.rs"]
+mod trial_spawner_ominous_tests;
+#[cfg(test)]
 #[path = "items/use_stop_tests.rs"]
 pub(crate) mod use_stop_tests;
 #[cfg(any(test, feature = "parity-fixtures"))]

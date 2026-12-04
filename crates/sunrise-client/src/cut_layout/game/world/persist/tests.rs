@@ -1746,7 +1746,7 @@ fn an_orb_saves_its_live_portal_cooldown() {
             let id = lp.common.lv.entities.orbs[0].core.id;
             // One tick: the orb's own (ordered) tick, then Entity.handlePortal's
             // pass over the entities.
-            game.server.ordered.announced = sunrise_sim::join_seq::JoinSeq::MAX;
+            game.server.ordered.late_from = sunrise_sim::join_seq::JoinSeq::MAX;
             lp.lv.chunk_ticking.tickets.update(None);
             game.begin_ordered_ticks(lp);
             game.run_ordered_ticks(lp, sunrise_sim::join_seq::JoinSeq::MAX, false)

@@ -707,7 +707,7 @@ impl crate::game::ClientGame<'_> {
         lp.common.pl.container = None;
         lp.common.pl.carried = None;
         lp.common.pl.using = None;
-        self.common.clicks.miss_time = 0;
+        self.client.clicks.miss_time = 0;
         // A new LocalPlayer has no effects: the server sends what it has
         // (ClientboundUpdateMobEffectPacket on placement).
         self.common.potions = Default::default();

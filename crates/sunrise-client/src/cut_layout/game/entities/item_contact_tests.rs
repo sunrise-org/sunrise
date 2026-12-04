@@ -1785,7 +1785,7 @@ fn contact_hurt_uses_the_orbs_level_fall_immunity_tag() {
                             Vec3::new(0.0, -0.5, 0.0),
                             1,
                         ));
-                        game.server.ordered.announced = JoinSeq::MAX;
+                        game.server.ordered.late_from = JoinSeq::MAX;
                         game.begin_ordered_ticks(lp);
                         sunrise_sim::block_contact::in_level(
                             game.tick,

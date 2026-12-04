@@ -470,7 +470,7 @@ impl Loading {
                 game.selection_reload_failed(lp, &error);
             }
         });
-        game.previous = Instant::now();
+        game.client.previous = Instant::now();
         // Minecraft.onGameLoadFinished: a start that made it this far is clean.
         game.client.settings.file.set(
             "startedCleanly",

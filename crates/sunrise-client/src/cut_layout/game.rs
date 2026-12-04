@@ -184,6 +184,9 @@ mod fertile_part_tests;
 #[cfg(test)]
 #[path = "game/interface/fluid_interaction_tests.rs"]
 mod fluid_interaction_tests;
+#[cfg(all(test, feature = "client"))]
+#[path = "game/network/remote/frozen_screen_effects_tests.rs"]
+mod frozen_screen_effects_tests;
 #[cfg(test)]
 #[path = "game/items/glide_wear_tests.rs"]
 mod glide_wear_tests;
@@ -277,6 +280,9 @@ mod native_explosion_destroy_tests;
 #[cfg(test)]
 #[path = "game/modding/native_explosion_resistance_tests.rs"]
 mod native_explosion_resistance_tests;
+#[cfg(all(test, feature = "client"))]
+#[path = "game/modding/native_falling_tests.rs"]
+mod native_falling_tests;
 #[cfg(test)]
 #[path = "game/modding/native_fire_odds_tests.rs"]
 mod native_fire_odds_tests;
@@ -368,6 +374,9 @@ mod native_smoke_source_tests;
 #[cfg(test)]
 #[path = "game/modding/native_sound_seed_tests.rs"]
 mod native_sound_seed_tests;
+#[cfg(test)]
+#[path = "game/modding/native_text_json_tests.rs"]
+mod native_text_json_tests;
 #[cfg(test)]
 #[path = "game/modding/native_tnt_renderers_tests.rs"]
 mod native_tnt_renderers_tests;

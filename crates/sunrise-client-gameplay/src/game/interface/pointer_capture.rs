@@ -458,7 +458,7 @@ impl crate::game::ClientGame<'_> {
         {
             self.capture(lp, true);
             if self.client.captured {
-                self.common.clicks.miss_time = 10000;
+                self.client.clicks.miss_time = 10000;
             }
         }
     }

@@ -6,7 +6,7 @@ use sunrise_core::{
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_gameplay::particle_options::custom_particle_options;
-use sunrise_gameplay_common::game::dragon_common::Breath;
+use sunrise_gameplay_common::game::dragon_common::{Breath, FightWho};
 use sunrise_gameplay_common::game::potions_common::{
     CloudParticle, CloudSettings, PotionCloud, PotionState, Victim,
 };
@@ -2052,45 +2052,77 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(c.at[0] - r, c.at[1], c.at[2] - r),
             Vec3::new(c.at[0] + r, c.at[1] + 0.5, c.at[2] + r),
         );
-        let mut inside = Vec::new();
-        for p in players.iter().filter(|p| p.bounds.intersects(area)) {
-            inside.push((Victim::Player(p.who), p.position.x, p.position.z));
+        // `AreaEffectCloud.serverTick` excludes spectators and dead entities.
+        enum Candidate {
+            Player(FightWho, f64, f64),
+            Mob(u32, String, f64, f64),
         }
-        // Only mobs that at least one of the cloud's effects can affect are
-        // taken (`allEffects.stream().anyMatch(entity::canBeAffected)`), so
-        // the others neither become victims nor use up its radius.
-        let candidates: Vec<(u32, String, f64, f64)> = lp
+        let mut candidates = Vec::new();
+        for p in players
+            .iter()
+            .filter(|p| p.alive && !p.spectator && p.bounds.intersects(area))
+        {
+            candidates.push(Candidate::Player(p.who, p.position.x, p.position.z));
+        }
+        for m in lp
             .common
             .lv
             .entities
             .mobs
             .iter()
             .filter(|m| m.alive() && m.bounds().intersects(area))
-            .map(|m| {
-                (
-                    m.core.id,
-                    m.kind.id.clone(),
-                    m.core.position.x,
-                    m.core.position.z,
-                )
-            })
-            .collect();
-        for (mob_id, kind, x, z) in candidates {
-            let affected = effects.iter().any(|effect| {
-                let key = effect
-                    .registry_index
-                    .and_then(mod_api::__private::effect_key_by_index);
-                self.can_be_affected_resolved(lp, Some(mob_id as i32), &kind, effect.id, key)
-            });
-            if affected {
-                inside.push((Victim::Mob(mob_id), x, z));
-            }
+        {
+            candidates.push(Candidate::Mob(
+                m.core.id,
+                m.kind.id.clone(),
+                m.core.position.x,
+                m.core.position.z,
+            ));
         }
-        for (victim, x, z) in inside {
+        for candidate in candidates {
+            let (victim, x, z, applicable) = match candidate {
+                Candidate::Player(who, x, z) => {
+                    let victim = Victim::Player(who);
+                    if potion.victims.iter().any(|(v, _)| *v == victim) {
+                        continue;
+                    }
+                    // Check applicability before radius, victim recording, or cloud shrinking.
+                    let ok = self.player_cloud_applicable(lp, who, &effects);
+                    (victim, x, z, ok)
+                }
+                Candidate::Mob(mob_id, kind, x, z) => {
+                    let victim = Victim::Mob(mob_id);
+                    if potion.victims.iter().any(|(v, _)| *v == victim) {
+                        continue;
+                    }
+                    if !self
+                        .common
+                        .mob_index
+                        .find_ref(&lp.common.lv.entities.mobs, mob_id)
+                        .is_some_and(|i| lp.common.lv.entities.mobs[i].alive())
+                    {
+                        continue;
+                    }
+                    let ok = effects.iter().any(|effect| {
+                        let key = effect
+                            .registry_index
+                            .and_then(mod_api::__private::effect_key_by_index);
+                        self.can_be_affected_resolved(
+                            lp,
+                            Some(mob_id as i32),
+                            &kind,
+                            effect.id,
+                            key,
+                        )
+                    });
+                    (victim, x, z, ok)
+                }
+            };
+            if !applicable {
+                continue;
+            }
             let (dx, dz) = (x - c.at[0], z - c.at[2]);
-            if potion.victims.iter().any(|(v, _)| *v == victim)
-                || dx * dx + dz * dz > f64::from(c.radius * c.radius)
-            {
+            if dx * dx + dz * dz > f64::from(c.radius * c.radius) {
                 continue;
             }
             potion.victims.push((
@@ -2132,6 +2164,33 @@ impl crate::game::ServerGame<'_> {
         }
         true
     }
+    /// Cloud-wide player applicability gate, swapping to a guest turn only when hooks listen.
+    fn player_cloud_applicable(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        who: FightWho,
+        effects: &[EffectInstance],
+    ) -> bool {
+        if !mod_api::__private::listened(mod_api::HookId::MobEffectApplicable) {
+            let tags = &self.items().entity_type_tags;
+            let slot = tags.slot("minecraft:player");
+            return effects
+                .iter()
+                .any(|effect| mob_can_be_affected(tags, "minecraft:player", slot, effect.id));
+        }
+        let ask = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+            effects.iter().any(|effect| {
+                let key = effect
+                    .registry_index
+                    .and_then(mod_api::__private::effect_key_by_index);
+                game.can_be_affected_resolved(lp, None, "minecraft:player", effect.id, key)
+            })
+        };
+        match who {
+            FightWho::Host => ask(self, lp),
+            FightWho::Guest(conn) => self.guest_hit_by(lp, conn, ask).unwrap_or(false),
+        }
+    }
     /// The authoritative `AreaEffectCloud.serverTick` for lingering potions' clouds.
     /// The logical client draws particles from tracked cloud data.
     pub fn tick_potion_clouds(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
@@ -2148,7 +2207,7 @@ impl crate::game::ServerGame<'_> {
         let players: Vec<FightPlayer> = self
             .fight_players(lp)
             .into_iter()
-            .filter(|p| p.alive)
+            .filter(|p| p.alive && !p.spectator)
             .collect();
         let (expired, _ticking) = self.with_lifted_breath_clouds(
             lp,

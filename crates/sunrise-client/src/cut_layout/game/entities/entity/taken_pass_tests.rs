@@ -63,9 +63,11 @@ impl LifecycleFixture {
             &mut sunrise_gameplay::game::server_side::ServerTurn,
         ),
     ) {
-        sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
-                let mut ids =
+        sunrise_gameplay::game::native_entity_refs::tests::with_game_at(
+            crate::prepared_test_root::prepared_root(&[]),
+            |game| {
+                game.with_turn(|game, lp| {
+                    let mut ids =
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         observe(game, lp);
@@ -94,83 +96,84 @@ impl LifecycleFixture {
                         }
                         (self.ids)(game, lp)
                     };
-                let root = ScratchDirectory(std::env::temp_dir().join(format!(
-                    "sunrise-lifecycle-{}-{:?}",
-                    std::process::id(),
-                    std::thread::current().id()
-                )));
-                game.server.world_root = root.0.clone();
-                let active = if singleton || self.unloads_with_chunk {
-                    vec![103]
-                } else {
-                    vec![101, 103, 104]
-                };
-                if singleton {
-                    (self.seed)(game, lp, &[(101, [1.0, 80.0, 1.0])]);
-                    game.kill_target(lp, (self.target)(101));
-                    assert!(ids(game, lp).is_empty(), "singleton command removal");
-                    (self.seed)(game, lp, &[(103, [33.0, 80.0, 1.0])]);
-                    game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), true);
-                    assert_eq!(ids(game, lp), [103], "unselected singleton chunk");
-                    (self.seed)(game, lp, &[(101, [1.0, 80.0, 1.0])]);
-                    game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), true);
-                    assert_eq!(
-                        ids(game, lp),
-                        if self.unloads_with_chunk {
-                            vec![]
-                        } else {
-                            vec![101]
-                        },
-                        "selected singleton chunk"
+                    let root = ScratchDirectory(std::env::temp_dir().join(format!(
+                        "sunrise-lifecycle-{}-{:?}",
+                        std::process::id(),
+                        std::thread::current().id()
+                    )));
+                    game.server.world_root = root.0.clone();
+                    let active = if singleton || self.unloads_with_chunk {
+                        vec![103]
+                    } else {
+                        vec![101, 103, 104]
+                    };
+                    if singleton {
+                        (self.seed)(game, lp, &[(101, [1.0, 80.0, 1.0])]);
+                        game.kill_target(lp, (self.target)(101));
+                        assert!(ids(game, lp).is_empty(), "singleton command removal");
+                        (self.seed)(game, lp, &[(103, [33.0, 80.0, 1.0])]);
+                        game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), true);
+                        assert_eq!(ids(game, lp), [103], "unselected singleton chunk");
+                        (self.seed)(game, lp, &[(101, [1.0, 80.0, 1.0])]);
+                        game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), true);
+                        assert_eq!(
+                            ids(game, lp),
+                            if self.unloads_with_chunk {
+                                vec![]
+                            } else {
+                                vec![101]
+                            },
+                            "selected singleton chunk"
+                        );
+                        (self.seed)(game, lp, &[(103, [33.0, 80.0, 1.0])]);
+                    } else {
+                        (self.seed)(
+                            game,
+                            lp,
+                            &[
+                                (101, [1.0, 80.0, 1.0]),
+                                (102, [17.0, 80.0, 1.0]),
+                                (103, [33.0, 80.0, 1.0]),
+                                (104, [2.0, 80.0, 1.0]),
+                            ],
+                        );
+                        assert_eq!(ids(game, lp), [101, 102, 103, 104]);
+                        game.kill_target(lp, (self.target)(102));
+                        assert_eq!(ids(game, lp), [101, 103, 104], "command removal");
+                        game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), true);
+                        assert_eq!(
+                            ids(game, lp),
+                            active,
+                            "selected versus unselected chunk unload"
+                        );
+                    }
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .unwrap();
+                    assert!(
+                        ids(game, lp).is_empty(),
+                        "new dimension inherited the active owners"
                     );
-                    (self.seed)(game, lp, &[(103, [33.0, 80.0, 1.0])]);
-                } else {
-                    (self.seed)(
-                        game,
-                        lp,
-                        &[
-                            (101, [1.0, 80.0, 1.0]),
-                            (102, [17.0, 80.0, 1.0]),
-                            (103, [33.0, 80.0, 1.0]),
-                            (104, [2.0, 80.0, 1.0]),
-                        ],
-                    );
-                    assert_eq!(ids(game, lp), [101, 102, 103, 104]);
-                    game.kill_target(lp, (self.target)(102));
-                    assert_eq!(ids(game, lp), [101, 103, 104], "command removal");
-                    game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), true);
-                    assert_eq!(
-                        ids(game, lp),
-                        active,
-                        "selected versus unselected chunk unload"
-                    );
-                }
-                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
-                    .unwrap();
-                assert!(
-                    ids(game, lp).is_empty(),
-                    "new dimension inherited the active owners"
-                );
-                let parked = &[(201, [1.0, 80.0, 1.0]), (202, [33.0, 80.0, 1.0])]
-                    [..if singleton { 1 } else { 2 }];
-                let parked_ids = if singleton { vec![201] } else { vec![201, 202] };
-                (self.seed)(game, lp, parked);
-                assert_eq!(ids(game, lp), parked_ids);
-                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                    .unwrap();
-                assert_eq!(ids(game, lp), active, "active owner restore");
-                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
-                    .unwrap();
-                assert_eq!(ids(game, lp), parked_ids, "parked owner restore");
-                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
-                    .unwrap();
-                assert_eq!(ids(game, lp), active, "second active restore");
-                if let Some(_remote) = self.remote {
-                    // Client-side remote lifecycle steps run on a `ClientGame` via
-                    // `run_remote_lifecycle` (see each caller).
-                }
-            })
-        });
+                    let parked = &[(201, [1.0, 80.0, 1.0]), (202, [33.0, 80.0, 1.0])]
+                        [..if singleton { 1 } else { 2 }];
+                    let parked_ids = if singleton { vec![201] } else { vec![201, 202] };
+                    (self.seed)(game, lp, parked);
+                    assert_eq!(ids(game, lp), parked_ids);
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .unwrap();
+                    assert_eq!(ids(game, lp), active, "active owner restore");
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .unwrap();
+                    assert_eq!(ids(game, lp), parked_ids, "parked owner restore");
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .unwrap();
+                    assert_eq!(ids(game, lp), active, "second active restore");
+                    if let Some(_remote) = self.remote {
+                        // Client-side remote lifecycle steps run on a `ClientGame` via
+                        // `run_remote_lifecycle` (see each caller).
+                    }
+                })
+            },
+        );
     }
 }
 
@@ -180,20 +183,24 @@ pub(crate) fn run_remote_lifecycle(
     ids: fn(&mut sunrise_client_gameplay::game::ClientGame<'_>) -> Vec<u32>,
     remote: RemoteLifecycle,
 ) {
-    crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
-        (remote.prepare)(game);
-        seed(
-            game,
-            &[
-                (301, [1.0, 80.0, 1.0]),
-                (302, [17.0, 80.0, 1.0]),
-                (303, [33.0, 80.0, 1.0]),
-            ],
-        );
-        assert_eq!(ids(game), [301, 302, 303], "remote owner install");
-        (remote.apply)(game, 302, 303);
-        assert_eq!(ids(game), [301, 303], "remote update and removal");
-    });
+    sunrise_client_gameplay::game::native_entity_refs::tests::with_game_role_client(
+        crate::prepared_test_root::prepared_root(&[]),
+        sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
+        |game| {
+            (remote.prepare)(game);
+            seed(
+                game,
+                &[
+                    (301, [1.0, 80.0, 1.0]),
+                    (302, [17.0, 80.0, 1.0]),
+                    (303, [33.0, 80.0, 1.0]),
+                ],
+            );
+            assert_eq!(ids(game), [301, 302, 303], "remote owner install");
+            (remote.apply)(game, 302, 303);
+            assert_eq!(ids(game), [301, 303], "remote update and removal");
+        },
+    );
 }
 
 #[test]

@@ -1120,10 +1120,13 @@ impl crate::game::ServerGame<'_> {
                 Some(g.entity_id as u32)
             }),
             MoveWho::Entity(handle) => {
-                let id = with_entity_mut!(lp.common, handle, entity => {
+                let (id, from, to) = with_entity_mut!(lp.common, handle, entity => {
+                    let from = entity.position();
                     entity.move_entity(gate, movement);
-                    entity.id()
+                    (entity.id(), from, entity.position())
                 });
+                self.common
+                    .entity_section_entered(id, from.components(), to.components());
                 Some(id)
             }
         };

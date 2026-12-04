@@ -579,7 +579,7 @@ impl crate::game::ClientGame<'_> {
         self.client.ime_allowed = false;
         self.client.ime_area = None;
         self.apply_settings(lp);
-        self.common.previous = Instant::now();
+        self.client.previous = Instant::now();
     }
     fn window_event_in(
         &mut self,

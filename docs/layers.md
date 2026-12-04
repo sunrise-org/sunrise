@@ -177,7 +177,7 @@ lookups; the platform owns profiling, resource access and Parts authoring. See t
 
 | I add... | Layer | Where |
 |---|---|---|
-| A vanilla behaviour, block, mob, packet, command or screen | engine | the crate that owns the area ([CLAUDE.md](../CLAUDE.md) crate table) |
+| A vanilla behaviour, block, mob, packet, command or screen | engine | the crate that owns the area ([agent-code-map.md](agent-code-map.md#crates)) |
 | A speed-up that keeps vanilla's results | engine | next to the code it speeds up |
 | A call to a Mojang or Microsoft service vanilla makes | engine | `auth.rs`, `realms/`, `skins.rs`, `sunrise-server-files` |
 | A place mods, ports or Sunrise can hook into | engine + platform | an extension point in the engine crate, naming no type from above; its public face in the platform |

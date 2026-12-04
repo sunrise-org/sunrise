@@ -1,5 +1,5 @@
 use super::{R, err};
-use crate::game::commands::place::read_template_data;
+use crate::game::commands::place::{read_template_data, template_resource};
 use sunrise_core::nbt::Tag;
 
 impl crate::game::ServerGame<'_> {
@@ -26,9 +26,9 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(())
     }
-    /// A saved world template, or the winning passive/world-pack resource.
+    /// Reads a saved world template first, then the selected filtered data-pack view.
     pub fn read_template_tag(&self, id: &str) -> Option<Tag> {
-        use sunrise_assets::resource_source::{Resource, stays_inside};
+        use sunrise_assets::resource_source::stays_inside;
         let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
         if !stays_inside(ns) || !stays_inside(path) {
             return None;
@@ -40,21 +40,7 @@ impl crate::game::ServerGame<'_> {
             .join(ns)
             .join("structures")
             .join(format!("{path}.nbt"));
-        let prepared = self
-            .common
-            .options
-            .resources
-            .join("worldgen/structure")
-            .join(ns)
-            .join(format!("{path}.nbt"));
-        let name = format!("data/{ns}/structure/{path}.nbt");
-        let resource = self.server.fns.0.data_resource(&name).or_else(|| {
-            self.common
-                .pack
-                .data_source
-                .contains(&name)
-                .then(|| Resource::file(self.common.pack.data_source.clone(), name))
-        });
-        read_template_data(&saved, &prepared, resource)
+        let resource = template_resource(&self.server.fns.0.data, ns, path);
+        read_template_data(&saved, resource)
     }
 }

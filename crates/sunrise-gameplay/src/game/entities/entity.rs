@@ -361,6 +361,13 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
     }
 
     #[inline]
+    fn bounding_box(&self) -> [[f64; 3]; 2] {
+        let b = self.item.bounds();
+        let (lo, hi) = (b.min_position(), b.max_position());
+        [[lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]]
+    }
+
+    #[inline]
     fn delta_movement(&self) -> [f64; 3] {
         [
             self.item.core.velocity.x,
@@ -628,6 +635,13 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
             self.shot.core.position.y,
             self.shot.core.position.z,
         ]
+    }
+
+    #[inline]
+    fn bounding_box(&self) -> [[f64; 3]; 2] {
+        let b = self.shot.bounds();
+        let (lo, hi) = (b.min_position(), b.max_position());
+        [[lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]]
     }
 
     #[inline]

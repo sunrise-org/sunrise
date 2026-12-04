@@ -221,13 +221,12 @@ pub(crate) mod tests {
             let speed_two = serde_json::json!({"minecraft:speed": {"amplifier": 2}});
             assert!(!matches(game, lp, 32300, speed_two.clone()));
             lp.common.lv.entities.mobs[0].add_effect_with("minecraft:speed", -1, 2, false, false);
+            // Vanilla's five-argument effect constructor uses particle visibility for the icon.
+            let mut hidden_speed = sunrise_sim::mobs::StoredEffect::new("minecraft:speed", -1, 2);
+            hidden_speed.show_icon = false;
             assert_eq!(
                 lp.common.lv.entities.mobs[0].extra.effects,
-                vec![sunrise_sim::mobs::StoredEffect::new(
-                    "minecraft:speed",
-                    -1,
-                    2
-                )]
+                vec![hidden_speed]
             );
             assert_eq!(
                 game.entity_view_of(lp, Target::Mob(32300)).effects,

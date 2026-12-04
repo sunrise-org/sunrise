@@ -152,7 +152,7 @@ On ludodesktop, source `~/code/sunrise-parity/env.sh` first: it sets the ALSA bu
 ## sunrise-client fixtures
 
 A harness that needs a sunrise-client fixture runs it from the `sunrise-parity-fixtures` program, which
-`lab.parity_fixtures()` builds (the server and client gameplay's fixtures, the client built as the vanilla game; `client=False` for the server gameplay's alone) and returns. Its command line and
+`lab.parity_fixtures()` builds (the server and client gameplay's fixtures, the client built as the vanilla game) and returns. Its command line and
 report are libtest's: filters, `--exact`, `--list`; a filter that selects nothing exits 101. Its package,
 `crates/sunrise-parity-fixtures`, a dev tool, compiles sunrise-client's sources as the program with `cfg(test)` set,
 so test-only code compiles while the `#[test]` functions stay out. It takes sunrise-client's dependencies and

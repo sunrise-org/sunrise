@@ -10,10 +10,7 @@ use mod_api::{
     EntitySpawn, EntityTickPostEvent, EntityTickPreEvent, Flow, Hooks, HostSide, ItemPart,
     SpawnBody,
 };
-use std::{
-    sync::{Arc, Mutex},
-    time::Instant,
-};
+use std::sync::{Arc, Mutex};
 use sunrise_core::{
     geometry::Vec3,
     nbt::{Tag, parse_snbt},
@@ -216,14 +213,12 @@ fn with_level(test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_si
     with_level_membership(true, test);
 }
 
-#[inline(always)]
 fn with_parked_level(
     test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
 ) {
     with_level_membership(false, test);
 }
 
-#[inline(always)]
 fn with_level_membership(
     enabled: bool,
     test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
@@ -727,7 +722,7 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
 #[ignore = "daily"]
 fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
     with_schedule(|game, lp, witness| {
-        game.server.ordered.announced = sunrise_sim::join_seq::JoinSeq::MAX;
+        game.server.ordered.late_from = sunrise_sim::join_seq::JoinSeq::MAX;
         let old_tnt = id(summon(game, lp, "minecraft:tnt", 2.5, 2.5, "{fuse:80s}"));
         let between_early = marker(game, lp);
         let old_fall = id(summon(
@@ -1117,7 +1112,6 @@ fn clean_mob_cuts_match_legacy_refreshes() {
     );
 }
 
-#[inline(always)]
 fn check_clean_mob_cuts() {
     let witness = Witness::default();
     mod_platform::__private::initialize().expect("mod API runtime");
@@ -1196,7 +1190,6 @@ fn guest_record<'a>(
         .expect("a parked guest's record is at rest")
 }
 
-#[inline(always)]
 fn check_parked_armour_callback() {
     use std::sync::atomic::Ordering::Relaxed;
 
@@ -1213,7 +1206,6 @@ fn check_parked_armour_callback() {
     }
 }
 
-#[inline(always)]
 fn check_parked_guest_view(
     game: &mut ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
@@ -1368,7 +1360,6 @@ fn check_parked_guest_view(
     assert!(repaired.2 > before.2, "put-back re-admits a missing row");
 }
 
-#[inline(always)]
 fn check_parked_guest_read_order(
     game: &mut ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
@@ -1412,7 +1403,6 @@ fn check_parked_guest_read_order(
     );
 }
 
-#[inline(always)]
 fn check_parked_guest_regressions() {
     use crate::game::server_side::lan_mobs::GUEST_VIEW_LOANS;
     use sunrise_gameplay_common::game::held_items::OFFHAND_SLOT;
@@ -1588,7 +1578,6 @@ fn check_parked_guest_regressions() {
     }
 }
 
-#[inline(always)]
 fn check_membership_guest_loan(
     game: &mut ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
@@ -1628,7 +1617,6 @@ fn check_membership_guest_loan(
     assert_eq!(guest_table_state(game, lp), before);
 }
 
-#[inline(always)]
 fn guest_table_state(
     game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
@@ -1641,7 +1629,6 @@ fn guest_table_state(
     guest_table_state_at(game, lp, 0)
 }
 
-#[inline(always)]
 fn guest_table_state_at(
     game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
@@ -1961,7 +1948,6 @@ fn direct_bench_bodies(
     }
 }
 
-#[inline(always)]
 fn install_bench_guests(
     game: &mut ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
@@ -2021,7 +2007,6 @@ fn install_bench_guests(
         .collect()
 }
 
-#[inline(always)]
 fn equip_parked_guests(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     use sunrise_gameplay_common::game::boats_common::Boat;
     let mut boat = Boat::new(20_001, "oak".into(), Vec3::new(2.5, 100.0, 70.5), 0.0);
@@ -2080,194 +2065,6 @@ fn equip_parked_guests(game: &mut ServerGame<'_>, lp: &mut crate::game::server_s
         }
     }
     game.guest_boarded(lp, 1, None);
-}
-
-fn measure_mob_cuts(
-    mobs: usize,
-    stands: usize,
-    cuts: usize,
-    legacy: bool,
-    guests: u32,
-    equipped: bool,
-) -> (f64, ProjectionOutcome) {
-    const WARMUP: usize = 200;
-    const TICKS: usize = 200;
-    let mut result = None;
-    with_level_membership(guests == 0, |game, lp| {
-        projection_items(game, lp, true);
-        assert!(lp.common.pl.player.is_none());
-        for z in [0, 3] {
-            for x in [0, 3] {
-                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(x, z));
-            }
-        }
-        for command in [
-            "forceload add -16 -16 79 79",
-            "setblock 0 99 0 minecraft:stone",
-        ] {
-            assert!(
-                game.as_console(lp, |g, lp| g.run_command(lp, command)),
-                "{command}"
-            );
-        }
-        game.sync_tick_chunks(lp);
-        assert!(game.entity_ticking_area(lp)(62, 62));
-        direct_bench_bodies(game, lp, mobs, stands, cuts);
-        let _receivers = (guests != 0).then(|| install_bench_guests(game, lp, guests));
-        if equipped {
-            equip_parked_guests(game, lp);
-        }
-        game.common.resident_entities.table.borrow_mut().drain();
-        use crate::game::server_side::lan_mobs::{FORCE_GUEST_VIEW_LOAN, GUEST_VIEW_LOANS};
-        refresh_counts(legacy, || {
-            for _ in 0..WARMUP {
-                game.tick_world(lp, true).unwrap();
-            }
-        });
-
-        let before = BORROWED_MOB_YIELDS.get();
-        let before_loans = GUEST_VIEW_LOANS.get();
-        let mut elapsed = 0.0;
-        let counts = refresh_counts(legacy, || {
-            let start = Instant::now();
-            for _ in 0..TICKS {
-                game.tick_world(lp, true).unwrap();
-            }
-            elapsed = start.elapsed().as_secs_f64();
-        });
-        assert_eq!(lp.common.lv.entities.mobs.len(), mobs);
-        assert_eq!(lp.common.lv.entities.armor_stands.len(), stands);
-        assert!(
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .all(|stand| stand.tick_count == (WARMUP + TICKS) as i32)
-        );
-        assert_eq!(BORROWED_MOB_YIELDS.get() - before, cuts * TICKS);
-        let loans = GUEST_VIEW_LOANS.get() - before_loans;
-        let expected_loans = guests as usize
-            * TICKS
-            * if FORCE_GUEST_VIEW_LOAN.get() {
-                cuts + 1
-            } else {
-                1
-            };
-        assert_eq!(
-            loans, expected_loans,
-            "K={cuts} expected settled guest views"
-        );
-        println!("K={cuts} guests={guests} loans/tick={}", loans / TICKS);
-        let outcome = ProjectionOutcome::read(game, lp);
-        if guests != 0 {
-            let final_views = game.lan_guest_views(lp);
-            assert_eq!(final_views.len(), guests as usize);
-            if equipped {
-                assert!(final_views.iter().all(|(_, v)| v.gold_armor
-                    && v.armor_cover == 1.0
-                    && v.main_hand.as_deref() == Some("minecraft:iron_pickaxe")
-                    && v.off_hand.as_deref() == Some("minecraft:shield")
-                    && v.invisible));
-                assert!(final_views[0].1.vehicle.is_some());
-            }
-        }
-        let expected = match (legacy, cuts) {
-            (_, 0) => [0, 0, 0, 0],
-            (true, _) => [0, cuts * TICKS, 0, 0],
-            (false, _) => [TICKS, 0, (cuts - 1) * TICKS, 0],
-        };
-        assert_eq!(counts, expected);
-        let per_tick_us = elapsed * 1_000_000.0 / TICKS as f64;
-        println!(
-            "M={mobs} S={stands} K={cuts} legacy={legacy} us/tick={per_tick_us:.2} refreshes={counts:?}"
-        );
-        result = Some((per_tick_us, outcome));
-    });
-    result.unwrap()
-}
-
-#[inline(always)]
-fn measure_mob_no_cut_controls() {
-    for mobs in [250, 1000, 2000] {
-        for stands in [0, 1000] {
-            let mut samples = [0.0; 5];
-            for sample in &mut samples {
-                *sample = measure_mob_cuts(mobs, stands, 0, false, 0, false).0;
-            }
-            samples.sort_by(f64::total_cmp);
-            println!(
-                "no cuts M={mobs} S={stands} median us/tick={:.2} samples={samples:.2?}",
-                samples[2]
-            );
-        }
-    }
-}
-
-#[test]
-#[ignore = "daily"]
-#[inline(always)]
-fn measure_mob_projection_cuts() {
-    let Some(mode) = std::env::var_os("SUNRISE_MEASURE_MOB_CUTS") else {
-        return;
-    };
-    run_with_game_stack(move || {
-        mod_platform::testing::with_mods(Arc::from([]), || {
-            if mode == "guests" {
-                for equipped in [false, true] {
-                    let run = |forced| {
-                        with_forced_guest_views(forced, || {
-                            let first = measure_mob_cuts(1000, 500, 1, false, 10, equipped);
-                            let mixed = measure_mob_cuts(1000, 500, 500, false, 10, equipped);
-                            let zero = measure_mob_cuts(1000, 500, 0, false, 10, equipped);
-                            println!(
-                                "guests=10 equipped={equipped} legacy_views={forced} zero us/tick={:.2} slope us/cut={:.2}",
-                                zero.0,
-                                (mixed.0 - first.0) / 499.0,
-                            );
-                            [first.1, mixed.1, zero.1]
-                        })
-                    };
-                    let legacy = run(true);
-                    for (active, legacy) in run(false).iter().zip(&legacy) {
-                        active.assert_same(legacy);
-                    }
-                }
-                return;
-            }
-            measure_mob_no_cut_controls();
-            for (mobs, cuts) in [
-                (250, &[100][..]),
-                (1000, &[100, 500]),
-                (2000, &[100, 500, 1000]),
-            ] {
-                let stands = 1000;
-                let mut unmixed = (0.0, 0.0);
-                let mut first = (0.0, 0.0);
-                for k in [0, 1].into_iter().chain(cuts.iter().copied()) {
-                    let (active_us, active) = measure_mob_cuts(mobs, stands, k, false, 0, false);
-                    let (legacy_us, legacy) = measure_mob_cuts(mobs, stands, k, true, 0, false);
-                    active.assert_same(&legacy);
-                    match k {
-                        0 => unmixed = (active_us, legacy_us),
-                        1 => {
-                            first = (active_us, legacy_us);
-                            println!(
-                                "M={mobs} K1−K0 us/tick active={:.2} legacy={:.2}",
-                                active_us - unmixed.0,
-                                legacy_us - unmixed.1,
-                            );
-                        }
-                        _ => println!(
-                            "M={mobs} K={k} (K−1) slope us/cut active={:.2} legacy={:.2}",
-                            (active_us - first.0) / (k - 1) as f64,
-                            (legacy_us - first.1) / (k - 1) as f64,
-                        ),
-                    }
-                }
-            }
-        });
-    });
 }
 
 fn seed_shulker_cut(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
@@ -2520,7 +2317,6 @@ fn mob_projection_keeps_a_split_parent_until_owning_removal() {
     });
 }
 
-#[inline(always)]
 fn with_forced_guest_views<T>(forced: bool, run: impl FnOnce() -> T) -> T {
     use crate::game::server_side::lan_mobs::FORCE_GUEST_VIEW_LOAN;
     struct RestoreMode(bool);
@@ -2533,7 +2329,6 @@ fn with_forced_guest_views<T>(forced: bool, run: impl FnOnce() -> T) -> T {
     run()
 }
 
-#[inline(always)]
 fn guest_packet_bodies(rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>) -> Vec<Vec<u8>> {
     use sunrise_sim::lan::Out;
     rx.try_iter()
@@ -2545,7 +2340,6 @@ fn guest_packet_bodies(rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>) ->
         .collect()
 }
 
-#[inline(always)]
 fn parked_guest_state(
     g: &sunrise_sim::lan::guest::Guest,
     record: &crate::game::server_side::PlayerRecord,
@@ -2810,7 +2604,6 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
     });
 }
 
-#[inline(always)]
 fn assert_guest_resume_pair(
     case: &str,
     expected_loans: usize,
@@ -3633,5 +3426,144 @@ fn parked_guest_collection_reads_later_guests_after_the_earlier_turn() {
                 });
             }
         });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn ordered_body_pairing_preserves_first_turn_clocks() {
+    use sunrise_core::position::BlockPos;
+    use sunrise_protocol::{buf::Reader, packets::play::Clientbound};
+    use sunrise_sim::lan::{Out, playerdata::ints_uuid};
+
+    with_schedule(|game, lp, _| {
+        let old_at = [2.5, 100.0, 2.5];
+        game.add_primed_tnt(lp, BlockPos::new(2, 100, 2), 0.0, 80, None, None);
+        let old = lp.common.lv.entities.tnts[0].core.id;
+        let old_uuid = [31, 32, 33, 34];
+        lp.common.lv.persist.uuids.insert(old, old_uuid);
+        let sand = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:sand")
+            .unwrap();
+        let fall_at = [5.5, 100.0, 2.5];
+        let falling = game
+            .spawn_falling_block_entity(
+                lp,
+                sand,
+                Vec3::new(fall_at[0], fall_at[1], fall_at[2]),
+                Vec3::ZERO,
+                true,
+                Default::default(),
+            )
+            .unwrap();
+
+        game.tick_world(lp, false).unwrap();
+        assert_eq!(lp.common.lv.entities.tnts[0].fuse, 80);
+        assert_eq!(lp.common.lv.entities.falling[0].age, 0);
+        assert!(lp.common.lv.persist.uuids.get(&falling).is_none());
+
+        let rx = crate::game::server_side::lan::world_spawn_sync_tests::host_for(game, lp);
+        let mut guest_key = None;
+        game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+            g.dimension = Dim::Overworld.id().into();
+            g.center = Some((0, 0));
+            g.sent_chunks.insert((0, 0));
+            guest_key = Some(g.player);
+        });
+        game.server
+            .players
+            .get_mut(guest_key.unwrap())
+            .unwrap()
+            .body_parts()
+            .body
+            .set_position(old_at);
+        let late_at = [8.5, 100.0, 2.5];
+        let late = id(summon(
+            game,
+            lp,
+            "minecraft:tnt",
+            late_at[0],
+            late_at[2],
+            "{fuse:80s,UUID:[I;51,52,53,54]}",
+        ));
+
+        const FALLING_UUID: [i32; 4] = [-67292236, -1226554377, -1557423164, 1502284904];
+        sunrise_sim::save::with_test_uuid_counter(0x5EED_5EED_5EED_5EED, || {
+            game.tick_world(lp, true).unwrap();
+            assert_eq!(
+                sunrise_sim::save::random_uuid(),
+                [657098037, 723603407, -1403446301, -1901273111]
+            );
+        });
+        let mut pairs = Vec::new();
+        let mut packet_ids = Vec::new();
+        for out in rx.try_iter() {
+            let bodies = match out {
+                Out::Packet(body) => vec![body],
+                Out::Packets(bodies) => bodies,
+                Out::Disconnect(_) => Vec::new(),
+            };
+            for body in bodies {
+                let mut reader = Reader::new(&body);
+                let packet = Clientbound::decode(reader.varint().unwrap(), reader.rest()).unwrap();
+                match packet {
+                    Clientbound::BundleDelimiter(_) => packet_ids.push(0),
+                    Clientbound::AddEntity(add) => {
+                        packet_ids.push(add.id);
+                        if [old, falling, late].contains(&(add.id as u32)) {
+                            pairs.push(add);
+                        }
+                    }
+                    Clientbound::SetEntityData(meta) => packet_ids.push(meta.id),
+                    _ => {}
+                }
+            }
+        }
+
+        assert_eq!(
+            pairs.iter().map(|a| a.id as u32).collect::<Vec<_>>(),
+            [old, late, falling]
+        );
+        assert!(
+            packet_ids
+                .windows(4)
+                .any(|w| w == [0, falling as i32, falling as i32, 0])
+        );
+        let find = |id| {
+            let mut adds = pairs.iter().filter(|a| a.id == id as i32);
+            let a = adds.next().expect("body should pair");
+            assert!(adds.next().is_none());
+            a
+        };
+        assert_eq!(find(old).uuid, ints_uuid(old_uuid));
+        assert_eq!(find(falling).uuid, ints_uuid(FALLING_UUID));
+        assert_eq!(
+            lp.common.lv.persist.uuids.get(&falling),
+            Some(&FALLING_UUID)
+        );
+        assert_eq!(find(late).uuid, ints_uuid([51, 52, 53, 54]));
+        assert_eq!(find(falling).data, sand.0 as i32);
+        let old_moved = [2.5, 100.0 + (f64::from(0.2f32) - 0.04), 2.48];
+        assert_eq!(
+            lp.common.lv.entities.tnts[0].core.position.components(),
+            old_moved
+        );
+        assert_eq!(find(old).position, old_moved);
+        assert_eq!(
+            lp.common.lv.entities.falling[0].core.position.components(),
+            [5.5, 99.96, 2.5]
+        );
+        assert_eq!(find(falling).position, [5.5, 99.96, 2.5]);
+        assert_eq!(find(late).position, late_at);
+        assert_ne!(
+            lp.common.lv.entities.tnts[1].core.position.components(),
+            late_at
+        );
+        assert_eq!(lp.common.lv.entities.tnts[0].fuse, 79);
+        assert_eq!(lp.common.lv.entities.tnts[1].fuse, 79);
+        assert_eq!(lp.common.lv.entities.falling[0].age, 1);
     });
 }

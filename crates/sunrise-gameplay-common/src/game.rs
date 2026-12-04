@@ -1656,7 +1656,6 @@ pub struct CommonGame<'a> {
     pub scratch_slot: Option<ItemStack>,
     /// Minecraft.pause: a single-player screen that pauses the game is open.
     pub pause: bool,
-    pub previous: Instant,
     pub ticks: u64,
     /// What ends the game with an error; kept as it is, so main can tell a debug crash.
     pub error: Option<Box<dyn std::error::Error>>,
@@ -1681,9 +1680,6 @@ pub struct CommonGame<'a> {
     pub hand: Hand,
     /// This game's world is autosaving this tick (`MinecraftServer.isSaving`).
     pub autosaving: bool,
-    /// `Minecraft`'s attack handling, attack clicks since the last tick and
-    /// the attack strength tickers the hand reads.
-    pub clicks: sunrise_sim::first_person_sim::Clicks<Option<ItemStack>>,
     pub flash: u32,
     pub server_items: Option<Arc<Items>>,
     /// The world is superflat (`ServerLevel.isFlat`, for every dimension).
@@ -3820,7 +3816,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         } else {
             sunrise_command::args::GameMode::Survival
         };
-        let previous = wp.now;
         let level = wp.level;
         let loop_context = Self::build_loop_context(res, loop_side);
         let tick = wp.tick;
@@ -3835,7 +3830,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let cooldowns = Default::default();
         let experience = Experience::default();
         let swing = Default::default();
-        let clicks = Default::default();
         let dim = Dim::Overworld;
         let portal_player = Default::default();
         let portal_sections = Default::default();
@@ -3951,7 +3945,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             potions,
             scratch_slot: None,
             pause: false,
-            previous,
             ticks: 0,
             error: None,
             level,
@@ -3964,7 +3957,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             creatures,
             hand,
             autosaving: false,
-            clicks,
             flash: 0,
             world_flat: false,
             portal_sections,

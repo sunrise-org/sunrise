@@ -18,34 +18,38 @@ use sunrise_sim::{
     projectiles::{Hit, Projectile},
 };
 
-#[derive(Clone, Copy)]
-#[repr(usize)]
-enum ViewLoan {
-    First,
-    Border,
-    Attachments,
-    PendingEffect,
-    ArmourCallback,
-    Other,
+macro_rules! view_loan_paths {
+    ($($variant:ident => $name:literal),+ $(,)?) => {
+        #[derive(Clone, Copy)]
+        #[repr(usize)]
+        enum ViewLoan {
+            $($variant),+
+        }
+
+        impl ViewLoan {
+            const NAMES: [&'static str; Self::Refused as usize + 1] = [$($name),+];
+        }
+    };
+}
+
+view_loan_paths! {
+    First => "first",
+    Border => "border",
+    Attachments => "attachments",
+    PendingEffect => "pending_effect",
+    ArmourCallback => "armour_callback",
+    Other => "other",
+    Parked => "parked",
+    Refused => "refused",
 }
 
 fn publish_view_counts(counts: impl IntoIterator<Item = u64>) {
     use std::sync::OnceLock;
     use sunrise_perf_format::Counter;
-    static COUNTERS: OnceLock<[Counter; 8]> = OnceLock::new();
+    static COUNTERS: OnceLock<[Counter; ViewLoan::NAMES.len()]> = OnceLock::new();
     let counters = COUNTERS.get_or_init(|| {
         let registry = sunrise_perf_format::counter_registry();
-        [
-            "first",
-            "border",
-            "attachments",
-            "pending_effect",
-            "armour_callback",
-            "other",
-            "parked",
-            "refused",
-        ]
-        .map(|path| registry.counter("mob_guest_views", &[("path", path)]))
+        ViewLoan::NAMES.map(|path| registry.counter("mob_guest_views", &[("path", path)]))
     });
     for (counter, count) in counters.iter().zip(counts) {
         if count != 0 {
@@ -61,6 +65,7 @@ impl ServerGame<'_> {
         self.collect_guest_views::<false>(lp)
     }
 
+    /// Resume from parked state only when it matches the swapped-in actor and the loan has no side effects.
     #[inline(always)]
     pub(in crate::game) fn resume_guest_views(
         &mut self,
@@ -116,7 +121,7 @@ impl ServerGame<'_> {
         parked: bool,
     ) -> GuestViews {
         let mut views = Vec::with_capacity(conns.len());
-        let mut counts = [0; 8];
+        let mut counts = [0; ViewLoan::NAMES.len()];
         for (conn, uuid, moved) in conns {
             let view = if parked {
                 self.project_parked_guest(lp, conn, uuid, moved)
@@ -126,7 +131,7 @@ impl ServerGame<'_> {
             let reason = match view {
                 Ok(view) => {
                     if CAPTURE {
-                        counts[6] += 1;
+                        counts[ViewLoan::Parked as usize] += 1;
                     }
                     views.push((conn, view));
                     continue;
@@ -137,7 +142,11 @@ impl ServerGame<'_> {
             GUEST_VIEW_LOANS.set(GUEST_VIEW_LOANS.get() + 1);
             let lent = self.as_player(lp, conn, |g, lp| g.player_view(lp));
             if CAPTURE {
-                counts[if lent.is_some() { reason as usize } else { 7 }] += 1;
+                counts[if lent.is_some() {
+                    reason as usize
+                } else {
+                    ViewLoan::Refused as usize
+                }] += 1;
             }
             if let Some(Some(v)) = lent {
                 views.push((conn, guest_view(v, uuid, moved)));
@@ -149,6 +158,7 @@ impl ServerGame<'_> {
         views
     }
 
+    /// Read the parked view only when it equals the swapped-in view and a real loan would have no side effects.
     #[expect(
         clippy::needless_arbitrary_self_type,
         reason = "Exclude the helper from replacement without forcing inlining"
@@ -319,68 +329,46 @@ impl ServerGame<'_> {
                 position.z + width,
             ),
         );
-        Ok(PlayerView {
-            position,
-            bounds,
-            eye: [
-                position.x,
-                position.y + f64::from(p.dimensions.eye_height),
-                position.z,
-            ],
-            alive: !p.health.dead_or_dying(),
-            invulnerable: p.invulnerable
-                || p.health.permanently_invulnerable
-                || p.health.invulnerable_time > 0,
-            creative: mode.creative() || mode.spectator(),
-            sneaking: body.presence.sneaking,
-            swimming: p.swimming,
-            look: view_vector(body.yaw, body.pitch),
-            main_hand: if self.common.hand == Hand::Off || play.common.selected == OFFHAND_SLOT {
-                play.common.offhand.as_ref()
-            } else {
-                selected
-            }
-            .map(|s| s.item.clone()),
-            off_hand: play.common.offhand.as_ref().map(|s| s.item.clone()),
-            head: play.common.armor[0].as_ref().map(|s| s.item.clone()),
-            chest: play.common.armor[1].as_ref().map(|s| s.item.clone()),
-            legs: play.common.armor[2].as_ref().map(|s| s.item.clone()),
-            feet: play.common.armor[3].as_ref().map(|s| s.item.clone()),
-            armor_cover: play
-                .common
-                .armor
-                .iter()
-                .filter(|slot| slot.is_some())
-                .count() as f32
-                / 4.0,
-            invisible: play.common.potion_effects.get("invisibility").is_some(),
-            spectator: mode.spectator(),
-            gold_armor: self.piglin_safe_armor(&play.common.armor, |_, tagged| tagged),
-            hurt_by: combat.last_hurt_by.as_ref().and_then(|((id, _), at)| {
-                (self.level_data.game_time - at <= 100).then_some((Who::Mob(*id), *at))
-            }),
-            last_hurt: p.health.last_hurt_mob,
-            velocity: Vec3::new(moved[0], moved[1], moved[2]),
-            yaw: body.yaw,
-            sprinting: body.body.sprinting(),
-            riding: body.vehicle.is_some(),
-            hero: false,
-            effects: play
-                .common
-                .potion_effects
-                .list
-                .iter()
-                .map(|e| e.id)
-                .collect(),
-            uuid: sunrise_sim::lan::playerdata::uuid_ints(uuid),
-            allies: Default::default(),
-            remote: true,
-            sleeping: mode.is_sleeping(),
-            sleep_timer: mode.sleep_timer,
-            passenger: body.vehicle.is_some(),
-            riding_vehicle: body.vehicle,
-            vehicle: body.vehicle.and_then(|id| self.mob_player_vehicle(lp, id)),
-        })
+        Ok(
+            sunrise_gameplay::lan::mob_players::player_view_from_motion!(
+                p,
+                position,
+                bounds,
+                [
+                    position.x,
+                    position.y + f64::from(p.dimensions.eye_height),
+                    position.z,
+                ],
+                play.common.armor,
+                play.common.potion_effects,
+                creative: mode.creative() || mode.spectator(),
+                sneaking: body.presence.sneaking,
+                look: view_vector(body.yaw, body.pitch),
+                main_hand: if self.common.hand == Hand::Off || play.common.selected == OFFHAND_SLOT {
+                    play.common.offhand.as_ref()
+                } else {
+                    selected
+                }
+                .map(|s| s.item.clone()),
+                off_hand: play.common.offhand,
+                spectator: mode.spectator(),
+                gold_armor: self.piglin_safe_armor(&play.common.armor, |_, tagged| tagged),
+                hurt_by: combat.last_hurt_by.as_ref().and_then(|((id, _), at)| {
+                    (self.level_data.game_time - at <= 100).then_some((Who::Mob(*id), *at))
+                }),
+                velocity: Vec3::new(moved[0], moved[1], moved[2]),
+                yaw: body.yaw,
+                sprinting: body.body.sprinting(),
+                hero: false,
+                uuid: sunrise_sim::lan::playerdata::uuid_ints(uuid),
+                allies: Default::default(),
+                remote: true,
+                sleeping: mode.is_sleeping(),
+                sleep_timer: mode.sleep_timer,
+                vehicle_id: body.vehicle,
+                vehicle_view: |id| self.mob_player_vehicle(lp, id),
+            ),
+        )
     }
 
     /// The guest `conn`'s real identity — the uuid its lent view carries and
@@ -710,7 +698,6 @@ impl ServerGame<'_> {
 use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
 
 #[cfg(test)]
-#[inline(always)]
 pub(in crate::game) fn set_pending_guest_view_rotation(
     lp: &mut crate::game::server_side::ServerTurn,
 ) {

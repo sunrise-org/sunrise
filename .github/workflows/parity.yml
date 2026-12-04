@@ -220,9 +220,6 @@ jobs:
             cargo build --locked --profile test -p sunrise-parity-fixtures --features fixtures,client \
               --bin sunrise-parity-fixtures
           fi
-          if grep -q "lab.parity_fixtures(client=False)" "${scripts[@]}"; then
-            cargo build --locked --profile test -p sunrise-parity-fixtures --features fixtures --bin sunrise-parity-fixtures
-          fi
       # The build logs stay private, beside the prepared vanilla data. A failed build shows only what a daily test
       # build shows (tools/ci/ignored_tests.py compile_diagnostics): fixed error headings and tracked locations.
       - name: Show a failed probe build's compiler errors

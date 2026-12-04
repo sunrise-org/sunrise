@@ -2608,6 +2608,12 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
         ]
     }
 
+    fn bounding_box(&self) -> [[f64; 3]; 2] {
+        let b = self.m.bounds();
+        let (lo, hi) = (b.min_position(), b.max_position());
+        [[lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]]
+    }
+
     fn delta_movement(&self) -> [f64; 3] {
         [
             self.m.core.velocity.x,

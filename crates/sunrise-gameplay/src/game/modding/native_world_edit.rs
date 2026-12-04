@@ -1,5 +1,6 @@
 //! Bulk block edits, chunk relighting and chunk resends for server mods.
 use crate::game::ServerGame;
+use crate::game::server_side::levels::Levels;
 use sunrise_level::chunk_streamer::ChunkStreamer;
 use sunrise_level::world::World;
 use sunrise_sim::lan::hub::Hub;
@@ -53,17 +54,12 @@ impl ServerGame<'_> {
         if !self.level_handle_current(lp, level) {
             return Err(ChunkRefusal::Stale);
         }
-        let (world, streaming) = if level.dimension() == lp.common.lv.dim().key() {
-            (&mut lp.common.lv.world, &mut lp.lv.streaming)
-        } else {
-            let parked = self
-                .server
-                .levels
-                .0
-                .home_mut_of(level.dimension_id())
-                .ok_or(ChunkRefusal::Stale)?;
-            (&mut parked.common.world, &mut parked.server.streaming)
-        };
+        let (world, streaming) = select_chunk_level(
+            level,
+            level.dimension() == lp.common.lv.dim().key(),
+            (&mut lp.common.lv.world, &mut lp.lv.streaming),
+            &mut self.server.levels.0,
+        )?;
         Ok((
             world,
             streaming,
@@ -122,5 +118,137 @@ impl ServerGame<'_> {
             streaming.queue_chunk_resend(world, (x, z));
         }
         Ok(())
+    }
+}
+
+#[inline(always)]
+fn select_chunk_level<'a>(
+    level: mod_api::LevelRef,
+    is_active: bool,
+    active: (&'a mut World, &'a mut ChunkStreamer),
+    levels: &'a mut Levels,
+) -> Result<(&'a mut World, &'a mut ChunkStreamer), mod_api::ChunkRefusal> {
+    if is_active {
+        return Ok(active);
+    }
+    let parked = levels
+        .home_mut_of(level.dimension_id())
+        .ok_or(mod_api::ChunkRefusal::Stale)?;
+    Ok((&mut parked.common.world, &mut parked.server.streaming))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::game::native_entity_refs::tests::with_game;
+    use crate::game::native_guest_turn_tests::{add_fixture_guests, open_fixture_hub};
+    use mod_api::{ChunkRefusal, LevelRef, WorldEpoch};
+    use std::sync::Arc;
+    use sunrise_gameplay_common::game::{
+        Dim, execution_role::ExecutionRole,
+        native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
+    };
+    use sunrise_level::chunk::Chunk;
+
+    #[test]
+    #[ignore = "daily"]
+    fn chunk_resolver_selects_the_world_and_streamer_for_each_open_owner() {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let overworld = game.level(lp, Dim::Overworld.id()).unwrap();
+                let nether_id = game.ensure_level_open(lp, Dim::Nether).unwrap();
+                game.run_in_level(lp, nether_id, |game, lp| {
+                    let nether = game.level(lp, Dim::Nether.id()).unwrap();
+                    let registry = game.common.pack.assets.registry;
+                    let air = registry.default_state("minecraft:air").unwrap();
+                    let stone = registry.default_state("minecraft:stone").unwrap();
+                    let netherrack = registry.default_state("minecraft:netherrack").unwrap();
+                    let (cx, cz) = (100, 100);
+                    let (x, y, z) = (1608, 64, 1608);
+
+                    let parked = game
+                        .server
+                        .levels
+                        .0
+                        .home_mut_of(Dim::Overworld.id())
+                        .unwrap();
+                    for (world, streamer, radius) in [
+                        (&mut lp.common.lv.world, &mut lp.lv.streaming, 11),
+                        (&mut parked.common.world, &mut parked.server.streaming, 7),
+                    ] {
+                        world.chunks.insert(
+                            (cx, cz),
+                            Arc::new(Chunk::with_layout(cx, cz, world.shape.column())),
+                        );
+                        streamer.radius = radius;
+                    }
+
+                    let (world, streamer, hub) =
+                        game.resolve_chunk_level_mut(lp, overworld).unwrap();
+                    assert_eq!(streamer.radius, 7);
+                    assert!(hub.is_none());
+                    world.set(x, y, z, stone).unwrap();
+                    assert_eq!(lp.common.lv.dim(), Dim::Nether);
+                    assert_eq!(lp.common.lv.world.block(x, y, z), air);
+
+                    let (world, streamer, hub) = game.resolve_chunk_level_mut(lp, nether).unwrap();
+                    assert_eq!(streamer.radius, 11);
+                    assert!(hub.is_none());
+                    world.set(x, y, z, netherrack).unwrap();
+                    assert_eq!(lp.common.lv.world.block(x, y, z), netherrack);
+                    let parked = game.server.levels.0.home_of(Dim::Overworld.id()).unwrap();
+                    assert_eq!(parked.common.world.block(x, y, z), stone);
+
+                    let stale = LevelRef::new(
+                        WorldEpoch::new(overworld.epoch().get() + 1),
+                        overworld.dimension(),
+                    );
+                    let missing = LevelRef::new(nether.epoch(), Dim::End.key());
+                    assert!(game.level_handle_current(lp, missing));
+                    assert!(matches!(
+                        game.resolve_chunk_level_mut(lp, stale),
+                        Err(ChunkRefusal::Stale)
+                    ));
+                    assert!(matches!(
+                        game.resolve_chunk_level_mut(lp, missing),
+                        Err(ChunkRefusal::Stale)
+                    ));
+
+                    open_fixture_hub(game, lp);
+                    add_fixture_guests(game);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| {
+                            guest.dimension = Dim::Overworld.id().into();
+                            guest.center = Some((cx, cz));
+                            guest.set_address(sunrise_sim::lan::conn::MEMORY_ADDRESS);
+                            guest.sent_chunks.insert((cx, cz));
+                        });
+                    let chunk = mod_api::__private::game::chunk_ref(overworld, [cx, cz]);
+                    assert_eq!(
+                        chunk.resend(&mut crate::game::server_side::ServerAt { g: game, lp }),
+                        Ok(())
+                    );
+                    let parked = game.server.levels.0.home_of(Dim::Overworld.id()).unwrap();
+                    assert!(parked.common.world.chunk_resends.contains_key(&(cx, cz)));
+                    assert!(lp.common.lv.world.chunk_resends.is_empty());
+
+                    let role = std::mem::replace(
+                        &mut game.common.options.execution_role,
+                        ExecutionRole::Client,
+                    );
+                    let refused = matches!(
+                        game.resolve_chunk_level_mut(lp, nether),
+                        Err(ChunkRefusal::Client)
+                    );
+                    game.common.options.execution_role = role;
+                    assert!(refused);
+                })
+                .unwrap();
+            })
+        });
     }
 }

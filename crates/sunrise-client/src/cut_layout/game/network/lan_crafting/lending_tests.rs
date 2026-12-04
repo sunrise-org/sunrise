@@ -498,6 +498,8 @@ fn menu_links_keep_past_sixty_four_and_preserve_order_without_duplicates_or_self
                 STATION,
                 BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:bedrock", 1)); 80]),
             );
+            // Refresh the opener after changing the station's block entity type.
+            let openers = Slots::Block(STATION).block_openers(&lp.common.lv.world, Some(STATION));
             game.server
                 .lan
                 .as_mut()
@@ -506,6 +508,7 @@ fn menu_links_keep_past_sixty_four_and_preserve_order_without_duplicates_or_self
                 .guests
                 .update(0, |guest| {
                     let menu = guest.menu.as_mut().unwrap();
+                    menu.block_openers = openers;
                     menu.size = 80;
                     menu.sent = vec![None; 116];
                     menu.mod_type = Some(&*LONG_MENU_TYPE);

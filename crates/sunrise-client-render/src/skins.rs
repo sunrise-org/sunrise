@@ -5,9 +5,9 @@
 
 pub use sunrise_level::profile_lookup::{
     NameOrId, ProfileInfo, ProfileResolver, Resolve, ResolvedProfile, Signature, TEXTURE_URIS,
-    Textures, base64_decode, cape_location, discovery_texture_uris, location, nbt_text,
-    parse_profile, partial_profile_id, profile_texture_nbt, property_signature, sha1,
-    skin_location, texture_hash, unpack, valid_player_name,
+    Textures, base64_decode, cape_location, discovery_texture_uris, location, parse_profile,
+    partial_profile_id, property_signature, sha1, skin_location, texture_hash, unpack,
+    valid_player_name,
 };
 #[cfg(test)]
 use sunrise_server_profiles_http::ProfileAnswer;

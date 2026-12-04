@@ -57,8 +57,8 @@ pub(crate) mod tests {
                 )));
                 assert!(game.run_command(lp, &format!("summon experience_orb {x} 70 12 {{Value:1}}")));
             }
-            // Existing residents whose spawn packets were already announced.
-            game.server.ordered.announced = sunrise_sim::join_seq::JoinSeq::MAX;
+            // Put all TNT and falling blocks in the early simulation pass.
+            game.server.ordered.late_from = sunrise_sim::join_seq::JoinSeq::MAX;
             lp.lv.chunk_ticking.tickets.update(None);
             game.begin_ordered_ticks(lp);
             game.run_ordered_ticks(lp, sunrise_sim::join_seq::JoinSeq::MAX, false)

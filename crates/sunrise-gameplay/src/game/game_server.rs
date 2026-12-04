@@ -1510,6 +1510,7 @@ impl crate::game::ServerGame<'_> {
         self.write_level_dat_clocks(lp);
     }
 
+    /// Projects live Fire as the low 16 bits in a signed short, as in `Entity.saveWithoutId`.
     pub fn sync_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.sync_world_level_data(lp);
         let body = lp.common.pl.player.as_ref();
@@ -1578,9 +1579,7 @@ impl crate::game::ServerGame<'_> {
             if let sunrise_core::nbt::Tag::Compound(map) = extra {
                 map.insert(
                     "Fire".into(),
-                    sunrise_core::nbt::Tag::Short(
-                        p.fire_ticks.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
-                    ),
+                    sunrise_core::nbt::Tag::Short(p.fire_ticks as i16),
                 );
                 map.insert("Air".into(), sunrise_core::nbt::Tag::Short(p.air as i16));
                 // Entity.saveWithoutId: the `Invulnerable` flag always, its
@@ -3034,6 +3033,238 @@ mod tests {
                     game.with_level_mode(lp, LevelAccessMode::Full, |_, level, _| capture(level));
                 assert_eq!(after.cart_boxes.len(), 1);
             });
+        });
+    }
+}
+
+#[cfg(test)]
+mod player_fire_tests {
+    use crate::game::{
+        commands::{Target, data::DataRef},
+        native_entity_refs::tests::{bind_acting_guest, bind_local_player, with_game_at},
+        native_guest_turn_tests::{give_guest_body, with_guest_body},
+        server_side::ServerTurn,
+    };
+    use sunrise_core::{
+        geometry::Vec3,
+        nbt::{self, Limits, NamedTag, Tag},
+    };
+    use sunrise_protocol::{
+        buf::Reader,
+        ids::play::clientbound::TAG_QUERY,
+        packets::play::{Clientbound, EntityTagQuery, Serverbound},
+    };
+    use sunrise_sim::{
+        lan::{GuestRead, Out, PlayerSender, playerdata},
+        motion::PlayerMotion,
+        save::Level,
+    };
+
+    const FIRE_CASES: [(i32, i16); 9] = [
+        (32_768, -32_768),
+        (-32_769, 32_767),
+        (160, 160),
+        (0, 0),
+        (-20, -20),
+        (32_767, 32_767),
+        (-32_768, -32_768),
+        (i32::MAX, -1),
+        (i32::MIN, 0),
+    ];
+
+    fn with_fire_test_game(test: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut ServerTurn)) {
+        let root = crate::prepared_test_root::prepared_root(&[
+            sunrise_core::prepared_test_support::SERVER_INPUTS,
+            sunrise_core::prepared_test_support::WORLDGEN_INPUTS,
+        ]);
+        with_game_at(root, |game| game.with_turn(test));
+    }
+
+    fn assert_fire_bytes(bytes: &[u8], ticks: i32, expected: i16) {
+        let header = [2, 0, 4, b'F', b'i', b'r', b'e'];
+        let field = bytes
+            .windows(header.len() + 2)
+            .find(|field| field.starts_with(&header))
+            .expect("short Fire tag");
+        assert_eq!(field[header.len()..], expected.to_be_bytes(), "{ticks}");
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn player_fire_vanilla_owner_save_and_command_keep_the_low_short() {
+        with_fire_test_game(|game, lp| {
+            let at = Vec3::new(8.5, 200.0, 8.5);
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+            bind_local_player(game, lp, 1, 1);
+            for (ticks, expected) in FIRE_CASES {
+                lp.common
+                    .pl
+                    .player
+                    .as_mut()
+                    .unwrap()
+                    .set_remaining_fire_ticks(ticks);
+                game.sync_level(lp);
+                let saved = game.level.player_tag(&Default::default());
+                assert_eq!(saved.get("Fire"), Some(&Tag::Short(expected)), "{ticks}");
+                let bytes = nbt::write_named(
+                    &NamedTag {
+                        name: "".into(),
+                        tag: saved,
+                    },
+                    Limits::saved(),
+                )
+                .unwrap();
+                assert_fire_bytes(&bytes, ticks, expected);
+
+                let saved = nbt::read_named(&bytes, Limits::saved()).unwrap().0.tag;
+                let mut level = Level::default();
+                level.read_player(&saved);
+                level.player_extra = Some(saved);
+                let mut reloaded = PlayerMotion::new(game.motion, at);
+                reloaded.load_saved_state_once(&mut true, &level).unwrap();
+                assert_eq!(reloaded.fire_ticks, i32::from(expected), "{ticks}");
+                let inspected = game.data_of(lp, &DataRef::Entity(Target::Player)).unwrap();
+                assert_eq!(
+                    inspected.get("Fire"),
+                    Some(&Tag::Short(expected)),
+                    "{ticks}"
+                );
+            }
+        });
+    }
+
+    fn with_tag_query_guest(
+        test: impl FnOnce(
+            &mut crate::game::ServerGame<'_>,
+            &mut ServerTurn,
+            &std::sync::mpsc::Receiver<Out>,
+        ),
+    ) {
+        with_fire_test_game(|game, lp| {
+            let at = Vec3::new(8.5, 200.0, 8.5);
+            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+            let forged = game.server.players.forged_actor();
+            forged.conn = Some(2);
+            forged.entity = Some(2);
+            forged.name = Some("FireWitness".into());
+            forged.uuid = Some(2);
+            bind_acting_guest(game, lp);
+            *game.server.players.forged_actor() = Default::default();
+            lp.common.pl.player = None;
+
+            let (tx, rx) = std::sync::mpsc::channel();
+            let host = game.server.lan.as_mut().unwrap();
+            host.hub.guests.update(0, |guest| {
+                guest.sender = PlayerSender::new(tx, Default::default());
+                guest.loaded = true;
+            });
+            let key = host.hub.guests[0].player;
+            game.server.players.get_mut(key).unwrap().server.permission = 2;
+            let body = PlayerMotion::new(game.motion, at);
+            give_guest_body(game, 2, body, false);
+            game.reset_entity_residency(lp);
+
+            test(game, lp, &rx);
+        });
+    }
+
+    fn query_entity(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        rx: &std::sync::mpsc::Receiver<Out>,
+        entity: i32,
+    ) -> Tag {
+        game.lan_guest_packet(
+            lp,
+            2,
+            Serverbound::EntityTagQuery(EntityTagQuery {
+                transaction: 1,
+                entity,
+            }),
+        );
+        let response = rx
+            .try_iter()
+            .find_map(|out| {
+                let Out::Packet(body) = out else {
+                    return None;
+                };
+                let mut reader = Reader::new(&body);
+                if reader.varint().unwrap() != TAG_QUERY {
+                    return None;
+                }
+                match Clientbound::decode_reader(TAG_QUERY, reader).unwrap() {
+                    Clientbound::TagQuery(response) => Some(response),
+                    _ => unreachable!(),
+                }
+            })
+            .expect("debug tag response");
+        assert_eq!(response.transaction, 1);
+        response.tag
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn player_fire_vanilla_guest_live_save_and_tag_query_keep_the_low_short() {
+        with_tag_query_guest(|game, lp, rx| {
+            for (ticks, expected) in FIRE_CASES {
+                with_guest_body(game, 2, |parts| {
+                    parts
+                        .body
+                        .motion_mut()
+                        .unwrap()
+                        .set_remaining_fire_ticks(ticks);
+                });
+                let host = game.server.lan.as_ref().unwrap();
+                let read = GuestRead::of(host.hub.guest(2).unwrap(), &game.server.players)
+                    .expect("the guest's record is home");
+                let saved = playerdata::player_tag(
+                    read.row,
+                    read.player,
+                    read.body,
+                    read.progress,
+                    read.mode,
+                    &Default::default(),
+                );
+                assert_eq!(saved.get("Fire"), Some(&Tag::Short(expected)), "{ticks}");
+                let tag = query_entity(game, lp, rx, 2);
+                assert_eq!(tag.get("Fire"), Some(&Tag::Short(expected)), "{ticks}");
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn mob_fire_vanilla_command_and_tag_query_keep_the_low_short() {
+        with_tag_query_guest(|game, lp, rx| {
+            crate::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
+                game,
+                lp,
+                sunrise_core::position::ChunkPos::new(0, 0),
+            );
+            let Some(Target::Mob(id)) = game
+                .summon_with_nbt(lp, "minecraft:cow", [8.5, 200.0, 8.5], "{}")
+                .unwrap()
+            else {
+                panic!("expected a resident cow");
+            };
+            for (ticks, expected) in FIRE_CASES.into_iter().chain([(40_000, -25_536)]) {
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter_mut()
+                    .find(|mob| mob.core.id == id)
+                    .unwrap()
+                    .fire_ticks = ticks;
+                let inspected = game.data_of(lp, &DataRef::Entity(Target::Mob(id))).unwrap();
+                assert_eq!(
+                    inspected.get("Fire"),
+                    Some(&Tag::Short(expected)),
+                    "{ticks}"
+                );
+                let queried = query_entity(game, lp, rx, id as i32);
+                assert_eq!(queried.get("Fire"), Some(&Tag::Short(expected)), "{ticks}");
+            }
         });
     }
 }

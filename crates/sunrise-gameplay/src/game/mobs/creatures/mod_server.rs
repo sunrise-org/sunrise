@@ -5573,66 +5573,44 @@ impl crate::game::ServerGame<'_> {
                 p.position.z + w,
             ),
         );
-        Some(PlayerView {
-            position: p.position,
-            bounds,
-            eye: [
-                p.position.x,
-                p.position.y + f64::from(p.dimensions.eye_height),
-                p.position.z,
-            ],
-            alive: !p.health.dead_or_dying(),
-            invulnerable: p.invulnerable
-                || p.health.permanently_invulnerable
-                || p.health.invulnerable_time > 0,
-            // EntitySelector.NO_CREATIVE_OR_SPECTATOR.
-            creative: lp.common.pl.creative || self.common.spectator(&lp.common),
-            sneaking: self.server_acting_sneak(lp),
-            swimming: p.swimming,
-            look: view_vector(lp.common.pl.yaw, lp.common.pl.pitch),
-            main_hand: self.common.held(&lp.common).map(|s| s.item.clone()),
-            off_hand: lp.common.pl.offhand.as_ref().map(|s| s.item.clone()),
-            head: lp.common.pl.armor[0].as_ref().map(|s| s.item.clone()),
-            chest: lp.common.pl.armor[1].as_ref().map(|s| s.item.clone()),
-            legs: lp.common.pl.armor[2].as_ref().map(|s| s.item.clone()),
-            feet: lp.common.pl.armor[3].as_ref().map(|s| s.item.clone()),
-            armor_cover: lp.common.pl.armor.iter().filter(|a| a.is_some()).count() as f32 / 4.0,
-            invisible: lp.common.pl.potion_effects.get("invisibility").is_some(),
-            spectator: self.common.spectator(&lp.common),
-            gold_armor: self.wearing_gold(lp),
-            hurt_by: self.player_hurt_by(lp),
-            last_hurt: p.health.last_hurt_mob,
-            velocity: p.velocity,
-            yaw: lp.common.pl.yaw,
-            sprinting: p.sprinting,
-            riding: lp.common.pl.riding.is_some(),
-            hero: lp
-                .common
-                .pl
-                .potion_effects
-                .get("hero_of_the_village")
-                .is_some(),
-            effects: lp
-                .common
-                .pl
-                .potion_effects
-                .list
-                .iter()
-                .map(|e| e.id)
-                .collect(),
-            uuid: self.acting_uuid(lp),
-            allies: std::sync::Arc::new(self.player_allies(lp)),
-            remote: false,
-            sleeping: lp.common.pl.sleeping.is_some(),
-            sleep_timer: lp.common.pl.sleep_timer,
-            passenger: lp.common.pl.riding.is_some(),
-            riding_vehicle: lp.common.pl.riding,
-            vehicle: lp
-                .common
-                .pl
-                .riding
-                .and_then(|id| self.mob_player_vehicle(lp, id)),
-        })
+        Some(
+            sunrise_gameplay::lan::mob_players::player_view_from_motion!(
+                p,
+                p.position,
+                bounds,
+                [
+                    p.position.x,
+                    p.position.y + f64::from(p.dimensions.eye_height),
+                    p.position.z,
+                ],
+                lp.common.pl.armor,
+                lp.common.pl.potion_effects,
+                creative: lp.common.pl.creative || self.common.spectator(&lp.common),
+                sneaking: self.server_acting_sneak(lp),
+                look: view_vector(lp.common.pl.yaw, lp.common.pl.pitch),
+                main_hand: self.common.held(&lp.common).map(|s| s.item.clone()),
+                off_hand: lp.common.pl.offhand,
+                spectator: self.common.spectator(&lp.common),
+                gold_armor: self.wearing_gold(lp),
+                hurt_by: self.player_hurt_by(lp),
+                velocity: p.velocity,
+                yaw: lp.common.pl.yaw,
+                sprinting: p.sprinting,
+                hero: lp
+                    .common
+                    .pl
+                    .potion_effects
+                    .get("hero_of_the_village")
+                    .is_some(),
+                uuid: self.acting_uuid(lp),
+                allies: std::sync::Arc::new(self.player_allies(lp)),
+                remote: false,
+                sleeping: lp.common.pl.sleeping.is_some(),
+                sleep_timer: lp.common.pl.sleep_timer,
+                vehicle_id: lp.common.pl.riding,
+                vehicle_view: |id| self.mob_player_vehicle(lp, id),
+            ),
+        )
     }
     #[expect(
         clippy::needless_arbitrary_self_type,

@@ -2,6 +2,10 @@ use super::*;
 use crate::game::server_side::players::{
     Member, ServerPlayersRef, Suspension, turn_body_parts, turn_body_view, turn_mode_view,
 };
+#[cfg(test)]
+use crate::game::server_side::server_lifecycle::interrupted_turn_tests::{
+    Cut as TurnCut, indexed_return_probe, probe as turn_probe,
+};
 use crate::game::server_side::{Players, ServerPlayers, ServerTurn};
 use sunrise_sim::lan::guest::Guest;
 use sunrise_sim::lan::{GuestRead, HealthApply, PlayerBodies as _, PlayerProgress as _};
@@ -518,6 +522,8 @@ impl crate::game::ServerGame<'_> {
                 if fresh {
                     sg.apply_effect_status(lp);
                 }
+                #[cfg(test)]
+                turn_probe(sg, lp, TurnCut::Entry);
                 lp.common.pl.entity_reach = sg.common.interaction_range(
                     &mut lp.common,
                     "minecraft:entity_interaction_range",
@@ -738,6 +744,10 @@ impl crate::game::ServerGame<'_> {
         } else {
             lp.pl.out.cooldowns.clear();
         }
+        #[cfg(test)]
+        turn_probe(self, lp, TurnCut::BeforeBodyReturn);
+        #[cfg(test)]
+        let host = self.server.lan.as_mut().unwrap();
         host.hub.guests[i].residency.extract();
         lp.common.pl.hook.begin_loan();
         // An ender chest the guest opened shows their inventory itself, not a stand-in block entity.
@@ -852,6 +862,8 @@ impl crate::game::ServerGame<'_> {
                     teleport = Some(TurnTeleport::Rider(at, teleported_delta));
                 }
             }
+            #[cfg(test)]
+            indexed_return_probe();
             (stat_events, teleport)
         });
         // The outer player's ender chest comes back, then its boxes into the game's place.
@@ -863,6 +875,10 @@ impl crate::game::ServerGame<'_> {
         );
         let guest_digging =
             lp.pl.digging.is_some() || lp.pl.delayed.is_some() || lp.pl.destroy_pos.is_some();
+        #[cfg(test)]
+        turn_probe(self, lp, TurnCut::BeforePop);
+        #[cfg(test)]
+        let host = self.server.lan.as_mut().unwrap();
         // The outer player's boxes back in the game's place, the guest's in its slot.
         self.server.players.exit(ticket, lp);
         host.hub.guests[i].residency.put_back();
@@ -882,6 +898,8 @@ impl crate::game::ServerGame<'_> {
             None => self.common.resident_entities.local_player.put_back(),
         }
         lp.common.pl.hook.finish_loan();
+        #[cfg(test)]
+        turn_probe(self, lp, TurnCut::AfterPop);
         // Everything below publishes to the clients and the mods, with the turn already restored.
         let post = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             #[cfg(test)]
@@ -934,6 +952,8 @@ impl crate::game::ServerGame<'_> {
                     _ => {}
                 }
             }
+            #[cfg(test)]
+            turn_probe(self, lp, TurnCut::Stats);
             if !stat_events.is_empty()
                 && let Some(name) = self
                     .server

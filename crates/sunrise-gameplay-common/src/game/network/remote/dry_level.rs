@@ -104,6 +104,7 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 yaw: lp.common.pl.yaw,
                 pitch: lp.common.pl.pitch,
                 sneaking,
+                rotation: None,
             },
             item: item.to_owned(),
             can_use_game_master_blocks: self.can_use_game_master_blocks(&lp.common),

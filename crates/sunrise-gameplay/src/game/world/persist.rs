@@ -327,6 +327,28 @@ fn section_order(tag: &Tag) -> u32 {
     })
 }
 
+#[inline(always)]
+fn sort_structure_entity_columns(chunks: &mut [(ChunkKey, Vec<Tag>)]) {
+    // `EntitySectionStorage.forEachAccessibleNonEmptySection` walks signed X, then packed Z and Y.
+    chunks.sort_unstable_by_key(|&((x, z), _)| (x, (z as u32) & 0x3F_FFFF, z));
+}
+
+#[cfg(test)]
+mod structure_entity_order_tests {
+    use super::*;
+
+    #[test]
+    fn section_order_sorts_fixed_columns_with_packed_z_aliases() {
+        let columns = [(1, 0), (0, -1), (0, 1 << 22), (0, 1), (0, 0), (-1, 0)];
+        let mut chunks = columns.map(|key| (key, Vec::new()));
+        sort_structure_entity_columns(&mut chunks);
+        assert_eq!(
+            chunks.map(|(key, _)| key),
+            [(-1, 0), (0, 0), (0, 1 << 22), (0, 1), (0, -1), (1, 0)]
+        );
+    }
+}
+
 fn chunk_of(p: Vec3) -> (i32, i32) {
     ((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4)
 }
@@ -2229,7 +2251,7 @@ impl crate::game::ServerGame<'_> {
     pub fn state_from_nbt(&self, tag: &Tag) -> Option<BlockStateId> {
         entity_nbt::state_from_nbt(self.common.pack.assets.registry, tag)
     }
-    /// World-save snapshots, optionally removing the entities as their chunks unload.
+    /// `PersistentEntitySectionManager.storeChunkSections`: save each column by section and then by entry order.
     pub fn entity_chunks(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2254,17 +2276,16 @@ impl crate::game::ServerGame<'_> {
     ) -> (Vec<(ChunkKey, Vec<Tag>)>, HashSet<ChunkKey>) {
         use sunrise_sim::join_seq::{JoinSeq, Joined};
         self.eject_player_riders(lp, None);
-        let include_transient = matches!(purpose, EntitySnapshot::Structure);
+        let structure = matches!(purpose, EntitySnapshot::Structure);
         // Each root with its id and join number, ordered once all are in.
         let mut roots: HashMap<ChunkKey, Vec<(u32, JoinSeq, Tag)>> = HashMap::new();
         // Every kind in `entity_lists!` saves itself (`Entity::save_nbt`).
-        self.save_every_entity(lp, keys, &mut roots, include_transient);
+        self.save_every_entity(lp, keys, &mut roots, structure);
         let encode_context = self.attachment_codec_context(lp);
         // Owned, since saving a passenger tree borrows `self` mutably.
         let transient = lp.common.lv.persist.transient.clone();
-        let include = |id, at| {
-            keys.contains(&chunk_of(at)) && (include_transient || !transient.contains(&id))
-        };
+        let include =
+            |id, at| keys.contains(&chunk_of(at)) && (structure || !transient.contains(&id));
         if let Some(d) = lp.common.lv.entities.dragon.as_ref()
             && include(d.id, d.position)
         {
@@ -2507,9 +2528,6 @@ impl crate::game::ServerGame<'_> {
                 roots.entry(key).or_default().push((id, join, tag));
             }
         }
-        // `PersistentEntitySectionManager.storeChunkSections`: section by
-        // section, each in the order its entities entered it. An entity not
-        // yet given an id is not a lookup member: its join stands in.
         let mut out: HashMap<(i32, i32), Vec<Tag>> =
             keys.iter().map(|k| (*k, Vec::new())).collect();
         let refused: HashSet<ChunkKey> = HashSet::new();
@@ -2525,6 +2543,7 @@ impl crate::game::ServerGame<'_> {
                     sunrise_gameplay_common::game::commands_common::target_id(target)
                 })
                 .collect();
+            // An unfiled resident still has its entry sequence from admission.
             let entry = self
                 .common
                 .resident_entities
@@ -2536,6 +2555,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(dest) = out.get_mut(&key) else {
                     continue;
                 };
+                // A root without a residency entry falls back to its storage join sequence.
                 tags.sort_by_cached_key(|(id, join, tag)| {
                     (section_order(tag), entry(*id).unwrap_or(*join))
                 });
@@ -2553,7 +2573,11 @@ impl crate::game::ServerGame<'_> {
             let unloading = keys.difference(&refused).copied().collect();
             self.remove_unloading_entities(lp, &unloading);
         }
-        (out.into_iter().collect(), refused)
+        let mut chunks: Vec<_> = out.into_iter().collect();
+        if structure {
+            sort_structure_entity_columns(&mut chunks);
+        }
+        (chunks, refused)
     }
 
     /// Every chunk that currently holds an in-memory savable entity or kept

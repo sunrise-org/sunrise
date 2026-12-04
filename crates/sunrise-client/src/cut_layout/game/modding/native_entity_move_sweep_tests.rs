@@ -332,10 +332,8 @@ fn every_walk_family_of_the_entity_lists_fires_its_case() {
                 let _ = game.tick_projectiles(lp);
                 game.tick_tridents(lp);
                 lp.lv.chunk_ticking.tickets.update(None);
-                // Existing residents whose spawn packets were already announced
-                // (as the ordered tick's own test sets it): the round's TNT and
-                // falling blocks go in the first pass.
-                game.server.ordered.announced = sunrise_sim::join_seq::JoinSeq::MAX;
+                // Put this round's TNT and falling blocks in the early simulation pass.
+                game.server.ordered.late_from = sunrise_sim::join_seq::JoinSeq::MAX;
                 game.begin_ordered_ticks(lp);
                 game.run_ordered_ticks(lp, sunrise_sim::join_seq::JoinSeq::MAX, false)
                     .unwrap();
