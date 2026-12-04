@@ -1506,7 +1506,7 @@ impl crate::game::ClientGame<'_> {
     /// pack icon atlas patches without touching live widget/target/narration buffers.
     pub(in crate::game) fn discover_screen_widgets(&mut self) -> Vec<widgets::CollectedWidget> {
         let size = self.renderer_framebuffer().unwrap_or([854, 480]);
-        let mut batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
+        let mut batch = HudBatch::for_frame(&self.gui_frame_for(size));
         let prev_room = std::mem::replace(
             &mut self.client.chat_ui.room,
             sunrise_client::hud_kit::room::Room::new(batch.width, batch.height),

@@ -3,7 +3,12 @@ use sunrise_items::creative_catalog::{item_group_key, mod_item_group_key};
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn creative_origin(batch: &HudBatch) -> (f32, f32) {
-        batch.centered_origin(Creative::WIDTH, Creative::HEIGHT)
+        Self::creative_origin_in(batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game) fn creative_origin_in(gui: (f32, f32)) -> (f32, f32) {
+        sunrise_client::window::centered_gui_origin(gui, Creative::WIDTH, Creative::HEIGHT)
     }
 
     /// Directly activate a creative screen widget (page buttons or search box) by its bound
@@ -60,8 +65,8 @@ impl crate::game::ClientGame<'_> {
         else {
             return false;
         };
-        let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let (ox, oy) = Self::creative_origin(&batch);
+        let frame = self.gui_frame_for(size);
+        let (ox, oy) = Self::creative_origin_in(frame.size());
         let (cx, cy) = self.client.cursor;
         // NeoForge's page buttons, when mods add tabs.
         if !sunrise_client::widgets::is_blocking_engine_widget_click()
@@ -103,7 +108,7 @@ impl crate::game::ClientGame<'_> {
             return true;
         }
         if self.creative_inventory_open() {
-            if Self::creative_trash_hovered(&batch, self.client.cursor) {
+            if Self::creative_trash_hovered_in(frame.size(), self.client.cursor) {
                 if self.has_shift_down() {
                     self.common.inventory.fill(None);
                     self.common.armor.fill(None);
@@ -120,7 +125,9 @@ impl crate::game::ClientGame<'_> {
                 self.client.inv_drag = None;
                 self.client.inv_clicks = Default::default();
                 return true;
-            } else if self.slot_at(&batch, cx, cy).is_some() || self.clicked_outside(&batch) {
+            } else if self.slot_at_in(frame.size(), cx, cy).is_some()
+                || self.clicked_outside_in(frame.size())
+            {
                 return self.inventory_press(right);
             }
             return false;
@@ -144,7 +151,8 @@ impl crate::game::ClientGame<'_> {
         {
             return true;
         }
-        if self.slot_at(&batch, cx, cy).is_some() || self.clicked_outside(&batch) {
+        if self.slot_at_in(frame.size(), cx, cy).is_some() || self.clicked_outside_in(frame.size())
+        {
             return self.inventory_press(right);
         }
         false
@@ -264,7 +272,15 @@ impl crate::game::ClientGame<'_> {
         batch: &HudBatch,
         cursor: (f32, f32),
     ) -> bool {
-        let (ox, oy) = Self::creative_origin(batch);
+        Self::creative_trash_hovered_in(batch.size(), cursor)
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn creative_trash_hovered_in(
+        gui: (f32, f32),
+        cursor: (f32, f32),
+    ) -> bool {
+        let (ox, oy) = Self::creative_origin_in(gui);
         let (x, y) = Creative::TRASH_POSITION;
         cursor.0 >= ox + x
             && cursor.0 < ox + x + 16.0

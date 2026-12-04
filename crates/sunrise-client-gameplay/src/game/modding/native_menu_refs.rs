@@ -160,8 +160,8 @@ impl ClientGame<'_> {
         // The framebuffer `Renderer::render` leaves behind while it has the renderer out, so a
         // frame callback reads the boxes too.
         let framebuffer = self.renderer_framebuffer()?;
-        let batch = super::HudBatch::new(framebuffer, self.client.settings.gui_scale_inputs());
-        self.inventory_menu_slot_boxes(menu.fields().window, name, &batch)
+        let frame = self.gui_frame_for(framebuffer);
+        self.inventory_menu_slot_boxes_in(menu.fields().window, name, frame.size())
     }
 
     pub(in crate::game) fn menu_creative_catalog(
@@ -177,8 +177,8 @@ impl ClientGame<'_> {
         if !self.creative_tab_open() {
             return Some(Vec::new());
         }
-        let batch = super::HudBatch::new(framebuffer, self.client.settings.gui_scale_inputs());
-        let (ox, oy) = Self::creative_origin(&batch);
+        let frame = self.gui_frame_for(framebuffer);
+        let (ox, oy) = Self::creative_origin_in(frame.size());
         let shown = self
             .client
             .creative_screen
@@ -191,13 +191,24 @@ impl ClientGame<'_> {
         )
     }
 
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn inventory_menu_slot_boxes(
         &self,
         window: i32,
         name: &str,
         batch: &super::HudBatch,
     ) -> Option<Vec<Option<[f32; 4]>>> {
-        if self.book_covers_menu(batch.width) {
+        self.inventory_menu_slot_boxes_in(window, name, batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn inventory_menu_slot_boxes_in(
+        &self,
+        window: i32,
+        name: &str,
+        gui: (f32, f32),
+    ) -> Option<Vec<Option<[f32; 4]>>> {
+        if self.book_covers_menu(gui.0) {
             return None;
         }
         let kind = self.native_screen_menu_type(window, name);
@@ -212,7 +223,7 @@ impl ClientGame<'_> {
             Some(_) => {}
         }
         let visible = self.slots();
-        let (ox, oy) = self.inventory_origin(batch);
+        let (ox, oy) = self.inventory_origin_in(gui);
         Some(
             (0..)
                 .map_while(slot_id)
@@ -612,6 +623,7 @@ pub mod tests {
             game.client
                 .render_snapshot
                 .set(Some(super::super::RenderSnapshot {
+                    gui_frame: None,
                     framebuffer: [800, 600],
                     prepared_generation: None,
                     staged_prepared_draws: 0,

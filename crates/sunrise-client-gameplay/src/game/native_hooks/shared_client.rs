@@ -189,10 +189,20 @@ impl OpenNativeScreen {
         (ox, oy): (f32, f32),
         (x, y): (f32, f32),
     ) -> mod_api::MenuScreenFrame<'_> {
+        self.frame_in(batch.size(), (ox, oy), (x, y))
+    }
+
+    #[inline(always)]
+    pub(in crate::game) fn frame_in(
+        &self,
+        (w, h): (f32, f32),
+        (ox, oy): (f32, f32),
+        (x, y): (f32, f32),
+    ) -> mod_api::MenuScreenFrame<'_> {
         mod_api::MenuScreenFrame {
             origin: [ox, oy],
             pointer: [x as i32, y as i32],
-            gui_size: [batch.width as i32, batch.height as i32],
+            gui_size: [w as i32, h as i32],
             at: [x - ox, y - oy],
             data: &self.menu.data,
         }

@@ -120,9 +120,14 @@ mod window {
         pub fn from_window(window: &Window) -> Self { Self::new(window.inner_size().into(), 1.0) }
     }
 }
-struct GuiScale { requested: u32, unicode: bool }
 struct Settings;
-impl Settings { fn gui_scale_inputs(&self) -> GuiScale { GuiScale { requested: 2, unicode: false } } }
+impl Settings {
+    fn gui_frame_with_insets(&self, target: [u32; 2], insets: Option<[u32; 4]>) -> window::GuiFrame {
+        window::GuiFrame::from_insets(target, 2, false, insets)
+    }
+}
+#[derive(Clone, Copy)]
+struct RenderSnapshot { gui_frame: Option<window::GuiFrame> }
 struct Config { width: u32, height: u32 }
 struct Renderer { config: Config }
 #[derive(Default)]
@@ -170,12 +175,13 @@ struct ClientState {
     window: (Option<Box<Window>>,), title: (Option<()>,),
     screen_state: (ScreenState,), renderer: (Option<Renderer>,),
     server_packs: (ServerPacks,), command_prompt: (Option<()>,),
-    settings: Settings, lan_acting: Option<u32>,
+    settings: Settings, gui_safe_area: Option<([u32; 2], [u32; 4])>, lan_acting: Option<u32>,
     focused: bool, agent_pointer: bool, mouse: Mouse,
     captured: bool, capture_mode: Option<CursorGrabMode>, regrab_on_refocus: bool, screen: Screen,
     cursor: (f32, f32),
     window_cursor: Option<window::PointerSample>,
     window_pointer_space: std::cell::OnceCell<window::PointerSpace>,
+    render_snapshot: Cell<Option<RenderSnapshot>>,
     unclaimed_window: bool, focus_after_run: Option<bool>, screen_grab: bool,
     os_cursor_hidden: bool,
     unclaimed_modifiers: Option<u8>,
@@ -185,12 +191,13 @@ impl Default for ClientState {
         Self { window: (Some(Box::default()),), title: (None,),
             screen_state: (ScreenState::default(),), renderer: (None,),
             server_packs: (ServerPacks::default(),), command_prompt: (None,),
-            settings: Settings, lan_acting: None,
+            settings: Settings, gui_safe_area: None, lan_acting: None,
             focused: true, agent_pointer: false, mouse: Mouse::default(),
             captured: false, capture_mode: None, regrab_on_refocus: false,
             screen: Screen::Playing,
             cursor: (0.0, 0.0), window_cursor: None,
             window_pointer_space: std::cell::OnceCell::new(),
+            render_snapshot: Cell::new(None),
             unclaimed_window: false,
             focus_after_run: None, screen_grab: false, os_cursor_hidden: false, unclaimed_modifiers: None }
     }
@@ -354,6 +361,17 @@ fn main() {
         assert!(!game.client.captured);
         assert_eq!(game.client.window.0.as_ref().unwrap().at.get(), (500.0, 300.0));
         assert_eq!(game.client.cursor, (250.0, 150.0));
+    }
+    // A capture warp remains at the window centre with a translated GUI.
+    {
+        let mut game = ClientGame::default();
+        game.client.window.0.as_mut().unwrap().size = Some([1000, 600]);
+        game.client.renderer.0 = Some(Renderer { config: Config { width: 1000, height: 600 } });
+        game.client.gui_safe_area = Some(([1000, 600], [32, 16, 12, 20]));
+        game.capture(true);
+        assert!(game.client.captured);
+        assert_eq!(game.client.window.0.as_ref().unwrap().at.get(), (500.0, 300.0));
+        assert_eq!(game.client.cursor, (234.0, 142.0));
     }
     // `--offscreen` shows no window: the grab is the game's own, and the system
     // pointer is never grabbed, warped or hidden.
@@ -529,21 +547,14 @@ fn main() {
                                   method(source, "capture") + "\n" +
                                   method(source, "pointer_space") + "\n" +
                                   method(source, "pointer_projection") + "\n" +
+                                  method(source, "gui_frame_for") + "\n" +
                                   method(source, "set_window_cursor") + "\n" +
                                   method(source, "capture_loaded_world") + "\n" +
                                   method(source, "regrab_on_refocus") + "\n" +
                                   method(source, "internal_grab") + "\n" +
                                   method(source, "claim_window") + "\n" +
                                   method(source, "settle_after_run"))
-        with tempfile.TemporaryDirectory(prefix="sunrise-input-") as folder:
-            folder = Path(folder)
-            rust = folder / "capture.rs"
-            binary = folder / ("capture.exe" if os.name == "nt" else "capture")
-            rust.write_text(fixture, encoding="utf-8")
-            subprocess.run(["rustc", "--edition=2024", str(rust), "-o", str(binary)],
-                           check=True, capture_output=True, text=True, timeout=60)
-            subprocess.run([str(binary)], check=True, capture_output=True, text=True, timeout=10)
-
+        self.run_fixture(fixture, "capture")
 
     @unittest.skipUnless(shutil.which("rustc"), "requires Rust")
     def test_native_mouse_turns_only_during_active_gameplay(self):

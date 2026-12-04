@@ -809,41 +809,66 @@ impl crate::game::ClientGame<'_> {
 
     /// Move the vanilla recipe book origin with the window when mods reserve room.
     pub fn book_origin(&self, batch: &HudBatch) -> (f32, f32) {
-        let (x, y) = self.book_origin_in_place(batch);
-        (x + self.screen_room_offset(batch), y)
+        self.book_origin_in(batch.size())
+    }
+
+    #[inline(always)]
+    pub fn book_origin_in(&self, gui: (f32, f32)) -> (f32, f32) {
+        let (x, y) = self.book_origin_in_place_in(gui);
+        (x + self.screen_room_offset_in(gui), y)
     }
     /// The visible left edge, including the selected tab, of the book beside
     /// the window before room moves it; none while no book is open or it covers the
     /// window of a narrow screen.
     pub fn open_book_left(&self, batch: &HudBatch) -> Option<f32> {
+        self.open_book_left_in(batch.size())
+    }
+
+    #[inline(always)]
+    pub fn open_book_left_in(&self, gui: (f32, f32)) -> Option<f32> {
         if !self.mod_book_open() {
             self.active_book().filter(|b| self.book_open(*b))?;
         }
-        (!self.book_covers_menu(batch.width)).then(|| self.book_origin_in_place(batch).0 - 32.0)
+        (!self.book_covers_menu(gui.0)).then(|| self.book_origin_in_place_in(gui).0 - 32.0)
     }
     /// `book_origin` before the mods' room moves it.
+    #[allow(dead_code)]
     pub(in crate::game) fn book_origin_in_place(&self, batch: &HudBatch) -> (f32, f32) {
+        self.book_origin_in_place_in(batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game) fn book_origin_in_place_in(&self, gui: (f32, f32)) -> (f32, f32) {
         let narrow = if self.native_screen_book().is_some() {
-            self.mod_book_overlay(batch.width)
+            self.mod_book_overlay(gui.0)
         } else {
-            batch.width < NARROW
+            gui.0 < NARROW
         };
         let offset = if narrow { 0.0 } else { 86.0 };
         (
-            ((batch.width - WIDTH) / 2.0).floor() - offset,
-            ((batch.height - HEIGHT) / 2.0).floor(),
+            ((gui.0 - WIDTH) / 2.0).floor() - offset,
+            ((gui.1 - HEIGHT) / 2.0).floor(),
         )
     }
     /// The open book's panel, `[x, y, width, height]` in GUI pixels; none
     /// while the screen has no book or it is closed.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn recipe_book_rect(
         &self,
         batch: &HudBatch,
     ) -> Option<[f32; 4]> {
+        self.recipe_book_rect_in(batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn recipe_book_rect_in(
+        &self,
+        gui: (f32, f32),
+    ) -> Option<[f32; 4]> {
         if !self.mod_book_open() {
             self.active_book().filter(|b| self.book_open(*b))?;
         }
-        let (x, y) = self.book_origin(batch);
+        let (x, y) = self.book_origin_in(gui);
         Some([x, y, WIDTH, HEIGHT])
     }
     /// The green book button's top-left corner.
@@ -853,7 +878,17 @@ impl crate::game::ClientGame<'_> {
         ox: f32,
         batch: &HudBatch,
     ) -> (f32, f32) {
-        let mid = (batch.height / 2.0).floor();
+        self.book_button_pos_in(book, ox, batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game) fn book_button_pos_in(
+        &self,
+        book: BookType,
+        ox: f32,
+        gui: (f32, f32),
+    ) -> (f32, f32) {
+        let mid = (gui.1 / 2.0).floor();
         match book {
             BookType::Crafting if self.common.craft_size == 2 => (ox + 104.0, mid - 22.0),
             BookType::Crafting => (ox + 5.0, mid - 49.0),
@@ -873,16 +908,19 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn swap_index(&self) -> usize {
         (self.client.recipe_ui.0.time / SWAP_TICKS).floor() as usize
     }
+    #[allow(dead_code)]
     pub(in crate::game) fn batch_for_size(&self) -> Option<HudBatch> {
+        self.recipe_book_frame()
+            .map(|frame| HudBatch::for_frame(&frame))
+    }
+
+    #[inline(always)]
+    pub(in crate::game) fn recipe_book_frame(&self) -> Option<sunrise_client::window::GuiFrame> {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(size) = self.client.recipe_ui.0.test_viewport {
-            return Some(HudBatch::new(size, self.client.settings.gui_scale_inputs()));
+            return Some(self.gui_frame_for(size));
         }
-        let r = self.client.renderer.0.as_ref()?;
-        Some(HudBatch::new(
-            [r.config.width, r.config.height],
-            self.client.settings.gui_scale_inputs(),
-        ))
+        self.renderer_gui_frame()
     }
 
     // ---- clicks ----
@@ -912,13 +950,14 @@ impl crate::game::ClientGame<'_> {
         let Some(book_type) = self.active_book() else {
             return false;
         };
-        let Some(batch) = self.batch_for_size() else {
+        let Some(frame) = self.recipe_book_frame() else {
             return false;
         };
+        let gui = frame.size();
         self.ensure_book();
         self.apply_recipe_book_action(
             book_type,
-            &batch,
+            gui,
             action,
             RecipeBookClick {
                 right,
@@ -932,7 +971,7 @@ impl crate::game::ClientGame<'_> {
     fn consume_recipe_book_overlay(
         &mut self,
         book_type: BookType,
-        batch: &HudBatch,
+        gui: (f32, f32),
         overlay_idx: Option<usize>,
         right: bool,
     ) -> bool {
@@ -946,7 +985,7 @@ impl crate::game::ClientGame<'_> {
             let shift = self.shift_down();
             if self.try_place(entry, shift) {
                 self.remember_click(entry);
-                self.close_narrow_book(book_type, batch);
+                self.close_narrow_book_in(book_type, gui);
             }
             return true;
         }
@@ -956,7 +995,7 @@ impl crate::game::ClientGame<'_> {
     fn apply_recipe_book_action(
         &mut self,
         book_type: BookType,
-        batch: &HudBatch,
+        gui: (f32, f32),
         action: crate::game::client_side::screen_widgets::RecipeBookAction,
         click: RecipeBookClick,
     ) -> bool {
@@ -980,7 +1019,7 @@ impl crate::game::ClientGame<'_> {
                 RecipeBookAction::OverlayRecipe(idx) => Some(idx),
                 _ => None,
             };
-            let _ = self.consume_recipe_book_overlay(book_type, batch, idx, right);
+            let _ = self.consume_recipe_book_overlay(book_type, gui, idx, right);
             return true;
         }
         if matches!(action, RecipeBookAction::Toggle) {
@@ -1003,7 +1042,7 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         self.refresh_book_view(book_type);
-        let (xo, yo) = self.book_origin(batch);
+        let (xo, yo) = self.book_origin_in(gui);
         if right && !matches!(action, RecipeBookAction::Slot(_)) {
             return false;
         }
@@ -1091,13 +1130,13 @@ impl crate::game::ClientGame<'_> {
                     let shift = self.shift_down();
                     if self.try_place(entry, shift) {
                         self.remember_click(entry);
-                        self.close_narrow_book(book_type, batch);
+                        self.close_narrow_book_in(book_type, gui);
                     }
                 }
                 true
             }
             RecipeBookAction::OverlayRecipe(overlay_idx) => {
-                self.consume_recipe_book_overlay(book_type, batch, Some(overlay_idx), right)
+                self.consume_recipe_book_overlay(book_type, gui, Some(overlay_idx), right)
             }
         }
     }
@@ -1148,14 +1187,15 @@ impl crate::game::ClientGame<'_> {
         let Some(book_type) = self.active_book() else {
             return false;
         };
-        let Some(batch) = self.batch_for_size() else {
+        let Some(frame) = self.recipe_book_frame() else {
             return false;
         };
+        let gui = frame.size();
         self.ensure_book();
         let cursor = self.client.cursor;
-        let (ox, _) = self.inventory_origin(&batch);
+        let (ox, _) = self.inventory_origin_in(gui);
         // Clicking a crafting slot drops the ghost recipe (`slotClicked`).
-        if let Some(slot) = self.slot_at(&batch, cursor.0, cursor.1)
+        if let Some(slot) = self.slot_at_in(gui, cursor.0, cursor.1)
             && self.is_book_slot(book_type, slot)
         {
             self.client.recipe_ui.0.ghost.clear();
@@ -1166,11 +1206,11 @@ impl crate::game::ClientGame<'_> {
             rect,
             physical: true,
         };
-        let (bx, by) = self.book_button_pos(book_type, ox, &batch);
+        let (bx, by) = self.book_button_pos_in(book_type, ox, gui);
         if inside(cursor, bx, by, 20.0, 18.0) {
             return self.apply_recipe_book_action(
                 book_type,
-                &batch,
+                gui,
                 RecipeBookAction::Toggle,
                 physical_click([bx, by, 20.0, 18.0]),
             );
@@ -1180,12 +1220,12 @@ impl crate::game::ClientGame<'_> {
         }
         // AbstractRecipeBookScreen.mouseClicked: in a narrow window the visible
         // book takes every click, even one it does not use itself.
-        let narrow = batch.width < NARROW;
+        let narrow = gui.0 < NARROW;
         if self.common.spectator() {
             return narrow;
         }
         self.refresh_book_view(book_type);
-        let (xo, yo) = self.book_origin(&batch);
+        let (xo, yo) = self.book_origin_in(gui);
         // The alternatives overlay captures the click first.
         if let Some(overlay) = &self.client.recipe_ui.0.overlay {
             let maxrow = if overlay.entries.len() <= 16 { 4 } else { 5 };
@@ -1198,7 +1238,7 @@ impl crate::game::ClientGame<'_> {
                     })
                 })
                 .flatten();
-            let _ = self.consume_recipe_book_overlay(book_type, &batch, hit, right);
+            let _ = self.consume_recipe_book_overlay(book_type, gui, hit, right);
             return true;
         }
         let pages = self.client.recipe_ui.0.view.buttons.len().div_ceil(20);
@@ -1209,7 +1249,7 @@ impl crate::game::ClientGame<'_> {
             {
                 return self.apply_recipe_book_action(
                     book_type,
-                    &batch,
+                    gui,
                     RecipeBookAction::PageForward,
                     physical_click([xo + 93.0, yo + 137.0, 12.0, 17.0]),
                 );
@@ -1218,7 +1258,7 @@ impl crate::game::ClientGame<'_> {
             {
                 return self.apply_recipe_book_action(
                     book_type,
-                    &batch,
+                    gui,
                     RecipeBookAction::PageBackward,
                     physical_click([xo + 38.0, yo + 137.0, 12.0, 17.0]),
                 );
@@ -1240,7 +1280,7 @@ impl crate::game::ClientGame<'_> {
             if inside(cursor, x, y, 25.0, 25.0) {
                 return self.apply_recipe_book_action(
                     book_type,
-                    &batch,
+                    gui,
                     RecipeBookAction::Slot(n),
                     physical_click([x, y, 25.0, 25.0]),
                 );
@@ -1257,7 +1297,7 @@ impl crate::game::ClientGame<'_> {
             if magnifier || inside(cursor, rect[0], rect[1], rect[2], rect[3]) {
                 return self.apply_recipe_book_action(
                     book_type,
-                    &batch,
+                    gui,
                     RecipeBookAction::Search,
                     physical_click(rect),
                 );
@@ -1268,7 +1308,7 @@ impl crate::game::ClientGame<'_> {
         if inside(cursor, xo + 110.0, yo + 12.0, 26.0, 16.0) {
             return self.apply_recipe_book_action(
                 book_type,
-                &batch,
+                gui,
                 RecipeBookAction::Filter,
                 physical_click([xo + 110.0, yo + 12.0, 26.0, 16.0]),
             );
@@ -1280,7 +1320,7 @@ impl crate::game::ClientGame<'_> {
             if inside(cursor, x, y, 35.0, 27.0) {
                 return self.apply_recipe_book_action(
                     book_type,
-                    &batch,
+                    gui,
                     RecipeBookAction::Tab(n),
                     physical_click([x, y, 35.0, 27.0]),
                 );
@@ -1425,20 +1465,20 @@ impl crate::game::ClientGame<'_> {
             return self.mod_book_targets();
         }
         use sunrise_client::widgets::{Kind, Target};
-        let (Some(book_type), Some(batch)) = (self.active_book(), self.batch_for_size()) else {
+        let (Some(book_type), Some(frame)) = (self.active_book(), self.recipe_book_frame()) else {
             return Vec::new();
         };
         let button = |rect| Target {
             rect,
             kind: Kind::Button,
         };
-        let (ox, _) = self.inventory_origin(&batch);
-        let (bx, by) = self.book_button_pos(book_type, ox, &batch);
+        let (ox, _) = self.inventory_origin_in(frame.size());
+        let (bx, by) = self.book_button_pos_in(book_type, ox, frame.size());
         let mut out = vec![button([bx, by, 20.0, 18.0])];
         if !self.book_open(book_type) || self.common.spectator() {
             return out;
         }
-        let (xo, yo) = self.book_origin(&batch);
+        let (xo, yo) = self.book_origin_in(frame.size());
         if self.client.recipe_ui.0.overlay.is_none() {
             // The search box is painted by hand: a field, for the pad's keyboard.
             out.push(Target {
@@ -1494,18 +1534,27 @@ impl crate::game::ClientGame<'_> {
     }
     /// The open screen's book for `hasClickedOutside`: (visible, selected tab
     /// hovered); None when the screen has no book.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn recipe_book_area(
         &self,
         batch: &HudBatch,
     ) -> Option<(bool, bool)> {
+        self.recipe_book_area_in(batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn recipe_book_area_in(
+        &self,
+        gui: (f32, f32),
+    ) -> Option<(bool, bool)> {
         if self.native_screen_shown() {
-            return self.mod_book_area(batch);
+            return self.mod_book_area_in(gui);
         }
         let book = self.active_book()?;
         if !self.book_open(book) {
             return Some((false, false));
         }
-        let (xo, yo) = self.book_origin(batch);
+        let (xo, yo) = self.book_origin_in(gui);
         let tabs = &self.client.recipe_ui.0.view.tabs;
         let selected = self.client.recipe_ui.0.tab.unwrap_or(Tab::Search);
         let hovered = tabs.iter().position(|t| *t == selected).is_some_and(|n| {
@@ -1544,8 +1593,14 @@ impl crate::game::ClientGame<'_> {
     /// What the book's click handler does once a recipe was placed: a book
     /// that is not offset next to the menu (`!isOffsetNextToMainGUI`, a window
     /// narrower than `NARROW`) closes with `setVisible(false)`.
+    #[allow(dead_code)]
     pub(in crate::game) fn close_narrow_book(&mut self, book_type: BookType, batch: &HudBatch) {
-        if batch.width >= NARROW {
+        self.close_narrow_book_in(book_type, batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game) fn close_narrow_book_in(&mut self, book_type: BookType, gui: (f32, f32)) {
+        if gui.0 >= NARROW {
             return;
         }
         self.common.level.recipe_book.open[book_type.index()] = false;
@@ -1560,13 +1615,13 @@ impl crate::game::ClientGame<'_> {
         let Some(book_type) = self.active_book() else {
             return false;
         };
-        let Some(batch) = self.batch_for_size() else {
+        let Some(frame) = self.recipe_book_frame() else {
             return false;
         };
-        if !escape_closes_book(batch.width, self.book_open(book_type)) {
+        if !escape_closes_book(frame.size().0, self.book_open(book_type)) {
             return false;
         }
-        self.close_narrow_book(book_type, &batch);
+        self.close_narrow_book_in(book_type, frame.size());
         true
     }
     /// `RecipeBookComponent.tryPlaceRecipe`: false when the click is refused.

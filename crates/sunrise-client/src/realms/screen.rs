@@ -6129,7 +6129,7 @@ impl Screen {
         let cx = (w / 2.0).floor();
         let mid = (h / 2.0).floor();
         let t = crate::lang::get;
-        crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
+        crate::ui::menu_background_full(batch, atlas, w, h, false);
         // Popup underlays and the configure tab strip are part of the active
         // screen's background; report only after their final background paint.
         match &self.subscreen {
@@ -6395,7 +6395,7 @@ impl Screen {
                 // which *replaces* the backup screen: only the logo, the task's title and
                 // the dots show. Nothing of the list may leak through behind them.
                 if restore_job.is_some() || download_task.is_some() {
-                    crate::ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
+                    crate::ui::menu_background_full(batch, atlas, w, h, false);
                     phases(crate::screen_draw::RenderPhase::Background, batch);
                     let top = task_stack_top((w, h));
                     realms_logo(batch, atlas, cx, top);
@@ -8197,7 +8197,7 @@ impl Screen {
                 ..
             }) => {
                 self.draw_main(batch, atlas, cursor, w, h, false);
-                batch.fill(atlas, 0.0, 0.0, w, h, rgba(16, 16, 16, 192));
+                batch.fill_target(atlas, rgba(16, 16, 16, 192));
                 let lines = if message.is_empty() {
                     Vec::new()
                 } else {
@@ -8409,7 +8409,7 @@ impl Screen {
                 // 6 apart and at most 150 wide (`RealmsPopups` picks the title).
                 // `Screen.extractTransparentBackground`: `fillGradient` from
                 // 0xC0101010 to 0xD0101010 down the screen.
-                batch.fill_gradient(atlas, (0.0, 0.0, w, h), 0xC010_1010, 0xD010_1010);
+                batch.fill_gradient_target(atlas, 0xC010_1010, 0xD010_1010);
                 let message = match popup {
                     Popup::Leave(_) => t("mco.configure.world.leave.question.line1"),
                     Popup::ResourcePack { .. } => t("mco.configure.world.resourcepack.question"),

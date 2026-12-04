@@ -735,8 +735,7 @@ impl crate::game::ClientGame<'_> {
         else {
             return false;
         };
-        let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let (ox, oy) = self.inventory_origin(&batch);
+        let (ox, oy) = self.inventory_origin_in(self.gui_frame_for(size).size());
         let local = (self.client.cursor.0 - ox, self.client.cursor.1 - oy);
         if kind == Kind::Merchant && !right && self.merchant_click(local) {
             return true;
@@ -792,9 +791,9 @@ impl crate::game::ClientGame<'_> {
             // A server's trading window: its slots are the server's.
             return false;
         }
-        let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
+        let gui = self.gui_frame_for(size).size();
         let shift = self.has_shift_down();
-        let Some(slot) = self.slot_at(&batch, self.client.cursor.0, self.client.cursor.1) else {
+        let Some(slot) = self.slot_at_in(gui, self.client.cursor.0, self.client.cursor.1) else {
             return true;
         };
         // Every station's clicks (and the brewing stand's) run on the
@@ -920,10 +919,7 @@ impl crate::game::ClientGame<'_> {
         else {
             return handled;
         };
-        let (_, oy) = self.inventory_origin(&HudBatch::new(
-            size,
-            self.client.settings.gui_scale_inputs(),
-        ));
+        let (_, oy) = self.inventory_origin_in(self.gui_frame_for(size).size());
         let y = self.client.cursor.1 - oy;
         // `StonecutterScreen.mouseDragged`.
         if let Some((s, ui)) = self.station_and_ui_mut()

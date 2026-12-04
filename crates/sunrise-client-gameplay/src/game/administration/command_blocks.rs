@@ -186,9 +186,8 @@ impl crate::game::ClientGame<'_> {
         let mid = (w / 2.0).floor();
         // Screen.extractBackground of an isInGameUi screen: the dimmed world,
         // with no blur and no menu background.
-        batch.fill_gradient(
+        batch.fill_gradient_target(
             atlas,
-            (0.0, 0.0, w, h),
             rgba(0x10, 0x10, 0x10, 0xC0),
             rgba(0x10, 0x10, 0x10, 0xD0),
         );
@@ -392,12 +391,12 @@ impl crate::game::ClientGame<'_> {
             .0
             .as_ref()
             .map_or([1, 1], |r| [r.config.width, r.config.height]);
-        let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
+        let (w, h) = self.gui_frame_for(size).size();
         let fallback;
-        let buttons = match self.built_command_block(b.width, b.height) {
+        let buttons = match self.built_command_block(w, h) {
             Some(layout) => &layout.buttons,
             None => {
-                fallback = CommandBlockScreen::buttons(b.width, b.height, s.cart.is_some());
+                fallback = CommandBlockScreen::buttons(w, h, s.cart.is_some());
                 &fallback
             }
         };

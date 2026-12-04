@@ -474,19 +474,30 @@ impl crate::game::ClientGame<'_> {
     /// `getYOrigin`): the build's, or the frame's own arithmetic with no
     /// build yet.
     pub fn inventory_origin(&self, batch: &HudBatch) -> (f32, f32) {
-        match self.built_container(batch) {
+        self.inventory_origin_in(batch.size())
+    }
+
+    #[inline(always)]
+    pub fn inventory_origin_in(&self, gui: (f32, f32)) -> (f32, f32) {
+        match self.built_container_in(gui) {
             Some(layout) => layout.origin,
-            None => self.inventory_origin_unbuilt(batch),
+            None => self.inventory_origin_unbuilt_in(gui),
         }
     }
     /// Recompute the origin when no build holds this size, including the book shift and signed mod offset.
+    #[allow(dead_code)]
     pub(in crate::game) fn inventory_origin_unbuilt(&self, batch: &HudBatch) -> (f32, f32) {
+        self.inventory_origin_unbuilt_in(batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game) fn inventory_origin_unbuilt_in(&self, gui: (f32, f32)) -> (f32, f32) {
         if self.client.screen == Screen::Creative {
-            return Self::creative_origin(batch);
+            return Self::creative_origin_in(gui);
         }
         let width = self.native_screen_width().unwrap_or(176.0);
-        let (x, y) = batch.centered_origin(width, self.screen_height());
-        let x = x + self.recipe_book_shift(batch.width) + self.screen_room_offset(batch);
+        let (x, y) = sunrise_client::window::centered_gui_origin(gui, width, self.screen_height());
+        let x = x + self.recipe_book_shift(gui.0) + self.screen_room_offset_in(gui);
         (x, y)
     }
     /// Whether a quick craft drag takes `slot`
@@ -510,10 +521,15 @@ impl crate::game::ClientGame<'_> {
     /// is the one the frame draws with. None while the recipe book covers the
     /// menu in a narrow window (`AbstractRecipeBookScreen.isHovering`).
     pub fn slot_at(&self, batch: &HudBatch, x: f32, y: f32) -> Option<usize> {
-        if self.book_covers_menu(batch.width) {
+        self.slot_at_in(batch.size(), x, y)
+    }
+
+    #[inline(always)]
+    pub fn slot_at_in(&self, gui: (f32, f32), x: f32, y: f32) -> Option<usize> {
+        if self.book_covers_menu(gui.0) {
             return None;
         }
-        match self.built_container(batch) {
+        match self.built_container_in(gui) {
             Some(layout) => self.first_hovered(
                 layout
                     .slots
@@ -526,17 +542,28 @@ impl crate::game::ClientGame<'_> {
                     })
                     .map(|&(slot, _)| slot),
             ),
-            None => self.slot_at_unbuilt(batch, x, y),
+            None => self.slot_at_unbuilt_in(gui, x, y),
         }
     }
     /// `slot_at` from the game's state alone, without a build.
+    #[allow(dead_code)]
     pub(in crate::game) fn slot_at_unbuilt(
         &self,
         batch: &HudBatch,
         x: f32,
         y: f32,
     ) -> Option<usize> {
-        let (ox, oy) = self.inventory_origin_unbuilt(batch);
+        self.slot_at_unbuilt_in(batch.size(), x, y)
+    }
+
+    #[inline(always)]
+    pub(in crate::game) fn slot_at_unbuilt_in(
+        &self,
+        gui: (f32, f32),
+        x: f32,
+        y: f32,
+    ) -> Option<usize> {
+        let (ox, oy) = self.inventory_origin_unbuilt_in(gui);
         let hits = self.slots().into_iter().filter(|&i| {
             let (sx, sy) = self.slot_position(i);
             // AbstractContainerScreen.isHovering: the 16x16 slot grows by one
