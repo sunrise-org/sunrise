@@ -1,3 +1,2 @@
-# Tests run on the daily lane rather than every push PR; checked against source in CI.
-# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+# Daily-lane tests (PACKAGE TEST TARGET daily REASON; exact sorted libtest identities, checked in CI).
 sunrise-gameplay game::server_side::sculk_server::tests::mob_slots_unwind_restores_active_top_level_and_nested lib daily resources

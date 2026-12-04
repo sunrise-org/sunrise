@@ -30,6 +30,30 @@ pub(in crate::game) use sunrise_gameplay_common::game::side_ops::events::{
     TEST_POSTED_EVENT_ORDER, TEST_POSTED_EVENTS,
 };
 
+#[cfg(test)]
+thread_local! {
+    static GAME_EVENT_FAULT: std::cell::Cell<Option<&'static str>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+struct GameEventFaultGuard;
+
+#[cfg(test)]
+impl GameEventFaultGuard {
+    fn arm(payload: &'static str) -> Self {
+        GAME_EVENT_FAULT.set(Some(payload));
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for GameEventFaultGuard {
+    fn drop(&mut self) {
+        GAME_EVENT_FAULT.set(None);
+    }
+}
+
 /// The sculk block kinds by state id, built once.
 #[derive(Default)]
 pub(in crate::game) struct Tables {
@@ -553,6 +577,10 @@ impl crate::game::ServerGame<'_> {
             let actor_entity = self.server.players.actor_entity();
             let cause = frozen_cause.unwrap_or_else(|| Self::game_event_cause(actor_entity, &ctx));
             let mut cancel = false;
+            #[cfg(test)]
+            if let Some(payload) = GAME_EVENT_FAULT.take() {
+                std::panic::panic_any(payload);
+            }
             self.native_vanilla_game_event(
                 lp,
                 lp.common.lv.dim().id(),
@@ -3411,75 +3439,168 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn mob_slots_unwind_restores_active_top_level_and_nested() {
         use crate::game::native_entity_refs::tests::with_game;
+        use mod_api::{Hooks, ModEntry, VanillaGameEventEvent};
+        use mod_platform::testing::with_mods;
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+        };
         use sunrise_sim::mobs::{Damage, DamageKind};
 
-        with_game(|game| {
-            game.with_turn(|game, lp| {
-                let mob_id = game
-                    .spawn_mob_raw(lp, "minecraft:pig", [0.5, 64.0, 0.5], true)
-                    .expect("pig spawns");
-                assert!(game.server.sculk.active.is_none());
+        struct EventHook {
+            events: Arc<Mutex<Vec<String>>>,
+            panic_next: Arc<AtomicBool>,
+        }
+        #[mod_api::__subscriptions]
+        impl Hooks for EventHook {
+            fn vanilla_game_event(
+                &self,
+                _host: &mut dyn mod_api::ServerHost,
+                event: &mut VanillaGameEventEvent<'_>,
+            ) -> mod_api::Flow {
+                self.events.lock().unwrap().push(event.event.to_string());
+                if self.panic_next.swap(false, Ordering::AcqRel) {
+                    panic!("contained vanilla_game_event hook panic");
+                }
+                mod_api::Flow::Continue
+            }
+        }
 
-                // Top-level unwind clears active and returns backing to pool.
-                let top = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    game.with_mob_sculk_slots(lp, |game, _lp| {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let panic_next = Arc::new(AtomicBool::new(false));
+        let mods = vec![ModEntry::new(
+            "sculk_slot_observer",
+            Box::new(EventHook {
+                events: heard.clone(),
+                panic_next: panic_next.clone(),
+            }),
+        )]
+        .into();
+
+        with_mods(mods, || {
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    let pig_id = game
+                        .spawn_mob_raw(lp, "minecraft:pig", [0.5, 64.0, 0.5], true)
+                        .expect("pig spawns");
+                    let allay_id = game
+                        .spawn_mob_raw(lp, "minecraft:allay", [2.5, 64.0, 0.5], true)
+                        .expect("allay spawns");
+                    assert!(game.server.sculk.active.is_none());
+
+                    // Real VanillaGameEvent hook observes damage events and mod panics are contained cleanly.
+                    lp.common.lv.entities.mobs[0].last_damage =
+                        Some((Damage::of(DamageKind::Generic), 1));
+                    game.tick_mob_sculk_events(lp);
+                    assert_eq!(
+                        heard.lock().unwrap().as_slice(),
+                        ["minecraft:entity_damage"]
+                    );
+                    assert!(game.server.sculk.active.is_none());
+
+                    panic_next.store(true, Ordering::Release);
+                    lp.common.lv.entities.mobs[0].last_damage =
+                        Some((Damage::of(DamageKind::Generic), 2));
+                    game.tick_mob_sculk_events(lp);
+                    assert!(!panic_next.load(Ordering::Acquire));
+                    assert_eq!(
+                        heard.lock().unwrap().as_slice(),
+                        ["minecraft:entity_damage", "minecraft:entity_damage"]
+                    );
+                    assert!(game.server.sculk.active.is_none());
+                    assert!(game.server.sculk.mob_snapshot_scratch.is_empty());
+                    assert!(game.server.sculk.mob_snapshot_scratch.capacity() > 0);
+
+                    // Top-level unwind through tick_mob_sculk_events clears active and restores pooled buffers.
+                    lp.common.lv.entities.mobs[0].last_damage =
+                        Some((Damage::of(DamageKind::Generic), 3));
+                    let top = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let _fault = GameEventFaultGuard::arm("sculk-top-unwind");
+                        game.tick_mob_sculk_events(lp);
+                    }));
+                    let top_err = top.expect_err("top-level tick_mob_sculk_events should unwind");
+                    assert_eq!(top_err.downcast_ref::<&str>(), Some(&"sculk-top-unwind"));
+                    assert!(game.server.sculk.active.is_none());
+                    assert!(game.server.sculk.pool.by_id.is_empty());
+                    assert!(game.server.sculk.pool.listeners.is_empty());
+                    assert_eq!(game.server.sculk.pool.next_entity, 0);
+                    assert!(game.server.sculk.pool.by_id.capacity() > 0);
+                    assert!(game.server.sculk.mob_snapshot_scratch.is_empty());
+                    assert!(game.server.sculk.mob_snapshot_scratch.capacity() > 0);
+
+                    // Nested unwind inside a real outer with_mob_sculk_slots restores the exact outer state.
+                    game.with_mob_sculk_slots(lp, |game, lp| {
+                        let outer = game
+                            .server
+                            .sculk
+                            .active
+                            .as_ref()
+                            .expect("outer scope is active");
+                        let outer_next = outer.next_entity;
+                        let outer_by_id = outer.by_id.clone();
+                        let outer_listeners = outer.listeners.clone();
+                        assert_eq!(outer_by_id.get(&pig_id), Some(&0));
+                        assert_eq!(outer_by_id.get(&allay_id), Some(&1));
+                        assert_eq!(outer_listeners, vec![(1, allay_id)]);
+
+                        // Advance next_entity and mob slots so inner active differs from outer active.
+                        let extra_id = game
+                            .spawn_mob_raw(lp, "minecraft:pig", [4.5, 64.0, 0.5], true)
+                            .expect("extra pig spawns");
+                        assert_ne!(game.server.next_entity, outer_next);
+                        assert!(!outer_by_id.contains_key(&extra_id));
+
+                        lp.common.lv.entities.mobs[0].last_damage =
+                            Some((Damage::of(DamageKind::Generic), 4));
+                        let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            let _fault = GameEventFaultGuard::arm("sculk-nested-unwind");
+                            game.tick_mob_sculk_events(lp);
+                        }));
+                        let nested_err =
+                            nested.expect_err("nested tick_mob_sculk_events should unwind");
                         assert_eq!(
-                            game.server
-                                .sculk
-                                .active
-                                .as_ref()
-                                .and_then(|s| s.by_id.get(&mob_id)),
-                            Some(&0)
+                            nested_err.downcast_ref::<&str>(),
+                            Some(&"sculk-nested-unwind")
                         );
-                        panic!("intentional unwind inside tick_mob_sculk_events");
-                    });
-                }));
-                assert!(top.is_err());
-                assert!(game.server.sculk.active.is_none());
-                assert!(game.server.sculk.pool.by_id.is_empty());
-                assert!(game.server.sculk.pool.listeners.is_empty());
-                assert_eq!(game.server.sculk.pool.next_entity, 0);
-                assert!(game.server.sculk.pool.by_id.capacity() > 0);
+                        let restored = game
+                            .server
+                            .sculk
+                            .active
+                            .as_ref()
+                            .expect("outer scope restored on nested unwind");
+                        assert_eq!(restored.next_entity, outer_next);
+                        assert_eq!(restored.by_id, outer_by_id);
+                        assert_eq!(restored.listeners, outer_listeners);
+                        assert!(game.server.sculk.pool.by_id.is_empty());
+                        assert!(game.server.sculk.pool.listeners.is_empty());
+                        assert_eq!(game.server.sculk.pool.next_entity, 0);
+                        assert!(game.server.sculk.pool.by_id.capacity() > 0);
+                        assert!(game.server.sculk.mob_snapshot_scratch.is_empty());
+                        assert!(game.server.sculk.mob_snapshot_scratch.capacity() > 0);
 
-                // Nested unwind restores the saved outer active scope intact.
-                let mut outer = MobSlots::default();
-                outer.by_id.insert(mob_id, 0);
-                outer.listeners.push((0, mob_id));
-                outer.next_entity = 777;
-                game.server.sculk.active = Some(outer);
-                let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    game.with_mob_sculk_slots(lp, |game, _lp| {
-                        assert_ne!(
-                            game.server.sculk.active.as_ref().map(|s| s.next_entity),
-                            Some(777)
-                        );
-                        panic!("intentional nested unwind inside tick_mob_sculk_events");
+                        // Normal nested exit also preserves the exact outer scope.
+                        lp.common.lv.entities.mobs[0].last_damage =
+                            Some((Damage::of(DamageKind::Generic), 5));
+                        game.tick_mob_sculk_events(lp);
+                        let after_normal = game
+                            .server
+                            .sculk
+                            .active
+                            .as_ref()
+                            .expect("outer scope preserved on normal nested exit");
+                        assert_eq!(after_normal.next_entity, outer_next);
+                        assert_eq!(after_normal.by_id, outer_by_id);
+                        assert_eq!(after_normal.listeners, outer_listeners);
                     });
-                }));
-                assert!(nested.is_err());
-                let restored = game
-                    .server
-                    .sculk
-                    .active
-                    .as_ref()
-                    .expect("outer scope restored on unwind");
-                assert_eq!(restored.next_entity, 777);
-                assert_eq!(restored.by_id.get(&mob_id), Some(&0));
-                assert_eq!(restored.listeners, vec![(0, mob_id)]);
 
-                // Normal nested exit also preserves the outer scope; top-level returns to None.
-                lp.common.lv.entities.mobs[0].last_damage =
-                    Some((Damage::of(DamageKind::Generic), 3));
-                game.tick_mob_sculk_events(lp);
-                assert_eq!(
-                    game.server.sculk.active.as_ref().map(|s| s.next_entity),
-                    Some(777)
-                );
-                game.server.sculk.active = None;
-                lp.common.lv.entities.mobs[0].last_damage =
-                    Some((Damage::of(DamageKind::Generic), 4));
-                game.tick_mob_sculk_events(lp);
-                assert!(game.server.sculk.active.is_none());
+                    // Normal top-level exit returns active to None and restores mob_snapshot_scratch.
+                    assert!(game.server.sculk.active.is_none());
+                    lp.common.lv.entities.mobs[0].last_damage =
+                        Some((Damage::of(DamageKind::Generic), 6));
+                    game.tick_mob_sculk_events(lp);
+                    assert!(game.server.sculk.active.is_none());
+                    assert!(game.server.sculk.mob_snapshot_scratch.is_empty());
+                });
             });
         });
     }

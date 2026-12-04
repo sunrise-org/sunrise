@@ -865,7 +865,7 @@ impl Waypoints {
         }
     }
 
-    /// The moves loop of [`Self::tick_with`] when nobody hid, showed or changed team, row by
+    /// The moves loop of [`Self::tick_with_into`] when nobody hid, showed or changed team, row by
     /// row: a move changes the connections to the player who moved (in every receiver's row)
     /// and that player's own row, and a row reads only itself, its receiver's view and the
     /// players. So each receiver meets the moves in the loop's order on its own, on several
@@ -1251,9 +1251,31 @@ mod tests {
         assert_eq!(team_rgb("reset"), None);
     }
 
+    fn encode_stream(out: &[(u32, C)]) -> Vec<(u32, Vec<u8>)> {
+        out.iter().map(|(c, p)| (*c, p.encode())).collect()
+    }
+
+    fn expected_packet(
+        conn: u32,
+        source: u128,
+        operation: i32,
+        target: WaypointTarget,
+    ) -> (u32, Vec<u8>) {
+        (
+            conn,
+            C::TrackedWaypoint(TrackedWaypoint {
+                operation,
+                id: WaypointId::Uuid(source),
+                style: Icon::default_style(),
+                color: None,
+                target,
+            })
+            .encode(),
+        )
+    }
+
     #[test]
     fn tick_level_into_matches_tick_level_and_allocates_nothing_steady_state() {
-        let mut fresh = Waypoints::default();
         let mut reused = Waypoints::default();
         let mut scratch = TickScratch::default();
         let mut out = Vec::with_capacity(16);
@@ -1261,54 +1283,174 @@ mod tests {
         let a = player(1, 10, [0.5, 64.0, 0.5]);
         let mut b = player(2, 20, [4.5, 64.0, 0.5]);
         let mut c = player(3, 30, [10.5, 64.0, 0.5]);
-        let steps: &[(&[Player], &[(u128, u32)], &[u128], bool)] = &[
-            (&[a.clone(), b.clone()], &[], &[], true),
-            (&[a.clone(), b.clone(), c.clone()], &[], &[], true),
-        ];
-        for &(ps, away, respawned, rule) in steps {
-            let expected = fresh.tick_level(ps, away, respawned, rule);
-            out.clear();
-            reused.tick_level_into(ps, away, respawned, rule, &mut scratch, &mut out);
-            assert_eq!(by_conn(&out), by_conn(&expected));
-        }
 
-        // Duplicate UUID preserves last-entry-wins semantics.
-        let mut dup_b = b.clone();
-        dup_b.position = [5.5, 64.0, 0.5];
-        let dup_slice = [a.clone(), b.clone(), dup_b.clone(), c.clone()];
-        let expected = fresh.tick_level(&dup_slice, &[], &[], true);
+        // Join A and B: B receives A, then A receives B.
+        out.clear();
+        reused.tick_level_into(
+            &[a.clone(), b.clone()],
+            &[],
+            &[],
+            true,
+            &mut scratch,
+            &mut out,
+        );
+        assert_eq!(
+            encode_stream(&out),
+            vec![
+                expected_packet(
+                    20,
+                    1,
+                    waypoint_operation::TRACK,
+                    WaypointTarget::Block([0, 64, 0])
+                ),
+                expected_packet(
+                    10,
+                    2,
+                    waypoint_operation::TRACK,
+                    WaypointTarget::Block([4, 64, 0])
+                ),
+            ]
+        );
+
+        // Join C: C receives A and B in order, then A and B receive C.
+        out.clear();
+        reused.tick_level_into(
+            &[a.clone(), b.clone(), c.clone()],
+            &[],
+            &[],
+            true,
+            &mut scratch,
+            &mut out,
+        );
+        assert_eq!(
+            encode_stream(&out),
+            vec![
+                expected_packet(
+                    30,
+                    1,
+                    waypoint_operation::TRACK,
+                    WaypointTarget::Block([0, 64, 0])
+                ),
+                expected_packet(
+                    30,
+                    2,
+                    waypoint_operation::TRACK,
+                    WaypointTarget::Block([4, 64, 0])
+                ),
+                expected_packet(
+                    10,
+                    3,
+                    waypoint_operation::TRACK,
+                    WaypointTarget::Block([10, 64, 0])
+                ),
+                expected_packet(
+                    20,
+                    3,
+                    waypoint_operation::TRACK,
+                    WaypointTarget::Block([10, 64, 0])
+                ),
+            ]
+        );
+
+        // Duplicate UUID preserves last-entry-wins semantics (first entry would break and emit TRACK [9,64,0]).
+        let mut b_first = b.clone();
+        b_first.position = [9.5, 64.0, 0.5];
+        let mut b_last = b.clone();
+        b_last.position = [5.5, 64.0, 0.5];
+        let dup_slice = [a.clone(), b_first, b_last.clone(), c.clone()];
         out.clear();
         reused.tick_level_into(&dup_slice, &[], &[], true, &mut scratch, &mut out);
-        assert_eq!(by_conn(&out), by_conn(&expected));
-        b = dup_b;
+        assert_eq!(
+            encode_stream(&out),
+            vec![
+                expected_packet(
+                    10,
+                    2,
+                    waypoint_operation::UPDATE,
+                    WaypointTarget::Block([5, 64, 0])
+                ),
+                expected_packet(
+                    30,
+                    2,
+                    waypoint_operation::UPDATE,
+                    WaypointTarget::Block([5, 64, 0])
+                ),
+            ]
+        );
+        b = b_last;
 
-        // Warmed steady-state move tick allocates nothing in tick_level_into.
+        // Warmed steady-state move tick emits exact UPDATE packets with zero allocations.
         b.position = [6.5, 64.0, 0.5];
         let steady_warm = [a.clone(), b.clone(), c.clone()];
-        let expected = fresh.tick_level(&steady_warm, &[], &[], true);
         out.clear();
         reused.tick_level_into(&steady_warm, &[], &[], true, &mut scratch, &mut out);
-        assert_eq!(by_conn(&out), by_conn(&expected));
+        assert_eq!(
+            encode_stream(&out),
+            vec![
+                expected_packet(
+                    10,
+                    2,
+                    waypoint_operation::UPDATE,
+                    WaypointTarget::Block([6, 64, 0])
+                ),
+                expected_packet(
+                    30,
+                    2,
+                    waypoint_operation::UPDATE,
+                    WaypointTarget::Block([6, 64, 0])
+                ),
+            ]
+        );
 
         b.position = [7.5, 64.0, 0.5];
         let steady = [a.clone(), b.clone(), c.clone()];
-        let expected = fresh.tick_level(&steady, &[], &[], true);
         out.clear();
         let ((), counts) = sunrise_threads::allocation_probe::measure(|| {
             reused.tick_level_into(&steady, &[], &[], true, &mut scratch, &mut out);
         });
-        assert_eq!(by_conn(&out), by_conn(&expected));
+        assert_eq!(
+            encode_stream(&out),
+            vec![
+                expected_packet(
+                    10,
+                    2,
+                    waypoint_operation::UPDATE,
+                    WaypointTarget::Block([7, 64, 0])
+                ),
+                expected_packet(
+                    30,
+                    2,
+                    waypoint_operation::UPDATE,
+                    WaypointTarget::Block([7, 64, 0])
+                ),
+            ]
+        );
         assert_eq!(
             counts.calls, 0,
             "steady-state tick_level_into allocated: {counts:?}"
         );
 
-        // Leave, dimension change via away, and respawn match tick_level exactly.
+        // Leave with away connection for B and respawn for C emit exact untracks then C tracking A.
         c.position = [11.5, 64.0, 0.5];
         let after_leave = [a.clone(), c.clone()];
-        let expected = fresh.tick_level(&after_leave, &[(2, 20)], &[3], true);
         out.clear();
         reused.tick_level_into(&after_leave, &[(2, 20)], &[3], true, &mut scratch, &mut out);
-        assert_eq!(by_conn(&out), by_conn(&expected));
+        assert_eq!(
+            encode_stream(&out),
+            vec![
+                expected_packet(20, 1, waypoint_operation::UNTRACK, WaypointTarget::Empty),
+                expected_packet(20, 3, waypoint_operation::UNTRACK, WaypointTarget::Empty),
+                expected_packet(10, 2, waypoint_operation::UNTRACK, WaypointTarget::Empty),
+                expected_packet(30, 2, waypoint_operation::UNTRACK, WaypointTarget::Empty),
+                expected_packet(30, 1, waypoint_operation::UNTRACK, WaypointTarget::Empty),
+                expected_packet(10, 3, waypoint_operation::UNTRACK, WaypointTarget::Empty),
+                expected_packet(
+                    30,
+                    1,
+                    waypoint_operation::TRACK,
+                    WaypointTarget::Block([0, 64, 0])
+                ),
+            ]
+        );
     }
 }

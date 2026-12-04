@@ -3316,6 +3316,25 @@ mod tests {
             });
         });
     }
+
+    #[test]
+    #[ignore = "daily"]
+    fn idle_flat_world_tick_world_allocation_budget() {
+        use crate::game::native_entity_refs::tests::with_game;
+
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                // Warm lazy tables and reusable buffers before measuring one steady-state world tick.
+                game.tick_world(lp, true).unwrap();
+                game.tick_world(lp, true).unwrap();
+                let (result, allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_world(lp, true));
+                result.unwrap();
+                eprintln!("idle_flat_world_tick_world allocs={allocs}");
+                assert!(allocs <= 512, "idle tick_world allocated {allocs}");
+            });
+        });
+    }
 }
 
 #[cfg(test)]
