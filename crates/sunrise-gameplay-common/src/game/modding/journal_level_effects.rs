@@ -4,6 +4,13 @@ use sunrise_core::ticks::TickPriority;
 use sunrise_sim::lan::server_effects::ServerQueuedParticle;
 use sunrise_world::{fluid::FluidKind, level::states::BlockId};
 
+/// The exact source player identity of a deferred `GameEvent`, resolved live at commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeferredGameEventPlayer {
+    Local,
+    Guest(sunrise_sim::lan::PlayerKey),
+}
+
 pub enum PendingWrite {
     BlockTick(super::Dim, BlockPos, BlockId, i32, TickPriority),
     FluidTick(super::Dim, BlockPos, FluidKind, i32, TickPriority),
@@ -39,8 +46,8 @@ pub enum PendingWrite {
         context: sunrise_level::sculk::Context,
         /// The entity id the vanilla game event hook hears as cause, fixed at the call.
         cause: Option<u32>,
-        /// The UUID of the player behind a `Player` source, resolved live at publication.
-        player: Option<u128>,
+        /// The exact player behind a `Player` source, resolved live at publication.
+        player: Option<DeferredGameEventPlayer>,
     },
     EntityEvent {
         level: super::Dim,

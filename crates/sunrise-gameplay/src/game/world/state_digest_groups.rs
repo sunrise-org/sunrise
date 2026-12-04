@@ -1512,7 +1512,7 @@ fn players(
             "attack_shield_xp_delay",
             (lp.pl.attack_ticks, lp.pl.shield_cooldown, lp.pl.xp_delay),
         );
-        row.component("respawn", |h| respawn(h, lp.pl.respawn.live.as_ref()));
+        row.component("respawn", |h| respawn(h, lp.pl.respawn.live().as_ref()));
         row.component("cooldowns", |h| cooldowns(h, &lp.common.pl.cooldowns));
         row.statistics(&lp.common.pl.stats.values);
         row.component("body", |h| player_body(h, p));

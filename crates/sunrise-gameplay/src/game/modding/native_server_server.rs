@@ -1021,7 +1021,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<Option<PlayerRespawnConfig>> {
         let saved = match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => lp.pl.respawn.live.map(|c| c.saved()),
+            PlayerRead::Acting { .. } => lp.pl.respawn.live().map(|c| c.saved()),
             PlayerRead::Guest(guest) => guest.mode.respawn_saved.cloned(),
         };
         let Some((dimension, [x, y, z], yaw, _pitch, forced)) = saved else {

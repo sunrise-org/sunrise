@@ -7,6 +7,8 @@ pub struct ClockId(u32);
 impl ClockId {
     pub const OVERWORLD: ClockId = ClockId(0);
     pub const END: ClockId = ClockId(1);
+    /// Sentinel for a level whose dimension type declares no default clock.
+    pub const NONE: ClockId = ClockId(u32::MAX);
 
     #[inline(always)]
     fn index(self) -> usize {
@@ -94,7 +96,7 @@ impl WorldClocks {
 
     #[inline(always)]
     pub fn total(&self, id: ClockId) -> i64 {
-        self.slots[id.index()].total
+        self.slots.get(id.index()).map_or(0, |slot| slot.total)
     }
 
     #[inline]
@@ -104,7 +106,10 @@ impl WorldClocks {
 
     /// `setTotalTicks`/`addTicks` total write; callers reset `state_mut(id).partial` for `time set` only.
     pub fn set_total(&mut self, id: ClockId, total: i64) {
-        self.slots[id.index()].total = total;
+        let Some(slot) = self.slots.get_mut(id.index()) else {
+            return;
+        };
+        slot.total = total;
         self.epoch = self.epoch.wrapping_add(1);
         self.debug_assert_invariants();
     }

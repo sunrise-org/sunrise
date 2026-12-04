@@ -898,20 +898,11 @@ pub(crate) mod transfer_lifetime_tests {
 #[cfg(test)]
 pub(crate) mod credits_respawn_tests {
 
-    /// Puts `point` in the record as a load does: its saved form and its live one.
+    /// Puts `point` in the record as a load does.
     pub(crate) fn set_respawn_point(
         record: &mut sunrise_gameplay::game::server_side::PlayerRecord,
         point: Option<sunrise_sim::lan::SavedRespawn>,
     ) {
-        record.server.respawn.live = point.as_ref().map(|(dim, pos, yaw, pitch, forced)| {
-            sunrise_gameplay::game::respawn_anchor::RespawnConfig {
-                dim: sunrise_gameplay_common::game::Dim::from_id(dim),
-                pos: *pos,
-                yaw: *yaw,
-                pitch: *pitch,
-                forced: *forced,
-            }
-        });
         record.server.respawn.saved = point;
     }
 
@@ -919,7 +910,7 @@ pub(crate) mod credits_respawn_tests {
     pub(crate) fn respawn_point(
         record: &sunrise_gameplay::game::server_side::PlayerRecord,
     ) -> Option<sunrise_sim::lan::SavedRespawn> {
-        let c = record.server.respawn.live?;
+        let c = record.server.respawn.live()?;
         Some((c.dim.id().to_owned(), c.pos, c.yaw, c.pitch, c.forced))
     }
 

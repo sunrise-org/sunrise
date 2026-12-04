@@ -440,6 +440,8 @@ fn apply_player_fields(
     // flag 7, so a player saved mid-glide (#11193) lands gliding; its next
     // `updateFallFlying` ends the glide if it can't go on.
     body.body.set_fall_flying(level.fall_flying);
+    body.body.set_impulse_grace(level.player_impulse_grace);
+    body.body.set_fall_particles(level.player_fall_particles);
     body.body.set_health(level.health);
     body.carry.saved_absorption = Some(level.absorption);
     body.body.set_food(level.food, level.saturation);

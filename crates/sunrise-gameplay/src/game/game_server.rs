@@ -1535,7 +1535,12 @@ impl crate::game::ServerGame<'_> {
         level.creative = lp.common.pl.creative;
         level.game_mode = mode;
         level.previous_game_mode = lp.common.pl.previous_mode.map(mod_api::GameMode::id);
-        level.spawn = lp.common.pl.spawn.map(|s| [s.x, s.y, s.z]);
+        level.spawn = lp
+            .common
+            .pl
+            .spawn
+            .map(|s| [s.x, s.y, s.z])
+            .or(lp.pl.respawn.legacy_spawn);
         level.respawn_elsewhere = lp.pl.respawn.to_saved();
         level.recipe_book.clone_from(&lp.pl.data.recipe_book);
         level.last_death.clone_from(&lp.pl.data.last_death);
@@ -1903,7 +1908,7 @@ impl crate::game::ServerGame<'_> {
             let moved = lp
                 .pl
                 .respawn
-                .live
+                .live()
                 .is_none_or(|c| (c.dim, c.pos) != (config.dim, config.pos));
             // `canSetSpawn` calls the setter every time, the same bed too (it
             // refreshes the angle).

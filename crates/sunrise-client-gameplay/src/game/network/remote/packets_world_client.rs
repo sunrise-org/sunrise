@@ -253,11 +253,8 @@ impl crate::game::ClientGame<'_> {
                     r.clocks.insert(clock.clock, clock);
                 }
             }
-            self.common
-                .ui
-                .clocks
-                .set_total(lp.common.lv.clock(), r.clock_time(r.default_clock));
         }
+        self.sync_remote_clocks(lp);
     }
     /// `C::SoundEntity`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_sound_entity_packet(

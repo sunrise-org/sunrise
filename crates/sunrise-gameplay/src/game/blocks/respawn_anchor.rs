@@ -31,34 +31,35 @@ pub struct RespawnConfig {
 
 pub use sunrise_sim::lan::SavedRespawn;
 
-/// A player's respawn point as loaded (`saved`), as play changes it (`live`), and the legacy personal `Level.spawn` column.
+/// A player's authoritative respawn point (`saved`) and legacy personal `Level.spawn` column.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RespawnState {
     pub saved: Option<SavedRespawn>,
-    pub live: Option<RespawnConfig>,
     pub legacy_spawn: Option<[f64; 3]>,
 }
 
 impl RespawnState {
-    /// Load: `live = saved.and_then(from_saved)`; `legacy_spawn` = `Level.spawn` when it differs from `world_spawn`.
+    /// Load from saved respawn data and any legacy personal `Level.spawn` differing from `world_spawn`.
     pub(in crate::game) fn loaded(
         saved: Option<SavedRespawn>,
         legacy_spawn: Option<[f64; 3]>,
     ) -> Self {
         Self {
-            live: saved.as_ref().and_then(RespawnConfig::from_saved),
             saved,
             legacy_spawn,
         }
     }
-    /// Save: `RespawnConfig::kept(saved, live)` (a point in a missing level survives unchanged).
-    pub(in crate::game) fn to_saved(&self) -> Option<SavedRespawn> {
-        RespawnConfig::kept(self.saved.clone(), self.live)
+    /// The live point when its dimension currently exists in this server.
+    pub fn live(&self) -> Option<RespawnConfig> {
+        self.saved.as_ref().and_then(RespawnConfig::from_saved)
     }
-    /// Play's write of the live point; `saved` follows, so the sim's save paths read the point to keep.
-    pub(in crate::game) fn set_live(&mut self, live: Option<RespawnConfig>) {
-        self.live = live;
-        self.saved = self.to_saved();
+    /// The saved point to persist (unresolved dimensions survive unchanged).
+    pub(in crate::game) fn to_saved(&self) -> Option<SavedRespawn> {
+        self.saved.clone()
+    }
+    /// Write or clear the authoritative respawn point.
+    pub fn set_live(&mut self, live: Option<RespawnConfig>) {
+        self.saved = live.map(|c| c.saved());
     }
 }
 
@@ -86,7 +87,7 @@ impl RespawnConfig {
     /// The saved point, when this world has its level (`MinecraftServer.getLevel`). A point
     /// in a level the world lacks resolves as no point at all
     /// (`findRespawnPositionAndUseSpawnBlock` falls to `TeleportTransition.createDefault`),
-    /// and the save keeps it as it was ([`Self::kept`]).
+    /// and the save keeps it as it was (`RespawnState::to_saved`).
     pub(in crate::game) fn from_saved(
         (dim, pos, yaw, pitch, forced): &SavedRespawn,
     ) -> Option<Self> {
@@ -97,19 +98,6 @@ impl RespawnConfig {
             pitch: *pitch,
             forced: *forced,
         })
-    }
-    /// What the save keeps of a point once play is done with it: `saved` while play left
-    /// unchanged the point loaded from it (one in a missing level stays as saved), else the
-    /// point play set or cleared.
-    pub(in crate::game) fn kept(
-        saved: Option<SavedRespawn>,
-        now: Option<Self>,
-    ) -> Option<SavedRespawn> {
-        if now == saved.as_ref().and_then(Self::from_saved) {
-            saved
-        } else {
-            now.map(|c| c.saved())
-        }
     }
     pub(in crate::game) fn saved(&self) -> SavedRespawn {
         (
@@ -268,7 +256,7 @@ impl crate::game::ServerGame<'_> {
         let same = lp
             .pl
             .respawn
-            .live
+            .live()
             .is_some_and(|c| c.dim == config.dim && c.pos == config.pos);
         if !same {
             if self.spawn_point_change(lp, lp.common.lv.dim(), Some(pos), false) {
@@ -772,26 +760,14 @@ pub(in crate::game) mod tests {
     #[test]
     fn a_point_in_a_missing_level_resolves_as_none_and_stays_saved() {
         let gone: SavedRespawn = ("example:gone".into(), [4, 70, 4], 90.0, 0.0, false);
-        assert_eq!(RespawnConfig::from_saved(&gone), None);
-        assert_eq!(
-            RespawnConfig::kept(Some(gone.clone()), None),
-            Some(gone.clone())
-        );
+        let mut state = RespawnState::loaded(Some(gone.clone()), None);
+        assert_eq!(state.live(), None);
+        assert_eq!(state.to_saved(), Some(gone));
         let anchor = RespawnConfig::wrapped(Dim::Nether, [1, 40, 1], 0.0, false);
-        assert_eq!(
-            RespawnConfig::kept(Some(gone), Some(anchor)),
-            Some(anchor.saved())
-        );
-        let nether = anchor.saved();
-        assert_eq!(RespawnConfig::from_saved(&nether), Some(anchor));
-        assert_eq!(
-            RespawnConfig::kept(Some(nether.clone()), Some(anchor)),
-            Some(nether.clone())
-        );
-        assert_eq!(
-            RespawnConfig::kept(Some(nether), None),
-            None,
-            "play cleared it"
-        );
+        state.set_live(Some(anchor));
+        assert_eq!(state.live(), Some(anchor));
+        assert_eq!(state.to_saved(), Some(anchor.saved()));
+        state.set_live(None);
+        assert_eq!(state.to_saved(), None, "play cleared it");
     }
 }

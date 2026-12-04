@@ -372,25 +372,52 @@ impl crate::game::ServerGame<'_> {
         pos: [f64; 3],
         ctx: Context,
         cause: Option<u32>,
-        player: Option<u128>,
+        player: Option<
+            sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer,
+        >,
     ) {
-        let Some(uuid) = player else {
+        use sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer;
+        let Some(player) = player else {
             self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
             return;
         };
-        let dim = lp.common.lv.dim().id();
-        let resident = if lp.pl.lan_acting_uuid == Some(uuid) {
-            self.acting_in_level_in_place(lp)
-        } else if let Some(g) = self.native_player_holder(lp, uuid) {
-            g.placed && g.dimension == dim
-        } else {
-            use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
-            uuid == self.native_acting_id(lp)
+        let posted = match player {
+            DeferredGameEventPlayer::Local => {
+                if lp.pl.lan_acting.is_none() && self.native_live_acting_body(lp).is_some() {
+                    self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
+                    true
+                } else {
+                    false
+                }
+            }
+            DeferredGameEventPlayer::Guest(key) => {
+                let dim = lp.common.lv.dim().id();
+                let resident = self.server.lan.as_ref().and_then(|host| {
+                    let g = host
+                        .hub
+                        .guests
+                        .iter()
+                        .find(|g| g.player == key && g.placed && g.dimension == dim)?;
+                    if lp.pl.lan_acting == Some(g.conn) {
+                        self.native_live_acting_body(lp).map(|_| (g.conn, true))
+                    } else {
+                        (!self.parked_guest_read(g).body.death.dead).then_some((g.conn, false))
+                    }
+                });
+                match resident {
+                    Some((_, true)) => {
+                        self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
+                        true
+                    }
+                    Some((conn, false)) => self
+                        .as_player(lp, conn, |game, lp| {
+                            game.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
+                        })
+                        .is_some(),
+                    None => false,
+                }
+            }
         };
-        let posted = resident
-            && self.native_as_player(lp, uuid, |game, lp| {
-                game.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
-            });
         if !posted {
             let ctx = Context {
                 source: None,
@@ -3192,7 +3219,14 @@ pub(in crate::game) mod tests {
                         at,
                         sourced,
                         Some(42),
-                        Some(0xDEAD),
+                        Some(
+                            sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer::Guest(
+                                sunrise_sim::lan::PlayerKey::from_parts(
+                                    0xDEAD,
+                                    std::num::NonZeroU32::MIN,
+                                ),
+                            ),
+                        ),
                     );
                 })
             });

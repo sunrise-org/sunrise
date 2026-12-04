@@ -131,6 +131,8 @@ impl crate::game::ClientGame<'_> {
         sunrise_gameplay_common::game::lan_common::sync::forget_sync_data();
         mod_api::content::crash::clear_detail("Server");
         self.common.clock = Default::default();
+        self.common.ui.clocks = Default::default();
+        self.common.ensure_known_clocks();
         self.common.adv = Default::default();
         lp.common.pl.reset_advancements();
         lp.common.pl.stats = Default::default();
@@ -317,10 +319,7 @@ impl crate::game::ClientGame<'_> {
         r.synced_type = format.synced_type;
         r.dimension = dimension;
         r.resolve_clocks();
-        if replacement.is_none() {
-            let total = r.clock_time(r.default_clock);
-            self.common.ui.clocks.set_total(lp.common.lv.clock(), total);
-        }
+        let sync_now = replacement.is_none();
         r.level = spawn.dimension.clone();
         r.level_key = level_key;
         if new_logical_player {
@@ -356,6 +355,9 @@ impl crate::game::ClientGame<'_> {
         debug_assert!(!same || lp.common.lv.dim() == Dim::from_id(&spawn.dimension));
         self.build_level_environments();
         self.sync_timeline_registries();
+        if sync_now {
+            self.sync_remote_clocks(lp);
+        }
         // ClientPacketListener.handleLogin / handleRespawn: the server's
         // Player.getLastDeathLocation, for the recovery compass.
         self.common.level.last_death = spawn
@@ -379,10 +381,7 @@ impl crate::game::ClientGame<'_> {
             self.clear_remote_projectiles(lp);
             lp.common.lv.entities.dropped.clear();
             self.install_client_world(lp, level.world, Dim::from_id(&spawn.dimension));
-            if let Some(r) = self.client.remote.as_ref() {
-                let total = r.clock_time(r.default_clock);
-                self.common.ui.clocks.set_total(lp.common.lv.clock(), total);
-            }
+            self.sync_remote_clocks(lp);
             if let Some(remote) = self.client.remote.as_ref() {
                 lp.common
                     .lv
@@ -561,6 +560,8 @@ impl crate::game::ClientGame<'_> {
         self.clear_client_level_particles();
         lp.common.lv.entities.orbs.clear();
         lp.common.lv.entities.falling.clear();
+        self.common.ui.clocks = Default::default();
+        self.common.ensure_known_clocks();
         self.reset_client_world_in(lp, 0, Dim::Overworld);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         lp.common
@@ -682,6 +683,8 @@ impl crate::game::ClientGame<'_> {
         lp.common.lv.entities.dropped.clear();
         self.clear_client_level_particles();
         lp.common.lv.entities.falling.clear();
+        self.common.ui.clocks = Default::default();
+        self.common.ensure_known_clocks();
         self.reset_client_world_in(lp, 0, Dim::Overworld);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         lp.common

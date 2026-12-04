@@ -81,6 +81,12 @@ impl Bodyless {
         body.ground.on_ground = self.on_ground;
         body.fall_flying = self.fall_flying;
         body.sprinting = self.sprinting;
+        if let Some(grace) = self.impulse_grace {
+            body.impulse.reset_grace_time = grace;
+        }
+        if let Some(fall_particles) = self.fall_particles {
+            body.spawn_extra_particles_on_fall = fall_particles;
+        }
     }
 }
 
@@ -252,6 +258,25 @@ impl<'a> BodyCell<'a> {
         } else {
             let eaten = &mut self.body.as_mut().expect(NO_BODY).health.food;
             (eaten.food, eaten.saturation) = (food, saturation);
+        }
+    }
+
+    pub fn set_impulse_grace(&mut self, grace: Option<i32>) {
+        if let Some(held) = self.bodyless.as_mut() {
+            held.impulse_grace = grace;
+        } else if let Some(grace) = grace {
+            self.body.as_mut().expect(NO_BODY).impulse.reset_grace_time = grace;
+        }
+    }
+
+    pub fn set_fall_particles(&mut self, fall_particles: Option<bool>) {
+        if let Some(held) = self.bodyless.as_mut() {
+            held.fall_particles = fall_particles;
+        } else if let Some(fall_particles) = fall_particles {
+            self.body
+                .as_mut()
+                .expect(NO_BODY)
+                .spawn_extra_particles_on_fall = fall_particles;
         }
     }
 

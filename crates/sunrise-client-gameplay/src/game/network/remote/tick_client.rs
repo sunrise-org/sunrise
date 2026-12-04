@@ -99,10 +99,29 @@ impl crate::game::ClientGame<'_> {
         for clock in r.clocks.values_mut() {
             let _ = client_level_tick::advance_clock(clock, delta);
         }
-        self.common
-            .ui
-            .clocks
-            .set_total(lp.common.lv.clock(), r.clock_time(r.default_clock));
+        self.sync_remote_clocks(lp);
+    }
+
+    /// Mirrors synced remote overworld and level-default clock totals into `ui.clocks` without clobbering Overworld for clockless dimensions.
+    pub(in crate::game::client_side) fn sync_remote_clocks(
+        &mut self,
+        lp: &crate::game::ClientTurn,
+    ) {
+        let Some(r) = self.client.remote.as_ref() else {
+            return;
+        };
+        if let Some(overworld) = r.overworld_clock {
+            self.common.ui.clocks.set_total(
+                sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
+                r.clock_time(Some(overworld)),
+            );
+        }
+        if let Some(default) = r.default_clock {
+            self.common
+                .ui
+                .clocks
+                .set_total(lp.common.lv.clock(), r.clock_time(Some(default)));
+        }
     }
     /// `ClientPacketListener.tick`'s `LevelLoadTracker.tickClientLoad`: the
     /// player's section is shown once the renderer has its mesh and it is 30%

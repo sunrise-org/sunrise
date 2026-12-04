@@ -1291,7 +1291,7 @@ impl crate::game::ServerGame<'_> {
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let mode = players.mode_view(guest.player).expect(NO_RECORD);
         let config = if self.server.players.actor() == Some(guest.player) {
-            lp.pl.respawn.live
+            lp.pl.respawn.live()
         } else {
             self.server
                 .players
@@ -1299,7 +1299,7 @@ impl crate::game::ServerGame<'_> {
                 .expect(NO_RECORD)
                 .server
                 .respawn
-                .live
+                .live()
         };
         let (dim, target, world_spawn, legacy_personal_point) = if let Some(c) = config {
             let [x, y, z] = c.pos.map(f64::from);

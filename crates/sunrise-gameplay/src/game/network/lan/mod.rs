@@ -71,6 +71,8 @@ pub struct LanHost {
     /// The guest each mob sees as its player, when not the host (game/network/lan_mobs.rs).
     /// Looked up per mob each tick: a fast hasher (never iterated).
     pub mob_players: sunrise_level::fast_hash::FxHashMap<u32, u32>,
+    /// Tracks whether `EntityPoseChange` listeners were active on the prior LAN pass.
+    pub(in crate::game) pose_listeners_active: bool,
     /// An integrated server's owner (game/world/integrated.rs).
     pub owner: Option<Owner>,
     /// The players' locator bars, one waypoint manager per level by
@@ -458,6 +460,7 @@ impl crate::game::ServerGame<'_> {
             broken: Vec::new(),
             mob_state: HashMap::new(),
             mob_players: Default::default(),
+            pose_listeners_active: false,
             owner: None,
             waypoints: Default::default(),
             waypoint_dead: Default::default(),
@@ -3670,10 +3673,19 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
+        let listened = mod_api::__private::listened(mod_api::HookId::EntityPoseChange);
+        {
+            let Some(host) = self.server.lan.as_mut() else {
+                return;
+            };
+            if !listened && !host.pose_listeners_active {
+                return;
+            }
+            host.pose_listeners_active = listened;
+        }
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let listened = mod_api::__private::listened(mod_api::HookId::EntityPoseChange);
         let acting = self.server.players.actor();
         let mut changed = Vec::new();
         for g in host.hub.guests.iter() {
@@ -3894,6 +3906,7 @@ impl LanHost {
             broken: Default::default(),
             mob_state: Default::default(),
             mob_players: Default::default(),
+            pose_listeners_active: false,
             owner: None,
             waypoints: Default::default(),
             waypoint_dead: Default::default(),
@@ -6599,6 +6612,7 @@ pub(in crate::game) mod merchant_packet_tests {
                     broken: Default::default(),
                     mob_state: Default::default(),
                     mob_players: Default::default(),
+            pose_listeners_active: false,
                     owner: None,
                     waypoints: Default::default(),
                     waypoint_dead: Default::default(),

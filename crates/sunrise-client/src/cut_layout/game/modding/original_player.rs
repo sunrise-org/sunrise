@@ -919,15 +919,6 @@ mod tests {
                             record.server.respawn.saved = missing.then(|| {
                                 (Dim::Nether.id().to_owned(), [0, 100, 0], 0.0, 0.0, false)
                             });
-                            record.server.respawn.live = missing.then(|| {
-                                sunrise_gameplay::game::respawn_anchor::RespawnConfig {
-                                    dim: Dim::Nether,
-                                    pos: [0, 100, 0],
-                                    yaw: 0.0,
-                                    pitch: 0.0,
-                                    forced: false,
-                                }
-                            });
                             game.enter_level(lp, Dim::End).unwrap();
                             let player = game.player(lp, 12).unwrap();
                             player

@@ -467,10 +467,15 @@ impl Level {
         Some(level)
     }
     pub fn read_player(&mut self, p: &Tag) {
-        self.player_impulse_grace = None;
-        self.player_fall_particles = None;
         let n = |k: &str| number(p.get(k));
         let f = |k: &str| float(p.get(k));
+        self.player_impulse_grace = n("current_impulse_context_reset_grace_time").map(|v| v as i32);
+        self.player_fall_particles = p
+            .get("spawn_extra_particles_on_fall")
+            .and_then(|t| match t {
+                Tag::Byte(b) => Some(*b != 0),
+                _ => None,
+            });
         self.position = read_doubles::<3>(p.get("Pos"));
         if let Some(r) = read_doubles::<2>(p.get("Rotation")) {
             self.rotation = [r[0] as f32, r[1] as f32];

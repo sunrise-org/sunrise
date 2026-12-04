@@ -654,17 +654,6 @@ impl crate::game::ServerGame<'_> {
             sunrise_gameplay_common::game::transactions::After::PlayerRespawn(conn),
         );
     }
-    /// A clone starts with no respawn point of its own; the copy puts the old one back.
-    fn clear_respawn_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
-        let Some(key) = self.command_guest(conn).map(|g| g.player) else {
-            return;
-        };
-        if self.server.players.actor() == Some(key) {
-            lp.pl.respawn = Default::default();
-        } else if let Some(record) = self.server.players.get_mut(key) {
-            record.server.respawn = Default::default();
-        }
-    }
     /// PlayerList.respawn, after its TeleportTransition and NeoForge's redirect are final.
     pub(in crate::game::server_side) fn place_cloned_player(
         &mut self,
@@ -683,13 +672,14 @@ impl crate::game::ServerGame<'_> {
             let (Some(old), Some(state)) = (players.mode_view(key), players.respawn(key)) else {
                 return;
             };
-            (old.spawn, state.to_saved(), state.live)
+            (old.spawn, state.to_saved(), state.live())
         };
         if let Some(host) = self.server.lan.as_ref()
             && let Some(play) = self.server.players.by_conn_mut(host, conn)
         {
             play.server.inventory_heard = None;
             play.server.level_up_sound = Default::default();
+            play.server.respawn.legacy_spawn = None;
         }
         let keep_inventory_rule = self
             .common
@@ -771,7 +761,6 @@ impl crate::game::ServerGame<'_> {
                 }
             },
             |game, lp| {
-                game.clear_respawn_state(lp, conn);
                 if !copy_spawn {
                     return;
                 }
@@ -795,6 +784,7 @@ impl crate::game::ServerGame<'_> {
                     // Keep the save's legacy point as a literal position, not a block lookup.
                     if let Some(at) = legacy {
                         lp.common.pl.spawn = Some(at);
+                        lp.pl.respawn.legacy_spawn = Some([at.x - 0.5, at.y, at.z - 0.5]);
                         lp.pl.respawn.set_live(None);
                     }
                     // A config in a missing dimension is preserved in the save.
@@ -884,7 +874,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(config) = self.command_guest(conn).and_then(|g| {
                 ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
                     .respawn(g.player)?
-                    .live
+                    .live()
             }) {
                 // PlayerList.respawn uses Level.getBlockState, which loads the saved point's
                 // column to FULL (unless it is outside the level's addressable bounds).

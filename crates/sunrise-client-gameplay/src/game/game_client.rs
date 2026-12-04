@@ -1411,6 +1411,8 @@ impl crate::game::ClientGame<'_> {
         self.client.streaming.paused = true;
         self.abort_abandoned_transactions(lp, 0);
         self.client_clear_entities(lp);
+        self.common.ui.clocks = Default::default();
+        self.common.ensure_known_clocks();
         let dim = lp.common.lv.dim();
         let default_clock = self.dimension_type(lp).default_clock.clone();
         let clock = self.common.ui.clocks.clock_for(default_clock.as_deref());

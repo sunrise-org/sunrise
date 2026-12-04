@@ -55,11 +55,16 @@ impl crate::game::ClientGame<'_> {
         self.client.destroying.clear();
         self.client.mining_crack = None;
         lp.common.pl.mining = None;
-        let default_clock = match self.client.remote.as_ref() {
-            Some(r) => r.dimension.default_clock.clone(),
-            None => self.common.dimension_type_of(dim).default_clock.clone(),
+        let clock = match self.client.remote.as_ref() {
+            Some(r) => match r.dimension.default_clock.clone() {
+                Some(name) => self.common.ui.clocks.clock_for(Some(&name)),
+                None => sunrise_gameplay_common::game::clocks::ClockId::NONE,
+            },
+            None => {
+                let default_clock = self.common.dimension_type_of(dim).default_clock.clone();
+                self.common.ui.clocks.clock_for(default_clock.as_deref())
+            }
         };
-        let clock = self.common.ui.clocks.clock_for(default_clock.as_deref());
         let old = lp
             .common
             .lv

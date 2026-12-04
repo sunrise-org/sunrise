@@ -942,7 +942,7 @@ impl crate::game::ServerGame<'_> {
                 ),
                 canon_stack(lp.common.pl.offhand.as_ref(), game.res.items())
             ));
-            out.push(match lp.pl.respawn.live {
+            out.push(match lp.pl.respawn.live() {
                 Some(c) => format!(
                     "respawn {} {},{},{}",
                     c.dim.id(),

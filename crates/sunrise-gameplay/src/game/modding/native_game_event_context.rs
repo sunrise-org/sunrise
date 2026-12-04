@@ -1,6 +1,6 @@
 use super::commands::Target;
 use sunrise_gameplay_common::game::api_values::TryIntoEngine;
-use sunrise_gameplay_common::game::journal_level_effects::PendingWrite;
+use sunrise_gameplay_common::game::journal_level_effects::{DeferredGameEventPlayer, PendingWrite};
 use sunrise_gameplay_common::game::transactions::After;
 use sunrise_level::sculk::Context;
 
@@ -33,19 +33,33 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         if let Target::Guest(conn) = target {
-            let Some(uuid) = self.command_guest(conn).map(|guest| guest.uuid) else {
+            let Some(key) = self.command_guest(conn).map(|guest| guest.player) else {
                 return false;
             };
-            // Capture inside the guest's own scope so the frozen cause and player name that guest.
-            return self.native_as_player(lp, uuid, |game, lp| {
-                let context = game.player_context(lp, state);
-                game.deliver_game_event(lp, event, at, context, Some(uuid));
-            });
+            // Capture inside that exact guest's turn so cause and identity bind to its body.
+            return self
+                .as_player(lp, conn, |game, lp| {
+                    let context = game.player_context(lp, state);
+                    game.deliver_game_event(
+                        lp,
+                        event,
+                        at,
+                        context,
+                        Some(DeferredGameEventPlayer::Guest(key)),
+                    );
+                })
+                .is_some();
         }
         let (context, player) = match target {
             Target::Player => {
                 let context = self.player_context(lp, state);
-                (context, Some(self.server_acting_id(lp)))
+                let who = match lp.pl.lan_acting {
+                    Some(conn) => self
+                        .command_guest(conn)
+                        .map(|guest| DeferredGameEventPlayer::Guest(guest.player)),
+                    None => Some(DeferredGameEventPlayer::Local),
+                };
+                (context, who)
             }
             Target::Mob(id) => (self.mob_context(lp, id, state), None),
             _ => (self.entity_event_context(lp, entity.id(), state), None),
@@ -61,7 +75,7 @@ impl crate::game::ServerGame<'_> {
         event: &'static str,
         at: [f64; 3],
         context: Context,
-        player: Option<u128>,
+        player: Option<DeferredGameEventPlayer>,
     ) {
         if !self.has_open_transaction() {
             self.post_game_event(lp, event, at, context);
