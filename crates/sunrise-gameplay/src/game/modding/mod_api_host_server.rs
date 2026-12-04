@@ -403,86 +403,388 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn prune_entity_attachments_walks_attachments_with_zero_alloc_when_none_pruned() {
-        use crate::game::native_entity_refs::tests::with_resident_game;
-        use sunrise_core::geometry::Vec3;
-        use sunrise_gameplay_common::game::creatures::SpawnSite;
-        use sunrise_gameplay_common::game::entity_memory::OffLevel;
+        use crate::game::{
+            native_entity_refs::tests::{
+                bind_local_player, prepare_entity_ticking_neighborhood, with_resident_game,
+            },
+            server_side::{lan::LanSettings, lan_actions_server::PlayerRecord},
+        };
+        use std::{
+            collections::HashSet,
+            sync::{
+                Arc,
+                atomic::{AtomicI32, AtomicUsize},
+            },
+        };
+        use sunrise_core::{geometry::Vec3, nbt::parse_snbt, position::ChunkPos};
+        use sunrise_gameplay_common::game::{
+            Dim, FallingBlock,
+            boats_common::Boat,
+            creatures::SpawnSite,
+            dragon_common::{Crystal, Dragon, dragon_part_id},
+            entity_memory::OffLevel,
+            fishing_common::Hook,
+        };
         use sunrise_items::items::ItemStack;
+        use sunrise_protocol::packets::configuration::ClientInformation;
+        use sunrise_sim::{
+            lan::{ActorIdentity, Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig},
+            motion::PlayerMotion,
+        };
 
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                game.spawn_item(
-                    lp,
-                    ItemStack::new("minecraft:stone", 1),
-                    [2.5, 64.0, 2.5],
-                    [0.0; 3],
-                    20,
-                );
-                let live_item = lp.common.lv.entities.dropped.last().unwrap().core.id;
-                let live_mob = game
+                // Park a real mob in the Nether so its entity ID and UUID live in a parked dimension.
+                game.set_root_dim(lp, Dim::Nether).unwrap();
+                assert_eq!(lp.common.lv.dim(), Dim::Nether);
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                let parked_dim_mob = game
                     .spawn_mob(
                         lp,
                         "minecraft:pig",
-                        [4.5, 64.0, 4.5],
+                        [2.5, 64.0, 2.5],
                         true,
                         SpawnSite::Plain,
                     )
                     .unwrap();
-                let off_level_id = 900_001;
-                let parked_dim_id = 900_002;
-                let despawned_id = 900_003;
-
-                lp.common.lv.persist.uuids.insert(live_item, [0, 0, 0, 1]);
-                lp.common.lv.persist.uuids.insert(live_mob, [0, 0, 0, 2]);
-                lp.common
-                    .lv
-                    .persist
-                    .uuids
-                    .insert(off_level_id, [0, 0, 0, 3]);
-                lp.common.lv.persist.off_level.insert(
-                    off_level_id,
-                    OffLevel::Boat(sunrise_gameplay_common::game::boats_common::Boat::new(
-                        off_level_id,
-                        "oak".into(),
-                        Vec3::ZERO,
-                        0.0,
-                    )),
+                if !lp.common.lv.persist.uuids.contains_key(&parked_dim_mob) {
+                    lp.common
+                        .lv
+                        .persist
+                        .uuids
+                        .insert(parked_dim_mob, [0, 0, 1, 1]);
+                }
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
+                assert!(
+                    game.parked_membership_sources(Dim::Nether)
+                        .unwrap()
+                        .entities
+                        .mobs
+                        .iter()
+                        .any(|m| m.core.id == parked_dim_mob)
                 );
-                for id in [live_item, live_mob, off_level_id, parked_dim_id] {
-                    game.common.entity_attachments.entry(id).or_default();
-                }
 
-                // Warm the residency journal drain, then verify zero allocations when nothing is pruned.
-                game.prune_entity_attachments(lp);
-                let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+                let pos = Vec3::new(1.5, 64.0, 1.5);
+                let console_body = Box::new(PlayerMotion::new(game.common.motion, pos));
+                game.with_console_body(lp, console_body, |game, lp| {
+                    let local_player_id = game.take_entity_id();
+                    bind_local_player(game, lp, local_player_id, 0x101);
+                    let local_hook_id = game.take_entity_id();
+                    game.install_fishing_hook(
+                        lp,
+                        Hook::remote(local_hook_id, pos, [10, 11, 12, 13]),
+                    );
+
+                    game.lan_host(
+                        lp,
+                        LanSettings {
+                            port: 0,
+                            guest_commands: false,
+                            force_game_mode: false,
+                        },
+                        NetConfig {
+                            listen: false,
+                            announce: false,
+                            ..NetConfig::lan(0, String::new(), 2)
+                        },
+                        HubConfig {
+                            default_game_mode: 0,
+                            guest_commands: false,
+                            force_game_mode: false,
+                            hardcore: false,
+                            view_distance: 2,
+                            simulation_distance: 2,
+                            allow_flight: true,
+                            seed: 0,
+                            max_players: 4,
+                            integrated: true,
+                            levels: game.server.level_shapes.clone(),
+                            level_seeds: game.server.levels.0.runtime.seeds(),
+                        },
+                    )
+                    .unwrap();
+                    let guest_id = game.take_entity_id();
+                    let (tx, _rx) = std::sync::mpsc::channel();
+                    let guest_conn = 16;
+                    let guest_player = game
+                        .server
+                        .players
+                        .allocate_with(
+                            ActorIdentity {
+                                conn: guest_conn,
+                                uuid: 0x202,
+                                entity_id: guest_id as i32,
+                                fake: false,
+                                name: "guest".into(),
+                            },
+                            PlayerRecord::for_guest(),
+                        )
+                        .expect("fresh guest slot");
+                    game.server
+                        .players
+                        .get_mut(guest_player)
+                        .expect("fresh guest record")
+                        .body_parts()
+                        .seed([2.5, 64.0, 2.5]);
+                    let mut guest = Guest::new(
+                        guest_player,
+                        Joined {
+                            conn: guest_conn,
+                            uuid: 0x202,
+                            name: "guest".to_owned(),
+                            properties: Vec::new(),
+                            info: ClientInformation::new(8),
+                            brand: String::new(),
+                            sender: PlayerSender::new(tx, Arc::new(AtomicUsize::new(0))),
+                            latency: Arc::new(AtomicI32::new(0)),
+                            address: "127.0.0.1:1".parse().unwrap(),
+                            expected: false,
+                        },
+                        guest_id as i32,
+                        [2.5, 64.0, 2.5],
+                        10,
+                    );
+                    guest.placed = true;
+                    let host = game.server.lan.as_mut().unwrap();
+                    host.hub.guests.push(guest, &mut game.server.players);
+                    game.reset_entity_residency(lp);
+
+                    let guest_hook_id = game.take_entity_id();
+                    game.with_player_swap(lp, guest_conn, Dim::Overworld, |game, lp| {
+                        game.install_fishing_hook(
+                            lp,
+                            Hook::remote(guest_hook_id, pos, [20, 21, 22, 23]),
+                        );
+                    })
+                    .unwrap();
+
+                    game.spawn_item(
+                        lp,
+                        ItemStack::new("minecraft:stone", 1),
+                        [2.5, 64.0, 2.5],
+                        [0.0; 3],
+                        20,
+                    );
+                    let live_item = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                    let live_mob = game
+                        .spawn_mob(
+                            lp,
+                            "minecraft:pig",
+                            [4.5, 64.0, 4.5],
+                            true,
+                            SpawnSite::Plain,
+                        )
+                        .unwrap();
+                    let falling_id = game.take_entity_id();
+                    lp.common.lv.entities.falling.push(FallingBlock {
+                        size_answer: None,
+                        attachment_lifetime: Default::default(),
+                        rotation: [0.0; 2],
+                        core: sunrise_sim::entity_core::EntityCore::new(
+                            falling_id,
+                            pos,
+                            Vec3::ZERO,
+                        ),
+                        state: lp.common.lv.world.air,
+                        blocks_building: false,
+                        start_pos: Default::default(),
+                        previous: pos,
+                        age: 0,
+                        no_gravity: false,
+                        portal: Default::default(),
+                        drop_item: false,
+                        fall_distance: 0.0,
+                        ground: Default::default(),
+                        fire_ticks: 0,
+                        sync_velocity: false,
+                        stuck: Vec3::ZERO,
+                        damage: Default::default(),
+                        saved: None,
+                    });
+                    let crystal_id = game.take_entity_id();
+                    lp.common
+                        .lv
+                        .entities
+                        .crystals
+                        .push(Crystal::new(crystal_id, pos, false, 0));
+                    let knot_id = game.tie_knot(lp, [3, 64, 3]);
+                    let dragon_id = game.take_entity_id();
+                    game.server.next_entity += 8;
+                    let mut dragon = Dragon::new(pos, 0.0, 1);
+                    dragon.id = dragon_id;
+                    game.replace_resident_dragon(lp, dragon);
+                    let dragon_part = dragon_part_id(dragon_id, 0);
+                    let other_id = game
+                        .load_other(
+                            lp,
+                            parse_snbt("{Pos:[1.5d,64.0d,1.5d]}").unwrap().0,
+                            "minecraft:text_display",
+                        )
+                        .unwrap();
+                    let off_level_id = game.take_entity_id();
+                    lp.common.lv.persist.off_level.insert(
+                        off_level_id,
+                        OffLevel::Boat(Boat::new(off_level_id, Arc::from("oak"), Vec3::ZERO, 0.0)),
+                    );
+
+                    let overworld_retained = [
+                        live_item,
+                        live_mob,
+                        falling_id,
+                        crystal_id,
+                        local_hook_id,
+                        guest_hook_id,
+                        knot_id,
+                        dragon_id,
+                        dragon_part,
+                        other_id,
+                        off_level_id,
+                    ];
+                    for (idx, &id) in overworld_retained.iter().enumerate() {
+                        if !lp.common.lv.persist.uuids.contains_key(&id) {
+                            lp.common
+                                .lv
+                                .persist
+                                .uuids
+                                .insert(id, [0, 0, 0, (idx + 1) as i32]);
+                        }
+                        game.common.entity_attachments.entry(id).or_default();
+                    }
+                    game.common
+                        .entity_attachments
+                        .entry(parked_dim_mob)
+                        .or_default();
+
+                    assert!(!lp.common.lv.persist.uuids.contains_key(&parked_dim_mob));
+                    assert!(!game.attachment_entity_exists(lp, parked_dim_mob));
+                    assert!(!game.attachment_entity_exists(lp, local_player_id));
+
+                    // Warm the residency journal drain, then verify zero allocations when nothing is pruned.
+                    let pre_uuids: HashSet<u32> =
+                        lp.common.lv.persist.uuids.keys().copied().collect();
+                    let retained = game.retained_entity_ids(lp);
+                    let expected_warm: HashSet<u32> = game
+                        .common
+                        .entity_attachments
+                        .keys()
+                        .copied()
+                        .filter(|id| !pre_uuids.contains(id) || retained.contains(id))
+                        .collect();
                     game.prune_entity_attachments(lp);
+                    let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+                        game.prune_entity_attachments(lp);
+                    });
+                    assert_eq!(allocs, 0);
+                    let actual_warm: HashSet<u32> =
+                        game.common.entity_attachments.keys().copied().collect();
+                    assert_eq!(actual_warm, expected_warm);
+                    for id in overworld_retained {
+                        assert!(actual_warm.contains(&id), "retained overworld holder {id}");
+                    }
+                    assert!(actual_warm.contains(&parked_dim_mob));
+
+                    // Add a physically present removed mob and a despawned dropped item, then verify full key-set parity with the parent oracle.
+                    let removed_mob_id = game
+                        .spawn_mob(
+                            lp,
+                            "minecraft:pig",
+                            [5.5, 64.0, 5.5],
+                            true,
+                            SpawnSite::Plain,
+                        )
+                        .unwrap();
+                    let removed_mob_idx = lp
+                        .common
+                        .lv
+                        .entities
+                        .mobs
+                        .iter()
+                        .position(|m| m.core.id == removed_mob_id)
+                        .unwrap();
+                    lp.common.lv.entities.mobs[removed_mob_idx].removed = true;
+                    if !lp.common.lv.persist.uuids.contains_key(&removed_mob_id) {
+                        lp.common
+                            .lv
+                            .persist
+                            .uuids
+                            .insert(removed_mob_id, [0, 0, 2, 1]);
+                    }
+                    game.common
+                        .entity_attachments
+                        .entry(removed_mob_id)
+                        .or_default();
+
+                    game.spawn_item(
+                        lp,
+                        ItemStack::new("minecraft:dirt", 1),
+                        [6.5, 64.0, 6.5],
+                        [0.0; 3],
+                        20,
+                    );
+                    let despawned_idx = lp.common.lv.entities.dropped.len() - 1;
+                    let despawned_item_id = lp.common.lv.entities.dropped[despawned_idx].core.id;
+                    if !lp.common.lv.persist.uuids.contains_key(&despawned_item_id) {
+                        lp.common
+                            .lv
+                            .persist
+                            .uuids
+                            .insert(despawned_item_id, [0, 0, 2, 2]);
+                    }
+                    game.common
+                        .entity_attachments
+                        .entry(despawned_item_id)
+                        .or_default();
+                    game.remove_dropped(lp, despawned_idx);
+
+                    assert!(
+                        lp.common
+                            .lv
+                            .entities
+                            .mobs
+                            .iter()
+                            .any(|m| m.core.id == removed_mob_id && m.removed)
+                    );
+                    assert!(
+                        !lp.common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .any(|d| d.core.id == despawned_item_id)
+                    );
+                    assert!(lp.common.lv.persist.uuids.contains_key(&despawned_item_id));
+
+                    let pre_uuids: HashSet<u32> =
+                        lp.common.lv.persist.uuids.keys().copied().collect();
+                    let retained = game.retained_entity_ids(lp);
+                    let expected_survivors: HashSet<u32> = game
+                        .common
+                        .entity_attachments
+                        .keys()
+                        .copied()
+                        .filter(|id| !pre_uuids.contains(id) || retained.contains(id))
+                        .collect();
+                    assert!(!expected_survivors.contains(&removed_mob_id));
+                    assert!(!expected_survivors.contains(&despawned_item_id));
+                    assert!(expected_survivors.contains(&parked_dim_mob));
+                    for id in overworld_retained {
+                        assert!(retained.contains(&id), "oracle retained {id}");
+                        assert!(expected_survivors.contains(&id), "oracle survived {id}");
+                    }
+
+                    game.prune_entity_attachments(lp);
+                    let actual_survivors: HashSet<u32> =
+                        game.common.entity_attachments.keys().copied().collect();
+                    assert_eq!(actual_survivors, expected_survivors);
+
+                    // After pruning settled, a repeated call with nothing to prune still allocates nothing.
+                    let ((), post_prune_allocs) =
+                        sunrise_threads::allocation_count::measure(|| {
+                            game.prune_entity_attachments(lp);
+                        });
+                    assert_eq!(post_prune_allocs, 0);
                 });
-                assert_eq!(allocs, 0);
-                for id in [live_item, live_mob, off_level_id, parked_dim_id] {
-                    assert!(game.common.entity_attachments.contains_key(&id));
-                }
-
-                // Add a despawned entity present in this level's UUID table and verify exact parity with retained_entity_ids.
-                lp.common
-                    .lv
-                    .persist
-                    .uuids
-                    .insert(despawned_id, [0, 0, 0, 4]);
-                game.common
-                    .entity_attachments
-                    .entry(despawned_id)
-                    .or_default();
-                let retained = game.retained_entity_ids(lp);
-                assert!(retained.contains(&live_item));
-                assert!(retained.contains(&live_mob));
-                assert!(retained.contains(&off_level_id));
-                assert!(!retained.contains(&despawned_id));
-
-                game.prune_entity_attachments(lp);
-                assert!(!game.common.entity_attachments.contains_key(&despawned_id));
-                for id in [live_item, live_mob, off_level_id, parked_dim_id] {
-                    assert!(game.common.entity_attachments.contains_key(&id));
-                }
             });
         });
     }

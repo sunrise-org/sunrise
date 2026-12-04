@@ -29,6 +29,23 @@ pub(in crate::game) struct ItemPassScratch {
 }
 
 impl ItemPassScratch {
+    /// Run `body` with cleared scratch taken from `owner`, always clearing and restoring it.
+    fn run_guarded<Owner, R>(
+        owner: &mut Owner,
+        take_slot: fn(&mut Owner) -> &mut Self,
+        body: impl FnOnce(&mut Owner, &mut Self) -> R,
+    ) -> R {
+        let mut scratch = std::mem::take(take_slot(owner));
+        scratch.clear();
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(owner, &mut scratch)));
+        scratch.clear();
+        *take_slot(owner) = scratch;
+        match result {
+            Ok(out) => out,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
     fn reset(&mut self, item_count: usize) {
         self.pass.removed.clear();
         self.pass.removed.resize(item_count, false);
@@ -91,16 +108,11 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         round: &mut native_ticks::TickRound,
     ) {
-        let mut scratch = std::mem::take(&mut self.server.item_pass_scratch);
-        scratch.clear();
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.tick_dropped_items_with_scratch(lp, round, &mut scratch);
-        }));
-        scratch.clear();
-        self.server.item_pass_scratch = scratch;
-        if let Err(payload) = result {
-            std::panic::resume_unwind(payload);
-        }
+        ItemPassScratch::run_guarded(
+            self,
+            |game| &mut game.server.item_pass_scratch,
+            |game, scratch| game.tick_dropped_items_with_scratch(lp, round, scratch),
+        );
     }
     fn tick_dropped_items_with_scratch(
         &mut self,
@@ -1676,72 +1688,194 @@ mod tests {
 
     #[test]
     fn item_pass_scratch_clears_state_while_retaining_capacities() {
-        let mut scratch = ItemPassScratch::default();
-        scratch.reset(16);
-        scratch.pass.any_removed = true;
-        scratch.pass.cells_dirty = false;
-        scratch.pass.pending_left.extend([1, 2, 3, 4]);
-        scratch.nearby.push(sunrise_core::geometry::Aabb::new(
-            Vec3::ZERO,
-            Vec3::new(1.0, 1.0, 1.0),
-        ));
-        scratch
-            .bubble_tops
-            .push(sunrise_core::position::BlockPos::new(0, 64, 0));
-        scratch
-            .destroyed
-            .push((ItemStack::new("minecraft:stone", 1), Vec3::ZERO));
-
-        let caps = (
-            scratch.pass.removed.capacity(),
-            scratch.pass.pending_left.capacity(),
-            scratch.nearby.capacity(),
-            scratch.bubble_tops.capacity(),
-            scratch.destroyed.capacity(),
-        );
-        scratch.clear();
-        assert!(scratch.pass.removed.is_empty());
-        assert!(scratch.pass.cells_dirty);
-        assert!(!scratch.pass.any_removed);
-        assert!(scratch.pass.pending_left.is_empty());
-        assert!(scratch.nearby.is_empty());
-        assert!(scratch.bubble_tops.is_empty());
-        assert!(scratch.destroyed.is_empty());
-        assert_eq!(
-            (
-                scratch.pass.removed.capacity(),
-                scratch.pass.pending_left.capacity(),
-                scratch.nearby.capacity(),
-                scratch.bubble_tops.capacity(),
-                scratch.destroyed.capacity(),
-            ),
-            caps
-        );
-
-        let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+        struct ScratchOwner {
+            scratch: ItemPassScratch,
+        }
+        let assert_clean_with_caps =
+            |scratch: &ItemPassScratch, caps: (usize, usize, usize, usize, usize)| {
+                assert!(scratch.pass.removed.is_empty());
+                assert!(scratch.pass.cells_dirty);
+                assert!(!scratch.pass.any_removed);
+                assert!(scratch.pass.pending_left.is_empty());
+                assert!(scratch.nearby.is_empty());
+                assert!(scratch.bubble_tops.is_empty());
+                assert!(scratch.destroyed.is_empty());
+                assert_eq!(
+                    (
+                        scratch.pass.removed.capacity(),
+                        scratch.pass.pending_left.capacity(),
+                        scratch.nearby.capacity(),
+                        scratch.bubble_tops.capacity(),
+                        scratch.destroyed.capacity(),
+                    ),
+                    caps
+                );
+            };
+        let dirty = |scratch: &mut ItemPassScratch| {
             scratch.reset(16);
-            scratch.clear();
+            scratch.pass.any_removed = true;
+            scratch.pass.cells_dirty = false;
+            scratch.pass.pending_left.extend([1, 2, 3, 4]);
+            scratch.nearby.push(sunrise_core::geometry::Aabb::new(
+                Vec3::ZERO,
+                Vec3::new(1.0, 1.0, 1.0),
+            ));
+            scratch
+                .bubble_tops
+                .push(sunrise_core::position::BlockPos::new(0, 64, 0));
+            scratch
+                .destroyed
+                .push((ItemStack::new("minecraft:stone", 1), Vec3::ZERO));
+        };
+
+        let mut owner = ScratchOwner {
+            scratch: ItemPassScratch::default(),
+        };
+        // Normal return through the production unwind wrapper warms capacities and clears state.
+        let caps = ItemPassScratch::run_guarded(
+            &mut owner,
+            |o| &mut o.scratch,
+            |_o, scratch| {
+                dirty(scratch);
+                (
+                    scratch.pass.removed.capacity(),
+                    scratch.pass.pending_left.capacity(),
+                    scratch.nearby.capacity(),
+                    scratch.bubble_tops.capacity(),
+                    scratch.destroyed.capacity(),
+                )
+            },
+        );
+        assert!(caps.0 > 0 && caps.1 > 0 && caps.2 > 0 && caps.3 > 0 && caps.4 > 0);
+        assert_clean_with_caps(&owner.scratch, caps);
+
+        // Early return on an empty dropped list preserves capacities and leaves scratch clean.
+        let early = ItemPassScratch::run_guarded(
+            &mut owner,
+            |o| &mut o.scratch,
+            |_o, scratch| {
+                scratch.reset(0);
+                if scratch.pass.removed.is_empty() {
+                    return 0usize;
+                }
+                scratch.pass.removed.len()
+            },
+        );
+        assert_eq!(early, 0);
+        assert_clean_with_caps(&owner.scratch, caps);
+
+        // Panic/unwind clears dirty state, restores scratch to owner, and resumes the panic.
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            ItemPassScratch::run_guarded(
+                &mut owner,
+                |o| &mut o.scratch,
+                |_o, scratch| {
+                    dirty(scratch);
+                    panic!("intentional item pass unwind");
+                },
+            );
+        }));
+        assert!(unwound.is_err());
+        assert_clean_with_caps(&owner.scratch, caps);
+
+        // Steady-state post-unwind reuse allocates nothing under the live allocator.
+        let stack = ItemStack::new("minecraft:stone", 1);
+        let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+            ItemPassScratch::run_guarded(
+                &mut owner,
+                |o| &mut o.scratch,
+                |_o, scratch| {
+                    scratch.reset(16);
+                    scratch.pass.any_removed = true;
+                    scratch.pass.cells_dirty = false;
+                    scratch.pass.pending_left.extend([1, 2, 3, 4]);
+                    scratch.nearby.push(sunrise_core::geometry::Aabb::new(
+                        Vec3::ZERO,
+                        Vec3::new(1.0, 1.0, 1.0),
+                    ));
+                    scratch
+                        .bubble_tops
+                        .push(sunrise_core::position::BlockPos::new(0, 64, 0));
+                    scratch.destroyed.push((stack, Vec3::ZERO));
+                },
+            );
         });
         assert_eq!(allocs, 0);
+        assert_clean_with_caps(&owner.scratch, caps);
     }
 
     #[test]
     #[ignore = "daily"]
     fn item_update_hook_skips_pre_give_items_back_for_unhooked_items() {
-        use crate::game::native_entity_refs::tests::with_resident_game;
+        use crate::game::native_entity_refs::tests::{
+            fixture_root, prepare_entity_ticking_neighborhood, run_fresh_cases, with_game_at,
+        };
         use std::sync::{
-            Arc,
-            atomic::{AtomicUsize, Ordering},
+            Arc, Mutex,
+            atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
         };
 
-        struct EmeraldUpdate(Arc<AtomicUsize>);
+        if run_fresh_cases(
+            "game::server_side::item_entities::tests::item_update_hook_skips_pre_give_items_back_for_unhooked_items",
+            "SUNRISE_ITEM_UPDATE_HOT_PATH_CHILD",
+            &["all"],
+        ) {
+            return;
+        }
+
+        const CUSTOM_ITEM: &str = "example:orb";
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        enum Phase {
+            Pre,
+            Update,
+            Post,
+        }
+
+        type EventLog = Arc<Mutex<Vec<(Phase, String, u32)>>>;
+
+        fn read_item_id(host: &mut dyn mod_api::ServerHost, entity_id: u32) -> String {
+            let entity = host.entity(entity_id).expect("resident dropped item");
+            let item = host.item_entity(entity).expect("dropped item handle");
+            let key = item
+                .with_stack(host, |stack| stack.item())
+                .expect("dropped item stack");
+            mod_api::__private::item_key_id(key)
+                .expect("resolved item key")
+                .to_owned()
+        }
+
+        struct CustomItemUpdate {
+            calls: Arc<AtomicUsize>,
+            record_log: Arc<AtomicBool>,
+            log: EventLog,
+        }
         #[mod_api::sunrise_part]
-        impl mod_api::ItemPart for EmeraldUpdate {
+        impl mod_api::ItemPart for CustomItemUpdate {
             fn on_entity_item_update(
                 &self,
-                _: &mut mod_api::OnEntityItemUpdateEvent<'_>,
+                event: &mut mod_api::OnEntityItemUpdateEvent<'_>,
             ) -> mod_api::Flow {
-                self.0.fetch_add(1, Ordering::Relaxed);
+                self.calls.fetch_add(1, Ordering::Relaxed);
+                if self.record_log.load(Ordering::Relaxed) {
+                    let (entity_id, item_id) = event
+                        .subject
+                        .with_view(|view| {
+                            let entity_id = view.entity().id();
+                            let key = view
+                                .with_stack(|stack| stack.item())
+                                .expect("dropped item stack");
+                            let item_id = mod_api::__private::item_key_id(key)
+                                .expect("resolved item key")
+                                .to_owned();
+                            (entity_id, item_id)
+                        })
+                        .expect("live resident item entity");
+                    self.log
+                        .lock()
+                        .unwrap()
+                        .push((Phase::Update, item_id, entity_id));
+                }
                 mod_api::Flow::Continue
             }
         }
@@ -1749,6 +1883,11 @@ mod tests {
         struct PostOnlyMod(Arc<AtomicUsize>);
         #[mod_api::__subscriptions]
         impl mod_api::Hooks for PostOnlyMod {
+            fn items(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::ItemsEvent<'_>) {
+                event
+                    .register(mod_api::Item::new(CUSTOM_ITEM, "minecraft:emerald"))
+                    .unwrap();
+            }
             fn entity_tick_post(
                 &self,
                 _: mod_api::HostSide<'_>,
@@ -1761,19 +1900,42 @@ mod tests {
         struct PostAndUpdateMod {
             post: Arc<AtomicUsize>,
             update: Arc<AtomicUsize>,
+            record_log: Arc<AtomicBool>,
+            log: EventLog,
         }
         #[mod_api::__subscriptions]
         impl mod_api::Hooks for PostAndUpdateMod {
+            fn items(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::ItemsEvent<'_>) {
+                event
+                    .register(mod_api::Item::new(CUSTOM_ITEM, "minecraft:emerald"))
+                    .unwrap();
+            }
             fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
-                let emerald = r.item_key("minecraft:emerald");
-                r.item_part(emerald, EmeraldUpdate(self.update.clone()));
+                let orb = r.item_key(CUSTOM_ITEM);
+                r.item_part(
+                    orb,
+                    CustomItemUpdate {
+                        calls: self.update.clone(),
+                        record_log: self.record_log.clone(),
+                        log: self.log.clone(),
+                    },
+                );
             }
             fn entity_tick_post(
                 &self,
-                _: mod_api::HostSide<'_>,
-                _: &mut mod_api::EntityTickPostEvent<'_>,
+                side: mod_api::HostSide<'_>,
+                event: &mut mod_api::EntityTickPostEvent<'_>,
             ) {
                 self.post.fetch_add(1, Ordering::Relaxed);
+                if self.record_log.load(Ordering::Relaxed)
+                    && let mod_api::HostSide::Server(host) = side
+                {
+                    let item_id = read_item_id(host, event.entity);
+                    self.log
+                        .lock()
+                        .unwrap()
+                        .push((Phase::Post, item_id, event.entity));
+                }
             }
         }
 
@@ -1781,34 +1943,78 @@ mod tests {
             pre: Arc<AtomicUsize>,
             post: Arc<AtomicUsize>,
             update: Arc<AtomicUsize>,
+            replace_target: Arc<AtomicU32>,
+            record_log: Arc<AtomicBool>,
+            log: EventLog,
         }
         #[mod_api::__subscriptions]
         impl mod_api::Hooks for PrePostAndUpdateMod {
+            fn items(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::ItemsEvent<'_>) {
+                event
+                    .register(mod_api::Item::new(CUSTOM_ITEM, "minecraft:emerald"))
+                    .unwrap();
+            }
             fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
-                let emerald = r.item_key("minecraft:emerald");
-                r.item_part(emerald, EmeraldUpdate(self.update.clone()));
+                let orb = r.item_key(CUSTOM_ITEM);
+                r.item_part(
+                    orb,
+                    CustomItemUpdate {
+                        calls: self.update.clone(),
+                        record_log: self.record_log.clone(),
+                        log: self.log.clone(),
+                    },
+                );
             }
             fn entity_tick_pre(
                 &self,
-                _: mod_api::HostSide<'_>,
-                _: &mut mod_api::EntityTickPreEvent<'_>,
+                side: mod_api::HostSide<'_>,
+                event: &mut mod_api::EntityTickPreEvent<'_>,
             ) -> mod_api::Flow {
                 self.pre.fetch_add(1, Ordering::Relaxed);
+                if let mod_api::HostSide::Server(host) = side {
+                    if self.record_log.load(Ordering::Relaxed) {
+                        let item_id = read_item_id(host, event.entity);
+                        self.log
+                            .lock()
+                            .unwrap()
+                            .push((Phase::Pre, item_id, event.entity));
+                    }
+                    if event.entity == self.replace_target.load(Ordering::Relaxed) {
+                        let entity = host.entity(event.entity).expect("resident dropped item");
+                        let item = host.item_entity(entity).expect("dropped item handle");
+                        let orb_key = mod_api::__private::item_key(CUSTOM_ITEM)
+                            .expect("resolved custom item key");
+                        assert_eq!(
+                            item.set_stack(host, Some(mod_api::ItemStack::of(orb_key))),
+                            Ok(true)
+                        );
+                    }
+                }
                 mod_api::Flow::Continue
             }
             fn entity_tick_post(
                 &self,
-                _: mod_api::HostSide<'_>,
-                _: &mut mod_api::EntityTickPostEvent<'_>,
+                side: mod_api::HostSide<'_>,
+                event: &mut mod_api::EntityTickPostEvent<'_>,
             ) {
                 self.post.fetch_add(1, Ordering::Relaxed);
+                if self.record_log.load(Ordering::Relaxed)
+                    && let mod_api::HostSide::Server(host) = side
+                {
+                    let item_id = read_item_id(host, event.entity);
+                    self.log
+                        .lock()
+                        .unwrap()
+                        .push((Phase::Post, item_id, event.entity));
+                }
             }
         }
 
         let seed_floor_and_items = |game: &mut crate::game::ServerGame<'_>,
                                     lp: &mut crate::game::server_side::ServerTurn,
                                     stones: usize,
-                                    with_emerald: bool| {
+                                    with_custom: bool|
+         -> Vec<(String, u32)> {
             let stone = game
                 .common
                 .pack
@@ -1822,7 +2028,20 @@ mod tests {
                 }
             }
             lp.common.lv.entities.dropped.clear();
+            let mut spawned = Vec::with_capacity(stones + usize::from(with_custom));
+            let split = stones / 2;
             for n in 0..stones {
+                if with_custom && n == split {
+                    game.spawn_item(
+                        lp,
+                        ItemStack::new(CUSTOM_ITEM, 1),
+                        [14.5, 64.0, 14.5],
+                        [0.0; 3],
+                        20,
+                    );
+                    let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                    spawned.push((CUSTOM_ITEM.to_owned(), id));
+                }
                 let x = f64::from((n % 4) as i32 * 3) + 1.5;
                 let z = f64::from((n / 4) as i32 * 3) + 1.5;
                 game.spawn_item(
@@ -1832,33 +2051,49 @@ mod tests {
                     [0.0; 3],
                     20,
                 );
-            }
-            if with_emerald {
-                game.spawn_item(
-                    lp,
-                    ItemStack::new("minecraft:emerald", 1),
-                    [14.5, 64.0, 14.5],
-                    [0.0; 3],
-                    20,
-                );
+                let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                spawned.push(("minecraft:stone".to_owned(), id));
             }
             game.server.ticked_entities_through = game.server.next_entity;
+            spawned
         };
 
-        // Baseline: Post-only mod on 16 vanilla drops.
+        let with_custom_resident_game =
+            |prepared: &std::path::Path, test: &mut dyn FnMut(&mut crate::game::ServerGame<'_>)| {
+                with_game_at(prepared.to_path_buf(), |game| {
+                    game.with_turn(|game, lp| {
+                        prepare_entity_ticking_neighborhood(
+                            game,
+                            lp,
+                            sunrise_core::position::ChunkPos::new(0, 0),
+                        );
+                    });
+                    test(game);
+                });
+            };
+
+        // Baseline: Post-only mod on stones-only and mixed custom-item scenes.
         let post_only_calls = Arc::new(AtomicUsize::new(0));
         let post_only_mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-            "item_post_only",
+            "example",
             Box::new(PostOnlyMod(post_only_calls.clone())),
         )]
         .into();
-        let (baseline_give_backs, baseline_allocs) =
+        let (content, baseline_stones, baseline_mixed) =
             mod_platform::testing::with_mods(post_only_mods.clone(), || {
                 sunrise_gameplay_common::game::api_values::install_parts(&post_only_mods).unwrap();
-                let mut result = (0, 0);
-                with_resident_game(|game| {
+                let content = sunrise_gameplay_common::game::mods::content_root(
+                    &fixture_root(),
+                    &Default::default(),
+                )
+                .unwrap();
+                let mut stones = (0, 0);
+                let mut mixed = (0, 0);
+                with_custom_resident_game(content.prepared(), &mut |game| {
                     game.with_turn(|game, lp| {
+                        assert!(game.res.items().items.contains_key(CUSTOM_ITEM));
                         seed_floor_and_items(game, lp, 16, false);
+                        game.tick_items(lp);
                         game.tick_items(lp);
                         post_only_calls.store(0, Ordering::Relaxed);
                         GIVE_ITEMS_BACK_CALLS.set(0);
@@ -1866,29 +2101,47 @@ mod tests {
                             game.tick_items(lp);
                         });
                         assert_eq!(post_only_calls.load(Ordering::Relaxed), 16);
-                        result = (GIVE_ITEMS_BACK_CALLS.get(), allocs);
+                        stones = (GIVE_ITEMS_BACK_CALLS.get(), allocs);
+
+                        seed_floor_and_items(game, lp, 16, true);
+                        game.tick_items(lp);
+                        game.tick_items(lp);
+                        post_only_calls.store(0, Ordering::Relaxed);
+                        GIVE_ITEMS_BACK_CALLS.set(0);
+                        let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+                            game.tick_items(lp);
+                        });
+                        assert_eq!(post_only_calls.load(Ordering::Relaxed), 17);
+                        mixed = (GIVE_ITEMS_BACK_CALLS.get(), allocs);
                     });
                 });
-                result
+                (content, stones, mixed)
             });
-        assert_eq!(baseline_give_backs, 16);
+        assert_eq!(baseline_stones.0, 16);
+        assert_eq!(baseline_mixed.0, 17);
 
-        // Post + OnEntityItemUpdate for emerald: vanilla drops skip Pre give_items_back with no extra allocs.
+        // Post + OnEntityItemUpdate for example:orb: vanilla drops skip Pre hand-back with ordered callbacks and steady-state alloc parity.
         let post_calls = Arc::new(AtomicUsize::new(0));
         let update_calls = Arc::new(AtomicUsize::new(0));
+        let record_log = Arc::new(AtomicBool::new(false));
+        let event_log: EventLog = Arc::new(Mutex::new(Vec::new()));
         let hooked_mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-            "item_post_and_update",
+            "example",
             Box::new(PostAndUpdateMod {
                 post: post_calls.clone(),
                 update: update_calls.clone(),
+                record_log: record_log.clone(),
+                log: event_log.clone(),
             }),
         )]
         .into();
         mod_platform::testing::with_mods(hooked_mods.clone(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&hooked_mods).unwrap();
-            with_resident_game(|game| {
+            with_custom_resident_game(content.prepared(), &mut |game| {
                 game.with_turn(|game, lp| {
+                    record_log.store(false, Ordering::Relaxed);
                     seed_floor_and_items(game, lp, 16, false);
+                    game.tick_items(lp);
                     game.tick_items(lp);
                     post_calls.store(0, Ordering::Relaxed);
                     update_calls.store(0, Ordering::Relaxed);
@@ -1898,54 +2151,126 @@ mod tests {
                     });
                     assert_eq!(update_calls.load(Ordering::Relaxed), 0);
                     assert_eq!(post_calls.load(Ordering::Relaxed), 16);
-                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), baseline_give_backs);
+                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), baseline_stones.0);
                     assert!(
-                        allocs <= baseline_allocs,
-                        "expected no extra allocations on skipped vanilla items: {allocs} > {baseline_allocs}"
+                        allocs <= baseline_stones.1,
+                        "expected no extra allocations on skipped vanilla items: {allocs} > {}",
+                        baseline_stones.1
                     );
 
-                    // Adding one emerald drop runs give_items_back once for its update plus all 17 Posts.
-                    seed_floor_and_items(game, lp, 16, true);
+                    // Mixed fixture: only example:orb receives Update in exact subject order while stones skip update hand-back.
+                    let spawned = seed_floor_and_items(game, lp, 16, true);
                     game.tick_items(lp);
+                    event_log.lock().unwrap().clear();
+                    record_log.store(true, Ordering::Relaxed);
                     post_calls.store(0, Ordering::Relaxed);
                     update_calls.store(0, Ordering::Relaxed);
                     GIVE_ITEMS_BACK_CALLS.set(0);
                     game.tick_items(lp);
+                    let mut expected_mixed = Vec::with_capacity(18);
+                    for (item_id, entity_id) in &spawned {
+                        if item_id == CUSTOM_ITEM {
+                            expected_mixed.push((Phase::Update, item_id.clone(), *entity_id));
+                        }
+                        expected_mixed.push((Phase::Post, item_id.clone(), *entity_id));
+                    }
+                    assert_eq!(*event_log.lock().unwrap(), expected_mixed);
                     assert_eq!(update_calls.load(Ordering::Relaxed), 1);
                     assert_eq!(post_calls.load(Ordering::Relaxed), 17);
                     assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), 18);
+
+                    // Mixed-scene steady-state hand-back and allocation check without callback logging noise.
+                    record_log.store(false, Ordering::Relaxed);
+                    game.tick_items(lp);
+                    post_calls.store(0, Ordering::Relaxed);
+                    update_calls.store(0, Ordering::Relaxed);
+                    GIVE_ITEMS_BACK_CALLS.set(0);
+                    let ((), mixed_allocs) = sunrise_threads::allocation_count::measure(|| {
+                        game.tick_items(lp);
+                    });
+                    assert_eq!(update_calls.load(Ordering::Relaxed), 1);
+                    assert_eq!(post_calls.load(Ordering::Relaxed), 17);
+                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), 18);
+                    assert!(
+                        mixed_allocs <= baseline_mixed.1,
+                        "expected no extra steady-state allocations in mixed scene: {mixed_allocs} > {}",
+                        baseline_mixed.1
+                    );
                 });
             });
         });
 
-        // With EntityTickPre subscribed, Pre hand-back still runs for every item alongside emerald's update.
+        // Pre callback replacing a vanilla stone stack with example:orb still triggers OnEntityItemUpdate for that drop.
         let pre_calls = Arc::new(AtomicUsize::new(0));
         let post_calls = Arc::new(AtomicUsize::new(0));
         let update_calls = Arc::new(AtomicUsize::new(0));
+        let replace_target = Arc::new(AtomicU32::new(0));
+        let record_log = Arc::new(AtomicBool::new(false));
+        let event_log: EventLog = Arc::new(Mutex::new(Vec::new()));
         let pre_mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-            "item_pre_post_and_update",
+            "example",
             Box::new(PrePostAndUpdateMod {
                 pre: pre_calls.clone(),
                 post: post_calls.clone(),
                 update: update_calls.clone(),
+                replace_target: replace_target.clone(),
+                record_log: record_log.clone(),
+                log: event_log.clone(),
             }),
         )]
         .into();
         mod_platform::testing::with_mods(pre_mods.clone(), || {
             sunrise_gameplay_common::game::api_values::install_parts(&pre_mods).unwrap();
-            with_resident_game(|game| {
+            with_custom_resident_game(content.prepared(), &mut |game| {
                 game.with_turn(|game, lp| {
-                    seed_floor_and_items(game, lp, 2, true);
+                    let spawned = seed_floor_and_items(game, lp, 2, true);
+                    let stone_before = spawned[0].1;
+                    let custom_orb = spawned[1].1;
+                    let stone_replaced = spawned[2].1;
+                    assert_eq!(spawned[0].0, "minecraft:stone");
+                    assert_eq!(spawned[1].0, CUSTOM_ITEM);
+                    assert_eq!(spawned[2].0, "minecraft:stone");
+
+                    record_log.store(false, Ordering::Relaxed);
+                    replace_target.store(0, Ordering::Relaxed);
                     game.tick_items(lp);
+
+                    event_log.lock().unwrap().clear();
+                    replace_target.store(stone_replaced, Ordering::Relaxed);
+                    record_log.store(true, Ordering::Relaxed);
                     pre_calls.store(0, Ordering::Relaxed);
                     post_calls.store(0, Ordering::Relaxed);
                     update_calls.store(0, Ordering::Relaxed);
                     GIVE_ITEMS_BACK_CALLS.set(0);
                     game.tick_items(lp);
+
+                    let expected_pre = vec![
+                        (Phase::Pre, "minecraft:stone".to_owned(), stone_before),
+                        (Phase::Post, "minecraft:stone".to_owned(), stone_before),
+                        (Phase::Pre, CUSTOM_ITEM.to_owned(), custom_orb),
+                        (Phase::Update, CUSTOM_ITEM.to_owned(), custom_orb),
+                        (Phase::Post, CUSTOM_ITEM.to_owned(), custom_orb),
+                        (Phase::Pre, "minecraft:stone".to_owned(), stone_replaced),
+                        (Phase::Update, CUSTOM_ITEM.to_owned(), stone_replaced),
+                        (Phase::Post, CUSTOM_ITEM.to_owned(), stone_replaced),
+                    ];
+                    assert_eq!(*event_log.lock().unwrap(), expected_pre);
                     assert_eq!(pre_calls.load(Ordering::Relaxed), 3);
-                    assert_eq!(update_calls.load(Ordering::Relaxed), 1);
+                    assert_eq!(update_calls.load(Ordering::Relaxed), 2);
                     assert_eq!(post_calls.load(Ordering::Relaxed), 3);
                     assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), 6);
+                    assert_eq!(
+                        &*lp.common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .find(|d| d.core.id == stone_replaced)
+                            .unwrap()
+                            .stack
+                            .item,
+                        CUSTOM_ITEM
+                    );
                 });
             });
         });
