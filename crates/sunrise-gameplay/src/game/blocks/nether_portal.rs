@@ -2305,7 +2305,8 @@ impl crate::game::ServerGame<'_> {
                     })
                     .collect();
                 if let Some(item) = arrival {
-                    let mut cells = sunrise_sim::entities::ItemCells::new(items);
+                    let mut cells = std::mem::take(&mut game.server.item_pass_scratch.pass.cells);
+                    cells.rebuild(items);
                     sunrise_sim::entities::merge_with_neighbours(
                         items,
                         &mut removed,
@@ -2314,6 +2315,7 @@ impl crate::game::ServerGame<'_> {
                         false,
                         &|stack| game.stack_max_size(stack).max(1),
                     );
+                    game.server.item_pass_scratch.pass.cells = cells;
                 }
                 let mut removed = removed.into_iter();
                 // A logically removed row belongs to the native removal sweep, not

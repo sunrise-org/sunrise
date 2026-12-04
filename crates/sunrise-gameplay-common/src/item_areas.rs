@@ -6,7 +6,10 @@
 //! jumping over the items of the cells it doesn't meet ([`ItemScan`]).
 use sunrise_core::geometry::Aabb;
 use sunrise_level::fast_hash::FxHashMap;
-use sunrise_sim::{entities::ItemEntity, join_seq::JoinSeq};
+use sunrise_sim::{
+    entities::ItemEntity,
+    join_seq::{JoinList, ListStamp},
+};
 
 /// Cells of 8 blocks on each axis.
 const SHIFT: i32 = 3;
@@ -15,10 +18,12 @@ const SHIFT: i32 = 3;
 pub struct ItemAreas {
     /// The items in each cell, by index, in the list's order.
     cells: FxHashMap<[i32; 3], Vec<u32>>,
-    /// What the cells were built from: the list's length, the last entity id
-    /// the game handed out and the next join number. An item spawned or
-    /// removed since changes one of them, and the cells are built again.
-    built: Option<(usize, u32, u64)>,
+    /// Recycled cell vectors from vacated cells.
+    free_lists: Vec<Vec<u32>>,
+    /// Scratch keys removed at the end of a rebuild.
+    vacated: Vec<[i32; 3]>,
+    /// The dropped-item list stamp `cells` were built from.
+    built: Option<ListStamp>,
 }
 
 impl ItemAreas {
@@ -43,9 +48,14 @@ impl ItemAreas {
         false
     }
 
+    /// Whether the cached cells already match `stamp`.
+    pub fn is_valid_for(&self, stamp: ListStamp) -> bool {
+        self.built == Some(stamp)
+    }
+
     /// Whether an item of `items` may meet `area`: false only when none can.
-    pub fn may_meet(&mut self, items: &[ItemEntity], next_entity: u32, area: Aabb) -> bool {
-        self.build(items, next_entity);
+    pub fn may_meet(&mut self, items: &JoinList<ItemEntity>, area: Aabb) -> bool {
+        self.build(items);
         if self.cells.is_empty() {
             return false;
         }
@@ -64,97 +74,138 @@ impl ItemAreas {
         })
     }
 
-    /// A scan of `items` for `area`, which jumps over the items that can't
-    /// meet it; empty when none can ([`Self::may_meet`] false).
-    pub fn scan(&mut self, items: &[ItemEntity], next_entity: u32, area: Aabb) -> ItemScan {
-        let all = ItemScan {
-            near: None,
-            passed: 0,
-            len: items.len(),
-        };
-        if !self.may_meet(items, next_entity, area) {
+    /// A scan of `items` for `area` using a fresh candidate buffer.
+    pub fn scan(&mut self, items: &JoinList<ItemEntity>, area: Aabb) -> ItemScan {
+        self.scan_with(items, area, Vec::new())
+    }
+
+    /// A scan of `items` for `area`, reusing `buf` and jumping over non-meeting cells.
+    pub fn scan_with(
+        &mut self,
+        items: &JoinList<ItemEntity>,
+        area: Aabb,
+        mut buf: Vec<usize>,
+    ) -> ItemScan {
+        buf.clear();
+        let stamp = items.stamp();
+        let len = items.len();
+        if !self.may_meet(items, area) {
             return ItemScan {
-                near: Some(Vec::new()),
-                ..all
+                buf,
+                indexed: true,
+                passed: 0,
+                len,
+                stamp,
             };
         }
         let Some((from, to)) = cell_span(area) else {
-            return all;
+            return ItemScan {
+                buf,
+                indexed: false,
+                passed: 0,
+                len,
+                stamp,
+            };
         };
         if span(from, to) > self.cells.len() as i64 {
-            return all;
+            return ItemScan {
+                buf,
+                indexed: false,
+                passed: 0,
+                len,
+                stamp,
+            };
         }
-        let mut near = Vec::new();
         for z in from[2]..=to[2] {
             for y in from[1]..=to[1] {
                 for x in from[0]..=to[0] {
                     if let Some(list) = self.cells.get(&[x, y, z]) {
-                        near.extend(list.iter().map(|&i| i as usize));
+                        buf.extend(list.iter().map(|&i| i as usize));
                     }
                 }
             }
         }
-        near.sort_unstable();
+        buf.sort_unstable();
         ItemScan {
-            near: Some(near),
-            ..all
+            buf,
+            indexed: true,
+            passed: 0,
+            len,
+            stamp,
         }
     }
 
-    fn build(&mut self, items: &[ItemEntity], next_entity: u32) {
-        let key = (items.len(), next_entity, JoinSeq::upcoming().get());
-        if self.built == Some(key) {
+    fn build(&mut self, items: &JoinList<ItemEntity>) {
+        let stamp = items.stamp();
+        if self.built == Some(stamp) {
             return;
         }
-        self.cells.clear();
+        for list in self.cells.values_mut() {
+            list.clear();
+        }
         for (i, e) in items.iter().enumerate() {
             let p = e.core.position;
             let at = [cell(p.x), cell(p.y), cell(p.z)];
-            self.cells.entry(at).or_default().push(i as u32);
+            let free = &mut self.free_lists;
+            self.cells
+                .entry(at)
+                .or_insert_with(|| free.pop().unwrap_or_default())
+                .push(i as u32);
         }
-        self.built = Some(key);
+        self.vacated.clear();
+        for (&key, list) in &self.cells {
+            if list.is_empty() {
+                self.vacated.push(key);
+            }
+        }
+        for key in self.vacated.drain(..) {
+            if let Some(list) = self.cells.remove(&key) {
+                self.free_lists.push(list);
+            }
+        }
+        self.built = Some(stamp);
     }
 }
 
-/// One reach's walk over the items, in the list's order: [`Self::next_from`] gives
-/// the next index to test, past the items that lie in cells the reach doesn't
-/// meet. Told of each item the walk removes, it keeps up; if the list changes
-/// any other way (an item joins), the walk tests every item from there on.
+/// One reach's walk over `items`, degrading to a live suffix walk on any list write.
 pub struct ItemScan {
-    /// The items in the cells the reach meets, by index; `None`: every item.
-    near: Option<Vec<usize>>,
-    /// The first of `near` not yet passed.
+    /// Candidate item indices when `indexed` is true; capacity is always retained for reuse.
+    buf: Vec<usize>,
+    /// Whether `buf` still covers every item that can meet the reach.
+    indexed: bool,
+    /// The first entry of `buf` not yet passed.
     passed: usize,
-    /// The list's length as the walk knows it.
+    /// The list length when this scan was created.
     len: usize,
+    /// The list stamp when this scan was created.
+    stamp: ListStamp,
 }
 
 impl ItemScan {
     /// Whether no item can meet the reach.
     pub fn is_empty(&self) -> bool {
-        self.near.as_ref().is_some_and(Vec::is_empty)
+        self.indexed && self.buf.is_empty()
+    }
+    /// Switch the remainder of this scan to a live linear suffix walk while retaining `buf`.
+    pub fn degrade_to_live_walk(&mut self) {
+        self.indexed = false;
     }
     /// The first index from `j` the walk must test (`len` or more: done).
-    pub fn next_from(&mut self, j: usize, len: usize) -> usize {
-        if len != self.len {
-            self.near = None;
+    pub fn next_from(&mut self, j: usize, len: usize, stamp: ListStamp) -> usize {
+        if len != self.len || stamp != self.stamp {
+            self.indexed = false;
         }
-        let Some(near) = &self.near else {
+        if !self.indexed {
             return j;
-        };
-        while near.get(self.passed).is_some_and(|&i| i < j) {
+        }
+        while self.buf.get(self.passed).is_some_and(|&i| i < j) {
             self.passed += 1;
         }
-        near.get(self.passed).copied().unwrap_or(len).max(j)
+        self.buf.get(self.passed).copied().unwrap_or(len).max(j)
     }
-    /// The walk removed item `j`: the items after it moved down one.
-    pub fn removed(&mut self, j: usize) {
-        self.len -= 1;
-        if let Some(near) = &mut self.near {
-            for i in near.iter_mut().filter(|i| **i > j) {
-                *i -= 1;
-            }
-        }
+    /// Return the reusable candidate buffer to the caller.
+    pub fn into_buf(self) -> Vec<usize> {
+        self.buf
     }
 }
 
@@ -228,9 +279,7 @@ mod tests {
 
     #[test]
     fn a_reach_that_meets_an_item_is_never_skipped() {
-        // Items just inside and just outside reach of a box, across cell
-        // edges and on both sides of zero.
-        let mut items = Vec::new();
+        let mut items = JoinList::default();
         for &x in &[-16.13, -8.0, -7.9, -0.125, 0.0, 7.87, 8.0, 15.99] {
             for &y in &[-64.0, -1.0, 0.0, 7.75, 64.3] {
                 items.push(item_at(x, y, x * 0.5));
@@ -245,7 +294,7 @@ mod tests {
                         Vec3::new(x + w, y + 1.95, x * 0.5 + w),
                     );
                     if scan_meets(&items, area) {
-                        assert!(cells.may_meet(&items, 1, area), "{area:?}");
+                        assert!(cells.may_meet(&items, area), "{area:?}");
                     }
                 }
             }
@@ -254,23 +303,23 @@ mod tests {
 
     #[test]
     fn a_reach_far_from_every_item_is_skipped() {
-        let items = vec![item_at(100.5, 64.0, 100.5)];
+        let items: JoinList<_> = [item_at(100.5, 64.0, 100.5)].into_iter().collect();
+        let empty = JoinList::default();
         let mut cells = ItemAreas::default();
         let near = Aabb::new(Vec3::new(98.0, 63.0, 98.0), Vec3::new(101.0, 65.0, 101.0));
         let far = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(2.6, 65.0, 2.6));
-        assert!(cells.may_meet(&items, 1, near));
-        assert!(!cells.may_meet(&items, 1, far));
-        assert!(!cells.may_meet(&[], 1, near));
+        assert!(cells.may_meet(&items, near));
+        assert!(!cells.may_meet(&items, far));
+        assert!(!cells.may_meet(&empty, near));
     }
 
-    /// The items a walk tests that meet `area`, by position: what the scans
-    /// act on. `take` removes the item it names when the walk meets it.
-    fn walk(items: &mut Vec<ItemEntity>, area: Aabb, take: Option<f64>) -> Vec<f64> {
+    /// The items a walk tests that meet `area`, by position: `take` removes the named item.
+    fn walk(items: &mut JoinList<ItemEntity>, area: Aabb, take: Option<f64>) -> Vec<f64> {
         let mut cells = ItemAreas::default();
-        let mut scan = cells.scan(items, 1, area);
+        let mut scan = cells.scan(items, area);
         let (mut met, mut j) = (Vec::new(), 0);
         loop {
-            j = scan.next_from(j, items.len());
+            j = scan.next_from(j, items.len(), items.stamp());
             let Some(e) = items.get(j) else {
                 break;
             };
@@ -281,7 +330,7 @@ mod tests {
             met.push(e.core.position.x);
             if take == Some(e.core.position.x) {
                 items.remove(j);
-                scan.removed(j);
+                scan.degrade_to_live_walk();
             } else {
                 j += 1;
             }
@@ -291,7 +340,7 @@ mod tests {
 
     #[test]
     fn a_walk_meets_what_a_full_scan_meets_in_the_same_order() {
-        let mut items = Vec::new();
+        let mut items = JoinList::default();
         for i in 0..60 {
             let x = -40.0 + f64::from(i) * 1.37;
             items.push(item_at(
@@ -315,7 +364,7 @@ mod tests {
     #[test]
     fn a_walk_keeps_up_with_the_items_it_removes() {
         let xs = [1.0, 30.0, 1.5, 31.0, 2.0, 2.5];
-        let mut items: Vec<ItemEntity> = xs.iter().map(|&x| item_at(x, 64.0, 1.0)).collect();
+        let mut items: JoinList<ItemEntity> = xs.iter().map(|&x| item_at(x, 64.0, 1.0)).collect();
         let area = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(3.0, 65.0, 2.0));
         assert_eq!(walk(&mut items, area, Some(1.5)), vec![1.0, 1.5, 2.0, 2.5]);
         assert_eq!(items.len(), 5);
@@ -323,20 +372,22 @@ mod tests {
 
     #[test]
     fn a_walk_tests_an_item_that_joins_during_it() {
-        let mut items = vec![item_at(1.0, 64.0, 1.0), item_at(40.0, 64.0, 1.0)];
+        let mut items: JoinList<_> = [item_at(1.0, 64.0, 1.0), item_at(40.0, 64.0, 1.0)]
+            .into_iter()
+            .collect();
         let area = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(3.0, 65.0, 2.0));
         let mut cells = ItemAreas::default();
-        let mut scan = cells.scan(&items, 1, area);
-        assert_eq!(scan.next_from(0, items.len()), 0);
+        let mut scan = cells.scan(&items, area);
+        assert_eq!(scan.next_from(0, items.len(), items.stamp()), 0);
         // One joins at the end, inside the reach, after the walk began.
         items.push(item_at(2.0, 64.0, 1.0));
-        assert_eq!(scan.next_from(1, items.len()), 1);
-        assert_eq!(scan.next_from(2, items.len()), 2);
+        assert_eq!(scan.next_from(1, items.len(), items.stamp()), 1);
+        assert_eq!(scan.next_from(2, items.len(), items.stamp()), 2);
     }
 
     #[test]
     fn villager_sensing_candidates_match_full_scan_order() {
-        let items: Vec<_> = (0..2600)
+        let items: JoinList<_> = (0..2600)
             .map(|i| {
                 let x = f64::from(i % 52) * 31.0 - 800.0;
                 let z = f64::from(i / 52) * 31.0 - 750.0;
@@ -346,10 +397,11 @@ mod tests {
         assert!(ItemAreas::worthwhile(&items, 32));
         assert!(!ItemAreas::worthwhile(&items, 31));
 
-        let clustered: Vec<_> = (0..2048).map(|_| item_at(1.0, 64.0, 1.0)).collect();
+        let clustered: JoinList<_> = (0..2048).map(|_| item_at(1.0, 64.0, 1.0)).collect();
         assert!(!ItemAreas::worthwhile(&clustered, 32));
 
         let mut cells = ItemAreas::default();
+        let mut buf = Vec::new();
         for (x, z) in [
             (-800.0, -750.0),
             (-80.0, 40.0),
@@ -357,8 +409,6 @@ mod tests {
             (220.0, -130.0),
             (790.0, 770.0),
         ] {
-            // A villager's inflated item sensor box, with a conservative
-            // fraction for the item bounding box at cell boundaries.
             let area = Aabb::new(
                 Vec3::new(x - 32.4, 48.0, z - 32.4),
                 Vec3::new(x + 32.4, 80.0, z + 32.4),
@@ -368,11 +418,11 @@ mod tests {
                 .enumerate()
                 .filter_map(|(i, e)| area.intersects(e.bounds()).then_some(i))
                 .collect();
-            let mut scan = cells.scan(&items, 1, area);
+            let mut scan = cells.scan_with(&items, area, std::mem::take(&mut buf));
             let mut actual = Vec::new();
             let mut j = 0;
             loop {
-                j = scan.next_from(j, items.len());
+                j = scan.next_from(j, items.len(), items.stamp());
                 let Some(e) = items.get(j) else {
                     break;
                 };
@@ -381,18 +431,145 @@ mod tests {
                 }
                 j += 1;
             }
+            buf = scan.into_buf();
             assert_eq!(actual, expected, "sensor at {x}, {z}");
         }
     }
 
     #[test]
-    fn an_item_spawned_after_the_cells_were_built_is_seen() {
-        let mut items = vec![item_at(100.5, 64.0, 100.5)];
+    fn an_item_spawned_or_moved_after_the_cells_were_built_is_seen() {
+        let mut items: JoinList<_> = [item_at(100.5, 64.0, 100.5)].into_iter().collect();
         let mut cells = ItemAreas::default();
         let area = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(2.6, 65.0, 2.6));
-        assert!(!cells.may_meet(&items, 1, area));
-        // Spawned where the first one was taken: the same length, a new id.
+        assert!(!cells.may_meet(&items, area));
+        // Same-length replacement updates ListStamp.
         items[0] = item_at(1.0, 64.0, 1.0);
-        assert!(cells.may_meet(&items, 2, area));
+        assert!(cells.may_meet(&items, area));
+        // In-place move back out and in also updates ListStamp.
+        items[0].core.position = Vec3::new(90.0, 64.0, 90.0);
+        assert!(!cells.may_meet(&items, area));
+        items[0].core.position = Vec3::new(1.5, 64.0, 1.5);
+        assert!(cells.may_meet(&items, area));
+    }
+
+    #[test]
+    fn random_add_move_remove_sequences_match_live_walk() {
+        let mut seed = 0x517c_c1b7_2722_0a95u64;
+        let next_u64 = |state: &mut u64| {
+            *state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            *state
+        };
+        let next_f = |state: &mut u64, lo: f64, hi: f64| {
+            let unit = (next_u64(state) >> 11) as f64 / (1u64 << 53) as f64;
+            lo + unit * (hi - lo)
+        };
+        let mut items = JoinList::default();
+        for _ in 0..80 {
+            items.push(item_at(
+                next_f(&mut seed, -40.0, 40.0),
+                next_f(&mut seed, 60.0, 70.0),
+                next_f(&mut seed, -40.0, 40.0),
+            ));
+        }
+        let mut cells = ItemAreas::default();
+        let mut buf = Vec::new();
+        for step in 0..200 {
+            match step % 4 {
+                0 => items.push(item_at(
+                    next_f(&mut seed, -40.0, 40.0),
+                    next_f(&mut seed, 60.0, 70.0),
+                    next_f(&mut seed, -40.0, 40.0),
+                )),
+                1 if !items.is_empty() => {
+                    let idx = (next_u64(&mut seed) as usize) % items.len();
+                    items[idx].core.position = Vec3::new(
+                        next_f(&mut seed, -40.0, 40.0),
+                        next_f(&mut seed, 60.0, 70.0),
+                        next_f(&mut seed, -40.0, 40.0),
+                    );
+                }
+                2 if items.len() > 20 => {
+                    let idx = (next_u64(&mut seed) as usize) % items.len();
+                    items.remove(idx);
+                }
+                _ => {}
+            }
+            let x = next_f(&mut seed, -42.0, 42.0);
+            let y = next_f(&mut seed, 59.0, 70.0);
+            let z = next_f(&mut seed, -42.0, 42.0);
+            let area = Aabb::new(Vec3::new(x, y, z), Vec3::new(x + 4.5, y + 3.0, z + 4.5));
+            let expected: Vec<usize> = items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, e)| area.intersects(e.bounds()).then_some(i))
+                .collect();
+            let mut scan = cells.scan_with(&items, area, std::mem::take(&mut buf));
+            let mut actual = Vec::new();
+            let mut j = 0;
+            loop {
+                j = scan.next_from(j, items.len(), items.stamp());
+                let Some(e) = items.get(j) else {
+                    break;
+                };
+                if area.intersects(e.bounds()) {
+                    actual.push(j);
+                }
+                j += 1;
+            }
+            buf = scan.into_buf();
+            assert_eq!(actual, expected, "step {step}");
+        }
+    }
+
+    #[test]
+    fn warmed_scans_and_unequal_cell_rebuilds_do_not_allocate() {
+        let mut items = JoinList::default();
+        for _ in 0..200 {
+            items.push(item_at(2.0, 66.0, 2.0));
+        }
+        items.push(item_at(20.0, 66.0, 20.0));
+        let pile_area = Aabb::new(Vec3::new(1.0, 65.0, 1.0), Vec3::new(3.0, 67.0, 3.0));
+        let mut cells = ItemAreas::default();
+        let mut buf = Vec::new();
+        // Warm up occupied-cell capacities, free_lists, vacated, and scan_buf.
+        let scan = cells.scan_with(&items, pile_area, std::mem::take(&mut buf));
+        buf = scan.into_buf();
+        items[200].core.position = Vec3::new(40.0, 64.0, 40.0);
+        let scan = cells.scan_with(&items, pile_area, std::mem::take(&mut buf));
+        buf = scan.into_buf();
+        items[200].core.position = Vec3::new(20.0, 64.0, 20.0);
+        let scan = cells.scan_with(&items, pile_area, std::mem::take(&mut buf));
+        buf = scan.into_buf();
+
+        let (hit, cache_hit_allocs) = sunrise_threads::allocation_count::measure(|| {
+            let met = cells.may_meet(&items, pile_area);
+            let mut scan = cells.scan_with(&items, pile_area, std::mem::take(&mut buf));
+            let first = scan.next_from(0, items.len(), items.stamp());
+            buf = scan.into_buf();
+            (met, first)
+        });
+        assert_eq!(hit, (true, 0));
+        assert_eq!(cache_hit_allocs, 0);
+
+        items[200].core.position = Vec3::new(40.0, 64.0, 40.0);
+        let (rebuilt_len, rebuild_allocs) = sunrise_threads::allocation_count::measure(|| {
+            let mut scan = cells.scan_with(&items, pile_area, std::mem::take(&mut buf));
+            let mut count = 0;
+            let mut j = 0;
+            loop {
+                j = scan.next_from(j, items.len(), items.stamp());
+                if j >= items.len() {
+                    break;
+                }
+                count += 1;
+                j += 1;
+            }
+            buf = scan.into_buf();
+            count
+        });
+        assert_eq!(rebuilt_len, 200);
+        assert_eq!(rebuild_allocs, 0);
     }
 }

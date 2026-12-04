@@ -490,7 +490,7 @@ impl<'x, 'a> crate::game::server_side::ServerAtRef<'x, 'a> {
             spawned: Default::default(),
             rides: Default::default(),
             provisional: Default::default(),
-            boxes: Default::default(),
+            boxes: PooledMobBoxes::new(&self.g.server.mob_boxes),
             box_queries: Default::default(),
             costed,
             spawner: None,
@@ -524,7 +524,7 @@ pub struct GameLevel<'g, 'a> {
     /// The game's mobs by box, built once a pass has asked more than
     /// [`SCANNED_QUERIES`] box queries (the mobs do not change while it
     /// holds the game); the first ones scan, as the build costs a few scans.
-    pub(in crate::game) boxes: std::cell::OnceCell<MobBoxes>,
+    pub(in crate::game) boxes: PooledMobBoxes<'g>,
     pub(in crate::game) box_queries: std::cell::Cell<u32>,
     /// The entity types some biome of the level gives a spawn cost (the
     /// nether's few): for any other the cost is none wherever it stands, and
@@ -591,29 +591,106 @@ fn mob_collidable_for_spawn(mob: &Mob) -> bool {
         }
 }
 /// The boxes of the game's mobs not removed, and a grid over them.
+#[derive(Default)]
 pub(in crate::game) struct MobBoxes {
     entries: Vec<MobBox>,
     grid: SeenGrid,
 }
 impl MobBoxes {
-    fn new(mobs: &[Mob]) -> Self {
-        let entries: Vec<_> = mobs
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| !m.removed)
-            .map(|(i, m)| mob_box(i, m))
-            .collect();
-        let grid = SeenGrid::new(entries.iter().map(|e| e.1));
-        Self { entries, grid }
+    fn rebuild(&mut self, mobs: &[Mob]) {
+        self.entries.clear();
+        self.entries.extend(
+            mobs.iter()
+                .enumerate()
+                .filter(|(_, m)| !m.removed)
+                .map(|(i, m)| mob_box(i, m)),
+        );
+        self.grid.rebuild(self.entries.iter().map(|e| e.1));
     }
-    /// The entries whose boxes meet `area` (and possibly a few more).
-    fn near(&self, area: Aabb) -> impl Iterator<Item = MobBox> + '_ {
-        let mut near = Vec::new();
-        let indexed = self.grid.candidates(area, &mut near);
-        let all = (!indexed).then(|| self.entries.iter());
-        near.into_iter()
-            .map(|i| self.entries[i as usize])
-            .chain(all.into_iter().flatten().copied())
+    fn candidates(&self, area: Aabb, out: &mut Vec<u32>) -> bool {
+        self.grid.candidates(area, out)
+    }
+}
+/// Lazily initialized [`MobBoxes`] loaned from [`ServerState::mob_boxes`] and returned on drop.
+pub(in crate::game) struct PooledMobBoxes<'g> {
+    pool: &'g std::cell::Cell<MobBoxes>,
+    boxes: std::cell::OnceCell<MobBoxes>,
+}
+impl<'g> PooledMobBoxes<'g> {
+    fn new(pool: &'g std::cell::Cell<MobBoxes>) -> Self {
+        Self {
+            pool,
+            boxes: std::cell::OnceCell::new(),
+        }
+    }
+    fn get(&self) -> Option<&MobBoxes> {
+        self.boxes.get()
+    }
+    fn get_or_init(&self, mobs: &[Mob]) -> &MobBoxes {
+        self.boxes.get_or_init(|| {
+            let mut boxes = self.pool.take();
+            boxes.rebuild(mobs);
+            boxes
+        })
+    }
+}
+impl Drop for PooledMobBoxes<'_> {
+    fn drop(&mut self) {
+        if let Some(boxes) = self.boxes.take() {
+            self.pool.set(boxes);
+        }
+    }
+}
+struct MobNearLoan<'g> {
+    pool: &'g std::cell::Cell<Vec<u32>>,
+    buf: Vec<u32>,
+}
+impl Drop for MobNearLoan<'_> {
+    fn drop(&mut self) {
+        self.buf.clear();
+        self.pool.set(std::mem::take(&mut self.buf));
+    }
+}
+enum MobNearIter<'a> {
+    Scan {
+        mobs: &'a [Mob],
+        next: usize,
+    },
+    Indexed {
+        entries: &'a [MobBox],
+        loan: MobNearLoan<'a>,
+        pos: usize,
+    },
+    AllEntries {
+        entries: &'a [MobBox],
+        pos: usize,
+    },
+}
+impl Iterator for MobNearIter<'_> {
+    type Item = MobBox;
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Scan { mobs, next } => {
+                while let Some(m) = mobs.get(*next) {
+                    let i = *next;
+                    *next += 1;
+                    if !m.removed {
+                        return Some(mob_box(i, m));
+                    }
+                }
+                None
+            }
+            Self::Indexed { entries, loan, pos } => {
+                let &idx = loan.buf.get(*pos)?;
+                *pos += 1;
+                Some(entries[idx as usize])
+            }
+            Self::AllEntries { entries, pos } => {
+                let &entry = entries.get(*pos)?;
+                *pos += 1;
+                Some(entry)
+            }
+        }
     }
 }
 impl<'g> GameLevel<'g, '_> {
@@ -634,30 +711,38 @@ impl<'g> GameLevel<'g, '_> {
         chunk
     }
     /// The mobs not removed whose boxes may meet `area` (callers test them).
-    fn mobs_near<'a>(
-        &'a self,
-        lp: &'a crate::game::server_side::ServerTurn,
+    fn mobs_near<'s>(
+        &'s self,
+        lp: &'s crate::game::server_side::ServerTurn,
         area: Aabb,
-    ) -> Box<dyn Iterator<Item = MobBox> + '_> {
+    ) -> MobNearIter<'s> {
         let asked = self.box_queries.get() + 1;
         self.box_queries.set(asked);
         if asked <= SCANNED_QUERIES && self.boxes.get().is_none() {
-            return Box::new(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, m)| !m.removed)
-                    .map(|(i, m)| mob_box(i, m)),
-            );
+            return MobNearIter::Scan {
+                mobs: &lp.common.lv.entities.mobs,
+                next: 0,
+            };
         }
-        Box::new(
-            self.boxes
-                .get_or_init(|| MobBoxes::new(&lp.common.lv.entities.mobs))
-                .near(area),
-        )
+        let boxes = self.boxes.get_or_init(&lp.common.lv.entities.mobs);
+        let mut buf = self.game.server.mob_boxes_near.take();
+        if boxes.candidates(area, &mut buf) {
+            MobNearIter::Indexed {
+                entries: &boxes.entries,
+                loan: MobNearLoan {
+                    pool: &self.game.server.mob_boxes_near,
+                    buf,
+                },
+                pos: 0,
+            }
+        } else {
+            buf.clear();
+            self.game.server.mob_boxes_near.set(buf);
+            MobNearIter::AllEntries {
+                entries: &boxes.entries,
+                pos: 0,
+            }
+        }
     }
     /// Vanilla adds the mob before checking another position, even when our
     /// pass defers insertion. Keep its current box and collision predicate.
@@ -5051,5 +5136,92 @@ mod tests {
                 assert_eq!(allocs, 0);
             });
         });
+    }
+
+    #[test]
+    fn mob_boxes_pool_matches_fresh_grid_and_supports_concurrent_loans() {
+        let kind = sunrise_sim::mobs::sensor_scan_tests::kind();
+        let mut mobs: Vec<Mob> = (0..40u32)
+            .map(|i| {
+                let mut mob = Mob::new(
+                    i + 1,
+                    kind.clone(),
+                    Vec3::new(f64::from(i % 8) * 3.0, 64.0, f64::from(i / 8) * 3.0),
+                    0.0,
+                );
+                mob.removed = i % 7 == 0;
+                mob
+            })
+            .collect();
+        let pool = std::cell::Cell::new(MobBoxes::default());
+        let near_pool = std::cell::Cell::new(Vec::<u32>::new());
+        let area_a = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(7.0, 66.0, 7.0));
+        let area_b = Aabb::new(Vec3::new(9.0, 63.0, 6.0), Vec3::new(16.0, 66.0, 14.0));
+
+        // First scope initializes lazily and returns storage on drop.
+        {
+            let pooled = PooledMobBoxes::new(&pool);
+            assert!(pooled.get().is_none());
+            let boxes = pooled.get_or_init(&mobs);
+            let mut fresh = SeenGrid::default();
+            fresh.rebuild(boxes.entries.iter().map(|e| e.1));
+            boxes.grid.assert_same_projection(&fresh);
+
+            // Two live candidate loans do not conflict or panic.
+            let mut buf_a = near_pool.take();
+            assert!(boxes.candidates(area_a, &mut buf_a));
+            let iter_a = MobNearIter::Indexed {
+                entries: &boxes.entries,
+                loan: MobNearLoan {
+                    pool: &near_pool,
+                    buf: buf_a,
+                },
+                pos: 0,
+            };
+            let mut buf_b = near_pool.take();
+            assert!(boxes.candidates(area_b, &mut buf_b));
+            let iter_b = MobNearIter::Indexed {
+                entries: &boxes.entries,
+                loan: MobNearLoan {
+                    pool: &near_pool,
+                    buf: buf_b,
+                },
+                pos: 0,
+            };
+            let got_a: Vec<usize> = iter_a
+                .filter(|(_, b, _)| b.intersects(area_a))
+                .map(|(i, _, _)| i)
+                .collect();
+            let got_b: Vec<usize> = iter_b
+                .filter(|(_, b, _)| b.intersects(area_b))
+                .map(|(i, _, _)| i)
+                .collect();
+            let expected_a: Vec<usize> = mobs
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| !m.removed && m.bounds().intersects(area_a))
+                .map(|(i, _)| i)
+                .collect();
+            let expected_b: Vec<usize> = mobs
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| !m.removed && m.bounds().intersects(area_b))
+                .map(|(i, _)| i)
+                .collect();
+            assert_eq!(got_a, expected_a);
+            assert_eq!(got_b, expected_b);
+        }
+
+        // Unused scope must not overwrite the returned warm MobBoxes in pool.
+        {
+            let unused = PooledMobBoxes::new(&pool);
+            assert!(unused.get().is_none());
+        }
+        mobs[3].core.position = Vec3::new(12.0, 64.0, 9.0);
+        let pooled = PooledMobBoxes::new(&pool);
+        let boxes = pooled.get_or_init(&mobs);
+        let mut fresh = SeenGrid::default();
+        fresh.rebuild(boxes.entries.iter().map(|e| e.1));
+        boxes.grid.assert_same_projection(&fresh);
     }
 }

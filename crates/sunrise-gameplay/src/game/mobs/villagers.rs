@@ -385,12 +385,10 @@ impl ServerGame<'_> {
         if due.is_empty() {
             return;
         }
-        // Reuse the existing item-cell index only for large, spread-out item
-        // sets with many due sensors. Small and clustered scenes retain the
-        // original full scan without building an index.
-        let mut nearby =
-            super::item_areas::ItemAreas::worthwhile(&lp.common.lv.entities.dropped, due.len())
-                .then(super::item_areas::ItemAreas::default);
+        let mut near = std::mem::take(&mut self.server.item_areas);
+        let mut scan_buf = std::mem::take(&mut self.server.item_scan_buf);
+        let use_index = near.is_valid_for(lp.common.lv.entities.dropped.stamp())
+            || super::item_areas::ItemAreas::worthwhile(&lp.common.lv.entities.dropped, due.len());
         let mob_at = crate::game::server_side::ServerAtRef {
             g: &*self,
             lp: &*lp,
@@ -404,17 +402,21 @@ impl ServerGame<'_> {
             let requested = villager::requested_items(m, &professions);
             let eye = Vec3::new(m.core.position.x, m.eye_y(), m.core.position.z);
             let mut best: Option<(f64, Vec3)> = None;
-            let mut scan = nearby.as_mut().map(|index| {
-                index.scan(
+            let mut scan = use_index.then(|| {
+                near.scan_with(
                     &lp.common.lv.entities.dropped,
-                    self.server.next_entity,
                     area,
+                    std::mem::take(&mut scan_buf),
                 )
             });
             let mut j = 0;
             loop {
                 if let Some(indexed) = &mut scan {
-                    j = indexed.next_from(j, lp.common.lv.entities.dropped.len());
+                    j = indexed.next_from(
+                        j,
+                        lp.common.lv.entities.dropped.len(),
+                        lp.common.lv.entities.dropped.stamp(),
+                    );
                 }
                 let Some(e) = lp.common.lv.entities.dropped.get(j) else {
                     break;
@@ -446,8 +448,14 @@ impl ServerGame<'_> {
                     best = Some((d, e.core.position));
                 }
             }
+            if let Some(indexed) = scan {
+                scan_buf = indexed.into_buf();
+            }
             found.push((i, best.map(|(_, p)| [p.x, p.y, p.z])));
         }
+        drop(w);
+        self.server.item_areas = near;
+        self.server.item_scan_buf = scan_buf;
         for (i, at) in found {
             villager_brain::set_wanted_item(&mut lp.common.lv.entities.mobs[i], at);
         }
@@ -473,11 +481,8 @@ impl ServerGame<'_> {
             .item_tags
             .get("minecraft:villager_picks_up")
             .cloned();
-        // A villager with no item near skips its scan; one near an item scans
-        // the items of the cells it meets as before, testing the cheap reach
-        // first: a server's villagers and dropped items each run into the
-        // hundreds or thousands.
-        let mut near_items = super::item_areas::ItemAreas::default();
+        let mut near_items = std::mem::take(&mut self.server.item_areas);
+        let mut scan_buf = std::mem::take(&mut self.server.item_scan_buf);
         for i in 0..lp.common.lv.entities.mobs.len() {
             let m = &lp.common.lv.entities.mobs[i];
             if m.species() != Species::Villager
@@ -493,19 +498,24 @@ impl ServerGame<'_> {
                 Vec3::new(pos.x - half, pos.y - 0.25, pos.z - half),
                 Vec3::new(pos.x + half, pos.y + top, pos.z + half),
             );
-            let mut scan = near_items.scan(
+            let mut scan = near_items.scan_with(
                 &lp.common.lv.entities.dropped,
-                self.server.next_entity,
                 reach,
+                std::mem::take(&mut scan_buf),
             );
             if scan.is_empty() {
+                scan_buf = scan.into_buf();
                 continue;
             }
             let professions = self.stations().professions.clone();
             let requested = villager::requested_items(m, &professions);
             let mut j = 0;
             loop {
-                j = scan.next_from(j, lp.common.lv.entities.dropped.len());
+                j = scan.next_from(
+                    j,
+                    lp.common.lv.entities.dropped.len(),
+                    lp.common.lv.entities.dropped.stamp(),
+                );
                 let Some(e) = lp.common.lv.entities.dropped.get(j) else {
                     break;
                 };
@@ -534,25 +544,47 @@ impl ServerGame<'_> {
                     j += 1;
                     continue;
                 }
+                let row_join = lp.common.lv.entities.dropped[j].core.join;
                 let before = lp.common.lv.entities.dropped[j].clone();
                 let rest =
                     villager::ext_mut(&mut lp.common.lv.entities.mobs[i]).add_item(stack, max);
+                // Degrade to a live suffix walk across removal/leave callbacks.
+                scan.degrade_to_live_walk();
                 if rest.as_ref().is_none_or(|r| r.count < before.stack.count) {
                     let id = lp.common.lv.entities.mobs[i].core.id;
                     self.server_mob_take_item(lp, &before, id);
                 }
                 match rest {
                     None => {
-                        self.remove_dropped(lp, j);
-                        scan.removed(j);
+                        if let Some(cur) = lp.common.lv.entities.dropped.locate(row_join) {
+                            self.remove_dropped(lp, cur);
+                        }
+                        j = lp
+                            .common
+                            .lv
+                            .entities
+                            .dropped
+                            .partition_point(|e| e.core.join <= row_join);
                     }
                     Some(rest) => {
-                        lp.common.lv.entities.dropped[j].stack.count = rest.count;
-                        j += 1;
+                        if let Some(cur) = lp.common.lv.entities.dropped.locate(row_join) {
+                            lp.common.lv.entities.dropped[cur].stack.count = rest.count;
+                            j = cur + 1;
+                        } else {
+                            j = lp
+                                .common
+                                .lv
+                                .entities
+                                .dropped
+                                .partition_point(|e| e.core.join <= row_join);
+                        }
                     }
                 }
             }
+            scan_buf = scan.into_buf();
         }
+        self.server.item_areas = near_items;
+        self.server.item_scan_buf = scan_buf;
     }
 
     /// The UUID of a player by connection (None for the host).

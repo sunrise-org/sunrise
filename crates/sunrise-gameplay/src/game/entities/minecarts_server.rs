@@ -63,8 +63,17 @@ pub(in crate::game) mod section_steps;
 #[derive(Default)]
 pub struct CartIndex {
     pub carts: Option<(SeenGrid, Vec<u32>)>,
+    carts_pool: Option<(SeenGrid, Vec<u32>)>,
     pub(in crate::game) mobs: Option<(ListStamp, SeenGrid)>,
     pub(in crate::game) near: Vec<u32>,
+}
+
+/// Reusable grid and pusher buffers for [`crate::game::ServerGame::push_carts`].
+#[derive(Default)]
+pub(in crate::game) struct CartPushScratch {
+    grid: SeenGrid,
+    pushers: Vec<(Vec3, Aabb)>,
+    near: Vec<u32>,
 }
 
 /// The `DamageSource` a cart took. `VehicleEntity.hurtServer` attributes its
@@ -136,10 +145,15 @@ impl CartIndex {
         }
         let fresh = |ids: &[u32]| ids.len() == carts.len() && ids[i] == carts[i].core.id;
         if !self.carts.as_ref().is_some_and(|(_, ids)| fresh(ids)) {
-            self.carts = Some((
-                SeenGrid::new(carts.iter().map(Minecart::bounds)),
-                carts.iter().map(|c| c.core.id).collect(),
-            ));
+            let (mut grid, mut ids) = self
+                .carts
+                .take()
+                .or_else(|| self.carts_pool.take())
+                .unwrap_or_default();
+            grid.rebuild(carts.iter().map(Minecart::bounds));
+            ids.clear();
+            ids.extend(carts.iter().map(|c| c.core.id));
+            self.carts = Some((grid, ids));
         }
         let Some((grid, ids)) = &mut self.carts else {
             return false;
@@ -153,13 +167,15 @@ impl CartIndex {
             .any(|&j| ids[j as usize] != carts[j as usize].core.id)
         {
             // A cart was replaced in place: start over next time.
-            self.carts = None;
+            self.forget_carts();
             return false;
         }
         true
     }
     pub fn forget_carts(&mut self) {
-        self.carts = None;
+        if let Some(stale) = self.carts.take() {
+            self.carts_pool = Some(stale);
+        }
     }
     /// The slots of the mobs whose box may meet `area` into `out`;
     /// false means the caller must walk them all.
@@ -172,7 +188,9 @@ impl CartIndex {
             .as_ref()
             .is_some_and(|(stamp, _)| *stamp == mobs.stamp())
         {
-            self.mobs = Some((mobs.stamp(), SeenGrid::new(mobs.iter().map(Mob::bounds))));
+            let mut grid = self.mobs.take().map(|(_, grid)| grid).unwrap_or_default();
+            grid.rebuild(mobs.iter().map(Mob::bounds));
+            self.mobs = Some((mobs.stamp(), grid));
         }
         self.mobs
             .as_ref()
@@ -1352,12 +1370,13 @@ impl crate::game::ServerGame<'_> {
         if lp.common.lv.entities.carts.is_empty() {
             return;
         }
-        // (feet, box)
-        let mut pushers: Vec<(Vec3, Aabb)> = Vec::new();
+        let mut scratch = std::mem::take(&mut self.server.cart_push_scratch);
+        scratch.pushers.clear();
+        scratch.near.clear();
         if lp.common.pl.riding.is_none()
             && let Some(p) = lp.common.pl.player.as_ref()
         {
-            pushers.push((p.position, p.bounds()));
+            scratch.pushers.push((p.position, p.bounds()));
         }
         if let Some(host) = self.server.lan.as_ref() {
             let players = crate::game::server_side::players::ServerPlayersRef::new(
@@ -1380,38 +1399,49 @@ impl crate::game::ServerGame<'_> {
                 })
             {
                 let [x, y, z] = g.position();
-                pushers.push((Vec3::new(x, y, z), g.bounds()));
+                scratch.pushers.push((Vec3::new(x, y, z), g.bounds()));
             }
         }
-        let cells = sunrise_sim::mobs::seen_grid::SeenGrid::new(
-            lp.common.lv.entities.carts.iter().map(Minecart::bounds),
-        );
-        let mut near = Vec::new();
-        for (feet, bb) in pushers {
-            if !cells.candidates(bb, &mut near) {
-                near.extend(0..lp.common.lv.entities.carts.len() as u32);
-            }
-            for &k in &near {
-                let k = k as usize;
-                lp.common.lv.entities.carts.update(k, |c| {
-                    if !bb.intersects(c.bounds()) {
-                        return;
-                    }
-                    let (mut xa, mut za) = (feet.x - c.core.position.x, feet.z - c.core.position.z);
-                    let dd = xa * xa + za * za;
-                    if dd < f64::from(1.0e-4f32) {
-                        return;
-                    }
-                    let d = dd.sqrt();
-                    let pow = (1.0 / d).min(1.0);
-                    xa = xa / d * pow * f64::from(0.1f32) * 0.5;
-                    za = za / d * pow * f64::from(0.1f32) * 0.5;
-                    c.core.velocity.x -= xa;
-                    c.core.velocity.z -= za;
-                });
+        if scratch.pushers.is_empty() && lp.common.lv.entities.mobs.is_empty() {
+            self.server.cart_push_scratch = scratch;
+            return;
+        }
+        scratch
+            .grid
+            .rebuild(lp.common.lv.entities.carts.iter().map(Minecart::bounds));
+        if !scratch.pushers.is_empty() {
+            for &(feet, bb) in &scratch.pushers {
+                if !scratch.grid.candidates(bb, &mut scratch.near) {
+                    scratch
+                        .near
+                        .extend(0..lp.common.lv.entities.carts.len() as u32);
+                }
+                for &k in &scratch.near {
+                    let k = k as usize;
+                    lp.common.lv.entities.carts.update(k, |c| {
+                        if !bb.intersects(c.bounds()) {
+                            return;
+                        }
+                        let (mut xa, mut za) =
+                            (feet.x - c.core.position.x, feet.z - c.core.position.z);
+                        let dd = xa * xa + za * za;
+                        if dd < f64::from(1.0e-4f32) {
+                            return;
+                        }
+                        let d = dd.sqrt();
+                        let pow = (1.0 / d).min(1.0);
+                        xa = xa / d * pow * f64::from(0.1f32) * 0.5;
+                        za = za / d * pow * f64::from(0.1f32) * 0.5;
+                        c.core.velocity.x -= xa;
+                        c.core.velocity.z -= za;
+                    });
+                }
             }
         }
-        self.push_carts_from_mobs(lp, &cells);
+        self.push_carts_from_mobs(lp, &scratch.grid);
+        scratch.pushers.clear();
+        scratch.near.clear();
+        self.server.cart_push_scratch = scratch;
     }
     /// `AbstractMinecart.push(mob)` from each mob walking into a cart (`LivingEntity.pushEntities`
     /// -> `doPush`): the cart gets the push and the mob a quarter of it back (`Entity.push`, which
@@ -1901,7 +1931,9 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .map(|c| c.core.id)
             .collect();
-        let mut index = CartIndex::default();
+        let mut index = std::mem::take(&mut self.server.cart_index);
+        // Drop any prior pass's cart projection while keeping its pooled grid buffers.
+        index.forget_carts();
         let mut hint = 0;
         for &id in &ids {
             let Some(i) = cart_at(&lp.common.lv.entities.carts, id, hint) else {
@@ -1947,6 +1979,8 @@ impl crate::game::ServerGame<'_> {
             // After the ticked cart is stored: a mod reads and changes the cart as it is now.
             self.native_tick_post_one(lp, &round, id, kind);
         }
+        index.forget_carts();
+        self.server.cart_index = index;
         sunrise_threads::work::clear_work();
         // On the server for every cart, the ridden ones too.
         let mut hint = 0;
@@ -2003,3 +2037,77 @@ use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
 use sunrise_gameplay_common::game::scoreboard_common::CommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cart_index_forget_carts_invalidates_between_passes_and_matches_fresh_grid() {
+        let mut carts = vec![
+            Minecart::new(1, CartKind::Rideable, Vec3::new(0.5, 64.0, 0.5)),
+            Minecart::new(2, CartKind::Rideable, Vec3::new(24.5, 64.0, 24.5)),
+            Minecart::new(3, CartKind::Chest, Vec3::new(8.5, 64.0, 8.5)),
+        ];
+        let mut index = CartIndex::default();
+        let mut out = Vec::new();
+        let area = carts[0].bounds().inflate(Vec3::new(0.2, 0.0, 0.2));
+
+        assert!(index.carts_near(&carts, 0, area, &mut out));
+        assert!(!out.contains(&1));
+
+        // Move cart 1 next to cart 0 between passes (e.g. rider or command turn).
+        carts[1].core.position = Vec3::new(0.6, 64.0, 0.5);
+        index.forget_carts();
+        assert!(index.carts.is_none());
+        assert!(index.carts_pool.is_some());
+
+        assert!(index.carts_near(&carts, 0, area, &mut out));
+        let mut fresh = SeenGrid::default();
+        fresh.rebuild(carts.iter().map(Minecart::bounds));
+        let mut expected = Vec::new();
+        assert!(fresh.candidates(area, &mut expected));
+        assert_eq!(out, expected);
+        assert!(out.contains(&1));
+
+        // Warm steady-state rebuild after forget_carts allocates nothing.
+        index.forget_carts();
+        assert!(index.carts_near(&carts, 0, area, &mut out));
+        index.forget_carts();
+        let (indexed, allocs) = sunrise_threads::allocation_count::measure(|| {
+            index.carts_near(&carts, 0, area, &mut out)
+        });
+        assert!(indexed);
+        assert_eq!(allocs, 0);
+    }
+
+    #[test]
+    fn cart_index_mobs_near_reuses_grid_and_matches_fresh_grid() {
+        let kind = sunrise_sim::mobs::sensor_scan_tests::kind();
+        let mut mobs: JoinList<Mob> = (0..24u32)
+            .map(|i| {
+                Mob::new(
+                    i + 1,
+                    kind.clone(),
+                    Vec3::new(f64::from(i % 6) * 3.0, 64.0, f64::from(i / 6) * 3.0),
+                    0.0,
+                )
+            })
+            .collect();
+        let mut index = CartIndex::default();
+        let (mut got, mut expected) = (Vec::new(), Vec::new());
+        let area = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(6.0, 66.0, 6.0));
+        assert!(index.mobs_near(&mobs, area, &mut got));
+
+        mobs[10].core.position = Vec3::new(2.0, 64.0, 2.0);
+        let (indexed, allocs) =
+            sunrise_threads::allocation_count::measure(|| index.mobs_near(&mobs, area, &mut got));
+        assert!(indexed);
+        assert_eq!(allocs, 0);
+
+        let mut fresh = SeenGrid::default();
+        fresh.rebuild(mobs.iter().map(Mob::bounds));
+        assert!(fresh.candidates(area, &mut expected));
+        assert_eq!(got, expected);
+    }
+}

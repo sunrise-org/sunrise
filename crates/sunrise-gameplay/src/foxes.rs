@@ -10,9 +10,8 @@ use sunrise_sim::mobs::{
 };
 
 /// `Fox.ALLOWED_ITEMS` and the looting block of `Mob.aiStep` for foxes, once a tick.
-pub fn tick_foxes(level: &mut impl MobLevel) {
+pub fn tick_foxes(level: &mut impl MobLevel, near: &mut ItemAreas) {
     let griefing = level.mob_griefing();
-    let mut near = ItemAreas::default();
     for i in 0..level.parts().mobs.len() {
         let (id, reach, can_loot) = {
             let p = level.parts();
@@ -33,7 +32,7 @@ pub fn tick_foxes(level: &mut impl MobLevel) {
         };
         if can_loot && level.entity_grief(id, griefing) && {
             let p = level.parts();
-            near.may_meet(p.dropped, p.next_entity, reach)
+            near.may_meet(p.dropped, reach)
         } {
             let mut j = 0;
             while j < level.parts().dropped.len() {
@@ -59,7 +58,7 @@ pub fn tick_foxes(level: &mut impl MobLevel) {
         // `FoxSearchForItemsGoal`: the first allowed item within 8 blocks.
         let p = level.parts();
         let area = p.mobs[i].bounds().inflate(Vec3::new(8.0, 8.0, 8.0));
-        let at = if near.may_meet(p.dropped, p.next_entity, area) {
+        let at = if near.may_meet(p.dropped, area) {
             p.dropped
                 .iter()
                 .find(|e| e.pickup_delay == 0 && e.health > 0 && area.intersects(e.bounds()))
@@ -73,9 +72,8 @@ pub fn tick_foxes(level: &mut impl MobLevel) {
 
 /// `Dolphin.pickUpItem` in `Mob.aiStep`'s looting block, and the item
 /// `Dolphin.MoveToItemGoal` swims to (`Dolphin.ALLOWED_ITEMS`: no pickup delay, alive, in water).
-pub fn tick_dolphins(level: &mut impl MobLevel) {
+pub fn tick_dolphins(level: &mut impl MobLevel, near: &mut ItemAreas) {
     let griefing = level.mob_griefing();
-    let mut near = ItemAreas::default();
     for i in 0..level.parts().mobs.len() {
         let (id, reach, can_loot) = {
             let p = level.parts();
@@ -97,7 +95,7 @@ pub fn tick_dolphins(level: &mut impl MobLevel) {
         };
         if can_loot && level.entity_grief(id, griefing) && {
             let p = level.parts();
-            near.may_meet(p.dropped, p.next_entity, reach)
+            near.may_meet(p.dropped, reach)
         } {
             let mut j = 0;
             while j < level.parts().dropped.len() {
@@ -123,7 +121,7 @@ pub fn tick_dolphins(level: &mut impl MobLevel) {
         }
         let p = level.parts();
         let area = p.mobs[i].bounds().inflate(Vec3::new(8.0, 8.0, 8.0));
-        let at = if near.may_meet(p.dropped, p.next_entity, area) {
+        let at = if near.may_meet(p.dropped, area) {
             p.dropped
                 .iter()
                 .find(|e| {

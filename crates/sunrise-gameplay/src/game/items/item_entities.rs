@@ -10,12 +10,44 @@ use sunrise_sim::{entities::ItemCells, join_seq::JoinList};
 /// row order. `cells` is refilled lazily (reusing map and bucket capacities) only when a merge
 /// pass actually queries it, so `give_items_back` compacts `items` before any callback runs
 /// without rebuilding `ItemCells` per expiry.
+#[derive(Default)]
 pub(in crate::game::server_side) struct ItemPass {
     removed: Vec<bool>,
-    cells: ItemCells,
+    pub(in crate::game::server_side) cells: ItemCells,
     cells_dirty: bool,
     any_removed: bool,
     pending_left: Vec<u32>,
+}
+
+/// Reusable scratch buffers for [`crate::game::ServerGame::tick_dropped_items`].
+#[derive(Default)]
+pub(in crate::game) struct ItemPassScratch {
+    pub(in crate::game::server_side) pass: ItemPass,
+    nearby: Vec<sunrise_core::geometry::Aabb>,
+    bubble_tops: Vec<sunrise_core::position::BlockPos>,
+    destroyed: Vec<(ItemStack, Vec3)>,
+}
+
+impl ItemPassScratch {
+    fn reset(&mut self, item_count: usize) {
+        self.pass.removed.clear();
+        self.pass.removed.resize(item_count, false);
+        self.pass.cells_dirty = true;
+        self.pass.any_removed = false;
+        self.pass.pending_left.clear();
+        self.nearby.clear();
+        self.bubble_tops.clear();
+        self.destroyed.clear();
+    }
+    fn clear(&mut self) {
+        self.pass.removed.clear();
+        self.pass.cells_dirty = true;
+        self.pass.any_removed = false;
+        self.pass.pending_left.clear();
+        self.nearby.clear();
+        self.bubble_tops.clear();
+        self.destroyed.clear();
+    }
 }
 
 impl ItemPass {
@@ -59,27 +91,41 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         round: &mut native_ticks::TickRound,
     ) {
+        let mut scratch = std::mem::take(&mut self.server.item_pass_scratch);
+        scratch.clear();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.tick_dropped_items_with_scratch(lp, round, &mut scratch);
+        }));
+        scratch.clear();
+        self.server.item_pass_scratch = scratch;
+        if let Err(payload) = result {
+            std::panic::resume_unwind(payload);
+        }
+    }
+    fn tick_dropped_items_with_scratch(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        round: &mut native_ticks::TickRound,
+        scratch: &mut ItemPassScratch,
+    ) {
         // Item update hooks can discard a drop before the pass starts.
         self.native_item_removals_flush(lp, |_| {});
         let mut items = lp.common.lv.entities.dropped.lift();
         // ServerLevel.tick: only entities in entity-ticking chunks tick.
         let ticking = self.entity_ticking_area(lp);
-        let mut pass = ItemPass {
-            removed: vec![false; items.len()],
-            cells: ItemCells::default(),
-            cells_dirty: true,
-            any_removed: false,
-            pending_left: Vec::new(),
-        };
+        scratch.reset(items.len());
+        let ItemPassScratch {
+            pass,
+            nearby,
+            bubble_tops,
+            destroyed,
+        } = scratch;
         // A LAN or server guest only shows the host's items.
         let merging = self.common.is_logical_server();
         // `Entity.checkBelowWorld`: below `Level.getMinY() - 64`.
         let void = f64::from(lp.common.lv.world.shape.min_y - 64);
         let mut obstacles =
             sunrise_sim::entities::ObstacleGrid::new(self.entity_collisions(lp, Mover::Passive));
-        let mut nearby = Vec::new();
-        let mut bubble_tops = Vec::new();
-        let mut destroyed = Vec::new();
         let mut moves = ahead::Moves::work_out(lp, self, &items, &obstacles, round, |item| {
             item.stack.count > 0
                 && &*item.stack.item != "minecraft:air"
@@ -120,49 +166,48 @@ impl crate::game::ServerGame<'_> {
             }
             if tell_pre || (told && update_hook) {
                 let (id, join) = (items[i].core.id, items[i].core.join);
-                let given =
-                    self.give_items_back(lp, items, &mut pass, i, round, |game, lp, round| {
-                        if lp
-                            .common
-                            .lv
-                            .entities
-                            .dropped
-                            .locate(join)
-                            .is_some_and(|k| lp.common.lv.entities.dropped[k].core.id == id)
-                            && (!tell_pre
-                                || game.native_tick_pre_one(lp, round, id, native_ticks::ITEM))
+                let given = self.give_items_back(lp, items, pass, i, round, |game, lp, round| {
+                    if lp
+                        .common
+                        .lv
+                        .entities
+                        .dropped
+                        .locate(join)
+                        .is_some_and(|k| lp.common.lv.entities.dropped[k].core.id == id)
+                        && (!tell_pre
+                            || game.native_tick_pre_one(lp, round, id, native_ticks::ITEM))
+                    {
+                        if tell_pre {
+                            game.native_item_removals_flush(lp, |_| {});
+                        }
+                        if update_hook
+                            && let Some(k) = lp
+                                .common
+                                .lv
+                                .entities
+                                .dropped
+                                .locate(join)
+                                .filter(|&k| lp.common.lv.entities.dropped[k].core.id == id)
                         {
-                            if tell_pre {
-                                game.native_item_removals_flush(lp, |_| {});
+                            if game.item_update_halts(lp, k) {
+                                round.halt(id);
                             }
-                            if update_hook
-                                && let Some(k) = lp
+                            if tell_post {
+                                game.native_item_removals_flush(lp, |_| {});
+                                if !lp
                                     .common
                                     .lv
                                     .entities
                                     .dropped
                                     .locate(join)
-                                    .filter(|&k| lp.common.lv.entities.dropped[k].core.id == id)
-                            {
-                                if game.item_update_halts(lp, k) {
-                                    round.halt(id);
-                                }
-                                if tell_post {
-                                    game.native_item_removals_flush(lp, |_| {});
-                                    if !lp.common.lv.entities.dropped.locate(join).is_some_and(
-                                        |k| lp.common.lv.entities.dropped[k].core.id == id,
-                                    ) {
-                                        game.native_tick_post_one(
-                                            lp,
-                                            round,
-                                            id,
-                                            native_ticks::ITEM,
-                                        );
-                                    }
+                                    .is_some_and(|k| lp.common.lv.entities.dropped[k].core.id == id)
+                                {
+                                    game.native_tick_post_one(lp, round, id, native_ticks::ITEM);
                                 }
                             }
                         }
-                    });
+                    }
+                });
                 (items, next) = (given.items, given.next);
                 let Some(at) = given.at else {
                     continue;
@@ -212,14 +257,14 @@ impl crate::game::ServerGame<'_> {
                         let mut at_turn = |item: &mut ItemEntity| {
                             // `getEntityCollisions(entity, bounds.expandTowards(movement))`: the boxes around
                             // where the item can reach this tick.
-                            obstacles.near(ahead::reach(item), &mut nearby);
+                            obstacles.near(ahead::reach(item), nearby);
                             // ItemEntity.tick's noPhysics (servers only): out of a block, a solid entity
                             // or the border, placed or closed on it, towards the closest open side (#1252).
                             let no_physics = merging
                                 && item.inside_block(
                                     &lp.common.lv.world,
                                     self.common.collision,
-                                    &nearby,
+                                    nearby,
                                     Some(lp.common.lv.border.geometry()),
                                 );
                             // `moveTowardsClosestSpace` draws the speed from the item's own random.
@@ -229,7 +274,7 @@ impl crate::game::ServerGame<'_> {
                             let (alive, discarded) = self.tick_item_with_block_contacts(lp,
                                 item,
                                 escape_speed,
-                                &nearby,
+                                nearby,
                                 false,
                                 Some(&sources),
                                 &mut |splash| entered.push(splash),
@@ -336,11 +381,17 @@ impl crate::game::ServerGame<'_> {
                     }
                     let max_stack = |stack: &ItemStack| self.stack_max_size(stack).max(1);
                     let record_leave = merging && !lp.common.lv.persist.live.is_empty();
+                    let (removed, cells, any_removed, pending_left) = (
+                        &mut pass.removed,
+                        &mut pass.cells,
+                        &mut pass.any_removed,
+                        &mut pass.pending_left,
+                    );
                     // A merge may take this item or a neighbour out of the pass.
                     sunrise_sim::entities::merge_with_neighbours_recording(
                         &mut items,
-                        &mut pass.removed,
-                        &mut pass.cells,
+                        removed,
+                        cells,
                         i,
                         true,
                         &max_stack,
@@ -351,9 +402,9 @@ impl crate::game::ServerGame<'_> {
                                 "minecraft:item",
                                 Some("discarded")
                             );
-                            pass.any_removed = true;
+                            *any_removed = true;
                             if record_leave {
-                                pass.pending_left.push(emptied_id);
+                                pending_left.push(emptied_id);
                             }
                         },
                     );
@@ -371,13 +422,8 @@ impl crate::game::ServerGame<'_> {
                     let mut extra_life = 0;
                     if mod_api::__private::listened(mod_api::HookId::ItemExpire) {
                         let (id, join) = (items[i].core.id, items[i].core.join);
-                        let given = self.give_items_back(
-                            lp,
-                            items,
-                            &mut pass,
-                            i,
-                            round,
-                            |game, lp, round| {
+                        let given =
+                            self.give_items_back(lp, items, pass, i, round, |game, lp, round| {
                                 if let Some(epoch) = game.common.native_lifecycle.epoch()
                                     && lp.common.lv.entities.dropped.locate(join).is_some_and(|k| {
                                         lp.common.lv.entities.dropped[k].core.id == id
@@ -401,8 +447,7 @@ impl crate::game::ServerGame<'_> {
                                         );
                                     }
                                 }
-                            },
-                        );
+                            });
                         (items, next) = (given.items, given.next);
                         let Some(at) = given.at else {
                             continue 'items;
@@ -470,28 +515,27 @@ impl crate::game::ServerGame<'_> {
             }
             if let Some((id, at, damage_type)) = env_destroyed {
                 let mut drops = Vec::new();
-                let given =
-                    self.give_items_back(lp, items, &mut pass, i, round, |game, lp, round| {
-                        drops = if let Some(k) =
-                            native_ticks::place(&lp.common.lv.entities.dropped, i, |item| {
-                                item.core.id == id
-                            }) {
-                            game.destroy_item_entity_drops(lp, k, &damage_type)
-                        } else {
-                            Vec::new()
-                        };
-                        if tell_post
-                            && !lp
-                                .common
-                                .lv
-                                .entities
-                                .dropped
-                                .iter()
-                                .any(|item| item.core.id == id)
-                        {
-                            game.native_tick_post_one(lp, round, id, native_ticks::ITEM);
-                        }
-                    });
+                let given = self.give_items_back(lp, items, pass, i, round, |game, lp, round| {
+                    drops = if let Some(k) =
+                        native_ticks::place(&lp.common.lv.entities.dropped, i, |item| {
+                            item.core.id == id
+                        }) {
+                        game.destroy_item_entity_drops(lp, k, &damage_type)
+                    } else {
+                        Vec::new()
+                    };
+                    if tell_post
+                        && !lp
+                            .common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .any(|item| item.core.id == id)
+                    {
+                        game.native_tick_post_one(lp, round, id, native_ticks::ITEM);
+                    }
+                });
                 (items, next) = (given.items, given.next);
                 for stack in drops {
                     destroyed.push((stack, at));
@@ -510,16 +554,15 @@ impl crate::game::ServerGame<'_> {
                 || (expiry_discarded && leave_hook && !lp.common.lv.persist.live.is_empty())
             {
                 let id = items[i].core.id;
-                let given =
-                    self.give_items_back(lp, items, &mut pass, i, round, |game, lp, round| {
-                        if tell_post {
-                            game.native_tick_post_one(lp, round, id, native_ticks::ITEM);
-                        }
-                    });
+                let given = self.give_items_back(lp, items, pass, i, round, |game, lp, round| {
+                    if tell_post {
+                        game.native_tick_post_one(lp, round, id, native_ticks::ITEM);
+                    }
+                });
                 (items, next) = (given.items, given.next);
             }
         }
-        for pos in bubble_tops {
+        for pos in bubble_tops.drain(..) {
             self.bubble_column_particles(lp, pos);
         }
         if pass.any_removed {
@@ -532,7 +575,7 @@ impl crate::game::ServerGame<'_> {
         }
         if !pass.pending_left.is_empty() {
             items = self.hand_back_dropped(lp, items, |game, lp| {
-                for id in pass.pending_left {
+                for id in pass.pending_left.drain(..) {
                     game.native_entity_left(lp, id);
                 }
                 game.native_item_removals_flush(lp, |_| {});
@@ -540,12 +583,12 @@ impl crate::game::ServerGame<'_> {
         }
         let Some(p) = lp.common.pl.player.as_ref() else {
             self.common.put_back_dropped(&mut lp.common, items);
-            self.spawn_destroyed_contents(lp, destroyed);
+            self.spawn_destroyed_contents_drain(lp, destroyed);
             return;
         };
         if p.health.dead_or_dying() || self.common.spectator(&lp.common) {
             self.common.put_back_dropped(&mut lp.common, items);
-            self.spawn_destroyed_contents(lp, destroyed);
+            self.spawn_destroyed_contents_drain(lp, destroyed);
             return;
         }
         let w = f64::from(p.dimensions.width) / 2.0;
@@ -565,7 +608,7 @@ impl crate::game::ServerGame<'_> {
         let own = self.common.level.ensure_player_uuid();
         self.native_player_pickups(lp, &mut items, (min, max), feet, own);
         self.common.put_back_dropped(&mut lp.common, items);
-        self.spawn_destroyed_contents(lp, destroyed);
+        self.spawn_destroyed_contents_drain(lp, destroyed);
     }
     #[inline(always)]
     fn hand_back_dropped(
@@ -667,9 +710,16 @@ impl crate::game::ServerGame<'_> {
     pub fn spawn_destroyed_contents(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        destroyed: Vec<(ItemStack, Vec3)>,
+        mut destroyed: Vec<(ItemStack, Vec3)>,
     ) {
-        for (stack, at) in destroyed {
+        self.spawn_destroyed_contents_drain(lp, &mut destroyed);
+    }
+    fn spawn_destroyed_contents_drain(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        destroyed: &mut Vec<(ItemStack, Vec3)>,
+    ) {
+        for (stack, at) in destroyed.drain(..) {
             self.spawn_item_own(lp, stack, [at.x, at.y, at.z], 0);
         }
     }
@@ -1605,3 +1655,59 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_pass_scratch_clears_state_while_retaining_capacities() {
+        let mut scratch = ItemPassScratch::default();
+        scratch.reset(16);
+        scratch.pass.any_removed = true;
+        scratch.pass.cells_dirty = false;
+        scratch.pass.pending_left.extend([1, 2, 3, 4]);
+        scratch.nearby.push(sunrise_core::geometry::Aabb::new(
+            Vec3::ZERO,
+            Vec3::new(1.0, 1.0, 1.0),
+        ));
+        scratch
+            .bubble_tops
+            .push(sunrise_core::position::BlockPos::new(0, 64, 0));
+        scratch
+            .destroyed
+            .push((ItemStack::new("minecraft:stone", 1), Vec3::ZERO));
+
+        let caps = (
+            scratch.pass.removed.capacity(),
+            scratch.pass.pending_left.capacity(),
+            scratch.nearby.capacity(),
+            scratch.bubble_tops.capacity(),
+            scratch.destroyed.capacity(),
+        );
+        scratch.clear();
+        assert!(scratch.pass.removed.is_empty());
+        assert!(scratch.pass.cells_dirty);
+        assert!(!scratch.pass.any_removed);
+        assert!(scratch.pass.pending_left.is_empty());
+        assert!(scratch.nearby.is_empty());
+        assert!(scratch.bubble_tops.is_empty());
+        assert!(scratch.destroyed.is_empty());
+        assert_eq!(
+            (
+                scratch.pass.removed.capacity(),
+                scratch.pass.pending_left.capacity(),
+                scratch.nearby.capacity(),
+                scratch.bubble_tops.capacity(),
+                scratch.destroyed.capacity(),
+            ),
+            caps
+        );
+
+        let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+            scratch.reset(16);
+            scratch.clear();
+        });
+        assert_eq!(allocs, 0);
+    }
+}

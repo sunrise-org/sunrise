@@ -123,6 +123,7 @@ pub struct MobGrid {
     /// The mobs' boxes by column and the list they were read from: they hold until that
     /// list's next write ([`ListStamp`]), which every push, pick-up, death and join is.
     pub built: Option<(ListStamp, SeenGrid)>,
+    pooled: Option<SeenGrid>,
     /// The queries walked since the grid went stale, and how many are before the next grid.
     walked: u32,
     patience: u32,
@@ -159,14 +160,20 @@ impl crate::game::ServerGame<'_> {
         let reach = (on && mod_api::__private::mods().is_empty())
             .then(|| (usize::MAX, BoxReach::default()));
         self.server.vehicle_mobs.reach.set(reach);
-        // The boats' grid serves the carts ticking right after them; an older one goes.
+        // The boats' grid serves the carts ticking right after them; an older one is pooled.
         let mut grid = self.server.vehicle_mobs.grid.borrow_mut();
         let stamp = lp.common.lv.entities.mobs.stamp();
-        let built = grid.built.take().filter(|(s, _)| *s == stamp);
-        *grid = MobGrid {
-            built,
-            ..Default::default()
+        let kept = match grid.built.take() {
+            Some((s, cells)) if s == stamp => Some((s, cells)),
+            Some((_, stale)) => {
+                grid.pooled = Some(stale);
+                None
+            }
+            None => None,
         };
+        grid.built = kept;
+        grid.walked = 0;
+        grid.patience = 0;
     }
     /// A vehicle picked a mob up: a shulker turns its lid up (`Shulker.startRiding`), which
     /// changes its box, so the next query works the [`BoxReach`] out again.
@@ -215,10 +222,14 @@ impl crate::game::ServerGame<'_> {
                 grid.walked += 1;
                 return false;
             }
-            grid.built = Some((
-                stamp,
-                SeenGrid::new(lp.common.lv.entities.mobs.iter().map(Mob::bounds)),
-            ));
+            let mut cells = grid
+                .built
+                .take()
+                .map(|(_, cells)| cells)
+                .or_else(|| grid.pooled.take())
+                .unwrap_or_default();
+            cells.rebuild(lp.common.lv.entities.mobs.iter().map(Mob::bounds));
+            grid.built = Some((stamp, cells));
             grid.walked = 0;
             grid.patience = (grid.patience * 2).max(WALKS_BEFORE_GRID);
         }
@@ -1094,5 +1105,56 @@ mod tests {
         assert_eq!(&*cache.lent_rider_slots(&lent, 10), &[2]);
         mobs.restore(lent, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
         assert_eq!(&*cache.rider_slots(&mobs, 10), &[2]);
+    }
+
+    #[test]
+    fn mob_grid_pools_storage_across_rebuilds_and_matches_fresh_grid() {
+        let kind = sunrise_sim::mobs::sensor_scan_tests::kind();
+        let mut mobs: JoinList<Mob> = (0..32u32)
+            .map(|i| {
+                Mob::new(
+                    i + 1,
+                    kind.clone(),
+                    Vec3::new(f64::from(i % 6) * 2.5, 64.0, f64::from(i / 6) * 2.5),
+                    0.0,
+                )
+            })
+            .collect();
+        let mut grid = MobGrid::default();
+        let mut cells = grid.pooled.take().unwrap_or_default();
+        cells.rebuild(mobs.iter().map(Mob::bounds));
+        grid.built = Some((mobs.stamp(), cells));
+
+        // Simulate vehicles_ticking invalidation after a mob moves.
+        mobs[3].core.position = Vec3::new(12.0, 64.0, 10.0);
+        let stamp = mobs.stamp();
+        let kept = match grid.built.take() {
+            Some((s, c)) if s == stamp => Some((s, c)),
+            Some((_, stale)) => {
+                grid.pooled = Some(stale);
+                None
+            }
+            None => None,
+        };
+        grid.built = kept;
+        assert!(grid.built.is_none());
+        assert!(grid.pooled.is_some());
+
+        let mut cells = grid.pooled.take().unwrap_or_default();
+        cells.rebuild(mobs.iter().map(Mob::bounds));
+        grid.built = Some((stamp, cells));
+
+        let mut fresh = SeenGrid::default();
+        fresh.rebuild(mobs.iter().map(Mob::bounds));
+        let (_, built) = grid.built.as_ref().unwrap();
+        built.assert_same_projection(&fresh);
+
+        let (mut got, mut expected) = (Vec::new(), Vec::new());
+        let area = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(6.0, 66.0, 6.0));
+        assert_eq!(
+            built.candidates(area, &mut got),
+            fresh.candidates(area, &mut expected)
+        );
+        assert_eq!(got, expected);
     }
 }

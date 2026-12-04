@@ -53,10 +53,18 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        sunrise_gameplay::mob_looting::tick_mob_looting(&mut crate::game::server_side::ServerAt {
-            g: &mut *self,
-            lp: &mut *lp,
-        });
+        let mut near = std::mem::take(&mut self.server.item_areas);
+        let mut scan_buf = std::mem::take(&mut self.server.item_scan_buf);
+        sunrise_gameplay::mob_looting::tick_mob_looting(
+            &mut crate::game::server_side::ServerAt {
+                g: &mut *self,
+                lp: &mut *lp,
+            },
+            &mut near,
+            &mut scan_buf,
+        );
+        self.server.item_areas = near;
+        self.server.item_scan_buf = scan_buf;
     }
 
     /// `Mob.equipItemIfPossible`, as the tests ask it.
@@ -145,3 +153,110 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    };
+    use sunrise_core::geometry::Vec3;
+    use sunrise_items::items::ItemStack;
+    use sunrise_sim::mobs::{Mob, equip::Slot, finalize};
+
+    struct MoveDropOnEquip {
+        drop_id: Arc<AtomicU32>,
+        moved: Arc<AtomicBool>,
+        target_pos: [f64; 3],
+    }
+
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for MoveDropOnEquip {
+        fn vanilla_game_event(
+            &self,
+            host: &mut dyn mod_api::ServerHost,
+            event: &mut mod_api::VanillaGameEventEvent<'_>,
+        ) -> mod_api::Flow {
+            if event.event == "minecraft:equip" && !self.moved.swap(true, Ordering::SeqCst) {
+                let id = self.drop_id.load(Ordering::SeqCst);
+                let entity = host
+                    .entity(id)
+                    .expect("later unindexed drop should resolve during equip hook");
+                entity
+                    .set_pos(host, self.target_pos)
+                    .expect("equip hook should move later drop into reach");
+            }
+            mod_api::Flow::Continue
+        }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn equip_hook_moving_unindexed_drop_into_reach_is_picked_in_same_pass() {
+        let drop_id = Arc::new(AtomicU32::new(0));
+        let moved = Arc::new(AtomicBool::new(false));
+        let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+            "move-drop-on-equip",
+            Box::new(MoveDropOnEquip {
+                drop_id: Arc::clone(&drop_id),
+                moved: Arc::clone(&moved),
+                target_pos: [0.5, 64.0, 0.5],
+            }),
+        )]
+        .into();
+        mod_platform::testing::with_mods(mods, || {
+            crate::game::native_entity_refs::tests::with_resident_game(|game| {
+                game.with_turn(|game, lp| {
+                    game.server.next_entity = game.server.next_entity.max(10);
+                    let zombie_id = {
+                        game.server.next_entity += 1;
+                        game.server.next_entity
+                    };
+                    let kind = game
+                        .res
+                        .mob_types()
+                        .get("minecraft:zombie")
+                        .unwrap()
+                        .clone();
+                    let mut zombie = Mob::new(zombie_id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                    zombie.extra.pick_up_loot = true;
+                    lp.common.lv.entities.mobs.push(zombie);
+                    game.common.creatures.ticked.insert(zombie_id);
+                    game.spawn_item_own(
+                        lp,
+                        ItemStack::new("minecraft:iron_helmet", 1),
+                        [0.5, 64.0, 0.5],
+                        0,
+                    );
+                    game.spawn_item_own(
+                        lp,
+                        ItemStack::new("minecraft:iron_chestplate", 1),
+                        [12.5, 64.0, 0.5],
+                        0,
+                    );
+                    assert_eq!(lp.common.lv.entities.dropped.len(), 2);
+                    drop_id.store(lp.common.lv.entities.dropped[1].core.id, Ordering::SeqCst);
+                    game.reset_entity_residency(lp);
+
+                    game.tick_mob_looting(lp);
+
+                    assert!(moved.load(Ordering::SeqCst), "equip hook must have fired");
+                    assert_eq!(
+                        finalize::item(&lp.common.lv.entities.mobs[0], Slot::Head.index())
+                            .as_deref(),
+                        Some("minecraft:iron_helmet")
+                    );
+                    assert_eq!(
+                        finalize::item(&lp.common.lv.entities.mobs[0], Slot::Chest.index())
+                            .as_deref(),
+                        Some("minecraft:iron_chestplate")
+                    );
+                    assert!(
+                        lp.common.lv.entities.dropped.is_empty(),
+                        "both drops must be consumed in the same looting pass"
+                    );
+                });
+            });
+        });
+    }
+}
