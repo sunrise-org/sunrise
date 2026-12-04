@@ -27,7 +27,7 @@ pub trait LevelDragonFightBackendMut {
     /// portal yet, an active one is placed first, as vanilla does. True when a respawn
     /// started. False for a stale handle, a client, a level other than the End, and when
     /// vanilla starts nothing.
-    /// Irrevocable: runs at once; refused with `Unsettled` while an open transaction holds state it could touch.
+    /// Irrevocable: runs at once; returns false while an open transaction holds state it could touch.
     fn level_dragon_fight_try_respawn(&mut self, level: LevelRef) -> bool;
     /// Side: server.
     /// `EnderDragonFight.resetSpikeCrystals`: every crystal on a pillar top loses its

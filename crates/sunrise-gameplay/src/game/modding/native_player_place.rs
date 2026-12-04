@@ -38,109 +38,111 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(Refusal::Client);
         }
-        self.validate_placement_player(lp, player)?;
         if self.common.pack.assets.registry.state(state).is_none() {
             return Err(Refusal::UnknownState);
         }
-        let dim = self
-            .handle_dim(lp, level)
-            .map_err(|_| Refusal::StaleLevel)?;
-        if dim != lp.common.lv.dim() {
-            return Err(Refusal::OtherLevel);
-        }
-        let [x, y, z] = pos;
-        if !lp.common.lv.world.shape.contains_y(y)
-            || !(-30_000_000..30_000_000).contains(&x)
-            || !(-30_000_000..30_000_000).contains(&z)
-        {
-            return Err(Refusal::OutOfWorld { pos });
-        }
-        if !lp.common.lv.world.loaded(x, z) {
-            return Err(Refusal::NotLoaded { pos });
-        }
-        if lp.common.lv.world.block(x, y, z) == state {
-            return Err(Refusal::Unchanged);
-        }
-        let flags = placement_flags(update_neighbour_shapes);
-        if !self
-            .placement_allowed(lp, pos, state, Some(flags))
-            .map_err(|_| Refusal::Canceled)?
-        {
-            return Err(Refusal::Fenced);
-        }
-        let listens = mod_api::__private::listened(HookId::EntityPlace);
-        if !listens
-            && self.common.transactions.frames.is_empty()
-            && !block_listens(HookId::SetPlacedBy, state)
-        {
-            if !self
-                .level_set_block(lp, level, pos, state, flags)
-                .map_err(|_| Refusal::Stale)?
-            {
-                return Err(Refusal::Unchanged);
-            }
-            return self
-                .native_as_player_handle(lp, player, |game, lp| {
-                    game.run_mod_placement_callback(lp, pos, state, None);
-                })
-                .then_some(())
-                .ok_or(Refusal::Stale);
-        }
+        self.in_handle_level(
+            lp,
+            level,
+            Refusal::StaleLevel,
+            Refusal::StaleLevel,
+            |game, lp| {
+                game.validate_placement_player(lp, player)?;
+                let [x, y, z] = pos;
+                if !lp.common.lv.world.shape.contains_y(y)
+                    || !(-30_000_000..30_000_000).contains(&x)
+                    || !(-30_000_000..30_000_000).contains(&z)
+                {
+                    return Err(Refusal::OutOfWorld { pos });
+                }
+                if !lp.common.lv.world.loaded(x, z) {
+                    return Err(Refusal::NotLoaded { pos });
+                }
+                if lp.common.lv.world.block(x, y, z) == state {
+                    return Err(Refusal::Unchanged);
+                }
+                let flags = placement_flags(update_neighbour_shapes);
+                if !game
+                    .placement_allowed(lp, pos, state, Some(flags))
+                    .map_err(|_| Refusal::Canceled)?
+                {
+                    return Err(Refusal::Fenced);
+                }
+                let listens = mod_api::__private::listened(HookId::EntityPlace);
+                if !listens
+                    && game.common.transactions.frames.is_empty()
+                    && !block_listens(HookId::SetPlacedBy, state)
+                {
+                    if !game
+                        .level_set_block(lp, level, pos, state, flags)
+                        .map_err(|_| Refusal::Stale)?
+                    {
+                        return Err(Refusal::Unchanged);
+                    }
+                    return game
+                        .native_as_player_handle(lp, player, |game, lp| {
+                            game.run_mod_placement_callback(lp, pos, state, None);
+                        })
+                        .then_some(())
+                        .ok_or(Refusal::Stale);
+                }
 
-        self.storage_transaction(lp, |game, lp, _| {
-            use super::journal_level_write::JournalLevelWrite;
-            game.begin_placement_capture(lp);
-            if !JournalLevelWrite::new(lp, game, level)
-                .ok_or(Refusal::StaleLevel)?
-                .write_block(pos, state, flags.bits())
-            {
-                return Err(Refusal::Unchanged);
-            }
-            let mut callback = Ok(());
-            if !game.native_as_player_handle(lp, player, |game, lp| {
-                callback = game.stage_placement_callback(lp, level, pos, state, None);
-            }) {
-                return Err(Refusal::Stale);
-            }
-            callback?;
-            if !listens {
-                return Ok(());
-            }
-            let writes = game.placement_footprint(lp);
-            let (at, placed) = writes[0];
-            let [dx, dy, dz] = block_face_direction(face).opposite().normal();
-            let against = lp.common.lv.world.block(x + dx, y + dy, z + dz);
-            if game.placement_canceled(
-                lp,
-                Some(player.entity()),
-                at,
-                placed,
-                against,
-                writes[1..].iter().copied(),
-            ) {
-                return Err(Refusal::Canceled);
-            }
-            let dim = game
-                .handle_dim(lp, level)
-                .map_err(|_| Refusal::StaleLevel)?;
-            if dim != lp.common.lv.dim() {
-                return Err(Refusal::OtherLevel);
-            }
-            game.validate_placement_player(lp, player)?;
-            if writes.into_iter().any(|(at, state)| {
-                !lp.common.lv.world.is_loaded_at(at.x, at.y, at.z)
-                    || lp
-                        .common
-                        .lv
-                        .world
-                        .carrier_fences
-                        .locks_cell(&[at.x, at.y, at.z])
-                    || lp.common.lv.world.block(at.x, at.y, at.z) != state
-            }) {
-                return Err(Refusal::PlacementChanged);
-            }
-            Ok(())
-        })
+                game.storage_transaction(lp, |game, lp, _| {
+                    use super::journal_level_write::JournalLevelWrite;
+                    game.begin_placement_capture(lp);
+                    if !JournalLevelWrite::new(lp, game, level)
+                        .ok_or(Refusal::StaleLevel)?
+                        .write_block(pos, state, flags.bits())
+                    {
+                        return Err(Refusal::Unchanged);
+                    }
+                    let mut callback = Ok(());
+                    if !game.native_as_player_handle(lp, player, |game, lp| {
+                        callback = game.stage_placement_callback(lp, level, pos, state, None);
+                    }) {
+                        return Err(Refusal::Stale);
+                    }
+                    callback?;
+                    if !listens {
+                        return Ok(());
+                    }
+                    let writes = game.placement_footprint(lp);
+                    let (at, placed) = writes[0];
+                    let [dx, dy, dz] = block_face_direction(face).opposite().normal();
+                    let against = lp.common.lv.world.block(x + dx, y + dy, z + dz);
+                    if game.placement_canceled(
+                        lp,
+                        Some(player.entity()),
+                        at,
+                        placed,
+                        against,
+                        writes[1..].iter().copied(),
+                    ) {
+                        return Err(Refusal::Canceled);
+                    }
+                    let dim = game
+                        .handle_dim(lp, level)
+                        .map_err(|_| Refusal::StaleLevel)?;
+                    if dim != lp.common.lv.dim() {
+                        return Err(Refusal::OtherLevel);
+                    }
+                    game.validate_placement_player(lp, player)?;
+                    if writes.into_iter().any(|(at, state)| {
+                        !lp.common.lv.world.is_loaded_at(at.x, at.y, at.z)
+                            || lp
+                                .common
+                                .lv
+                                .world
+                                .carrier_fences
+                                .locks_cell(&[at.x, at.y, at.z])
+                            || lp.common.lv.world.block(at.x, at.y, at.z) != state
+                    }) {
+                        return Err(Refusal::PlacementChanged);
+                    }
+                    Ok(())
+                })
+            },
+        )
     }
 
     fn validate_placement_player(

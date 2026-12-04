@@ -199,10 +199,32 @@ impl crate::game::ServerGame<'_> {
             self.journal_block_entity(lp, key);
         }
         let drops = match write.broken() {
-            Some(broken) => self.with_level(lp, |b, level, ticks| {
-                b.drop_resources(level, ticks, write.pos, broken);
-                std::mem::take(level.spill)
-            }),
+            Some(broken) => {
+                self.journal_block_loot_random(lp);
+                self.with_level(lp, |b, level, ticks| {
+                    let from = (
+                        level.spill.piston_positions.len(),
+                        level.spill.spawns.len(),
+                        level.spill.orbs.len(),
+                        level.spill.removed.len(),
+                        level.spill.used.len(),
+                    );
+                    b.drop_resources(level, ticks, write.pos, broken);
+                    let spill = &mut *level.spill;
+                    let mut used = spill.used.split_off(from.4);
+                    for run in &mut used {
+                        run.start -= from.1;
+                        run.end -= from.1;
+                    }
+                    Spill {
+                        piston_positions: spill.piston_positions.split_off(from.0),
+                        spawns: spill.spawns.split_off(from.1),
+                        orbs: spill.orbs.split_off(from.2),
+                        removed: spill.removed.split_off(from.3),
+                        used,
+                    }
+                })
+            }
             None => Spill::default(),
         };
         if to != write.from {
@@ -283,12 +305,9 @@ impl crate::game::ServerGame<'_> {
         self.with_level(lp, |b, level, ticks| {
             b.fluid_write_ticks(level, ticks, &write)
         });
-        debug_assert!(
-            self.server.spill.0.is_empty(),
-            "a spill left between level calls"
-        );
-        self.server.spill.0 = drops;
+        let prior = std::mem::replace(&mut self.server.spill.0, drops);
         self.flush_spill(lp);
+        self.server.spill.0 = prior;
         self.with_level(lp, |b, level, ticks| {
             b.fluid_write_effects(level, ticks, &write)
         });

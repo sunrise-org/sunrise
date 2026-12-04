@@ -509,10 +509,17 @@ fn journal_level_host_stages_block_entity_random_and_effect_changes() {
                     lp.common.lv.world.block_entities.get(&key).is_none(),
                     commit
                 );
-                assert_ne!(
-                    <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
-                    before
-                );
+                if commit {
+                    assert_ne!(
+                        <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
+                        before
+                    );
+                } else {
+                    assert_eq!(
+                        <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
+                        before
+                    );
+                }
                 assert_eq!(
                     lp.common.lv.block_ticks.fluids.has_scheduled(pos, water),
                     commit
@@ -1157,7 +1164,15 @@ fn direct_spread_skips_container_writes_during_an_open_transaction() {
                 .set(source[0], source[1], source[2], water)
                 .unwrap();
             game.storage_scope(lp, |game, lp, _| {
-                assert!(level.fluid_tick(
+                assert_eq!(
+                    level.set_connection_group(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        [AT[0] + 1, AT[1], AT[2]],
+                        Some(1),
+                    ),
+                    Ok(true)
+                );
+                assert!(!level.fluid_tick(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     source
                 ));

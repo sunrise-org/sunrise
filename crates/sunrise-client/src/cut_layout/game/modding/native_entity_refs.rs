@@ -6418,12 +6418,106 @@ pub(crate) mod tests {
             );
             assert_eq!(
                 game.level_set_block(lp, level, [0, 64, 0], stone, flags),
-                Err(mod_api::LevelWriteError::Unavailable)
+                Ok(true)
             );
+            assert_eq!(game.level_block_state(lp, level, [0, 64, 0]), Some(stone));
             assert!(
                 game.level_destroy_block(lp, level, [0, 64, 0], true, None, None, false)
                     .is_some()
             );
+            assert_eq!(game.level_block_state(lp, level, [0, 64, 0]), Some(air));
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn direct_block_and_biome_writes_reach_the_level_a_handle_names() {
+        use mod_api::BlockUpdateFlags;
+        use std::sync::Arc;
+        use sunrise_gameplay_common::game::Dim;
+        use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+        use sunrise_level::chunk::Chunk;
+
+        fn biome_of(
+            game: &sunrise_gameplay::game::ServerGame<'_>,
+            lp: &sunrise_gameplay::game::server_side::ServerTurn,
+            level: mod_api::LevelRef,
+        ) -> impl PartialEq + std::fmt::Debug + Copy + use<> {
+            game.native_level_world(lp, level)
+                .unwrap()
+                .chunks
+                .get(&(0, 0))
+                .map(|chunk| chunk.biome(1, 64, 1))
+        }
+
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let overworld = game.level(lp, "minecraft:overworld").unwrap();
+                let [stone, dirt, air] = ["minecraft:stone", "minecraft:dirt", "minecraft:air"]
+                    .map(|name| game.pack.assets.registry.default_state(name).unwrap());
+                assert!(game.enter_level(lp, Dim::Nether).is_ok());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let nether = game.level(lp, "minecraft:the_nether").unwrap();
+                let flags = BlockUpdateFlags::NONE;
+                let pos = [1, 64, 1];
+                let base = biome_of(game, lp, overworld);
+                assert_eq!(base, biome_of(game, lp, nether));
+
+                // The nether is installed and the overworld parked: each write lands in its own level.
+                assert_eq!(
+                    game.level_set_block(lp, overworld, pos, stone, flags),
+                    Ok(true)
+                );
+                assert_eq!(game.level_set_block(lp, nether, pos, dirt, flags), Ok(true));
+                assert_eq!(game.level_block_state(lp, overworld, pos), Some(stone));
+                assert_eq!(game.level_block_state(lp, nether, pos), Some(dirt));
+
+                let aborted = game.storage_transaction::<(), ()>(lp, |game, lp, _| {
+                    assert_eq!(
+                        game.level_set_block(lp, overworld, pos, air, flags),
+                        Ok(true)
+                    );
+                    assert_eq!(game.level_set_block(lp, nether, pos, air, flags), Ok(true));
+                    assert!(game.level_set_biome(lp, overworld, pos, "minecraft:desert"));
+                    assert!(game.level_set_biome(lp, nether, pos, "minecraft:soul_sand_valley"));
+                    Err(())
+                });
+                assert!(aborted.is_err());
+                assert_eq!(game.level_block_state(lp, overworld, pos), Some(stone));
+                assert_eq!(game.level_block_state(lp, nether, pos), Some(dirt));
+                assert_eq!(biome_of(game, lp, overworld), base);
+                assert_eq!(biome_of(game, lp, nether), base);
+
+                let committed = game.storage_transaction::<(), ()>(lp, |game, lp, _| {
+                    assert_eq!(
+                        game.level_set_block(lp, overworld, pos, air, flags),
+                        Ok(true)
+                    );
+                    assert_eq!(
+                        game.level_set_block(lp, nether, pos, stone, flags),
+                        Ok(true)
+                    );
+                    assert!(game.level_set_biome(lp, overworld, pos, "minecraft:desert"));
+                    assert!(game.level_set_biome(lp, nether, pos, "minecraft:soul_sand_valley"));
+                    Ok(())
+                });
+                assert!(committed.is_ok());
+                assert_eq!(game.level_block_state(lp, overworld, pos), Some(air));
+                assert_eq!(game.level_block_state(lp, nether, pos), Some(stone));
+                assert_ne!(biome_of(game, lp, overworld), base);
+                assert_ne!(biome_of(game, lp, nether), base);
+                assert_ne!(biome_of(game, lp, overworld), biome_of(game, lp, nether));
+            });
         });
     }
 

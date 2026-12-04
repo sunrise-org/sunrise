@@ -327,7 +327,7 @@ pub trait LevelBlocksBackendMut {
     /// experience once, in vanilla's random order. `drop` false suppresses resources entirely.
     /// `Ok(None)` means nothing broke: air, a refused write, a stale or foreign `breaker`, a
     /// stale handle, a client, or an unloaded/out-of-height position.
-    /// Irrevocable: runs at once; refused with `Unsettled` while an open transaction holds state it could touch.
+    /// Inside a Host transaction the destruction is tentative and its drops and effects wait for commit.
     fn level_destroy_block(
         &mut self,
         level: LevelRef,
@@ -387,7 +387,7 @@ pub trait LevelBlocksBackendMut {
     /// `growWaterPlant`), with no player and no item: the mods' `bonemeal` hook first, level event
     /// 1505 when something grew. True when something grew; false for a refused write, a stale
     /// handle, a client, and a block that did not grow.
-    /// Irrevocable: runs at once; refused with `Unsettled` while an open transaction holds state it could touch.
+    /// Irrevocable: runs at once; returns false while an open transaction holds state it could touch.
     fn level_bone_meal(&mut self, level: LevelRef, pos: [i32; 3]) -> bool;
     /// Side: server.
     /// Set or clear the mod-published connection group at `pos` (any `u64`, including `0`; `None`

@@ -521,8 +521,7 @@ impl crate::game::ServerGame<'_> {
         let transactions = &mut self.common.transactions;
         if transactions.committing_in(key).is_some()
             || transactions
-                .frames
-                .iter()
+                .open_frames()
                 .any(|frame| frame.levels.get(key).is_some())
         {
             return;

@@ -270,6 +270,9 @@ impl fmt::Debug for SharedCodecContext {
     }
 }
 
+/// The level a holder lives in, as the host's own handle names it, opaque to storage.
+pub type AttachmentLevel<'a> = &'a (dyn Any + Send + Sync);
+
 /// The game's access to each holder's map: every [`AttachmentStore`] answers through it.
 pub trait AttachmentHost {
     /// Validate the load-owned declaration before accessing storage.
@@ -295,6 +298,14 @@ pub trait AttachmentHost {
     ) -> Result<Option<&Attachments>, AttachmentError> {
         self.attachments(holder, AttachmentAccess::Existing)
             .map(|map| Some(&*map))
+    }
+    /// Runs `f` with this host's holders addressed in `level`; `Ok(false)` without running it where the host has one level.
+    fn in_attachment_level(
+        &mut self,
+        _level: AttachmentLevel<'_>,
+        _f: &mut dyn FnMut(&mut dyn AttachmentStore),
+    ) -> Result<bool, AttachmentError> {
+        Ok(false)
     }
     /// Record side effects of an accepted write or sync, after the map loan ends.
     fn attachment_changed(&mut self, _holder: Holder, _persist: bool, _sync: bool) {}
@@ -485,6 +496,14 @@ pub trait AttachmentStore {
     fn decode_context(&mut self) -> SharedCodecContext {
         SharedCodecContext::empty()
     }
+    /// Runs `f` with this store's holders addressed in `level`; `Ok(false)` without running it where the store has one level.
+    fn in_level(
+        &mut self,
+        _level: AttachmentLevel<'_>,
+        _f: &mut dyn FnMut(&mut dyn AttachmentStore),
+    ) -> Result<bool, AttachmentError> {
+        Ok(false)
+    }
     fn holds(
         &mut self,
         holder: Holder,
@@ -529,6 +548,13 @@ impl<H: AttachmentHost + ?Sized> AttachmentStore for H {
     }
     fn decode_context(&mut self) -> SharedCodecContext {
         self.attachment_decode_context()
+    }
+    fn in_level(
+        &mut self,
+        level: AttachmentLevel<'_>,
+        f: &mut dyn FnMut(&mut dyn AttachmentStore),
+    ) -> Result<bool, AttachmentError> {
+        self.in_attachment_level(level, f)
     }
     fn holds(
         &mut self,

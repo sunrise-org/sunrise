@@ -11,6 +11,7 @@ use crate::*;
 pub struct AttachmentCaptureKey<'a> {
     namespace: &'a str,
     name: &'a str,
+    level: Option<crate::LevelRef>,
 }
 
 impl<'a> AttachmentCaptureKey<'a> {
@@ -23,11 +24,22 @@ impl<'a> AttachmentCaptureKey<'a> {
         Self {
             namespace: checked.namespace(),
             name: checked.name(),
+            level: None,
         }
+    }
+
+    pub(crate) fn with_level(mut self, level: Option<crate::LevelRef>) -> Self {
+        self.level = level;
+        self
     }
 
     pub fn id(&self) -> (&str, &str) {
         (self.namespace, self.name)
+    }
+
+    #[doc(hidden)]
+    pub fn level(&self) -> Option<crate::LevelRef> {
+        self.level
     }
 }
 

@@ -304,6 +304,9 @@ impl ServerGame<'_> {
                 chunk,
                 &mut lp.common.lv.world.modified,
             );
+            if let Some(holder) = lp.common.lv.world.block_entities.identity(key) {
+                self.after_holder_changed(lp, holder);
+            }
         }
     }
     /// The tanks the game's own fluid capability reaches at `at`, in the handle's level.

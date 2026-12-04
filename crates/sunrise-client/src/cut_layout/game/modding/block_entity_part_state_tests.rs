@@ -858,19 +858,50 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
                         tx,
                         0,
-                        Some(stone)
+                        Some(stone.clone())
                     )),
                     Ok(true)
                 );
                 assert!(
-                    lp.common.lv.world.modified.contains(&chunk),
-                    "committed in the Nether"
+                    !lp.common.lv.world.modified.contains(&chunk),
+                    "nested commit waits for the outer transaction"
                 );
                 game.enter_level(lp, Dim::Overworld).unwrap();
                 ((), false)
             });
             assert!(game.transactions.is_empty());
             assert!(!lp.common.lv.world.modified.contains(&chunk));
+            assert!(
+                !game
+                    .server
+                    .levels
+                    .0
+                    .parked_world(Dim::Nether)
+                    .unwrap()
+                    .modified
+                    .contains(&chunk)
+            );
+
+            game.storage_scope(lp, |game, lp, _| {
+                game.enter_level(lp, Dim::Nether).unwrap();
+                let stone = mod_api::ItemStack::new(
+                    mod_api::__private::item_key("minecraft:stone").unwrap(),
+                    1,
+                )
+                .unwrap();
+                assert_eq!(
+                    game.storage_transaction(lp, |host, lp, tx| entity.set_item_slot(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
+                        tx,
+                        0,
+                        Some(stone)
+                    )),
+                    Ok(true)
+                );
+                game.enter_level(lp, Dim::Overworld).unwrap();
+                ((), true)
+            });
+            assert!(game.transactions.is_empty());
             assert!(
                 game.server
                     .levels
@@ -903,6 +934,111 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
                     "minecraft:stone",
                     1
                 ))]
+            );
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_parked_levels_part_state_edit_leaves_the_installed_levels_same_position_holder_alone() {
+    const NAME: &str = "cut_layout::game::server_side::block_entity_part_state_tests::a_parked_levels_part_state_edit_leaves_the_installed_levels_same_position_holder_alone";
+    with_state_mod(NAME, |game, keys| {
+        game.with_turn(|game, lp| {
+            let press_part = &keys.press;
+            let pos = (1, 64, 1);
+            let overworld = press(game, lp, pos);
+            assert_eq!(
+                press_part.edit_state(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    overworld,
+                    |_, _tx, n| *n = 10
+                ),
+                Ok(())
+            );
+            game.enter_level(lp, Dim::Nether).unwrap();
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let nether = press(game, lp, pos);
+            let nether_only = press(game, lp, (3, 64, 1));
+            assert_eq!(
+                press_part.edit_state(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    nether,
+                    |_, _tx, n| *n = 20
+                ),
+                Ok(())
+            );
+            lp.common.lv.world.modified.clear();
+            game.enter_level(lp, Dim::Overworld).unwrap();
+            lp.common.lv.world.modified.clear();
+            assert_eq!(stored(press_part, game, lp, nether), Some(20));
+
+            // A commit lands in the handle's own level, not at the same place in the one in place.
+            assert_eq!(
+                press_part.edit_state(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    nether,
+                    |_, _tx, n| *n += 1
+                ),
+                Ok(())
+            );
+            assert_eq!(stored(press_part, game, lp, nether), Some(21));
+            assert_eq!(stored(press_part, game, lp, overworld), Some(10));
+            assert!(
+                !lp.common.lv.world.modified.contains(&(0, 0)),
+                "the level in place is not marked"
+            );
+            assert!(
+                game.server
+                    .levels
+                    .0
+                    .parked_world(Dim::Nether)
+                    .unwrap()
+                    .modified
+                    .contains(&(0, 0)),
+                "the handle's level is"
+            );
+
+            // An abort puts the handle's level back and still leaves the level in place alone.
+            let aborted: Result<(), mod_api::TransactionError<()>> =
+                (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
+                    as &mut dyn ServerHost)
+                    .transaction(|host, _| {
+                        assert_eq!(
+                            press_part.edit_state(host, nether, |_, _tx, n| *n = 99),
+                            Ok(())
+                        );
+                        assert_eq!(press_part.state(host, overworld, Clone::clone), Ok(10));
+                        Err(())
+                    });
+            assert_eq!(aborted, Err(mod_api::TransactionError::Aborted(())));
+            assert!(game.transactions.is_empty());
+            assert_eq!(stored(press_part, game, lp, nether), Some(21));
+            assert_eq!(stored(press_part, game, lp, overworld), Some(10));
+
+            // A holder the level in place has nothing at is edited, not refused as stale.
+            assert_eq!(stored(press_part, game, lp, nether_only), None);
+            assert_eq!(
+                press_part.edit_state(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    nether_only,
+                    |_, _tx, n| *n = 5
+                ),
+                Ok(())
+            );
+            assert_eq!(stored(press_part, game, lp, nether_only), Some(5));
+            assert!(
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .attachments((3, 64, 1))
+                    .is_none(),
+                "nothing appears in the level in place"
             );
         });
     });

@@ -1,5 +1,4 @@
-//! Block entity handles: storage writes join the journal; explicit world notifications happen
-//! immediately and survive abort. Raw mod storage writes and restores synthesize no notice.
+//! Block entity handles: storage writes join the journal; `set_changed` settles with the root commit. Raw mod storage writes and restores synthesize no notice.
 use crate::game::{ServerGame, server_side::native_menus::PendingMenuOpen};
 use mod_api::__private::game::*;
 use mod_api::{
@@ -627,18 +626,38 @@ impl ServerGame<'_> {
         Ok(true)
     }
 
-    /// `BlockEntity.setChanged`: notify at once, including inside a transaction. An abort
-    /// restores storage, not notifications already delivered to observers or comparators.
+    /// `BlockEntity.setChanged` in the handle's level: at once outside a transaction, else at the root commit for the same holder only.
     pub(in crate::game) fn block_entity_set_changed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         entity: BlockEntityRef,
     ) -> Result<bool, BlockEntityError> {
-        let key = self
-            .native_block_entity_write_key(lp, entity)
-            .ok_or(BlockEntityError::Stale)?;
-        self.container_changed(lp, key);
-        Ok(true)
+        self.in_handle_level(
+            lp,
+            entity.fields().level,
+            BlockEntityError::Stale,
+            BlockEntityError::Stale,
+            |game, lp| {
+                let key = game
+                    .native_block_entity_write_key(lp, entity)
+                    .ok_or(BlockEntityError::Stale)?;
+                let holder = lp
+                    .common
+                    .lv
+                    .world
+                    .block_entities
+                    .identity(key)
+                    .ok_or(BlockEntityError::Stale)?;
+                game.after_commit(
+                    lp,
+                    sunrise_gameplay_common::game::transactions::After::ChangedHolder {
+                        holder,
+                        silent: false,
+                    },
+                );
+                Ok(true)
+            },
+        )
     }
 
     /// Removes any resident block entity in place (`Level.removeBlockEntity`,

@@ -1272,8 +1272,7 @@ fn each_place_block_refusal_has_its_own_name_and_writes_nothing() {
     });
 }
 
-/// A level that is open but is not the one in place is `OtherLevel`: the check compares the
-/// supplied level with the installed one, not with the player's dimension.
+/// A player in a parked level places into it, while a level the player is not in is `OtherLevel`.
 #[test]
 #[ignore = "daily"]
 fn a_level_not_in_place_is_other_level() {
@@ -1283,8 +1282,33 @@ fn a_level_not_in_place_is_other_level() {
             let b = game.player(lp, 13).unwrap();
             let overworld = game.level(lp, "minecraft:overworld").unwrap();
             let stone = api_state(game, "minecraft:stone");
+            let stone_state = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
             game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
+            lp.common.lv.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+            );
+            let nether = game.level(lp, "minecraft:the_nether").unwrap();
+            // The player stands in the overworld: the installed nether is another level.
+            assert_eq!(
+                b.place_block(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    nether,
+                    [2, 70, 2],
+                    stone,
+                    BlockFace::Up,
+                    true
+                ),
+                Err(Refusal::OtherLevel)
+            );
+            assert_ne!(lp.common.lv.world.block(2, 70, 2), stone_state);
+            // The player and the target are both in the parked overworld.
             assert_eq!(
                 b.place_block(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -1294,8 +1318,13 @@ fn a_level_not_in_place_is_other_level() {
                     BlockFace::Up,
                     true
                 ),
-                Err(Refusal::OtherLevel)
+                Ok(())
             );
+            assert_eq!(
+                game.level_block_state(lp, overworld, [2, 70, 2]),
+                Some(stone_state)
+            );
+            assert_ne!(lp.common.lv.world.block(2, 70, 2), stone_state);
         });
     });
 }

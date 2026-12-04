@@ -31,12 +31,16 @@ pub enum PendingWrite {
         level: super::Dim,
         event: sunrise_world::level::pistons::BlockEventData,
     },
-    /// `Level.gameEvent` with the source's facts frozen at the call, posted entered in `level`.
+    /// `Level.gameEvent` with the source's facts and hook cause frozen at the call, posted entered in `level`.
     GameEvent {
         level: super::Dim,
         event: &'static str,
         at: [f64; 3],
         context: sunrise_level::sculk::Context,
+        /// The entity id the vanilla game event hook hears as cause, fixed at the call.
+        cause: Option<u32>,
+        /// The UUID of the player behind a `Player` source, resolved live at publication.
+        player: Option<u128>,
     },
     EntityEvent {
         level: super::Dim,

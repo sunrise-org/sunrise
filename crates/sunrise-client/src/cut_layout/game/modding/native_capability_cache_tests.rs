@@ -719,6 +719,143 @@ fn a_block_invalidated_before_its_chunk_unloads_is_asked_again_after_it_reloads(
     );
 }
 
+/// A second cell of the level, which an outer transaction edits so its journal is open without touching `POS`.
+const EDITED: [i32; 3] = [5, 64, 5];
+
+fn edit_edited_cell(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    level: mod_api::LevelRef,
+) {
+    let host: &mut dyn ServerHost =
+        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+    let granite = host.block_state_id("minecraft:granite").unwrap();
+    assert!(
+        level
+            .set_block(host, EDITED, granite, mod_api::BlockUpdateFlags::CLIENTS)
+            .unwrap()
+    );
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_hook_under_suspension_still_meets_the_outer_edit_and_its_cache_expires_with_the_original_abort()
+ {
+    with_cache_mod(
+        "cut_layout::game::native_capability_cache_tests::a_hook_under_suspension_still_meets_the_outer_edit_and_its_cache_expires_with_the_original_abort",
+        |game, level| {
+            game.with_turn(|game, lp| {
+                let mut cache = cache(level);
+                SLOTS.store(1, Ordering::Relaxed);
+                let start = ASKED.load(Ordering::Relaxed);
+                game.storage_scope(lp, |game, lp, _| {
+                    edit_edited_cell(game, lp, level);
+                    game.while_suspended(lp, |game, lp| {
+                        assert!(game.common.transactions.is_empty(), "a fresh stack");
+                        assert!(
+                            game.common.transactions.overlaps(Dim::Overworld),
+                            "the parked edit still counts"
+                        );
+                        assert!(
+                            !game
+                                .common
+                                .transactions
+                                .releases(lp.common.lv.instance_id())
+                        );
+                        assert!(
+                            !level.block_tick(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                EDITED
+                            ),
+                            "a second irrevocable call into the edited level is refused"
+                        );
+                        assert_eq!(ask(game, lp, &mut cache), (true, start + 1));
+                    });
+                    ((), false)
+                });
+                assert_eq!(
+                    ask(game, lp, &mut cache),
+                    (true, start + 2),
+                    "a cache refreshed under the suspension expired when the original root aborted"
+                );
+            });
+        },
+    );
+}
+
+/// A store whose restore panics, to make an abandoned frame's abort fail.
+struct PanicsOnRevert;
+impl SnapshotJournal for PanicsOnRevert {
+    type Snapshot = ();
+    fn create_snapshot(&self) {}
+    fn revert_to_snapshot(&self, (): ()) {
+        panic!("revert");
+    }
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_panic_in_a_suspended_operation_returns_the_outer_stack() {
+    with_cache_mod(
+        "cut_layout::game::native_capability_cache_tests::a_panic_in_a_suspended_operation_returns_the_outer_stack",
+        |game, level| {
+            game.with_turn(|game, lp| {
+                game.storage_scope(lp, |game, lp, _| {
+                    edit_edited_cell(game, lp, level);
+                    let depth = game.common.transactions.len();
+                    let caught = catch_unwind(AssertUnwindSafe(|| {
+                        game.while_suspended(lp, |_, _| {
+                            panic!("operation");
+                        })
+                    }));
+                    assert!(caught.is_err());
+                    assert_eq!(game.common.transactions.len(), depth);
+                    assert!(game.common.transactions.suspended.is_empty());
+                    assert!(game.common.transactions.overlaps(Dim::Overworld));
+                    ((), false)
+                });
+            });
+        },
+    );
+}
+
+#[test]
+#[ignore = "daily"]
+fn an_abandoned_frame_whose_abort_panics_still_returns_the_outer_stack() {
+    with_cache_mod(
+        "cut_layout::game::native_capability_cache_tests::an_abandoned_frame_whose_abort_panics_still_returns_the_outer_stack",
+        |game, level| {
+            game.with_turn(|game, lp| {
+                game.storage_scope(lp, |game, lp, _| {
+                    edit_edited_cell(game, lp, level);
+                    let depth = game.common.transactions.len();
+                    let caught = catch_unwind(AssertUnwindSafe(|| {
+                        game.while_suspended(lp, |game, lp| {
+                            let _ = game.open_storage_transaction(lp);
+                            let journal = Arc::new(PanicsOnRevert);
+                            let host: &mut dyn ServerHost =
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                            host.with_current_transaction_scope(&mut |host, tx| {
+                                journal.update_snapshots(host, tx).unwrap();
+                            })
+                            .unwrap();
+                        })
+                    }));
+                    assert!(caught.is_err(), "the cleanup panic is raised afterwards");
+                    assert_eq!(game.common.transactions.len(), depth);
+                    assert!(game.common.transactions.suspended.is_empty());
+                    assert!(game.common.transactions.overlaps(Dim::Overworld));
+                    ((), false)
+                });
+            });
+        },
+    );
+}
+
+use mod_api::SnapshotJournal;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+
 use sunrise_gameplay_common::game::native_block_entity_read::NativeBlockEntityReadGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

@@ -335,7 +335,7 @@ fn explicit_notices_observe_tentative_writes_and_survive_abort() {
                                     .unwrap()
                             );
                         }
-                        assert_eq!(*changes.0.lock().unwrap(), [notice(9), notice(9)]);
+                        assert!(changes.0.lock().unwrap().is_empty());
                         assert!(level.send_block_updated(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp },
                             pos
@@ -351,7 +351,7 @@ fn explicit_notices_observe_tentative_writes_and_survive_abort() {
                     ),
                     5
                 );
-                assert_eq!(*changes.0.lock().unwrap(), [notice(9), notice(9)]);
+                assert!(changes.0.lock().unwrap().is_empty());
                 assert!(
                     lp.common
                         .lv
@@ -369,10 +369,7 @@ fn explicit_notices_observe_tentative_writes_and_survive_abort() {
                         })
                         .unwrap()
                 );
-                assert_eq!(
-                    *changes.0.lock().unwrap(),
-                    [notice(9), notice(9), notice(5)]
-                );
+                assert_eq!(*changes.0.lock().unwrap(), [notice(5)]);
             });
         },
     );
@@ -550,13 +547,14 @@ fn a_panicking_part_does_not_leave_its_contents_notice_guarded() {
                 let committed = host.transaction(|host, tx| {
                     assert_eq!(items.insert_at(host, tx, 0, &sticks, 1), Ok(1));
                     assert!(entity.set_changed(host).unwrap());
-                    assert!(PANIC_WRITE_FINISHED.get());
+                    assert!(!PANIC_WRITE_FINISHED.get());
                     assert!(host.transaction_matches(Some(tx)));
                     assert_eq!(items.amount(host, 0), 1);
                     assert_eq!(other.amount(host, 0), 0);
                     Ok::<_, ()>(())
                 });
                 assert_eq!(committed, Ok(()));
+                assert!(PANIC_WRITE_FINISHED.get());
                 assert_eq!(items.amount(host, 0), 1);
                 assert_eq!(other.amount(host, 0), 0);
                 assert_eq!(host.transaction_lifecycle(), TransactionLifecycle::None);
@@ -1035,7 +1033,7 @@ fn a_mod_reads_the_open_transaction_its_depth_and_the_root_commits_phase() {
                 assert_eq!(
                     *LIFECYCLES.lock().unwrap(),
                     [
-                        TransactionLifecycle::Open,
+                        TransactionLifecycle::RootClosing,
                         TransactionLifecycle::RootClosing
                     ]
                 );
@@ -1353,10 +1351,15 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                             info.properties["slot_2_occupied"],
                             if extracting { "false" } else { "true" }
                         );
-                        assert_eq!(
-                            changes.0.lock().unwrap().as_slice(),
-                            std::slice::from_ref(&expected)
-                        );
+                        let deferred = matches!(operation, "insert" | "extract");
+                        if deferred {
+                            assert!(changes.0.lock().unwrap().is_empty(), "{operation}");
+                        } else {
+                            assert_eq!(
+                                changes.0.lock().unwrap().as_slice(),
+                                std::slice::from_ref(&expected)
+                            );
+                        }
                         assert!(level.send_block_updated(&mut sunrise_gameplay::game::server_side::ServerAt { g: host, lp }, pos));
                         Err(())
                     });
@@ -1373,11 +1376,16 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                         initial,
                         "{operation}"
                     );
-                    assert_eq!(
-                        *changes.0.lock().unwrap(),
-                        [expected],
-                        "no synthetic restore notice"
-                    );
+                    let deferred = matches!(operation, "insert" | "extract");
+                    if deferred {
+                        assert!(changes.0.lock().unwrap().is_empty(), "{operation}");
+                    } else {
+                        assert_eq!(
+                            *changes.0.lock().unwrap(),
+                            [expected],
+                            "no synthetic restore notice"
+                        );
+                    }
                     assert!(
                         lp.common.lv.world.modified.contains(&(0, 0)),
                         "issued dirty mark survives"
@@ -1392,13 +1400,14 @@ fn bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects()
                             .contains(&key),
                         "issued data-send survives"
                     );
-                    assert!(
+                    assert_eq!(
                         lp.common
                             .lv
                             .block_ticks
                             .blocks
                             .has_scheduled(comparator, kind),
-                        "issued comparator work survives"
+                        !deferred,
+                        "deferred set_changed drops comparator work on abort"
                     );
                 }
             })

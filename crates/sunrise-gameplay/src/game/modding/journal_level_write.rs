@@ -506,7 +506,7 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         )
         .is_some_and(|state| self.write_block(pos, state, flags.bits()))
     }
-    /// Publishes through `emit_level_effect`: the sound hook runs now in this level and only the resolved sound waits for the commit.
+    /// Queues the specified sound for the root commit without running any sound hook.
     #[inline]
     fn play_sound(
         &mut self,
@@ -521,26 +521,22 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         {
             return false;
         }
-        self.at.g.emit_level_effect(
-            &mut *self.at.lp,
-            PendingWrite::Sound {
-                sound: NativeSound {
-                    dimension: self.level.dimension_id(),
-                    sound: sound.to_owned(),
-                    inline_range: None,
-                    at,
-                    source: source.index() as i32,
-                    volume,
-                    pitch,
-                    seed: 0,
-                    except: None,
-                    entity: None,
-                    skip_hooks: false,
-                },
-                seed: None,
+        self.queue(PendingWrite::Sound {
+            sound: NativeSound {
+                dimension: self.level.dimension_id(),
+                sound: sound.to_owned(),
+                inline_range: None,
+                at,
+                source: source.index() as i32,
+                volume,
+                pitch,
+                seed: 0,
+                except: None,
+                entity: None,
+                skip_hooks: true,
             },
-        );
-        true
+            seed: None,
+        })
     }
     #[inline]
     fn send_particles(
@@ -624,7 +620,7 @@ impl ServerGame<'_> {
         (replacement, flags)
     }
 
-    /// Queues an effect at once, or defers its delivery to the root commit while a transaction is open, so an abort never publishes it. A transactional sound's `play_level_sound_at_*` hooks run here, in the entered level, as `JournalLevelWrite::play_sound` does too.
+    /// Queues an effect at once, or defers its delivery to the root commit while a transaction is open, so an abort never publishes it. A transactional sound's `play_level_sound_at_*` hooks run here, in the entered level.
     pub(in crate::game::server_side) fn emit_level_effect(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -757,10 +753,12 @@ impl ServerGame<'_> {
                 event,
                 at,
                 context,
+                cause,
+                player,
             } => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
                     let _ = self.in_level(lp, level_id, |game, lp| {
-                        game.post_game_event(lp, event, at, context);
+                        game.post_deferred_game_event(lp, event, at, context, cause, player);
                     });
                 }
             }

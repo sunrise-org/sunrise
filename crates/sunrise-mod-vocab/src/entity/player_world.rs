@@ -46,7 +46,7 @@ pub enum PlayerWorldRefusal {
     Unchanged,
     /// The origin or a cell the placement would write directly is held by a carrier transfer.
     Fenced,
-    /// An `entity_place` listener vetoed `place_block`.
+    /// An `entity_place` listener vetoed `place_block`, or a wither pattern was placed inside an open Host transaction.
     Canceled,
     /// A cell the placement writes no longer holds its tentative state, is unloaded or is fenced.
     PlacementChanged,

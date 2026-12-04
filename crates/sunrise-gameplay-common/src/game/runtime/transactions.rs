@@ -81,6 +81,9 @@ pub type ComposterRandoms = FxHashMap<(i32, i32), FxHashMap<Pos, LegacyRandom>>;
 #[derive(Default)]
 pub struct OpenTransactions {
     pub frames: Vec<Box<Frame>>,
+    /// The stacks `suspend` moved aside, outermost first; their journals still count as open.
+    #[allow(clippy::vec_box)]
+    pub suspended: Vec<Vec<Box<Frame>>>,
     /// Recycled lightweight frames, so hot transactions skip re-initializing their maps.
     #[allow(clippy::vec_box)]
     free_frames: Vec<Box<Frame>>,
@@ -217,6 +220,23 @@ impl OpenTransactions {
         Some(self.frames.last_mut()?.levels.entry(key))
     }
 
+    /// Every frame holding undo images: the active stack, then each suspended one.
+    pub fn open_frames(&self) -> impl Iterator<Item = &Frame> {
+        self.frames
+            .iter()
+            .chain(self.suspended.iter().flatten())
+            .map(Box::as_ref)
+    }
+
+    /// The innermost suspended frame: the newest one a `suspend` moved aside.
+    pub fn innermost_suspended_mut(&mut self) -> Option<&mut Frame> {
+        self.suspended
+            .iter_mut()
+            .rev()
+            .find_map(|stack| stack.last_mut())
+            .map(Box::as_mut)
+    }
+
     /// Whether no frame, running commit or close references the storage lifetime `instance`.
     pub fn releases(&self, instance: u64) -> bool {
         !matches!(self.closing, Some(TransactionLifecycle::RootClosing))
@@ -224,7 +244,7 @@ impl OpenTransactions {
                 .committing
                 .iter()
                 .all(|commit| commit.level.instance != instance)
-            && self.frames.iter().all(|frame| {
+            && self.open_frames().all(|frame| {
                 frame
                     .levels
                     .iter()
@@ -234,8 +254,9 @@ impl OpenTransactions {
 
     /// Moves every open frame aside, so writes publish at once on a fresh stack until `resume`.
     pub fn suspend(&mut self) -> SuspendGuard {
+        self.suspended.push(std::mem::take(&mut self.frames));
         SuspendGuard {
-            frames: std::mem::take(&mut self.frames),
+            depth: self.suspended.len(),
         }
     }
 
@@ -245,12 +266,19 @@ impl OpenTransactions {
             self.frames.is_empty(),
             "frames left open under a suspension"
         );
-        self.frames = guard.frames;
+        debug_assert_eq!(
+            self.suspended.len(),
+            guard.depth,
+            "suspensions end innermost first"
+        );
+        if let Some(frames) = self.suspended.pop() {
+            self.frames = frames;
+        }
     }
 
     /// Whether an open frame or commit holds state an irrevocable operation on `level` could couple with.
     pub fn overlaps(&self, level: Dim) -> bool {
-        self.frames.iter().any(|frame| {
+        self.open_frames().any(|frame| {
             frame.levels.iter().any(|journal| journal.key.dim == level)
                 || frame.rand_sequences.is_some()
                 // Players are not keyed by level, so any before-image may belong to one in `level`.
@@ -407,11 +435,10 @@ impl OpenTransactions {
     }
 }
 
-/// The frames `OpenTransactions::suspend` moved aside; `resume` puts them back.
-#[must_use = "dropping the frames loses the transactions they hold"]
+/// The suspension `OpenTransactions::suspend` began; `resume` ends it.
+#[must_use = "the suspended frames stay parked until they are resumed"]
 pub struct SuspendGuard {
-    #[allow(clippy::vec_box)]
-    frames: Vec<Box<Frame>>,
+    depth: usize,
 }
 
 /// Resumes the suspended frames when an irrevocable operation ends, however it ends.
@@ -419,6 +446,7 @@ pub struct Suspended<'a, 'g, S: crate::game::SideGame<'g>> {
     pub game: &'a mut S,
     pub lp: &'a mut crate::game::Turn<S::TurnSide>,
     parked: Option<SuspendGuard>,
+    capture: Option<sunrise_sim::lan::conn::transaction_packets::SuspendedCapture>,
     resource: std::marker::PhantomData<fn(&'g ()) -> &'g ()>,
 }
 
@@ -428,13 +456,31 @@ impl<'g, S: crate::game::SideGame<'g>> Drop for Suspended<'_, 'g, S> {
             return;
         };
         let abandoned = !self.game.transactions.is_empty();
+        let mut cleanup = None;
         if abandoned {
             log::warn!("Sunrise: aborted a transaction left open by an irrevocable operation");
             while !self.game.transactions.is_empty() {
-                let _ = self.game.close_storage_transaction(&mut *self.lp, false);
+                let open = self.game.transactions.len();
+                let (game, lp) = (&mut *self.game, &mut *self.lp);
+                let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _ = game.close_storage_transaction(&mut *lp, false);
+                }));
+                if let Err(payload) = closed {
+                    cleanup.get_or_insert(payload);
+                    // A close that panicked before popping its frame would loop forever.
+                    if self.game.transactions.len() >= open {
+                        self.game.transactions.frames.truncate(open - 1);
+                    }
+                }
             }
         }
+        drop(self.capture.take());
         self.game.transactions.resume(parked);
+        if let Some(payload) = cleanup
+            && !std::thread::panicking()
+        {
+            std::panic::resume_unwind(payload);
+        }
         debug_assert!(
             !abandoned || std::thread::panicking(),
             "frames left open under a suspension"
@@ -974,6 +1020,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             game: self,
             lp,
             parked: Some(parked),
+            capture: Some(sunrise_sim::lan::conn::transaction_packets::suspend_capture()),
             resource: std::marker::PhantomData,
         };
         f(&mut *guard.game, &mut *guard.lp)

@@ -3900,15 +3900,18 @@ impl Hub {
             }
             return abilities_changed;
         }
+        let applied = now.mode == to;
+        let mut transition = from.1;
+        transition.update_for_mode(to.id());
         {
             let mut mode = players.mode_parts(player).expect(NO_RECORD);
             mode.change_game_mode(to);
-            mode.abilities.update_for_mode(to.id());
+            // A turn exit already holds the final abilities, which a mod may have written after the change.
+            if !applied {
+                *mode.abilities = transition;
+            }
         }
-        let may_land = {
-            let mode = players.mode_view(player).expect(NO_RECORD);
-            !mode.spectator() && mode.abilities.flying
-        };
+        let may_land = to != GameMode::Spectator && transition.flying;
         if may_land && let Some(binding) = collision {
             let bounds = {
                 let body = players.body_view(player).expect(NO_RECORD);
@@ -3923,6 +3926,8 @@ impl Hub {
                 subject: None,
             };
             if in_range_of_ground(&mut scene, bounds) {
+                transition.flying = false;
+                // The landing applies to the record the turn kept as well.
                 players
                     .mode_parts(player)
                     .expect(NO_RECORD)
@@ -3930,10 +3935,7 @@ impl Hub {
                     .flying = false;
             }
         }
-        let packet = players
-            .mode_view(player)
-            .expect(NO_RECORD)
-            .abilities_packet();
+        let packet = C::PlayerAbilities(transition.packet());
         let Some(g) = self.guest(conn) else {
             return false;
         };
@@ -3949,12 +3951,24 @@ impl Hub {
                 }],
             }));
         }
+        let last = players
+            .mode_view(player)
+            .expect(NO_RECORD)
+            .abilities
+            .packet();
+        let sent = transition.packet();
+        let diverged = last.flags != sent.flags
+            || last.flying_speed != sent.flying_speed
+            || last.walking_speed != sent.walking_speed;
         if let Some(g) = self.guest(conn) {
             g.send(&C::GameEvent(play::GameEvent {
                 event: game_event::CHANGE_GAME_MODE,
                 param: to.id() as f32,
             }));
             g.send(&packet);
+            if diverged {
+                g.send(&C::PlayerAbilities(last));
+            }
         }
         true
     }
@@ -8472,5 +8486,58 @@ pub(super) mod tests {
         assert_eq!(abilities.flying_speed, 0.25);
         assert!(drain_kinds(&first).is_empty());
         assert!(drain_kinds(&second).is_empty());
+    }
+
+    #[test]
+    fn applied_mode_change_keeps_later_ability_override_and_publishes_it_last() {
+        let (mut hub, rx, mut slab) = hub_with_a_guest();
+        let conn = hub.guests[0].conn;
+        let world = World::new(sunrise_world::registry::BlockStateId(0), 0);
+        let entry = PlayerAbilities::for_mode(0);
+        let mut overridden = PlayerAbilities::for_mode(1);
+        overridden.instabuild = false;
+        {
+            let mut mode = mode_parts_of(&hub, &mut slab, 0);
+            mode.set_mode(GameMode::Creative);
+            *mode.abilities = overridden;
+        }
+        while rx.try_recv().is_ok() {}
+        assert!(hub.apply_game_mode_transition(
+            conn,
+            (GameMode::Survival, entry),
+            GameMode::Creative,
+            &world,
+            None,
+            &mut slab
+        ));
+        let mut kinds = Vec::new();
+        while let Ok(out) = rx.try_recv() {
+            let crate::lan::Out::Packet(body) = out else {
+                continue;
+            };
+            let mut r = sunrise_protocol::buf::Reader::new(&body);
+            let id = r.varint().unwrap();
+            match C::decode(id, r.rest()).unwrap() {
+                C::PlayerAbilities(p) => kinds.push(format!("abilities:{:#x}", p.flags)),
+                C::PlayerInfoUpdate(p) => {
+                    kinds.push(format!("player_info:{:?}", p.entries[0].game_mode));
+                }
+                C::GameEvent(p) => kinds.push(format!("game_event:{}:{}", p.event, p.param)),
+                other => kinds.push(format!("other:{other:?}")),
+            }
+        }
+        assert_eq!(
+            kinds,
+            [
+                "abilities:0xd",
+                "player_info:Some(1)",
+                "game_event:3:1",
+                "abilities:0xd",
+                "abilities:0x5",
+            ]
+        );
+        let kept = mode_of(&hub, &slab, 0);
+        assert_eq!(kept.mode, GameMode::Creative);
+        assert_eq!(kept.abilities, overridden);
     }
 }

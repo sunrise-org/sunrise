@@ -39,13 +39,13 @@ pub trait LevelTickingBackendMut {
     /// random draws and level events. The queue is not read or changed; `schedule_block_tick`
     /// queues one. False for a refused write, a stale handle, a client and an unloaded or
     /// out-of-height position.
-    /// Irrevocable: runs at once; refused with `Unsettled` while an open transaction holds state it could touch.
+    /// Irrevocable: runs at once; returns false while an open transaction holds state it could touch.
     fn level_block_tick(&mut self, level: LevelRef, pos: [i32; 3]) -> bool;
     /// Side: server.
     /// Random-tick `pos` now, as `ServerLevel.tickChunk` does for a position it picked: the
     /// block's `randomTick` when it ticks randomly (its part first), then lava's fluid random
     /// tick, with the same random draws and level events. False as for `block_tick`.
-    /// Irrevocable: runs at once; refused with `Unsettled` while an open transaction holds state it could touch.
+    /// Irrevocable: runs at once; returns false while an open transaction holds state it could touch.
     fn level_block_random_tick(&mut self, level: LevelRef, pos: [i32; 3]) -> bool;
     /// Side: server.
     /// Queue a tick of `block` at `pos` in `delay` game ticks

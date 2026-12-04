@@ -1,7 +1,7 @@
 use super::mod_api_host::world_attachments;
 use crate::game::ServerGame;
 use mod_api::AttachmentAccess;
-use sunrise_mod_runtime::attachments::{ATTACHMENTS_KEY, attachment_compound};
+use sunrise_mod_runtime::attachments::{ATTACHMENTS_KEY, AttachmentLevel, attachment_compound};
 
 /// The entity families whose saved maps bind an owning lifetime
 /// (`bind_saved_entity_attachments`), so a first store publishes index rows for them.
@@ -139,6 +139,26 @@ impl ServerGame<'_> {
                 super::mod_api_host::world_attachment_ref(&lp.common.lv.world, holder)
             }
         }
+    }
+
+    /// Runs `f` on the attachment store of the level a handle names, installed or parked; its writes journal under that level.
+    pub(in crate::game) fn in_attachment_level(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: AttachmentLevel<'_>,
+        f: &mut dyn FnMut(&mut dyn mod_api::AttachmentStore),
+    ) -> Result<bool, mod_api::AttachmentError> {
+        use mod_api::AttachmentError::MissingHolder;
+        let level = *level
+            .downcast_ref::<mod_api::LevelRef>()
+            .ok_or(MissingHolder)?;
+        if !self.native_authoritative() {
+            return Err(MissingHolder);
+        }
+        self.in_handle_level(lp, level, MissingHolder, MissingHolder, |g, lp| {
+            f(&mut crate::game::server_side::ServerAt { g, lp });
+            Ok(true)
+        })
     }
 
     /// `attachment_map` without recording the holder for the sync. Inside a transaction, the

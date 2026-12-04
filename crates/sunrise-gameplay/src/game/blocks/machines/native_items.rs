@@ -314,6 +314,9 @@ impl crate::game::ServerGame<'_> {
         if matches!(view.kind, Kind::Composter(_)) {
             return;
         }
+        if matches!(view.kind, Kind::Bookshelf) {
+            self.chiseled_bookshelf_synced(lp, view.first.0);
+        }
         for (pos, _) in view.parts() {
             self.after_commit(lp, After::Changed(pos));
         }
@@ -398,10 +401,12 @@ impl crate::game::ServerGame<'_> {
         at: BlockSide,
         resource: &ItemStack,
     ) -> Option<u64> {
-        let Some(view) = self.capability_view(lp, at) else {
+        let Some(c) = self.handle_containers(lp, at.level) else {
             return Some(0);
         };
-        let c = self.containers(lp);
+        let Some(view) = c.capability_view(at) else {
+            return Some(0);
+        };
         view.capability_slots(at.side)
             .filter_map(|slot| c.insertion_item(&view, slot))
             .filter(|held| held.same_item_same_components(resource))
@@ -416,10 +421,12 @@ impl crate::game::ServerGame<'_> {
         at: BlockSide,
         resource: &ItemStack,
     ) -> Option<u64> {
-        let Some(view) = self.capability_view(lp, at) else {
+        let Some(c) = self.handle_containers(lp, at.level) else {
             return Some(0);
         };
-        let c = self.containers(lp);
+        let Some(view) = c.capability_view(at) else {
+            return Some(0);
+        };
         view.capability_slots(at.side)
             .try_fold(0u64, |total, slot| {
                 total.checked_add(u64::from(c.planning_room(&view, slot, resource)))
@@ -433,10 +440,12 @@ impl crate::game::ServerGame<'_> {
         visitor: &mut dyn FnMut(&ItemResource, u64) -> std::ops::ControlFlow<()>,
     ) -> Result<(), LevelReadError> {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
-        let Some(view) = self.capability_view(lp, at) else {
+        let Some(c) = self.handle_containers(lp, at.level) else {
             return Ok(());
         };
-        let c = self.containers(lp);
+        let Some(view) = c.capability_view(at) else {
+            return Ok(());
+        };
         for stack in view
             .capability_slots(at.side)
             .filter_map(|slot| c.insertion_item(&view, slot))

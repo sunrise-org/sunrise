@@ -295,6 +295,9 @@ macro_rules! host_attachment_store {
             fn read_only(&mut self, holder: Holder) -> AttachmentResult<bool> {
                 self.attachments().read_only(holder)
             }
+            fn in_level(&mut self, level: sunrise_mod_runtime::attachments::AttachmentLevel<'_>, f: &mut dyn FnMut(&mut dyn AttachmentStore)) -> AttachmentResult<bool> {
+                self.attachments().in_level(level, f)
+            }
             fn holds(&mut self, holder: Holder, key: &AttachmentStoreKey<'_>) -> AttachmentResult<bool> {
                 self.attachments().holds(holder, key)
             }

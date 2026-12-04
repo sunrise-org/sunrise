@@ -797,8 +797,7 @@ impl<'g> ServerGame<'g> {
     /// update asks a `dynamic_light` block's parts again (`ask_edited_light_emission`) and
     /// relights the cell, which `LightTables::differs` lets through for such a state set to
     /// itself. A check already queued there since the last ask queues nothing, as vanilla's
-    /// queue is a set. A position an open frame journaled is queued at commit and dropped on
-    /// abort. False for a stale handle and for a position that isn't loaded.
+    /// queue is a set; journaled positions defer to commit and drop on abort. False if stale or unloaded.
     pub fn level_check_light(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -818,17 +817,26 @@ impl<'g> ServerGame<'g> {
         self.in_handle_level(lp, level, (), (), |game, lp| {
             let at = (pos[0], pos[1], pos[2]);
             let key = LevelKey::of(&lp.common.lv);
-            let journal = game
-                .common
-                .transactions
-                .last_mut()
-                .and_then(|frame| frame.levels.get_mut(key))
-                .filter(|journal| {
-                    journal.blocks.contains_key(&at) || journal.block_entities.contains_key(&at)
-                });
-            match journal {
-                Some(journal) => {
-                    journal.light_pending.insert(at);
+            let transactions = &mut game.common.transactions;
+            let imaged = transactions.open_frames().any(|frame| {
+                frame.levels.get(key).is_some_and(|journal| {
+                    journal.blocks.contains_key(&at)
+                        || journal.block_entities.contains_key(&at)
+                        || journal.slots.keys().any(|(slot_at, _)| *slot_at == at)
+                        || journal.energy_only.contains_key(&at)
+                })
+            });
+            // The calling frame owns the request, so its abort drops it and its commit passes it up.
+            let owner = if !imaged {
+                None
+            } else if transactions.frames.is_empty() {
+                transactions.innermost_suspended_mut()
+            } else {
+                transactions.last_mut()
+            };
+            match owner {
+                Some(frame) => {
+                    frame.levels.entry(key).light_pending.insert(at);
                 }
                 None => game.common.queue_light_check(&mut lp.common, pos),
             }
@@ -886,7 +894,12 @@ impl<'g> ServerGame<'g> {
         world
             .block_entities
             .register_capability_listener(pos, &flag);
-        if let Some(frame) = self.common.transactions.last_mut() {
+        let transactions = &mut self.common.transactions;
+        if let Some(frame) = transactions.last_mut() {
+            frame.armed_caches.push(flag.clone());
+        }
+        // A refresh under a suspension may read the parked frames' tentative state, so their abort expires it too.
+        if let Some(frame) = transactions.innermost_suspended_mut() {
             frame.armed_caches.push(flag.clone());
         }
         Some((flag, self.common.native_lifecycle.session_retired_flag()))

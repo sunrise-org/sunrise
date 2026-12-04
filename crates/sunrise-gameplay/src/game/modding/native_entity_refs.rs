@@ -483,14 +483,23 @@ impl crate::game::ServerGame<'_> {
         state: BlockStateId,
         flags: BlockUpdateFlags,
     ) -> Result<bool, mod_api::LevelWriteError> {
-        if !self.native_level_write_position(lp, level, pos)? {
-            return Ok(false);
-        }
-        if let Some(mut host) = super::journal_level_write::JournalLevelWrite::new(lp, self, level)
-        {
-            return Ok(host.write_block(pos, state, flags.bits()));
-        }
-        Ok(self.native_set_block(lp, level.dimension_id(), pos, state, flags.bits()))
+        self.in_handle_level(
+            lp,
+            level,
+            mod_api::LevelWriteError::Unavailable,
+            mod_api::LevelWriteError::Stale,
+            |game, lp| {
+                if !game.native_level_write_position(lp, level, pos)? {
+                    return Ok(false);
+                }
+                if let Some(mut host) =
+                    super::journal_level_write::JournalLevelWrite::new(lp, game, level)
+                {
+                    return Ok(host.write_block(pos, state, flags.bits()));
+                }
+                Ok(game.native_set_block(lp, level.dimension_id(), pos, state, flags.bits()))
+            },
+        )
     }
     /// Set or clear the mod-published connection group at `pos`.
     /// Returns `Ok(true)` if changed, `Ok(false)` if unchanged, unloaded, out of height, or
@@ -502,10 +511,18 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         group: Option<u64>,
     ) -> Result<bool, mod_api::LevelWriteError> {
-        if !self.native_level_write_position(lp, level, pos)? {
-            return Ok(false);
-        }
-        Ok(self.journal_edit_connection_cell(lp, pos, CellEdit::Group(group)))
+        self.in_handle_level(
+            lp,
+            level,
+            mod_api::LevelWriteError::Unavailable,
+            mod_api::LevelWriteError::Stale,
+            |game, lp| {
+                if !game.native_level_write_position(lp, level, pos)? {
+                    return Ok(false);
+                }
+                Ok(game.journal_edit_connection_cell(lp, pos, CellEdit::Group(group)))
+            },
+        )
     }
     /// Set or clear the mod-published appearance at `pos`, in the cell the connection group
     /// lives in. Returns as [`Self::level_set_connection_group`]; a state the game does not
@@ -517,23 +534,31 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         appearance: Option<mod_api::Appearance>,
     ) -> Result<bool, mod_api::LevelWriteError> {
-        if !self.native_level_write_position(lp, level, pos)? {
-            return Ok(false);
-        }
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
-        let appearance = match appearance {
-            Some(appearance) => {
-                let Ok(state) = appearance.state.try_into_engine(&()) else {
+        self.in_handle_level(
+            lp,
+            level,
+            mod_api::LevelWriteError::Unavailable,
+            mod_api::LevelWriteError::Stale,
+            |game, lp| {
+                if !game.native_level_write_position(lp, level, pos)? {
                     return Ok(false);
+                }
+                let appearance = match appearance {
+                    Some(appearance) => {
+                        let Ok(state) = appearance.state.try_into_engine(&()) else {
+                            return Ok(false);
+                        };
+                        Some(CellAppearance {
+                            state: state.0,
+                            faces: appearance.faces,
+                        })
+                    }
+                    None => None,
                 };
-                Some(CellAppearance {
-                    state: state.0,
-                    faces: appearance.faces,
-                })
-            }
-            None => None,
-        };
-        Ok(self.journal_edit_connection_cell(lp, pos, CellEdit::Appearance(appearance)))
+                Ok(game.journal_edit_connection_cell(lp, pos, CellEdit::Appearance(appearance)))
+            },
+        )
     }
 
     pub(in crate::game) fn level_set_block_property(
@@ -910,7 +935,7 @@ impl crate::game::ServerGame<'_> {
         grown
     }
     /// Set the biome of the cell holding `pos` to `biome` (`/fillbiome` for one cell). False for a
-    /// refused write, a stale or parked handle, a client, an unknown biome and an unchanged cell.
+    /// refused write, a stale handle, a client, an unknown biome and an unchanged cell.
     pub fn level_set_biome(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -918,12 +943,13 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         biome: &str,
     ) -> bool {
-        if !self.native_level_write_allowed(lp, level, pos)
-            || lp.common.lv.dim().key() != level.dimension()
-        {
-            return false;
-        }
-        self.set_biome_at(lp, pos, biome)
+        self.in_handle_level(lp, level, (), (), |game, lp| {
+            Ok(
+                game.native_level_write_allowed(lp, level, pos)
+                    && game.set_biome_at(lp, pos, biome),
+            )
+        })
+        .unwrap_or(false)
     }
     /// One residency boundary for state-bearing block writes; position refusal is vanilla.
     pub(in crate::game) fn native_level_write_position(

@@ -1053,6 +1053,14 @@ impl mod_api::AttachmentHost for crate::game::server_side::ServerAt<'_, '_> {
         self.g.attachment_map_read(&mut *self.lp, holder)
     }
 
+    fn in_attachment_level(
+        &mut self,
+        level: sunrise_mod_runtime::attachments::AttachmentLevel<'_>,
+        f: &mut dyn FnMut(&mut dyn mod_api::AttachmentStore),
+    ) -> std::result::Result<bool, mod_api::AttachmentError> {
+        self.g.in_attachment_level(&mut *self.lp, level, f)
+    }
+
     fn attachment_changed(&mut self, holder: mod_api::Holder, persist: bool, sync: bool) {
         if self.g.native_authoritative() {
             sunrise_gameplay_common::game::mod_api_host::world_attachment_changed(

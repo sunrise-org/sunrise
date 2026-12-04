@@ -23,7 +23,7 @@ impl crate::game::ServerGame<'_> {
         };
         let Some(entity) = context.source_entity else {
             let context = self.who_context(lp, None, state);
-            self.deliver_game_event(lp, event, at, context);
+            self.deliver_game_event(lp, event, at, context, None);
             return true;
         };
         let Some(target) = self.native_entity_target(lp, entity) else {
@@ -36,35 +36,39 @@ impl crate::game::ServerGame<'_> {
             let Some(uuid) = self.command_guest(conn).map(|guest| guest.uuid) else {
                 return false;
             };
-            // Capture and post inside the same guest scope: Who::Player and the
-            // cause id must still identify the acting guest when listeners run.
+            // Capture inside the guest's own scope so the frozen cause and player name that guest.
             return self.native_as_player(lp, uuid, |game, lp| {
                 let context = game.player_context(lp, state);
-                game.deliver_game_event(lp, event, at, context);
+                game.deliver_game_event(lp, event, at, context, Some(uuid));
             });
         }
-        let context = match target {
-            Target::Player => self.player_context(lp, state),
-            Target::Mob(id) => self.mob_context(lp, id, state),
-            _ => self.entity_event_context(lp, entity.id(), state),
+        let (context, player) = match target {
+            Target::Player => {
+                let context = self.player_context(lp, state);
+                (context, Some(self.server_acting_id(lp)))
+            }
+            Target::Mob(id) => (self.mob_context(lp, id, state), None),
+            _ => (self.entity_event_context(lp, entity.id(), state), None),
         };
-        self.deliver_game_event(lp, event, at, context);
+        self.deliver_game_event(lp, event, at, context, player);
         true
     }
 
-    /// Posts the event now, or queues it with its frozen `context` for the root commit while a transaction is open.
+    /// Posts the event now, or queues it for the root commit with its context, hook cause and source player frozen while a transaction is open.
     fn deliver_game_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         at: [f64; 3],
         context: Context,
+        player: Option<u128>,
     ) {
         if !self.has_open_transaction() {
             self.post_game_event(lp, event, at, context);
             return;
         }
         let level = lp.common.lv.dim();
+        let cause = Self::game_event_cause(lp, &context);
         self.after_commit(
             lp,
             After::LevelWrite(Box::new(PendingWrite::GameEvent {
@@ -72,6 +76,8 @@ impl crate::game::ServerGame<'_> {
                 event,
                 at,
                 context,
+                cause,
+                player,
             })),
         );
     }

@@ -374,6 +374,48 @@ impl crate::game::ServerGame<'_> {
         pos: [f64; 3],
         ctx: Context,
     ) {
+        self.post_recorded_game_event(lp, event, pos, ctx, None);
+    }
+    /// A game event queued earlier posts with the hook cause it had when queued, never the acting player's; `player` is the UUID behind a `Player` source.
+    pub(in crate::game) fn post_deferred_game_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        event: &'static str,
+        pos: [f64; 3],
+        ctx: Context,
+        cause: Option<u32>,
+        player: Option<u128>,
+    ) {
+        let Some(uuid) = player else {
+            self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
+            return;
+        };
+        let posted = self.native_as_player(lp, uuid, |game, lp| {
+            game.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
+        });
+        if !posted {
+            let ctx = Context {
+                source: None,
+                ..ctx
+            };
+            self.post_recorded_game_event(lp, event, pos, ctx, Some(None));
+        }
+    }
+    /// The hook cause of `ctx` as it stands now: a `Player` source is the acting player.
+    pub(in crate::game) fn game_event_cause(
+        lp: &crate::game::server_side::ServerTurn,
+        ctx: &Context,
+    ) -> Option<u32> {
+        event_cause(ctx.source, lp.pl.lan_acting_entity)
+    }
+    fn post_recorded_game_event(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        event: &'static str,
+        pos: [f64; 3],
+        ctx: Context,
+        frozen_cause: Option<Option<u32>>,
+    ) {
         #[cfg(any(test, feature = "test-support"))]
         TEST_POSTED_EVENTS.with(|events| {
             if let Some(events) = events.borrow_mut().as_mut() {
@@ -401,7 +443,7 @@ impl crate::game::ServerGame<'_> {
             pos,
             ctx.source.and_then(|source| source.actor()),
         );
-        self.post_game_event_with(lp, event, pos, |_, _lp| ctx);
+        self.post_game_event_caused(lp, event, pos, frozen_cause, |_, _lp| ctx);
     }
     /// [`Self::post_game_event`] with the context worked out only when some
     /// listener may hear the event (`GameEventDispatcher.post` visits only the
@@ -412,6 +454,17 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         pos: [f64; 3],
+        make_ctx: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn) -> Context,
+    ) {
+        self.post_game_event_caused(lp, event, pos, None, make_ctx);
+    }
+    /// `frozen_cause` is the hook cause fixed when the event was queued; `None` derives it from the context now.
+    fn post_game_event_caused(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        event: &'static str,
+        pos: [f64; 3],
+        frozen_cause: Option<Option<u32>>,
         mut make_ctx: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn) -> Context,
     ) {
         super::dispense_fixture::record(|| {
@@ -428,7 +481,7 @@ impl crate::game::ServerGame<'_> {
         );
         let ctx = if mod_api::__private::listened(mod_api::HookId::VanillaGameEvent) {
             let ctx = make_ctx(self, lp);
-            let cause = event_cause(ctx.source, lp.pl.lan_acting_entity);
+            let cause = frozen_cause.unwrap_or_else(|| Self::game_event_cause(lp, &ctx));
             let mut cancel = false;
             self.native_vanilla_game_event(
                 lp,
@@ -3041,6 +3094,81 @@ pub(in crate::game) mod tests {
             });
         });
         assert_eq!(*heard.lock().unwrap(), vec![Some(BlockStateId(3)), None]);
+    }
+
+    /// A queued event keeps the cause it was queued with, whoever acts when it publishes, and a source gone by then has none.
+    #[test]
+    #[ignore = "daily"]
+    fn deferred_game_event_keeps_its_queued_cause() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use mod_api::{Hooks, ModEntry, VanillaGameEventEvent};
+        use mod_platform::testing::with_mods;
+        use std::sync::{Arc, Mutex};
+        use sunrise_gameplay_common::game::journal_level_effects::PendingWrite;
+        use sunrise_gameplay_common::game::transactions::{After, TransactionsGameExt as _};
+
+        struct Heard(Arc<Mutex<Vec<Option<u32>>>>);
+        #[mod_api::__subscriptions]
+        impl Hooks for Heard {
+            fn vanilla_game_event(
+                &self,
+                _host: &mut dyn mod_api::ServerHost,
+                event: &mut VanillaGameEventEvent<'_>,
+            ) -> mod_api::Flow {
+                self.0.lock().unwrap().push(event.cause);
+                mod_api::Flow::Continue
+            }
+        }
+
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let mods = vec![ModEntry::new("heard", Box::new(Heard(heard.clone())))].into();
+        with_mods(mods, || {
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    let at = [0.5, 64.0, 0.5];
+                    let sourced = game.player_context(lp, None);
+                    lp.pl.lan_acting_entity = Some(7);
+                    game.post_game_event(lp, "minecraft:step", at, sourced);
+                    game.post_deferred_game_event(
+                        lp,
+                        "minecraft:step",
+                        at,
+                        sourced,
+                        Some(42),
+                        None,
+                    );
+                    let dim = lp.common.lv.dim();
+                    let committed = game.storage_transaction(lp, |game, lp, _| {
+                        game.after_commit(
+                            lp,
+                            After::LevelWrite(Box::new(PendingWrite::GameEvent {
+                                level: dim,
+                                event: "minecraft:step",
+                                at,
+                                context: sourced,
+                                cause: Some(43),
+                                player: None,
+                            })),
+                        );
+                        lp.pl.lan_acting_entity = Some(8);
+                        Ok::<(), ()>(())
+                    });
+                    assert!(committed.is_ok());
+                    game.post_deferred_game_event(
+                        lp,
+                        "minecraft:step",
+                        at,
+                        sourced,
+                        Some(42),
+                        Some(0xDEAD),
+                    );
+                })
+            });
+        });
+        assert_eq!(
+            *heard.lock().unwrap(),
+            vec![Some(7), Some(42), Some(43), None]
+        );
     }
 
     /// Retaining keeps the insertion order and the membership in step.

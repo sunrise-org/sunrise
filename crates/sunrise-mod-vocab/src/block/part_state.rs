@@ -403,6 +403,11 @@ pub trait PartStateHolder: Copy + PartialEq + private::Sealed + 'static {
     // hidden: the Part state core's own step; mods call `state` and `edit_state`
     #[doc(hidden)]
     fn attachment_holder(self) -> AttachmentHolder;
+    // hidden: the level a holder's value lives in where its coordinates alone do not name it
+    #[doc(hidden)]
+    fn attachment_level(self) -> Option<LevelRef> {
+        None
+    }
 }
 
 mod private {
@@ -422,6 +427,33 @@ impl PartStateHolder for BlockEntityRef {
     fn attachment_holder(self) -> AttachmentHolder {
         AttachmentHolder::BlockEntity(self)
     }
+
+    fn attachment_level(self) -> Option<LevelRef> {
+        Some(self.level)
+    }
+}
+
+/// Runs `f` on `store` addressed in `level` (in place where the store has one level).
+fn in_holder_level<R>(
+    store: &mut dyn AttachmentStore,
+    level: Option<LevelRef>,
+    f: impl FnOnce(&mut dyn AttachmentStore) -> Result<R, AttachmentError>,
+) -> Result<R, AttachmentError> {
+    let mut f = Some(f);
+    let mut out = None;
+    let mut run = |store: &mut dyn AttachmentStore| {
+        if let Some(f) = f.take() {
+            out = Some(f(store));
+        }
+    };
+    let scoped = match level {
+        Some(level) => store.in_level(&level, &mut run)?,
+        None => false,
+    };
+    if !scoped {
+        run(store);
+    }
+    out.unwrap_or(Err(AttachmentError::MissingHolder))
 }
 
 fn attachment<T: 'static>(key: &AttachmentKey<T>, error: AttachmentError) -> PartStateError {
@@ -447,7 +479,7 @@ pub fn read_state<H: PartStateHolder, T: Send + Sync + 'static, R>(
         .map_err(|error| attachment(key, error))?;
     entity.part_state_holder(host)?;
     let query = host
-        .attachment_query(&AttachmentCaptureKey::new(checked))
+        .attachment_query(&AttachmentCaptureKey::new(checked).with_level(entity.attachment_level()))
         .map_err(|error| attachment(key, error))?
         .query_checked(checked, epoch)
         .map_err(|error| attachment(key, error))?;
@@ -515,30 +547,30 @@ pub fn edit_part_state<H: PartStateHolder, T: Clone + Send + Sync + 'static, R>(
 ) -> Result<R, PartStateError> {
     let checked = key.live().map_err(|error| attachment(key, error))?;
     let _editing = Editing::enter(entity.attachment_holder(), key)?;
+    let level = entity.attachment_level();
     match host.transaction(|host, tx| {
         let at = entity.part_state_holder(host)?;
-        let store = host.attachments();
-        let current = checked
-            .get_existing(store, at, |value| value.cloned())
-            .map_err(|error| attachment(key, error))?;
-        // Retain only the opaque binding identity across the edit, not the value.
-        let revision = checked
-            .binding_revision(store, at)
-            .map_err(|error| attachment(key, error))?;
+        let (current, revision) = in_holder_level(host.attachments(), level, |store| {
+            let current = checked.get_existing(store, at, |value| value.cloned())?;
+            // Retain only the opaque binding identity across the edit, not the value.
+            Ok((current, checked.binding_revision(store, at)?))
+        })
+        .map_err(|error| attachment(key, error))?;
         let mut value = current.unwrap_or_else(|| checked.default_value());
         let answer = edit(host, tx, &mut value);
         let checked = key.live().map_err(|error| attachment(key, error))?;
         let at = entity.part_state_holder(host)?;
-        let store = host.attachments();
-        let now = checked
-            .binding_revision(store, at)
-            .map_err(|error| attachment(key, error))?;
-        if revision != now {
+        let unchanged = in_holder_level(host.attachments(), level, |store| {
+            if checked.binding_revision(store, at)? != revision {
+                return Ok(false);
+            }
+            checked.set(store, at, value)?;
+            Ok(true)
+        })
+        .map_err(|error| attachment(key, error))?;
+        if !unchanged {
             return Err(PartStateError::Changed);
         }
-        checked
-            .set(store, at, value)
-            .map_err(|error| attachment(key, error))?;
         Ok(answer)
     }) {
         Ok(answer) => Ok(answer),
