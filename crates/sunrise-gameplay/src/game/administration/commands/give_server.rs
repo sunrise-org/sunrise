@@ -24,12 +24,14 @@ impl crate::game::ServerGame<'_> {
             return left.then_some(stack);
         };
         let level = sunrise_gameplay_common::game::transactions::LevelKey { dim, instance };
+        let (player, body) = self.acting_record(lp);
         if left {
             let eye = self.give_eye(lp);
             self.after_commit(
                 lp,
                 sunrise_gameplay_common::game::transactions::After::GiveRest {
-                    uuid,
+                    player,
+                    body,
                     rest: stack,
                     owner,
                     level,
@@ -40,7 +42,8 @@ impl crate::game::ServerGame<'_> {
             self.after_commit(
                 lp,
                 sunrise_gameplay_common::game::transactions::After::GivePickup {
-                    uuid,
+                    player,
+                    body,
                     level,
                     prototype: ItemStack { count: 1, ..stack },
                 },

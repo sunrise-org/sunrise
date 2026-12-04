@@ -37,6 +37,7 @@ pub mod level_key;
 pub use entities::{Announcement, ArrivalRollback};
 pub use frame::{After, AfterAt, DeferredEffect, Frame, LevelJournal, LevelJournals, Tagged};
 pub use level_key::LevelKey;
+pub use sunrise_sim::lan::PlayerKey;
 #[path = "transactions/scratch.rs"]
 pub mod scratch;
 
@@ -306,10 +307,10 @@ impl OpenTransactions {
         slot
     }
 
-    pub fn player_write(&mut self) -> Option<&mut Frame> {
+    /// Counts a player storage write, frame or no frame.
+    pub fn note_player_write(&mut self) {
         self.player_writes = self.player_writes.wrapping_add(1);
         self.writes = self.writes.wrapping_add(1);
-        self.last_mut()
     }
 
     pub fn journal_modifier_changes(&mut self, key: LevelKey, id: u32, changes: ModifierChanges) {
@@ -629,13 +630,28 @@ pub struct KeptEnergy {
     pub generation: Option<u64>,
 }
 
-/// Identity of one player body for transaction rollback: either the local host player
-/// (no acting guest) or one guest record in `lan.hub.guests` (a real online guest shared
-/// across dimensions, or a per-level connectionless fake player), keyed by its unique `conn` id.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PlayerBodyKey {
-    Host,
-    Guest(u32),
+/// The body a player journal entry was taken from: a guest's exact body, or the console's join.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BodyGuard {
+    Row(sunrise_sim::lan::bodies::PlayerBodyId),
+    Console(sunrise_sim::join_seq::JoinSeq),
+}
+
+/// The menu window a menu journal entry was taken from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WindowGuard {
+    pub conn: u32,
+    pub window: i32,
+    pub generation: u64,
+}
+
+/// A player effect's target as it was at enqueue: record, body, level and eye.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayerCapture {
+    pub player: PlayerKey,
+    pub body: BodyGuard,
+    pub level: LevelKey,
+    pub eye: [f64; 3],
 }
 
 pub struct KeptAttachments {
@@ -785,19 +801,6 @@ pub struct KeptMobEffects {
     pub ambient: Vec<&'static str>,
     pub hidden: Vec<&'static str>,
     pub dirty: bool,
-}
-
-/// Storage identity, not a public player handle. Fake players in different levels
-/// can share a UUID; their hub connections still distinguish their records.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum JournaledPlayer {
-    Local(u128),
-    Guest(u32),
-}
-
-pub enum PlayerStorageHome {
-    Game,
-    Guest(usize),
 }
 
 #[derive(Clone)]
@@ -1400,19 +1403,31 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             journal.keep_equipment(id, &stand.equipment, None);
         }
     }
-    /// `drop_plain` by the player whose state is in `Game` now, `uuid`: at once, or at the root
-    /// commit inside a transaction.
+    /// `drop_plain` by the player `uuid` names: at once, or at the root commit inside a transaction.
     fn drop_after_commit(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         uuid: u128,
         stack: ItemStack,
     ) {
-        match self.transactions.last_mut() {
-            Some(frame) => frame.push_global(After::PlayerDrop(uuid, stack)),
-            None => {
-                self.drop_plain(lp, stack);
-            }
+        if self.transactions.last_mut().is_none() {
+            self.drop_plain(lp, stack);
+            return;
+        }
+        let Some(capture) = self.side_player_capture(lp, uuid) else {
+            log::warn!("Sunrise: a drop for player {uuid:032x} found no record; dropped at once");
+            self.drop_plain(lp, stack);
+            return;
+        };
+        let after = After::PlayerDrop {
+            player: capture.player,
+            body: capture.body,
+            level: capture.level,
+            eye: capture.eye,
+            stack,
+        };
+        if let Some(frame) = self.transactions.last_mut() {
+            frame.push_global(after);
         }
     }
     /// Set or clear a connection group or appearance at `pos`. Inside an open Host transaction, writes
@@ -1865,5 +1880,7 @@ impl<'g, T: crate::game::SideGame<'g>> TransactionsGameExt<'g> for T {}
 include!("transactions/item_entity.rs");
 
 use crate::game::side_ops::events::EventsSideGameExt as _;
+
+use crate::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
 
 use crate::game::side_ops::world::WorldSideGameExt as _;

@@ -8,7 +8,10 @@
 use super::{commands::Target, journal_level_effects::PendingWrite};
 use mod_api::{EntityRef, PlayerRef, SoundSource};
 use sunrise_core::random::RandomSource;
-use sunrise_gameplay_common::game::{native_hooks::sound_id, transactions::After};
+use sunrise_gameplay_common::game::{
+    native_hooks::sound_id,
+    transactions::{After, BodyGuard, WindowGuard},
+};
 
 impl crate::game::ServerGame<'_> {
     /// Where `player` is reached now: the window's own player or a guest.
@@ -24,6 +27,26 @@ impl crate::game::ServerGame<'_> {
             t @ (Target::Player | Target::Guest(_)) => Some(t),
             _ => None,
         }
+    }
+    /// The body and open window `player`'s sound is bound to, as they are now.
+    pub(in crate::game::server_side) fn native_player_sound_guards(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+        target: Target,
+    ) -> Option<(BodyGuard, Option<WindowGuard>)> {
+        let body = self.side_player_capture(lp, player.uuid())?.body;
+        let window = match target {
+            Target::Guest(conn) => self.command_guest(conn).and_then(|g| {
+                g.menu.as_ref().map(|menu| WindowGuard {
+                    conn,
+                    window: menu.window,
+                    generation: g.menu_generation,
+                })
+            }),
+            _ => None,
+        };
+        Some((body, window))
     }
     /// `StopSoundCommand` for one player: their client stops the playing
     /// sounds that match `sound` (an event id) and `source`; `None` matches
@@ -45,11 +68,16 @@ impl crate::game::ServerGame<'_> {
         if !self.has_open_transaction() {
             self.stop_sound_for(lp, &[target], sound, source);
         } else {
+            let Some((body, window)) = self.native_player_sound_guards(lp, player, target) else {
+                return false;
+            };
             self.after_commit(
                 lp,
                 After::LevelWrite(Box::new(PendingWrite::PlayerStopSound {
                     level: lp.common.lv.dim(),
                     player,
+                    body,
+                    window,
                     sound: sound.map(str::to_owned),
                     source,
                 })),
@@ -83,11 +111,16 @@ impl crate::game::ServerGame<'_> {
             let seed = lp.common.lv.world.random.next_long();
             self.play_sound_to(lp, target, sound, at, volume, pitch, source.index(), seed);
         } else {
+            let Some((body, window)) = self.native_player_sound_guards(lp, player, target) else {
+                return false;
+            };
             self.after_commit(
                 lp,
                 After::LevelWrite(Box::new(PendingWrite::PlayerSound {
                     level: lp.common.lv.dim(),
                     player,
+                    body,
+                    window,
                     sound: sound.to_owned(),
                     at,
                     source: source.index(),
@@ -172,6 +205,10 @@ impl crate::game::ServerGame<'_> {
         )
     }
 }
+
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
+
+use sunrise_gameplay_common::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
 
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 

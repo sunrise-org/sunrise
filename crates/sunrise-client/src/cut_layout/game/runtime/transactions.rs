@@ -363,9 +363,14 @@ pub(crate) mod tests {
                         ),
                         Ok(3)
                     );
+                    let key = sunrise_gameplay::game::server_side::players::Players::key_of(
+                        game.server.lan.as_ref().unwrap(),
+                        12,
+                    )
+                    .unwrap();
                     let journal = &game.transactions.frames.last().unwrap().menus;
                     assert_eq!(journal.len(), 1);
-                    assert_eq!(journal[&12].craft_grid[0], Some(stone.clone()));
+                    assert_eq!(journal[&key].1.craft_grid[0], Some(stone.clone()));
                     assert_eq!(
                         menu.slot(
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

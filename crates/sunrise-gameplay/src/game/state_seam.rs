@@ -4,7 +4,7 @@ use super::{
     server_side::levels::{LevelId, LevelResidence},
 };
 use mod_api::WorldEpoch;
-use sunrise_gameplay_common::game::{Dim, lan_actions::TurnRefused};
+use sunrise_gameplay_common::game::{Dim, lan_actions::TurnRefused, transactions::BodyGuard};
 use sunrise_level::{world::World, worldborder::WorldBorder};
 use sunrise_sim::{
     join_seq::JoinSeq,
@@ -86,6 +86,14 @@ impl PlayerId {
             game.common.native_lifecycle.epoch(),
             game.common.resident_entities.local_player.join(),
         ))
+    }
+
+    #[inline(always)]
+    pub(super) fn journal_guard(self) -> BodyGuard {
+        match self {
+            Self::Guest(body) => BodyGuard::Row(body),
+            Self::Owner(_, join) => BodyGuard::Console(join),
+        }
     }
 
     #[inline(always)]

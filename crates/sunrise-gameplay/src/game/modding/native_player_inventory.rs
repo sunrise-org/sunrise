@@ -55,11 +55,10 @@ impl crate::game::ServerGame<'_> {
         let set = turn.run(lp, self, |game, lp| {
             let set = game.slot_set(lp, &target, stack.filter(|s| s.count > 0));
             if set && lp.common.pl.player.is_some() {
+                let (record, _) = game.acting_record(lp);
                 game.after_commit(
                     lp,
-                    sunrise_gameplay_common::game::transactions::After::InventoryTrigger(
-                        player.uuid(),
-                    ),
+                    sunrise_gameplay_common::game::transactions::After::InventoryTrigger(record),
                 );
             }
             set

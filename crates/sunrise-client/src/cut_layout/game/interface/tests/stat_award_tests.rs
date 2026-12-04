@@ -189,13 +189,18 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                 .players
                 .by_conn_mut(game.server.lan.as_ref().unwrap(), 12)
                 .unwrap() = Default::default();
+            let key = sunrise_gameplay::game::server_side::players::Players::key_of(
+                game.server.lan.as_ref().unwrap(),
+                12,
+            )
+            .unwrap();
             game.with_turn(|game, lp| {
                 game.storage_scope(lp, |game, lp, _| {
                     game.storage_scope(lp, |game, lp, _| {
                         game.defer_effect(
                             lp,
                             DeferredEffect::CustomStat {
-                                player: 12,
+                                player: key,
                                 key: "jump",
                                 amount: 1,
                             },
@@ -232,7 +237,7 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                         game.defer_effect(
                             lp,
                             DeferredEffect::CustomStat {
-                                player: 12,
+                                player: key,
                                 key: "jump",
                                 amount: 1,
                             },
@@ -255,7 +260,7 @@ fn deferred_award_rewrites_only_after_outer_commit_and_abort_emits_nothing() {
                     game.defer_effect(
                         lp,
                         DeferredEffect::CustomStat {
-                            player: 12,
+                            player: key,
                             key: "jump",
                             amount: 1,
                         },

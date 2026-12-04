@@ -781,6 +781,8 @@ impl ServerGame<'_> {
             PendingWrite::PlayerSound {
                 level,
                 player,
+                body,
+                window,
                 sound,
                 at,
                 source,
@@ -792,6 +794,11 @@ impl ServerGame<'_> {
                         let Some(target) = game.native_player_sound_target(lp, player) else {
                             return;
                         };
+                        if game.native_player_sound_guards(lp, player, target)
+                            != Some((body, window))
+                        {
+                            return;
+                        }
                         let seed = lp.common.lv.world.random.next_long();
                         game.deliver_player_sound(
                             lp, target, &sound, at, volume, pitch, source, seed,
@@ -802,6 +809,8 @@ impl ServerGame<'_> {
             PendingWrite::PlayerStopSound {
                 level,
                 player,
+                body,
+                window,
                 sound,
                 source,
             } => {
@@ -810,6 +819,11 @@ impl ServerGame<'_> {
                         let Some(target) = game.native_player_sound_target(lp, player) else {
                             return;
                         };
+                        if game.native_player_sound_guards(lp, player, target)
+                            != Some((body, window))
+                        {
+                            return;
+                        }
                         game.deliver_player_stop_sound(lp, target, sound.as_deref(), source);
                     });
                 }

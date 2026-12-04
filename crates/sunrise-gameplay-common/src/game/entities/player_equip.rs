@@ -51,9 +51,17 @@ pub trait PlayerEquipGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 return;
             }
             let uuid = self.native_acting_id(lp);
+            let Some(capture) = self.side_player_capture(lp, uuid) else {
+                return;
+            };
             self.after_commit(
                 lp,
-                super::transactions::After::PlayerEquip(uuid, slot.to_owned(), new.cloned()),
+                super::transactions::After::PlayerEquip {
+                    player: capture.player,
+                    body: capture.body,
+                    slot: slot.to_owned(),
+                    stack: new.cloned(),
+                },
             );
         }
     }
@@ -74,6 +82,8 @@ pub trait PlayerEquipGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 impl<'__sg, G: crate::game::SideGame<'__sg>> PlayerEquipGameExt2<'__sg> for G {}
 
 use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
+
+use crate::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
 
 use crate::game::transactions::TransactionsGameExt as _;
 

@@ -1,7 +1,7 @@
 //! Server-side transaction close: nested merge, commit in place, physical restore, and journal handlers.
 use super::{BlockEntity, lan_menu_data::MountClickWindow};
 use crate::game::server_side::levels::{LevelId, PhysicalLevel};
-use crate::game::server_side::players::{PlayerRecord, ServerPlayers, turn_view};
+use crate::game::server_side::players::{Home, Players, ServerPlayers, turn_view};
 use mod_api::TransactionLifecycle;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -10,11 +10,11 @@ use sunrise_core::fast_hash::{FxBuild, FxHashMap};
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::transactions::{
-    After, AfterAt, BlockReplay, BlockStep, ClosingPhase, DeferredEffect, Frame, JournaledPlayer,
-    Kept, KeptAttachments, KeptBlock, KeptClick, KeptEnergy, KeptEquipment, KeptMenus,
-    KeptMobEffects, KeptMobHealth, KeptPlayer, KeptPlayerHealth, KeptSlot, LevelJournal, LevelKey,
-    MenuDataJournal, PlayerBodyKey, PlayerStorageHome, Pos, QuickMoveNotice, RemovedRow,
-    StorageSettlement, Tagged, entities, entities::TellState,
+    After, AfterAt, BlockReplay, BlockStep, BodyGuard, ClosingPhase, DeferredEffect, Frame, Kept,
+    KeptAttachments, KeptBlock, KeptClick, KeptEnergy, KeptEquipment, KeptMenus, KeptMobEffects,
+    KeptMobHealth, KeptPlayer, KeptPlayerHealth, KeptSlot, LevelJournal, LevelKey, MenuDataJournal,
+    PlayerKey, Pos, QuickMoveNotice, RemovedRow, StorageSettlement, Tagged, WindowGuard, entities,
+    entities::TellState,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_level::{
@@ -23,10 +23,51 @@ use sunrise_level::{
 use sunrise_mod_runtime::attachments::Holder;
 use sunrise_sim::{
     join_seq::{JoinSeq, Joined as _},
-    lan::{PlayerPartsRef, PlayerRecords as _},
+    lan::{PlayerData, PlayerPartsRef, PlayerRecords as _, guest::Guest},
     mobs::Mob,
 };
 use sunrise_world::registry::BlockStateId;
+
+/// The record `key` names with its saved data, from the turn's boxes while it acts, else from its slot.
+fn record_refs<'a>(
+    players: &'a Players,
+    lp: &'a crate::game::server_side::ServerTurn,
+    key: PlayerKey,
+) -> Option<(PlayerPartsRef<'a>, &'a PlayerData)> {
+    if players.home(key) == Home::Turn {
+        return Some((turn_view(&lp.common.pl, &lp.pl), &lp.pl.data));
+    }
+    let record = players.get(key)?;
+    Some((record.view(), &record.server.data))
+}
+
+/// The record a committed player effect answers to; none for every other effect.
+fn player_effect_of(after: &After) -> Option<PlayerKey> {
+    match after {
+        After::PlayerDrop { player, .. }
+        | After::PlayerRespawn { player, .. }
+        | After::GivePickup { player, .. }
+        | After::GiveRest { player, .. }
+        | After::PlayerEquip { player, .. }
+        | After::InventoryTrigger(player)
+        | After::Effect(
+            DeferredEffect::CustomStat { player, .. }
+            | DeferredEffect::ItemStat { player, .. }
+            | DeferredEffect::RestoreStatistics(player, _)
+            | DeferredEffect::ChangeAdvancement { player, .. },
+        ) => Some(*player),
+        _ => None,
+    }
+}
+
+/// The window a guest's menu journal entry is taken from now.
+fn window_guard(guest: &Guest) -> WindowGuard {
+    WindowGuard {
+        conn: guest.conn,
+        window: guest.menu.as_ref().map_or(0, |menu| menu.window),
+        generation: guest.menu_generation,
+    }
+}
 
 /// What a transaction keeps of a player's items.
 fn kept_player(view: PlayerPartsRef<'_>) -> KeptPlayer {
@@ -450,8 +491,8 @@ impl crate::game::ServerGame<'_> {
         for (owner, kept) in child.player_books {
             outer.player_books.entry(owner).or_insert(kept);
         }
-        for (conn, kept) in child.menus {
-            outer.menus.entry(conn).or_insert(kept);
+        for (player, kept) in child.menus {
+            outer.menus.entry(player).or_insert(kept);
         }
         for (generation, kept) in child.menu_clicks {
             outer.menu_clicks.entry(generation).or_insert(kept);
@@ -628,42 +669,48 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Keeps the inventory of `uuid`, whose state is acting in `Game` now, on its first write in the open frame.
+    /// Keeps the inventory of the player `uuid` names on its first write in the open frame.
     pub(in crate::game) fn server_tx_journal_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
     ) {
-        let Some(frame) = self.common.transactions.player_write() else {
+        self.common.transactions.note_player_write();
+        let Some(key) = self.record_of_uuid(lp, uuid) else {
             return;
         };
-        let owner = self
-            .server
-            .players
-            .actor_conn()
-            .map_or(JournaledPlayer::Local(uuid), JournaledPlayer::Guest);
-        frame.keep_player(
-            owner,
-            &lp.pl.ender_items,
-            lp.pl.data.persistent.as_ref(),
-            || kept_player(turn_view(&lp.common.pl, &lp.pl)),
-        );
+        self.keep_record(lp, key);
+    }
+
+    /// Keeps `key`'s inventory, ender chest and saved data from wherever its record is.
+    fn keep_record(&mut self, lp: &crate::game::server_side::ServerTurn, key: PlayerKey) {
+        let Some(frame) = self.common.transactions.last_mut() else {
+            return;
+        };
+        let Some((view, data)) = record_refs(&self.server.players, lp, key) else {
+            return;
+        };
+        frame.keep_player(key, view.ender, data.persistent.as_ref(), || {
+            kept_player(view)
+        });
     }
 
     /// The same journal for a player resolved to their own parked record at `index`.
     pub(in crate::game::server_side) fn journal_parked_player(&mut self, index: usize) {
-        let Some(frame) = self.common.transactions.player_write() else {
+        self.common.transactions.note_player_write();
+        let Some(frame) = self.common.transactions.last_mut() else {
             return;
         };
         let guest = &self.server.lan.as_ref().expect("resolved guest").hub.guests[index];
+        let key = guest.player;
         let record = self
             .server
             .players
-            .get(guest.player)
+            .get(key)
             .expect("a parked guest's record is at rest");
         let view = record.view();
         frame.keep_player(
-            JournaledPlayer::Guest(guest.conn),
+            key,
             view.ender,
             record.server.data.persistent.as_ref(),
             || kept_player(view),
@@ -676,45 +723,29 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
     ) {
-        let guest = &self.server.lan.as_ref().expect("resolved guest").hub.guests[index];
-        let (conn, uuid) = (guest.conn, guest.uuid);
-        if self.server.players.actor_conn() == Some(conn) {
-            self.server_tx_journal_player(lp, uuid);
+        let key = self.server.lan.as_ref().expect("resolved guest").hub.guests[index].player;
+        if self.server.players.actor() == Some(key) {
+            self.common.transactions.note_player_write();
+            self.keep_record(lp, key);
         } else {
             self.journal_parked_player(index);
         }
     }
 
-    /// The record `player_storage_home` named `index` for: a guest's own, or the console's under a guest's turn.
-    fn stored_record(&mut self, owner: JournaledPlayer, index: usize) -> &mut PlayerRecord {
-        match owner {
-            JournaledPlayer::Local(_) => self
-                .server
-                .players
-                .console_mut()
-                .expect("the console's record waits under a guest's turn"),
-            JournaledPlayer::Guest(_) => {
-                let key =
-                    self.server.lan.as_ref().expect("resolved guest").hub.guests[index].player;
-                self.server
-                    .players
-                    .get_mut(key)
-                    .expect("a parked guest's record is at rest")
-            }
-        }
-    }
-
-    /// Where `owner`'s book and extra are held while a guest acts: the local player's sit in the turn's data (T1).
-    fn stored_data<'a>(
+    /// The record `key` names, from the turn while it acts, else from its slot.
+    fn player_mut<'a>(
         &'a mut self,
         lp: &'a mut crate::game::server_side::ServerTurn,
-        owner: JournaledPlayer,
-        index: usize,
-    ) -> &'a mut sunrise_sim::lan::PlayerData {
-        match owner {
-            JournaledPlayer::Local(_) => &mut lp.pl.data,
-            JournaledPlayer::Guest(_) => &mut self.stored_record(owner, index).server.data,
+        key: PlayerKey,
+    ) -> Option<(
+        &'a mut sunrise_gameplay_common::game::CommonPlayer,
+        &'a mut crate::game::server_side::ServerPlayer,
+    )> {
+        if self.server.players.home(key) == Home::Turn {
+            return Some((&mut *lp.common.pl, &mut *lp.pl));
         }
+        let record = self.server.players.get_mut(key)?;
+        Some((&mut *record.common, &mut *record.server))
     }
 
     /// Save the guest's inventory and current cursor wherever their turn lent them.
@@ -723,91 +754,65 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        let owner = JournaledPlayer::Guest(conn);
+        self.common.transactions.note_player_write();
+        let Some((key, _)) = self.record_of_conn(conn) else {
+            return;
+        };
         if self
             .common
             .transactions
             .last()
-            .is_none_or(|frame| frame.players.contains_key(&owner))
+            .is_none_or(|frame| frame.players.contains_key(&key))
         {
             return;
         }
-        let Some(home) = self.player_storage_home(owner) else {
+        let Some((view, _)) = record_refs(&self.server.players, lp, key) else {
             return;
         };
-        let kept = match home {
-            PlayerStorageHome::Game => kept_player(turn_view(&lp.common.pl, &lp.pl)),
-            PlayerStorageHome::Guest(index) => kept_player(self.stored_record(owner, index).view()),
-        };
-        self.common
-            .transactions
-            .player_write()
-            .expect("open transaction")
-            .players
-            .insert(owner, kept);
-    }
-
-    /// Follow the actual storage, even when public handles cannot resolve the player.
-    pub(in crate::game) fn player_storage_home(
-        &self,
-        owner: JournaledPlayer,
-    ) -> Option<PlayerStorageHome> {
-        let holder = match owner {
-            JournaledPlayer::Local(uuid) => {
-                let local = self
-                    .common
-                    .level
-                    .player_uuid
-                    .map(sunrise_sim::lan::playerdata::ints_uuid);
-                if local != Some(uuid) {
-                    return None;
-                }
-                self.server.players.actor_conn()
-            }
-            JournaledPlayer::Guest(conn) => {
-                (self.server.players.actor_conn() != Some(conn)).then_some(conn)
-            }
-        };
-        match holder {
-            Some(conn) => self.guest_index(conn).map(PlayerStorageHome::Guest),
-            None => Some(PlayerStorageHome::Game),
+        let kept = kept_player(view);
+        if let Some(frame) = self.common.transactions.last_mut() {
+            frame.players.insert(key, kept);
         }
     }
 
-    /// Keeps the saved player extra NBT of `uuid`, whose state is acting in `Game` now, on its first write.
+    /// Keeps the saved player extra NBT of the player `uuid` names on its first write.
     pub(in crate::game::server_side) fn journal_player_extra(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
     ) {
-        let Some(frame) = self.common.transactions.player_write() else {
+        self.common.transactions.note_player_write();
+        let Some(key) = self.record_of_uuid(lp, uuid) else {
             return;
         };
-        let owner = self
-            .server
-            .players
-            .actor_conn()
-            .map_or(JournaledPlayer::Local(uuid), JournaledPlayer::Guest);
+        let Some(frame) = self.common.transactions.last_mut() else {
+            return;
+        };
+        let Some((_, data)) = record_refs(&self.server.players, lp, key) else {
+            return;
+        };
         frame
             .player_extra
-            .entry(owner)
-            .or_insert_with(|| lp.pl.data.persistent.clone());
+            .entry(key)
+            .or_insert_with(|| data.persistent.clone());
     }
 
     /// The same journal for a player resolved to their own parked record at `index`.
     pub(in crate::game::server_side) fn journal_parked_player_extra(&mut self, index: usize) {
-        let Some(frame) = self.common.transactions.player_write() else {
+        self.common.transactions.note_player_write();
+        let Some(frame) = self.common.transactions.last_mut() else {
             return;
         };
         let guest = &self.server.lan.as_ref().expect("resolved guest").hub.guests[index];
+        let key = guest.player;
         let record = self
             .server
             .players
-            .get(guest.player)
+            .get(key)
             .expect("a parked guest's record is at rest");
         frame
             .player_extra
-            .entry(JournaledPlayer::Guest(guest.conn))
+            .entry(key)
             .or_insert_with(|| record.server.data.persistent.clone());
     }
 
@@ -817,17 +822,19 @@ impl crate::game::ServerGame<'_> {
         player: mod_api::PlayerRef,
         book: &mod_api::RecipeBookTypeKey,
     ) -> bool {
-        let Some(frame) = self.common.transactions.player_write() else {
+        self.common.transactions.note_player_write();
+        let key = self.record_of_uuid(lp, player.uuid());
+        let Some(frame) = self.common.transactions.last_mut() else {
             return false;
         };
-        let owner = self.server.players.actor_conn().map_or(
-            JournaledPlayer::Local(player.uuid()),
-            JournaledPlayer::Guest,
-        );
-        frame
-            .player_books
-            .entry((owner, book.clone()))
-            .or_insert_with(|| (player, lp.pl.data.recipe_book.custom.stored(book.as_str())));
+        if let Some(key) = key
+            && let Some((_, data)) = record_refs(&self.server.players, lp, key)
+        {
+            frame
+                .player_books
+                .entry((key, book.clone()))
+                .or_insert_with(|| (player, data.recipe_book.custom.stored(book.as_str())));
+        }
         true
     }
 
@@ -836,7 +843,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let body = self.acting_player_body(lp);
+        let body = self.acting_record(lp);
         let Some(frame) = self.common.transactions.last_mut() else {
             return;
         };
@@ -967,27 +974,23 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         player: mod_api::PlayerRef,
     ) {
-        self.common.transactions.player_writes =
-            self.common.transactions.player_writes.wrapping_add(1);
-        self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
+        self.common.transactions.note_player_write();
         let Some(frame) = self.common.transactions.last() else {
             return;
         };
         let Some(g) = self.native_menu_player(lp, player) else {
             return;
         };
-        let conn = g.conn;
-        let Some(key) = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| crate::game::server_side::players::Players::key_of(host, conn))
-        else {
-            return;
-        };
+        let key = g.row.player;
+        let window = window_guard(g.row);
         let record = self.guest_record(lp, key);
-        let grid = (!frame.menus.contains_key(&conn)).then(|| KeptMenus {
-            craft_grid: record.craft2.clone(),
+        let grid = (!frame.menus.contains_key(&key)).then(|| {
+            (
+                window,
+                KeptMenus {
+                    craft_grid: record.craft2.clone(),
+                },
+            )
         });
         let native = (g
             .menu
@@ -998,17 +1001,16 @@ impl crate::game::ServerGame<'_> {
         if grid.is_none() && native.is_none() {
             return;
         }
-        let owner = JournaledPlayer::Guest(conn);
-        let ender = (!frame.ender_items.contains_key(&owner)).then(|| record.ender.to_vec());
+        let ender = (!frame.ender_items.contains_key(&key)).then(|| record.ender.to_vec());
         if let Some(frame) = self.common.transactions.last_mut() {
             if let Some(grid) = grid {
-                frame.menus.insert(conn, grid);
+                frame.menus.insert(key, grid);
             }
             if let Some((generation, slots)) = native {
                 frame.native_menu_slots.insert(generation, slots);
             }
             if let Some(ender) = ender {
-                frame.ender_items.insert(owner, ender);
+                frame.ender_items.insert(key, ender);
             }
         }
     }
@@ -1281,7 +1283,7 @@ impl crate::game::ServerGame<'_> {
         for ((owner, book), (player, before)) in std::mem::take(&mut frame.player_books) {
             self.server_tx_run_after(lp, After::RecipeBookSettings(owner, player, book, before));
         }
-        for (conn, kept) in &frame.menus {
+        for (key, (window, kept)) in &frame.menus {
             let mut guests = self
                 .server
                 .lan
@@ -1289,11 +1291,11 @@ impl crate::game::ServerGame<'_> {
                 .flat_map(|host| host.hub.guests.iter());
             let changed = guests.any(|g| {
                 g.placed
-                    && g.conn == *conn
+                    && g.player == *key
                     && self.guest_record(lp, g.player).craft2 != &kept.craft_grid
             });
             if changed {
-                self.guest_craft_result(lp, *conn);
+                self.guest_craft_result(lp, window.conn);
             }
         }
         if mod_api::__private::has_part_hook(mod_api::HookId::MenuSlotChanged) {
@@ -2175,7 +2177,10 @@ impl crate::game::ServerGame<'_> {
             let menus = &frame.menus;
             let mut grids = Vec::new();
             host.hub.guests.update_all(|g| {
-                if let Some(kept) = menus.get(&g.conn).filter(|_| g.placed) {
+                if let Some((_, kept)) = menus
+                    .get(&g.player)
+                    .filter(|(window, _)| g.placed && *window == window_guard(g))
+                {
                     grids.push((g.player, kept.craft_grid.clone()));
                 }
                 if g.placed
@@ -2197,13 +2202,14 @@ impl crate::game::ServerGame<'_> {
         for (body, kept) in std::mem::take(&mut frame.player_attachments) {
             self.restore_player_attachments(lp, body, kept);
         }
-        for (body, kept) in std::mem::take(&mut frame.player_health) {
-            let target = if self.acting_player_body(lp) == body {
-                Some(sunrise_gameplay_common::game::commands_common::Target::Player)
-            } else if let PlayerBodyKey::Guest(conn) = body {
-                Some(sunrise_gameplay_common::game::commands_common::Target::Guest(conn))
+        for ((key, guard), kept) in std::mem::take(&mut frame.player_health) {
+            if self.record_body(key) != Some(guard) {
+                continue;
+            }
+            let target = if self.acting_record(lp).0 == key {
+                Some(Target::Player)
             } else {
-                None
+                (self.server.players.identity(key)).map(|id| Target::Guest(id.conn))
             };
             if let Some(target) = target {
                 self.for_player(lp, target, |g, lp| {
@@ -2238,57 +2244,32 @@ impl crate::game::ServerGame<'_> {
             self.common.score.board.restore(saved);
             self.sync_score_registries();
         }
-        for (owner, kept) in std::mem::take(&mut frame.ender_items) {
-            match self.player_storage_home(owner) {
-                Some(PlayerStorageHome::Game) => lp.pl.ender_items = kept,
-                Some(PlayerStorageHome::Guest(index)) => {
-                    self.stored_record(owner, index).server.ender_items = kept;
-                }
-                None => {}
+        for (key, kept) in std::mem::take(&mut frame.ender_items) {
+            if let Some((_, server)) = self.player_mut(lp, key) {
+                server.ender_items = kept;
             }
         }
-        for (owner, kept) in std::mem::take(&mut frame.player_extra) {
-            match self.player_storage_home(owner) {
-                Some(PlayerStorageHome::Game) => lp.pl.data.persistent = kept,
-                Some(PlayerStorageHome::Guest(index)) => {
-                    self.stored_data(lp, owner, index).persistent = kept;
-                }
-                None => {}
+        for (key, kept) in std::mem::take(&mut frame.player_extra) {
+            if let Some((_, server)) = self.player_mut(lp, key) {
+                server.data.persistent = kept;
             }
         }
-        for ((owner, book), (_, kept)) in std::mem::take(&mut frame.player_books) {
-            let key = book.as_str().to_owned();
-            match self.player_storage_home(owner) {
-                Some(PlayerStorageHome::Game) => {
-                    lp.pl.data.recipe_book.custom.restore(key, kept);
-                }
-                Some(PlayerStorageHome::Guest(index)) => {
-                    self.stored_data(lp, owner, index)
-                        .recipe_book
-                        .custom
-                        .restore(key, kept);
-                }
-                None => {}
+        for ((key, book), (_, kept)) in std::mem::take(&mut frame.player_books) {
+            if let Some((_, server)) = self.player_mut(lp, key) {
+                server
+                    .data
+                    .recipe_book
+                    .custom
+                    .restore(book.as_str().to_owned(), kept);
             }
         }
-        for (owner, kept) in std::mem::take(&mut frame.players) {
-            match self.player_storage_home(owner) {
-                Some(PlayerStorageHome::Game) => {
-                    lp.common.pl.inventory = kept.inventory;
-                    lp.common.pl.armor = kept.armor;
-                    lp.common.pl.offhand = kept.offhand;
-                    lp.common.pl.equipment = kept.equipment;
-                    lp.common.pl.carried = kept.carried;
-                }
-                Some(PlayerStorageHome::Guest(index)) => {
-                    let record = self.stored_record(owner, index);
-                    record.common.inventory = kept.inventory;
-                    record.common.armor = kept.armor;
-                    record.common.offhand = kept.offhand;
-                    record.common.equipment = kept.equipment;
-                    record.common.carried = kept.carried;
-                }
-                None => {}
+        for (key, kept) in std::mem::take(&mut frame.players) {
+            if let Some((common, _)) = self.player_mut(lp, key) {
+                common.inventory = kept.inventory;
+                common.armor = kept.armor;
+                common.offhand = kept.offhand;
+                common.equipment = kept.equipment;
+                common.carried = kept.carried;
             }
         }
         if let Some(sequences) = frame.rand_sequences.take() {
@@ -2296,50 +2277,33 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Identity of the player body currently swapped into `Game`.
-    pub(in crate::game) fn acting_player_body(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-    ) -> PlayerBodyKey {
-        if let Some(conn) = self.server.players.actor_conn() {
-            return PlayerBodyKey::Guest(conn);
-        }
-        if let Some(uuid) = self.server.players.actor_uuid()
-            && let Some(conn) = self
-                .server
-                .lan
-                .as_ref()
-                .and_then(|host| host.hub.holder_guest(uuid, lp.common.lv.dim().id()))
-                .map(|guest| guest.conn)
-        {
-            return PlayerBodyKey::Guest(conn);
-        }
-        PlayerBodyKey::Host
-    }
-
     /// Resolves which player body `attachment_slot(Holder::Player(uuid), _)` addresses now.
     pub(in crate::game) fn attachment_player_body(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         uuid: u128,
-    ) -> Option<PlayerBodyKey> {
+    ) -> Option<(PlayerKey, BodyGuard)> {
         if self.server.players.actor_uuid() == Some(uuid) {
-            return Some(self.acting_player_body(lp));
+            return Some(self.acting_record(lp));
         }
-        self.attachment_player_connection(lp, uuid)
-            .map(PlayerBodyKey::Guest)
+        let conn = self.attachment_player_connection(lp, uuid)?;
+        self.record_of_conn(conn)
     }
 
     /// Restore a player body's attachment map directly wherever that exact body's state lives now.
     pub(in crate::game) fn restore_player_attachments(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        body: PlayerBodyKey,
+        (key, guard): (PlayerKey, BodyGuard),
         kept: KeptAttachments,
     ) {
-        let map = if self.acting_player_body(lp) == body {
+        if self.record_body(key) != Some(guard) {
+            return;
+        }
+        let conn = self.server.players.identity(key).map(|id| id.conn);
+        let map = if self.acting_record(lp).0 == key {
             Some(&mut lp.common.pl.player_attachments)
-        } else if let PlayerBodyKey::Guest(conn) = body
+        } else if let Some(conn) = conn
             && !self.server.players.conn_in_action(conn)
         {
             self.server
@@ -2362,6 +2326,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         after: After,
     ) {
+        if let Some(key) = player_effect_of(&after) {
+            self.run_as_record(lp, key, after);
+            return;
+        }
         match after {
             After::BlockEntityRemoved(effects) => {
                 self.apply_removed_block_entity_effects(lp, effects)
@@ -2376,20 +2344,14 @@ impl crate::game::ServerGame<'_> {
             After::Block(_) | After::BulkBlocks(..) | After::ConnectionCell(..) => {}
             After::RecipeBookSettings(owner, player, book, before) => {
                 let key = book.as_str();
-                let flags = match self.player_storage_home(owner) {
-                    Some(PlayerStorageHome::Game) => lp.pl.data.recipe_book.custom.get(key),
-                    Some(PlayerStorageHome::Guest(index)) => self
-                        .stored_data(lp, owner, index)
-                        .recipe_book
-                        .custom
-                        .get(key),
-                    None => return,
+                let Some((_, server)) = self.player_mut(lp, owner) else {
+                    return;
                 };
+                let flags = server.data.recipe_book.custom.get(key);
                 if flags != before.unwrap_or_default() {
                     self.publish_player_book_settings(lp, player, book, flags);
                 }
             }
-            After::PlayerRespawn(conn) => self.commit_player_respawn(lp, conn),
             After::Trade(effect) => self.commit_merchant_effect(lp, *effect),
             After::Composter(effects) => self.commit_composter_effects(lp, effects),
             After::FluidWrite(written) => self.commit_fluid_write(lp, *written),
@@ -2493,23 +2455,6 @@ impl crate::game::ServerGame<'_> {
                 self.commit_biome_columns(lp, &std::collections::HashSet::from([key]), &[key]);
             }
             After::Effect(effect) => match effect {
-                DeferredEffect::CustomStat {
-                    player,
-                    key,
-                    amount,
-                } => {
-                    self.native_as_player(lp, player, |g, lp| g.award_custom_stat(lp, key, amount));
-                }
-                DeferredEffect::ItemStat {
-                    player,
-                    stat,
-                    item,
-                    amount,
-                } => {
-                    self.native_as_player(lp, player, |g, lp| {
-                        g.award_stat(lp, stat, &item, amount)
-                    });
-                }
                 DeferredEffect::Sound {
                     sound,
                     at,
@@ -2522,42 +2467,22 @@ impl crate::game::ServerGame<'_> {
                     );
                     self.server_play_sound(sound, at, volume, pitch);
                 }
-                DeferredEffect::RestoreStatistics(player, values) => {
-                    self.restore_player_statistics(lp, player, *values);
-                }
-                DeferredEffect::ChangeAdvancement {
-                    player,
-                    id,
-                    criterion,
-                    grant,
-                } => {
-                    self.apply_deferred_advancement_change(
-                        lp,
-                        player,
-                        &id,
-                        criterion.as_deref(),
-                        grant,
-                    );
+                DeferredEffect::CustomStat { .. }
+                | DeferredEffect::ItemStat { .. }
+                | DeferredEffect::RestoreStatistics(..)
+                | DeferredEffect::ChangeAdvancement { .. } => {
+                    unreachable!("a player effect runs as its record")
                 }
             },
             After::Drop(pos, stack) => {
                 self.spawn_item(lp, stack, pos.map(|p| f64::from(p) + 0.5), [0.0; 3], 10);
             }
-            After::GivePickup {
-                uuid,
-                level,
-                prototype,
-            } => {
-                self.native_as_player(lp, uuid, |g, lp| {
-                    let ran = g.in_level_key(lp, level, move |g, lp| g.give_pickup(lp, prototype));
-                    if ran.is_none() {
-                        log::warn!("Sunrise: a pickup effect found its level gone");
-                    }
-                });
-            }
-            After::InventoryTrigger(uuid) => {
-                self.native_as_player(lp, uuid, |g, lp| g.check_inventory_trigger(lp));
-            }
+            After::PlayerDrop { .. }
+            | After::PlayerRespawn { .. }
+            | After::GivePickup { .. }
+            | After::InventoryTrigger(_)
+            | After::GiveRest { .. }
+            | After::PlayerEquip { .. } => unreachable!("a player effect runs as its record"),
             After::GrindstoneEvent(pos) => self.server_level_event_at(lp, 1042, pos, 0),
             After::StationContent(conn, owner, window) => {
                 if self
@@ -2572,46 +2497,6 @@ impl crate::game::ServerGame<'_> {
                 {
                     self.lan_send_station(lp, conn);
                 }
-            }
-            After::GiveRest {
-                uuid,
-                rest,
-                owner,
-                level,
-                eye,
-            } => {
-                let mut rest = Some(rest);
-                self.native_as_player(lp, uuid, |g, lp| {
-                    g.in_level_key(lp, level, |g, lp| {
-                        if let Some(rest) = rest.take() {
-                            g.give_remainder(lp, rest, owner);
-                        }
-                    });
-                });
-                if let Some(rest) = rest {
-                    let count = rest.count;
-                    let item = rest.item.clone();
-                    let given = self.in_level_key(lp, level, |g, lp| {
-                        g.give_remainder_unheld(lp, rest, owner, eye);
-                    });
-                    if given.is_none() {
-                        log::warn!(
-                            "discarding {count} x {item}: {} cannot be entered",
-                            level.dim.id()
-                        );
-                    }
-                }
-            }
-            After::PlayerEquip(uuid, slot, stack) => {
-                self.native_as_player(lp, uuid, |g, lp| {
-                    g.player_equipped(lp, &slot, stack.as_ref());
-                    g.apply_equipment(lp);
-                });
-            }
-            After::PlayerDrop(uuid, stack) => {
-                self.native_as_player(lp, uuid, |g, lp| {
-                    g.drop_plain(lp, stack);
-                });
             }
             After::Spawn(at, stack) => self.spawn_item(lp, stack, at, [0.0; 3], 10),
             After::Emptied(id) => {
@@ -2861,13 +2746,7 @@ use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 
-use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
-
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
-
-use sunrise_gameplay_common::game::player_equip::PlayerEquipGameExt2 as _;
-
-use sunrise_gameplay_common::game::resident_state::ResidentStateGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 

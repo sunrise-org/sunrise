@@ -2,8 +2,8 @@ use crate::game::ClientGame;
 use mod_api::TransactionLifecycle;
 use sunrise_gameplay_common::game::Screen;
 use sunrise_gameplay_common::game::transactions::{
-    After, ClosingPhase, Frame, JournaledPlayer, Kept, KeptPlayer, LevelKey, Pos,
-    StorageSettlement, entities,
+    After, ClosingPhase, Frame, Kept, KeptPlayer, LevelKey, PlayerKey, Pos, StorageSettlement,
+    entities,
 };
 use sunrise_level::block_entities::BlockEntityIdentity;
 
@@ -152,7 +152,7 @@ impl ClientGame<'_> {
             }
         }
         for (owner, kept) in frame.players {
-            if matches!(owner, JournaledPlayer::Local(_)) {
+            if owner == PlayerKey::CONSOLE {
                 lp.common.pl.inventory = kept.inventory;
                 lp.common.pl.armor = kept.armor;
                 lp.common.pl.offhand = kept.offhand;
@@ -216,13 +216,14 @@ impl ClientGame<'_> {
     pub(in crate::game) fn client_tx_journal_player(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        uuid: u128,
+        _uuid: u128,
     ) {
-        let Some(frame) = self.common.transactions.player_write() else {
+        self.common.transactions.note_player_write();
+        let Some(frame) = self.common.transactions.last_mut() else {
             return;
         };
         frame.keep_player(
-            JournaledPlayer::Local(uuid),
+            PlayerKey::CONSOLE,
             &[],
             self.common.level.player_extra.as_ref(),
             || KeptPlayer {
@@ -254,9 +255,7 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_tx_journal_menus(&mut self, _player: mod_api::PlayerRef) {
-        self.common.transactions.player_writes =
-            self.common.transactions.player_writes.wrapping_add(1);
-        self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
+        self.common.transactions.note_player_write();
     }
 }
 

@@ -1,4 +1,5 @@
 use crate::game::creatures::NativeSound;
+use crate::game::transactions::{BodyGuard, WindowGuard};
 use mod_api::{BlockPos, PlayerRef};
 use sunrise_core::ticks::TickPriority;
 use sunrise_sim::lan::server_effects::ServerQueuedParticle;
@@ -58,6 +59,8 @@ pub enum PendingWrite {
     PlayerSound {
         level: super::Dim,
         player: PlayerRef,
+        body: BodyGuard,
+        window: Option<WindowGuard>,
         sound: String,
         at: [f64; 3],
         source: usize,
@@ -67,6 +70,8 @@ pub enum PendingWrite {
     PlayerStopSound {
         level: super::Dim,
         player: PlayerRef,
+        body: BodyGuard,
+        window: Option<WindowGuard>,
         sound: Option<String>,
         source: Option<usize>,
     },

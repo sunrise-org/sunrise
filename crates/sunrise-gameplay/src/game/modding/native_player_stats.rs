@@ -200,10 +200,13 @@ impl crate::game::ServerGame<'_> {
                     .any(|c| c.name == name && c.obtained_at.is_some()),
                 (false, None) => snapshot.criteria.iter().any(|c| c.obtained_at.is_some()),
             };
+            let record = self
+                .record_of_uuid(lp, player.uuid())
+                .ok_or(AdvancementError::PlayerUnavailable)?;
             self.defer_effect(
                 lp,
                 DeferredEffect::ChangeAdvancement {
-                    player,
+                    player: record,
                     id: id.as_str().to_owned(),
                     criterion: criterion.map(str::to_owned),
                     grant,
@@ -290,9 +293,12 @@ impl crate::game::ServerGame<'_> {
             if !self.native_player_writable(lp, player) {
                 return false;
             }
+            let Some(record) = self.record_of_uuid(lp, player.uuid()) else {
+                return false;
+            };
             self.defer_effect(
                 lp,
-                DeferredEffect::RestoreStatistics(player, Box::new(values)),
+                DeferredEffect::RestoreStatistics(record, Box::new(values)),
             );
             return true;
         }

@@ -449,22 +449,22 @@ pub struct Frame {
     /// Named loot streams before tentative block loot, shared by every level.
     pub rand_sequences: Option<sunrise_items::random_sequences::RandomSequences>,
     /// Each player's inventory and saved data before this frame first wrote them.
-    pub players: HashMap<JournaledPlayer, KeptPlayer>,
+    pub players: HashMap<PlayerKey, KeptPlayer>,
     /// Ender storage has one journal shared by player and menu writes.
-    pub ender_items: HashMap<JournaledPlayer, Vec<Option<ItemStack>>>,
+    pub ender_items: HashMap<PlayerKey, Vec<Option<ItemStack>>>,
     /// Saved player extra NBT, shared by player and persistent-data writes, including dead players.
-    pub player_extra: HashMap<JournaledPlayer, Option<sunrise_core::nbt::Tag>>,
+    pub player_extra: HashMap<PlayerKey, Option<sunrise_core::nbt::Tag>>,
     /// A custom book's original flags, in first-write order.
     pub player_books:
-        indexmap::IndexMap<(JournaledPlayer, RecipeBookTypeKey), (PlayerRef, Option<BookFlags>)>,
-    /// Synced player health and its unpublished update events before set_health, by player body.
-    pub player_health: HashMap<PlayerBodyKey, KeptPlayerHealth>,
+        indexmap::IndexMap<(PlayerKey, RecipeBookTypeKey), (PlayerRef, Option<BookFlags>)>,
+    /// Synced player health and its unpublished update events before set_health, by record and body.
+    pub player_health: HashMap<(PlayerKey, BodyGuard), KeptPlayerHealth>,
     /// Each player body's attachment map before this frame first reached it.
-    pub player_attachments: HashMap<PlayerBodyKey, KeptAttachments>,
+    pub player_attachments: HashMap<(PlayerKey, BodyGuard), KeptAttachments>,
     /// Each detached station before the first click wrote it, by connection and owner.
     pub stations: HashMap<(u32, decision::MenuId), super::super::lan_menu_data::GuestStation>,
-    /// Each guest's inventory crafting grid before the first write, by connection.
-    pub menus: HashMap<u32, KeptMenus>,
+    /// Each guest's inventory crafting grid before the first write, with the window it was taken from.
+    pub menus: HashMap<PlayerKey, (WindowGuard, KeptMenus)>,
     /// Drag, machine and preview state before a scoped default click.
     pub menu_clicks: HashMap<u64, KeptClick>,
     /// The first drag state written in a guest's mount window.
@@ -537,7 +537,7 @@ impl Frame {
 
     pub fn keep_player(
         &mut self,
-        owner: JournaledPlayer,
+        owner: PlayerKey,
         ender_items: &[Option<ItemStack>],
         player_extra: Option<&sunrise_core::nbt::Tag>,
         capture: impl FnOnce() -> KeptPlayer,
@@ -705,34 +705,45 @@ pub enum After {
     Trade(Box<super::super::lan_menu_data::Effect>),
     /// `Block.popResource`.
     Drop([i32; 3], ItemStack),
-    /// `Player.drop(stack, false)` by the player with this UUID: what no longer fits.
-    PlayerDrop(u128, ItemStack),
-    /// A respawn replaces the holder behind the player's UUID.
-    PlayerRespawn(u32),
+    /// `Player.drop(stack, false)` by `player`: what no longer fits, thrown from `eye` in `level` even if the record is gone.
+    PlayerDrop {
+        player: PlayerKey,
+        body: BodyGuard,
+        level: LevelKey,
+        eye: [f64; 3],
+        stack: ItemStack,
+    },
+    /// A respawn replaces the body behind `player`; `body` is the one it replaced.
+    PlayerRespawn {
+        player: PlayerKey,
+        body: BodyGuard,
+    },
     /// `/give`'s fake item and pickup sound in the receiving player's level.
     GivePickup {
-        uuid: u128,
+        player: PlayerKey,
+        body: BodyGuard,
         level: LevelKey,
         prototype: ItemStack,
     },
-    InventoryTrigger(u128),
+    InventoryTrigger(PlayerKey),
     GrindstoneEvent([i32; 3]),
     StationContent(u32, decision::MenuId, i32),
     /// What did not fit of a `/give`, thrown in `level` as it was accepted, or at `eye` if the player is gone.
     GiveRest {
-        uuid: u128,
+        player: PlayerKey,
+        body: BodyGuard,
         rest: ItemStack,
         owner: Option<[i32; 4]>,
         level: LevelKey,
         eye: [f64; 3],
     },
-    PlayerEquip(u128, String, Option<ItemStack>),
-    RecipeBookSettings(
-        JournaledPlayer,
-        PlayerRef,
-        RecipeBookTypeKey,
-        Option<BookFlags>,
-    ),
+    PlayerEquip {
+        player: PlayerKey,
+        body: BodyGuard,
+        slot: String,
+        stack: Option<ItemStack>,
+    },
+    RecipeBookSettings(PlayerKey, PlayerRef, RecipeBookTypeKey, Option<BookFlags>),
     /// An item split off an item entity, dropped where it is.
     Spawn([f64; 3], ItemStack),
     /// The item entity with this id was emptied: removed, unless it holds items again.
@@ -760,6 +771,7 @@ impl After {
     pub fn home(&self) -> Option<LevelKey> {
         match self {
             Self::MountEquipment { level, .. }
+            | Self::PlayerDrop { level, .. }
             | Self::GivePickup { level, .. }
             | Self::GiveRest { level, .. } => Some(*level),
             _ => None,
@@ -834,12 +846,12 @@ impl After {
             | Self::BackedMenuClick(..)
             | Self::StationContent(..)
             | Self::Trade(_)
-            | Self::PlayerDrop(..)
-            | Self::PlayerRespawn(_)
+            | Self::PlayerDrop { .. }
+            | Self::PlayerRespawn { .. }
             | Self::GivePickup { .. }
             | Self::InventoryTrigger(_)
             | Self::GiveRest { .. }
-            | Self::PlayerEquip(..)
+            | Self::PlayerEquip { .. }
             | Self::RecipeBookSettings(..) => Scope::Global,
         }
     }
@@ -848,13 +860,13 @@ impl After {
 /// Effects shared by transactional interaction contexts.
 pub enum DeferredEffect {
     CustomStat {
-        player: u128,
+        player: PlayerKey,
         key: &'static str,
         amount: i32,
     },
     /// `Player.awardStat` of an item statistic (`used`, `crafted`...) for `item`.
     ItemStat {
-        player: u128,
+        player: PlayerKey,
         stat: &'static str,
         item: Arc<str>,
         amount: i32,
@@ -866,12 +878,9 @@ pub enum DeferredEffect {
         pitch: f32,
     },
     /// `PlayerRef::set_statistics` inside a transaction: counters and criterion scores replaced together.
-    RestoreStatistics(
-        mod_api::PlayerRef,
-        Box<sunrise_gameplay_common::stats::StatValues>,
-    ),
+    RestoreStatistics(PlayerKey, Box<sunrise_gameplay_common::stats::StatValues>),
     ChangeAdvancement {
-        player: mod_api::PlayerRef,
+        player: PlayerKey,
         id: String,
         criterion: Option<String>,
         grant: bool,

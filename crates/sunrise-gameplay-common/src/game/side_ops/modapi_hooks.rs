@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::game::transactions::PlayerCapture;
 use mod_api::{PlayerRef, SwimmingCheck};
 use sunrise_items::creative_catalog::{Catalog, Holders, TabContents};
 use sunrise_items::items::ItemStack;
@@ -50,6 +51,14 @@ pub trait ModapiHooksSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
 
     fn side_acting_id(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> u128 {
         <Self::State as SideOps>::side_acting_id(lp, self)
+    }
+
+    fn side_player_capture(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        uuid: u128,
+    ) -> Option<PlayerCapture> {
+        <Self::State as SideOps>::side_player_capture(lp, self, uuid)
     }
 
     fn side_clicker(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> (u128, i32) {
@@ -115,6 +124,11 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         lp: &mut crate::game::Turn<Self::TurnSide>,
         game: &mut Self::Game<'_>,
     ) -> u128;
+    fn side_player_capture(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+        uuid: u128,
+    ) -> Option<PlayerCapture>;
     fn side_clicker(
         lp: &mut crate::game::Turn<Self::TurnSide>,
         game: &mut Self::Game<'_>,

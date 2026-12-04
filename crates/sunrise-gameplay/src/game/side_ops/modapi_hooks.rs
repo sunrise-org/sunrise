@@ -48,6 +48,13 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> u128 {
         game.server_acting_id(lp)
     }
+    fn side_player_capture(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+        uuid: u128,
+    ) -> Option<PlayerCapture> {
+        game.server_player_capture(lp, uuid)
+    }
     fn side_clicker(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut Self::Game<'_>,
@@ -87,10 +94,53 @@ impl SideOps for crate::game::server_side::ServerState {
         }
     }
 }
+impl crate::game::ServerGame<'_> {
+    /// The record, body, level and eye of the player `uuid` names, as they are now.
+    pub(in crate::game) fn server_player_capture(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: u128,
+    ) -> Option<PlayerCapture> {
+        let player = self.record_of_uuid(lp, uuid)?;
+        let (acting, acting_body) = self.acting_record(lp);
+        let (body, target) = if player == acting {
+            (acting_body, Target::Player)
+        } else {
+            let conn = self.server.players.identity(player)?.conn;
+            let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
+            (
+                crate::game::state_seam::PlayerId::guest(guest).journal_guard(),
+                Target::Guest(conn),
+            )
+        };
+        let dim = self.target_level(lp, target);
+        let instance = self.server.levels.0.level_instance(&lp.common.lv, dim)?;
+        let eye = match target {
+            Target::Player => self.common.eye_position(&lp.common),
+            _ => None,
+        }
+        .or_else(|| {
+            let at = self.target_position(lp, target)?;
+            Some([
+                at[0],
+                at[1] + self.server_target_eye_height(lp, target),
+                at[2],
+            ])
+        })?;
+        Some(PlayerCapture {
+            player,
+            body,
+            level: LevelKey { dim, instance },
+            eye,
+        })
+    }
+}
 use mod_api::PlayerRef;
 use mod_api::SwimmingCheck;
 use std::sync::Arc;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::side_ops::modapi_hooks::SideOps;
+use sunrise_gameplay_common::game::transactions::{LevelKey, PlayerCapture};
 use sunrise_items::creative_catalog::Catalog;
 use sunrise_items::creative_catalog::Holders;
 use sunrise_items::creative_catalog::TabContents;

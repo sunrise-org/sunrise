@@ -37,7 +37,7 @@ fn dropped() -> Effect {
 }
 fn cost(amount: u32) -> Effect {
     Effect::Effect(super::super::DeferredEffect::CustomStat {
-        player: 1,
+        player: sunrise_sim::lan::PlayerKey::CONSOLE,
         key: "minecraft:interact_with_anvil",
         amount: amount as i32,
     })

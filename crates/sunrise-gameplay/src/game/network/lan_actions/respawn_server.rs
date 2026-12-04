@@ -655,9 +655,12 @@ impl crate::game::ServerGame<'_> {
             .map(|_| "minecraft:ender_dragon".into())
     }
     pub fn guest_respawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+        let Some((player, body)) = self.record_of_conn(conn) else {
+            return;
+        };
         self.after_commit(
             lp,
-            sunrise_gameplay_common::game::transactions::After::PlayerRespawn(conn),
+            sunrise_gameplay_common::game::transactions::After::PlayerRespawn { player, body },
         );
     }
     /// PlayerList.respawn, after its TeleportTransition and NeoForge's redirect are final.

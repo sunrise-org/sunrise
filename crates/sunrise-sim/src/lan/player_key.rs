@@ -9,6 +9,12 @@ pub struct PlayerKey {
 }
 
 impl PlayerKey {
+    /// The console's record: the slab never allocates index `u32::MAX`.
+    pub const CONSOLE: Self = Self {
+        index: u32::MAX,
+        generation: NonZeroU32::MIN,
+    };
+
     pub const fn index(self) -> u32 {
         self.index
     }

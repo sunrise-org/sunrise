@@ -1,9 +1,15 @@
 use super::lan::LanHost;
 use crate::game::server_side::{ServerPlayer, ServerTurn};
+use crate::game::state_seam::PlayerId;
 use std::{marker::PhantomData, num::NonZeroU32};
+use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
+use sunrise_gameplay_common::game::player_equip::PlayerEquipGameExt2 as _;
+use sunrise_gameplay_common::game::resident_state::ResidentStateGameExt1 as _;
+use sunrise_gameplay_common::game::transactions::{After, BodyGuard, DeferredEffect, LevelKey};
 use sunrise_gameplay_common::game::{CommonPlayer, Dim};
 use sunrise_items::{equipment::Equipment, items::ItemStack};
 pub use sunrise_sim::lan::PlayerKey;
+use sunrise_sim::lan::playerdata::ints_uuid;
 use sunrise_sim::lan::{
     ActorIdentity, BodyCell, BodyParts, BodyPartsRef, BodyRef, Bodyless, ENDER_SLOTS, GuestLink,
     INVENTORY_SLOTS, ItemsMut, ItemsRef, ModeParts, ModePartsRef, PlayerBodies, PlayerParts,
@@ -631,6 +637,12 @@ impl Players {
     }
 
     pub fn home(&self, key: PlayerKey) -> Home {
+        if key == PlayerKey::CONSOLE {
+            return match self.console {
+                ConsoleSlot::InTurn => Home::Turn,
+                ConsoleSlot::Home(_) | ConsoleSlot::Suspended { .. } => Home::Slot,
+            };
+        }
         match self.live(key) {
             None => Home::Gone,
             Some(_) if self.actor == Some(key) => Home::Turn,
@@ -818,11 +830,17 @@ impl Players {
     }
 
     pub fn is_suspended(&self, key: PlayerKey) -> bool {
+        if key == PlayerKey::CONSOLE {
+            return matches!(self.console, ConsoleSlot::Suspended { .. });
+        }
         matches!(self.live(key), Some((State::Suspended { .. }, _)))
     }
 
     /// The record at rest or suspended; none for the acting player, whose record is in the turn.
     pub fn get(&self, key: PlayerKey) -> Option<&PlayerRecord> {
+        if key == PlayerKey::CONSOLE {
+            return self.console();
+        }
         match self.live(key)?.0 {
             State::Home(record) | State::Suspended { record, .. } => Some(record),
             State::Acting { .. } => None,
@@ -830,6 +848,9 @@ impl Players {
     }
 
     pub fn get_mut(&mut self, key: PlayerKey) -> Option<&mut PlayerRecord> {
+        if key == PlayerKey::CONSOLE {
+            return self.console_mut();
+        }
         match self.live_mut(key)?.0 {
             State::Home(record) | State::Suspended { record, .. } => Some(record),
             State::Acting { .. } => None,
@@ -842,6 +863,9 @@ impl Players {
         keys: [PlayerKey; N],
     ) -> Option<[&mut PlayerRecord; N]> {
         for (at, key) in keys.iter().enumerate() {
+            if *key == PlayerKey::CONSOLE {
+                return None;
+            }
             self.get(*key)?;
             if keys[..at].contains(key) {
                 return None;
@@ -1339,6 +1363,274 @@ impl Players {
             .iter()
             .filter(|slot| matches!(slot, Slot::Live { .. }))
             .count()
+    }
+}
+
+/// What a thrown stack is: a player's drop, or what did not fit of a `/give`.
+#[derive(Clone, Copy)]
+enum Throw {
+    Drop,
+    Rest(Option<[i32; 4]>),
+}
+
+impl crate::game::ServerGame<'_> {
+    /// The acting record and body (`players.actor()`, else the console's).
+    pub(in crate::game) fn acting_record(&self, lp: &ServerTurn) -> (PlayerKey, BodyGuard) {
+        let key = self.server.players.actor().unwrap_or(PlayerKey::CONSOLE);
+        let body = PlayerId::acting(lp, self)
+            .map_or_else(|| self.console_guard(), PlayerId::journal_guard);
+        (key, body)
+    }
+
+    fn console_guard(&self) -> BodyGuard {
+        BodyGuard::Console(self.common.resident_entities.local_player.join())
+    }
+
+    /// The body `key`'s record has now; none once the record or its row is gone.
+    pub(in crate::game) fn record_body(&self, key: PlayerKey) -> Option<BodyGuard> {
+        if key == PlayerKey::CONSOLE {
+            return Some(self.console_guard());
+        }
+        let conn = self.server.players.identity(key)?.conn;
+        let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
+        Some(PlayerId::guest(guest).journal_guard())
+    }
+
+    /// The record and current body behind a listed conn.
+    pub(in crate::game) fn record_of_conn(&self, conn: u32) -> Option<(PlayerKey, BodyGuard)> {
+        let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
+        Some((guest.player, PlayerId::guest(guest).journal_guard()))
+    }
+
+    /// The record behind a UUID: the actor's first, then the listed row in the turn's level, then any listed row.
+    pub(in crate::game) fn record_of_uuid(&self, lp: &ServerTurn, uuid: u128) -> Option<PlayerKey> {
+        let players = &self.server.players;
+        if let Some(actor) = players.actor()
+            && players.actor_uuid() == Some(uuid)
+        {
+            return Some(actor);
+        }
+        if let Some(guest) = self.native_player_holder(lp, uuid) {
+            return Some(guest.player);
+        }
+        let local = self.common.level.player_uuid.map(ints_uuid);
+        (local == Some(uuid)).then_some(PlayerKey::CONSOLE)
+    }
+
+    /// Runs a committed player effect for `key` in its home.
+    pub(in crate::game) fn run_as_record(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: PlayerKey,
+        after: After,
+    ) {
+        let home = self.server.players.home(key);
+        match after {
+            After::PlayerDrop {
+                level, eye, stack, ..
+            } => self.throw_for(lp, key, Throw::Drop, stack, level, eye),
+            After::GiveRest {
+                rest,
+                owner,
+                level,
+                eye,
+                ..
+            } => self.throw_for(lp, key, Throw::Rest(owner), rest, level, eye),
+            _ if home == Home::Gone => {}
+            after if home == Home::Turn => self.run_in_turn(lp, after),
+            after => self.run_parked(lp, key, after),
+        }
+    }
+
+    /// Runs the effects queued on the acting record while it was suspended, in enqueue order.
+    pub(in crate::game) fn run_deferred(&mut self, lp: &mut ServerTurn) {
+        for after in std::mem::take(&mut lp.pl.deferred) {
+            self.run_in_turn(lp, after);
+        }
+    }
+
+    /// A player effect of a record at rest or suspended: queued while suspended, else in its own turn.
+    fn run_parked(&mut self, lp: &mut ServerTurn, key: PlayerKey, after: After) {
+        if self.server.players.is_suspended(key) {
+            if let Some(record) = self.server.players.get_mut(key) {
+                record.server.deferred.push(after);
+            }
+            return;
+        }
+        if matches!(after, After::PlayerRespawn { .. }) {
+            return self.run_in_turn(lp, after);
+        }
+        let Some(conn) = self.server.players.identity(key).map(|id| id.conn) else {
+            return;
+        };
+        if self.parked_body_dead(conn) {
+            return;
+        }
+        let _ = self.as_player(lp, conn, |game, lp| game.run_in_turn(lp, after));
+    }
+
+    fn parked_body_dead(&self, conn: u32) -> bool {
+        let Some(guest) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+        else {
+            return true;
+        };
+        sunrise_sim::lan::GuestRead::of(guest, &self.server.players)
+            .is_none_or(|read| read.body.death.dead)
+    }
+
+    /// A player effect with the record's boxes in the turn.
+    fn run_in_turn(&mut self, lp: &mut ServerTurn, after: After) {
+        match after {
+            After::InventoryTrigger(_) => {
+                self.native_as_acting(lp, |game, lp| game.check_inventory_trigger(lp));
+            }
+            After::PlayerEquip {
+                body, slot, stack, ..
+            } => {
+                if self.acting_record(lp).1 == body {
+                    self.native_as_acting(lp, |game, lp| {
+                        game.player_equipped(lp, &slot, stack.as_ref());
+                        game.apply_equipment(lp);
+                    });
+                }
+            }
+            After::GivePickup {
+                body,
+                level,
+                prototype,
+                ..
+            } => {
+                if self.acting_record(lp).1 == body && self.native_live_acting_body(lp).is_some() {
+                    let ran = self.in_level_key(lp, level, move |game, lp| {
+                        game.give_pickup(lp, prototype);
+                    });
+                    if ran.is_none() {
+                        log::warn!("Sunrise: a pickup effect found its level gone");
+                    }
+                }
+            }
+            After::PlayerRespawn { player, body } => {
+                if self.record_body(player) == Some(body)
+                    && let Some(conn) = self.server.players.identity(player).map(|id| id.conn)
+                {
+                    self.commit_player_respawn(lp, conn);
+                }
+            }
+            After::Effect(effect) => self.run_effect_in_turn(lp, effect),
+            _ => unreachable!("only player effects that need a turn reach here"),
+        }
+    }
+
+    fn run_effect_in_turn(&mut self, lp: &mut ServerTurn, effect: DeferredEffect) {
+        match effect {
+            DeferredEffect::CustomStat { key, amount, .. } => {
+                self.native_as_acting(lp, |game, lp| game.award_custom_stat(lp, key, amount));
+            }
+            DeferredEffect::ItemStat {
+                stat, item, amount, ..
+            } => {
+                self.native_as_acting(lp, |game, lp| game.award_stat(lp, stat, &item, amount));
+            }
+            DeferredEffect::RestoreStatistics(_, values) => {
+                if let Some(player) = self.acting_player_ref(lp) {
+                    self.restore_player_statistics(lp, player, *values);
+                }
+            }
+            DeferredEffect::ChangeAdvancement {
+                id,
+                criterion,
+                grant,
+                ..
+            } => {
+                if let Some(player) = self.acting_player_ref(lp) {
+                    self.apply_deferred_advancement_change(
+                        lp,
+                        player,
+                        &id,
+                        criterion.as_deref(),
+                        grant,
+                    );
+                }
+            }
+            DeferredEffect::Sound { .. } => unreachable!("a sound has no player"),
+        }
+    }
+
+    /// The handle of the player whose boxes are in the turn.
+    fn acting_player_ref(&self, lp: &ServerTurn) -> Option<mod_api::PlayerRef> {
+        let body = lp.common.pl.player.as_ref()?;
+        let players = &self.server.players;
+        let uuid = players
+            .actor_uuid()
+            .or_else(|| self.common.level.player_uuid.map(ints_uuid))?;
+        let entity = players.actor_entity().unwrap_or(body.entity_id as u32);
+        Some(mod_api::__private::game::player_ref(
+            mod_api::EntityRef::new(self.common.native_lifecycle.epoch()?, entity),
+            uuid,
+        ))
+    }
+
+    /// A drop or `/give` remainder: thrown by the player where it can be, else lying at `eye`.
+    fn throw_for(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: PlayerKey,
+        throw: Throw,
+        stack: ItemStack,
+        level: LevelKey,
+        eye: [f64; 3],
+    ) {
+        let conn = self.server.players.identity(key).map(|id| id.conn);
+        let mut stack = Some(stack);
+        match (self.server.players.home(key), conn) {
+            (Home::Turn, _) => {
+                let held = self.native_live_acting_body(lp).is_some();
+                let stack = stack.take().expect("not yet thrown");
+                self.throw_in_level(lp, held, throw, stack, level, eye);
+            }
+            (Home::Slot, Some(conn))
+                if !self.server.players.is_suspended(key) && !self.parked_body_dead(conn) =>
+            {
+                let _ = self.as_player(lp, conn, |game, lp| {
+                    let stack = stack.take().expect("not yet thrown");
+                    game.throw_in_level(lp, true, throw, stack, level, eye);
+                });
+            }
+            _ => {}
+        }
+        if let Some(stack) = stack {
+            self.throw_in_level(lp, false, throw, stack, level, eye);
+        }
+    }
+
+    fn throw_in_level(
+        &mut self,
+        lp: &mut ServerTurn,
+        held: bool,
+        throw: Throw,
+        stack: ItemStack,
+        level: LevelKey,
+        eye: [f64; 3],
+    ) {
+        let (count, item) = (stack.count, stack.item.clone());
+        let ran = self.in_level_key(lp, level, move |game, lp| match (held, throw) {
+            (true, Throw::Drop) => {
+                game.drop_plain(lp, stack);
+            }
+            (true, Throw::Rest(owner)) => game.give_remainder(lp, stack, owner),
+            (false, Throw::Drop) => game.give_remainder_unheld(lp, stack, None, eye),
+            (false, Throw::Rest(owner)) => game.give_remainder_unheld(lp, stack, owner, eye),
+        });
+        if ran.is_none() {
+            log::warn!(
+                "discarding {count} x {item}: {} cannot be entered",
+                level.dim.id()
+            );
+        }
     }
 }
 

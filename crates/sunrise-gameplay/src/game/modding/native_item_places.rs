@@ -808,15 +808,17 @@ impl ServerGame<'_> {
                 mod_api::TransactionError::Unavailable => CraftedByError::Unavailable,
             })?;
         }
-        self.defer_effect(
-            lp,
-            DeferredEffect::ItemStat {
-                player: player.uuid(),
-                stat: "crafted",
-                item,
-                amount,
-            },
-        );
+        if let Some(record) = self.record_of_uuid(lp, player.uuid()) {
+            self.defer_effect(
+                lp,
+                DeferredEffect::ItemStat {
+                    player: record,
+                    stat: "crafted",
+                    item,
+                    amount,
+                },
+            );
+        }
         Ok(())
     }
     /// `ItemAccess.insert` at a player's place, an item entity's or an entity's slot: up to

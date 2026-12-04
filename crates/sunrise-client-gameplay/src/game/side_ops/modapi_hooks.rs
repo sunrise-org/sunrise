@@ -53,6 +53,21 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_acting_id(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) -> u128 {
         game.client_acting_id(lp)
     }
+    fn side_player_capture(
+        lp: &mut crate::game::ClientTurn,
+        game: &mut Self::Game<'_>,
+        uuid: u128,
+    ) -> Option<PlayerCapture> {
+        if uuid != game.client_acting_id(lp) {
+            return None;
+        }
+        Some(PlayerCapture {
+            player: PlayerKey::CONSOLE,
+            body: BodyGuard::Console(game.common.resident_entities.local_player.join()),
+            level: LevelKey::of(&lp.common.lv),
+            eye: game.common.eye_position(&lp.common)?,
+        })
+    }
     fn side_clicker(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) -> (u128, i32) {
         game.client_clicker(lp)
     }
@@ -90,6 +105,7 @@ use mod_api::PlayerRef;
 use mod_api::SwimmingCheck;
 use std::sync::Arc;
 use sunrise_gameplay_common::game::side_ops::modapi_hooks::SideOps;
+use sunrise_gameplay_common::game::transactions::{BodyGuard, LevelKey, PlayerCapture, PlayerKey};
 use sunrise_items::creative_catalog::Catalog;
 use sunrise_items::creative_catalog::Holders;
 use sunrise_items::creative_catalog::TabContents;

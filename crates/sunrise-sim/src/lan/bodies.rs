@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_BODY: AtomicU64 = AtomicU64::new(1);
 
 /// One body's generation, allocated independently of the connection, the join order and the wire id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BodySeq(u64);
 
 impl BodySeq {
@@ -24,7 +24,7 @@ impl BodySeq {
 }
 
 /// The exact handle of one body; a connection, profile or wire id alone never names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PlayerBodyId {
     conn: u32,
     kind: GuestKind,

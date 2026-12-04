@@ -30,6 +30,7 @@ impl crate::game::ServerGame<'_> {
 
         let slot = self.common.held_slot(&lp.common);
         let player = self.native_acting_id(lp);
+        let (record, _) = self.acting_record(lp);
         if self.common.transactions.is_empty() {
             use sunrise_gameplay_common::game::transactions::DeferredEffect;
             let mut hand = sunrise_gameplay_common::game::powder_snow::HeldSlot {
@@ -48,7 +49,7 @@ impl crate::game::ServerGame<'_> {
                 self.defer_effect(
                     lp,
                     DeferredEffect::CustomStat {
-                        player,
+                        player: record,
                         key: stat,
                         amount: 1,
                     },
@@ -60,7 +61,7 @@ impl crate::game::ServerGame<'_> {
                 self.defer_effect(
                     lp,
                     DeferredEffect::ItemStat {
-                        player,
+                        player: record,
                         stat: "used",
                         item: used_item,
                         amount: 1,
@@ -110,7 +111,7 @@ impl crate::game::ServerGame<'_> {
                 game.defer_effect(
                     lp,
                     DeferredEffect::CustomStat {
-                        player,
+                        player: record,
                         key: stat,
                         amount: 1,
                     },
@@ -122,7 +123,7 @@ impl crate::game::ServerGame<'_> {
                 game.defer_effect(
                     lp,
                     DeferredEffect::ItemStat {
-                        player,
+                        player: record,
                         stat: "used",
                         item: used_item.clone(),
                         amount: 1,

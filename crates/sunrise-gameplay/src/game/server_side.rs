@@ -1452,6 +1452,8 @@ pub struct ServerPlayer {
     pub bodyless: Option<sunrise_sim::lan::Bodyless>,
     /// The food level and saturation the mods last heard.
     pub food_heard: (i32, f32),
+    /// Committed effects that arrived while this player's action was suspended; run at its next turn end.
+    pub(in crate::game) deferred: Vec<sunrise_gameplay_common::game::transactions::After>,
     pub presence: sunrise_sim::lan::PlayerPresence,
     pub carry: sunrise_sim::lan::BodyCarry,
     pub death: sunrise_sim::lan::DeathState,
@@ -1649,6 +1651,7 @@ impl ServerState {
             known_movement: Vec3::ZERO,
             bodyless: None,
             food_heard: (0, 0.0),
+            deferred: Vec::new(),
             presence: Default::default(),
             carry: Default::default(),
             death: Default::default(),

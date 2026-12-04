@@ -672,6 +672,7 @@ impl crate::game::ServerGame<'_> {
                             }
                         }
                     }
+                    sg.run_deferred(lp);
                     // Player.playSound: everyone near but the guest, in the players' source.
                     if !lp.pl.out.player_sounds.is_empty() {
                         let mut sounds = Vec::new();
@@ -1106,7 +1107,11 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let gi = self.guest_index(conn)?;
-        self.as_player_at(lp, gi, conn, f).ok()
+        let result = self.as_player_at(lp, gi, conn, f).ok();
+        if result.is_some() && self.server.players.actor().is_none() && !lp.pl.deferred.is_empty() {
+            self.run_deferred(lp);
+        }
+        result
     }
 
     /// `as_player`, except that a guest whose turn this already is runs `f` where it stands:
