@@ -975,9 +975,9 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                 .server
                 .levels
                 .0
-                .parked_mut(sunrise_gameplay_common::game::Dim::Overworld)
+                .home_mut(sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap()
-                .lv
+                .common
                 .world
                 .random
                 .clone();
@@ -1004,9 +1004,9 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                 game.server
                     .levels
                     .0
-                    .parked_mut(sunrise_gameplay_common::game::Dim::Overworld)
+                    .home_mut(sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap()
-                    .lv
+                    .common
                     .world
                     .random
                     .clone()

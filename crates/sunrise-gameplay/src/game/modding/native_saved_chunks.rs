@@ -107,7 +107,7 @@ impl ServerGame<'_> {
         let save = if dim == lp.common.lv.dim() {
             &lp.lv.save.0
         } else {
-            self.server.levels.0.parked_save_dir(dim)?
+            self.server.levels.0.home(dim).map(|l| &l.server.save.0)?
         };
         if save.root.as_os_str().is_empty()
             || save.root.file_name() == Some(OsStr::new(".sunrise-title"))

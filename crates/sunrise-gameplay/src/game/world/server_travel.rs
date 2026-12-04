@@ -1764,7 +1764,7 @@ impl crate::game::ServerGame<'_> {
         yaw: f32,
     ) {
         use crate::game::server_side::levels::LevelResidence;
-        let (Some(LevelResidence::Parked(source)), Some(LevelResidence::Installed)) =
+        let (Some(LevelResidence::Home(source)), Some(LevelResidence::Installed)) =
             (departure.residence(lp, self), arrival.residence(lp, self))
         else {
             return;
@@ -1780,11 +1780,11 @@ impl crate::game::ServerGame<'_> {
             .remove(&id)
             .unwrap_or(Vec3::ZERO);
         let carried = self.server.portals.carried_cooldown.remove(&id);
-        let Some(parked) = self.server.levels.0.parked_mut(source) else {
+        let Some(parked) = self.server.levels.0.home_mut(source) else {
             return;
         };
         let before = parked
-            .lv
+            .common
             .entities
             .boats
             .iter()
@@ -1792,7 +1792,7 @@ impl crate::game::ServerGame<'_> {
             .map(|body| (body.core.position, [body.yaw, 0.0]))
             .or_else(|| {
                 parked
-                    .lv
+                    .common
                     .entities
                     .carts
                     .iter()
@@ -1801,7 +1801,7 @@ impl crate::game::ServerGame<'_> {
             })
             .or_else(|| {
                 parked
-                    .lv
+                    .common
                     .entities
                     .mobs
                     .iter()
@@ -1813,9 +1813,13 @@ impl crate::game::ServerGame<'_> {
         };
         // Keep the root out of both levels until its passengers have been
         // admitted: teleportCrossDimension copies passengers before the root.
-        let (vehicle, source_join) = if let Some((body, join)) =
-            extract_vehicle_root_for_transfer(&mut parked.lv.entities.boats, id, at, yaw, motion)
-        {
+        let (vehicle, source_join) = if let Some((body, join)) = extract_vehicle_root_for_transfer(
+            &mut parked.common.entities.boats,
+            id,
+            at,
+            yaw,
+            motion,
+        ) {
             crate::game::record_departure!(
                 source,
                 id,
@@ -1823,13 +1827,17 @@ impl crate::game::ServerGame<'_> {
                 Some("changed_dimension")
             );
             (OffLevel::Boat(body), join)
-        } else if let Some((body, join)) =
-            extract_vehicle_root_for_transfer(&mut parked.lv.entities.carts, id, at, yaw, motion)
-        {
+        } else if let Some((body, join)) = extract_vehicle_root_for_transfer(
+            &mut parked.common.entities.carts,
+            id,
+            at,
+            yaw,
+            motion,
+        ) {
             crate::game::record_departure!(source, id, body.kind.id(), Some("changed_dimension"));
             (OffLevel::Cart(body), join)
         } else if let Some((body, join)) =
-            extract_vehicle_root_for_transfer(&mut parked.lv.entities.mobs, id, at, yaw, motion)
+            extract_vehicle_root_for_transfer(&mut parked.common.entities.mobs, id, at, yaw, motion)
         {
             crate::game::record_departure!(
                 source,

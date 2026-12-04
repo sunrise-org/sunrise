@@ -132,7 +132,7 @@ impl ServerGame<'_> {
             return verdict(!clear);
         }
 
-        if let Some(parked) = self.server.levels.0.parked_of(dim_id) {
+        if let Some(parked) = self.server.levels.0.home_of(dim_id) {
             return verdict(parked.any_building_blocker(obstructs));
         }
 

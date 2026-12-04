@@ -371,7 +371,7 @@ pub(crate) mod tests {
                             .server
                             .levels
                             .0
-                            .parked_mut(source)
+                            .home_mut(source)
                             .unwrap()
                             .server
                             .portal_states
@@ -809,10 +809,10 @@ pub(crate) mod transfer_lifetime_tests {
                     game.arrive_vehicle(lp, departure, arrival, id, Vec3::ZERO, 0.0);
                     macro_rules! transferred {
                         ($list:ident) => {{
-                            let parked = game.server.levels.0.parked_mut(source).unwrap();
+                            let parked = game.server.levels.0.home_mut(source).unwrap();
                             assert!(
                                 !parked
-                                    .lv
+                                    .common
                                     .entities
                                     .$list
                                     .iter()

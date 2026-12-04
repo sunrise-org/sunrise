@@ -72,8 +72,8 @@ impl crate::game::ServerGame<'_> {
         self.share_mob_maps(lp);
         self.share_biome_keys(lp);
         lp.common.lv.world.pois.clear();
-        for world in self.server.levels.0.parked_worlds() {
-            world.pois.clear();
+        for (_, home) in self.server.levels.0.iter_home() {
+            home.common.world.pois.clear();
         }
         sunrise_sim::datapack_net::serve(self.common.mods.datapack_registries.clone());
         sunrise_sim::data_map_net::serve(

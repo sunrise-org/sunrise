@@ -662,7 +662,8 @@ pub(crate) mod tests {
                 let host = game.server.lan.as_ref().unwrap();
                 assert!(host.hub.guests[0].tracker.is_tracking(id as i32));
                 assert!(
-                    host.states
+                    lp.lv
+                        .lan_states
                         .as_slice()
                         .iter()
                         .any(|state| state.id == id as i32 && state.bare)

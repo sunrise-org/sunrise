@@ -2568,7 +2568,7 @@ impl crate::game::ServerGame<'_> {
         crashed: bool,
     ) -> Result<()> {
         lp.lv.streaming.abort_generation();
-        self.server.levels.0.abort_parked_generation();
+        self.server.levels.0.abort_home_generation();
         // The close request starts before player and world saves.
         self.common.native_lifecycle.begin_close();
         log("INFO", "Stopping server");

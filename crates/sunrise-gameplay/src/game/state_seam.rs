@@ -19,7 +19,7 @@ impl LevelId {
         game: &ServerGame<'_>,
         dim: Dim,
     ) -> Option<Self> {
-        if !game.server.levels.0.owns_turn(lp) {
+        if !game.server.levels.0.holds_turn(lp) {
             return None;
         }
         game.server.levels.0.locate_open(
@@ -35,7 +35,7 @@ impl LevelId {
         lp: &crate::game::server_side::ServerTurn,
         game: &ServerGame<'_>,
     ) -> Option<LevelResidence> {
-        if !game.server.levels.0.owns_turn(lp) {
+        if !game.server.levels.0.holds_turn(lp) {
             return None;
         }
         game.server.levels.0.locate_exact(
@@ -334,12 +334,12 @@ impl<'a> LevelWrite<'a> {
     ) -> Option<Self> {
         let tickets = match level.residence(lp, game)? {
             LevelResidence::Installed => &mut lp.lv.chunk_ticking.tickets,
-            LevelResidence::Parked(dim) => {
+            LevelResidence::Home(dim) => {
                 &mut game
                     .server
                     .levels
                     .0
-                    .parked_mut(dim)?
+                    .home_mut(dim)?
                     .server
                     .chunk_ticking
                     .tickets
@@ -367,7 +367,7 @@ impl<'a> EntitiesWrite<'a> {
     ) -> Option<Self> {
         let entities = match level.residence(lp, game)? {
             LevelResidence::Installed => &mut lp.common.lv.entities,
-            LevelResidence::Parked(dim) => &mut game.server.levels.0.parked_mut(dim)?.lv.entities,
+            LevelResidence::Home(dim) => &mut game.server.levels.0.home_mut(dim)?.common.entities,
         };
         Some(Self { entities })
     }

@@ -1127,7 +1127,8 @@ mod tests {
                         .server
                         .levels
                         .0
-                        .parked_mobs(super::super::Dim::Overworld)
+                        .home(super::super::Dim::Overworld)
+                        .map(|l| &*l.common.entities.mobs)
                         .unwrap()
                         .iter()
                         .find(|m| m.core.id == cow_id)

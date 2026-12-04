@@ -162,7 +162,7 @@ fn parked_level_relights_on_the_owning_dimension() {
             game.server
                 .levels
                 .0
-                .parked_world_of("minecraft:overworld")
+                .home_of("minecraft:overworld").map(|l| &l.common.world)
                 .unwrap()
                 .dirty_light
                 .len(),
@@ -175,7 +175,7 @@ fn parked_level_relights_on_the_owning_dimension() {
         game.server
             .levels
             .0
-            .parked_mut(Dim::Overworld)
+            .home_mut(Dim::Overworld)
             .unwrap()
             .server
             .streaming
@@ -186,7 +186,7 @@ fn parked_level_relights_on_the_owning_dimension() {
                 .server
                 .levels
                 .0
-                .parked(Dim::Overworld)
+                .home(Dim::Overworld)
                 .unwrap()
                 .server
                 .streaming
@@ -195,9 +195,9 @@ fn parked_level_relights_on_the_owning_dimension() {
                         .server
                         .levels
                         .0
-                        .parked(Dim::Overworld)
+                        .home(Dim::Overworld)
                         .unwrap()
-                        .lv
+                        .common
                         .world,
                 )
             {
@@ -206,7 +206,7 @@ fn parked_level_relights_on_the_owning_dimension() {
             game.server
                 .levels
                 .0
-                .parked_mut(Dim::Overworld)
+                .home_mut(Dim::Overworld)
                 .unwrap()
                 .server
                 .streaming
@@ -247,7 +247,8 @@ fn parked_chunk_resend_checks_sent_watchers_on_owning_dimension() {
                 .server
                 .levels
                 .0
-                .parked_world_of("minecraft:overworld")
+                .home_of("minecraft:overworld")
+                .map(|l| &l.common.world)
                 .unwrap();
             assert!(world.block_log.is_some());
             assert!(world.chunk_resends.is_empty());
@@ -264,7 +265,8 @@ fn parked_chunk_resend_checks_sent_watchers_on_owning_dimension() {
                 .server
                 .levels
                 .0
-                .parked_world_of("minecraft:overworld")
+                .home_of("minecraft:overworld")
+                .map(|l| &l.common.world)
                 .unwrap();
             assert!(world.chunk_resends.contains_key(&(100, 100)));
             assert!(lp.common.lv.world.chunk_resends.is_empty());

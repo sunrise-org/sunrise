@@ -38,7 +38,8 @@ impl ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked_world_mut_of(fields.level.dimension_id())
+                .home_mut_of(fields.level.dimension_id())
+                .map(|l| &mut l.common.world)
                 .ok_or(LevelWriteError::Stale)?
         };
         let [x, y, z] = fields.position;
@@ -178,7 +179,8 @@ impl ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked_block_ticks_of(level.dimension_id())?
+                .home_of(level.dimension_id())
+                .map(|l| &l.common.block_ticks)?
         };
         let registry = self.common.pack.assets.registry;
         Some(
@@ -1250,7 +1252,8 @@ mod tests {
                     .server
                     .levels
                     .0
-                    .parked_world_mut_of("minecraft:overworld")
+                    .home_mut_of("minecraft:overworld")
+                    .map(|l| &mut l.common.world)
                     .unwrap();
                 world.block_entities.remove(&key);
                 world

@@ -221,14 +221,14 @@ impl crate::game::ServerGame<'_> {
             .find(|g| g.uuid == uuid && g.held && !g.placed)
             .map_or_else(|| hub.config.dimension.clone(), |g| g.dimension.clone());
         let parked = (dimension != hub.config.dimension)
-            .then(|| self.server.levels.0.parked(Dim::from_id(&dimension)))
+            .then(|| self.server.levels.0.home(Dim::from_id(&dimension)))
             .flatten();
         let ticking = parked.map_or_else(
             || lp.lv.chunk_ticking.tickets.levels(),
             |p| p.ticket_levels(),
         );
         let world: &sunrise_level::world::World = match parked {
-            Some(p) => &p.lv.world,
+            Some(p) => &p.common.world,
             None => &lp.common.lv.world,
         };
         let streaming: &sunrise_level::chunk_streamer::ChunkState = match parked {
@@ -764,7 +764,13 @@ mod tests {
                     chunk.lit = true;
                     world.chunks.insert((x, z), Arc::new(chunk));
                 };
-                let nether = game.server.levels.0.parked_world_mut_of(NETHER).unwrap();
+                let nether = game
+                    .server
+                    .levels
+                    .0
+                    .home_mut_of(NETHER)
+                    .map(|l| &mut l.common.world)
+                    .unwrap();
                 lit(nether, (0, 0));
                 for x in 1..=3 {
                     for z in -1..=1 {

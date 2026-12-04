@@ -308,7 +308,8 @@ impl crate::game::ServerGame<'_> {
                     self.server
                         .levels
                         .0
-                        .parked_world_of(&guest.dimension)
+                        .home_of(&guest.dimension)
+                        .map(|l| &l.common.world)
                         .ok_or(MoveWriteError::Unavailable)?
                 };
                 let record = self

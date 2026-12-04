@@ -262,7 +262,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .levels
             .0
-            .parked_general_holds_any_uuid(destination, &uuids)
+            .home_general_holds_any_uuid(destination, &uuids)
         {
             return Err(format!(
                 "destination {} already holds a general entity of the tree's uuids",

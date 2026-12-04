@@ -31,7 +31,8 @@ impl crate::game::ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked_world_mut_of(level.dimension_id())?
+                .home_mut_of(level.dimension_id())
+                .map(|l| &mut l.common.world)?
         };
         Some(&mut world.random)
     }

@@ -1650,7 +1650,8 @@ mod tests {
                     .server
                     .levels
                     .0
-                    .parked_world_of(other.id())
+                    .home_of(other.id())
+                    .map(|l| &l.common.world)
                     .unwrap()
                     .random
                     .clone();
@@ -1663,7 +1664,8 @@ mod tests {
                     .server
                     .levels
                     .0
-                    .parked_world_of(other.id())
+                    .home_of(other.id())
+                    .map(|l| &l.common.world)
                     .unwrap()
                     .random
                     .clone();
@@ -1719,7 +1721,8 @@ mod tests {
                 game.server
                     .levels
                     .0
-                    .parked_world_mut_of(other.id())
+                    .home_mut_of(other.id())
+                    .map(|l| &mut l.common.world)
                     .unwrap()
                     .random = LevelRandom::for_level(expected_parked.clone());
                 let states =
@@ -1732,7 +1735,8 @@ mod tests {
                                     .server
                                     .levels
                                     .0
-                                    .parked_world_of(other.id())
+                                    .home_of(other.id())
+                                    .map(|l| &l.common.world)
                                     .unwrap()
                                     .random,
                             ),
@@ -2997,7 +3001,8 @@ mod tests {
                         .server
                         .levels
                         .0
-                        .parked_world_of(other.id())
+                        .home_of(other.id())
+                        .map(|l| &l.common.world)
                         .unwrap()
                         .chunks[&(3, 3)];
                     assert!(parked_chunk.lit, "the parked level's chunk is lit too");
@@ -3417,7 +3422,8 @@ mod tests {
                         .server
                         .levels
                         .0
-                        .parked_streaming_of(other.id())
+                        .home_of(other.id())
+                        .map(|l| &l.server.streaming)
                         .unwrap();
                     assert!(!parked.forced.contains(&(7, 7)));
                     assert!(parked.forced.contains(&(8, 8)));
@@ -4035,7 +4041,8 @@ pub(crate) mod environment_read_tests {
                     .server
                     .levels
                     .0
-                    .parked_world_of("minecraft:overworld")
+                    .home_of("minecraft:overworld")
+                    .map(|l| &l.common.world)
                     .unwrap();
                 assert_eq!(
                     parked.weather.levels(1.0),

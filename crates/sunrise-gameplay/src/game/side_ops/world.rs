@@ -3,16 +3,23 @@ impl SideOps for crate::game::server_side::ServerState {
     type Game<'g> = crate::game::ServerGame<'g>;
 
     fn side_parked_block_ticks<'a>(game: &'a Self::Game<'_>, dimension: &str) -> Option<&'a Ticks> {
-        game.server.levels.0.parked_block_ticks_of(dimension)
+        game.server
+            .levels
+            .0
+            .home_of(dimension)
+            .map(|l| &l.common.block_ticks)
     }
     fn side_parked_border(&self, dim: Dim) -> Option<&sunrise_level::worldborder::WorldBorder> {
-        self.levels.0.parked_border(dim)
+        self.levels.0.home(dim).map(|l| &l.common.border)
     }
     fn side_parked_lid_openers(
         &self,
         dimension: &str,
     ) -> Option<&std::collections::HashMap<(i32, i32, i32), i32>> {
-        self.levels.0.parked_lid_openers_of(dimension)
+        self.levels
+            .0
+            .home_of(dimension)
+            .map(|l| &l.server.lid_openers)
     }
     fn side_level_world_result<'a>(
         lp: &'a crate::game::server_side::ServerTurn,
@@ -25,7 +32,8 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_parked_chunk_state(&self, dimension: &str) -> Option<&ChunkState> {
         self.levels
             .0
-            .parked_streaming_of(dimension)
+            .home_of(dimension)
+            .map(|l| &l.server.streaming)
             .map(ChunkStreamer::state)
     }
     fn side_parked_block_shapes(
@@ -35,9 +43,12 @@ impl SideOps for crate::game::server_side::ServerState {
         let (dim, parked) = self
             .levels
             .0
-            .parked_levels()
+            .iter_home()
             .find(|(dim, _)| dim.key() == dimension)?;
-        Some((&parked.lv.world, &self.levels.0.parked_anims(dim)?.shulkers))
+        Some((
+            &parked.common.world,
+            &self.levels.0.home(dim).map(|l| &l.server.anims)?.shulkers,
+        ))
     }
     fn side_parked_mob(
         &self,
@@ -47,17 +58,17 @@ impl SideOps for crate::game::server_side::ServerState {
         let (dim, parked) = self
             .levels
             .0
-            .parked_levels()
+            .iter_home()
             .find(|(dim, _)| dim.key() == dimension)?;
         let mob = parked
-            .lv
+            .common
             .entities
             .mobs
-            .get(parked.lv.entities.mobs.locate(join)?)?;
+            .get(parked.common.entities.mobs.locate(join)?)?;
         Some((dim, mob))
     }
     fn side_parked_target_visible(&self, dim: Dim, target: &Target) -> Option<bool> {
-        self.levels.0.parked_target_visible(dim, target)
+        self.levels.0.home_target_visible(dim, target)
     }
     fn side_resident_target_id(
         lp: &crate::game::server_side::ServerTurn,

@@ -838,9 +838,9 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
                 game.server
                     .levels
                     .0
-                    .parked(dim)
+                    .home(dim)
                     .unwrap()
-                    .lv
+                    .common
                     .world
                     .chunks
                     .is_empty()
@@ -848,7 +848,7 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
             assert!(seen.unloads.lock().unwrap().is_empty());
             assert!(game.runtime_level_is_open("idle:a"));
             assert!(game.level_handle_current(lp, handle));
-            assert!(game.server.levels.0.is_parked(dim));
+            assert!(game.server.levels.0.is_home(dim));
             game.enter_level(lp, dim).unwrap();
             assert_eq!(*seen.loads.lock().unwrap(), ["idle:a"]);
             game.enter_level(lp, Dim::Overworld).unwrap();
@@ -996,10 +996,10 @@ fn an_idle_level_aborts_an_abandoned_chunk_unload_transaction_before_it_closes()
                             game.close_parked_level(lp, dim),
                             Err(sunrise_gameplay::game::server_side::levels::CloseFailure::Busy)
                         ));
-                        assert!(game.server.levels.0.is_parked(dim));
+                        assert!(game.server.levels.0.is_home(dim));
                         game.abort_abandoned_transactions(lp, 0);
                         game.close_parked_level(lp, dim).unwrap();
-                        assert!(!game.server.levels.0.is_parked(dim));
+                        assert!(!game.server.levels.0.is_home(dim));
                         // `chunk_unload` runs after the abandoned frame is aborted; `level_unload` runs in its own frame.
                         assert_eq!(*open_frames.lock().unwrap(), [false, true]);
                         assert!(!storage_transaction_open(game, lp));
@@ -1250,7 +1250,14 @@ fn an_unload_whose_save_fails_to_retire_still_closes_the_level() {
             let dim = Dim::extra("retire1:a").unwrap();
             game.enter_level(lp, dim).unwrap();
             game.enter_level(lp, Dim::Overworld).unwrap();
-            let save = game.server.levels.0.parked_save_dir(dim).unwrap().clone();
+            let save = game
+                .server
+                .levels
+                .0
+                .home(dim)
+                .map(|l| &l.server.save.0)
+                .unwrap()
+                .clone();
             save.inject_retire_error_for_test(std::io::Error::other("disk gone"));
             assert_eq!(unload_as(game, lp, "retire1", "retire1:a"), Ok(()));
             game.apply_runtime_levels(lp);
@@ -1277,7 +1284,14 @@ fn a_delete_whose_save_fails_to_retire_still_removes_the_closed_level() {
             game.enter_level(lp, Dim::Overworld).unwrap();
             let folder = game.server.world_root.join("dimensions/retire2/a");
             write_file(&folder.join("data/marker.dat"));
-            let save = game.server.levels.0.parked_save_dir(dim).unwrap().clone();
+            let save = game
+                .server
+                .levels
+                .0
+                .home(dim)
+                .map(|l| &l.server.save.0)
+                .unwrap()
+                .clone();
             save.inject_retire_error_for_test(std::io::Error::other("disk gone"));
             assert_eq!(delete_as(game, lp, "retire2", "retire2:a"), Ok(()));
             game.apply_runtime_levels(lp);
@@ -1305,7 +1319,7 @@ fn an_unload_drops_a_save_waiting_for_its_level() {
             assert!(!game.server.levels.0.save_pending(dim));
             game.run_requested_saves(lp);
             assert!(!game.runtime_level_is_open("saved:a"));
-            assert!(!game.server.levels.0.is_parked(dim));
+            assert!(!game.server.levels.0.is_home(dim));
             assert_eq!(*seen.loads.lock().unwrap(), ["saved:a"]);
         });
     });

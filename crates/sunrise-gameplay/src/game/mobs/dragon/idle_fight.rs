@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked(level)
+                .home(level)
                 .is_some_and(|p| !p.server.streaming.forced.is_empty())
         };
         let host = level == lp.common.lv.dim()

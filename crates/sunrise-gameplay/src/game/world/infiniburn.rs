@@ -7,11 +7,11 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.world.golem_heads = Some(golem_heads.clone());
         lp.common.lv.world.infiniburn =
             Some(self.resolve_level_infiniburn(self.dimension_type(lp)));
-        let parked: Vec<_> = self
+        let home: Vec<_> = self
             .server
             .levels
             .0
-            .parked_levels()
+            .iter_home()
             .map(|(d, _)| d)
             .map(|dim| {
                 (
@@ -20,8 +20,8 @@ impl crate::game::ServerGame<'_> {
                 )
             })
             .collect();
-        for (dim, set) in parked {
-            let world = &mut self.server.levels.0.parked_mut(dim).unwrap().lv.world;
+        for (dim, set) in home {
+            let world = &mut self.server.levels.0.home_mut(dim).unwrap().common.world;
             world.infiniburn = Some(set);
             world.golem_heads = Some(golem_heads.clone());
         }
@@ -33,13 +33,13 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Result<()> {
-        if !self.server.levels.0.owns_turn(lp) {
+        if !self.server.levels.0.holds_turn(lp) {
             return Err("the turn adopting a world is not the level registry's".into());
         }
         self.server.levels.0.check_adoption(lp.common.lv.dim(), dim)
     }
 
-    /// Adopts a replacement world under a fresh identity and updates held-slot ownership before returning the old world to drop.
+    /// Adopts a replacement world under a fresh identity and updates turn-slot ownership before returning the old world to drop.
     pub(in crate::game::server_side) fn adopt_world(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
         self.server
             .levels
             .0
-            .adopt_held(dim, lp.common.lv.instance_id());
+            .adopt_turn(dim, lp.common.lv.instance_id());
         Ok(old)
     }
 
@@ -77,7 +77,7 @@ impl crate::game::ServerGame<'_> {
         self.server
             .levels
             .0
-            .adopt_held(dim, lp.common.lv.instance_id());
+            .adopt_turn(dim, lp.common.lv.instance_id());
         old
     }
 
@@ -94,7 +94,7 @@ impl crate::game::ServerGame<'_> {
         self.server
             .levels
             .0
-            .adopt_held(dim, lp.common.lv.instance_id());
+            .adopt_turn(dim, lp.common.lv.instance_id());
         Ok(())
     }
 }

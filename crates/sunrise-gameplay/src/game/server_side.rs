@@ -1580,13 +1580,13 @@ impl ServerState {
             lid_opener_entities,
             lan_events: Vec::new(),
             lan_queues,
+            lan_states: Default::default(),
             anims: Default::default(),
             raiding: raid_level,
             chunk_spawn_enemies: true,
             sculk: sculk_level,
             creaking: creaking_level,
             spawn_scratch,
-            owner_scope: None,
         });
         let pl = Box::new(ServerPlayer {
             craft_table: None,
@@ -2110,7 +2110,7 @@ impl<'a> ServerGame<'a> {
             lv,
             pl,
         };
-        game.server.levels.0.stamp_turn(&mut turn);
+        game.server.levels.0.claim_turn(&turn);
         game.reset_entity_residency(&mut turn);
         game.assert_at_rest(&turn);
         game.release_turn(turn);

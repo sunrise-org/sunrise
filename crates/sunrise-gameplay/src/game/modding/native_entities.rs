@@ -1016,7 +1016,8 @@ mod tests {
                     game.server
                         .levels
                         .0
-                        .parked_mobs(Dim::Overworld)
+                        .home(Dim::Overworld)
+                        .map(|l| &*l.common.entities.mobs)
                         .unwrap()
                         .iter()
                         .any(|mob| mob.core.id == pig.id())

@@ -568,7 +568,7 @@ fn an_edit_pending_when_its_level_parks_uses_that_levels_dynamic_emission() {
                 game.server
                     .levels
                     .0
-                    .parked_mut(Dim::Overworld)
+                    .home_mut(Dim::Overworld)
                     .unwrap()
                     .server
                     .streaming

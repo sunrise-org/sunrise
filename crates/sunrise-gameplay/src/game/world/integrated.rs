@@ -577,7 +577,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         // Abort background terrain generation/decoration on shutdown, matching vanilla behavior.
         lp.lv.streaming.abort_generation();
-        self.server.levels.0.abort_parked_generation();
+        self.server.levels.0.abort_home_generation();
         // The close request: lifecycle observation stops.
         self.common.native_lifecycle.begin_close();
         self.finish_server_save(lp, false, crashed)

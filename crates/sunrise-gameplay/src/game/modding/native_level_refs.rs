@@ -54,7 +54,8 @@ impl<'g> ServerGame<'g> {
             self.server
                 .levels
                 .0
-                .parked_world_mut_of(level.dimension_id())?
+                .home_mut_of(level.dimension_id())
+                .map(|l| &mut l.common.world)?
         };
         world
             .water_tickets
@@ -82,7 +83,8 @@ impl<'g> ServerGame<'g> {
             .server
             .levels
             .0
-            .parked_world_mut_of(level.dimension_id())
+            .home_mut_of(level.dimension_id())
+            .map(|l| &mut l.common.world)
         {
             world
         } else {
@@ -110,7 +112,8 @@ impl<'g> ServerGame<'g> {
             .server
             .levels
             .0
-            .parked_world_mut_of(level.dimension_id())
+            .home_mut_of(level.dimension_id())
+            .map(|l| &mut l.common.world)
         {
             world
         } else {
@@ -174,7 +177,11 @@ impl<'g> ServerGame<'g> {
         let terrain = if level.dimension() == lp.common.lv.dim().key() {
             lp.common.lv.end.locator()
         } else {
-            self.server.levels.0.parked_locator_of(level.dimension_id())
+            self.server
+                .levels
+                .0
+                .home_of(level.dimension_id())
+                .and_then(|l| l.common.end.locator())
         }?;
         let selector = normalized_selector(biome);
         let allowed = |name: &str| self.biome_matches(&selector, name);
@@ -211,7 +218,11 @@ impl<'g> ServerGame<'g> {
         let terrain = if level.dimension() == lp.common.lv.dim().key() {
             lp.common.lv.end.locator()
         } else {
-            self.server.levels.0.parked_locator_of(level.dimension_id())
+            self.server
+                .levels
+                .0
+                .home_of(level.dimension_id())
+                .and_then(|l| l.common.end.locator())
         }?;
         let names = self.structure_names(&normalized_selector(structure));
         terrain
@@ -260,7 +271,11 @@ impl<'g> ServerGame<'g> {
             if active {
                 lp.common.lv.end.locator()
             } else {
-                self.server.levels.0.parked_locator_of(level.dimension_id())
+                self.server
+                    .levels
+                    .0
+                    .home_of(level.dimension_id())
+                    .and_then(|l| l.common.end.locator())
             }
         };
         let wanted = |id: &str| names.iter().any(|name| name == id);
@@ -302,8 +317,8 @@ impl<'g> ServerGame<'g> {
                 self.server
                     .levels
                     .0
-                    .parked_of(level.dimension_id())?
-                    .lv
+                    .home_of(level.dimension_id())?
+                    .common
                     .border
                     .bounds(),
             )
@@ -407,7 +422,11 @@ impl<'g> ServerGame<'g> {
         if dim == lp.common.lv.dim() {
             Some(&mut lp.lv.streaming)
         } else {
-            self.server.levels.0.parked_streaming_of_mut(dim.id())
+            self.server
+                .levels
+                .0
+                .home_mut_of(dim.id())
+                .map(|l| &mut l.server.streaming)
         }
     }
 
@@ -511,7 +530,13 @@ impl<'g> ServerGame<'g> {
         let dimension = chunk.level().dimension_id();
         let streaming = if dimension == lp.common.lv.dim().id() {
             &mut lp.lv.streaming
-        } else if let Some(streaming) = self.server.levels.0.parked_streaming_of_mut(dimension) {
+        } else if let Some(streaming) = self
+            .server
+            .levels
+            .0
+            .home_mut_of(dimension)
+            .map(|l| &mut l.server.streaming)
+        {
             streaming
         } else {
             return false;
@@ -618,7 +643,7 @@ impl<'g> ServerGame<'g> {
                     .server
                     .levels
                     .0
-                    .closed_shell
+                    .closed_shell()
                     .is_some_and(|shell| level.dimension() == shell.key()))
             && (!self.common.is_logical_server()
                 || self

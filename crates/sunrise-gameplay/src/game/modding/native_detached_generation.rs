@@ -275,7 +275,11 @@ impl ServerGame<'_> {
         let terrain = if dim == lp.common.lv.dim() {
             lp.common.lv.end.locator()
         } else {
-            self.server.levels.0.parked_locator_of(level.dimension_id())
+            self.server
+                .levels
+                .0
+                .home_of(level.dimension_id())
+                .and_then(|l| l.common.end.locator())
         }?;
         let states = api_values::block_state::current().ok()?;
         let biomes = world_biomes!(self).clone();
@@ -650,7 +654,7 @@ mod tests {
 
                 // 5. Nether parked level (`sky_light == false`, `LevelShape::NETHER` 0..256):
                 // open Nether, attach its VanillaTerrain, park it behind Overworld, and obtain its
-                // `DetachedChunkGenerator` via `levels.parked_locator_of`.
+                // `DetachedChunkGenerator` via `levels.home_of(..)` and its locator.
                 let nether_terrain = Arc::new(
                     VanillaTerrain::for_world(
                         TerrainResources {

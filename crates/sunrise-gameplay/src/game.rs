@@ -1095,7 +1095,7 @@ pub use server_side::fireworks_server::impact::ROCKET_IMPACT_PREPARES;
 pub use server_side::native_guest_turn_tests;
 
 impl ServerGame<'_> {
-    /// Takes the last released level and the resting player into a turn, runs `f`, and puts both back, on unwind too.
+    /// Takes the root level and the resting player into a turn, runs `f`, and puts both back, on unwind too.
     pub fn with_turn<R>(
         &mut self,
         f: impl FnOnce(&mut Self, &mut server_side::ServerTurn) -> R,
@@ -1116,7 +1116,7 @@ impl ServerGame<'_> {
             Err(payload) => {
                 self.server.levels.0.note_unwound();
                 self.server.players.recover_after_unwind(&mut turn);
-                self.release_turn_after_unwind(turn);
+                self.release_turn(turn);
                 std::panic::resume_unwind(payload)
             }
         }
@@ -1149,10 +1149,10 @@ impl ServerGame<'_> {
     fn take_turn(&mut self) -> server_side::ServerTurn {
         // Check both before taking either, so a nested call loses nothing.
         assert!(
-            self.server.players.console_at_home() && self.server.levels.0.has_last(),
+            self.server.players.console_at_home() && self.server.levels.0.turn().is_none(),
             "no level at rest: this call is already inside a turn"
         );
-        let (server, lv) = self.server.levels.0.take_last();
+        let levels::LevelRecord { common: lv, server } = self.server.levels.0.take_root();
         let player = self.server.players.take_console().expect("checked above");
         server_side::ServerTurn {
             common: sunrise_gameplay_common::game::CommonTurn {
@@ -1171,30 +1171,13 @@ impl ServerGame<'_> {
             lv: server,
             pl: server_pl,
         } = turn;
-        let displaced = self.server.levels.0.rest(server, lv);
+        self.server
+            .levels
+            .0
+            .rest_root(levels::LevelRecord { common: lv, server });
         self.server.players.put_console(server_side::PlayerRecord {
             common: pl,
             server: server_pl,
         });
-        drop(displaced);
-    }
-
-    fn release_turn_after_unwind(&mut self, turn: server_side::ServerTurn) {
-        let server_side::ServerTurn {
-            common: sunrise_gameplay_common::game::CommonTurn { lv, pl },
-            lv: server,
-            pl: server_pl,
-        } = turn;
-        let displaced = self.server.levels.0.rest_after_unwind(server, lv);
-        self.server.players.put_console(server_side::PlayerRecord {
-            common: pl,
-            server: server_pl,
-        });
-        if let Some(displaced) = displaced
-            && std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(displaced)))
-                .is_err()
-        {
-            log::error!("a displaced level's destructor panicked while releasing an unwound turn");
-        }
     }
 }

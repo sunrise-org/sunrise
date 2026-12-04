@@ -91,9 +91,6 @@ pub struct LanHost {
     /// The players a native mod leaves out of the sleep count when they
     /// aren't in bed (`native_sleep_ignored`).
     pub sleep_ignored: std::collections::HashSet<u128>,
-    /// The entities the guests track, described again every tick
-    /// (`lan_entities`) over last tick's states.
-    pub states: lan::entity::States,
     /// The entity id counter when this tick's states were taken for guests
     /// (`lan_note_joined`), None when no guest tracked them.
     pub(in crate::game) states_next_entity: Option<u32>,
@@ -441,6 +438,7 @@ impl crate::game::ServerGame<'_> {
             self.server_attachment_codec_context_with_sync(lp, Some(hub.lan.shared.sync()));
         hub.attachment_codec_context = codec_context.clone();
         lp.lv.save.0.install_codec_context(codec_context.clone());
+        lp.lv.lan_states = Default::default();
         self.server
             .levels
             .0
@@ -468,7 +466,6 @@ impl crate::game::ServerGame<'_> {
             quiet: std::collections::VecDeque::new(),
             native_commands_sent: None,
             sleep_ignored: Default::default(),
-            states: Default::default(),
             states_next_entity: None,
             idle_states: Default::default(),
         });
@@ -2219,7 +2216,8 @@ impl crate::game::ServerGame<'_> {
             .first
             .then(|| host.hub.lan.login_profile_requests().collect::<Vec<_>>());
         // Last tick's tracked entities: enough for place collision and joins before this tick moves anyone.
-        let entities = std::mem::take(&mut host.states);
+        let states_dim = lp.common.lv.dim();
+        let entities = std::mem::take(&mut lp.lv.lan_states);
         let spawn = self.world_spawn_position();
         let mut solids = std::mem::take(&mut host.hub.move_solids);
         sunrise_level::spans::time("lan_move_solids", || {
@@ -2287,10 +2285,15 @@ impl crate::game::ServerGame<'_> {
             }));
             events
         };
-        let Some(back) = self.drain_raw_turns(lp, host, events, entities.as_slice(), spawn) else {
+        let back = self.drain_raw_turns(lp, host, events, entities.as_slice(), spawn);
+        if lp.common.lv.dim() == states_dim {
+            lp.lv.lan_states = entities;
+        } else if let Some(record) = self.server.levels.0.home_mut(states_dim) {
+            record.server.lan_states = entities;
+        }
+        let Some(mut host) = back else {
             return;
         };
-        host = back;
         if !host.quiet.is_empty() {
             self.server.lan = Some(host);
             sunrise_level::spans::time("lan_quiet_commands", || self.run_quiet_commands(lp));
@@ -2320,7 +2323,6 @@ impl crate::game::ServerGame<'_> {
                 .take()
                 .expect("the hub is back after the menu events");
         }
-        host.states = entities;
         self.server.level_pass.packets_drained = true;
         self.server.lan = Some(host);
         if let Some(handoffs) = handoffs {
@@ -2670,7 +2672,8 @@ impl crate::game::ServerGame<'_> {
                 return;
             };
             let has_guests = !host.hub.guests.is_empty();
-            let mut states = std::mem::take(&mut host.states);
+            let states_dim = lp.common.lv.dim();
+            let mut states = std::mem::take(&mut lp.lv.lan_states);
             if has_guests {
                 self.lan_assign_ids(lp);
                 let Some(host) = self.server.lan.as_mut() else {
@@ -2917,13 +2920,19 @@ impl crate::game::ServerGame<'_> {
                 })
             });
             let Some(back) = processed else {
+                if lp.common.lv.dim() == states_dim {
+                    lp.lv.lan_states = states;
+                } else if let Some(record) = self.server.levels.0.home_mut(states_dim) {
+                    record.server.lan_states = states;
+                }
                 return;
             };
             self.server.lan = Some(back);
-            let Some(host) = self.server.lan.as_mut() else {
-                return;
-            };
-            host.states = states;
+            if lp.common.lv.dim() == states_dim {
+                lp.lv.lan_states = states;
+            } else if let Some(record) = self.server.levels.0.home_mut(states_dim) {
+                record.server.lan_states = states;
+            }
         }
         if self
             .server
@@ -3914,7 +3923,6 @@ impl LanHost {
             quiet: Default::default(),
             native_commands_sent: None,
             sleep_ignored: Default::default(),
-            states: Default::default(),
             states_next_entity: None,
             idle_states: Default::default(),
         }
@@ -6620,7 +6628,6 @@ pub(in crate::game) mod merchant_packet_tests {
                     quiet: Default::default(),
                     native_commands_sent: None,
                     sleep_ignored: Default::default(),
-                    states: Default::default(),
                     states_next_entity: None,
                     idle_states: Default::default(),
                 });

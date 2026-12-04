@@ -402,7 +402,8 @@ impl crate::game::ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked_border(dim)
+                .home(dim)
+                .map(|l| &l.common.border)
                 .unwrap_or(&lp.common.lv.border)
         };
         PortalSide::bounds_of(border)
@@ -430,8 +431,8 @@ impl crate::game::ServerGame<'_> {
         }
         Some(PortalSide {
             dim,
-            world: self.server.levels.0.parked_world(dim)?,
-            border: self.server.levels.0.parked_border(dim)?,
+            world: self.server.levels.0.home(dim).map(|l| &l.common.world)?,
+            border: self.server.levels.0.home(dim).map(|l| &l.common.border)?,
         })
     }
     /// `ServerLevel.isAllowedToEnterPortal`.

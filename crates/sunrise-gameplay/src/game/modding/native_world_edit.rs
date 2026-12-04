@@ -60,9 +60,9 @@ impl ServerGame<'_> {
                 .server
                 .levels
                 .0
-                .parked_mut_of(level.dimension_id())
+                .home_mut_of(level.dimension_id())
                 .ok_or(ChunkRefusal::Stale)?;
-            (&mut parked.lv.world, &mut parked.server.streaming)
+            (&mut parked.common.world, &mut parked.server.streaming)
         };
         Ok((
             world,

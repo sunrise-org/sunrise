@@ -70,7 +70,7 @@ fn infiniburn_refresh_updates_active_and_parked_worlds() {
                         [member.to_owned()].into_iter().collect(),
                     );
                 game.refresh_infiniburn(lp);
-                let parked_world = &game.server.levels.0.parked(Dim::Nether).unwrap().lv.world;
+                let parked_world = &game.server.levels.0.home(Dim::Nether).unwrap().common.world;
                 for world in [&lp.common.lv.world, parked_world] {
                     let set = world.infiniburn.as_deref().expect("resolved level tag");
                     assert_eq!(

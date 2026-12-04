@@ -7,7 +7,11 @@
 //! the generation each open of an id was given: a `LevelRef` from before an unload never names a
 //! later open of the same id. A delete is an unload and then the removal of the level's files, on
 //! the server thread in the same pass, so a reopen is applied only after the files are gone.
-use super::{Dim, levels::CloseFailure, world_loading::ModStem};
+use super::{
+    Dim,
+    levels::{CloseFailure, Occupied},
+    world_loading::ModStem,
+};
 use mod_api::{LevelRef, RuntimeBiomeSource, RuntimeGenerator, RuntimeLevel, RuntimeLevelError};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::Path;
@@ -1047,8 +1051,12 @@ impl crate::game::ServerGame<'_> {
         if self.server.levels.0.runtime.fail_open_after_publication {
             return Err("injected level construction failure".into());
         }
-        let parked = self.open_runtime_level(lp, dim)?;
-        self.server.levels.0.park(*parked);
+        let level = self.open_runtime_level(lp, dim)?;
+        self.server
+            .levels
+            .0
+            .insert(level)
+            .map_err(|Occupied(_level)| "the level is already open")?;
         self.server.levels.0.runtime.mark_open(id);
         self.native_level_opened(lp, dim);
         self.validate_mod_chunk_tickets(lp, dim);
@@ -1076,7 +1084,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut retired = Ok(());
         let mut unpublished = false;
-        if self.server.levels.0.is_parked(dim) {
+        if self.server.levels.0.is_home(dim) {
             let closed = self.close_parked_level_then(lp, dim, |game| {
                 game.unpublish_runtime_level(id);
                 unpublished = true;

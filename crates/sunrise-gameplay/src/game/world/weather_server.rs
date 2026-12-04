@@ -15,8 +15,8 @@ impl crate::game::ServerGame<'_> {
             .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_WEATHER);
         let world = if dim == here {
             &mut lp.common.lv.world
-        } else if let Some(parked) = self.server.levels.0.parked_mut(dim) {
-            &mut parked.lv.world
+        } else if let Some(home) = self.server.levels.0.home_mut(dim) {
+            &mut home.common.world
         } else {
             return;
         };

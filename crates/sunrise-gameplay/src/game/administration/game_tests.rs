@@ -1983,9 +1983,9 @@ pub mod tests {
                             game.server
                                 .levels
                                 .0
-                                .parked_mut(Dim::Nether)
+                                .home_mut(Dim::Nether)
                                 .unwrap()
-                                .lv
+                                .common
                                 .world
                                 .weather
                                 .set_levels(1.0, 1.0);

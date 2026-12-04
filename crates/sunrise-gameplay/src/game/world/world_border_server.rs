@@ -51,9 +51,9 @@ impl ServerGame<'_> {
                         .server
                         .levels
                         .0
-                        .parked_mut_of(dimension)
+                        .home_mut_of(dimension)
                         .ok_or("level is not resident")?
-                        .lv
+                        .common
                         .border
                 };
                 (dimension, border)
@@ -168,8 +168,8 @@ impl ServerGame<'_> {
     ) {
         let border = if dim == lp.common.lv.dim() {
             &mut lp.common.lv.border
-        } else if let Some(parked) = self.server.levels.0.parked_mut(dim) {
-            &mut parked.lv.border
+        } else if let Some(home) = self.server.levels.0.home_mut(dim) {
+            &mut home.common.border
         } else {
             return;
         };

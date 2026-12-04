@@ -629,7 +629,7 @@ mod tests {
                     game.server
                         .levels
                         .0
-                        .parked_of(level.dimension_id())
+                        .home_of(level.dimension_id())
                         .unwrap()
                         .server
                         .raiding

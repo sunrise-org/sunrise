@@ -28,14 +28,13 @@ impl ServerGame<'_> {
             .behaviours()
             .mod_biome_keys()
             .publish(keys.clone());
-        for terrain in lp
-            .common
-            .lv
-            .end
-            .locator()
-            .into_iter()
-            .chain(self.server.levels.0.parked_terrains())
-        {
+        for terrain in lp.common.lv.end.locator().into_iter().chain(
+            self.server
+                .levels
+                .0
+                .iter_home()
+                .filter_map(|(_, l)| l.common.end.locator()),
+        ) {
             terrain.set_biome_keys(&keys);
         }
     }

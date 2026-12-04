@@ -91,8 +91,8 @@ impl crate::game::ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked_mut(dim)
-                .map(|p| &mut p.lv.world)
+                .home_mut(dim)
+                .map(|p| &mut p.common.world)
         }
     }
 
@@ -106,7 +106,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let world = match parked {
             None => &lp.common.lv.world,
-            Some(id) => match self.server.levels.0.parked_world_of(id) {
+            Some(id) => match self.server.levels.0.home_of(id).map(|l| &l.common.world) {
                 Some(world) => world,
                 None => return,
             },
@@ -132,7 +132,13 @@ impl crate::game::ServerGame<'_> {
         }
         let world = match parked {
             None => &mut lp.common.lv.world,
-            Some(id) => match self.server.levels.0.parked_world_mut_of(id) {
+            Some(id) => match self
+                .server
+                .levels
+                .0
+                .home_mut_of(id)
+                .map(|l| &mut l.common.world)
+            {
                 Some(world) => world,
                 None => return,
             },

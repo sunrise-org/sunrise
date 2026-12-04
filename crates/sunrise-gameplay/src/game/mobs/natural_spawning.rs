@@ -2282,7 +2282,7 @@ impl<'a> crate::game::ServerGame<'a> {
                     .server
                     .levels
                     .0
-                    .parked(*level)
+                    .home(*level)
                     .and_then(|owner| owner.natural_spawn_mob(*id, *join))
                     .map(|(mob, _)| (mob, Some(*id))),
                 NaturalAdmission::Detached(candidate) => {
@@ -4754,7 +4754,13 @@ mod tests {
                     case == "valid"
                 );
                 if case == "move" {
-                    let moved = game.server.levels.0.parked_mobs(Dim::Nether).unwrap();
+                    let moved = game
+                        .server
+                        .levels
+                        .0
+                        .home(Dim::Nether)
+                        .map(|l| &*l.common.entities.mobs)
+                        .unwrap();
                     assert!(moved.iter().any(|m| {
                         m.species() == Species::SulfurCube
                             && m.core.id != id

@@ -1,4 +1,4 @@
-//! A level's two halves reached by `Dim`, installed or parked, and a mod handle resolved to them.
+//! A level's two halves reached by `Dim`, installed or at home, and a mod handle resolved to them.
 
 use super::{Dim, Levels, ServerLevel};
 use crate::game::server_side::ServerTurn;
@@ -18,9 +18,9 @@ pub struct LevelPartsMut<'a> {
 }
 
 impl Levels {
-    /// The level `dim` names: the turn's when installed, else its parked slot; never the closed shell.
+    /// The level `dim` names: the turn's when installed, else its home slot; never the closed shell.
     pub fn parts<'a>(&'a self, lp: &'a ServerTurn, dim: Dim) -> Option<LevelParts<'a>> {
-        if self.closed_shell == Some(dim) {
+        if self.closed_shell() == Some(dim) {
             return None;
         }
         if lp.common.lv.dim() == dim {
@@ -30,11 +30,11 @@ impl Levels {
                 server: &lp.lv,
             });
         }
-        let parked = self.parked(dim)?;
+        let home = self.home(dim)?;
         Some(LevelParts {
             dim,
-            common: &parked.lv,
-            server: &parked.server,
+            common: &home.common,
+            server: &home.server,
         })
     }
 
@@ -44,7 +44,7 @@ impl Levels {
         lp: &'a mut ServerTurn,
         dim: Dim,
     ) -> Option<LevelPartsMut<'a>> {
-        if self.closed_shell == Some(dim) {
+        if self.closed_shell() == Some(dim) {
             return None;
         }
         if lp.common.lv.dim() == dim {
@@ -54,11 +54,11 @@ impl Levels {
                 server: &mut lp.lv,
             });
         }
-        let parked = self.parked_mut(dim)?;
+        let home = self.home_mut(dim)?;
         Some(LevelPartsMut {
             dim,
-            common: &mut parked.lv,
-            server: &mut parked.server,
+            common: &mut home.common,
+            server: &mut home.server,
         })
     }
 }
@@ -79,16 +79,16 @@ impl crate::game::ServerGame<'_> {
         let dim = Dim::from_key(level.dimension());
         let levels = &self.server.levels.0;
         if level.generation() != levels.runtime.generation_of_dim(dim)
-            || levels.closed_shell == Some(dim)
+            || levels.closed_shell() == Some(dim)
             || levels.incarnation(dim).is_none()
-            || (lp.common.lv.dim() != dim && !levels.is_parked(dim))
+            || (lp.common.lv.dim() != dim && !levels.is_home(dim))
         {
             return Err(LevelReadError::Stale);
         }
         Ok(dim)
     }
 
-    /// The two halves of the level a handle names, installed or parked.
+    /// The two halves of the level a handle names, installed or at home.
     pub(in crate::game) fn handle_parts<'a>(
         &'a self,
         lp: &'a ServerTurn,

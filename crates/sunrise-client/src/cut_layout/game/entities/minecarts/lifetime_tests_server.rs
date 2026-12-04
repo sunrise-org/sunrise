@@ -24,9 +24,9 @@ fn a_bound_cart_survives_the_parked_level_swap() {
             game.server
                 .levels
                 .0
-                .parked_mut(sunrise_gameplay_common::game::Dim::Overworld)
+                .home_mut(sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap()
-                .lv
+                .common
                 .entities
                 .carts[0]
                 .core

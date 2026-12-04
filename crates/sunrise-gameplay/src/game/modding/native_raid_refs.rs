@@ -25,11 +25,11 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .levels
                 .0
-                .parked_of(level.dimension_id())
+                .home_of(level.dimension_id())
                 .ok_or(LevelReadError::Stale)?;
             (
                 parked.server.raiding.raids(level.dimension_id()),
-                parked.lv.entities.mobs.as_ref(),
+                parked.common.entities.mobs.as_ref(),
             )
         };
         Ok((raids.ok_or(LevelReadError::Unavailable)?, mobs))
@@ -46,7 +46,7 @@ impl crate::game::ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked_mut_of(level.dimension_id())?
+                .home_mut_of(level.dimension_id())?
                 .server
                 .raiding
                 .raids_mut(level.dimension_id())

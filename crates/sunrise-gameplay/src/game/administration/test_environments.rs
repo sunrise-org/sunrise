@@ -99,7 +99,8 @@ impl ServerGame<'_> {
             Environment::Weather(kind) => {
                 let world = if dim == lp.common.lv.dim() {
                     &lp.common.lv.world
-                } else if let Some(world) = self.server.levels.0.parked_world(dim) {
+                } else if let Some(world) = self.server.levels.0.home(dim).map(|l| &l.common.world)
+                {
                     world
                 } else {
                     log::warn!(

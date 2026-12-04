@@ -213,7 +213,7 @@ impl ServerGame<'_> {
         let world = if dimension == lp.common.lv.dim() {
             &mut lp.common.lv.world
         } else {
-            &mut self.server.levels.0.parked_mut(dimension)?.lv.world
+            &mut self.server.levels.0.home_mut(dimension)?.common.world
         };
         let mut level = DamageLevel::of(
             world,

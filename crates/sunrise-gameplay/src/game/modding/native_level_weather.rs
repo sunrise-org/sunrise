@@ -55,7 +55,8 @@ impl ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked_world_mut_of(level.dimension_id())
+                .home_mut_of(level.dimension_id())
+                .map(|l| &mut l.common.world)
         };
         let Some(world) = world else {
             let mod_id = mod_api::content::crash::current_native_mod().unwrap_or("unknown");

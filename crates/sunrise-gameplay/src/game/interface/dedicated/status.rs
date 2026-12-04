@@ -115,10 +115,10 @@ impl ServerGame<'_> {
             "chunks": lp.common.lv.world.chunks.len(),
             "entities": self.entity_count(lp),
         })];
-        for dim in self.server.levels.0.parked_dims() {
+        for (dim, _) in self.server.levels.0.iter_home() {
             if let (Some(world), Some(entities)) = (
-                self.server.levels.0.parked_world(dim),
-                self.server.levels.0.parked_entity_count(dim),
+                self.server.levels.0.home(dim).map(|l| &l.common.world),
+                self.server.levels.0.home_entity_count(dim),
             ) {
                 levels.push(json!({
                     "dimension": dim.id(),

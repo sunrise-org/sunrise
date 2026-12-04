@@ -211,7 +211,7 @@ impl crate::game::ServerGame<'_> {
     pub fn perf_world_counts(&self, lp: &crate::game::server_side::ServerTurn) -> WorldCounts {
         let (mut chunks, mut entities) =
             (lp.common.lv.world.chunks.len(), self.perf_entity_count(lp));
-        for (_, world, view) in self.server.levels.0.parked_perf_views() {
+        for (_, world, view) in self.server.levels.0.home_perf_views() {
             chunks += world.chunks.len();
             entities += view.total();
         }
@@ -256,7 +256,7 @@ impl crate::game::ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked_perf_views()
+                .home_perf_views()
                 .map(|(dim, world, view)| level(dim, world, view)),
         )
         .collect()

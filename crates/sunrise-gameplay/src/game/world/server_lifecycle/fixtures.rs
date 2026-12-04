@@ -502,7 +502,7 @@ fn per_level_close_failure_skips_only_that_levels_unload() {
                     game.server
                         .levels
                         .0
-                        .parked_mut(Dim::Nether)
+                        .home_mut(Dim::Nether)
                         .unwrap()
                         .replace_save_for_test(bad_save);
 

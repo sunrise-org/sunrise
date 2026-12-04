@@ -187,7 +187,13 @@ pub(crate) mod tests {
                 resent.extend(updates.chunks);
             }
             assert_eq!(resent, [(40, 40)], "resend goes to the viewed-level holder");
-            let world = game.server.levels.0.parked_world(Dim::Nether).unwrap();
+            let world = game
+                .server
+                .levels
+                .0
+                .home(Dim::Nether)
+                .map(|l| &l.common.world)
+                .unwrap();
             assert!(
                 square().iter().all(|c| world.chunks.contains_key(c)),
                 "still loaded"

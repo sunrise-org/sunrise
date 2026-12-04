@@ -239,14 +239,13 @@ impl ServerGame<'_> {
             .behaviours()
             .monster_room_mobs()
             .publish(snapshot.monster_room_mobs());
-        for terrain in lp
-            .common
-            .lv
-            .end
-            .locator()
-            .into_iter()
-            .chain(self.server.levels.0.parked_terrains())
-        {
+        for terrain in lp.common.lv.end.locator().into_iter().chain(
+            self.server
+                .levels
+                .0
+                .iter_home()
+                .filter_map(|(_, l)| l.common.end.locator()),
+        ) {
             terrain.set_mob_maps(snapshot);
         }
     }

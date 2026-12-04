@@ -876,7 +876,8 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
                     .server
                     .levels
                     .0
-                    .parked_world(Dim::Nether)
+                    .home(Dim::Nether)
+                    .map(|l| &l.common.world)
                     .unwrap()
                     .modified
                     .contains(&chunk)
@@ -906,7 +907,8 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
                 game.server
                     .levels
                     .0
-                    .parked_world(Dim::Nether)
+                    .home(Dim::Nether)
+                    .map(|l| &l.common.world)
                     .unwrap()
                     .modified
                     .contains(&chunk)
@@ -996,7 +998,8 @@ fn a_parked_levels_part_state_edit_leaves_the_installed_levels_same_position_hol
                 game.server
                     .levels
                     .0
-                    .parked_world(Dim::Nether)
+                    .home(Dim::Nether)
+                    .map(|l| &l.common.world)
                     .unwrap()
                     .modified
                     .contains(&(0, 0)),

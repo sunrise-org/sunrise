@@ -20,8 +20,8 @@ fn live_mob_ids(
         "minecraft:the_nether",
         "minecraft:the_end",
     ] {
-        if let Some(parked) = game.server.levels.0.parked_of(dimension) {
-            ids.extend(parked.lv.entities.mobs.iter().map(|mob| mob.core.id));
+        if let Some(parked) = game.server.levels.0.home_of(dimension) {
+            ids.extend(parked.common.entities.mobs.iter().map(|mob| mob.core.id));
         }
     }
     assert_eq!(ids.len(), expected, "no live body lost during travel");

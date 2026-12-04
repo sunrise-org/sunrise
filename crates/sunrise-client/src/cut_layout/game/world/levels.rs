@@ -114,7 +114,13 @@ pub(crate) mod tests {
             ));
             assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             assert_eq!(lp.common.lv.border.size(), 1000.0);
-            let nether = game.server.levels.0.parked_border(Dim::Nether).unwrap();
+            let nether = game
+                .server
+                .levels
+                .0
+                .home(Dim::Nether)
+                .map(|l| &l.common.border)
+                .unwrap();
             assert_eq!(nether.size(), 100.0);
         });
     }
@@ -309,11 +315,11 @@ pub(crate) mod tests {
                     lp.common.lv.world.layout(),
                 ));
                 lp.lv.save.0.flush().unwrap();
-                let nether = game.server.levels.0.parked(Dim::Nether).unwrap();
+                let nether = game.server.levels.0.home(Dim::Nether).unwrap();
                 nether.server.streaming.save_finished(Chunk::with_layout(
                     -4,
                     5,
-                    nether.lv.world.layout(),
+                    nether.common.world.layout(),
                 ));
                 nether.server.save.0.flush().unwrap();
 
@@ -434,7 +440,7 @@ pub(crate) mod tests {
                     game.server
                         .levels
                         .0
-                        .parked(end)
+                        .home(end)
                         .unwrap()
                         .server
                         .streaming
@@ -450,7 +456,7 @@ pub(crate) mod tests {
                     "Nether validator sees the End"
                 );
                 assert_eq!(lp.common.lv.dim(), Dim::Overworld);
-                let nether_level = game.server.levels.0.parked(nether).unwrap();
+                let nether_level = game.server.levels.0.home(nether).unwrap();
                 assert_eq!(
                     nether_level
                         .server
@@ -460,7 +466,7 @@ pub(crate) mod tests {
                         .next(),
                     Some(&ticket)
                 );
-                let end_level = game.server.levels.0.parked(end).unwrap();
+                let end_level = game.server.levels.0.home(end).unwrap();
                 assert!(
                     end_level
                         .server
@@ -475,7 +481,7 @@ pub(crate) mod tests {
                     let world = if dim == lp.common.lv.dim() {
                         &lp.common.lv.world
                     } else {
-                        &game.server.levels.0.parked(dim).unwrap().lv.world
+                        &game.server.levels.0.home(dim).unwrap().common.world
                     };
                     sunrise_gameplay_common::game::ticking_chunk(world, x, z)
                 };
@@ -757,13 +763,13 @@ pub(crate) mod tests {
                 let mut loaded = false;
                 for _ in 0..2000 {
                     game.tick_server(lp, false).unwrap();
-                    let nether_ready = game.server.levels.0.parked(Dim::Nether).is_some_and(|p| {
-                        p.lv.world.chunks.contains_key(&(0, 0))
-                            && p.lv.world.entities_pending.is_empty()
+                    let nether_ready = game.server.levels.0.home(Dim::Nether).is_some_and(|p| {
+                        p.common.world.chunks.contains_key(&(0, 0))
+                            && p.common.world.entities_pending.is_empty()
                     });
-                    let end_ready = game.server.levels.0.parked(Dim::End).is_some_and(|p| {
-                        p.lv.world.chunks.contains_key(&(0, 0))
-                            && p.lv.world.entities_pending.is_empty()
+                    let end_ready = game.server.levels.0.home(Dim::End).is_some_and(|p| {
+                        p.common.world.chunks.contains_key(&(0, 0))
+                            && p.common.world.entities_pending.is_empty()
                     });
                     if nether_ready && end_ready {
                         loaded = true;
@@ -787,9 +793,9 @@ pub(crate) mod tests {
                     game.server
                         .levels
                         .0
-                        .parked(Dim::Nether)
+                        .home(Dim::Nether)
                         .unwrap()
-                        .lv
+                        .common
                         .world
                         .chunks
                         .contains_key(&(0, 0)),
@@ -805,9 +811,9 @@ pub(crate) mod tests {
                     game.server
                         .levels
                         .0
-                        .parked(Dim::Nether)
+                        .home(Dim::Nether)
                         .unwrap()
-                        .lv
+                        .common
                         .world
                         .chunks
                         .contains_key(&(0, 0)),
@@ -817,15 +823,15 @@ pub(crate) mod tests {
 
                 assert!(game.run_command(lp, "tick freeze"));
                 game.tick_server(lp, false).unwrap();
-                assert!(game.server.levels.0.is_parked(Dim::Nether));
-                assert!(game.server.levels.0.is_parked(Dim::End));
+                assert!(game.server.levels.0.is_home(Dim::Nether));
+                assert!(game.server.levels.0.is_home(Dim::End));
                 assert!(
                     game.server
                         .levels
                         .0
-                        .parked(Dim::Nether)
+                        .home(Dim::Nether)
                         .unwrap()
-                        .lv
+                        .common
                         .world
                         .chunks
                         .is_empty(),
@@ -933,12 +939,14 @@ pub(crate) mod tests {
                 game.server
                     .levels
                     .0
-                    .parked_border(Dim::Nether)
+                    .home(Dim::Nether)
+                    .map(|l| &l.common.border)
                     .map(|b| b.size()),
                 game.server
                     .levels
                     .0
-                    .parked_border(Dim::End)
+                    .home(Dim::End)
+                    .map(|l| &l.common.border)
                     .map(|b| b.size()),
             );
             if sizes != (70.0, Some(100.0), Some(59_999_968.0)) {
@@ -963,7 +971,14 @@ pub(crate) mod tests {
             assert!(game.run_command(lp, "execute in minecraft:overworld run worldborder get"));
             assert!(game.run_command(lp, "execute in minecraft:the_nether run worldborder get"));
             assert!(game.run_command(lp, "execute in minecraft:the_end run worldborder get"));
-            let parked = |d| game.server.levels.0.parked_border(d).map(|b| b.size());
+            let parked = |d| {
+                game.server
+                    .levels
+                    .0
+                    .home(d)
+                    .map(|l| &l.common.border)
+                    .map(|b| b.size())
+            };
             let size = |d: Dim| {
                 if lp.common.lv.dim() == d {
                     Some(lp.common.lv.border.size())

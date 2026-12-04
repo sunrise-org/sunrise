@@ -257,7 +257,13 @@ mod tests {
                         ),
                         (2.0, 3.0)
                     );
-                    let parked = game.server.levels.0.parked_border(Dim::Nether).unwrap();
+                    let parked = game
+                        .server
+                        .levels
+                        .0
+                        .home(Dim::Nether)
+                        .map(|l| &l.common.border)
+                        .unwrap();
                     assert_eq!(
                         (
                             parked.size(),
@@ -319,7 +325,8 @@ mod tests {
                         game.server
                             .levels
                             .0
-                            .parked_border(Dim::Nether)
+                            .home(Dim::Nether)
+                            .map(|l| &l.common.border)
                             .unwrap()
                             .remaining_ticks(),
                         1,

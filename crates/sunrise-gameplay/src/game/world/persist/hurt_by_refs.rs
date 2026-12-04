@@ -120,7 +120,7 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         uuid: [i32; 4],
     ) -> Option<u32> {
-        for dim in self.server.levels.0.parked_levels().map(|(d, _)| d) {
+        for dim in self.server.levels.0.iter_home().map(|(d, _)| d) {
             let mut after = None;
             loop {
                 let next = self

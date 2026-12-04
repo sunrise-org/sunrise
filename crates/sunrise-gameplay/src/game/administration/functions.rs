@@ -1783,7 +1783,8 @@ mod tests {
                             game.server
                                 .levels
                                 .0
-                                .parked_world(Dim::Overworld)
+                                .home(Dim::Overworld)
+                                .map(|l| &l.common.world)
                                 .unwrap()
                                 .weather
                                 .rain_level
@@ -1817,9 +1818,21 @@ mod tests {
 
                         assert_eq!(game.levels_to_tick(lp), [Dim::Nether]);
                         assert_eq!(lp.common.lv.dim(), Dim::Nether);
-                        let border = game.server.levels.0.parked_border(Dim::Overworld).unwrap();
+                        let border = game
+                            .server
+                            .levels
+                            .0
+                            .home(Dim::Overworld)
+                            .map(|l| &l.common.border)
+                            .unwrap();
                         assert_eq!((border.target_size(), border.remaining_ticks()), (20.0, 4));
-                        let world = game.server.levels.0.parked_world(Dim::Overworld).unwrap();
+                        let world = game
+                            .server
+                            .levels
+                            .0
+                            .home(Dim::Overworld)
+                            .map(|l| &l.common.world)
+                            .unwrap();
                         assert!(world.chunks.is_empty());
                         assert_eq!(world.weather.rain_level, (0.0, 0.01));
                         assert_eq!(game.level_data.weather.rain_time, 39);

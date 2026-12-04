@@ -661,7 +661,13 @@ mod tests {
                     assert!(lp.common.lv.world.bulk_log.contains(&(0, 0)));
                     // The parked overworld still has its own open frame.
                     assert_eq!(overworld.edit_blocks(&mut game.at(lp), &edit), Ok(1));
-                    let parked = game.server.levels.0.parked_world(Dim::Overworld).unwrap();
+                    let parked = game
+                        .server
+                        .levels
+                        .0
+                        .home(Dim::Overworld)
+                        .map(|l| &l.common.world)
+                        .unwrap();
                     assert_eq!(parked.block(1, 64, 0), cobblestone);
                     assert!(parked.modified.is_empty());
                     assert!(parked.bulk_log.is_empty());
@@ -688,7 +694,8 @@ mod tests {
                     game.server
                         .levels
                         .0
-                        .parked_world(Dim::Nether)
+                        .home(Dim::Nether)
+                        .map(|l| &l.common.world)
                         .unwrap()
                         .block(1, 64, 0),
                     dirt

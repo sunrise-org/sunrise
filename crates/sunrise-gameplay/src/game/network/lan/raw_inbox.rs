@@ -65,10 +65,11 @@ impl crate::game::ServerGame<'_> {
                 self.lan_process_events(lp, host, events, active_entities, active_spawn)
             });
             let Some(back) = back else {
-                if lp.common.lv.dim() != source
-                    && let Err(error) = self.enter_level(lp, source)
-                {
-                    log::error!("could not reopen {}: {error}", source.id());
+                if lp.common.lv.dim() != source {
+                    lp.lv.lan_states = std::mem::take(&mut other_entities);
+                    if let Err(error) = self.enter_level(lp, source) {
+                        log::error!("could not reopen {}: {error}", source.id());
+                    }
                 }
                 return None;
             };
@@ -80,7 +81,7 @@ impl crate::game::ServerGame<'_> {
                 .map_or(source, Dim::from_id);
             if next != lp.common.lv.dim() {
                 if lp.common.lv.dim() != source {
-                    host.states = std::mem::take(&mut other_entities);
+                    lp.lv.lan_states = std::mem::take(&mut other_entities);
                 }
                 // The teleport has already opened its destination. Resume only the
                 // travelling connection there, with that level's world and solids.
@@ -93,7 +94,7 @@ impl crate::game::ServerGame<'_> {
                 active_spawn = if next == source {
                     spawn
                 } else {
-                    other_entities = std::mem::take(&mut host.states);
+                    other_entities = std::mem::take(&mut lp.lv.lan_states);
                     self.world_spawn_position()
                 };
                 let mut solids = std::mem::take(&mut host.hub.move_solids);

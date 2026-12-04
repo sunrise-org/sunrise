@@ -115,7 +115,13 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> Vec<Arc<Chunk>> {
         std::iter::once(&lp.common.lv.world)
-            .chain(self.server.levels.0.parked_worlds())
+            .chain(
+                self.server
+                    .levels
+                    .0
+                    .iter_home()
+                    .map(|(_, l)| &l.common.world),
+            )
             .flat_map(|w| w.chunks.values().cloned())
             .collect()
     }
@@ -166,16 +172,14 @@ impl ServerGame<'_> {
                 lp.common.lv.entities.boats.len(),
             ],
         );
-        for dim in self.server.levels.0.parked_dims() {
-            if let Some(mobs) = self.server.levels.0.parked_mobs(dim) {
-                let loose = self
-                    .server
-                    .levels
-                    .0
-                    .parked_entity_counts(dim)
-                    .unwrap_or_default();
-                level(mobs, loose);
-            }
+        for (dim, home) in self.server.levels.0.iter_home() {
+            let loose = self
+                .server
+                .levels
+                .0
+                .home_entity_counts(dim)
+                .unwrap_or_default();
+            level(&home.common.entities.mobs, loose);
         }
         let count = by_type.values().map(|r| r.0).sum();
         let bytes = by_type.values().map(|r| r.1).sum();
@@ -204,7 +208,13 @@ impl ServerGame<'_> {
             let q = lp.lv.streaming.queue_census();
             (q.generation, q.light)
         };
-        for streaming in self.server.levels.0.parked_streamings() {
+        for streaming in self
+            .server
+            .levels
+            .0
+            .iter_home()
+            .map(|(_, l)| &l.server.streaming)
+        {
             let q = streaming.queue_census();
             generation = (generation.0 + q.generation.0, generation.1 + q.generation.1);
             light = (light.0 + q.light.0, light.1 + q.light.1);

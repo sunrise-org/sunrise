@@ -634,7 +634,13 @@ fn can_survive_uses_the_parked_level_for_vanilla_and_part_reads() {
                 );
                 assert_eq!(overworld.dimension_id(), "minecraft:overworld");
                 assert_eq!(nether.dimension_id(), "minecraft:the_nether");
-                let parked = game.server.levels.0.parked_world(Dim::Nether).unwrap();
+                let parked = game
+                    .server
+                    .levels
+                    .0
+                    .home(Dim::Nether)
+                    .map(|l| &l.common.world)
+                    .unwrap();
                 let read = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
                     &*lp, game, nether, parked,
                 );

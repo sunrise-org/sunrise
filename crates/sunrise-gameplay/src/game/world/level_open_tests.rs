@@ -50,9 +50,9 @@ fn a_parked_level_binds_its_own_world_under_its_own_dimension() {
                 game.server
                     .levels
                     .0
-                    .parked_mut(Dim::Nether)
+                    .home_mut(Dim::Nether)
                     .unwrap()
-                    .lv
+                    .common
                     .world
                     .attachments = saved();
 
@@ -74,8 +74,8 @@ fn a_parked_level_binds_its_own_world_under_its_own_dimension() {
                 assert_eq!(nether.lock().unwrap().snapshot(&key()).len(), 1);
                 assert_eq!(overworld.lock().unwrap().snapshot(&key()).len(), 1);
 
-                let parked = &mut game.server.levels.0.parked_mut(Dim::Nether).unwrap().lv;
-                parked.world.chunks.insert((4, 5), chunk_with_saved(4, 5));
+                let home = &mut game.server.levels.0.home_mut(Dim::Nether).unwrap().common;
+                home.world.chunks.insert((4, 5), chunk_with_saved(4, 5));
                 let rows = nether.lock().unwrap().snapshot(&key());
                 assert_eq!(rows.len(), 2);
                 assert!(rows.iter().any(|row| row.holder
@@ -98,7 +98,7 @@ fn opening_a_level_that_is_neither_in_place_nor_parked_announces_nothing() {
                 game.native_level_opened(lp, Dim::Overworld);
                 assert!(game.native_lifecycle.epoch().is_some());
                 assert_ne!(lp.common.lv.dim(), Dim::End);
-                assert!(game.server.levels.0.parked_mut(Dim::End).is_none());
+                assert!(game.server.levels.0.home_mut(Dim::End).is_none());
                 loads.lock().unwrap().clear();
                 let announced = game.server.levels.0.order.clone();
 
@@ -140,7 +140,7 @@ fn adopting_a_dimension_that_is_already_open_is_refused_before_anything_changes(
 
             assert_eq!(lp.common.lv.dim(), dim);
             assert_eq!(lp.common.lv.instance_id(), before);
-            assert!(game.server.levels.0.parked_mut(Dim::Nether).is_some());
+            assert!(game.server.levels.0.home_mut(Dim::Nether).is_some());
         });
     });
 }
@@ -153,13 +153,13 @@ fn adopting_a_parked_dimension_is_refused_even_without_a_held_slot() {
             game.enter_level(lp, Dim::Nether).unwrap();
             let (dim, before) = (lp.common.lv.dim(), lp.common.lv.instance_id());
             assert_eq!(dim, Dim::Nether);
-            assert!(game.server.levels.0.parked_mut(Dim::Overworld).is_some());
+            assert!(game.server.levels.0.home_mut(Dim::Overworld).is_some());
 
             assert!(game.adopt_level_dim(lp, Dim::Overworld).is_err());
 
             assert_eq!(lp.common.lv.dim(), Dim::Nether);
             assert_eq!(lp.common.lv.instance_id(), before);
-            assert!(game.server.levels.0.parked_mut(Dim::Overworld).is_some());
+            assert!(game.server.levels.0.home_mut(Dim::Overworld).is_some());
         });
     });
 }
@@ -171,7 +171,7 @@ fn a_world_whose_dimension_is_already_parked_is_refused_before_startup_changes_a
     with_game(|game| {
         game.with_turn(|game, lp| {
             game.enter_level(lp, Dim::Nether).unwrap();
-            assert!(game.server.levels.0.parked_mut(Dim::Overworld).is_some());
+            assert!(game.server.levels.0.home_mut(Dim::Overworld).is_some());
             let (root, locked, before) = (
                 game.server.world_root.clone(),
                 game.server.session.0.locked(),
@@ -213,7 +213,7 @@ fn a_world_whose_spawn_dimension_is_parked_is_refused_before_startup_publishes_a
         game.with_turn(|game, lp| {
             game.enter_level(lp, Dim::End).unwrap();
             game.enter_level(lp, Dim::Overworld).unwrap();
-            assert!(game.server.levels.0.parked_mut(Dim::End).is_some());
+            assert!(game.server.levels.0.home_mut(Dim::End).is_some());
             Dim::set_extra(["test:sentinel"].into_iter());
             sunrise_world::level::set_sea_levels(vec![(sentinel, 77)]);
             lp.common.pl.adv_unlocked.push("test:marker".into());

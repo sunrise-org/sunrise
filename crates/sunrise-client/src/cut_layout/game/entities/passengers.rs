@@ -2094,7 +2094,8 @@ pub(crate) mod nested_vehicle_discard_tests {
                             game.server
                                 .levels
                                 .0
-                                .parked_border(sunrise_gameplay_common::game::Dim::Nether)
+                                .home(sunrise_gameplay_common::game::Dim::Nether)
+                                .map(|l| &l.common.border)
                                 .unwrap()
                                 .size(),
                             38.0

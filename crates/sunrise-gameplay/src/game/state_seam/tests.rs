@@ -395,14 +395,14 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
             game.set_state_named(lp, HIT, "minecraft:end_portal", &[])
                 .unwrap();
-            assert!(game.server.levels.0.parked_world(Dim::End).is_none());
+            assert!(game.server.levels.0.home(Dim::End).is_none());
 
             use_on(game, lp, HIT, 7);
             assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             if mode == Travel::Refuse {
                 assert_eq!(*events.lock().unwrap(), ["travel"]);
                 assert!(!game.has_pending_travel(A));
-                assert!(game.server.levels.0.parked_world(Dim::End).is_none());
+                assert!(game.server.levels.0.home(Dim::End).is_none());
                 let packets = out();
                 packet_index(&packets, |p| receipt(p, 7) == Some([false, false]));
                 assert!(
@@ -963,9 +963,9 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
                 .server
                 .levels
                 .0
-                .parked(Dim::Overworld)
+                .home(Dim::Overworld)
                 .unwrap()
-                .lv
+                .common
                 .entities
                 .falling;
             assert_eq!(lp.common.lv.dim(), Dim::Nether);
@@ -1048,9 +1048,9 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                     game.server
                         .levels
                         .0
-                        .parked(Dim::Overworld)
+                        .home(Dim::Overworld)
                         .unwrap()
-                        .lv
+                        .common
                         .entities
                         .carts
                         .iter()
@@ -1070,9 +1070,9 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                 game.server
                     .levels
                     .0
-                    .parked(Dim::Overworld)
+                    .home(Dim::Overworld)
                     .unwrap()
-                    .lv
+                    .common
                     .entities
                     .carts
                     .iter()

@@ -1822,8 +1822,8 @@ impl crate::game::ServerGame<'_> {
                 Err(LevelReadError::Stale)
             };
         }
-        for (dim, parked) in self.server.levels.0.parked_levels() {
-            if let Some(orb) = parked.lv.entities.orbs.iter().find(|o| o.core.id == id) {
+        for (dim, parked) in self.server.levels.0.iter_home() {
+            if let Some(orb) = parked.common.entities.orbs.iter().find(|o| o.core.id == id) {
                 return if self.resident_source_target_visible(lp, dim.key(), target) {
                     Ok(orb)
                 } else {
@@ -1863,21 +1863,15 @@ impl crate::game::ServerGame<'_> {
                 .find(|o| o.core.id == id)
                 .ok_or(ExperienceOrbWriteError::Stale);
         }
-        let Some(dim) = self
-            .server
-            .levels
-            .0
-            .parked_levels()
-            .find_map(|(dim, parked)| {
-                parked
-                    .lv
-                    .entities
-                    .orbs
-                    .iter()
-                    .any(|o| o.core.id == id)
-                    .then_some(dim)
-            })
-        else {
+        let Some(dim) = self.server.levels.0.iter_home().find_map(|(dim, parked)| {
+            parked
+                .common
+                .entities
+                .orbs
+                .iter()
+                .any(|o| o.core.id == id)
+                .then_some(dim)
+        }) else {
             return Err(ExperienceOrbWriteError::Stale);
         };
         if !self.resident_source_target_visible(lp, dim.key(), target) {
@@ -1886,8 +1880,15 @@ impl crate::game::ServerGame<'_> {
         self.server
             .levels
             .0
-            .parked_mut(dim)
-            .and_then(|parked| parked.lv.entities.orbs.iter_mut().find(|o| o.core.id == id))
+            .home_mut(dim)
+            .and_then(|parked| {
+                parked
+                    .common
+                    .entities
+                    .orbs
+                    .iter_mut()
+                    .find(|o| o.core.id == id)
+            })
             .ok_or(ExperienceOrbWriteError::Stale)
     }
 
@@ -1925,9 +1926,9 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .levels
                 .0
-                .parked_of(level.dimension_id())
+                .home_of(level.dimension_id())
                 .ok_or(LevelReadError::Stale)?
-                .lv
+                .common
                 .entities
                 .orbs
         };
@@ -2356,7 +2357,8 @@ impl crate::game::ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .parked_mobs(Dim::from_id(level.dimension_id()))
+                .home(Dim::from_id(level.dimension_id()))
+                .map(|l| &*l.common.entities.mobs)
         }
     }
 
