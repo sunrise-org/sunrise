@@ -2565,17 +2565,14 @@ impl crate::game::ServerGame<'_> {
         self.with_level_access_mode(lp, mode, f)
     }
 
-    pub(in crate::game) fn with_level_access_mode<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+    fn fill_level_access_scratch(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         mode: LevelAccessMode,
-        f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
-    ) -> R {
-        let darken = self.sky_darken(lp);
-        let (rain, thunder) = self.weather_levels(lp, 1.0);
-        let mut scratch = std::mem::take(&mut self.server.level_access_scratch);
+        scratch: &mut crate::game::server_side::LevelAccessScratch,
+    ) -> (Option<([f64; 3], [f64; 3])>, Option<PlayerCollision>, bool) {
         scratch.clear();
-        let (player_box, player_collision, has_building_boxes) = match mode {
+        match mode {
             LevelAccessMode::PlacementPreview | LevelAccessMode::ScheduledControl => {
                 (None, None, false)
             }
@@ -2738,7 +2735,20 @@ impl crate::game::ServerGame<'_> {
                 }
                 (player_box, player_collision, has_building_boxes)
             }
-        };
+        }
+    }
+
+    pub(in crate::game) fn with_level_access_mode<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mode: LevelAccessMode,
+        f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
+    ) -> R {
+        let darken = self.sky_darken(lp);
+        let (rain, thunder) = self.weather_levels(lp, 1.0);
+        let mut scratch = std::mem::take(&mut self.server.level_access_scratch);
+        let (player_box, player_collision, has_building_boxes) =
+            self.fill_level_access_scratch(lp, mode, &mut scratch);
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let dimension = lp.common.lv.dim().level();
             let rules = self.common.level_rules();
@@ -2916,17 +2926,35 @@ use sunrise_gameplay_common::game::tool_modification::ToolModificationGameExt1 a
 mod tests {
     use super::*;
 
-    #[derive(Debug, PartialEq)]
+    type Bits3 = [u64; 3];
+    type BitsBox = (Bits3, Bits3);
+
+    fn bits3(v: [f64; 3]) -> Bits3 {
+        [v[0].to_bits(), v[1].to_bits(), v[2].to_bits()]
+    }
+
+    fn bits_box(b: ([f64; 3], [f64; 3])) -> BitsBox {
+        (bits3(b.0), bits3(b.1))
+    }
+
+    fn bits_aabb(a: Aabb) -> BitsBox {
+        (
+            bits3(a.min_position().components()),
+            bits3(a.max_position().components()),
+        )
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
     struct LevelSnapshot {
-        player_box: Option<([f64; 3], [f64; 3])>,
+        player_box: Option<BitsBox>,
         main_hand_air_shared: Option<bool>,
-        cart_boxes: Vec<([f64; 3], [f64; 3])>,
-        arrow_boxes: Vec<([f64; 3], [f64; 3])>,
-        guest_boxes: Vec<([f64; 3], [f64; 3])>,
-        building_player_boxes: Option<Vec<([f64; 3], [f64; 3])>>,
-        fire_players: Vec<[f64; 3]>,
-        trigger_hooks: Vec<(Aabb, bool)>,
-        trigger_extras: Vec<Aabb>,
+        cart_boxes: Vec<BitsBox>,
+        arrow_boxes: Vec<BitsBox>,
+        guest_boxes: Vec<BitsBox>,
+        building_player_boxes: Option<Vec<BitsBox>>,
+        fire_players: Vec<Bits3>,
+        trigger_hooks: Vec<(BitsBox, bool)>,
+        trigger_extras: Vec<BitsBox>,
         open_containers: Vec<(i32, i32, i32)>,
         golem_chests: Vec<(i32, i32, i32)>,
         redstone_experiments: bool,
@@ -2934,32 +2962,242 @@ mod tests {
 
     fn capture(level: &GameLevel<'_>) -> LevelSnapshot {
         LevelSnapshot {
-            player_box: level.player_box,
+            player_box: level.player_box.map(bits_box),
             main_hand_air_shared: level
                 .player_collision
                 .as_ref()
                 .map(|c| Arc::ptr_eq(&c.main_hand_item, &sunrise_gameplay_common::game::AIR_ITEM)),
-            cart_boxes: level.cart_boxes.to_vec(),
-            arrow_boxes: level.arrow_boxes.to_vec(),
-            guest_boxes: level.guest_boxes.to_vec(),
-            building_player_boxes: level.building_player_boxes.map(<[_]>::to_vec),
-            fire_players: level.fire_players.to_vec(),
-            trigger_hooks: level.trigger_hooks.to_vec(),
-            trigger_extras: level.trigger_extras.to_vec(),
+            cart_boxes: level.cart_boxes.iter().copied().map(bits_box).collect(),
+            arrow_boxes: level.arrow_boxes.iter().copied().map(bits_box).collect(),
+            guest_boxes: level.guest_boxes.iter().copied().map(bits_box).collect(),
+            building_player_boxes: level
+                .building_player_boxes
+                .map(|slice| slice.iter().copied().map(bits_box).collect()),
+            fire_players: level.fire_players.iter().copied().map(bits3).collect(),
+            trigger_hooks: level
+                .trigger_hooks
+                .iter()
+                .map(|&(b, f)| (bits_aabb(b), f))
+                .collect(),
+            trigger_extras: level
+                .trigger_extras
+                .iter()
+                .copied()
+                .map(bits_aabb)
+                .collect(),
             open_containers: level.open_containers.to_vec(),
             golem_chests: level.golem_chests.to_vec(),
             redstone_experiments: level.redstone_experiments,
         }
     }
 
+    // Independent fresh-allocation oracle mirroring pre-scratch level-access inputs.
+    fn fresh_oracle(
+        game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
+        mode: LevelAccessMode,
+    ) -> LevelSnapshot {
+        let redstone_experiments = game.common.level.enabled_features.iter().any(|id| {
+            matches!(
+                id.as_str(),
+                "minecraft:redstone_experiments" | "redstone_experiments"
+            )
+        });
+        if mode != LevelAccessMode::Full {
+            return LevelSnapshot {
+                player_box: None,
+                main_hand_air_shared: None,
+                cart_boxes: Vec::new(),
+                arrow_boxes: Vec::new(),
+                guest_boxes: Vec::new(),
+                building_player_boxes: None,
+                fire_players: Vec::new(),
+                trigger_hooks: Vec::new(),
+                trigger_extras: Vec::new(),
+                open_containers: Vec::new(),
+                golem_chests: Vec::new(),
+                redstone_experiments,
+            };
+        }
+        let spectator = game.common.spectator(&lp.common);
+        let player_box = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .filter(|_| !spectator)
+            .map(|p| {
+                let w = f64::from(p.dimensions.width) / 2.0;
+                bits_box((
+                    [p.position.x - w, p.position.y, p.position.z - w],
+                    [
+                        p.position.x + w,
+                        p.position.y + f64::from(p.dimensions.height),
+                        p.position.z + w,
+                    ],
+                ))
+            });
+        let main_hand_air_shared = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .filter(|_| !spectator)
+            .map(|_| {
+                lp.common
+                    .pl
+                    .inventory
+                    .get(lp.common.pl.selected)
+                    .and_then(Option::as_ref)
+                    .is_none()
+            });
+        let cart_boxes = lp
+            .common
+            .lv
+            .entities
+            .carts
+            .iter()
+            .map(|c| {
+                let p = c.core.position;
+                bits_box((
+                    [p.x - 0.49, p.y, p.z - 0.49],
+                    [p.x + 0.49, p.y + 0.7, p.z + 0.49],
+                ))
+            })
+            .collect();
+        let arrow_boxes = lp
+            .common
+            .lv
+            .entities
+            .projectiles
+            .iter()
+            .filter(|p| p.arrow.is_some())
+            .map(|p| p.core.position)
+            .chain(
+                lp.common
+                    .lv
+                    .entities
+                    .tridents
+                    .iter()
+                    .map(|t| t.core.position),
+            )
+            .map(|at| bits_aabb(sunrise_sim::entities::arrows::arrow_bounds(at)))
+            .collect();
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &game.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let mut guest_boxes = Vec::new();
+        let mut fire_players: Vec<Bits3> = lp
+            .common
+            .pl
+            .player
+            .iter()
+            .filter(|_| !spectator)
+            .map(|p| bits3([p.position.x, p.position.y, p.position.z]))
+            .collect();
+        let mut trigger_hooks: Vec<(BitsBox, bool)> = lp
+            .common
+            .pl
+            .hook
+            .iter()
+            .map(|h| (bits_aabb(h.bounds()), h.applies_block_effects()))
+            .collect();
+        let mut open_containers = Vec::new();
+        if let Some(key) = lp.common.pl.container.filter(|_| !spectator) {
+            open_containers.push(key);
+            if let Some(other) = game.common.chest_other_half(&lp.common, key) {
+                open_containers.push(other);
+            }
+        }
+        if let Some(h) = game.server.lan.as_ref() {
+            let hub_level = lp.lv.hub_level();
+            for g in h
+                .hub
+                .guests
+                .simulation_iter()
+                .filter(|g| h.hub.here(hub_level, g))
+            {
+                if let Some(gr) = sunrise_sim::lan::GuestRead::of(g, &records) {
+                    if !gr.spectator() {
+                        let [x, y, z] = gr.position();
+                        fire_players.push(bits3([x, y, z]));
+                        if let Some(key) = gr.menu.as_ref().and_then(|m| m.pos) {
+                            open_containers.push(key);
+                            if let Some(other) = game.common.chest_other_half(&lp.common, key) {
+                                open_containers.push(other);
+                            }
+                        }
+                    }
+                    if gr.loaded && !gr.body.death.dead && !gr.spectator() {
+                        guest_boxes.push(bits_aabb(gr.bounds()));
+                        if let Some(hook) = game
+                            .server
+                            .players
+                            .get(g.player)
+                            .and_then(|r| r.common.hook.as_ref())
+                        {
+                            trigger_hooks
+                                .push((bits_aabb(hook.bounds()), hook.applies_block_effects()));
+                        }
+                    }
+                }
+            }
+        }
+        let building_player_boxes = game.server.players.actor_conn().map(|_| {
+            game.building_boxes(lp.common.lv.dim())
+                .map(bits_aabb)
+                .collect()
+        });
+        let trigger_extras = lp
+            .common
+            .lv
+            .entities
+            .bolts
+            .iter()
+            .map(|b| {
+                let at = Vec3::new(b.at[0], b.at[1], b.at[2]);
+                bits_aabb(Aabb::new(at, at))
+            })
+            .collect();
+        let mut golem_chests = Vec::new();
+        for &key in lp.common.lv.world.chest_openers.keys() {
+            golem_chests.push(key);
+            golem_chests.extend(game.common.chest_other_half(&lp.common, key));
+        }
+        LevelSnapshot {
+            player_box,
+            main_hand_air_shared,
+            cart_boxes,
+            arrow_boxes,
+            guest_boxes,
+            building_player_boxes,
+            fire_players,
+            trigger_hooks,
+            trigger_extras,
+            open_containers,
+            golem_chests,
+            redstone_experiments,
+        }
+    }
+
     #[test]
     #[ignore = "daily"]
     fn with_level_mode_matches_fresh_snapshots_and_reuses_scratch() {
-        use crate::game::native_entity_refs::tests::with_game;
-        use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
-        with_game(|game| {
+        use crate::game::server_side::native_guest_turn_tests::with_resident_guests;
+        use sunrise_gameplay_common::game::{
+            lightning_common::Bolt,
+            minecarts::{CartKind, Minecart},
+        };
+        use sunrise_sim::{
+            projectiles::{Projectile, ProjectileKind},
+            thrown_trident::ThrownTrident,
+        };
+        with_resident_guests(|game| {
             game.with_turn(|game, lp| {
-                let pos = Vec3::new(1.5, 64.0, 2.5);
+                // Populate every input list, including signed-zero coordinates, projectiles, hooks, bolts, and guests.
+                let pos = Vec3::new(1.5, 64.0, -0.0);
                 lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     pos,
@@ -2973,50 +3211,93 @@ mod tests {
                 lp.common.lv.entities.carts.push(Minecart::new(
                     1,
                     CartKind::Rideable,
-                    Vec3::new(3.5, 64.0, 4.5),
+                    Vec3::new(3.5, 64.0, -0.0),
                 ));
+                let arrow = Projectile::new(
+                    ProjectileKind::Arrow {
+                        base_damage: 2.0,
+                        critical: false,
+                        effect: None,
+                    },
+                    Vec3::new(2.0, 65.0, 3.0),
+                    None,
+                );
+                assert!(arrow.arrow.is_some());
+                lp.common.lv.entities.projectiles.push(arrow);
+                lp.common.lv.entities.tridents.push(ThrownTrident::remote(
+                    2,
+                    Vec3::new(4.0, 65.0, 5.0),
+                    0.0,
+                    0.0,
+                ));
+                let (bolt, _) = Bolt::new(3, [5.0, 64.0, 6.0], false);
+                lp.common.lv.entities.bolts.push(bolt);
+                // Mark guest 12 loaded so both loaded and unloaded guest paths are exercised.
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .update_guest(12, |g| g.loaded = true)
+                    .unwrap();
+                let rod = ItemStack {
+                    item: Arc::from("minecraft:fishing_rod"),
+                    count: 1,
+                    damage: 0,
+                    extra: None,
+                };
+                assert!(game.use_fishing_rod(lp, &rod));
+                game.as_player(lp, 12, |game, lp| {
+                    assert!(game.use_fishing_rod(lp, &rod));
+                })
+                .unwrap();
                 game.common.level.enabled_features = sunrise_sim::save::FeatureFlagIds::from(vec![
                     "minecraft:vanilla".to_owned(),
                     "minecraft:redstone_experiments".to_owned(),
                 ]);
 
-                // Compare a fresh-scratch entry against repeated warm entries in every mode.
-                for mode in [
+                // Exercise Full -> PlacementPreview -> ScheduledControl -> Full on one warm backing.
+                let sequence = [
                     LevelAccessMode::Full,
                     LevelAccessMode::PlacementPreview,
                     LevelAccessMode::ScheduledControl,
-                ] {
-                    game.server.level_access_scratch =
-                        crate::game::server_side::LevelAccessScratch::default();
-                    let fresh = game.with_level_mode(lp, mode, |_, level, _| capture(level));
-                    let warm = game.with_level_mode(lp, mode, |_, level, _| capture(level));
-                    assert_eq!(warm, fresh, "{mode:?}");
-                    assert!(fresh.redstone_experiments);
+                    LevelAccessMode::Full,
+                ];
+                for mode in sequence {
+                    let expected = fresh_oracle(game, lp, mode);
+                    let actual = game.with_level_mode(lp, mode, |_, level, _| capture(level));
+                    assert_eq!(actual, expected, "local actor {mode:?}");
                     if mode == LevelAccessMode::Full {
-                        assert_eq!(fresh.main_hand_air_shared, Some(true));
-                        assert_eq!(fresh.cart_boxes.len(), 1);
-                        assert_eq!(fresh.fire_players, vec![[1.5, 64.0, 2.5]]);
-                        assert_eq!(fresh.open_containers, vec![(4, 64, 4)]);
-                        assert_eq!(fresh.golem_chests, vec![(6, 64, 6)]);
-                    } else {
-                        assert!(fresh.player_box.is_none());
-                        assert!(fresh.cart_boxes.is_empty());
-                        assert!(fresh.fire_players.is_empty());
-                        assert!(fresh.open_containers.is_empty());
-                        assert!(fresh.golem_chests.is_empty());
+                        assert!(!actual.guest_boxes.is_empty());
+                        assert_eq!(actual.arrow_boxes.len(), 2);
+                        assert_eq!(actual.trigger_hooks.len(), 2);
+                        assert_eq!(actual.trigger_extras.len(), 1);
+                        assert_eq!(actual.cart_boxes.len(), 1);
+                        assert!(actual.fire_players.len() >= 2);
                     }
                 }
+                // Exercise guest-actor turns so building_player_boxes is populated and verified.
+                game.as_player(lp, 12, |game, lp| {
+                    for mode in sequence {
+                        let expected = fresh_oracle(game, lp, mode);
+                        let actual = game.with_level_mode(lp, mode, |_, level, _| capture(level));
+                        assert_eq!(actual, expected, "guest actor {mode:?}");
+                        if mode == LevelAccessMode::Full {
+                            assert!(actual.building_player_boxes.is_some());
+                        }
+                    }
+                })
+                .unwrap();
 
-                // Warm up Full mode, then pin zero extra allocations vs ScheduledControl.
-                game.with_level_access_mode(lp, LevelAccessMode::Full, |_, _, _| ());
+                // Pin exact zero allocations for the warmed scratch fill on populated inputs.
                 let _ = Arc::clone(&sunrise_gameplay_common::game::AIR_ITEM);
-                let ((), baseline_allocs) = sunrise_threads::allocation_count::measure(|| {
-                    game.with_level_access_mode(lp, LevelAccessMode::ScheduledControl, |_, _, _| ())
+                let mut scratch = std::mem::take(&mut game.server.level_access_scratch);
+                let _ = game.fill_level_access_scratch(lp, LevelAccessMode::Full, &mut scratch);
+                let (_, fill_allocs) = sunrise_threads::allocation_count::measure(|| {
+                    game.fill_level_access_scratch(lp, LevelAccessMode::Full, &mut scratch)
                 });
-                let ((), full_allocs) = sunrise_threads::allocation_count::measure(|| {
-                    game.with_level_access_mode(lp, LevelAccessMode::Full, |_, _, _| ())
-                });
-                assert_eq!(full_allocs, baseline_allocs);
+                assert_eq!(fill_allocs, 0);
+                game.server.level_access_scratch = scratch;
 
                 // Unwind inside the closure restores warm scratch cleanly for the next entry.
                 let cap_before = game.server.level_access_scratch.cart_boxes.capacity();
@@ -3031,7 +3312,7 @@ mod tests {
                 assert!(game.server.level_access_scratch.cart_boxes.capacity() >= cap_before);
                 let after =
                     game.with_level_mode(lp, LevelAccessMode::Full, |_, level, _| capture(level));
-                assert_eq!(after.cart_boxes.len(), 1);
+                assert_eq!(after, fresh_oracle(game, lp, LevelAccessMode::Full));
             });
         });
     }

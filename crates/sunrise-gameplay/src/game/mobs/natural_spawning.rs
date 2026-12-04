@@ -439,7 +439,19 @@ impl SearchPlayers {
             .iter()
             .filter(|p| !p.spectator)
             .map(|p| [p.position.x, p.position.y, p.position.z]);
-        if !self.nearest.iter().copied().eq(positions.clone()) {
+        let same_bits = |a: [f64; 3], b: [f64; 3]| {
+            a[0].to_bits() == b[0].to_bits()
+                && a[1].to_bits() == b[1].to_bits()
+                && a[2].to_bits() == b[2].to_bits()
+        };
+        if self.nearest.len() != positions.clone().count()
+            || !self
+                .nearest
+                .iter()
+                .copied()
+                .zip(positions.clone())
+                .all(|(a, b)| same_bits(a, b))
+        {
             self.nearest.clear();
             self.nearest.extend(positions);
             self.squares.take();
@@ -1971,7 +1983,9 @@ impl<'a> crate::game::ServerGame<'a> {
         let mut players = self.server.level_players_scratch.take();
         self.fill_level_players(lp, &mut players);
         // Fake players (mods' bots) do not anchor natural spawning.
-        if let Some(h) = self.server.lan.as_ref() {
+        if let Some(h) = self.server.lan.as_ref()
+            && h.hub.guests.iter().any(|g| g.is_fake())
+        {
             players.retain(|p| !h.hub.guests.iter().any(|g| g.is_fake() && g.uuid == p.uuid));
         }
         if players.is_empty() {
@@ -4986,16 +5000,30 @@ mod tests {
                 }));
                 assert!(panicked.is_err());
 
-                let after = game.at_ref(lp).with_natural_level(|level| {
-                    let players: Vec<_> = level
-                        .players()
-                        .iter()
-                        .map(|p| (p.position, p.creative, p.spectator))
-                        .collect();
-                    let near = level.alive_player_near(4.5, 64.0, 6.5, 8.0);
-                    (players, near)
-                });
-                assert_eq!(after, before);
+                // Retained SearchPlayers backing allocates nothing on the next entry after unwind.
+                let (after, post_unwind_allocs) =
+                    sunrise_threads::allocation_count::measure(|| {
+                        game.at_ref(lp).with_natural_level(|level| {
+                            let first = &level.players()[0];
+                            let near = level.alive_player_near(4.5, 64.0, 6.5, 8.0);
+                            ((first.position, first.creative, first.spectator), near)
+                        })
+                    });
+                assert_eq!(post_unwind_allocs, 0);
+                assert_eq!((vec![after.0], after.1), before);
+
+                // Signed-zero coordinate transitions must refresh cached nearest_player_positions bits.
+                lp.common.pl.player.as_mut().unwrap().position = Vec3::new(0.0, 64.0, 0.0);
+                let pos_zero_bits = game
+                    .at_ref(lp)
+                    .with_natural_level(|level| level.nearest_player_positions()[0][0].to_bits());
+                assert_eq!(pos_zero_bits, 0.0_f64.to_bits());
+                lp.common.pl.player.as_mut().unwrap().position = Vec3::new(-0.0, 64.0, 0.0);
+                let neg_zero_bits = game
+                    .at_ref(lp)
+                    .with_natural_level(|level| level.nearest_player_positions()[0][0].to_bits());
+                assert_eq!(neg_zero_bits, (-0.0_f64).to_bits());
+                lp.common.pl.player.as_mut().unwrap().position = pos;
 
                 // Non-position metadata edits must be visible on the next refresh.
                 lp.common.pl.mode = sunrise_command::args::GameMode::Creative;

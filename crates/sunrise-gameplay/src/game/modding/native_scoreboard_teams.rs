@@ -506,7 +506,7 @@ mod tests {
                 );
                 assert_eq!(first_team, [red]);
                 assert_eq!(
-                    red.name(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.name(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Some("red")
                 );
                 let mut unexpected_visits = 0;
@@ -516,7 +516,7 @@ mod tests {
                 };
                 assert_eq!(
                     red.visit_members(
-                        &crate::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &crate::game::server_side::ServerAtRef { g: game, lp },
                         &mut count
                     ),
                     Ok(ControlFlow::Continue(()))
@@ -524,15 +524,15 @@ mod tests {
 
                 // Vanilla's defaults, then every option, through to the board.
                 assert_eq!(
-                    red.display_name(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.display_name(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Ok(text("red"))
                 );
                 assert_eq!(
-                    red.color(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.color(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Ok(None)
                 );
                 assert_eq!(
-                    red.friendly_fire(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.friendly_fire(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Some(true)
                 );
                 assert_eq!(
@@ -596,23 +596,23 @@ mod tests {
                     CollisionRule::PushOwnTeam
                 ));
                 assert_eq!(
-                    red.color(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.color(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Ok(Some(TeamColor::Red))
                 );
                 assert_eq!(
-                    red.prefix(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.prefix(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Ok(text("[R] "))
                 );
                 assert_eq!(
-                    red.suffix(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.suffix(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Ok(text(" *"))
                 );
                 assert_eq!(
-                    red.display_name(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.display_name(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Ok(text("Reds"))
                 );
                 assert_eq!(
-                    red.friendly_fire(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.friendly_fire(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Some(false)
                 );
                 assert_eq!(
@@ -671,7 +671,7 @@ mod tests {
                         let mut names = Vec::new();
                         assert_eq!(
                             red.visit_members(
-                                &crate::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                                &crate::game::server_side::ServerAtRef { g: game, lp },
                                 &mut |name| {
                                     names.push(name.to_owned());
                                     ControlFlow::Continue(())
@@ -703,7 +703,7 @@ mod tests {
                 let mut first = Vec::new();
                 assert_eq!(
                     red.visit_members(
-                        &crate::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &crate::game::server_side::ServerAtRef { g: game, lp },
                         &mut |name| {
                             first.push(name.to_owned());
                             ControlFlow::Break(())
@@ -766,7 +766,7 @@ mod tests {
                 game.ui.registries.permission = 4;
                 assert!(game.run_command(lp, "team modify red color blue"));
                 assert_eq!(
-                    red.color(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.color(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Ok(Some(TeamColor::Blue))
                 );
                 assert!(game.run_command(lp, "team join red guest1"));
@@ -796,11 +796,11 @@ mod tests {
                 let red_again = game.team("red").unwrap();
                 assert_ne!(red_again, red);
                 assert_eq!(
-                    red.name(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red.name(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     None
                 );
                 assert_eq!(
-                    red_again.color(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red_again.color(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Ok(Some(TeamColor::Blue))
                 );
 
@@ -817,17 +817,16 @@ mod tests {
                 .unwrap();
                 assert_ne!(renamed, red_again);
                 assert_eq!(
-                    red_again.name(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red_again.name(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     None
                 );
                 assert_eq!(
-                    red_again
-                        .display_name(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    red_again.display_name(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     Err(TeamError::Stale)
                 );
                 assert_eq!(
                     red_again.visit_members(
-                        &crate::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                        &crate::game::server_side::ServerAtRef { g: game, lp },
                         &mut count
                     ),
                     Err(TeamMembersReadError::Stale)
@@ -848,7 +847,7 @@ mod tests {
                 // The command's removal makes a handle stale the same way.
                 assert!(game.run_command(lp, "team remove red"));
                 assert_eq!(
-                    renamed.name(&crate::game::server_side::ServerAtRef { g: game, lp: &*lp }),
+                    renamed.name(&crate::game::server_side::ServerAtRef { g: game, lp }),
                     None
                 );
 

@@ -404,15 +404,23 @@ impl crate::game::ServerGame<'_> {
                     break;
                 }
             }
-            self.ensure_stateful_entity_table(lp);
-            self.common
-                .res
-                .behaviours()
-                .scheduled_finish(&mut lp.common.lv.block_ticks, fluids);
-            self.server_after_with_level(lp);
+            self.finish_scheduled_ticks(lp, fluids);
             laps.lap(name);
         }
         Ok(())
+    }
+
+    fn finish_scheduled_ticks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        fluids: bool,
+    ) {
+        self.ensure_stateful_entity_table(lp);
+        self.common
+            .res
+            .behaviours()
+            .scheduled_finish(&mut lp.common.lv.block_ticks, fluids);
+        self.server_after_with_level(lp);
     }
 }
 
@@ -581,11 +589,40 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn tick_scheduled_preserves_stateful_table_and_spill_drain_on_empty_queue() {
-        use crate::game::native_entity_refs::tests::with_game;
+        use crate::game::native_entity_refs::tests::{
+            prepare_entity_ticking_neighborhood, with_game,
+        };
+        use sunrise_core::{
+            position::{BlockPos, ChunkPos},
+            ticks::{TickError, TickPriority},
+        };
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.spill.0.orbs.push(([1.5, 64.0, 1.5], 5, 1));
+                // Schedule a due block tick so `tick_scheduled` exercises the production finish path.
+                let pos = BlockPos::new(1, 64, 1);
+                let stone_state = game
+                    .common
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                let stone_block = game.common.res.behaviours().block(stone_state);
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                game.level_set(lp, [pos.x, pos.y, pos.z], stone_state)
+                    .unwrap();
+                lp.common.lv.block_ticks.schedule_block(
+                    game.common.level_data.game_time,
+                    pos,
+                    stone_block,
+                    0,
+                    TickPriority::Normal,
+                );
                 game.tick_scheduled(lp).unwrap();
+                assert_eq!(
+                    lp.common.lv.block_ticks.blocks.finish_tick(),
+                    Err(TickError::NotCollecting)
+                );
                 assert!(
                     lp.common
                         .lv
@@ -593,17 +630,37 @@ mod tests {
                         .block_entities
                         .has_stateful_entity_table()
                 );
+
+                // Exercise `finish_scheduled_ticks` directly while collecting with a live spill orb.
+                lp.common
+                    .lv
+                    .block_ticks
+                    .blocks
+                    .begin_tick(game.common.level_data.game_time, 65536, |_| true)
+                    .unwrap();
+                game.server.spill.0.orbs.push(([1.5, 64.0, 1.5], 5, 1));
+                game.finish_scheduled_ticks(lp, false);
+                assert_eq!(
+                    lp.common.lv.block_ticks.blocks.finish_tick(),
+                    Err(TickError::NotCollecting)
+                );
                 assert!(game.server.spill.0.orbs.is_empty());
                 assert!(!lp.common.lv.entities.orbs.is_empty());
-                // `scheduled_finish` runs without constructing a `GameLevel` and allocates nothing.
+
+                // Warmed finish path with an active collecting cycle and no spills allocates zero.
+                lp.common
+                    .lv
+                    .block_ticks
+                    .blocks
+                    .begin_tick(game.common.level_data.game_time, 65536, |_| true)
+                    .unwrap();
                 let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
-                    game.ensure_stateful_entity_table(lp);
-                    game.common
-                        .res
-                        .behaviours()
-                        .scheduled_finish(&mut lp.common.lv.block_ticks, false);
-                    game.server_after_with_level(lp);
+                    game.finish_scheduled_ticks(lp, false);
                 });
+                assert_eq!(
+                    lp.common.lv.block_ticks.blocks.finish_tick(),
+                    Err(TickError::NotCollecting)
+                );
                 assert_eq!(allocs, 0);
             });
         });
