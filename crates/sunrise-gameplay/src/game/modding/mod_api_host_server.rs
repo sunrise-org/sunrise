@@ -64,6 +64,7 @@ impl ServerGame<'_> {
     }
 
     /// Object ownership for persistence cleanup, never a level-query membership set.
+    #[cfg(test)]
     pub(in crate::game::server_side) fn retained_entity_ids(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -77,16 +78,18 @@ impl ServerGame<'_> {
     /// while any entity has some. Only those entities are looked at, and
     /// nothing else of the entities' memory changes.
     pub fn prune_entity_attachments(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let alive = self.retained_entity_ids(lp);
-        let gone: Vec<u32> = lp
-            .common
-            .lv
-            .persist
-            .uuids
-            .keys()
-            .copied()
-            .filter(|id| self.common.entity_attachments.contains_key(id) && !alive.contains(id))
-            .collect();
+        if self.common.entity_attachments.is_empty() {
+            return;
+        }
+        let mut gone = Vec::new();
+        for &id in self.common.entity_attachments.keys() {
+            if lp.common.lv.persist.uuids.contains_key(&id)
+                && !lp.common.lv.persist.off_level.contains_key(&id)
+                && !self.attachment_entity_exists(lp, id)
+            {
+                gone.push(id);
+            }
+        }
         for id in gone {
             self.common
                 .forget_entity_initialization(&mut lp.common, mod_api::Holder::Entity(id));
@@ -394,3 +397,93 @@ use sunrise_gameplay_common::game::side_ops::modapi::ModapiSideGameExt as _;
 use sunrise_gameplay_common::game::entity_initialization_common::EntityInitializationCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "daily"]
+    fn prune_entity_attachments_walks_attachments_with_zero_alloc_when_none_pruned() {
+        use crate::game::native_entity_refs::tests::with_resident_game;
+        use sunrise_core::geometry::Vec3;
+        use sunrise_gameplay_common::game::creatures::SpawnSite;
+        use sunrise_gameplay_common::game::entity_memory::OffLevel;
+        use sunrise_items::items::ItemStack;
+
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                game.spawn_item(
+                    lp,
+                    ItemStack::new("minecraft:stone", 1),
+                    [2.5, 64.0, 2.5],
+                    [0.0; 3],
+                    20,
+                );
+                let live_item = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                let live_mob = game
+                    .spawn_mob(
+                        lp,
+                        "minecraft:pig",
+                        [4.5, 64.0, 4.5],
+                        true,
+                        SpawnSite::Plain,
+                    )
+                    .unwrap();
+                let off_level_id = 900_001;
+                let parked_dim_id = 900_002;
+                let despawned_id = 900_003;
+
+                lp.common.lv.persist.uuids.insert(live_item, [0, 0, 0, 1]);
+                lp.common.lv.persist.uuids.insert(live_mob, [0, 0, 0, 2]);
+                lp.common
+                    .lv
+                    .persist
+                    .uuids
+                    .insert(off_level_id, [0, 0, 0, 3]);
+                lp.common.lv.persist.off_level.insert(
+                    off_level_id,
+                    OffLevel::Boat(sunrise_gameplay_common::game::boats_common::Boat::new(
+                        off_level_id,
+                        "oak".into(),
+                        Vec3::ZERO,
+                        0.0,
+                    )),
+                );
+                for id in [live_item, live_mob, off_level_id, parked_dim_id] {
+                    game.common.entity_attachments.entry(id).or_default();
+                }
+
+                // Warm the residency journal drain, then verify zero allocations when nothing is pruned.
+                game.prune_entity_attachments(lp);
+                let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+                    game.prune_entity_attachments(lp);
+                });
+                assert_eq!(allocs, 0);
+                for id in [live_item, live_mob, off_level_id, parked_dim_id] {
+                    assert!(game.common.entity_attachments.contains_key(&id));
+                }
+
+                // Add a despawned entity present in this level's UUID table and verify exact parity with retained_entity_ids.
+                lp.common
+                    .lv
+                    .persist
+                    .uuids
+                    .insert(despawned_id, [0, 0, 0, 4]);
+                game.common
+                    .entity_attachments
+                    .entry(despawned_id)
+                    .or_default();
+                let retained = game.retained_entity_ids(lp);
+                assert!(retained.contains(&live_item));
+                assert!(retained.contains(&live_mob));
+                assert!(retained.contains(&off_level_id));
+                assert!(!retained.contains(&despawned_id));
+
+                game.prune_entity_attachments(lp);
+                assert!(!game.common.entity_attachments.contains_key(&despawned_id));
+                for id in [live_item, live_mob, off_level_id, parked_dim_id] {
+                    assert!(game.common.entity_attachments.contains_key(&id));
+                }
+            });
+        });
+    }
+}

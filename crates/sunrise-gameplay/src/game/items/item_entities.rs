@@ -164,7 +164,14 @@ impl crate::game::ServerGame<'_> {
             ) {
                 continue;
             }
-            if tell_pre || (told && update_hook) {
+            if tell_pre
+                || (told
+                    && update_hook
+                    && mod_api::__private::item_listens(
+                        mod_api::HookId::OnEntityItemUpdate,
+                        &items[i].stack.item,
+                    ))
+            {
                 let (id, join) = (items[i].core.id, items[i].core.join);
                 let given = self.give_items_back(lp, items, pass, i, round, |game, lp, round| {
                     if lp
@@ -659,6 +666,8 @@ impl crate::game::ServerGame<'_> {
             &mut native_ticks::TickRound,
         ),
     ) -> GivenBack {
+        #[cfg(test)]
+        GIVE_ITEMS_BACK_CALLS.set(GIVE_ITEMS_BACK_CALLS.get() + 1);
         let (id, join) = (items[i].core.id, items[i].core.join);
         let same_rows = lp.common.lv.entities.dropped.is_empty();
         let compacted = pass.any_removed;
@@ -1657,6 +1666,11 @@ use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
 
 #[cfg(test)]
+thread_local! {
+    static GIVE_ITEMS_BACK_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1709,5 +1723,231 @@ mod tests {
             scratch.clear();
         });
         assert_eq!(allocs, 0);
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn item_update_hook_skips_pre_give_items_back_for_unhooked_items() {
+        use crate::game::native_entity_refs::tests::with_resident_game;
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        struct EmeraldUpdate(Arc<AtomicUsize>);
+        #[mod_api::sunrise_part]
+        impl mod_api::ItemPart for EmeraldUpdate {
+            fn on_entity_item_update(
+                &self,
+                _: &mut mod_api::OnEntityItemUpdateEvent<'_>,
+            ) -> mod_api::Flow {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                mod_api::Flow::Continue
+            }
+        }
+
+        struct PostOnlyMod(Arc<AtomicUsize>);
+        #[mod_api::__subscriptions]
+        impl mod_api::Hooks for PostOnlyMod {
+            fn entity_tick_post(
+                &self,
+                _: mod_api::HostSide<'_>,
+                _: &mut mod_api::EntityTickPostEvent<'_>,
+            ) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        struct PostAndUpdateMod {
+            post: Arc<AtomicUsize>,
+            update: Arc<AtomicUsize>,
+        }
+        #[mod_api::__subscriptions]
+        impl mod_api::Hooks for PostAndUpdateMod {
+            fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+                let emerald = r.item_key("minecraft:emerald");
+                r.item_part(emerald, EmeraldUpdate(self.update.clone()));
+            }
+            fn entity_tick_post(
+                &self,
+                _: mod_api::HostSide<'_>,
+                _: &mut mod_api::EntityTickPostEvent<'_>,
+            ) {
+                self.post.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        struct PrePostAndUpdateMod {
+            pre: Arc<AtomicUsize>,
+            post: Arc<AtomicUsize>,
+            update: Arc<AtomicUsize>,
+        }
+        #[mod_api::__subscriptions]
+        impl mod_api::Hooks for PrePostAndUpdateMod {
+            fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+                let emerald = r.item_key("minecraft:emerald");
+                r.item_part(emerald, EmeraldUpdate(self.update.clone()));
+            }
+            fn entity_tick_pre(
+                &self,
+                _: mod_api::HostSide<'_>,
+                _: &mut mod_api::EntityTickPreEvent<'_>,
+            ) -> mod_api::Flow {
+                self.pre.fetch_add(1, Ordering::Relaxed);
+                mod_api::Flow::Continue
+            }
+            fn entity_tick_post(
+                &self,
+                _: mod_api::HostSide<'_>,
+                _: &mut mod_api::EntityTickPostEvent<'_>,
+            ) {
+                self.post.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        let seed_floor_and_items = |game: &mut crate::game::ServerGame<'_>,
+                                    lp: &mut crate::game::server_side::ServerTurn,
+                                    stones: usize,
+                                    with_emerald: bool| {
+            let stone = game
+                .common
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            for x in 0..16 {
+                for z in 0..16 {
+                    lp.common.lv.world.set(x, 63, z, stone).unwrap();
+                }
+            }
+            lp.common.lv.entities.dropped.clear();
+            for n in 0..stones {
+                let x = f64::from((n % 4) as i32 * 3) + 1.5;
+                let z = f64::from((n / 4) as i32 * 3) + 1.5;
+                game.spawn_item(
+                    lp,
+                    ItemStack::new("minecraft:stone", 1),
+                    [x, 64.0, z],
+                    [0.0; 3],
+                    20,
+                );
+            }
+            if with_emerald {
+                game.spawn_item(
+                    lp,
+                    ItemStack::new("minecraft:emerald", 1),
+                    [14.5, 64.0, 14.5],
+                    [0.0; 3],
+                    20,
+                );
+            }
+            game.server.ticked_entities_through = game.server.next_entity;
+        };
+
+        // Baseline: Post-only mod on 16 vanilla drops.
+        let post_only_calls = Arc::new(AtomicUsize::new(0));
+        let post_only_mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+            "item_post_only",
+            Box::new(PostOnlyMod(post_only_calls.clone())),
+        )]
+        .into();
+        let (baseline_give_backs, baseline_allocs) =
+            mod_platform::testing::with_mods(post_only_mods.clone(), || {
+                sunrise_gameplay_common::game::api_values::install_parts(&post_only_mods).unwrap();
+                let mut result = (0, 0);
+                with_resident_game(|game| {
+                    game.with_turn(|game, lp| {
+                        seed_floor_and_items(game, lp, 16, false);
+                        game.tick_items(lp);
+                        post_only_calls.store(0, Ordering::Relaxed);
+                        GIVE_ITEMS_BACK_CALLS.set(0);
+                        let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+                            game.tick_items(lp);
+                        });
+                        assert_eq!(post_only_calls.load(Ordering::Relaxed), 16);
+                        result = (GIVE_ITEMS_BACK_CALLS.get(), allocs);
+                    });
+                });
+                result
+            });
+        assert_eq!(baseline_give_backs, 16);
+
+        // Post + OnEntityItemUpdate for emerald: vanilla drops skip Pre give_items_back with no extra allocs.
+        let post_calls = Arc::new(AtomicUsize::new(0));
+        let update_calls = Arc::new(AtomicUsize::new(0));
+        let hooked_mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+            "item_post_and_update",
+            Box::new(PostAndUpdateMod {
+                post: post_calls.clone(),
+                update: update_calls.clone(),
+            }),
+        )]
+        .into();
+        mod_platform::testing::with_mods(hooked_mods.clone(), || {
+            sunrise_gameplay_common::game::api_values::install_parts(&hooked_mods).unwrap();
+            with_resident_game(|game| {
+                game.with_turn(|game, lp| {
+                    seed_floor_and_items(game, lp, 16, false);
+                    game.tick_items(lp);
+                    post_calls.store(0, Ordering::Relaxed);
+                    update_calls.store(0, Ordering::Relaxed);
+                    GIVE_ITEMS_BACK_CALLS.set(0);
+                    let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+                        game.tick_items(lp);
+                    });
+                    assert_eq!(update_calls.load(Ordering::Relaxed), 0);
+                    assert_eq!(post_calls.load(Ordering::Relaxed), 16);
+                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), baseline_give_backs);
+                    assert!(
+                        allocs <= baseline_allocs,
+                        "expected no extra allocations on skipped vanilla items: {allocs} > {baseline_allocs}"
+                    );
+
+                    // Adding one emerald drop runs give_items_back once for its update plus all 17 Posts.
+                    seed_floor_and_items(game, lp, 16, true);
+                    game.tick_items(lp);
+                    post_calls.store(0, Ordering::Relaxed);
+                    update_calls.store(0, Ordering::Relaxed);
+                    GIVE_ITEMS_BACK_CALLS.set(0);
+                    game.tick_items(lp);
+                    assert_eq!(update_calls.load(Ordering::Relaxed), 1);
+                    assert_eq!(post_calls.load(Ordering::Relaxed), 17);
+                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), 18);
+                });
+            });
+        });
+
+        // With EntityTickPre subscribed, Pre hand-back still runs for every item alongside emerald's update.
+        let pre_calls = Arc::new(AtomicUsize::new(0));
+        let post_calls = Arc::new(AtomicUsize::new(0));
+        let update_calls = Arc::new(AtomicUsize::new(0));
+        let pre_mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+            "item_pre_post_and_update",
+            Box::new(PrePostAndUpdateMod {
+                pre: pre_calls.clone(),
+                post: post_calls.clone(),
+                update: update_calls.clone(),
+            }),
+        )]
+        .into();
+        mod_platform::testing::with_mods(pre_mods.clone(), || {
+            sunrise_gameplay_common::game::api_values::install_parts(&pre_mods).unwrap();
+            with_resident_game(|game| {
+                game.with_turn(|game, lp| {
+                    seed_floor_and_items(game, lp, 2, true);
+                    game.tick_items(lp);
+                    pre_calls.store(0, Ordering::Relaxed);
+                    post_calls.store(0, Ordering::Relaxed);
+                    update_calls.store(0, Ordering::Relaxed);
+                    GIVE_ITEMS_BACK_CALLS.set(0);
+                    game.tick_items(lp);
+                    assert_eq!(pre_calls.load(Ordering::Relaxed), 3);
+                    assert_eq!(update_calls.load(Ordering::Relaxed), 1);
+                    assert_eq!(post_calls.load(Ordering::Relaxed), 3);
+                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), 6);
+                });
+            });
+        });
     }
 }

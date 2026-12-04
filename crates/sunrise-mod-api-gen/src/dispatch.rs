@@ -1273,10 +1273,9 @@ pub(super) fn emit<'a>(
                     paired_hands,
                     hook_id,
                     scoped.is_some(),
-                    hook.scope.as_ref().and_then(|scope| match scope.kind {
-                        PartKind::Block => Some(scope.key.as_str()),
-                        _ => None,
-                    }),
+                    hook.scope
+                        .as_ref()
+                        .and_then(|scope| part_scope_for(scope, &args, observer_routed)),
                     observer_routed,
                     &surfaces,
                     match hook.stack_count {
@@ -2633,6 +2632,47 @@ fn reply_list(ty: &Type) -> Option<ListReply> {
     })
 }
 
+#[derive(Clone, Copy)]
+enum CrossingScope<'a> {
+    Block(&'a str),
+    ItemStack(&'a str),
+    ItemStackView(&'a str),
+    ItemKey(&'a str),
+    ItemId(&'a str),
+    BlockEntityBlock(&'a str),
+    BlockEntityDataView(&'a str),
+}
+
+fn part_scope_for<'a>(
+    scope: &'a crate::catalog::PartScope,
+    args: &[(String, &Type)],
+    observer_routed: bool,
+) -> Option<CrossingScope<'a>> {
+    let key = scope.key.as_str();
+    let (_, ty) = args.iter().find(|(arg, _)| arg == key)?;
+    let key_type = ty.to_token_stream().to_string().replace("mod_api :: ", "");
+    match (scope.kind, key_type.as_str()) {
+        (PartKind::Block, "BlockState") => Some(CrossingScope::Block(key)),
+        _ if observer_routed => None,
+        (PartKind::Item, "& ItemStack") | (PartKind::Item, "& mut ItemStack") => {
+            if contains_boundary(ty, &["ItemStack"]) {
+                Some(CrossingScope::ItemStack(key))
+            } else {
+                Some(CrossingScope::ItemStackView(key))
+            }
+        }
+        (PartKind::Item, "ItemStackView < '_ >") => Some(CrossingScope::ItemStackView(key)),
+        (PartKind::Item, "ItemKey") => Some(CrossingScope::ItemKey(key)),
+        (PartKind::Item, "& str") => Some(CrossingScope::ItemId(key)),
+        (PartKind::BlockEntity, "& str") => Some(CrossingScope::BlockEntityBlock(key)),
+        (PartKind::BlockEntity, "BlockEntityDataView < '_ >")
+        | (PartKind::BlockEntity, "& ModBlockEntity") => {
+            Some(CrossingScope::BlockEntityDataView(key))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 fn stack_crossing_routed(
     args: &[(String, &Type)],
@@ -2641,7 +2681,7 @@ fn stack_crossing_routed(
     paired_hands: bool,
     hook_id: &str,
     scoped: bool,
-    block_scope: Option<&str>,
+    part_scope: Option<CrossingScope<'_>>,
     observer_routed: bool,
     surfaces: &std::collections::HashMap<&str, String>,
     trim_count_output: Option<&str>,
@@ -2658,7 +2698,7 @@ fn stack_crossing_routed(
         paired_hands,
         hook_id,
         scoped,
-        block_scope,
+        part_scope,
         observer_routed,
         surfaces,
         trim_count_output,
@@ -2673,7 +2713,7 @@ fn stack_crossing_for(
     paired_hands: bool,
     hook_id: &str,
     scoped: bool,
-    block_scope: Option<&str>,
+    part_scope: Option<CrossingScope<'_>>,
     observer_routed: bool,
     surfaces: &std::collections::HashMap<&str, String>,
     trim_count_output: Option<&str>,
@@ -2690,13 +2730,57 @@ fn stack_crossing_for(
     let guard = if scoped { "has_part_hook" } else { "listened" };
     let mut before =
         format!("if !mod_api::__private::{guard}(mod_api::HookId::{hook_id}) {{ return; }} ");
-    if let Some(key) = block_scope {
-        let source_route = if observer_routed {
-            "observer.is_none() && "
-        } else {
-            ""
-        };
-        before.push_str(&format!("if {source_route}!{common}::game::api_values::block_state::block_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "));
+    let unchecked_non_comparable_writeback = !checked
+        && parameters.iter().any(|(name, ty)| {
+            !surfaces.contains_key(name.as_str())
+                && !matches!(ty, Type::Reference(r) if matches!(&*r.elem, Type::TraitObject(_)))
+                && !contains_boundary(ty, &["InsideEffects"])
+                && mutable_pointee(ty).is_some()
+                && boundary_kind(ty).is_some()
+                && !contains_boundary(ty, &["ItemStack"])
+        });
+    match part_scope {
+        Some(CrossingScope::Block(key)) => {
+            let source_route = if observer_routed {
+                "observer.is_none() && "
+            } else {
+                ""
+            };
+            before.push_str(&format!(
+                "if {source_route}!{common}::game::api_values::block_state::block_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "
+            ));
+        }
+        Some(CrossingScope::ItemStack(key)) if !unchecked_non_comparable_writeback => {
+            before.push_str(&format!(
+                "if !mod_api::__private::item_listens(mod_api::HookId::{hook_id}, &{key}.item) {{ return; }} "
+            ));
+        }
+        Some(CrossingScope::ItemStackView(key)) if !unchecked_non_comparable_writeback => {
+            before.push_str(&format!(
+                "if !mod_api::__private::item_key_listens(mod_api::HookId::{hook_id}, {key}.item()) {{ return; }} "
+            ));
+        }
+        Some(CrossingScope::ItemKey(key)) if !unchecked_non_comparable_writeback => {
+            before.push_str(&format!(
+                "if !mod_api::__private::item_key_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "
+            ));
+        }
+        Some(CrossingScope::ItemId(key)) if !unchecked_non_comparable_writeback => {
+            before.push_str(&format!(
+                "if !mod_api::__private::item_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "
+            ));
+        }
+        Some(CrossingScope::BlockEntityBlock(key)) if !unchecked_non_comparable_writeback => {
+            before.push_str(&format!(
+                "if !mod_api::__private::block_entity_block_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "
+            ));
+        }
+        Some(CrossingScope::BlockEntityDataView(key)) if !unchecked_non_comparable_writeback => {
+            before.push_str(&format!(
+                "if !mod_api::__private::block_entity_type_listens(mod_api::HookId::{hook_id}, {key}.id()) {{ return; }} "
+            ));
+        }
+        _ => {}
     }
     // A list only projects a value if the listener requests that element.
     before.push_str(&format!("use {common}::game::api_values::TryIntoApi; "));
@@ -2929,7 +3013,7 @@ mod stack_crossing_tests {
             false,
             "Proof",
             true,
-            Some("state"),
+            Some(CrossingScope::Block("state")),
             false,
             &Default::default(),
             None,
@@ -3382,6 +3466,204 @@ fn main() {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn item_and_block_entity_scopes_emit_per_key_guards_before_conversion() {
+        let stack: Type = syn::parse_quote!(&ItemStack);
+        let stack_view: Type = syn::parse_quote!(mod_api::ItemStackView<'_>);
+        let item_key: Type = syn::parse_quote!(ItemKey);
+        let str_ty: Type = syn::parse_quote!(&str);
+        let remainder: Type = syn::parse_quote!(&mut Option<ItemStack>);
+        let state: Type = syn::parse_quote!(BlockState);
+        let be_view: Type = syn::parse_quote!(BlockEntityDataView<'_>);
+        let amount: Type = syn::parse_quote!(&mut i32);
+        let text: Type = syn::parse_quote!(&mut Text);
+
+        let item_stack = stack_crossing_routed(
+            &[("stack".into(), &stack), ("amount".into(), &amount)],
+            None,
+            true,
+            false,
+            "DamageItem",
+            true,
+            part_scope_for(
+                &crate::catalog::PartScope {
+                    kind: PartKind::Item,
+                    key: "stack".into(),
+                },
+                &[("stack".into(), &stack)],
+                false,
+            ),
+            false,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        let guard = item_stack
+            .before
+            .find("if !mod_api::__private::item_listens(mod_api::HookId::DamageItem, &stack.item) { return; }")
+            .expect("item stack guard");
+        let conv = item_stack.before.find("stack.try_into_api()").unwrap();
+        assert!(guard < conv);
+
+        let crafting = stack_crossing_routed(
+            &[
+                ("stack".into(), &stack_view),
+                ("remainder".into(), &remainder),
+            ],
+            None,
+            true,
+            false,
+            "CraftingRemainder",
+            true,
+            part_scope_for(
+                &crate::catalog::PartScope {
+                    kind: PartKind::Item,
+                    key: "stack".into(),
+                },
+                &[("stack".into(), &stack_view)],
+                false,
+            ),
+            false,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        let guard = crafting
+            .before
+            .find("if !mod_api::__private::item_key_listens(mod_api::HookId::CraftingRemainder, stack.item()) { return; }")
+            .expect("crafting remainder typed view key guard");
+        let conv = crafting.before.find("remainder.try_into_api()").unwrap();
+        assert!(guard < conv);
+
+        let by_key = stack_crossing_routed(
+            &[("item".into(), &item_key), ("remainder".into(), &remainder)],
+            None,
+            true,
+            false,
+            "ByItemKey",
+            true,
+            part_scope_for(
+                &crate::catalog::PartScope {
+                    kind: PartKind::Item,
+                    key: "item".into(),
+                },
+                &[("item".into(), &item_key)],
+                false,
+            ),
+            false,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        assert!(
+            by_key
+                .before
+                .find("if !mod_api::__private::item_key_listens(mod_api::HookId::ByItemKey, item) { return; }")
+                .unwrap()
+                < by_key.before.find("remainder.try_into_api()").unwrap()
+        );
+
+        let by_id = stack_crossing_routed(
+            &[("item".into(), &str_ty), ("remainder".into(), &remainder)],
+            None,
+            true,
+            false,
+            "ByItemId",
+            true,
+            part_scope_for(
+                &crate::catalog::PartScope {
+                    kind: PartKind::Item,
+                    key: "item".into(),
+                },
+                &[("item".into(), &str_ty)],
+                false,
+            ),
+            false,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        assert!(
+            by_id
+                .before
+                .find("if !mod_api::__private::item_listens(mod_api::HookId::ByItemId, item) { return; }")
+                .unwrap()
+                < by_id.before.find("remainder.try_into_api()").unwrap()
+        );
+
+        let be_block = stack_crossing_routed(
+            &[("block".into(), &str_ty), ("state".into(), &state)],
+            None,
+            true,
+            false,
+            "BlockEntity",
+            true,
+            part_scope_for(
+                &crate::catalog::PartScope {
+                    kind: PartKind::BlockEntity,
+                    key: "block".into(),
+                },
+                &[("block".into(), &str_ty), ("state".into(), &state)],
+                false,
+            ),
+            false,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        assert!(
+            be_block
+                .before
+                .find("if !mod_api::__private::block_entity_block_listens(mod_api::HookId::BlockEntity, block) { return; }")
+                .unwrap()
+                < be_block.before.find("state.try_into_api()").unwrap()
+        );
+
+        let be_type = stack_crossing_routed(
+            &[("state".into(), &state), ("entity".into(), &be_view)],
+            None,
+            true,
+            false,
+            "PreRemoveSideEffects",
+            true,
+            part_scope_for(
+                &crate::catalog::PartScope {
+                    kind: PartKind::BlockEntity,
+                    key: "entity".into(),
+                },
+                &[("state".into(), &state), ("entity".into(), &be_view)],
+                false,
+            ),
+            false,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        assert!(
+            be_type
+                .before
+                .find("if !mod_api::__private::block_entity_type_listens(mod_api::HookId::PreRemoveSideEffects, entity.id()) { return; }")
+                .unwrap()
+                < be_type.before.find("state.try_into_api()").unwrap()
+        );
+
+        // Unchecked non-comparable mutable boundary replies fall through without a per-key skip.
+        let unchecked_text = stack_crossing_routed(
+            &[("stack".into(), &stack), ("name".into(), &text)],
+            None,
+            false,
+            false,
+            "HighlightTip",
+            true,
+            Some(CrossingScope::ItemStack("stack")),
+            false,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        assert!(!unchecked_text.before.contains("item_listens"));
     }
 }
 
@@ -4057,6 +4339,132 @@ fn main() {{ game::run(); }}
         assert!(
             compact.contains("table.item_key(super::content::registry_keys::item_key(part_key))")
         );
+    }
+
+    #[test]
+    fn generated_fire_wrappers_guard_item_and_block_entity_routes_before_conversion() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let fire = super::super::game_fire_source(&root).unwrap();
+        let file = syn::parse_file(&fire).unwrap();
+        let body_of = |fn_name: &str| -> String {
+            fn find_fn(items: &[syn::Item], target: &str) -> Option<String> {
+                for item in items {
+                    match item {
+                        syn::Item::Fn(f) if f.sig.ident == target => {
+                            return Some(f.block.to_token_stream().to_string());
+                        }
+                        syn::Item::Impl(imp) => {
+                            for impl_item in &imp.items {
+                                if let syn::ImplItem::Fn(f) = impl_item
+                                    && f.sig.ident == target
+                                {
+                                    return Some(f.block.to_token_stream().to_string());
+                                }
+                            }
+                        }
+                        syn::Item::Trait(tr) => {
+                            for trait_item in &tr.items {
+                                if let syn::TraitItem::Fn(f) = trait_item
+                                    && f.sig.ident == target
+                                    && let Some(block) = &f.default
+                                {
+                                    return Some(block.to_token_stream().to_string());
+                                }
+                            }
+                        }
+                        syn::Item::Mod(module) => {
+                            if let Some((_, inner)) = &module.content
+                                && let Some(found) = find_fn(inner, target)
+                            {
+                                return Some(found);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                None
+            }
+            find_fn(&file.items, fn_name)
+                .unwrap_or_else(|| panic!("missing generated {fn_name}"))
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect()
+        };
+
+        for (fn_name, expected_guard) in [
+            (
+                "fire_makes_piglins_neutral",
+                "if!mod_api::__private::item_listens(mod_api::HookId::MakesPiglinsNeutral,&stack.item){return;}",
+            ),
+            (
+                "fire_apply_enchantments",
+                "if!mod_api::__private::item_listens(mod_api::HookId::ApplyEnchantments,&stack.item){return;}",
+            ),
+            (
+                "fire_damage_item",
+                "if!mod_api::__private::item_listens(mod_api::HookId::DamageItem,&stack.item){return;}",
+            ),
+            (
+                "fire_dispense_item",
+                "if!mod_api::__private::item_listens(mod_api::HookId::DispenseItem,&stack.item){return;}",
+            ),
+            (
+                "fire_empty_contents",
+                "if!mod_api::__private::item_listens(mod_api::HookId::EmptyContents,&stack.item){return;}",
+            ),
+            (
+                "fire_is_not_replaceable_by_pick_action",
+                "if!mod_api::__private::item_listens(mod_api::HookId::IsNotReplaceableByPickAction,&stack.item){return;}",
+            ),
+            (
+                "fire_is_primary_item_for",
+                "if!mod_api::__private::item_listens(mod_api::HookId::IsPrimaryItemFor,&stack.item){return;}",
+            ),
+            (
+                "fire_item_destroyed",
+                "if!mod_api::__private::item_listens(mod_api::HookId::ItemDestroyed,&stack.item){return;}",
+            ),
+            (
+                "fire_on_block_placed_by",
+                "if!mod_api::__private::item_listens(mod_api::HookId::OnBlockPlacedBy,&stack.item){return;}",
+            ),
+            (
+                "fire_on_dropped_by_player",
+                "if!mod_api::__private::item_listens(mod_api::HookId::OnDroppedByPlayer,&stack.item){return;}",
+            ),
+            (
+                "fire_xp_repair_ratio",
+                "if!mod_api::__private::item_listens(mod_api::HookId::XpRepairRatio,&stack.item){return;}",
+            ),
+            (
+                "fire_placement_context",
+                "if!mod_api::__private::item_listens(mod_api::HookId::PlacementContext,&stack.item){return;}",
+            ),
+            (
+                "fire_crafting_remainder",
+                "if!mod_api::__private::item_key_listens(mod_api::HookId::CraftingRemainder,stack.item()){return;}",
+            ),
+            (
+                "fire_block_entity",
+                "if!mod_api::__private::block_entity_block_listens(mod_api::HookId::BlockEntity,block){return;}",
+            ),
+            (
+                "fire_pre_remove_side_effects",
+                "if!mod_api::__private::block_entity_type_listens(mod_api::HookId::PreRemoveSideEffects,entity.id()){return;}",
+            ),
+        ] {
+            let body = body_of(fn_name);
+            let guard_at = body
+                .find(expected_guard)
+                .unwrap_or_else(|| panic!("{fn_name} missing guard {expected_guard}: {body}"));
+            let conv_at = body
+                .find(".try_into_api()")
+                .unwrap_or_else(|| panic!("{fn_name} missing try_into_api: {body}"));
+            assert!(
+                guard_at < conv_at,
+                "{fn_name} guard must precede try_into_api: {body}"
+            );
+        }
     }
 }
 fn contains_boundary(ty: &Type, names: &[&str]) -> bool {

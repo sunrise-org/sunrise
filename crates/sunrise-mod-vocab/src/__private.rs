@@ -164,6 +164,26 @@ pub fn mods_switched() -> u64 {
     crate::runtime::mods_switched()
 }
 
+/// Identity of the active mod and part tables plus the mod-switch revision, for hook-mask caches.
+// no wire: process-local hook table identity, never crosses the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HookTableKey {
+    mods_ptr: usize,
+    parts_ptr: usize,
+    switched: u64,
+}
+
+/// Current identity of the active mod and part tables and switch revision.
+pub fn hook_table_key() -> HookTableKey {
+    HookTableKey {
+        mods_ptr: crate::runtime::installed().map_or(0, |p| std::ptr::from_ref(p) as usize),
+        parts_ptr: crate::parts::installed().map_or(0, |p| std::ptr::from_ref(p) as usize),
+        switched: crate::runtime::mods_switched(),
+    }
+}
+
+pub use crate::parts::item_key_listens;
+
 /// Whether an installed mod subscribes to `hook`.
 pub fn listened(hook: HookId) -> bool {
     crate::listened(hook)

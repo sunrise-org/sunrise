@@ -196,6 +196,81 @@ impl<T> Drop for RemainingActions<'_, T> {
     }
 }
 
+/// Cached raw registration predicates for server `MobWorld` construction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MobHookMask(u16);
+
+impl MobHookMask {
+    const MOB_HOOKS: u16 = 1 << 0;
+    const GOAL_HOST: u16 = 1 << 1;
+    const ANIMAL_TAME: u16 = 1 << 2;
+    const LIVING_DESTROY_BLOCK: u16 = 1 << 3;
+    const BABY_SPAWN: u16 = 1 << 4;
+
+    pub fn poll() -> Self {
+        let mut bits = 0u16;
+        if [
+            mod_api::HookId::EndermanAnger,
+            mod_api::HookId::GazeDisguise,
+            mod_api::HookId::EntityMobGriefing,
+            mod_api::HookId::LivingVisibility,
+            mod_api::HookId::LivingChangeTarget,
+        ]
+        .into_iter()
+        .any(mod_api::__private::listened)
+            || [
+                mod_api::HookId::CanEntityDestroy,
+                mod_api::HookId::BlockPathType,
+                mod_api::HookId::AdjacentBlockPathType,
+            ]
+            .into_iter()
+            .any(mod_api::__private::has_scoped_hook)
+        {
+            bits |= Self::MOB_HOOKS;
+        }
+        if [
+            mod_api::HookId::RegisterGoals,
+            mod_api::HookId::RegisterBehaviors,
+        ]
+        .into_iter()
+        .any(mod_api::__private::has_scoped_hook)
+            || mod_api::__private::listened(mod_api::HookId::LivingChangeTarget)
+        {
+            bits |= Self::GOAL_HOST;
+        }
+        if mod_api::__private::listened(mod_api::HookId::AnimalTame) {
+            bits |= Self::ANIMAL_TAME;
+        }
+        if mod_api::__private::listened(mod_api::HookId::LivingDestroyBlock) {
+            bits |= Self::LIVING_DESTROY_BLOCK;
+        }
+        if mod_api::__private::listened(mod_api::HookId::BabyEntitySpawn) {
+            bits |= Self::BABY_SPAWN;
+        }
+        Self(bits)
+    }
+
+    pub const fn mob_hooks(self) -> bool {
+        self.0 & Self::MOB_HOOKS != 0
+    }
+
+    pub const fn goal_host(self) -> bool {
+        self.0 & Self::GOAL_HOST != 0
+    }
+
+    pub const fn animal_tame(self) -> bool {
+        self.0 & Self::ANIMAL_TAME != 0
+    }
+
+    pub const fn living_destroy_block(self) -> bool {
+        self.0 & Self::LIVING_DESTROY_BLOCK != 0
+    }
+
+    pub const fn baby_spawn(self) -> bool {
+        self.0 & Self::BABY_SPAWN != 0
+    }
+}
+
 /// Mob-system state owned by the game.
 #[derive(Default)]
 pub struct Creatures {
@@ -238,6 +313,23 @@ pub struct Creatures {
     /// True while `ask_level_sound` is running `play_level_sound_at_*` listeners so sounds emitted
     /// from inside a listener are not re-dispatched to level-sound hooks.
     pub asking_level_sound: bool,
+    /// Cached raw mob-world hook subscription bits keyed by the active hook tables.
+    pub mob_hook_mask: std::cell::Cell<Option<(mod_api::__private::HookTableKey, MobHookMask)>>,
+}
+
+impl Creatures {
+    /// Returns the cached raw mob-world hook mask, recomputing when the active hook tables change.
+    pub fn mob_hook_mask(&self) -> MobHookMask {
+        let key = mod_api::__private::hook_table_key();
+        if let Some((cached_key, mask)) = self.mob_hook_mask.get()
+            && cached_key == key
+        {
+            return mask;
+        }
+        let mask = MobHookMask::poll();
+        self.mob_hook_mask.set(Some((key, mask)));
+        mask
+    }
 }
 /// `Projectile.isPickable`: a projectile in `#minecraft:redirectable_projectile`
 /// (a ghast's fireball and both wind charges) is pickable, so another
@@ -1027,3 +1119,155 @@ use crate::game::tables::GameItems as _;
 use crate::game::weather::WeatherGameExt as _;
 
 use crate::game::pick_ray::PickRayGameExt1 as _;
+
+#[cfg(test)]
+mod mob_hook_mask_tests {
+    use super::*;
+
+    struct PathPart;
+    #[mod_api::sunrise_part]
+    impl mod_api::BlockPart for PathPart {
+        fn block_path_type(
+            &self,
+            _: &dyn mod_api::LevelHost,
+            _: &mut mod_api::BlockPathTypeEvent,
+        ) -> Option<mod_api::PathType> {
+            None
+        }
+    }
+
+    struct GoalPart;
+    #[mod_api::sunrise_part]
+    impl mod_api::EntityPart for GoalPart {
+        fn register_goals(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            _: &mut mod_api::RegisterGoalsEvent<'_, '_>,
+        ) {
+        }
+    }
+
+    struct FullHooksMod;
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for FullHooksMod {
+        fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+            let stone = r.block_key("minecraft:stone");
+            r.block_part(stone, PathPart);
+            r.entity_part("minecraft:zombie", GoalPart);
+        }
+        fn animal_tame(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            _: &mut mod_api::AnimalTameEvent<'_>,
+        ) -> mod_api::Flow {
+            mod_api::Flow::Continue
+        }
+        fn living_destroy_block(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            _: &mut mod_api::LivingDestroyBlockEvent<'_>,
+        ) -> mod_api::Flow {
+            mod_api::Flow::Continue
+        }
+        fn baby_entity_spawn(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            _: &mut mod_api::BabyEntitySpawnEvent<'_>,
+        ) -> mod_api::Flow {
+            mod_api::Flow::Continue
+        }
+    }
+
+    struct TargetOnlyMod;
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for TargetOnlyMod {
+        fn living_change_target(
+            &self,
+            _: &dyn mod_api::Host,
+            _: &mut mod_api::LivingChangeTargetEvent<'_>,
+        ) -> mod_api::Flow {
+            mod_api::Flow::Continue
+        }
+    }
+
+    #[test]
+    fn mob_hook_mask_cache_invalidates_on_table_and_switch_changes() {
+        let creatures = Creatures::default();
+        let empty: mod_api::Mods = Vec::new().into();
+        mod_platform::testing::with_mods(empty, || {
+            mod_platform::__private::part_tests::install_parts_fixture(&[]).unwrap();
+            let baseline = creatures.mob_hook_mask();
+            assert_eq!(baseline, MobHookMask::poll());
+            assert!(!baseline.mob_hooks());
+            assert!(!baseline.goal_host());
+            assert!(!baseline.animal_tame());
+            assert!(!baseline.living_destroy_block());
+            assert!(!baseline.baby_spawn());
+            let initial_key = creatures.mob_hook_mask.get().unwrap().0;
+            assert_eq!(creatures.mob_hook_mask(), baseline);
+
+            let full: mod_api::Mods = vec![mod_api::ModEntry::new(
+                "mob_mask_full",
+                Box::new(FullHooksMod),
+            )]
+            .into();
+            mod_platform::testing::with_mods(full.clone(), || {
+                // Mods table swapped before parts installation: direct hooks refresh immediately.
+                let before_parts = creatures.mob_hook_mask();
+                assert_eq!(before_parts, MobHookMask::poll());
+                assert!(!before_parts.mob_hooks());
+                assert!(!before_parts.goal_host());
+                assert!(before_parts.animal_tame());
+                assert!(before_parts.living_destroy_block());
+                assert!(before_parts.baby_spawn());
+                let mods_only_key = creatures.mob_hook_mask.get().unwrap().0;
+                assert_ne!(mods_only_key, initial_key);
+
+                // Parts table swap refreshes scoped hooks even with the same mods table.
+                mod_platform::__private::part_tests::install_parts_fixture(&full).unwrap();
+                let with_parts = creatures.mob_hook_mask();
+                assert_eq!(with_parts, MobHookMask::poll());
+                assert!(with_parts.mob_hooks());
+                assert!(with_parts.goal_host());
+                assert!(with_parts.animal_tame());
+                assert!(with_parts.living_destroy_block());
+                assert!(with_parts.baby_spawn());
+                let with_parts_key = creatures.mob_hook_mask.get().unwrap().0;
+                assert_ne!(with_parts_key, mods_only_key);
+
+                // Switching a mod bumps `mods_switched()` and invalidates the cached key.
+                assert!(mod_api::__private::set_mod_enabled("mob_mask_full", false));
+                let after_disable = creatures.mob_hook_mask();
+                assert_eq!(after_disable, MobHookMask::poll());
+                let disabled_key = creatures.mob_hook_mask.get().unwrap().0;
+                assert_ne!(disabled_key, with_parts_key);
+
+                assert!(mod_api::__private::set_mod_enabled("mob_mask_full", true));
+                let after_enable = creatures.mob_hook_mask();
+                assert_eq!(after_enable, MobHookMask::poll());
+                assert_ne!(creatures.mob_hook_mask.get().unwrap().0, disabled_key);
+            });
+
+            // Restoring an empty parts table and switching to a target-only mod updates both bits.
+            mod_platform::__private::part_tests::install_parts_fixture(&[]).unwrap();
+            let target_only: mod_api::Mods = vec![mod_api::ModEntry::new(
+                "mob_mask_target",
+                Box::new(TargetOnlyMod),
+            )]
+            .into();
+            mod_platform::testing::with_mods(target_only, || {
+                let target_mask = creatures.mob_hook_mask();
+                assert_eq!(target_mask, MobHookMask::poll());
+                assert!(target_mask.mob_hooks());
+                assert!(target_mask.goal_host());
+                assert!(!target_mask.animal_tame());
+                assert!(!target_mask.living_destroy_block());
+                assert!(!target_mask.baby_spawn());
+            });
+
+            let restored = creatures.mob_hook_mask();
+            assert_eq!(restored, MobHookMask::poll());
+            assert_eq!(restored, baseline);
+        });
+    }
+}

@@ -71,6 +71,8 @@ impl<'a, 'g> crate::game::server_side::ServerAtRef<'a, 'g> {
     {
         let (g, lp) = (self.g, self.lp);
         lp.common.lv.world.enable_path_type_cache();
+        let authoritative = g.native_authoritative();
+        let hooks = g.common.creatures.mob_hook_mask();
         g.mob_world_base_with(
             lp,
             others,
@@ -84,38 +86,13 @@ impl<'a, 'g> crate::game::server_side::ServerAtRef<'a, 'g> {
                 teams: g.mob_teams_arc(lp),
                 lid_openers: &lp.lv.lid_openers,
                 mod_effects: Some(self),
-                mob_hooks: (g.native_authoritative()
-                    && ([
-                        mod_api::HookId::EndermanAnger,
-                        mod_api::HookId::GazeDisguise,
-                        mod_api::HookId::EntityMobGriefing,
-                        mod_api::HookId::LivingVisibility,
-                        mod_api::HookId::LivingChangeTarget,
-                    ]
-                    .into_iter()
-                    .any(mod_api::__private::listened)
-                        || [
-                            mod_api::HookId::CanEntityDestroy,
-                            mod_api::HookId::BlockPathType,
-                            mod_api::HookId::AdjacentBlockPathType,
-                        ]
-                        .into_iter()
-                        .any(mod_api::__private::has_scoped_hook)))
-                .then_some(self as &dyn sunrise_sim::mobs::MobHooks),
-                goal_host: (g.native_authoritative()
-                    && ([
-                        mod_api::HookId::RegisterGoals,
-                        mod_api::HookId::RegisterBehaviors,
-                    ]
-                    .into_iter()
-                    .any(mod_api::__private::has_scoped_hook)
-                        || mod_api::__private::listened(mod_api::HookId::LivingChangeTarget)))
-                .then_some(self as &dyn sunrise_sim::mobs::part_goals::GoalHost),
-                asks_animal_tame: mod_api::__private::listened(mod_api::HookId::AnimalTame),
-                asks_living_destroy_block: mod_api::__private::listened(
-                    mod_api::HookId::LivingDestroyBlock,
-                ),
-                asks_baby_spawn: mod_api::__private::listened(mod_api::HookId::BabyEntitySpawn),
+                mob_hooks: (authoritative && hooks.mob_hooks())
+                    .then_some(self as &dyn sunrise_sim::mobs::MobHooks),
+                goal_host: (authoritative && hooks.goal_host())
+                    .then_some(self as &dyn sunrise_sim::mobs::part_goals::GoalHost),
+                asks_animal_tame: hooks.animal_tame(),
+                asks_living_destroy_block: hooks.living_destroy_block(),
+                asks_baby_spawn: hooks.baby_spawn(),
                 // Server owns entity UUIDs so warden away suspects resolve here.
                 who_lookup: Some(self),
                 // First player in the level: a server has no player of its own.
