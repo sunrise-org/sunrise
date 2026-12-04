@@ -11,15 +11,17 @@ fn sent(target: Option<u32>) -> Vec<(u8, i32, Value)> {
     let hub = meta_hub_with(SyncData::empty());
     let mut frog = fixture_mob("minecraft:frog");
     frog.extra.frog.tongue_target = target;
-    let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-    mob_meta(&frog, &hub, None, 0, &mut meta, &mut defaults);
-    let default = defaults.iter().find(|(index, _, _)| *index == 19);
+    let mut state = sunrise_sim::lan::entity::EntityState::default();
+    mob_meta(&frog, &hub, None, 0, &mut state);
+    let default = state.find_default_by_index(19);
     assert_eq!(
         default,
-        Some(&(19, serializer::OPTIONAL_UNSIGNED_INT, Value::Id(0))),
+        Some((19, serializer::OPTIONAL_UNSIGNED_INT, Value::Id(0))),
         "absent tongue target default must be 0"
     );
-    meta.into_iter()
+    state
+        .meta
+        .into_iter()
         .filter(|(index, _, _)| *index == 19)
         .collect()
 }

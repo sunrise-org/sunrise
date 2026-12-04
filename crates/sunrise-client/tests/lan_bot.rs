@@ -1148,6 +1148,8 @@ fn guests_see_each_other_and_the_world_entities() {
         meta: Vec::new(),
         display: None,
         forced_meta: [0; 4],
+        static_defaults: &[],
+        copy_defaults: Vec::new(),
         defaults: Vec::new(),
         equipment: Vec::new(),
         attributes: Vec::new(),

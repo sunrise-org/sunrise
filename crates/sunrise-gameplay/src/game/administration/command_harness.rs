@@ -533,19 +533,20 @@ impl ServerGame<'_> {
                             .as_ref()
                             .ok_or("anger state: no connected hub")?
                             .hub;
-                        let (mut meta, mut defaults) = (Vec::new(), Vec::new());
+                        let mut state = sunrise_sim::lan::entity::EntityState::default();
                         sunrise_gameplay_common::game::lan_mob_metadata::mob_meta(
                             m,
                             hub,
                             None,
                             g.level_data.game_time,
-                            &mut meta,
-                            &mut defaults,
+                            &mut state,
                         );
-                        let entry = meta
+                        let entry = state
+                            .meta
                             .iter()
                             .find(|e| e.0 == index)
-                            .or_else(|| defaults.iter().find(|e| e.0 == index))
+                            .cloned()
+                            .or_else(|| state.find_default_by_index(index))
                             .ok_or("anger state: metadata entry/default absent")?;
                         if entry.1 != sunrise_protocol::entity_data::serializer::LONG {
                             return Err("anger state: metadata serializer is not LONG".into());

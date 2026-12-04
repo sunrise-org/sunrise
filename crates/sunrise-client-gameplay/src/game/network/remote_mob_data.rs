@@ -800,11 +800,12 @@ pub mod tests {
             server.air = air;
             server.ticks_frozen = frozen;
             state.meta.clear();
+            state.copy_defaults.clear();
             state.defaults.clear();
             sunrise_gameplay_common::game::lan_mob_metadata::mob_freeze_meta(
                 &server,
                 &mut state.meta,
-                &mut state.defaults,
+                &mut state.copy_defaults,
             );
             let mut packets = Vec::new();
             level.tick(
@@ -992,11 +993,12 @@ pub mod tests {
         for &on in sequence {
             set(&mut server, on);
             state.meta.clear();
+            state.copy_defaults.clear();
             state.defaults.clear();
             sunrise_gameplay_common::game::lan_mob_metadata::mob_raider_meta(
                 &server,
                 &mut state.meta,
-                &mut state.defaults,
+                &mut state.copy_defaults,
             );
             let mut packets = Vec::new();
             level.tick(

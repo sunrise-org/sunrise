@@ -32,16 +32,10 @@ fn a_sulfur_cube_sends_its_fuse_at_19_and_from_bucket_at_20() {
     let mut cube = Mob::new(1, kind, at, 0.0);
     let hub = super::tests::meta_hub("SulfurCubeMetaTest");
     let meta_of = |m: &Mob| {
-        let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-        sunrise_gameplay_common::game::lan_mob_metadata::mob_meta(
-            m,
-            &hub,
-            None,
-            0,
-            &mut meta,
-            &mut defaults,
-        );
-        (meta, defaults)
+        let mut state = sunrise_sim::lan::entity::EntityState::default();
+        sunrise_gameplay_common::game::lan_mob_metadata::mob_meta(m, &hub, None, 0, &mut state);
+        let defaults = state.all_defaults();
+        (state.meta, defaults)
     };
 
     // A fresh cube: both entries are at their defaults.
@@ -120,16 +114,10 @@ pub(in crate::game::server_side) fn run_a_loaded_sulfur_cube_fuse_matches_the_pi
             .collect();
     let hub = super::tests::meta_hub("SulfurCubeFuseTest");
     let meta_of = |m: &Mob| {
-        let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-        sunrise_gameplay_common::game::lan_mob_metadata::mob_meta(
-            m,
-            &hub,
-            None,
-            0,
-            &mut meta,
-            &mut defaults,
-        );
-        (meta, defaults)
+        let mut state = sunrise_sim::lan::entity::EntityState::default();
+        sunrise_gameplay_common::game::lan_mob_metadata::mob_meta(m, &hub, None, 0, &mut state);
+        let defaults = state.all_defaults();
+        (state.meta, defaults)
     };
     let max_fuse = |meta: &[(u8, i32, Value)]| match meta.iter().find(|e| e.0 == 19) {
         Some((_, _, Value::Int(v))) => v.to_string(),

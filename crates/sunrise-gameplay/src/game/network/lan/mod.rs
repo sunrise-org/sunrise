@@ -96,6 +96,8 @@ pub struct LanHost {
     pub(in crate::game) states_next_entity: Option<u32>,
     /// Last tick's states of the idle mobs and items (game/network/lan_idle.rs).
     pub(in crate::game) idle_states: super::lan_idle::IdleStates,
+    /// Per-snapshot movement-speed lookup scratch, reused across ticks.
+    pub(in crate::game) speeds: super::lan_attributes::SpeedByType,
 }
 
 impl crate::game::ServerGame<'_> {
@@ -484,6 +486,7 @@ impl crate::game::ServerGame<'_> {
             sleep_ignored: Default::default(),
             states_next_entity: None,
             idle_states: Default::default(),
+            speeds: Default::default(),
         });
         self.start_audio_capture();
         Ok(())
@@ -1304,7 +1307,13 @@ impl crate::game::ServerGame<'_> {
     ) {
         let mut laps = sunrise_level::spans::laps();
         out.clear();
-        let mut speeds = super::lan_attributes::SpeedByType::default();
+        let mut speeds = self
+            .server
+            .lan
+            .as_mut()
+            .map(|host| std::mem::take(&mut host.speeds))
+            .unwrap_or_default();
+        speeds.clear();
         if mod_api::__private::listened(mod_api::HookId::EffectParticleModification) {
             self.lan_effect_particles(lp);
         }
@@ -1387,6 +1396,10 @@ impl crate::game::ServerGame<'_> {
                 return;
             };
             mob_equipment(m, &mut host.hub, &mut e.equipment);
+        }
+        speeds.clear();
+        if let Some(host) = self.server.lan.as_mut() {
+            host.speeds = speeds;
         }
         laps.lap("lan_states_mobs");
         for d in lp
@@ -3994,6 +4007,7 @@ impl LanHost {
             sleep_ignored: Default::default(),
             states_next_entity: None,
             idle_states: Default::default(),
+            speeds: Default::default(),
         }
     }
 }
@@ -4009,7 +4023,7 @@ mod admission_tests;
 #[cfg(any(test, feature = "parity-fixtures"))]
 pub(in crate::game) mod tests {
     #[cfg(test)]
-    use super::{EventTimings, Hub, OFFHAND_SLOT, living_flags};
+    use super::{EntityState, EventTimings, Hub, OFFHAND_SLOT, living_flags};
     #[cfg(test)]
     use sunrise_gameplay_common::game::lan_mob_metadata::{mob_freeze_meta, mob_meta};
     #[cfg(test)]
@@ -5152,9 +5166,10 @@ pub(in crate::game) mod tests {
 
     #[cfg(test)]
     fn freeze_meta(m: &Mob) -> (Vec<(u8, i32, Value)>, Vec<(u8, i32, Value)>) {
-        let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-        mob_freeze_meta(m, &mut meta, &mut defaults);
-        (meta, defaults)
+        let mut state = EntityState::default();
+        mob_freeze_meta(m, &mut state.meta, &mut state.copy_defaults);
+        let defaults = state.all_defaults();
+        (state.meta, defaults)
     }
 
     /// Entity.setTicksFrozen can go negative; index 7 must carry it. Index 1
@@ -5196,9 +5211,10 @@ pub(in crate::game) mod tests {
         };
         let hub = meta_hub("RaiderMetaTest");
         let meta_of = |m: &Mob| {
-            let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-            mob_meta(m, &hub, None, 0, &mut meta, &mut defaults);
-            (meta, defaults)
+            let mut state = EntityState::default();
+            mob_meta(m, &hub, None, 0, &mut state);
+            let defaults = state.all_defaults();
+            (state.meta, defaults)
         };
 
         let (meta, defaults) = meta_of(&pillager);
@@ -5220,9 +5236,10 @@ pub(in crate::game) mod tests {
         let mut enderman = mob_of("minecraft:enderman").expect("prepared mob types");
         let hub = meta_hub("EndermanTargetMetaTest");
         let metadata = |m: &Mob| {
-            let (mut values, mut defaults) = (Vec::new(), Vec::new());
-            mob_meta(m, &hub, None, 0, &mut values, &mut defaults);
-            (values, defaults)
+            let mut state = EntityState::default();
+            mob_meta(m, &hub, None, 0, &mut state);
+            let defaults = state.all_defaults();
+            (state.meta, defaults)
         };
         enderman.extra.flag2 = true;
         enderman.set_target(Some(sunrise_sim::mobs::Who::Mob(2)));
@@ -5254,9 +5271,10 @@ pub(in crate::game) mod tests {
             0.0,
         );
         let meta_of = |m: &Mob| {
-            let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-            mob_meta(m, &hub, None, 0, &mut meta, &mut defaults);
-            (meta, defaults)
+            let mut state = EntityState::default();
+            mob_meta(m, &hub, None, 0, &mut state);
+            let defaults = state.all_defaults();
+            (state.meta, defaults)
         };
         let count = |index| (index, serializer::INT, Value::Int(0));
 
@@ -5303,9 +5321,10 @@ pub(in crate::game) mod tests {
                         .iter()
                         .find(|m| m.core.id == 12)
                         .unwrap();
-                    let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-                    mob_meta(m, &hub, None, 0, &mut meta, &mut defaults);
-                    (meta, defaults)
+                    let mut state = EntityState::default();
+                    mob_meta(m, &hub, None, 0, &mut state);
+                    let defaults = state.all_defaults();
+                    (state.meta, defaults)
                 };
                 assert!(
                     mob.set_custom_name(&mut game.at(lp), Some(mod_api::Text::literal("Grumbles")))
@@ -5345,9 +5364,10 @@ pub(in crate::game) mod tests {
             0.0,
         );
         let metadata = |mob: &Mob| {
-            let (mut entries, mut defaults) = (Vec::new(), Vec::new());
-            mob_meta(mob, &hub, None, 0, &mut entries, &mut defaults);
-            entries
+            let mut state = EntityState::default();
+            mob_meta(mob, &hub, None, 0, &mut state);
+            state
+                .meta
                 .into_iter()
                 .find(|(_, serializer, _)| *serializer == serializer::VILLAGER_DATA)
         };
@@ -5372,9 +5392,10 @@ pub(in crate::game) mod tests {
             m.extra.age = -24000;
             // The same health: the ghoul's own maximum is 40, the zombie's 20.
             m.health = 10.0;
-            let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-            mob_meta(&m, &hub, None, 0, &mut meta, &mut defaults);
-            (meta, defaults)
+            let mut state = EntityState::default();
+            mob_meta(&m, &hub, None, 0, &mut state);
+            let defaults = state.all_defaults();
+            (state.meta, defaults)
         };
         for (template, id) in [
             ("minecraft:zombie", "ruby:ghoul"),
@@ -5386,6 +5407,177 @@ pub(in crate::game) mod tests {
                 meta_of(template),
                 "{id} sends what {template} sends"
             );
+        }
+    }
+
+    #[test]
+    fn static_mob_defaults_match_flat_defaults_on_wire_and_allocate_zero() {
+        use sunrise_sim::lan::entity::{Entities, Riding, Tracker, Viewer};
+        let kinds = [
+            "minecraft:zombie",
+            "minecraft:pig",
+            "minecraft:cow",
+            "minecraft:chicken",
+            "minecraft:frog",
+            "minecraft:zombie_nautilus",
+            "minecraft:mannequin",
+            "minecraft:axolotl",
+            "minecraft:dolphin",
+            "minecraft:strider",
+            "minecraft:sheep",
+            "minecraft:enderman",
+            "minecraft:wolf",
+            "minecraft:cat",
+            "minecraft:villager",
+            "minecraft:wandering_trader",
+        ];
+        let root =
+            std::env::temp_dir().join(format!("sunrise-static-defaults-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let entries: Vec<String> = kinds
+            .iter()
+            .map(|id| {
+                format!(
+                    r#""{id}":{{"width":0.6,"height":1.8,"eye_height":1.6,"category":"creature","fire_immune":false,"attributes":{{"minecraft:max_health":20.0}}}}"#
+                )
+            })
+            .collect();
+        std::fs::write(
+            root.join("entity-types.json"),
+            format!("{{{}}}", entries.join(",")),
+        )
+        .unwrap();
+        let attributes = std::sync::Arc::new(
+            sunrise_world::attributes::entity::Catalog::from_json(&serde_json::json!({
+                "data_version": sunrise_world::DATA_VERSION,
+                "attributes": [],
+                "entities": {},
+            }))
+            .unwrap(),
+        );
+        let types = sunrise_sim::mobs::MobTypes::load_for_server(&root, &attributes).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        let hub = meta_hub("StaticDefaultsParityTest");
+        let chunks = [(0, 0)].into_iter().collect();
+        for &kind in &kinds {
+            let mob_type = std::sync::Arc::new(types.types[kind].clone());
+            let mut mob = Mob::new(1, mob_type, sunrise_core::geometry::Vec3::ZERO, 0.0);
+            let mut tiered_level = Entities::default();
+            let mut flat_level = Entities::default();
+            let mut tiered_tracker = Tracker::default();
+            let mut flat_tracker = Tracker::default();
+            let mut tiered_state = EntityState::default();
+            let mut flat_state = EntityState::default();
+            for step in 0..4usize {
+                match step {
+                    0 => {
+                        mob.custom_name = Some("Tagged".into());
+                        mob.name_visible = true;
+                        mob.ticks_frozen = 40;
+                        mob.air = 120;
+                        mob.extra.main_hand_left = true;
+                        mob.extra.flag = true;
+                    }
+                    1 => {
+                        mob.custom_name = None;
+                        mob.name_visible = false;
+                        mob.ticks_frozen = 0;
+                        mob.air = mob.max_air_supply();
+                        mob.extra.main_hand_left = false;
+                        mob.extra.flag = false;
+                    }
+                    2 => {}
+                    _ => {}
+                }
+                tiered_state.reset(1, 1, kind);
+                tiered_state.needs_sync = true;
+                mob_meta(&mob, &hub, None, 0, &mut tiered_state);
+                mob_freeze_meta(
+                    &mob,
+                    &mut tiered_state.meta,
+                    &mut tiered_state.copy_defaults,
+                );
+                if step == 2 {
+                    tiered_state.forced_meta = [1 << 15 | 1 << 10 | 1 << 19, 0, 0, 0];
+                }
+                flat_state.reset(1, 1, kind);
+                flat_state.needs_sync = true;
+                flat_state.meta = tiered_state.meta.clone();
+                flat_state.forced_meta = tiered_state.forced_meta;
+                flat_state.defaults = tiered_state.all_defaults();
+                let mut out_tiered = Vec::new();
+                let mut out_flat = Vec::new();
+                tiered_level.tick(
+                    &[&tiered_state],
+                    &Riding::default(),
+                    &mut [Viewer {
+                        entity_id: 99,
+                        spectator: false,
+                        permission: 0,
+                        sunrise: true,
+                        general_entity: false,
+                        attachment_sender: None,
+                        moved: true,
+                        position: [0.0; 3],
+                        view_distance: 10,
+                        chunks: &chunks,
+                        sources: None,
+                        far: &[],
+                        tracker: &mut tiered_tracker,
+                        out: &mut out_tiered,
+                    }],
+                    None,
+                    |_| Some(10),
+                );
+                flat_level.tick(
+                    &[&flat_state],
+                    &Riding::default(),
+                    &mut [Viewer {
+                        entity_id: 99,
+                        spectator: false,
+                        permission: 0,
+                        sunrise: true,
+                        general_entity: false,
+                        attachment_sender: None,
+                        moved: true,
+                        position: [0.0; 3],
+                        view_distance: 10,
+                        chunks: &chunks,
+                        sources: None,
+                        far: &[],
+                        tracker: &mut flat_tracker,
+                        out: &mut out_flat,
+                    }],
+                    None,
+                    |_| Some(10),
+                );
+                let bytes_tiered: Vec<Vec<u8>> = out_tiered.iter().map(|b| b.to_vec()).collect();
+                let bytes_flat: Vec<Vec<u8>> = out_flat.iter().map(|b| b.to_vec()).collect();
+                assert_eq!(bytes_tiered, bytes_flat, "kind={kind} step={step}");
+            }
+        }
+        // Steady-state reset + mob_meta + mob_freeze_meta allocates zero for ordinary mobs.
+        for &kind in &[
+            "minecraft:zombie",
+            "minecraft:pig",
+            "minecraft:cow",
+            "minecraft:chicken",
+            "minecraft:frog",
+        ] {
+            let mob_type = std::sync::Arc::new(types.types[kind].clone());
+            let mob = Mob::new(1, mob_type, sunrise_core::geometry::Vec3::ZERO, 0.0);
+            let mut state = EntityState::default();
+            for _ in 0..2 {
+                state.reset(1, 1, kind);
+                mob_meta(&mob, &hub, None, 0, &mut state);
+                mob_freeze_meta(&mob, &mut state.meta, &mut state.copy_defaults);
+            }
+            let ((), allocations) = sunrise_threads::allocation_count::measure(|| {
+                state.reset(1, 1, kind);
+                mob_meta(&mob, &hub, None, 0, &mut state);
+                mob_freeze_meta(&mob, &mut state.meta, &mut state.copy_defaults);
+            });
+            assert_eq!(allocations, 0, "steady-state mob_meta allocated for {kind}");
         }
     }
 
@@ -6753,6 +6945,7 @@ pub(in crate::game) mod merchant_packet_tests {
                     sleep_ignored: Default::default(),
                     states_next_entity: None,
                     idle_states: Default::default(),
+                    speeds: Default::default(),
                 });
 
                 use sunrise_gameplay_common::game::trading_common::MerchantState;

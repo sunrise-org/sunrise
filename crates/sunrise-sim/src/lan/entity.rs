@@ -14,7 +14,7 @@ use std::sync::Arc;
 use sunrise_mod_runtime::attachments::{AttachmentSyncInput, Holder as AttachmentHolder};
 use sunrise_protocol::{
     buf::pack_degrees,
-    entity_data::{Value, serializer},
+    entity_data::{Particles, Value, serializer},
     general_entity,
     item::Stack,
     packets::configuration::CustomPayload,
@@ -41,17 +41,46 @@ pub fn changed_attributes(
         .collect()
 }
 
+/// Copyable synched-entity-data default, materialized to a [`Value`] only
+/// when an entry vanishes or is forced dirty.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StaticDefault {
+    Byte(i8),
+    Int(i32),
+    Long(i64),
+    Float(f32),
+    Bool(bool),
+    Id(i32),
+    EmptyOptText,
+    EmptyParticles,
+}
+
+impl StaticDefault {
+    pub fn to_value(self) -> Value {
+        match self {
+            Self::Byte(v) => Value::Byte(v),
+            Self::Int(v) => Value::Int(v),
+            Self::Long(v) => Value::Long(v),
+            Self::Float(v) => Value::Float(v),
+            Self::Bool(v) => Value::Bool(v),
+            Self::Id(v) => Value::Id(v),
+            Self::EmptyOptText => Value::OptText(None),
+            Self::EmptyParticles => Value::Particles(Particles::new()),
+        }
+    }
+}
+
 /// `Avatar.defineSynchedData`: pair with only a non-default main arm,
 /// and send the default again when the arm changes back to right.
 pub fn avatar_main_arm_meta(
     main_hand_left: bool,
     meta: &mut Vec<(u8, i32, Value)>,
-    defaults: &mut Vec<(u8, i32, Value)>,
+    copy_defaults: &mut Vec<(u8, i32, StaticDefault)>,
 ) {
     if main_hand_left {
         meta.push((15, serializer::HUMANOID_ARM, Value::Id(0)));
     }
-    defaults.push((15, serializer::HUMANOID_ARM, Value::Id(1)));
+    copy_defaults.push((15, serializer::HUMANOID_ARM, StaticDefault::Id(1)));
 }
 
 /// What the game says about one entity this tick.
@@ -78,9 +107,12 @@ pub struct EntityState {
     pub display: Option<DisplayTracking>,
     /// Entries marked dirty even if their values have not changed.
     pub forced_meta: [u64; 4],
-    /// The defaults of entries `meta` leaves out while they are at them,
-    /// sent when one goes back to its default (a calf grown up, a mob healed
-    /// back to 1, wool grown back white) beyond Entity's own below.
+    /// Constant copyable defaults checked first in baseline precedence order.
+    pub static_defaults: &'static [(u8, i32, StaticDefault)],
+    /// Per-entity copyable defaults checked after `static_defaults`.
+    pub copy_defaults: Vec<(u8, i32, StaticDefault)>,
+    /// Heap-owning defaults of entries `meta` leaves out while they are at them,
+    /// checked after `copy_defaults` (beyond Entity's own built-in defaults).
     pub defaults: Vec<(u8, i32, Value)>,
     /// EquipmentSlot ordinals (0 main hand, 1 off hand, 2 feet, 3 legs,
     /// 4 chest, 5 head, 6 body, 7 saddle) and their stacks.
@@ -151,12 +183,22 @@ impl EntityState {
         self.velocity = [0.0; 3];
         self.minecart_steps = None;
         self.data = 0;
-        self.meta.clear();
+        if !self.meta.is_empty() {
+            self.meta.clear();
+        }
         self.display = None;
         self.forced_meta = [0; 4];
-        self.defaults.clear();
-        self.equipment.clear();
-        self.attributes.clear();
+        self.static_defaults = &[];
+        self.copy_defaults.clear();
+        if !self.defaults.is_empty() {
+            self.defaults.clear();
+        }
+        if !self.equipment.is_empty() {
+            self.equipment.clear();
+        }
+        if !self.attributes.is_empty() {
+            self.attributes.clear();
+        }
         self.precise = false;
         self.vertical_collision = false;
         self.horizontal_collision = false;
@@ -171,6 +213,55 @@ impl EntityState {
         self.watching = false;
         self.hidden = None;
         self.general = None;
+    }
+
+    /// Default value for `(index, kind)` in baseline precedence order:
+    /// `static_defaults`, then `copy_defaults`, then `defaults`.
+    pub fn find_default(&self, index: u8, kind: i32) -> Option<Value> {
+        if let Some(&(_, _, d)) = self
+            .static_defaults
+            .iter()
+            .find(|&&(i, k, _)| (i, k) == (index, kind))
+        {
+            return Some(d.to_value());
+        }
+        if let Some(&(_, _, d)) = self
+            .copy_defaults
+            .iter()
+            .find(|&&(i, k, _)| (i, k) == (index, kind))
+        {
+            return Some(d.to_value());
+        }
+        self.defaults
+            .iter()
+            .find(|(i, k, _)| (*i, *k) == (index, kind))
+            .map(|(_, _, v)| v.clone())
+    }
+
+    /// First default entry matching `index` in baseline precedence order.
+    pub fn find_default_by_index(&self, index: u8) -> Option<(u8, i32, Value)> {
+        if let Some(&(_, k, d)) = self.static_defaults.iter().find(|&&(i, _, _)| i == index) {
+            return Some((index, k, d.to_value()));
+        }
+        if let Some(&(_, k, d)) = self.copy_defaults.iter().find(|&&(i, _, _)| i == index) {
+            return Some((index, k, d.to_value()));
+        }
+        self.defaults.iter().find(|(i, _, _)| *i == index).cloned()
+    }
+
+    /// Materialize all defaults in baseline precedence order.
+    pub fn all_defaults(&self) -> Vec<(u8, i32, Value)> {
+        let mut out = Vec::with_capacity(
+            self.static_defaults.len() + self.copy_defaults.len() + self.defaults.len(),
+        );
+        for &(i, k, d) in self.static_defaults {
+            out.push((i, k, d.to_value()));
+        }
+        for &(i, k, d) in &self.copy_defaults {
+            out.push((i, k, d.to_value()));
+        }
+        out.extend(self.defaults.iter().cloned());
+        out
     }
 }
 
@@ -466,26 +557,29 @@ fn encode(v: f64) -> i64 {
     sunrise_core::jmath::round(v * 4096.0)
 }
 
-/// `VecDeltaCodec.tryEncode`: the path as deltas from `base`, a stepped one
-/// step by step from the step before; None when a delta is too big for a short.
-fn try_encode(base: [f64; 3], path: &PositionPath) -> Option<VecDelta> {
+/// `VecDeltaCodec.tryEncode`: linear when `steps` is empty, else step by step
+/// from the previous raw coordinate; None when a delta is too big for a short.
+fn try_encode_steps(
+    base: [f64; 3],
+    steps: &[([f64; 3], i32)],
+    linear: [f64; 3],
+) -> Option<VecDelta> {
     let delta = |from: [f64; 3], to: [f64; 3]| {
         let d = [0, 1, 2].map(|k| encode(to[k]) - encode(from[k]));
         d.iter()
             .all(|v| i16::try_from(*v).is_ok())
             .then(|| d.map(|v| v as i16))
     };
-    match path {
-        PositionPath::Linear(p) => delta(base, *p).map(VecDelta::Linear),
-        PositionPath::Stepped(steps) => {
-            let mut from = base;
-            let mut out = Vec::with_capacity(steps.len());
-            for (p, ticks) in steps {
-                out.push((delta(from, *p)?, *ticks));
-                from = *p;
-            }
-            Some(VecDelta::Stepped(out))
+    if steps.is_empty() {
+        delta(base, linear).map(VecDelta::Linear)
+    } else {
+        let mut from = base;
+        let mut out = Vec::with_capacity(steps.len());
+        for &(p, ticks) in steps {
+            out.push((delta(from, p)?, ticks));
+            from = p;
         }
+        Some(VecDelta::Stepped(out))
     }
 }
 
@@ -775,15 +869,13 @@ impl ServerEntity {
             if e.stepped {
                 self.add_step(e.position);
             }
-            let path = if self.tracked_steps.is_empty() {
-                PositionPath::Linear(e.position)
-            } else {
-                PositionPath::Stepped(std::mem::take(&mut self.tracked_steps))
-            };
-            self.ticks_since_step = 0;
-            let sync = EntityPositionSync {
+            let make_sync = |steps: &[([f64; 3], i32)]| EntityPositionSync {
                 id: e.id,
-                path: path.clone(),
+                path: if steps.is_empty() {
+                    PositionPath::Linear(e.position)
+                } else {
+                    PositionPath::Stepped(steps.to_vec())
+                },
                 yaw: e.yaw,
                 pitch: e.pitch,
                 on_ground: e.on_ground,
@@ -797,9 +889,11 @@ impl ServerEntity {
                 self.was_on_ground = e.on_ground;
                 self.teleport_delay = 0;
                 self.was_riding = false;
-                Some(play::Clientbound::EntityPositionSync(sync))
+                Some(play::Clientbound::EntityPositionSync(make_sync(
+                    &self.tracked_steps,
+                )))
             } else if send_position {
-                let delta = try_encode(self.base, &path)
+                let delta = try_encode_steps(self.base, &self.tracked_steps, e.position)
                     .filter(|d| !full_precision_required(e, delta_axes(d)));
                 if let Some(delta) = delta {
                     let m = MoveEntity {
@@ -814,7 +908,9 @@ impl ServerEntity {
                         play::Clientbound::MoveEntityPos(MoveEntityPos(m))
                     })
                 } else {
-                    Some(play::Clientbound::EntityPositionSync(sync))
+                    Some(play::Clientbound::EntityPositionSync(make_sync(
+                        &self.tracked_steps,
+                    )))
                 }
             } else if rotate {
                 Some(play::Clientbound::MoveEntityRot(MoveEntityRot(
@@ -828,6 +924,8 @@ impl ServerEntity {
             } else {
                 None
             };
+            self.tracked_steps.clear();
+            self.ticks_since_step = 0;
             if self.track_deltas || e.needs_sync {
                 let diff: f64 = (0..3)
                     .map(|k| (e.velocity[k] - self.velocity[k]).powi(2))
@@ -958,8 +1056,8 @@ impl ServerEntity {
                     (14, serializer::OPTIONAL_BLOCK_POS) => Value::OptPos(None),
                     (9, serializer::ITEM_STACK) if frame => Value::Item(None),
                     (10, serializer::INT) if frame => Value::Int(0),
-                    _ => match e.defaults.iter().find(|d| (d.0, d.1) == (*index, *kind)) {
-                        Some(d) => d.2.clone(),
+                    _ => match e.find_default(*index, *kind) {
+                        Some(v) => v,
                         None => continue,
                     },
                 };
@@ -968,6 +1066,15 @@ impl ServerEntity {
                 }
             }
             if forced != [0; 4] {
+                for &(idx, kind, val) in e.static_defaults.iter().chain(&e.copy_defaults) {
+                    let index = usize::from(idx);
+                    if forced[index / 64] & (1 << (index % 64)) != 0
+                        && !e.meta.iter().any(|m| m.0 == idx)
+                        && !changed.iter().any(|m| m.0 == idx)
+                    {
+                        changed.push((idx, kind, val.to_value()));
+                    }
+                }
                 for default in &e.defaults {
                     let index = usize::from(default.0);
                     if forced[index / 64] & (1 << (index % 64)) != 0
@@ -2457,6 +2564,8 @@ mod tests {
             meta: Vec::new(),
             display: None,
             forced_meta: [0; 4],
+            static_defaults: &[],
+            copy_defaults: Vec::new(),
             defaults: Vec::new(),
             equipment: Vec::new(),
             attributes: Vec::new(),
@@ -4366,5 +4475,132 @@ mod tests {
             events1.iter().map(|e| e.at).collect::<Vec<_>>(),
             [Some(3), Some(6)]
         );
+    }
+
+    #[test]
+    fn static_and_copy_defaults_preserve_baseline_precedence() {
+        const BASE: &[(u8, i32, StaticDefault)] = &[
+            (
+                2,
+                serializer::OPTIONAL_COMPONENT,
+                StaticDefault::EmptyOptText,
+            ),
+            (10, serializer::PARTICLES, StaticDefault::EmptyParticles),
+            (15, serializer::BYTE, StaticDefault::Byte(0)),
+        ];
+        let mut e = state(0.0);
+        e.static_defaults = BASE;
+        e.copy_defaults = vec![(15, serializer::HUMANOID_ARM, StaticDefault::Id(1))];
+        e.defaults = vec![(
+            19,
+            serializer::OPTIONAL_COMPONENT,
+            Value::OptText(Some(sunrise_protocol::text::literal("default_desc"))),
+        )];
+        e.meta = vec![
+            (
+                2,
+                serializer::OPTIONAL_COMPONENT,
+                Value::OptText(Some(sunrise_protocol::text::literal("Named"))),
+            ),
+            (15, serializer::HUMANOID_ARM, Value::Id(0)),
+            (19, serializer::OPTIONAL_COMPONENT, Value::OptText(None)),
+        ];
+        let mut tracker = ServerEntity::new(&e, &mut |_| Some(100), &Riding::default()).unwrap();
+        // Vanished (2, OPT_COMPONENT), (15, HUMANOID_ARM), and (19, OPT_COMPONENT) resolve across tiers.
+        e.meta.clear();
+        let mut out = Vec::new();
+        tracker.send_dirty(&e, true, &mut out);
+        assert_eq!(out.len(), 1);
+        let play::Clientbound::SetEntityData(data) = &out[0] else {
+            panic!("expected SetEntityData");
+        };
+        assert_eq!(
+            data.values,
+            vec![
+                (2, serializer::OPTIONAL_COMPONENT, Value::OptText(None)),
+                (15, serializer::HUMANOID_ARM, Value::Id(1)),
+                (
+                    19,
+                    serializer::OPTIONAL_COMPONENT,
+                    Value::OptText(Some(sunrise_protocol::text::literal("default_desc"))),
+                ),
+            ]
+        );
+        // Forced index 15 picks static_defaults' (15, BYTE, 0) ahead of copy_defaults' HUMANOID_ARM.
+        e.forced_meta = [1 << 15 | 1 << 10, 0, 0, 0];
+        out.clear();
+        tracker.send_dirty(&e, true, &mut out);
+        assert_eq!(out.len(), 1);
+        let play::Clientbound::SetEntityData(forced) = &out[0] else {
+            panic!("expected SetEntityData");
+        };
+        assert_eq!(
+            forced.values,
+            vec![
+                (
+                    10,
+                    serializer::PARTICLES,
+                    Value::Particles(Particles::new())
+                ),
+                (15, serializer::BYTE, Value::Byte(0)),
+            ]
+        );
+        // Reset clears static_defaults and copy_defaults without dropping copy_defaults capacity.
+        let copy_cap = e.copy_defaults.capacity();
+        e.reset(7, 7, "minecraft:zombie");
+        assert!(e.static_defaults.is_empty());
+        assert!(e.copy_defaults.is_empty());
+        assert_eq!(e.copy_defaults.capacity(), copy_cap);
+        assert!(e.defaults.is_empty());
+    }
+
+    #[test]
+    fn send_update_reuses_tracked_steps_capacity_across_paths() {
+        let mut e = state(0.0);
+        e.stepped = true;
+        e.on_ground = true;
+        let mut tracker = ServerEntity::new(&e, &mut |_| Some(100), &Riding::default()).unwrap();
+        let riding = Riding::default();
+        let mut out = Vec::new();
+        // Tick 0: initial send_update (due at tick 0), warm tracked_steps with a stepped move.
+        e.position = [0.25, 64.0, 0.0];
+        e.sync_position = true;
+        tracker.ticks_since_step = 1;
+        tracker.send_update(&e, &riding, &mut out);
+        let warmed_cap = tracker.tracked_steps.capacity();
+        assert!(warmed_cap >= 1);
+        assert!(tracker.tracked_steps.is_empty());
+        assert_eq!(tracker.ticks_since_step, 0);
+        assert!(matches!(
+            out.last(),
+            Some(play::Clientbound::MoveEntityPos(MoveEntityPos(MoveEntity {
+                delta: Some(VecDelta::Stepped(steps)),
+                ..
+            }))) if steps.len() == 1 && steps[0].1 == 2
+        ));
+        // Elided position tick still clears tracked_steps once and preserves backing capacity.
+        out.clear();
+        e.sync_position = false;
+        e.needs_sync = true;
+        tracker.ticks_since_step = 2;
+        tracker.send_update(&e, &riding, &mut out);
+        assert!(out.is_empty());
+        assert!(tracker.tracked_steps.is_empty());
+        assert_eq!(tracker.ticks_since_step, 0);
+        assert_eq!(tracker.tracked_steps.capacity(), warmed_cap);
+        // Full EntityPositionSync (on_ground flip) emits Stepped path while keeping capacity.
+        e.on_ground = false;
+        e.position = [0.5, 64.25, 0.0];
+        tracker.ticks_since_step = 1;
+        tracker.send_update(&e, &riding, &mut out);
+        assert_eq!(tracker.tracked_steps.capacity(), warmed_cap);
+        assert!(tracker.tracked_steps.is_empty());
+        assert!(matches!(
+            out.last(),
+            Some(play::Clientbound::EntityPositionSync(EntityPositionSync {
+                path: PositionPath::Stepped(steps),
+                ..
+            })) if steps.len() == 1 && steps[0] == ([0.5, 64.25, 0.0], 2)
+        ));
     }
 }

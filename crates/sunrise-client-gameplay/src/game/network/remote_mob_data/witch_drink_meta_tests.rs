@@ -11,9 +11,11 @@ use sunrise_sim::mobs::Mob;
 
 /// What the host sends for `m` at `index`, if anything.
 fn sent_at(m: &Mob, hub: &sunrise_sim::lan::hub::Hub, index: u8) -> Option<Value> {
-    let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-    mob_meta(m, hub, None, 0, &mut meta, &mut defaults);
-    meta.into_iter()
+    let mut state = sunrise_sim::lan::entity::EntityState::default();
+    mob_meta(m, hub, None, 0, &mut state);
+    state
+        .meta
+        .into_iter()
         .find(|(at, _, _)| *at == index)
         .map(|(_, _, value)| value)
 }

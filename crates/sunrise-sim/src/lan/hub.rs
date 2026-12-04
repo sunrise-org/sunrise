@@ -12,7 +12,7 @@ use super::{
     chunk_watch::{ChunkWatchKind, ChunkWatchLog},
     chunks::ChunkEncoder,
     data::SyncData,
-    entity::{Entities, EntityState, avatar_main_arm_meta},
+    entity::{Entities, EntityState, StaticDefault},
     equipment_cache,
     guest::{Guest, InboxItem, SentEffect, resident_stack},
     player_parts::NO_RECORD,
@@ -31,7 +31,7 @@ use sunrise_core::game_mode::GameMode;
 use sunrise_core::random::LegacyRandom;
 use sunrise_protocol::ids::play::clientbound as ids;
 use sunrise_protocol::{
-    entity_data::{Particle, ParticleData, Particles, Value, serializer},
+    entity_data::{Particle, ParticleData, Value, serializer},
     packets::{
         configuration::ClientInformation,
         play::{self, Clientbound as C, Serverbound as S},
@@ -455,6 +455,7 @@ pub struct Hub {
     pub encoder: ChunkEncoder,
     pub guests: super::guest_list::GuestList,
     pub sync: Arc<SyncData>,
+    default_mob_variants: Mutex<(Arc<SyncData>, DefaultMobVariants)>,
     /// The active world session rule definitions.
     pub rule_registry: Arc<crate::gamerules::RuleRegistry>,
     pub ticks: u64,
@@ -614,6 +615,55 @@ pub fn native_player_tab_list_name_format(
     crate::native_client_hooks::player_tab_list_name_format(context, player, name, display_name);
 }
 
+/// Cached vanilla default variant network ids for the hub's current [`SyncData`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DefaultMobVariants {
+    pub pig: Option<i32>,
+    pub pig_sound: Option<i32>,
+    pub cow: Option<i32>,
+    pub cow_sound: Option<i32>,
+    pub chicken: Option<i32>,
+    pub chicken_sound: Option<i32>,
+    pub frog: Option<i32>,
+    pub zombie_nautilus: Option<i32>,
+}
+
+impl DefaultMobVariants {
+    fn resolve(sync: &SyncData) -> Self {
+        Self {
+            pig: sync.id("minecraft:pig_variant", "minecraft:temperate"),
+            pig_sound: sync.id("minecraft:pig_sound_variant", "minecraft:classic"),
+            cow: sync.id("minecraft:cow_variant", "minecraft:temperate"),
+            cow_sound: sync.id("minecraft:cow_sound_variant", "minecraft:classic"),
+            chicken: sync.id("minecraft:chicken_variant", "minecraft:temperate"),
+            chicken_sound: sync.id("minecraft:chicken_sound_variant", "minecraft:classic"),
+            frog: sync.id("minecraft:frog_variant", "minecraft:temperate"),
+            zombie_nautilus: sync.id("minecraft:zombie_nautilus_variant", "minecraft:temperate"),
+        }
+    }
+}
+
+/// Static synched-entity-data defaults for tracked players in baseline push order.
+pub const PLAYER_DEFAULTS: &[(u8, i32, StaticDefault)] = &[
+    (10, serializer::PARTICLES, StaticDefault::EmptyParticles),
+    (11, serializer::BOOLEAN, StaticDefault::Bool(false)),
+    (15, serializer::HUMANOID_ARM, StaticDefault::Id(1)),
+    (12, serializer::INT, StaticDefault::Int(0)),
+    (13, serializer::INT, StaticDefault::Int(0)),
+    (7, serializer::INT, StaticDefault::Int(0)),
+    (19, serializer::OPTIONAL_UNSIGNED_INT, StaticDefault::Id(0)),
+    (20, serializer::OPTIONAL_UNSIGNED_INT, StaticDefault::Id(0)),
+];
+
+/// Non-default `LivingEntity.DATA_ARROW_COUNT_ID` (12) and `DATA_STINGER_COUNT_ID` (13) values.
+pub fn stuck_meta_values(meta: &mut Vec<(u8, i32, Value)>, (arrows, stingers): (i32, i32)) {
+    for (index, count) in [(12, arrows), (13, stingers)] {
+        if count != 0 {
+            meta.push((index, serializer::INT, Value::Int(count)));
+        }
+    }
+}
+
 /// `LivingEntity.DATA_ARROW_COUNT_ID` (12) and `DATA_STINGER_COUNT_ID` (13):
 /// the counts of what is stuck in a player or a mob, 0 by default. `meta`
 /// gets the counts that are set and `defaults` both, so one back at zero is
@@ -621,12 +671,10 @@ pub fn native_player_tab_list_name_format(
 pub fn stuck_meta(
     meta: &mut Vec<(u8, i32, Value)>,
     defaults: &mut Vec<(u8, i32, Value)>,
-    (arrows, stingers): (i32, i32),
+    counts: (i32, i32),
 ) {
-    for (index, count) in [(12, arrows), (13, stingers)] {
-        if count != 0 {
-            meta.push((index, serializer::INT, Value::Int(count)));
-        }
+    stuck_meta_values(meta, counts);
+    for index in [12, 13] {
         defaults.push((index, serializer::INT, Value::Int(0)));
     }
 }
@@ -635,7 +683,6 @@ fn frozen_meta(state: &mut EntityState, ticks: i32) {
     if ticks != 0 {
         state.meta.push((7, serializer::INT, Value::Int(ticks)));
     }
-    state.defaults.push((7, serializer::INT, Value::Int(0)));
 }
 
 /// `Player.DATA_SHOULDER_PARROT_LEFT` (19) and `_RIGHT` (20), an
@@ -647,9 +694,6 @@ fn shoulder_meta(state: &mut EntityState, shoulders: [Option<i32>; 2]) {
                 .meta
                 .push((index, serializer::OPTIONAL_UNSIGNED_INT, Value::Id(v + 1)));
         }
-        state
-            .defaults
-            .push((index, serializer::OPTIONAL_UNSIGNED_INT, Value::Id(0)));
     }
 }
 
@@ -1033,6 +1077,8 @@ impl Hub {
         loop_context: Arc<LoopContext>,
     ) -> Self {
         let clock_ids = (0..sync.dynamic.len("minecraft:world_clock") as i32).collect();
+        let default_mob_variants =
+            Mutex::new((Arc::clone(&sync), DefaultMobVariants::resolve(&sync)));
         Self {
             payload_player_epoch: None,
             lan,
@@ -1041,6 +1087,7 @@ impl Hub {
             encoder,
             guests: Default::default(),
             sync,
+            default_mob_variants,
             rule_registry: crate::gamerules::rule_registry(),
             ticks: 0,
             sound_seeds: Mutex::new(crate::random_source::create()),
@@ -1174,6 +1221,34 @@ impl Hub {
     /// The network id of a name in a built-in or synchronized registry.
     pub fn registry_id(&self, registry: &str, name: &str) -> Option<i32> {
         self.sync.id(registry, name)
+    }
+
+    /// The network id of `minecraft:<path>` without allocating for ordinary lengths.
+    pub fn registry_id_minecraft(&self, registry: &str, path: &str) -> Option<i32> {
+        const PREFIX: &[u8] = b"minecraft:";
+        let mut buf = [0u8; 96];
+        let total = PREFIX.len() + path.len();
+        if total <= buf.len() {
+            buf[..PREFIX.len()].copy_from_slice(PREFIX);
+            buf[PREFIX.len()..total].copy_from_slice(path.as_bytes());
+            if let Ok(full) = std::str::from_utf8(&buf[..total]) {
+                return self.sync.id(registry, full);
+            }
+        }
+        self.sync.id(registry, &format!("minecraft:{path}"))
+    }
+
+    /// Cached default variant ids for the active `self.sync`, refreshed if `self.sync` changed.
+    pub fn default_mob_variants(&self) -> DefaultMobVariants {
+        let mut cache = self
+            .default_mob_variants
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if !Arc::ptr_eq(&cache.0, &self.sync) {
+            cache.0 = Arc::clone(&self.sync);
+            cache.1 = DefaultMobVariants::resolve(&self.sync);
+        }
+        cache.1
     }
 
     /// The name of a network id in a built-in registry.
@@ -3041,17 +3116,13 @@ impl Hub {
                 .meta
                 .push((9, serializer::FLOAT, Value::Float(health)));
         }
-        // The effect swirls go back to none.
-        state.defaults.push((
-            10,
-            serializer::PARTICLES,
-            Value::Particles(Particles::new()),
-        ));
-        state
-            .defaults
-            .push((11, serializer::BOOLEAN, Value::Bool(false)));
+        state.static_defaults = PLAYER_DEFAULTS;
         // ServerPlayer.updateOptions takes both the arm and skin layers from ClientInformation.
-        avatar_main_arm_meta(info.main_hand == 0, &mut state.meta, &mut state.defaults);
+        if info.main_hand == 0 {
+            state
+                .meta
+                .push((15, serializer::HUMANOID_ARM, Value::Id(0)));
+        }
         if info.model_customisation != 0 {
             state.meta.push((
                 16,
@@ -3208,7 +3279,7 @@ impl Hub {
             state.spectator = mode.spectator();
             state.watching = body.presence.watching;
             state.hidden = self.hidden.get(&g.uuid).copied();
-            stuck_meta(&mut state.meta, &mut state.defaults, body.presence.stuck);
+            stuck_meta_values(&mut state.meta, body.presence.stuck);
             frozen_meta(state, motion.map_or(0, |m| m.ticks_frozen));
             shoulder_meta(state, body.presence.shoulders);
         }
@@ -3609,6 +3680,13 @@ impl Hub {
     ) {
         self.lan.shared.set_sync(sync.clone());
         self.sync = sync.clone();
+        *self
+            .default_mob_variants
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = (
+            Arc::clone(&self.sync),
+            DefaultMobVariants::resolve(&self.sync),
+        );
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as i64);
@@ -9191,5 +9269,105 @@ pub(super) mod tests {
                 );
             }
         });
+    }
+
+    #[test]
+    fn registry_id_minecraft_and_default_mob_variants_refresh_on_sync_swap() {
+        use sunrise_protocol::packets::configuration::{RegistryData, RegistryEntry};
+        let make_sync = |entries: &[(&str, &[&str])]| {
+            let mut sync = SyncData::empty();
+            for &(registry, names) in entries {
+                sync.dynamic.add(RegistryData {
+                    registry: registry.to_owned(),
+                    entries: names
+                        .iter()
+                        .map(|id| RegistryEntry {
+                            id: (*id).to_owned(),
+                            data: None,
+                        })
+                        .collect(),
+                });
+            }
+            sync
+        };
+        let long_path = "a".repeat(96);
+        let long_full = format!("minecraft:{long_path}");
+        let initial = make_sync(&[
+            (
+                "minecraft:frog_variant",
+                &["test:cold", "minecraft:temperate"],
+            ),
+            ("minecraft:pig_variant", &["minecraft:temperate"]),
+            ("minecraft:test_long", &[long_full.as_str()]),
+        ]);
+        let config = crate::lan::NetConfig {
+            announce: false,
+            listen: false,
+            ..crate::lan::NetConfig::loopback(0, "VariantCacheTest".into(), 2)
+        };
+        let sync_arc = Arc::new(initial);
+        let lan = crate::lan::Lan::start_with(sync_arc.clone(), config).unwrap();
+        let encoder = ChunkEncoder::new(
+            [] as [(Arc<str>, bool); 0],
+            &sunrise_protocol::registry::Builtin::default(),
+            &[],
+            &[],
+            Default::default(),
+        );
+        let mut hub = Hub::new(
+            lan,
+            sync_arc,
+            encoder,
+            HubConfig {
+                default_game_mode: 0,
+                guest_commands: false,
+                force_game_mode: false,
+                hardcore: false,
+                view_distance: 10,
+                simulation_distance: 10,
+                allow_flight: false,
+                seed: 0,
+                max_players: 20,
+                integrated: false,
+                levels: Default::default(),
+                level_seeds: Default::default(),
+            },
+            crate::test_resources::loop_context(
+                sunrise_world::native_load_context::LoopSide::Server,
+            ),
+        );
+        assert_eq!(
+            hub.registry_id_minecraft("minecraft:frog_variant", "temperate"),
+            hub.registry_id("minecraft:frog_variant", "minecraft:temperate")
+        );
+        assert_eq!(
+            hub.registry_id_minecraft("minecraft:test_long", &long_path),
+            Some(0)
+        );
+        #[cfg(not(feature = "tracker-send-bench"))]
+        {
+            let (id, counts) = sunrise_threads::allocation_probe::measure(|| {
+                hub.registry_id_minecraft("minecraft:frog_variant", "temperate")
+            });
+            assert_eq!(id, Some(1));
+            assert_eq!(counts.calls, 0);
+        }
+        let first = hub.default_mob_variants();
+        assert_eq!(first.frog, Some(1));
+        assert_eq!(first.pig, Some(0));
+        assert_eq!(first.cow, None);
+        // Direct write to pub `hub.sync` invalidates cached variants without reload_resources.
+        let replacement = make_sync(&[
+            ("minecraft:frog_variant", &["minecraft:temperate"]),
+            (
+                "minecraft:cow_variant",
+                &["test:a", "test:b", "minecraft:temperate"],
+            ),
+        ]);
+        hub.sync = Arc::new(replacement);
+        let swapped = hub.default_mob_variants();
+        assert_eq!(swapped.frog, Some(0));
+        assert_eq!(swapped.pig, None);
+        assert_eq!(swapped.cow, Some(2));
     }
 }

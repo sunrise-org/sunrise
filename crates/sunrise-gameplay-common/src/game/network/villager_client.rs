@@ -34,17 +34,16 @@ pub fn server_meta(
     hub: &sunrise_sim::lan::hub::Hub,
     player: Option<i32>,
     time: i64,
-    meta: &mut Vec<(u8, i32, Value)>,
-    defaults: &mut Vec<(u8, i32, Value)>,
+    state: &mut sunrise_sim::lan::entity::EntityState,
     table: &ResolvedProfessions,
 ) {
-    crate::game::lan_mob_metadata::mob_meta(m, hub, player, time, meta, defaults);
+    crate::game::lan_mob_metadata::mob_meta(m, hub, player, time, state);
     let index = match m.species() {
         Species::Villager => 19,
         Species::ZombieVillager => 20,
         _ => return,
     };
-    for (field, _, value) in meta {
+    for (field, _, value) in &mut state.meta {
         if *field == index
             && let Value::Ids(data) = value
             && data.len() == 3

@@ -74,16 +74,17 @@ pub(super) fn meta_hub_with(sync: sunrise_sim::lan::data::SyncData) -> sunrise_s
 
 /// What the host sends for `m`, and the flags byte among it.
 fn sent(m: &Mob, hub: &sunrise_sim::lan::hub::Hub) -> (Vec<(u8, i32, Value)>, Option<i8>) {
-    let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-    mob_meta(m, hub, None, 0, &mut meta, &mut defaults);
-    let flags = meta
+    let mut state = sunrise_sim::lan::entity::EntityState::default();
+    mob_meta(m, hub, None, 0, &mut state);
+    let flags = state
+        .meta
         .iter()
         .find(|(index, _, _)| *index == 18)
         .and_then(|(_, _, v)| match v {
             Value::Byte(b) => Some(*b),
             _ => None,
         });
-    (meta, flags)
+    (state.meta, flags)
 }
 
 #[test]

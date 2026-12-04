@@ -20,12 +20,13 @@ use sunrise_sim::{
 /// instance (`synced_attribute`) and the type's default base, both looked up
 /// by name. The pointers are only compared while the snapshot holds the types.
 #[derive(Default)]
-pub struct SpeedByType(
-    sunrise_level::fast_hash::FxHashMap<
-        *const sunrise_sim::mobs::MobType,
-        (Option<i32>, Option<f64>),
-    >,
-);
+pub struct SpeedByType(sunrise_level::fast_hash::FxHashMap<usize, (Option<i32>, Option<f64>)>);
+
+impl SpeedByType {
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
 
 fn slot_in_group(group: &str, slot: &str) -> bool {
     group == slot
@@ -137,12 +138,15 @@ impl ServerGame<'_> {
         // Movement speed is synced for nearly every mob, and read up to three
         // times below: its instance and the type's default are looked up by
         // name once per type and snapshot, its base once per mob.
-        let (synced, default) = *speeds.0.entry(Arc::as_ptr(&m.kind)).or_insert_with(|| {
-            (
-                self.synced_attribute(kind, Attr::MovementSpeed.id()),
-                finalize::default_value(m, Attr::MovementSpeed),
-            )
-        });
+        let (synced, default) = *speeds
+            .0
+            .entry(Arc::as_ptr(&m.kind) as usize)
+            .or_insert_with(|| {
+                (
+                    self.synced_attribute(kind, Attr::MovementSpeed.id()),
+                    finalize::default_value(m, Attr::MovementSpeed),
+                )
+            });
         let speed = synced.map(|a| {
             (
                 a,

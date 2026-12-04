@@ -61,18 +61,10 @@ fn roundtrip(kind: &str, custom: bool, texture: &str) {
         .expect("registered profession");
     server.extra.profession = server_table.state(slot).unwrap();
     let hub = profession_hub("ProfessionClient", true);
-    let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-    server_meta(
-        &server,
-        &hub,
-        None,
-        0,
-        &mut meta,
-        &mut defaults,
-        &server_table,
-    );
+    let mut state = sunrise_sim::lan::entity::EntityState::default();
+    server_meta(&server, &hub, None, 0, &mut state, &server_table);
     let mut client = Mob::new(2, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
-    encoded_receive(&mut client, meta, &client_table);
+    encoded_receive(&mut client, state.meta, &client_table);
     render::villager_client::install(&client_table, &Default::default());
     assert_eq!(
         client.extra.profession.id(),
@@ -160,24 +152,16 @@ fn villager_client_packet_slots_and_unresolved_identity() {
                 .and_then(|slot| server_table.state(slot))
                 .unwrap_or_else(|| sunrise_sim::mobs::villager::ProfessionState::from_id(name));
             let mut client = Mob::new(2, kind.clone(), sunrise_core::geometry::Vec3::ZERO, 0.0);
-            let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-            server_meta(
-                &server,
-                &hub,
-                None,
-                0,
-                &mut meta,
-                &mut defaults,
-                &server_table,
-            );
+            let mut state = sunrise_sim::lan::entity::EntityState::default();
+            server_meta(&server, &hub, None, 0, &mut state, &server_table);
             let field = if species == "minecraft:villager" {
                 19
             } else {
                 20
             };
-            assert!(meta.iter().any(|(index, _, value)| *index == field
+            assert!(state.meta.iter().any(|(index, _, value)| *index == field
                 && matches!(value, Value::Ids(ids) if ids == &[0, expected_slot, 1])));
-            encoded_receive(&mut client, meta, &client_table);
+            encoded_receive(&mut client, state.meta, &client_table);
             assert_eq!(client.extra.profession.id(), expected_id);
             assert_eq!(
                 client_table.state_index(&client.extra.profession),

@@ -4026,6 +4026,8 @@ impl crate::game::ServerGame<'_> {
             meta,
             display: None,
             forced_meta: [0; 4],
+            static_defaults: &[],
+            copy_defaults: Vec::new(),
             // Back at their defaults the values leave `meta`, and the clients
             // still hold the old ones.
             defaults: vec![

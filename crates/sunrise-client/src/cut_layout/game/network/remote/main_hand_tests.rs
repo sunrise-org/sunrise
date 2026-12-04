@@ -53,14 +53,7 @@ fn a_client_receives_a_mannequins_main_hand() {
                             position: [0.5, 64.0, 0.5],
                             ..Default::default()
                         };
-                        mob_meta(
-                            &mannequin,
-                            &hub,
-                            None,
-                            0,
-                            &mut state.meta,
-                            &mut state.defaults,
-                        );
+                        mob_meta(&mannequin, &hub, None, 0, &mut state);
 
                         let mut out = Vec::new();
                         entities.tick(

@@ -52,15 +52,17 @@ fn meta_hub_with(sync: SyncData) -> sunrise_sim::lan::hub::Hub {
 }
 
 fn sent(m: &sunrise_sim::mobs::Mob, hub: &sunrise_sim::lan::hub::Hub) -> Vec<(u8, i32, Value)> {
-    let (mut meta, mut defaults) = (Vec::new(), Vec::new());
-    mob_meta(m, hub, None, 0, &mut meta, &mut defaults);
-    let default = defaults.iter().find(|(index, _, _)| *index == 18);
+    let mut state = sunrise_sim::lan::entity::EntityState::default();
+    mob_meta(m, hub, None, 0, &mut state);
+    let default = state.find_default_by_index(18);
     assert_eq!(
         default,
-        Some(&(18, serializer::FROG_VARIANT, Value::Id(0))),
+        Some((18, serializer::FROG_VARIANT, Value::Id(0))),
         "the default is minecraft:temperate's id"
     );
-    meta.into_iter()
+    state
+        .meta
+        .into_iter()
         .filter(|(index, _, _)| *index == 18)
         .collect()
 }

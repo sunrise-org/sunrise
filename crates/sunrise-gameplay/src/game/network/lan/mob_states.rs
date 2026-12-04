@@ -16,14 +16,13 @@ impl crate::game::ServerGame<'_> {
             hub,
             player_entity,
             self.level_data.game_time,
-            &mut e.meta,
-            &mut e.defaults,
+            e,
             &self.stations().professions,
         );
         // HappyGhast.aiStep: requiresPrecisePosition while on a still timeout.
         e.precise = m.species() == sunrise_sim::mobs::Species::HappyGhast
             && sunrise_sim::mobs::happy_ghast::on_still_timeout(m);
-        mob_freeze_meta(m, &mut e.meta, &mut e.defaults);
+        mob_freeze_meta(m, &mut e.meta, &mut e.copy_defaults);
         self.mob_attributes(m, speeds, &mut e.attributes);
     }
 }
