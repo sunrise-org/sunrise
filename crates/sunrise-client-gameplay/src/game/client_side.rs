@@ -454,6 +454,9 @@ pub(in crate::game) mod pack_layers;
 #[path = "mobs/part_shearing_client.rs"]
 pub(in crate::game) mod part_shearing_client;
 #[cfg(feature = "client")]
+#[path = "runtime/render_clocks.rs"]
+pub(in crate::game) mod render_clocks;
+#[cfg(feature = "client")]
 #[cfg(test)]
 #[path = "interface/shader_options_device_tests.rs"]
 mod shader_options_device_tests;
@@ -1495,6 +1498,10 @@ pub struct ClientState {
     /// The sprite animation clock (`TextureManager.tick`): counts only the ticks the level
     /// runs normally, so `/tick freeze` holds it and `/tick step` moves it on.
     pub(in crate::game::client_side) texture_ticks: u64,
+    /// The tick a still capture's frame is drawn at; `None` otherwise.
+    pub(in crate::game::client_side) frame_clock_pin: Option<u64>,
+    /// What a still capture replaced, put back by `restore_render_clock_snap`.
+    pub(in crate::game::client_side) render_clock_snap: Option<render_clocks::RenderClockSnap>,
     pub health_hud: hud_layout::HealthHud,
     pub(in crate::game) message: Option<(String, Instant)>,
     pub music: sunrise_client::music::MusicManager,
@@ -2159,6 +2166,8 @@ impl ClientState {
             fps_at: now,
             gui_ticks: 0,
             texture_ticks: 0,
+            frame_clock_pin: None,
+            render_clock_snap: None,
             message: None,
             music: effects.music,
             music_layers: Default::default(),

@@ -2,8 +2,20 @@ use super::*;
 
 impl Remote {
     pub(in crate::game) fn clock_time(&self, id: Option<i32>) -> i64 {
-        id.and_then(|id| self.clocks.get(&id))
-            .map_or(0, |c| c.total_ticks)
+        let Some(id) = id.filter(|&id| self.registries.name("minecraft:world_clock", id).is_some())
+        else {
+            return 0;
+        };
+        self.clocks
+            .borrow_mut()
+            .entry(id)
+            .or_insert(play::ClockState {
+                clock: id,
+                total_ticks: 0,
+                partial_tick: 0.0,
+                rate: 1.0,
+            })
+            .total_ticks
     }
     /// The profile of the player entity `id`: this window's own player, or
     /// another one by the UUID it was added with and its profile name.
@@ -18,9 +30,20 @@ impl Remote {
     pub(in crate::game) fn listed_player_count(&self) -> usize {
         self.listed.len()
     }
-    /// The synchronized clock supplying a time-based environment layer.
+    /// `ClientClockManager.getTotalTicks` from this tick's snapshot: no registry scan or RefCell entry.
     pub(in crate::game) fn named_clock_time(&self, clock: &str) -> i64 {
-        self.clock_time(self.registries.id("minecraft:world_clock", clock))
+        self.clock_totals.get(clock).copied().unwrap_or(0)
+    }
+    /// Rebuild the frame's clock totals after a tick or an update.
+    pub(in crate::game) fn refresh_clock_totals(&mut self) {
+        let clocks = self.clocks.borrow();
+        let mut totals = HashMap::with_capacity(clocks.len());
+        for (&id, state) in clocks.iter() {
+            if let Some(name) = self.registries.name("minecraft:world_clock", id) {
+                totals.insert(name.to_owned(), state.total_ticks);
+            }
+        }
+        self.clock_totals = totals;
     }
     /// `ClientPacketListener.initializeChatSession` for `sender`'s entry: a session the services'
     /// keys vouch for makes a keyed validator, anything else the fallback of
@@ -69,7 +92,7 @@ impl Remote {
             .find(|(_, u)| **u == uuid)
             .map(|(id, _)| *id as u32)
     }
-    /// Resolve registry keys only when registries or the dimension change.
+    /// Resolve registry keys on registry or dimension changes; a clock instance appears on its first read or update.
     pub(in crate::game::client_side) fn resolve_clocks(&mut self) {
         self.overworld_clock = self
             .registries
@@ -79,17 +102,6 @@ impl Remote {
             .default_clock
             .as_deref()
             .and_then(|name| self.registries.id("minecraft:world_clock", name));
-        for id in [self.overworld_clock, self.default_clock]
-            .into_iter()
-            .flatten()
-        {
-            self.clocks.entry(id).or_insert(play::ClockState {
-                clock: id,
-                total_ticks: 0,
-                partial_tick: 0.0,
-                rate: 1.0,
-            });
-        }
     }
     pub(in crate::game::client_side) fn set_tracked_position(
         &mut self,

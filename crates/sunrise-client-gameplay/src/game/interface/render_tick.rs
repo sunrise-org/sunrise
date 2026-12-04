@@ -861,25 +861,8 @@ impl crate::game::ClientGame<'_> {
                 self.common.dim.id(),
                 &self.dimension_type().id,
             );
-            let ui = &self.common.ui;
             let remote = self.client.remote.as_ref();
-            let clock = |name: &str| {
-                if let Some(remote) = remote {
-                    return remote.named_clock_time(name);
-                }
-                let active = if ui.active_clock.is_empty() {
-                    "minecraft:overworld"
-                } else {
-                    &ui.active_clock
-                };
-                if name == active {
-                    world.day_time
-                } else if name == "minecraft:the_end" {
-                    world.end_clock
-                } else {
-                    ui.command_clocks.get(name).map_or(0, |c| c.0)
-                }
-            };
+            let clock = |name: &str| remote.map_or(0, |remote| remote.named_clock_time(name));
             let ambient_particles = |[x, y, z]: [i32; 3]| {
                 // AMBIENT_PARTICLES isn't spatially interpolated and reads the noise biome.
                 let biome = world
@@ -1111,10 +1094,11 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    /// The ticks the frame shows (animated textures, the HUD, a shader pack's clock): the
-    /// client's, or under `SUNRISE_STILL` (`FixedStep::still`) the world's game time, which
-    /// moves only while the world runs.
+    /// The ticks the frame shows: the client's, or under `SUNRISE_STILL` the world's game time, which a still capture pins.
     pub(in crate::game) fn visual_ticks(&self) -> u64 {
+        if let Some(pinned) = self.client.frame_clock_pin {
+            return pinned;
+        }
         if self.common.clock.still() {
             self.common.world.game_time.max(0) as u64
         } else {
@@ -1125,6 +1109,9 @@ impl crate::game::ClientGame<'_> {
     /// The clock of the animated textures: `Minecraft.runTick` ticks the `TextureManager`
     /// only while the level runs normally. Under `SUNRISE_STILL` it is the world's ticks.
     pub(in crate::game::client_side) fn texture_clock(&self) -> u64 {
+        if let Some(pinned) = self.client.frame_clock_pin {
+            return pinned;
+        }
         if self.common.clock.still() {
             self.visual_ticks()
         } else {
@@ -1135,7 +1122,7 @@ impl crate::game::ClientGame<'_> {
     /// `Util.getMillis` for what the frame shows (the world border's scroll, the hearts' blink,
     /// the glint's under the switch): under `SUNRISE_STILL`, the world's ticks in milliseconds.
     pub(in crate::game::client_side) fn visual_millis(&self) -> i64 {
-        if self.common.clock.still() {
+        if self.client.frame_clock_pin.is_some() || self.common.clock.still() {
             self.visual_ticks() as i64 * 50
         } else {
             self.client.started.elapsed().as_millis() as i64
@@ -1148,7 +1135,7 @@ impl crate::game::ClientGame<'_> {
     /// time of day, the weather, and for expressions the packs' Polytone frame, or the time and
     /// weather alone when no Polytone pack makes one.
     fn update_animation_inputs(&mut self) {
-        let (rain, thunder) = self.weather_levels(0.0);
+        let (rain, thunder) = self.frame_weather(0.0);
         let day_time = self.common.world.day_time;
         let frame = self
             .client

@@ -490,22 +490,17 @@ pub struct Hub {
     /// The name the server's user cache knew a joining player by, by UUID, looked up before the
     /// cache learns the new one (PlayerList.placeNewPlayer's `oldName`); taken by the join line.
     pub former_names: std::collections::HashMap<u128, String>,
-    last_clock: i64,
-    last_rate: f32,
-    /// The total and rate last told of the clock the level in place follows when it is not the
-    /// Overworld's (`level_clock`); `i64::MIN` while none is.
-    last_level_clock: (i64, f32),
-    /// The Overworld clock's total while `World.day_time` follows another clock (the level in
-    /// place has its own); None while it follows the Overworld's.
+    /// The Overworld clock's total while `World.day_time` follows another clock, else None.
     pub overworld_day: Option<i64>,
-    /// The clock `World.day_time` follows when it is not the Overworld's, with its rate.
-    pub level_clock: Option<(String, f32)>,
+    /// The Overworld clock's fractional tick.
+    pub overworld_partial: f32,
+    /// The clock `World.day_time` follows when it is not the Overworld's, with partial tick and rate.
+    pub level_clock: Option<(String, f32, f32)>,
     ticking: (f32, bool),
     /// The `tick_steps` count last broadcast.
     stepping: u32,
     weather: (bool, f32, f32),
-    /// The clock and weather last sent in the levels not in place, by
-    /// dimension (`set_dimension` swaps them with the fields above).
+    /// The weather last sent in the levels not in place, by dimension.
     level_sync: std::collections::HashMap<String, LevelSync>,
     /// Operators and their permission levels (dedicated servers).
     pub ops: std::collections::HashMap<u128, u8>,
@@ -525,10 +520,8 @@ pub struct Hub {
     pub admin_feedback_to_ops: bool,
     dimension_type: i32,
     clock_ids: Vec<i32>,
-    /// The total and rate the guests are told of every clock but the Overworld's and the one
-    /// `World.day_time` follows, by registry id (`set_clock_state`). A clock the world has not
-    /// met is missing: the server holds it at 0, not advancing.
-    clock_states: std::collections::HashMap<i32, (i64, f32)>,
+    /// Every clock's authoritative total, partial tick and effective rate by id; an unpublished clock is (0, 0.0, 1.0).
+    clock_states: std::collections::HashMap<i32, ClockWire>,
     item_ids: std::collections::HashMap<Arc<str>, i32>,
     entity_types: std::collections::HashMap<String, i32>,
     /// Each level's tracked entities, by dimension.
@@ -1021,24 +1014,29 @@ impl<'w> Columns<'w> {
     }
 }
 
-/// What a level's players were last told of its clock and weather.
-#[derive(Clone, Copy)]
-struct LevelSync {
-    last_clock: i64,
-    last_rate: f32,
-    last_level_clock: (i64, f32),
-    weather: (bool, f32, f32),
+/// A clock as `ClockNetworkState` carries it: total, fractional tick and effective rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ClockWire {
+    total: i64,
+    partial: f32,
+    rate: f32,
 }
 
-impl Default for LevelSync {
-    fn default() -> Self {
-        Self {
-            last_clock: i64::MIN,
-            last_rate: 0.0,
-            last_level_clock: (i64::MIN, 0.0),
-            weather: (false, 0.0, 0.0),
+impl ClockWire {
+    fn state(self, clock: i32) -> play::ClockState {
+        play::ClockState {
+            clock,
+            total_ticks: self.total,
+            partial_tick: self.partial,
+            rate: self.rate,
         }
     }
+}
+
+/// What a level's players were last told of its weather.
+#[derive(Clone, Copy, Default)]
+struct LevelSync {
+    weather: (bool, f32, f32),
 }
 
 impl Hub {
@@ -1081,10 +1079,8 @@ impl Hub {
             flat_world: false,
             debug_world: false,
             riding: Default::default(),
-            last_clock: i64::MIN,
-            last_rate: 0.0,
-            last_level_clock: (i64::MIN, 0.0),
             overworld_day: None,
+            overworld_partial: 0.0,
             level_clock: None,
             ticking: (20.0, false),
             stepping: 0,
@@ -2414,7 +2410,7 @@ impl Hub {
             );
         }
         g.send(&C::InitializeBorder(super::border::initialize(ctx.border)));
-        g.send(&self.time_packet(ctx.world, ctx.clock_rate));
+        g.send(&self.time_packet(ctx.world));
         g.send(&self.default_spawn(spawn, ctx.spawn_angle, ctx.spawn_dimension));
         let weather = weather::state(ctx.world, &g.dimension);
         if let Some(previous) = viewed_weather {
@@ -2438,62 +2434,54 @@ impl Hub {
         }));
     }
 
-    /// ServerClockManager.createFullSyncPacket: every clock, each with its own total and rate
-    /// (the Overworld's, the one the level in place follows, the others' from
-    /// `set_clock_state`). Clocks do not advance without the advance_time rule.
-    pub(in crate::lan) fn time_packet(&self, world: &World, rate: f32) -> C {
-        let overworld = self
-            .sync
-            .id("minecraft:world_clock", "minecraft:overworld")
-            .unwrap_or(0);
-        let level_clock = self
-            .level_clock
-            .as_ref()
-            .and_then(|(name, rate)| Some((self.sync.id("minecraft:world_clock", name)?, *rate)));
+    /// `createFullSyncPacket`: every clock's authoritative record, as `modifyClock` sends it.
+    pub(in crate::lan) fn time_packet(&self, world: &World) -> C {
         C::SetTime(play::SetTime {
             game_time: world.game_time,
             clocks: self
                 .clock_ids
                 .iter()
                 .map(|&id| {
-                    if id == overworld {
-                        play::ClockState {
-                            clock: id,
-                            total_ticks: self.overworld_day.unwrap_or(world.day_time),
-                            partial_tick: 0.0,
-                            rate,
-                        }
-                    } else if let Some((_, level_rate)) =
-                        level_clock.filter(|(clock, _)| *clock == id)
-                    {
-                        play::ClockState {
-                            clock: id,
-                            total_ticks: world.day_time,
-                            partial_tick: 0.0,
-                            rate: level_rate,
-                        }
-                    } else {
-                        let (total_ticks, rate) =
-                            self.clock_states.get(&id).copied().unwrap_or((0, 0.0));
-                        play::ClockState {
-                            clock: id,
-                            total_ticks,
-                            partial_tick: 0.0,
-                            rate,
-                        }
-                    }
+                    self.clock_states
+                        .get(&id)
+                        .copied()
+                        .unwrap_or(ClockWire {
+                            total: 0,
+                            partial: 0.0,
+                            rate: 1.0,
+                        })
+                        .state(id)
                 })
                 .collect(),
         })
     }
 
-    /// The total of `clock` (a `minecraft:world_clock` id) and the rate its guests see, 0 while it
-    /// is paused or `advance_time` is off, for the full time packet. A clock no client was sent
-    /// is not kept.
-    pub fn set_clock_state(&mut self, clock: &str, total: i64, rate: f32) {
+    /// `clock`'s authoritative total, partial tick and effective wire rate.
+    pub fn set_clock_state(&mut self, clock: &str, total: i64, partial: f32, rate: f32) {
         if let Some(id) = self.sync.id("minecraft:world_clock", clock) {
-            self.clock_states.insert(id, (total, rate));
+            self.clock_states.insert(
+                id,
+                ClockWire {
+                    total,
+                    partial,
+                    rate,
+                },
+            );
         }
+    }
+
+    /// `ServerClockManager.modifyClock`'s broadcast: the record just published, to every guest.
+    pub fn broadcast_clock(&self, clock: &str, game_time: i64) {
+        let Some(id) = self.sync.id("minecraft:world_clock", clock) else {
+            return;
+        };
+        let Some(state) = self.clock_states.get(&id).copied() else {
+            return;
+        };
+        self.broadcast_watching(&C::SetTime(play::SetTime {
+            game_time,
+            clocks: vec![state.state(id)],
+        }));
     }
 
     /// ServerPlayer.initInventoryMenu / sendAllDataToRemote for the inventory menu.
@@ -4879,9 +4867,7 @@ pub(super) mod tests {
         (hub, rx)
     }
 
-    /// ServerClockManager.createFullSyncPacket: every clock goes with its own total and rate, so
-    /// a paused pack clock is not told to advance at the Overworld's rate, nor given the End's
-    /// total.
+    /// `createFullSyncPacket`: every clock carries its own authoritative record.
     #[test]
     fn a_full_time_sync_sends_each_clocks_own_state() {
         let mut sync = SyncData::empty();
@@ -4896,23 +4882,181 @@ pub(super) mod tests {
             clocks.iter().map(|n| (n.to_string(), None)).collect(),
         );
         let (mut hub, _rx) = hub_with_sync(sync);
-        hub.set_clock_state("minecraft:the_end", 700, 1.0);
-        hub.set_clock_state("demo:moon", 42, 0.0);
+        hub.set_clock_state("minecraft:overworld", 1_000, 0.75, 2.0);
+        hub.set_clock_state("minecraft:the_end", 700, 0.25, 1.0);
+        hub.set_clock_state("demo:moon", 42, 0.5, 0.0);
         let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
+        world.game_time = 99;
         world.day_time = 1_000;
         world.end_clock = 9_999;
-        let C::SetTime(time) = hub.time_packet(&world, 2.0) else {
+        let C::SetTime(time) = hub.time_packet(&world) else {
             panic!("not a time packet");
         };
+        assert_eq!(time.game_time, 99);
         let states: Vec<_> = time
             .clocks
             .iter()
-            .map(|c| (c.clock, c.total_ticks, c.rate))
+            .map(|c| (c.clock, c.total_ticks, c.partial_tick, c.rate))
             .collect();
         assert_eq!(
             states,
-            [(0, 1_000, 2.0), (1, 700, 1.0), (2, 42, 0.0), (3, 0, 0.0)]
+            [
+                (0, 1_000, 0.75, 2.0),
+                (1, 700, 0.25, 1.0),
+                (2, 42, 0.5, 0.0),
+                (3, 0, 0.0, 1.0)
+            ]
         );
+    }
+
+    /// The clock states of the guest's SetTime packets, as (clock, total, partial, rate).
+    fn guest_clocks(
+        rx: &std::sync::mpsc::Receiver<crate::lan::Out>,
+    ) -> Vec<Vec<(i32, i64, f32, f32)>> {
+        let mut packets = Vec::new();
+        while let Ok(out) = rx.try_recv() {
+            let crate::lan::Out::Packet(body) = out else {
+                continue;
+            };
+            let mut reader = sunrise_protocol::buf::Reader::new(&body);
+            let id = reader.varint().unwrap();
+            if let C::SetTime(packet) = C::decode(id, reader.rest()).unwrap()
+                && !packet.clocks.is_empty()
+            {
+                packets.push(
+                    packet
+                        .clocks
+                        .iter()
+                        .map(|c| (c.clock, c.total_ticks, c.partial_tick, c.rate))
+                        .collect(),
+                );
+            }
+        }
+        packets
+    }
+
+    /// A second guest (`Alice`), after `Bob` who the hub starts with, in `dimension`.
+    fn add_guest(hub: &mut Hub, dimension: &str) -> std::sync::mpsc::Receiver<crate::lan::Out> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut alice = Guest::new(
+            crate::lan::Joined {
+                conn: 2,
+                uuid: 2,
+                name: "Alice".into(),
+                properties: Vec::new(),
+                info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
+                brand: "vanilla".into(),
+                sender: crate::lan::PlayerSender::new(tx, std::sync::Arc::default()),
+                latency: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0)),
+                address: "127.0.0.1:25565".parse().unwrap(),
+                expected: false,
+            },
+            2,
+            [0.5, 64.0, 0.5],
+            8,
+        );
+        alice.placed = true;
+        alice.dimension = dimension.into();
+        hub.guests.push(alice);
+        rx
+    }
+
+    /// `modifyClock`: publishing a clock reaches every guest once, wherever it is.
+    #[test]
+    fn a_published_clock_reaches_guests_in_every_dimension() {
+        let mut sync = SyncData::empty();
+        sync.dynamic.registries.insert(
+            "minecraft:world_clock".into(),
+            ["minecraft:overworld", "minecraft:the_end"]
+                .into_iter()
+                .map(|n| (n.to_string(), None))
+                .collect(),
+        );
+        let (mut hub, rx) = hub_with_sync(sync);
+        let alice = add_guest(&mut hub, "minecraft:the_end");
+        hub.set_clock_state("minecraft:the_end", 101, 0.0, 0.0);
+        hub.broadcast_clock("minecraft:the_end", 7);
+        let expected = vec![vec![(1, 101, 0.0, 0.0)]];
+        assert_eq!(guest_clocks(&rx), expected, "the level's own guest");
+        assert_eq!(guest_clocks(&alice), expected, "a guest in the End");
+        // A record is published once; nothing else sends it again.
+        assert!(guest_clocks(&rx).is_empty());
+        assert!(guest_clocks(&alice).is_empty());
+    }
+
+    /// A join after a jump sends the guest the published state, then its harmless duplicate.
+    #[test]
+    fn a_join_after_a_clock_jump_still_reaches_the_other_guests() {
+        let mut sync = SyncData::empty();
+        sync.dynamic.registries.insert(
+            "minecraft:world_clock".into(),
+            ["minecraft:overworld", "minecraft:the_end"]
+                .into_iter()
+                .map(|n| (n.to_string(), None))
+                .collect(),
+        );
+        let (mut hub, rx) = hub_with_sync(sync);
+        let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
+        world.day_time = 1_000;
+        let alice = add_guest(&mut hub, "minecraft:overworld");
+        let border = crate::worldborder::WorldBorder::default();
+        let mut next_entity = 100;
+        world.game_time = 1;
+        world.day_time = 1_001;
+        hub.set_clock_state("minecraft:overworld", 1_001, 0.0, 1.0);
+        hub.set_clock_state("minecraft:the_end", 6_500, 0.0, 1.0);
+        hub.broadcast_clock("minecraft:the_end", 1);
+        let jump = vec![vec![(1, 6_500, 0.0, 1.0)]];
+        assert_eq!(guest_clocks(&rx), jump, "the guest already here");
+        assert_eq!(guest_clocks(&alice), jump, "the joining guest's own copy");
+        hub.send_level_info(
+            1,
+            &TickingFixture {
+                world: &mut world,
+                border: &border,
+                next_entity: &mut next_entity,
+            }
+            .ctx(),
+            true,
+            None,
+        );
+        assert!(guest_clocks(&rx).is_empty());
+        assert_eq!(
+            guest_clocks(&alice),
+            vec![vec![(0, 1_001, 0.0, 1.0), (1, 6_500, 0.0, 1.0)]],
+            "the full sync carries every published clock"
+        );
+    }
+
+    /// The parts a `send_level_info` reads from a tick context, with nothing loaded around it.
+    struct TickingFixture<'a> {
+        world: &'a mut World,
+        border: &'a crate::worldborder::WorldBorder,
+        next_entity: &'a mut u32,
+    }
+
+    impl<'a> TickingFixture<'a> {
+        fn ctx(self) -> TickCtx<'a> {
+            TickCtx {
+                sea_level: 63,
+                world: self.world,
+                entities: &[],
+                next_entity: self.next_entity,
+                spawn: [0.5, 64.0, 0.5],
+                spawn_angle: [0.0; 2],
+                spawn_dimension: "minecraft:overworld",
+                difficulty: 2,
+                difficulty_locked: false,
+                clock_rate: 1.0,
+                tick_rate: 20.0,
+                tick_frozen: false,
+                tick_steps: Default::default(),
+                collision: None,
+                border: self.border,
+                streaming: None,
+                ticking: None,
+            }
+        }
     }
 
     #[test]
