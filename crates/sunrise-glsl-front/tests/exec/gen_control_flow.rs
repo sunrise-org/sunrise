@@ -249,8 +249,7 @@ fn gen_nested_switch_do_while_460() -> ExecProgram {
     b.finish()
 }
 
-/// Deep nesting (for -> while -> do-while -> switch -> if), switch inside loops
-/// with `continue` vs `break`, nested switches inside loops, and loops inside switch cases.
+/// Deep nesting (for/while/do-while/switch/if), switch in loops with `continue` vs `break`, nested switches in loops, and loops in switch cases.
 fn gen_deep_nesting_switch_loops() -> ExecProgram {
     let mut b = ShaderBuilder::new("cf_deep_nesting_switch_loops", Category::ControlFlow);
     b.add_decl(
@@ -370,8 +369,7 @@ fn gen_deep_nesting_switch_loops() -> ExecProgram {
     b.finish()
 }
 
-/// Side effects in loop conditions and steps (`for`, `while`, `do-while`) across
-/// normal exit, `continue`, and `break` paths.
+/// Side effects in loop conditions and steps (`for`, `while`, `do-while`) across normal exit, `continue` and `break`.
 fn gen_loop_side_effects_cond_step() -> ExecProgram {
     let mut b = ShaderBuilder::new("cf_loop_side_effects_cond_step", Category::ControlFlow);
     b.add_decl(
@@ -509,8 +507,7 @@ fn gen_loop_side_effects_cond_step() -> ExecProgram {
     b.finish()
 }
 
-/// Early returns (value and void) from 3-deep nested loops, switch-in-loop,
-/// and do-while/for loops verifying step & condition side effects are skipped on return.
+/// Early returns (value and void) from 3-deep loops, switch-in-loop and do-while/for loops, verifying step and condition side effects are skipped.
 fn gen_early_return_deep_nested() -> ExecProgram {
     let mut b = ShaderBuilder::new("cf_early_return_deep_nested", Category::ControlFlow);
     b.add_decl(
@@ -594,9 +591,7 @@ fn gen_early_return_deep_nested() -> ExecProgram {
     b.finish()
 }
 
-/// Short-circuit `&&`, `||`, and `?:` with side effects in every GLSL condition position:
-/// `if`, `else if`, `while`, `for` cond, `do-while` cond (incl. via `continue`),
-/// ternary cond & branches, initializer, assignment, call argument, and `return`.
+/// Short-circuit `&&`, `||` and `?:` with side effects in every GLSL condition position (if, loops, ternary, initializer, assignment, call argument, `return`).
 fn gen_short_circuit_all_cond_positions() -> ExecProgram {
     let mut b = ShaderBuilder::new("cf_short_circuit_all_positions", Category::ControlFlow);
     b.add_decl(

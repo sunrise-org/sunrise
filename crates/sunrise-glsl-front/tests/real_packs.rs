@@ -15,11 +15,9 @@ use std::time::Instant;
 
 use pack_env::{HarnessConfig, ProgramFilter};
 
-const DEFAULT_BARE_REPORT_DIR: &str = "/projects/.hz-tmp/glsl-shaders/front-end/real-packs";
-const DEFAULT_RUNTIME_REPORT_DIR: &str =
-    "/projects/.hz-tmp/glsl-shaders/front-end/real-packs/runtime";
-const DEFAULT_PROFILES_REPORT_DIR: &str =
-    "/projects/.hz-tmp/glsl-shaders/front-end/real-packs/profiles";
+const DEFAULT_BARE_REPORT_DIR: &str = "../../target/glsl-front-real-packs";
+const DEFAULT_RUNTIME_REPORT_DIR: &str = "../../target/glsl-front-real-packs/runtime";
+const DEFAULT_PROFILES_REPORT_DIR: &str = "../../target/glsl-front-real-packs/profiles";
 
 #[test]
 #[ignore = "runs external shader packs from SUNRISE_TEST_SHADER_PACKS"]
@@ -29,13 +27,14 @@ fn real_shader_packs() {
             .expect("set SUNRISE_TEST_SHADER_PACKS to a folder containing extracted shader packs"),
     );
     let config = HarnessConfig::from_env();
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let report_dir = std::env::var("SUNRISE_REAL_PACKS_OUT")
         .or_else(|_| std::env::var("SUNRISE_REAL_PACKS_REPORT_DIR"))
         .map(PathBuf::from)
         .unwrap_or_else(|_| match config {
-            HarnessConfig::Bare => PathBuf::from(DEFAULT_BARE_REPORT_DIR),
-            HarnessConfig::Runtime => PathBuf::from(DEFAULT_RUNTIME_REPORT_DIR),
-            HarnessConfig::Profiles => PathBuf::from(DEFAULT_PROFILES_REPORT_DIR),
+            HarnessConfig::Bare => manifest_dir.join(DEFAULT_BARE_REPORT_DIR),
+            HarnessConfig::Runtime => manifest_dir.join(DEFAULT_RUNTIME_REPORT_DIR),
+            HarnessConfig::Profiles => manifest_dir.join(DEFAULT_PROFILES_REPORT_DIR),
         });
     let filter = ProgramFilter::from_env();
     let dump_cfg = runner::DumpConfig::from_env(&report_dir);

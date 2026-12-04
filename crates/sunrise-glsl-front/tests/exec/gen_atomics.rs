@@ -404,9 +404,7 @@ void main() {
     }
 }
 
-/// Every buffer atomic op (`Add`, `Min`, `Max`, `And`, `Or`, `Xor`, `Exchange`, `CompSwap`)
-/// on both `uint` and `int` (scalar, array element, struct field), with return value BOTH
-/// used and discarded, plus a full signed/unsigned `Min`/`Max` edge-case grid.
+/// Every buffer atomic op on `uint` and `int` (scalar, array element, struct field) with the return value used and discarded, plus a signed/unsigned `Min`/`Max` edge grid.
 fn gen_buffer_atomics_used_discarded_minmax() -> ExecProgram {
     use std::fmt::Write as _;
 
@@ -695,9 +693,7 @@ fn gen_buffer_atomics_used_discarded_minmax() -> ExecProgram {
     }
 }
 
-/// Every shared-variable atomic op (`Add`, `Min`, `Max`, `And`, `Or`, `Xor`, `Exchange`, `CompSwap`)
-/// on `shared uint` and `shared int` scalars, used & discarded, signed/unsigned `Min`/`Max` grid,
-/// plus a deterministic 8-lane commutative workgroup reduction with `barrier()`.
+/// Every shared-variable atomic op on `shared uint`/`shared int`, used and discarded, with a `Min`/`Max` grid and an 8-lane commutative workgroup reduction using `barrier()`.
 fn gen_shared_atomics_used_discarded_minmax() -> ExecProgram {
     use std::fmt::Write as _;
 
@@ -967,8 +963,7 @@ fn gen_shared_atomics_used_discarded_minmax() -> ExecProgram {
     }
 }
 
-/// Every `imageAtomic*` op (`Add`, `Min`, `Max`, `And`, `Or`, `Xor`, `Exchange`) on `r32ui` and
-/// `r32i` images, return values both used and discarded, plus signed/unsigned `Min`/`Max` grid.
+/// Every `imageAtomic*` op on `r32ui` and `r32i` images, return values used and discarded, plus a signed/unsigned `Min`/`Max` grid.
 fn gen_image_atomics_used_discarded_minmax() -> ExecProgram {
     use std::fmt::Write as _;
 

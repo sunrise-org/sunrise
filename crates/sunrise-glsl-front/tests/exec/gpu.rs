@@ -977,8 +977,7 @@ impl GpuContext {
         Ok(out)
     }
 
-    /// Executes a compute shader once to capture exact readback buffers (which also warms up
-    /// driver compilation), then times `timing_runs` clean dispatches and returns their median.
+    /// Runs a compute shader once to capture readback buffers (warming up driver compilation), then returns the median of `timing_runs` clean dispatches.
     pub fn run_compute(
         &self,
         label: &str,
@@ -1086,8 +1085,7 @@ impl GpuContext {
         })
     }
 
-    /// Executes a vertex+fragment offscreen render pass (both color attachments and
-    /// optional Depth32Float attachment read back bit-for-bit) plus `timing_runs` timed passes.
+    /// Runs a vertex+fragment offscreen pass (color and optional `Depth32Float` read back bit-for-bit) plus `timing_runs` timed passes.
     pub fn run_render(
         &self,
         label: &str,

@@ -1928,8 +1928,7 @@ fn build_inv_mat4_body(b: &mut HirBuilder<'_>, scalar: ScalarTy, mat_ty: TypeId)
         }
     }
 
-    // Match `sema/const_eval.rs::mat_cofactor` & `mat_det` expansion order exactly so
-    // constant-folded and runtime `inverse(mat4)` agree bit-for-bit including signed zero.
+    // Match `sema/const_eval.rs::mat_cofactor` and `mat_det` expansion order so folded and runtime `inverse(mat4)` agree bit-for-bit incl. signed zero.
     let mut sub2_map: BTreeMap<(usize, usize, usize, usize), SymbolId> = BTreeMap::new();
     for (c1, c2) in [(1usize, 2usize), (1, 3), (2, 3)] {
         for ra in 0..4usize {
@@ -1977,9 +1976,7 @@ fn build_inv_mat4_body(b: &mut HirBuilder<'_>, scalar: ScalarTy, mat_ty: TypeId)
             let s01 = b.bin(BinaryOp::Add, t0, t1, s_ty, span);
             let minor_raw = b.bin(BinaryOp::Add, s01, t2, s_ty, span);
             let minor = if scalar == ScalarTy::F32 {
-                // `const_eval::mat_det` accumulates from +0.0, so a zero 3x3 minor is always +0.0
-                // before cofactor sign negation. Use integer bit comparison so backend float
-                // algebraic passes cannot fold away `(x == 0.0) ? +0.0 : x` on `(a - b) * 0 -> -0.0`.
+                // `mat_det` accumulates from +0.0, so a zero 3x3 minor is always +0.0; compare integer bits so backend float passes cannot fold `(x == 0.0) ? +0.0 : x`.
                 let u32_ty = b.stage.types.scalar(ScalarTy::U32);
                 let bits_expr =
                     b.builtin_call(BuiltinFn::FloatBitsToUint, vec![minor_raw], u32_ty, span);

@@ -7999,9 +7999,7 @@ void main() {
             BackendCheckOpts::default(),
         );
 
-        // Every excluded shape (index, struct field, swizzle, global, shared, buffer member,
-        // aliased local, and non-local builtin out arg) must introduce a temporary; memory
-        // atomics must stay by-reference on shared/buffer storage.
+        // Every excluded shape (index, field, swizzle, global, shared, buffer member, aliased local, non-local builtin out arg) must introduce a temporary; memory atomics stay by-reference.
         let excl_src = r#"#version 450 core
 layout(local_size_x = 1) in;
 struct Pair { int a; vec4 v; };
@@ -8214,7 +8212,7 @@ void main() {
         );
         assert!(
             !diags.has_errors(),
-            "unexpected sema errors for W5-3 Request 2 cases: {:?}",
+            "unexpected sema errors for out/inout order cases: {:?}",
             diags.as_slice()
         );
         assert_all_calls_have_exact_out_types(&typed);
@@ -8634,8 +8632,7 @@ void main() {
             DiagCode::InvalidSwizzle
         );
 
-        // 12. plan_type_ctor: scalar from vec/mat, narrowing vec, mixed multi-arg vec,
-        // underflow/overflow errors, matrix flattening/diagonal/resize, struct/array implicit conv.
+        // 12. plan_type_ctor: scalar from vec/mat, narrowing vec, mixed multi-arg vec, under/overflow errors, matrix flatten/diagonal/resize, struct/array implicit conv.
         let float_from_vec4 = plan_type_ctor(&mut types, ty_f32, &[ty_vec4], 64).unwrap();
         assert_eq!(
             float_from_vec4,

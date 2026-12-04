@@ -1126,8 +1126,7 @@ mod tests {
             .expect("flatten dedup");
         assert_eq!(dedup.leaves, vec![img_a, img_b]);
 
-        // Verify short-circuiting and sequence structure of the deduplicated selector expression:
-        // c1 ? 0 : (side = 1, c2 ? 0 : 1)
+        // Verify short-circuiting and sequence structure of the deduplicated selector: c1 ? 0 : (side = 1, c2 ? 0 : 1).
         let HirExprKind::Ternary {
             cond,
             then_expr,

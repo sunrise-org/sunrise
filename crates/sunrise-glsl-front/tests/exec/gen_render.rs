@@ -60,8 +60,7 @@ fn fullscreen_tri_vs(z_expr: &str) -> String {
     )
 }
 
-// `gl_FragCoord` (neutral Vulkan upper-left origin `(0.5, 0.5)` at pixel `(0,0)`),
-// `gl_FrontFacing`, and `discard` preserving sentinel clear values in both float and uint MRT.
+// `gl_FragCoord` (upper-left origin `(0.5, 0.5)` at pixel `(0,0)`), `gl_FrontFacing` and `discard` preserving sentinel clears in float and uint MRT.
 fn gen_fragcoord_origin_and_discard() -> RenderExecProgram {
     let w = 8u32;
     let h = 8u32;
@@ -224,8 +223,7 @@ void main() {
     }
 }
 
-// Screen-space derivatives (`dFdx`, `dFdy`, `fwidth`, `*Coarse`, `*Fine`) on an exact
-// dyadic linear gradient so every derivative bit is exact IEEE-754.
+// Screen-space derivatives (`dFdx`, `dFdy`, `fwidth`, `*Coarse`, `*Fine`) on an exact dyadic linear gradient so every derivative bit is exact.
 fn gen_derivatives_exact_gradient() -> RenderExecProgram {
     let w = 8u32;
     let h = 8u32;
@@ -399,8 +397,7 @@ void main() {
     }
 }
 
-// Integer varyings (`flat uvec4`, `flat ivec4`), `gl_VertexIndex`, and `gl_InstanceIndex`
-// tiling 4 instanced quads across an 8x8 framebuffer into `Rgba32Uint` + `Rgba32Sint` MRT.
+// Integer varyings (`flat uvec4`/`ivec4`), `gl_VertexIndex` and `gl_InstanceIndex` tiling 4 instanced quads over an 8x8 `Rgba32Uint` + `Rgba32Sint` MRT.
 fn gen_integer_varyings_vertex_instance_id() -> RenderExecProgram {
     let w = 8u32;
     let h = 8u32;
@@ -471,8 +468,7 @@ void main() {
     }
 }
 
-// Isolates GLSL 4.60 §7.1 / GL_KHR_vulkan_glsl signed `int` type of `gl_VertexIndex` and
-// `gl_InstanceIndex` (X4-14: sunrise-glsl-front currently types them as `uint`).
+// Isolates the signed `int` type of `gl_VertexIndex` and `gl_InstanceIndex` (GLSL 4.60 §7.1 / GL_KHR_vulkan_glsl).
 fn gen_vertex_instance_index_signed_type() -> RenderExecProgram {
     let w = 4u32;
     let h = 4u32;
@@ -525,8 +521,7 @@ void main() {
     }
 }
 
-// Multiple colour outputs with explicit out-of-order locations (`3, 1, 0, 2`) and mixed
-// float/uint/sint attachment formats.
+// Multiple colour outputs with out-of-order explicit locations (`3, 1, 0, 2`) and mixed float/uint/sint attachment formats.
 fn gen_mrt_explicit_locations() -> RenderExecProgram {
     let w = 4u32;
     let h = 4u32;
@@ -593,9 +588,7 @@ void main() {
     }
 }
 
-// `gl_FragDepth`: two draws in one pass (`CompareFunction::Less`) where draw 0 writes custom
-// per-pixel `gl_FragDepth` and draw 1 writes fixed `gl_FragDepth = 0.375`, reading back BOTH
-// the color attachment and the `Depth32Float` depth attachment bit-for-bit.
+// `gl_FragDepth`: two `Less` draws (custom per-pixel vs fixed 0.375), reading back the color and `Depth32Float` attachments bit-for-bit.
 fn gen_frag_depth() -> RenderExecProgram {
     let w = 8u32;
     let h = 8u32;
@@ -725,15 +718,12 @@ fn make_i32_tex_bytes(w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-// Nearest-filtered 2D texture ops (`texture`, `textureLod`, `textureOffset`, `texelFetch`,
-// `textureSize`) on float (`sampler2D`, 2 mips), uint (`usampler2D`), and sint (`isampler2D`)
-// textures sampled at exact texel centers (`(i + 0.5) / 4.0`).
+// Nearest 2D texture ops (`texture`, `textureLod`, `textureOffset`, `texelFetch`, `textureSize`) on float, uint and sint textures at exact texel centers.
 fn gen_tex_2d_nearest_ops() -> RenderExecProgram {
     let w = 8u32;
     let h = 8u32;
     let vert = fullscreen_tri_vs("0.5");
-    // Same shader body compiled by ours (combined samplers lowered to binding N / N+1) and
-    // glslang (-DUSE_SEPARATE_SAMPLERS=1, separate texture/sampler at identical bindings N / N+1).
+    // Same shader body via ours (combined samplers at binding N / N+1) and glslang (-DUSE_SEPARATE_SAMPLERS=1, separate texture/sampler at N / N+1).
     let frag = "\
 #version 450 core
 #ifdef USE_SEPARATE_SAMPLERS
@@ -907,9 +897,7 @@ void main() {
     }
 }
 
-// Nearest-filtered 2D array (`sampler2DArray`) and 3D (`sampler3D`) texture ops:
-// `texture`, `textureLod`, `textureOffset`, `texelFetch`, and `textureSize` across layers,
-// depth slices, and 2 mip levels.
+// Nearest 2D array and 3D texture ops (`texture`, `textureLod`, `textureOffset`, `texelFetch`, `textureSize`) across layers, depth slices and 2 mips.
 fn gen_tex_array_3d_nearest() -> RenderExecProgram {
     let w = 8u32;
     let h = 8u32;

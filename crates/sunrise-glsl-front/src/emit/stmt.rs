@@ -3017,8 +3017,7 @@ mod tests {
             writes_storage: false,
         });
 
-        // Forwarder: float forwarder(in float x, out float o, inout float io) { return helper(x, o, io); }
-        // Exercises direct FunctionArgument pointer forwarding with zero emitter-side temp copies.
+        // Forwarder `float forwarder(in float x, out float o, inout float io)` exercises direct FunctionArgument pointer forwarding with zero emitter-side temp copies.
         let p_x = add_symbol(
             &mut stage,
             "x",
@@ -3091,13 +3090,7 @@ mod tests {
             writes_storage: false,
         });
 
-        // Caller (lowered by sema):
-        //   vec2 v = vec2(2.0, 3.0);
-        //   float tmp_b;
-        //   float tmp_c = v.y;
-        //   float r = forwarder(1.0, tmp_b, tmp_c);
-        //   v.x = tmp_b;
-        //   v.y = tmp_c;
+        // Caller (lowered by sema): `r = forwarder(1.0, tmp_b, tmp_c)` with `tmp_c = v.y`, then `v.x = tmp_b; v.y = tmp_c;`.
         let sym_v = add_symbol(&mut stage, "v", ty_vec2, SymbolKind::Local);
         let e_two = add_expr(&mut stage, HirExprKind::Const(ConstValue::F32(2.0)), ty_f32);
         let e_three = add_expr(&mut stage, HirExprKind::Const(ConstValue::F32(3.0)), ty_f32);

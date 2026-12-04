@@ -230,7 +230,7 @@ fn render_summary_report(
     if config.is_runtime_like() {
         let _ = writeln!(
             out,
-            "- `IRIS_VERSION`: `{RUNTIME_IRIS_VERSION}` (strictly above every threshold across all 4 packs; highest is `11103` in Complementary `final.glsl`)."
+            "- `IRIS_VERSION`: `{RUNTIME_IRIS_VERSION}` (clean-room D-8 value; `IRIS_TAG_SUPPORT` and the `IRIS_HAS_*` names stay undefined)."
         );
         let _ = writeln!(
             out,

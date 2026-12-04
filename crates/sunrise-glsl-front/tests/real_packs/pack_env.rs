@@ -16,8 +16,8 @@ use sunrise_glsl_front::pp::{
 use sunrise_glsl_front::stage::StageKind;
 use sunrise_glsl_front::types::{ImageFormat, ScalarTy, VecSize};
 
-// Exceeds every IRIS_VERSION threshold across the four packs (highest is 11103 in Complementary).
-pub const RUNTIME_IRIS_VERSION: &str = "11107";
+// Clean-room D-8 value; IRIS_TAG_SUPPORT and the IRIS_HAS_* names stay undefined.
+pub const RUNTIME_IRIS_VERSION: &str = "11103";
 
 pub const MOD_PREFIXES: [&str; 3] = ["dh_", "clrwl_", "physics_ocean"];
 
@@ -1032,8 +1032,6 @@ fn base_defines(config: HarnessConfig) -> Vec<MacroDefine> {
     if config.is_runtime_like() {
         defs.push(MacroDefine::flag("IS_IRIS"));
         defs.push(MacroDefine::value("IRIS_VERSION", RUNTIME_IRIS_VERSION));
-        defs.push(MacroDefine::flag("IRIS_HAS_TRANSLUCENCY_SORTING"));
-        defs.push(MacroDefine::flag("IRIS_HAS_CONNECTED_TEXTURES"));
     }
     defs
 }

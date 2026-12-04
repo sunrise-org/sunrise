@@ -252,11 +252,7 @@ fn gen_eval_order_and_short_circuit() -> ExecProgram {
     b.finish()
 }
 
-/// Generalised GLSL 4.60 §6.1.1 `out`/`inout` argument evaluation order suite
-/// (derived from W5-3 Request 2): left-to-right l-value vs later-arg order,
-/// single evaluation of `inout` l-values, index pinning, swizzle & buffer targets,
-/// copy-in isolation on aliased args (with undefined aliased copy-out excluded),
-/// and copy-in capture before later argument mutation.
+/// GLSL 4.60 §6.1.1 `out`/`inout` argument evaluation-order suite: l-value vs later-arg order, single evaluation, index pinning, swizzle/buffer targets, copy-in isolation and capture.
 fn gen_out_inout_eval_order() -> ExecProgram {
     use std::collections::BTreeMap;
     use std::fmt::Write as _;
@@ -573,10 +569,7 @@ fn gen_out_inout_eval_order() -> ExecProgram {
         );
     }
 
-    // 6. Aliased arguments: verify copy-in isolation, return value, non-aliased neighbors,
-    //    and single evaluation of side-effecting index.
-    //    Excluded per GLSL 4.60 §6.1.1: final copy-out value of the aliased lvalue itself
-    //    (copy-out order between two aliased out/inout parameters is undefined by §6.1.1).
+    // 6. Aliased arguments: copy-in isolation, return value, neighbors and single index evaluation; final copy-out of the aliased lvalue is excluded as undefined by GLSL 4.60 §6.1.1.
     let _ = writeln!(
         body,
         "    {{ int al = 7; int r_al = alias_inout_out(al, al);"
@@ -648,11 +641,7 @@ fn gen_out_inout_eval_order() -> ExecProgram {
     );
     let _ = writeln!(body, "    }}");
 
-    // 7. inout copy-in captured before later argument mutates the same variable,
-    //    and in-arg mutation before later inout argument copies in.
-    //    GLSL 4.60 §6.1.1: arguments evaluate left-to-right at call time; evaluating an `inout`
-    //    argument yields BOTH its copy-in value and its l-value before later arguments execute.
-    //    glslang 16.6.0 deviates by running arg 2's assignment before loading `m` for arg 1 (9999).
+    // 7. inout copy-in is captured before a later argument mutates the variable (GLSL 4.60 §6.1.1); glslang 16.6.0 deviates by running arg 2's assignment before loading `m` for arg 1 (9999).
     for (init_m, expected_before) in [(4i32, 499u32), (-7i32, (-601i32) as u32), (0i32, 99u32)] {
         let _ = writeln!(body, "    {{ int m = {init_m}; read_both(m, (m = 99));");
         // GLSL 4.60 §6.1.1: arg 1 copies in init_m, arg 2 sets m=99, callee computes init_m*100+99.
@@ -761,9 +750,7 @@ fn gen_out_inout_eval_order() -> ExecProgram {
     }
 }
 
-/// Additional `out`/`inout` order checks without local arrays: multiple `out` params,
-/// `in` before `out`, nested calls with `inout`, buffer struct targets, and implicit
-/// copy-out conversions with side-effecting indices.
+/// Extra `out`/`inout` order checks without local arrays: multiple `out`, `in` before `out`, nested `inout` calls, buffer struct targets, implicit copy-out conversions.
 fn gen_out_inout_eval_order_ext() -> ExecProgram {
     let mut b = ShaderBuilder::new("funcs_out_inout_eval_order_ext", Category::FunctionsOrder);
     b.add_decl(
@@ -795,8 +782,7 @@ fn gen_out_inout_eval_order_ext() -> ExecProgram {
         .push(crate::harness::SlotDesc::bits("in_then_out dst3 (207)"));
     b.emit_u32("idx", "idx after in_then_out (3)");
 
-    // Nested calls where outer arg 1 is inout and arg 2 is a call mutating the same var.
-    // GLSL 4.60 §6.1.1: outer arg 1 captures n=5 before inner call sets n=5*2+3=13 -> outer computes 5*2+13=23.
+    // Outer arg 1 is inout and arg 2 a call mutating the same var; GLSL 4.60 §6.1.1: arg 1 captures n=5 before the inner call sets n=13, so outer = 5*2+13 = 23.
     b.line("int n = 5;");
     b.line("int rn = nested_inout(n, nested_inout(n, 3));");
     let s_rn = b.emit_i32("rn", "nested_inout(n, nested_inout(n, 3)) return");
@@ -812,8 +798,7 @@ fn gen_out_inout_eval_order_ext() -> ExecProgram {
         "GLSL 4.60 §6.1.1: outer copy-out writes 5*2+13=23 (glslang 16.6.0 deviates)",
     );
 
-    // Implicit copy-out conversion on scalars, swizzles, and vectors with side-effecting later args.
-    // GLSL 4.60 §6.1.1: arg 1 vf[ki++] pins vf[1] and sets ki=2 before arg 2 reads ki=2 -> dst=2*3-5=1.0f.
+    // Implicit copy-out conversion with side-effecting later args; GLSL 4.60 §6.1.1: arg 1 `vf[ki++]` pins vf[1] and sets ki=2 before arg 2 reads it, so dst = 2*3-5 = 1.0f.
     b.line("vec4 vf = vec4(1.0, 2.0, 3.0, 4.0); int ki = int(in_bits[1]);");
     b.line("out_int_conv(vf[ki++], ki);");
     let vf_base = b.slots.len();

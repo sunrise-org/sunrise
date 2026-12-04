@@ -1464,6 +1464,22 @@
     "rationale": "Explicit manual runner by-hand in tools/ci/ignored-tests/manual-sunrise-render-shaderpack-spirv-dump.txt: needs SUNRISE_TEST_SHADER_PACKS (real packs, never committed) and a new SUNRISE_SPIRV_DUMP_OUT folder. Not selected by daily shards; the committed packs' dump runs in verify (spirv_dump_matches_the_committed_manifests)."
   },
   {
+    "package": "sunrise-glsl-front",
+    "target": "test:exec",
+    "test": "differential_execution",
+    "path": "crates/sunrise-glsl-front/tests/exec.rs",
+    "reason": "runs differential GLSL execution against SUNRISE_GLSLANG on the selected Vulkan adapter",
+    "rationale": "Explicit manual runner by-hand in tools/ci/ignored-tests/manual-sunrise-glsl-front.txt: needs SUNRISE_GLSLANG (a glslang validator build) and a Vulkan adapter chosen by SUNRISE_GLSL_EXEC_ADAPTER. Not selected by daily shards."
+  },
+  {
+    "package": "sunrise-glsl-front",
+    "target": "test:real_packs",
+    "test": "real_shader_packs",
+    "path": "crates/sunrise-glsl-front/tests/real_packs.rs",
+    "reason": "runs external shader packs from SUNRISE_TEST_SHADER_PACKS",
+    "rationale": "Explicit manual runner by-hand in tools/ci/ignored-tests/manual-sunrise-glsl-front.txt: needs SUNRISE_TEST_SHADER_PACKS (real packs, never committed); reports go to SUNRISE_REAL_PACKS_REPORT_DIR or target/glsl-front-real-packs. Not selected by daily shards."
+  },
+  {
     "package": "sunrise-client",
     "target": "lib",
     "test": "cut_layout::game::remote::camera_view_tests::the_camera_entitys_effects_match_vanilla_frame_by_frame",

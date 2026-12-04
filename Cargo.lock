@@ -5126,6 +5126,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sunrise-glsl-front"
+version = "0.1.0"
+dependencies = [
+ "naga",
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
 name = "sunrise-hdr"
 version = "0.1.0"
 dependencies = [

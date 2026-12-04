@@ -6514,9 +6514,7 @@ void main() {
 
     #[test]
     fn row_major_matrix_layout_in_geometry_fold() {
-        // Direct check on `intern_private_struct` -> `query_type_layout`: a `row_major` mat2x3
-        // under std430 has 3 rows of vec2 (align 8, size 24), so `{ row_major mat2x3; float; }`
-        // has align 8 and size 32 (not column-major align 16, size 48).
+        // Direct check on `intern_private_struct` -> `query_type_layout`: row_major mat2x3 under std430 gives `{ row_major mat2x3; float; }` align 8, size 32 (not 16/48).
         let mut types = TypeArena::new();
         let f32_ty = types.scalar(ScalarTy::F32);
         let mat2x3_ty = types.mat(ScalarTy::F32, VecSize::Two, VecSize::Three);
@@ -6732,9 +6730,7 @@ void main() {
 
     #[test]
     fn shadowing_local_in_geometry_shader_preserves_outer_binding() {
-        // Direct check on `BodyImporter` + `hir_walk::clone_stmts_into`: `LocalDecl.init` is
-        // cloned before `clone_local`, so an initializer referencing a shadowed symbol reads
-        // the outer mapping while subsequent uses read the new inner local.
+        // Direct check on `BodyImporter` + `clone_stmts_into`: `LocalDecl.init` is cloned before `clone_local`, so an initializer naming a shadowed symbol reads the outer mapping.
         let mut vert = test_util::empty_stage_with_version(StageKind::Vertex, 430, Profile::Core);
         let mut geom = test_util::empty_stage_with_version(StageKind::Geometry, 430, Profile::Core);
         let ct = CommonTypes::intern(&mut vert.types);

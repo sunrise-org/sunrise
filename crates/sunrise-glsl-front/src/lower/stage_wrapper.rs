@@ -879,8 +879,7 @@ impl<'a> RowMajorRewriter<'a> {
         }
     }
 
-    /// Build the HIR place expression for logical element `(col_expr, row_expr)` inside stored
-    /// matrix `m_sym`: `m[row][col]` when `is_row_major`, `m[col][row]` when column-major.
+    /// Builds the HIR place for logical element `(col_expr, row_expr)` of stored matrix `m_sym`: `m[row][col]` if `is_row_major`, else `m[col][row]`.
     fn build_stored_mat_elem_place(
         &mut self,
         m_sym: SymbolId,
@@ -2392,8 +2391,7 @@ impl<'a> RowMajorRewriter<'a> {
 
         let is_void = matches!(self.stage.types.get(ret_ty), Type::Void);
         let res_sym_opt = if is_void {
-            // Wrap void call in a u32-returning helper whose out/inout params receive plain locals
-            // so `HirExprKind::Sequence` contains no void-typed expressions.
+            // Wrap the void call in a u32-returning helper with plain-local out/inout params so `HirExprKind::Sequence` has no void-typed expressions.
             let mut w_params = Vec::with_capacity(inner_args.len());
             let mut w_inner_args = Vec::with_capacity(inner_args.len());
             for (i, &(dir, param_ty)) in param_info.iter().enumerate() {
@@ -7494,8 +7492,7 @@ fn lower_fragment_stage(
         }
     }
 
-    // 7. Narrow fragment output widening.
-    // WARN(spec-reading): narrow fragment outputs are widened to vec4/ivec4/uvec4 with default components (0, 0, 1) to match RGBA render targets, no rule found
+    // 7. Narrow fragment output widening. WARN(spec-reading): narrow outputs widen to vec4/ivec4/uvec4 with default components (0, 0, 1) to match RGBA render targets, no rule found
     if env.conventions.widen_narrow_frag_outputs {
         for slot in &mut color_slots {
             let narrow_info = match stage.types.get(slot.declared_ty).clone() {
@@ -9608,10 +9605,7 @@ void main() {
 
     #[test]
     fn std140_all_matrix_shapes_widening_mixed_order_padding_and_access_forms_validate() {
-        // Covers all 9 f32 matrix shapes in std140/shared/packed/std430, both column_major and
-        // row_major (including mixed overrides in one block so helper keys/names never collide),
-        // standalone, fixed/runtime arrays, nested structs, reads, whole/compound/col/elem/swizzle
-        // writes, inc/dec, and user function in/out/inout arguments across all 5 Naga backends.
+        // Covers all 9 f32 matrix shapes across std140/shared/packed/std430, both majors (incl. mixed overrides), arrays, nested structs, all read/write forms and in/out/inout args on all 5 Naga backends.
         let src = r#"#version 450
 layout(local_size_x = 1) in;
 
@@ -9769,8 +9763,7 @@ void main() {
             wgsl.contains("_0_") && wgsl.contains("_1_"),
             "expected distinct col-major (_0_) and row-major (_1_) helpers in WGSL:\n{wgsl}"
         );
-        // Widened whole-matrix writes must target only active scalar lanes [0]/[1] (never clobbering
-        // padding lanes [2]/[3] of s.m2 or s.rm2).
+        // Widened whole-matrix writes must target only active scalar lanes [0]/[1], never padding lanes [2]/[3] of s.m2 or s.rm2.
         assert!(
             wgsl.contains("s.m2_[0][0] =")
                 && wgsl.contains("s.m2_[0][1] =")
@@ -10972,7 +10965,7 @@ void main() {
 
     #[test]
     fn implicit_vertex_inputs_never_steal_caller_locations_and_collisions_error() {
-        // Exact reproducer from Request W6-2b #3: empty attribute_values, undeclared vaPosition/vaNormal/gl_Color.
+        // Exact reproducer: empty attribute_values, undeclared vaPosition/vaNormal/gl_Color.
         {
             let mut env = Environment::default();
             env.vertex.compat_matrices = CompatMatrixMode::Gbuffers;

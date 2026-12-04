@@ -677,10 +677,7 @@ fn mat_literal(cols: usize, rows: usize, ty: &str, base: i32) -> String {
     s
 }
 
-/// Generates a `std140` UBO covering every matrix shape (`mat2`..`mat4`, all non-square forms),
-/// alone, as `[2]` arrays, inside nested structs (alone and `[2]` array), and inside a 2-level
-/// nested struct, with scalar sentinels before/after every member so any wrong offset or stride
-/// produces different patterned bytes.
+/// Generates a `std140` UBO covering every matrix shape (alone, `[2]` arrays, nested structs) with scalar sentinels around every member so wrong offsets or strides show in the bytes.
 fn gen_all_matrices_ubo(row_major: bool, seed: u32) -> ExecProgram {
     use std::fmt::Write as _;
 
@@ -813,9 +810,7 @@ fn gen_all_matrices_ubo(row_major: bool, seed: u32) -> ExecProgram {
         }
     }
 
-    // Per-member layout override to mix col_major and row_major in one block.
-    // (2-level nested struct without a sibling array lives in `layout_std140_ubo_nested_struct_mat2`
-    // so X4-11 in Naga's std140_compat struct traversal does not block executing all 9 shapes here.)
+    // Per-member layout override mixes col_major and row_major in one block; the 2-level nested struct lives in `layout_std140_ubo_nested_struct_mat2` to avoid Naga's `std140_compat` struct traversal bug.
     if row_major {
         structs.push_str(
             "struct DeepInner { float p; mat2 m2; mat3x2 m32; mat2x3 m23; float q; };\n\
@@ -939,8 +934,7 @@ fn gen_all_matrices_ubo(row_major: bool, seed: u32) -> ExecProgram {
     }
 }
 
-/// Minimal `std140` UBO with a nested struct holding a 2-row matrix (and no sibling array of
-/// that struct) to isolate Naga's `std140_compat` recursive-struct bug (X4-11).
+/// Minimal `std140` UBO with a nested struct holding a 2-row matrix and no sibling array, isolating Naga's `std140_compat` recursive-struct bug.
 fn gen_std140_ubo_nested_struct_mat2() -> ExecProgram {
     let source = "\
 #version 450 core
@@ -1012,11 +1006,7 @@ void main() {
     }
 }
 
-/// Generates an SSBO (`std140` or `std430`, `column_major` or `row_major` + per-member overrides)
-/// covering every matrix shape (`mat2`..`mat4`, all non-square forms), alone, in `[2]` arrays,
-/// and inside nested structs, BOTH reading pre-patterned values into a check buffer AND writing
-/// distinct values (whole-matrix and per-element) back into the SSBO, then comparing every word
-/// of both the full SSBO (including padding words!) and the read-check buffer.
+/// Generates an SSBO (std140/std430, both majors, per-member overrides) over every matrix shape that reads patterned values into a check buffer and writes values back, comparing the whole SSBO incl. padding.
 fn gen_all_matrices_ssbo_rw(layout_std: &str, row_major: bool, seed: u32) -> ExecProgram {
     use std::fmt::Write as _;
 
@@ -1110,8 +1100,7 @@ fn gen_all_matrices_ssbo_rw(layout_std: &str, row_major: bool, seed: u32) -> Exe
             format!("rd w_{ty}.post"),
         );
 
-        // Write back: whole-matrix assignments + element writes to verify exact write strides
-        // and that padding words in the SSBO match glslang byte-for-byte.
+        // Write back whole-matrix assignments and element writes to verify exact strides and that SSBO padding words match glslang byte-for-byte.
         let lit0 = mat_literal(cols, rows, ty, base);
         let lit1 = mat_literal(cols, rows, ty, base + 3);
         let lit2 = mat_literal(cols, rows, ty, base + 5);

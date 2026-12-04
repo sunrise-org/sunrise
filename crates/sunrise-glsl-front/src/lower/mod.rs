@@ -599,8 +599,7 @@ fn compute_capabilities(
             }
         }
 
-        // WARN(spec-reading): FLOAT64 capability is never auto-enabled from live types and requires explicit caller opt-in, GLSL 4.60 §4.1.4
-        // WARN(spec-reading): SHADER_FLOAT16_IN_FLOAT32 is never requested because packHalf2x16/unpackHalf2x16 lower to capability-free integer bit manipulation, GLSL 4.60 §8.4
+        // WARN(spec-reading): FLOAT64 is never auto-enabled from live types (explicit caller opt-in, GLSL 4.60 §4.1.4); SHADER_FLOAT16_IN_FLOAT32 is never requested as packHalf2x16/unpackHalf2x16 lower to integer bit ops, §8.4
         for ty_id in &ctx.live_types {
             match stage.types.get(*ty_id) {
                 Type::Texture {

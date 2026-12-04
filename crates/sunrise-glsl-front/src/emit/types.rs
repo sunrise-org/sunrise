@@ -3705,7 +3705,7 @@ mod tests {
             rows: VecSize::Two,
         });
 
-        // (a) Standalone plain struct matching W3-2 layout_plain_struct (offset: None, row_major preserved).
+        // (a) Standalone plain struct matching layout_plain_struct (offset: None, row_major preserved).
         let mut plain_rm_m = make_field("m", mat2x3_ty, None);
         plain_rm_m.row_major = true;
         let plain_rm_ty = types.intern(Type::Struct(StructDef {

@@ -68,8 +68,7 @@ pub enum SlotKind {
         max_ulp: u32,
         rule: &'static str,
     },
-    /// Checked against the GLSL 4.60 spec-mandated or Sunrise-convention constant
-    /// (still fails if our output != `expected`).
+    /// Checked against the GLSL 4.60 spec-mandated or Sunrise-convention constant; still fails if our output != `expected`.
     SpecExpected {
         expected: u32,
         rule: &'static str,
@@ -249,8 +248,7 @@ pub struct CorpusSummary {
     pub findings: Vec<Finding>,
 }
 
-/// Generation-time self-check: panics if any generated program declares fewer output slots
-/// than its shader writes (literal subscripts or `k++` loops) or mismatches its buffer/attachment size.
+/// Panics if a generated program declares fewer output slots than its shader writes, or mismatches its buffer/attachment size.
 pub fn validate_corpus(compute: &[ExecProgram], render: &[RenderExecProgram]) {
     for prog in compute {
         validate_compute_program(prog);
@@ -309,9 +307,7 @@ fn validate_compute_program(prog: &ExecProgram) {
         );
     }
 
-    // 3. Parse fixed-size scalar output buffer array declarations (`uint`/`int`/`float`/`double`)
-    //    in source and check both literal subscript writes `<name>[C] =` and `k++` counter writes
-    //    `<name>[k++] =` (including constant-bound `for (int v = 0; v < M; v++)` loops) against `N`.
+    // 3. Parse fixed-size scalar output arrays and check literal `<name>[C] =` and `<name>[k++] =` writes (incl. constant-bound `for` loops) against `N`.
     let arrays = parse_fixed_scalar_arrays(&prog.source);
     for (arr_name, decl_len) in arrays {
         check_literal_writes(&prog.name, &prog.source, &arr_name, decl_len);
@@ -424,8 +420,7 @@ fn check_k_counter_writes(prog_name: &str, source: &str, arr_name: &str, decl_le
     if !source.contains(&needle) {
         return;
     }
-    // Sum static `arr[k++]` writes inside `main()`, multiplying by enclosing constant-bound
-    // `for (int v = 0; v < M; v++)` loops (both single-line and braced multi-line loops).
+    // Sum static `arr[k++]` writes inside `main()`, multiplying by enclosing constant-bound `for (int v = 0; v < M; v++)` loops (single-line and braced).
     let mut in_main = false;
     let mut brace_depth: i32 = 0;
     let mut block_mults: Vec<(i32, usize)> = Vec::new();
