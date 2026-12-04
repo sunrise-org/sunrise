@@ -5482,10 +5482,10 @@ pub(in crate::game) mod tests {
                 Value::Particles(Particles::new()),
             ));
             defaults.push((11, serializer::BOOLEAN, Value::Bool(false)));
-            if m.extra.stuck.arrows > 0 {
+            if m.extra.stuck.arrows != 0 {
                 meta.push((12, serializer::INT, Value::Int(m.extra.stuck.arrows)));
             }
-            if m.extra.stuck.stingers > 0 {
+            if m.extra.stuck.stingers != 0 {
                 meta.push((13, serializer::INT, Value::Int(m.extra.stuck.stingers)));
             }
             defaults.push((12, serializer::INT, Value::Int(0)));
@@ -5922,6 +5922,8 @@ pub(in crate::game) mod tests {
                             mob.name_visible = true;
                             mob.ticks_frozen = 40;
                             mob.air = 120;
+                            mob.extra.stuck.arrows = -2;
+                            mob.extra.stuck.stingers = -1;
                             mob.extra.main_hand_left = true;
                             mob.extra.flag = true;
                             mob.extra.pig_variant = Some(RegistryRef::new(0));
@@ -5938,6 +5940,8 @@ pub(in crate::game) mod tests {
                             mob.name_visible = false;
                             mob.ticks_frozen = 0;
                             mob.air = mob.max_air_supply();
+                            mob.extra.stuck.arrows = 0;
+                            mob.extra.stuck.stingers = 0;
                             mob.extra.main_hand_left = false;
                             mob.extra.flag = false;
                             mob.extra.pig_variant = None;
