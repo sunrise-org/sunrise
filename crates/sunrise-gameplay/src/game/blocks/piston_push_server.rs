@@ -759,7 +759,7 @@ impl crate::game::ServerGame<'_> {
             MoveWho::Guest(conn) => {
                 let hub = &self.server.lan.as_ref()?.hub;
                 hub.guest(conn)
-                    .filter(|g| g.entity_id as u32 == id && hub.here(g))
+                    .filter(|g| g.entity_id as u32 == id && hub.here(lp.lv.hub_level(), g))
                     .map(|_| hint)
             }
             MoveWho::Entity(handle) => {
@@ -817,12 +817,13 @@ impl crate::game::ServerGame<'_> {
             &lp.common.pl,
             &lp.pl,
         );
+        let level = lp.lv.hub_level();
         let guests: Vec<MoveWho> = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
             host.hub
                 .guests
                 .iter()
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
-                .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead)
+                .filter(|g| host.hub.here(level, g) && g.loaded && !g.body.death.dead)
                 .map(|g| MoveWho::Guest(g.conn))
                 .collect()
         });
@@ -1192,12 +1193,13 @@ impl crate::game::ServerGame<'_> {
                     &lp.common.pl,
                     &lp.pl,
                 );
+                let level = lp.lv.hub_level();
                 let guests = self.server.lan.as_ref().into_iter().flat_map(|host| {
                     host.hub
                         .guests
                         .iter()
                         .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-                        .filter(|g| host.hub.here(g) && g.body.vehicle == Some(mob.core.id))
+                        .filter(|g| host.hub.here(level, g) && g.body.vehicle == Some(mob.core.id))
                 });
                 let mut players = guests
                     .map(|g| (g.entity_id as u32, Target::Guest(g.conn)))

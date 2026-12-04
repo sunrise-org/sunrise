@@ -1503,7 +1503,7 @@ impl<'g> crate::game::ServerGame<'g> {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             let state = players.body_view(g.player).expect(NO_RECORD);
             if !g.placed
-                || !host.hub.here(g)
+                || !host.hub.here(lp.lv.hub_level(), g)
                 || state.death.dead
                 || state.body.health() <= 0.0
                 || mode_record_view(&self.server.players, lp, g.player).spectator()
@@ -1765,7 +1765,7 @@ impl<'g> crate::game::ServerGame<'g> {
         let state = players.body_view(g.player).expect(NO_RECORD);
         let mode = mode_record_view(&self.server.players, lp, g.player);
         (g.placed
-            && host.hub.here(g)
+            && host.hub.here(lp.lv.hub_level(), g)
             && !state.death.dead
             && state.body.health() > 0.0
             && !mode.spectator()
@@ -2419,7 +2419,7 @@ impl<'g> crate::game::ServerGame<'g> {
         let Some((t, pos)) = g
             .menu
             .as_ref()
-            .filter(|_| host.hub.here(g) && !self.player_tick_canceled(g.conn))
+            .filter(|_| host.hub.here(lp.lv.hub_level(), g) && !self.player_tick_canceled(g.conn))
             .and_then(|m| match (m.mod_type, m.slots) {
                 (Some(t), Slots::Block(pos)) if t.links.is_some() => Some((t, pos)),
                 _ => None,
@@ -2609,7 +2609,7 @@ impl<'g> crate::game::ServerGame<'g> {
         let Some((t, pos)) = g
             .menu
             .as_ref()
-            .filter(|_| host.hub.here(g) && !self.player_tick_canceled(g.conn))
+            .filter(|_| host.hub.here(lp.lv.hub_level(), g) && !self.player_tick_canceled(g.conn))
             .and_then(|m| match (m.mod_type, m.slots) {
                 (Some(t), Slots::Block(pos)) if t.crafting.is_some() => Some((t, pos)),
                 _ => None,
@@ -2655,7 +2655,10 @@ impl<'g> crate::game::ServerGame<'g> {
     ) {
         let Some(window) = self.server.lan.as_ref().and_then(|host| {
             let (window, _, _, pos) = host.menus.get(&conn)?.crafting.table.as_ref()?;
-            let g = host.hub.guest(conn).filter(|g| host.hub.here(g))?;
+            let g = host
+                .hub
+                .guest(conn)
+                .filter(|g| host.hub.here(lp.lv.hub_level(), g))?;
             (!self.lan_table_valid(lp, g, *pos)).then_some(*window)
         }) else {
             return;

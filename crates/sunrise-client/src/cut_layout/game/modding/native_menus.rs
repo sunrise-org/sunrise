@@ -528,12 +528,11 @@ pub(crate) mod tests {
                 assert_eq!(written, Ok(3));
                 assert!(sent(&rx).is_empty(), "nothing before the tick's sync");
 
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_containers(&lp.common.lv.world, &mut game.server.players);
+                game.server.lan.as_mut().unwrap().hub.sync_containers(
+                    lp.lv.hub_level(),
+                    &lp.common.lv.world,
+                    &mut game.server.players,
+                );
                 let packets = sent(&rx);
                 assert_eq!(packets.len(), 1, "{packets:?}");
                 let C::ContainerSetSlot(set) = &packets[0] else {
@@ -542,12 +541,11 @@ pub(crate) mod tests {
                 // The open's content took state 1; this is the next.
                 assert_eq!((set.container, set.state, set.slot), (1, 2, 4));
                 assert_eq!(set.item.as_ref().map(|item| item.count), Some(3));
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_containers(&lp.common.lv.world, &mut game.server.players);
+                game.server.lan.as_mut().unwrap().hub.sync_containers(
+                    lp.lv.hub_level(),
+                    &lp.common.lv.world,
+                    &mut game.server.players,
+                );
                 assert!(sent(&rx).is_empty(), "sent once");
 
                 // Closed, the menu answers nothing.

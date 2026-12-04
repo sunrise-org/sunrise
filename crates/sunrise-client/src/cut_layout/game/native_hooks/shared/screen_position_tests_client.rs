@@ -860,7 +860,6 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                         hardcore: false,
                         view_distance: 10,
                         simulation_distance: 10,
-                        dimension: "minecraft:overworld".into(),
                         allow_flight: false,
                         seed: 0,
                         max_players: 20,
@@ -939,7 +938,8 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                     });
                     hub.guests.push(guest, &mut slab);
 
-                    hub.sync_containers(&server_world, &mut slab);
+                    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+                    hub.sync_containers(level, &server_world, &mut slab);
                     let packets: Vec<C> = rx
                         .try_iter()
                         .flat_map(|out| match out {

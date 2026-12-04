@@ -1122,7 +1122,6 @@ mod tests {
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let vehicle = 500;
-                let dimension = lp.common.lv.dim().id().to_owned();
                 game.lan_host(
                     lp,
                     crate::game::server_side::lan::LanSettings {
@@ -1142,7 +1141,6 @@ mod tests {
                         hardcore: false,
                         view_distance: 2,
                         simulation_distance: 2,
-                        dimension,
                         allow_flight: true,
                         seed: 0,
                         max_players: 4,
@@ -1358,7 +1356,6 @@ mod tests {
                 let mob_only_vehicle = 802;
                 let gen_vehicle = 803;
 
-                let dimension = lp.common.lv.dim().id().to_owned();
                 game.lan_host(
                     lp,
                     crate::game::server_side::lan::LanSettings {
@@ -1378,7 +1375,6 @@ mod tests {
                         hardcore: false,
                         view_distance: 2,
                         simulation_distance: 2,
-                        dimension,
                         allow_flight: true,
                         seed: 0,
                         max_players: 4,

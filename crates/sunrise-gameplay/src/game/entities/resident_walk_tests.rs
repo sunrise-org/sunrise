@@ -1717,7 +1717,6 @@ fn parse_tag(snbt: &str) -> Tag {
 
 #[inline(always)]
 fn start_test_lan_host(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
-    let dimension = lp.common.lv.dim().id().to_owned();
     game.lan_host(
         lp,
         LanSettings {
@@ -1737,7 +1736,6 @@ fn start_test_lan_host(game: &mut ServerGame<'_>, lp: &mut crate::game::server_s
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension,
             allow_flight: true,
             seed: 0,
             max_players: 8,

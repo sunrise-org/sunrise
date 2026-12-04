@@ -55,7 +55,6 @@ pub fn profession_hub(name: &str, vanilla_professions: bool) -> sunrise_sim::lan
         hardcore: false,
         view_distance: 10,
         simulation_distance: 10,
-        dimension: "minecraft:overworld".into(),
         allow_flight: false,
         seed: 0,
         max_players: 20,

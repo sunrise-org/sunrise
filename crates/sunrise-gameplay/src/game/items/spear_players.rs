@@ -94,6 +94,10 @@ impl crate::game::ServerGame<'_> {
         let Some(attacker) = host.hub.guest(actor) else {
             return Vec::new();
         };
+        let level = host
+            .hub
+            .level_of(&attacker.dimension)
+            .expect("a listed guest stands in a registered hub level");
         let own_team = board.players_team(&attacker.name);
         let players = &self.server.players;
         let Some(own_vehicle) = players.body_view(attacker.player).map(|b| b.vehicle) else {
@@ -105,7 +109,7 @@ impl crate::game::ServerGame<'_> {
             .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, players))
             .filter(|g| {
                 g.conn != actor
-                    && host.hub.here(g)
+                    && host.hub.here(level, g)
                     && g.placed
                     && g.loaded
                     && !g.body.death.dead

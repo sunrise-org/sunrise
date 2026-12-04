@@ -163,6 +163,7 @@ impl crate::game::ServerGame<'_> {
     /// sounds needing a new pairing queued, with their later removals held.
     pub(in crate::game) fn lan_prepare_captured_sounds(
         &mut self,
+        level: sunrise_sim::lan::hub::levels::HubLevelId,
         entities: &[sunrise_sim::lan::entity::EntityState],
     ) {
         if !self.server.audio_capture_active {
@@ -172,6 +173,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         host.hub.prepare_captured_sounds(
+            level,
             &mut self.server.pending_sounds,
             entities,
             &self.server.players,
@@ -233,7 +235,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// The tick's arm swings for the players around (each guest's to everyone
     /// else), and `LivingEntity.updateSwingTime` for the guests' bodies here.
-    pub fn lan_swings(&mut self) {
+    pub fn lan_swings(&mut self, level: sunrise_sim::lan::hub::levels::HubLevelId) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -245,7 +247,7 @@ impl crate::game::ServerGame<'_> {
             let Some(g) = host.hub.guests.iter().find(|g| g.conn == conn) else {
                 continue;
             };
-            let (id, here) = (g.entity_id, host.hub.here(g));
+            let (id, here) = (g.entity_id, host.hub.here(level, g));
             let swung = std::mem::take(&mut play.server.swings) > 0;
             let current = play.common.swing.current;
             play.common.swing.tick();
@@ -254,7 +256,7 @@ impl crate::game::ServerGame<'_> {
                 let players = &self.server.players;
                 let at = players.body_view(key).expect(NO_RECORD).body.position();
                 host.hub
-                    .broadcast_near(at, 128.0, &packet, Some(conn), players);
+                    .broadcast_near(level, at, 128.0, &packet, Some(conn), players);
             }
         }
     }
@@ -286,7 +288,8 @@ impl crate::game::ServerGame<'_> {
         sound.event = name;
         if let Some(host) = self.server.lan.as_ref() {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-            host.hub.captured_sound(&sound, except, &players);
+            host.hub
+                .captured_sound(lp.lv.hub_level(), &sound, except, &players);
         }
     }
 }

@@ -66,7 +66,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(host) = g.server.lan.as_mut()
                 {
                     host.hub
-                        .viewed_broadcast_incremental(&mut lp.common.lv.world);
+                        .viewed_broadcast_incremental(lp.lv.hub_level(), &mut lp.common.lv.world);
                 }
                 // Attaching a loaded block entity publishes it even when this level has no entity ticks.
                 g.fire_pending_block_entity_loads(lp);
@@ -94,6 +94,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let mut ctx = TickCtx {
+            level: lp.lv.hub_level(),
             sea_level,
             world: &mut lp.common.lv.world,
             entities: states.as_slice(),
@@ -127,11 +128,12 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> sunrise_sim::lan::entity::States {
         let mut states = sunrise_sim::lan::entity::States::default();
+        let level = lp.lv.hub_level();
         if !self
             .server
             .lan
             .as_ref()
-            .is_some_and(|h| h.hub.viewed_here())
+            .is_some_and(|h| h.hub.viewed_here(level))
         {
             return states;
         }
@@ -145,7 +147,7 @@ impl crate::game::ServerGame<'_> {
             host.hub.riding = riding;
         }
         self.lan_entities(lp, &mut states, true, 0, None);
-        self.lan_hook_states(&mut states);
+        self.lan_hook_states(lp.lv.hub_level(), &mut states);
         self.lan_entity_uuids(lp, &mut states);
         self.lan_syncs_looked(lp);
         states
@@ -196,7 +198,6 @@ pub mod tests {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: Dim::Overworld.id().into(),
             allow_flight: false,
             seed: 0,
             max_players: 2,

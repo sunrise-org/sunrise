@@ -562,7 +562,8 @@ impl Hub {
                         .expect(NO_RECORD)
                         .spectator() =>
                 {
-                    spectator_source.get_or_insert_with(|| self.config.dimension.clone());
+                    spectator_source
+                        .get_or_insert_with(|| self.level(ctx.level).key.id().to_owned());
                     events.push(HostEvent::Packet(conn, Box::new(packet)));
                     events.push(HostEvent::InputCredits(credits));
                     return true;
@@ -650,7 +651,14 @@ impl Hub {
         let to = pos.unwrap_or_else(|| self.body_of(i, players).body.position());
         self.position_change(i, to, rot, flags, Hearing::Heard, ctx, events, players);
         // handleMovePlayer's `ServerChunkCache.move`: the view follows the accepted move at once.
-        self.follow_view(i, &*ctx.world, ctx.streaming, ctx.ticking.as_ref(), players);
+        self.follow_view(
+            ctx.level,
+            i,
+            &*ctx.world,
+            ctx.streaming,
+            ctx.ticking.as_ref(),
+            players,
+        );
     }
 
     /// `ServerGamePacketListenerImpl.updateAwaitingTeleport`: while waiting for an ack,

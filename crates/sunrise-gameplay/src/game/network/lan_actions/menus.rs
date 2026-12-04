@@ -507,11 +507,12 @@ impl crate::game::ServerGame<'_> {
             }
         };
         if let Some(denied) = denied {
+            let level = lp.lv.hub_level();
             let viewed = self.server.lan.as_ref().is_some_and(|host| {
                 host.hub
                     .guests
                     .iter()
-                    .filter(|g| host.hub.here(g))
+                    .filter(|g| host.hub.here(level, g))
                     .any(|g| {
                         g.menu
                             .as_ref()

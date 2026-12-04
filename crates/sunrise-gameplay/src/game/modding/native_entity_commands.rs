@@ -76,7 +76,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(uuid) = host
                     .hub
                     .guest(conn)
-                    .filter(|g| host.hub.here(g))
+                    .filter(|g| host.hub.here(lp.lv.hub_level(), g))
                     .map(|g| g.uuid)
                 else {
                     return (false, Vec::new());

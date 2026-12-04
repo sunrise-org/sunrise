@@ -1847,6 +1847,7 @@ impl ServerGame<'_> {
                                 if let Some(lan) = game.server.lan.as_mut() {
                                     super::lan_particles::send_soul_particle(
                                         lan,
+                                        lp.lv.hub_level(),
                                         at,
                                         velocity,
                                         &crate::game::server_side::players::ServerPlayersRef::new(

@@ -630,7 +630,8 @@ pub(crate) mod tests {
                         guest.dimension = VIEWED.into();
                         guest.sender = PlayerSender::new(plain_tx, Arc::default());
                     });
-                    hub.set_dimension(VIEWED);
+                    let viewed_row =
+                        hub.register_level(sunrise_core::level_key::LevelKey::parse(VIEWED).unwrap());
                     hub.set_viewed_areas(12, "test:portal", vec![area(VIEWED)])
                         .unwrap();
 
@@ -707,6 +708,7 @@ pub(crate) mod tests {
                             server.level_data.weather.raining = shared_rain;
                             lp.common.lv.world.weather.set_levels(rain, thunder);
                             let (mut ctx, players) = server.server_ctx_and_players(lp);
+                            ctx.level = viewed_row;
                             let _ = hub.tick_level(&mut ctx, None, players);
                             deliver_viewer_packets(game, lp2);
                             let view = &viewed(game, 0).unwrap().weather;
@@ -714,7 +716,8 @@ pub(crate) mod tests {
                             assert_eq!(plain_weather().as_slice(), expected);
                         }
 
-                        let (ctx, players) = server.server_ctx_and_players(lp);
+                        let (mut ctx, players) = server.server_ctx_and_players(lp);
+                        ctx.level = viewed_row;
                         let change = hub.begin_level_change(
                             0,
                             [0.5, 64.0, 0.5],
@@ -732,7 +735,8 @@ pub(crate) mod tests {
                         assert_eq!(lp2.common.lv.world.weather.thunder_level, (0.5, 0.5));
 
                         // Only the viewer is told it is wet; the ordinary send cache never saw it.
-                        hub.set_dimension(CLEARED);
+                        let cleared_row = hub
+                            .register_level(sunrise_core::level_key::LevelKey::parse(CLEARED).unwrap());
                         assert!(hub.guests.iter().all(|guest| guest.dimension != CLEARED));
                         hub.set_viewed_areas(12, "test:portal", vec![area(CLEARED)])
                             .unwrap();
@@ -740,6 +744,7 @@ pub(crate) mod tests {
                         let level = server.level(lp, lp.common.lv.dim().id()).unwrap();
                         assert!(level.set_weather_levels(&mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp }, 0.75, 0.5));
                         let (mut ctx, players) = server.server_ctx_and_players(lp);
+                        ctx.level = cleared_row;
                         assert!(hub.viewed_pass(&mut ctx, players));
                         deliver_viewer_packets(game, lp2);
                         let slot = game
@@ -758,7 +763,8 @@ pub(crate) mod tests {
                         // without another viewed pass or an ordinary level sync.
                         assert!(level.set_weather_levels(&mut sunrise_gameplay::game::server_side::ServerAt { g: server, lp }, 0.0, 0.0));
                         assert!(server.level_data.weather.raining);
-                        let (ctx, players) = server.server_ctx_and_players(lp);
+                        let (mut ctx, players) = server.server_ctx_and_players(lp);
+                        ctx.level = cleared_row;
                         let change = hub.begin_level_change(
                             0,
                             [0.5, 64.0, 0.5],

@@ -1,6 +1,10 @@
 //! Keep captured level sounds between an emitter's pairing and removal.
 use super::{
-    PlayerBodies, containers::captured_sound_range, entity::EntityState, guest::Guest, hub::Hub,
+    PlayerBodies,
+    containers::captured_sound_range,
+    entity::EntityState,
+    guest::Guest,
+    hub::{Hub, levels::HubLevelId},
     player_parts::NO_RECORD,
 };
 use crate::fast_hash::FxHashSet;
@@ -22,6 +26,7 @@ impl Hub {
     /// those later emitters wait until the remaining sounds have gone out.
     pub fn prepare_captured_sounds(
         &self,
+        level: HubLevelId,
         sounds: &mut Vec<sunrise_game_data::sound_source::ServerSound>,
         entities: &[EntityState],
         players: &impl PlayerBodies,
@@ -33,7 +38,7 @@ impl Hub {
                 .chain(
                     self.guests
                         .iter()
-                        .filter(|g| self.here(g))
+                        .filter(|g| self.here(level, g))
                         .map(|g| g.entity_id),
                 )
                 .collect()
@@ -46,7 +51,7 @@ impl Hub {
                 sound.entity.is_some_and(|id| {
                     present.contains(&(id as i32))
                         && self.guests.iter().any(|g| {
-                            self.here(g)
+                            self.here(level, g)
                                 && g.entity_id as u32 != id
                                 && sound.except_entity != Some(g.entity_id as u32)
                                 && !g.tracker.is_tracking(id as i32)
@@ -75,7 +80,7 @@ impl Hub {
                 .collect();
         }
         for sound in sounds.drain(..early) {
-            self.captured_sound(&sound, None, players);
+            self.captured_sound(level, &sound, None, players);
         }
     }
 

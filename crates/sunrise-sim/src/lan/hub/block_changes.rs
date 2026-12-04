@@ -1,7 +1,7 @@
-//! `ChunkHolder.broadcastChanges`: the light and blocks that changed in the level in place, to
-//! the players sent those chunks, and, wrapped with the level, to the players whose client views
-//! it (`viewed_levels`).
-use super::Hub;
+//! `ChunkHolder.broadcastChanges`: the light and blocks that changed in a level, to the players
+//! sent those chunks, and, wrapped with the level, to the players whose client views it
+//! (`viewed_levels`).
+use super::{Hub, levels::HubLevelId};
 use crate::{
     chunk::{Chunk, ConnectionCell},
     fast_hash::FxHashSet,
@@ -194,21 +194,22 @@ impl Hub {
     /// usual requeue pick it up. Do not publish just one half of a pair.
     fn send_to_holders_grouped(
         &mut self,
+        level: HubLevelId,
         holders: &[(usize, Option<Level>)],
         body: &[u8],
         groups: &[Vec<u8>],
         resend: Option<(i32, i32)>,
     ) {
-        let dimension = &self.config.dimension;
-        for &(i, level) in holders {
+        let dimension = self.level(level).key.id();
+        for &(i, wrap) in holders {
             self.guests.update(i, |guest| {
                 let groups = if guest.negotiated_connection_groups() {
                     groups
                 } else {
                     &[]
                 };
-                if let Some(level) = level {
-                    let mut runs = Runs::new(level);
+                if let Some(wrap) = wrap {
+                    let mut runs = Runs::new(wrap);
                     if runs.push_grouped(body, groups) {
                         if groups.is_empty() {
                             guest.sender.send_many(runs.finish());
@@ -221,7 +222,7 @@ impl Hub {
                         view.sent.remove(&key);
                         view.linger.remove(&key);
                         view.dirty = true;
-                        let mut runs = Runs::new(level);
+                        let mut runs = Runs::new(wrap);
                         runs.push(
                             &C::ForgetLevelChunk(play::ForgetLevelChunk { pos: [x, z] }).encode(),
                         );
@@ -238,15 +239,20 @@ impl Hub {
         }
     }
 
-    fn send_to_holders(&mut self, holders: &[(usize, Option<Level>)], body: &[u8]) {
-        self.send_to_holders_grouped(holders, body, &[], None);
+    fn send_to_holders(
+        &mut self,
+        level: HubLevelId,
+        holders: &[(usize, Option<Level>)],
+        body: &[u8],
+    ) {
+        self.send_to_holders_grouped(level, holders, body, &[], None);
     }
 
     /// `ChunkHolder.broadcastChanges`' light part: the light sections that
     /// changed in a column go to the players for whom it is on the border of
     /// what they track (`ChunkMap.isChunkOnTrackedBorder`); the others light
     /// the blocks they are sent themselves.
-    pub(in crate::lan) fn broadcast_light_changes(&mut self, world: &mut World) {
+    pub(in crate::lan) fn broadcast_light_changes(&mut self, level: HubLevelId, world: &mut World) {
         let Some(log) = world.light_log.as_mut() else {
             return;
         };
@@ -256,9 +262,10 @@ impl Hub {
         let mut changes: Vec<_> = log.drain().collect();
         // One entry per column, so the order is the columns'.
         changes.sort_unstable_by_key(|&(column, _)| column);
+        let (dimension, shape) = (self.level(level).key.id(), self.level(level).shape());
         for ((x, z), sections) in changes {
             let viewers: Vec<(usize, Option<Level>)> = self
-                .chunk_holders(&self.config.dimension, (x, z))
+                .chunk_holders(dimension, (x, z))
                 .filter(|(_, _, sent)| {
                     (-1..=1).any(|dz| (-1..=1).any(|dx| !sent.contains(&(x + dx, z + dz))))
                 })
@@ -270,13 +277,13 @@ impl Hub {
             let Some(chunk) = world.chunks.get(&(x, z)) else {
                 continue;
             };
-            let body = self.encoder.light_update(chunk, sections);
-            self.send_to_holders(&viewers, &body);
+            let body = self.encoder.light_update(shape, chunk, sections);
+            self.send_to_holders(level, &viewers, &body);
         }
     }
 
-    pub(in crate::lan) fn broadcast_block_changes(&mut self, world: &mut World) {
-        self.broadcast_block_changes_in(world, true);
+    pub(in crate::lan) fn broadcast_block_changes(&mut self, level: HubLevelId, world: &mut World) {
+        self.broadcast_block_changes_in(level, world, true);
     }
 
     /// [`Self::broadcast_block_changes`] without the whole-column sends: a column changed in
@@ -284,11 +291,16 @@ impl Hub {
     /// changes too) for the next full broadcast. A view pass sends these before the level's
     /// new block entities load, as `ChunkHolder.broadcastChanges` sends its deltas first, and
     /// leaves whole columns until after, so they carry what the loads publish (#6142).
-    pub(in crate::lan) fn broadcast_incremental_block_changes(&mut self, world: &mut World) {
-        self.broadcast_block_changes_in(world, false);
+    pub(in crate::lan) fn broadcast_incremental_block_changes(
+        &mut self,
+        level: HubLevelId,
+        world: &mut World,
+    ) {
+        self.broadcast_block_changes_in(level, world, false);
     }
 
-    fn broadcast_block_changes_in(&mut self, world: &mut World, whole: bool) {
+    fn broadcast_block_changes_in(&mut self, level: HubLevelId, world: &mut World, whole: bool) {
+        let (dimension, shape) = (self.level(level).key.id(), self.level(level).shape());
         // Columns whose whole send waits for the next full broadcast.
         let deferred: crate::fast_hash::FxHashSet<(i32, i32)> = if whole {
             Default::default()
@@ -319,7 +331,7 @@ impl Hub {
                         false
                     }
                     ChunkResend::WaitingEdits { .. } | ChunkResend::WaitingLight { .. } => {
-                        self.has_chunk_resend_target(&self.config.dimension, key)
+                        self.has_chunk_resend_target(dimension, key)
                     }
                 }
             });
@@ -335,19 +347,19 @@ impl Hub {
                 .iter()
                 .filter_map(|k| world.chunks.get(k).map(|c| &**c))
                 .collect();
-            self.encoder.warm(&columns);
+            self.encoder.warm(shape, &columns);
             for chunk in columns {
                 let key = (chunk.x, chunk.z);
                 let is_bulk = bulk.binary_search(&key).is_ok();
                 let holders: Vec<_> = if is_bulk {
-                    self.holders(key)
+                    self.holders(level, key)
                 } else {
-                    self.resend_holders(&self.config.dimension, key).collect()
+                    self.resend_holders(dimension, key).collect()
                 };
                 if holders.is_empty() {
                     continue;
                 }
-                let body = match self.encoder.body_in(chunk, world) {
+                let body = match self.encoder.body_in(shape, chunk, world) {
                     Ok(body) => body,
                     Err(error) => {
                         log::warn!(
@@ -364,12 +376,12 @@ impl Hub {
                     } else {
                         Vec::new()
                     };
-                self.send_to_holders_grouped(&holders, &body, &groups, Some(key));
+                self.send_to_holders_grouped(level, &holders, &body, &groups, Some(key));
                 // An explicit resend can omit a still-held column outside the current view.
                 // Do not discard ordinary updates unless all of their holders were covered.
                 if is_bulk
                     || self
-                        .chunk_holders(&self.config.dimension, key)
+                        .chunk_holders(dimension, key)
                         .all(|(i, level, _)| holders.contains(&(i, level)))
                 {
                     sent_whole.push(key);
@@ -413,7 +425,7 @@ impl Hub {
             }
             for ((sx, sy, sz), positions) in sections {
                 let key = (sx, sz);
-                let holders = self.holders(key);
+                let holders = self.holders(level, key);
                 let mut entries = Vec::new();
                 if !group_changes.is_empty()
                     || world
@@ -442,7 +454,7 @@ impl Hub {
                         entries,
                     })
                 });
-                self.send_to_holders_grouped(&holders, &body, groups.as_slice(), None);
+                self.send_to_holders_grouped(level, &holders, &body, groups.as_slice(), None);
                 // Block entities with data the client shows.
                 for &(x, y, z) in &positions {
                     let state = world.block(x, y, z).0;
@@ -474,7 +486,7 @@ impl Hub {
                     })
                     .try_encode()
                     {
-                        Ok(body) => self.send_to_holders(&holders, &body),
+                        Ok(body) => self.send_to_holders(level, &holders, &body),
                         Err(error) => log::warn!(
                             "[lan] block entity update at ({x}, {y}, {z}) could not be encoded: {error}"
                         ),
@@ -503,7 +515,7 @@ impl Hub {
                 false
             });
             for (section @ (x, y, z), mut positions) in sections {
-                let mut holders = self.holders((x, z));
+                let mut holders = self.holders(level, (x, z));
                 holders.retain(|&(i, _)| self.guests[i].negotiated_connection_groups());
                 if holders.is_empty() {
                     continue;
@@ -519,7 +531,7 @@ impl Hub {
                         .map(|(x, y, z)| entry([x, y, z], world.connection_cell(x, y, z)))
                         .collect(),
                 });
-                self.send_to_holders_grouped(&holders, &body, &[groups], None);
+                self.send_to_holders_grouped(level, &holders, &body, &[groups], None);
             }
         }
         if let Some(log) = &mut world.connection_group_log {
@@ -538,8 +550,8 @@ impl Hub {
     }
 
     /// [`Self::chunk_holders`] without the chunks they were sent.
-    fn holders(&self, key: (i32, i32)) -> Vec<(usize, Option<Level>)> {
-        self.chunk_holders(&self.config.dimension, key)
+    fn holders(&self, level: HubLevelId, key: (i32, i32)) -> Vec<(usize, Option<Level>)> {
+        self.chunk_holders(self.level(level).key.id(), key)
             .map(|(i, level, _)| (i, level))
             .collect()
     }

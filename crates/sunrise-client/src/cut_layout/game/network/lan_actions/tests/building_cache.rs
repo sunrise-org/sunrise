@@ -12,7 +12,7 @@ use sunrise_sim::{
 };
 use {
     crate::game::*,
-    sunrise_gameplay_common::game::{Dim, Options, Progress, Vec3},
+    sunrise_gameplay_common::game::{Options, Progress, Vec3},
 };
 
 pub(crate) type Boxes = Vec<([f64; 3], [f64; 3])>;
@@ -88,7 +88,6 @@ pub(crate) fn game<'a>(
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: Dim::Overworld.id().into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 3,

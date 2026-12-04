@@ -14,6 +14,7 @@ impl crate::game::ServerGame<'_> {
         // now; no callback captures a TickCtx or an as_player world swap.
         let clock_rate = self.network_clock_rate();
         let mut ctx = TickCtx {
+            level: lp.lv.hub_level(),
             sea_level: lp
                 .common
                 .lv
@@ -71,7 +72,7 @@ impl crate::game::ServerGame<'_> {
                 self.server.lan = Some(host);
                 return None;
             };
-            // The hub stays in `server.lan` across the scope so its entry and exit name the level.
+            // The hub waits in `server.lan` so a refused entry keeps it.
             self.server.lan = Some(host);
             let scoped = self.run_in_level(lp, id, |g, lp| {
                 let host = g
@@ -79,11 +80,10 @@ impl crate::game::ServerGame<'_> {
                     .lan
                     .take()
                     .expect("the hub was placed for the scope");
-                let other = std::mem::take(&mut lp.lv.lan_states);
                 let other_spawn = g.world_spawn_position();
-                let (host, moved) =
-                    g.raw_turns_in_level(lp, host, None, other.as_slice(), other_spawn, source);
-                lp.lv.lan_states = other;
+                let (host, moved) = g.with_lan_states(lp, |g, lp, other| {
+                    g.raw_turns_in_level(lp, host, None, other.as_slice(), other_spawn, source)
+                });
                 g.server.lan = host;
                 moved
             });

@@ -1046,11 +1046,12 @@ impl crate::game::ServerGame<'_> {
             .collect();
         if let Some(host) = self.server.lan.as_ref() {
             let combat = &lp.pl.combat.0;
+            let level = lp.lv.hub_level();
             let guests: Vec<u32> = host
                 .hub
                 .guests
                 .iter()
-                .filter(|g| host.hub.here(g))
+                .filter(|g| host.hub.here(level, g))
                 .filter(|g| u32::try_from(g.entity_id).map_or(true, |id| combat.visits(id)))
                 .map(|g| g.conn)
                 .collect();
@@ -1699,10 +1700,9 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|p| u32::try_from(p.entity_id) == Ok(id))
             || self.server.lan.as_ref().is_some_and(|host| {
-                host.hub
-                    .guests
-                    .iter()
-                    .any(|g| u32::try_from(g.entity_id) == Ok(id) && host.hub.here(g))
+                host.hub.guests.iter().any(|g| {
+                    u32::try_from(g.entity_id) == Ok(id) && host.hub.here(lp.lv.hub_level(), g)
+                })
             })
     }
 

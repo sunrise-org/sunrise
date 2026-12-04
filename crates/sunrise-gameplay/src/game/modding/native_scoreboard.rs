@@ -638,7 +638,6 @@ pub mod tests {
             hardcore: false,
             view_distance: 4,
             simulation_distance: 4,
-            dimension: "minecraft:overworld".into(),
             allow_flight: true,
             seed: 0,
             max_players: 10,

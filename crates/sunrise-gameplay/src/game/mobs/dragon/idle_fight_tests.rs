@@ -149,7 +149,6 @@ fn host(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_sid
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: "minecraft:overworld".into(),
             allow_flight: false,
             seed: 0,
             max_players: 4,

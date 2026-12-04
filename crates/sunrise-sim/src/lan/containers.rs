@@ -2,7 +2,7 @@
 //! level events, animations and block containers with their clicks.
 use super::{
     GuestRead, GuestView, PlayerBodies, PlayerKey, PlayerProgress, PlayerRecords,
-    hub::Hub,
+    hub::{Hub, levels::HubLevelId},
     menu::{self, BlockOpeners, Menu, NativeMenuEvent, Rules, Slots, View},
     player_parts::NO_RECORD,
 };
@@ -147,36 +147,37 @@ impl Hub {
 
     /// `ChunkMap.sendToTrackingPlayers`: send to every placed guest that
     /// tracks the entity `id`, and wrapped to the clients viewing the level that do.
-    pub fn send_to_tracking(&self, id: i32, packet: &C) {
+    pub fn send_to_tracking(&self, level: HubLevelId, id: i32, packet: &C) {
         let body = packet.encode();
         for g in self
             .guests
             .iter()
-            .filter(|g| self.here(g) && g.tracker.is_tracking(id))
+            .filter(|g| self.here(level, g) && g.tracker.is_tracking(id))
         {
             g.sender.send(body.clone());
         }
-        self.send_view_trackers(id, packet);
+        self.send_view_trackers(level, id, packet);
     }
 
     /// `ServerChunkCache.sendToTrackingPlayersAndSelf`: send to every placed
     /// guest that tracks the entity `id`, and to the guest whose entity it is.
-    pub fn send_to_tracking_and_self(&self, id: i32, packet: &C) {
+    pub fn send_to_tracking_and_self(&self, level: HubLevelId, id: i32, packet: &C) {
         let body = packet.encode();
         for g in self
             .guests
             .iter()
-            .filter(|g| self.here(g) && (g.entity_id == id || g.tracker.is_tracking(id)))
+            .filter(|g| self.here(level, g) && (g.entity_id == id || g.tracker.is_tracking(id)))
         {
             g.sender.send(body.clone());
         }
-        self.send_view_trackers(id, packet);
+        self.send_view_trackers(level, id, packet);
     }
 
     /// Send to every placed guest within `range` blocks of `at`
     /// (`PlayerList.broadcast`, which leaves out a player exactly at `range`).
     pub fn broadcast_near(
         &self,
+        level: HubLevelId,
         at: [f64; 3],
         range: f64,
         packet: &C,
@@ -187,7 +188,7 @@ impl Hub {
         for g in self
             .guests
             .iter()
-            .filter(|g| self.here(g) && Some(g.conn) != except)
+            .filter(|g| self.here(level, g) && Some(g.conn) != except)
         {
             let position = players
                 .body_view(g.player)
@@ -239,6 +240,7 @@ impl Hub {
     /// an entity id on the wire; clients which do not know it drop the sound.
     pub fn captured_sound(
         &self,
+        level: HubLevelId,
         sound: &sunrise_game_data::sound_source::ServerSound,
         except: Option<u32>,
         players: &impl PlayerBodies,
@@ -257,11 +259,11 @@ impl Hub {
             self.sync.id("minecraft:sound_event", &sound.event),
             seed,
         );
-        self.broadcast_near(sound.position, range, &packet, except, players);
+        self.broadcast_near(level, sound.position, range, &packet, except, players);
         // Wrapped for the level's viewers too: one bound to an entity for those tracking it.
         let emitter = sound.entity.map(|id| id as i32);
         self.send_viewed_sound(
-            &self.config.dimension,
+            self.level(level).key.id(),
             sound.position,
             range,
             emitter,
@@ -269,10 +271,11 @@ impl Hub {
         );
     }
 
-    /// `Level.playSound` at `at` for the players within range in the level in place, and wrapped
+    /// `Level.playSound` at `at` for the players within range in `level`, and wrapped
     /// for the clients that view it there (`send_viewed_sound`).
     pub fn sound(
         &self,
+        level: HubLevelId,
         name: &str,
         at: [f64; 3],
         volume: f32,
@@ -285,14 +288,17 @@ impl Hub {
         let seed = self.next_sound_seed();
         let packet = self.sound_packet(name, at, volume, pitch, source, seed);
         let range = f64::from(volume.max(1.0)) * 16.0;
-        self.broadcast_near(at, range, &packet, except, players);
-        self.send_viewed_sound(&self.config.dimension, at, range, None, || packet.encode());
+        self.broadcast_near(level, at, range, &packet, except, players);
+        self.send_viewed_sound(self.level(level).key.id(), at, range, None, || {
+            packet.encode()
+        });
     }
 
     /// ClientboundLevelEventPacket (block break particles and sounds ...); wrapped, to the
     /// clients that view the level and hold its chunk.
     pub fn level_event(
         &self,
+        level: HubLevelId,
         kind: i32,
         pos: [i32; 3],
         data: i32,
@@ -306,15 +312,15 @@ impl Hub {
             data,
             global: false,
         });
-        self.broadcast_near(at, 64.0, &packet, except, players);
-        self.send_viewers_of((pos[0] >> 4, pos[2] >> 4), &packet);
+        self.broadcast_near(level, at, 64.0, &packet, except, players);
+        self.send_viewers_of(level, (pos[0] >> 4, pos[2] >> 4), &packet);
     }
 
     /// `ServerLevel.globalLevelEvent` for an event in level `level`: the packet
     /// with its global flag for every player on the server
     /// (`PlayerList.getPlayers`), each at a position of their own
-    /// (`global_level_event_position`). The level is the event's, not the one in
-    /// place: an event queued during one level's pass may be sent during another's.
+    /// (`global_level_event_position`). The level is the event's, not the pass's:
+    /// an event queued during one level's pass may be sent during another's.
     pub fn global_level_event(
         &self,
         level: &str,
@@ -342,6 +348,7 @@ impl Hub {
     /// clients that view the level and hold its chunk.
     pub fn block_event(
         &self,
+        level: HubLevelId,
         pos: [i32; 3],
         b0: i32,
         b1: i32,
@@ -361,21 +368,22 @@ impl Hub {
             b1: b1 as u8,
             block,
         });
-        self.broadcast_near(at, 64.0, &packet, None, players);
-        self.send_viewers_of((pos[0] >> 4, pos[2] >> 4), &packet);
+        self.broadcast_near(level, at, 64.0, &packet, None, players);
+        self.send_viewers_of(level, (pos[0] >> 4, pos[2] >> 4), &packet);
     }
 
     /// `ServerLevel.broadcastEntityEvent`: send to the players tracking the
     /// entity and the entity itself (`sendToTrackingPlayersAndSelf`).
-    pub fn entity_event(&self, id: i32, event: i8) {
-        self.send_to_tracking_and_self(id, &C::EntityEvent(play::EntityEvent { id, event }));
+    pub fn entity_event(&self, level: HubLevelId, id: i32, event: i8) {
+        self.send_to_tracking_and_self(level, id, &C::EntityEvent(play::EntityEvent { id, event }));
     }
 
     /// `ServerPlayer.crit` (`magicCrit` when `magic`): send the victim's
     /// animation to the players tracking the attacker and the attacker
     /// themselves (`sendToTrackingPlayersAndSelf`).
-    pub fn critical_hit(&self, attacker: i32, target: i32, magic: bool) {
+    pub fn critical_hit(&self, level: HubLevelId, attacker: i32, target: i32, magic: bool) {
         self.send_to_tracking_and_self(
+            level,
             attacker,
             &C::Animate(play::Animate {
                 id: target,
@@ -388,6 +396,7 @@ impl Hub {
     /// entity's flash and hear its hurt sound.
     pub fn damage_event(
         &self,
+        level: HubLevelId,
         id: i32,
         kind: &str,
         cause: Option<i32>,
@@ -399,6 +408,7 @@ impl Hub {
             return;
         };
         self.broadcast_near(
+            level,
             at,
             128.0,
             &C::DamageEvent(play::DamageEvent {
@@ -415,6 +425,7 @@ impl Hub {
 
     pub fn swing(
         &self,
+        level: HubLevelId,
         id: i32,
         hand: i32,
         at: [f64; 3],
@@ -422,6 +433,7 @@ impl Hub {
         players: &impl PlayerBodies,
     ) {
         self.broadcast_near(
+            level,
             at,
             128.0,
             &C::SwingAnimation(play::SwingAnimation {
@@ -437,6 +449,7 @@ impl Hub {
 
     pub fn take_item(
         &self,
+        level: HubLevelId,
         item: i32,
         collector: i32,
         count: i32,
@@ -444,6 +457,7 @@ impl Hub {
         players: &impl PlayerBodies,
     ) {
         self.broadcast_near(
+            level,
             at,
             64.0,
             &C::TakeItemEntity(play::TakeItemEntity {
@@ -1754,6 +1768,7 @@ impl Hub {
     /// Slot changes of open containers (AbstractContainerMenu.broadcastChanges).
     pub fn sync_containers(
         &mut self,
+        level: HubLevelId,
         world: &World,
         players: &mut impl PlayerRecords,
     ) -> Vec<super::hub::HostEvent> {
@@ -1762,7 +1777,7 @@ impl Hub {
             let Some(menu) = self.guests[i]
                 .menu
                 .as_ref()
-                .filter(|menu| !menu.removed && self.here(&self.guests[i]))
+                .filter(|menu| !menu.removed && self.here(level, &self.guests[i]))
             else {
                 continue;
             };

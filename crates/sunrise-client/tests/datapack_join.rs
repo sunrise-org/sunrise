@@ -101,6 +101,7 @@ fn start_lan() -> Lan {
 /// A hub over an empty world, ticked by the test as the game loop would.
 struct Host {
     hub: Hub,
+    level: sunrise_sim::lan::hub::levels::HubLevelId,
     world: World,
     next_entity: u32,
     joined: Vec<u32>,
@@ -131,7 +132,6 @@ impl Host {
             view_distance: 3,
             simulation_distance: 3,
             integrated: true,
-            dimension: "minecraft:overworld".into(),
             seed: 1,
             max_players: 8,
             levels: Default::default(),
@@ -141,8 +141,11 @@ impl Host {
             load_context(DataLoadOrigin::ServerDataLoad)
                 .loop_context(sunrise_world::native_load_context::LoopSide::Server, []),
         );
+        let mut hub = Hub::new(lan, sync, encoder, config, load);
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         Self {
-            hub: Hub::new(lan, sync, encoder, config, load),
+            hub,
+            level,
             world: World::new(BlockStateId(0), 0),
             next_entity: 100,
             joined: Vec::new(),
@@ -156,6 +159,7 @@ impl Host {
 
     fn tick(&mut self) {
         let mut ctx = TickCtx {
+            level: self.level,
             sea_level: 63,
             world: &mut self.world,
             entities: &[],

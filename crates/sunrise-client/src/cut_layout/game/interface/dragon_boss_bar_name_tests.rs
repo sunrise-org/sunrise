@@ -124,7 +124,7 @@ fn the_dragon_boss_bar_takes_the_dragons_custom_name() {
             guest.dimension = "minecraft:the_end".into();
             guest.loaded = true;
         });
-        game.server.lan = Some(sunrise_gameplay::game::lan::LanHost::for_test(hub));
+        game.install_test_hub(lp, hub);
         let mut overlay = sunrise_client::boss_overlay::BossOverlay::default();
         let drain = |rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>,
                      overlay: &mut sunrise_client::boss_overlay::BossOverlay| {

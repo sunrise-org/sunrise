@@ -166,7 +166,7 @@ impl ServerGame<'_> {
         );
         let guest = sunrise_sim::lan::GuestRead::of(&host.hub.guests[gi], &players)
             .ok_or(R::Unavailable)?;
-        if !host.hub.here(&guest)
+        if !host.hub.here(lp.lv.hub_level(), &guest)
             || guest.spectator()
             || guest.body.death.dead
             || !self.guest_menu_still_valid(lp, conn)

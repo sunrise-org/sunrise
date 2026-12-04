@@ -797,7 +797,9 @@ impl crate::game::ServerGame<'_> {
             found.extend(
                 (host.hub.guests.iter())
                     .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
-                    .filter(|g| host.hub.here(g) && !g.body.death.dead && !g.spectator())
+                    .filter(|g| {
+                        host.hub.here(lp.lv.hub_level(), g) && !g.body.death.dead && !g.spectator()
+                    })
                     .filter(|g| overlaps(g.bounds(), block))
                     .map(|g| {
                         let at = g.position();

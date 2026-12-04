@@ -59,7 +59,7 @@ fn a_silent_wind_charge_bursts_without_a_sound() {
             let gust_id = hub
                 .registry_id("minecraft:particle_type", SMALL_GUST)
                 .unwrap();
-            game.server.lan = Some(sunrise_gameplay::game::lan::LanHost::for_test(hub));
+            game.install_test_hub(lp, hub);
             let mut outcome = Vec::new();
             for silent in [false, true] {
                 let boat = boat(game, lp);
@@ -120,7 +120,7 @@ fn a_wind_charged_mob_bursts_with_the_breezes_sound_unless_it_is_silent() {
             let gust_id = hub
                 .registry_id("minecraft:particle_type", LARGE_GUST)
                 .unwrap();
-            game.server.lan = Some(sunrise_gameplay::game::lan::LanHost::for_test(hub));
+            game.install_test_hub(lp, hub);
             let mut outcome = Vec::new();
             for silent in [false, true] {
                 let boat = boat(game, lp);

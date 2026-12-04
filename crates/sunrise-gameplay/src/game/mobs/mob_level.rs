@@ -13,6 +13,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(host) = &self.server.lan {
             host.hub.take_item(
+                lp.lv.hub_level(),
                 item.core.id as i32,
                 collector as i32,
                 item.stack.count as i32,

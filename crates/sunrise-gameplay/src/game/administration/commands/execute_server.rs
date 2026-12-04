@@ -157,6 +157,7 @@ impl crate::game::ServerGame<'_> {
             &lp.pl,
         );
         let guests = self.server.lan.iter().flat_map(|host| {
+            let level = lp.lv.hub_level();
             host.hub
                 .guests
                 .iter()
@@ -164,7 +165,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(move |g| {
                     g.placed
                         && Some(g.conn) != self.server.players.actor_conn()
-                        && host.hub.here(g)
+                        && host.hub.here(level, g)
                         && g.body.vehicle == Some(id)
                 })
                 .map(|g| Target::Guest(g.conn))

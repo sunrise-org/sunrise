@@ -20,7 +20,7 @@
 use super::super::{
     PlayerBodies,
     chunk_watch::ChunkWatchKind,
-    hub::{AttachmentSnapshot, Hub, tracked},
+    hub::{AttachmentSnapshot, Hub, levels::HubLevelId, tracked},
     player_parts::NO_RECORD,
     weather,
 };
@@ -31,8 +31,8 @@ use sunrise_protocol::viewed_levels::{self, Level};
 impl Hub {
     /// Name the view of the level left, if the client will swap worlds. With the epochs spent,
     /// close the destination view before Respawn so the client takes it as an ordinary travel.
-    pub(in crate::lan) fn before_travel(&mut self, i: usize) -> Option<Level> {
-        let entered = &self.config.dimension;
+    pub(in crate::lan) fn before_travel(&mut self, level: HubLevelId, i: usize) -> Option<Level> {
+        let entered = self.level(level).key.id();
         self.guests.update(i, |g| {
             let answer = g.sender.viewed_levels;
             if answer.bindings()
@@ -54,12 +54,13 @@ impl Hub {
     /// Returns the last weather sent to the promoted view, if any.
     pub(in crate::lan) fn leave_level(
         &mut self,
+        level: HubLevelId,
         i: usize,
         left: &str,
         swap: Option<Level>,
         players: &mut impl PlayerBodies,
     ) -> Option<weather::State> {
-        let entered = self.config.dimension.clone();
+        let entered = self.level(level).key.id();
         let watching = self.chunk_watches.recording();
         let (kept, weather) = self.guests.update(i, |g| {
             let own = std::mem::take(&mut g.sent_chunks);
@@ -77,7 +78,7 @@ impl Hub {
             let view = g
                 .viewed
                 .views
-                .remove(&entered)
+                .remove(entered)
                 .expect("planned destination view");
             // The level left keeps what its client holds; the next pass starts its linger.
             let mut old = View::new(level);

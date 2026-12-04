@@ -889,7 +889,7 @@ mod hub_tests {
         chunks::ChunkEncoder,
         data,
         guest::Guest,
-        hub::{Hub, HubConfig, TickCtx},
+        hub::{Hub, HubConfig, TickCtx, levels::HubLevelId},
     };
     use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
@@ -936,7 +936,6 @@ mod hub_tests {
             hardcore: false,
             view_distance: 4,
             simulation_distance: 4,
-            dimension: "minecraft:overworld".into(),
             allow_flight: false,
             seed: 0,
             max_players: 4,
@@ -953,6 +952,13 @@ mod hub_tests {
                 sunrise_world::native_load_context::LoopSide::Server,
             ),
         );
+        for key in [
+            sunrise_core::level_key::LevelKey::OVERWORLD,
+            sunrise_core::level_key::LevelKey::NETHER,
+            sunrise_core::level_key::LevelKey::END,
+        ] {
+            hub.register_level(key);
+        }
         hub.transfers = Some(super::Transfers::new(super::Settings::default()));
         Rig {
             hub,
@@ -1152,11 +1158,17 @@ mod hub_tests {
         }
     }
 
+    fn overworld_row(hub: &Hub) -> HubLevelId {
+        hub.level_of("minecraft:overworld")
+            .expect("the rig registers the Overworld")
+    }
+
     fn place(hub: &mut Rig, conn: u32) {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let ctx = TickCtx {
+            level: overworld_row(&hub.hub),
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -1185,11 +1197,13 @@ mod hub_tests {
     }
 
     fn tick_context<'a>(
+        level: HubLevelId,
         world: &'a mut crate::world::World,
         border: &'a crate::worldborder::WorldBorder,
         next: &'a mut u32,
     ) -> TickCtx<'a> {
         TickCtx {
+            level,
             game_time: 0,
             sea_level: 63,
             world,
@@ -1226,7 +1240,7 @@ mod hub_tests {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
-        let mut ctx = tick_context(&mut world, &border, &mut next);
+        let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         let events = hub.poll(&mut ctx);
         assert_eq!(
             events.iter().filter(|e| is_warn(e, "never came")).count(),
@@ -1328,7 +1342,7 @@ mod hub_tests {
         let mut next = 100;
         // Two ticks short of the limit (poll counts one): still waiting.
         hub.ticks = hub.guests[1].held_since + super::Settings::default().max_hold_ticks - 2;
-        let mut ctx = tick_context(&mut world, &border, &mut next);
+        let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         let events = hub.poll(&mut ctx);
         assert!(!events.iter().any(|e| is_warn(e, "dropped")));
         // At the limit it is kicked, with a warning in the log.
@@ -1399,7 +1413,7 @@ mod hub_tests {
         // The server has run a few ticks since they joined.
         hub.ticks = 10;
         let mut next = 100;
-        let mut ctx = tick_context(&mut world, &border, &mut next);
+        let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         let (mut held_chunks, mut watcher_chunks) = (0, 0);
         let (mut held_adds, mut watcher_adds) = (Vec::new(), Vec::new());
         for _ in 0..30 {
@@ -1483,7 +1497,7 @@ mod hub_tests {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
-        let mut ctx = tick_context(&mut world, &border, &mut next);
+        let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         hub.hub.drain_packets(&mut ctx, &mut hub.slab);
         let g = &hub.guests[0];
         assert_eq!(hub.position(0), before, "a held player does not move");
@@ -2024,7 +2038,7 @@ mod hub_tests {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
-        let mut ctx = tick_context(&mut world, &border, &mut next);
+        let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         hub.hub.drain_packets(&mut ctx, &mut hub.slab);
         assert_eq!(hub.position(i), before, "a frozen player does not move");
         assert_eq!(
@@ -2096,7 +2110,7 @@ mod hub_tests {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
-        let mut ctx = tick_context(&mut world, &border, &mut next);
+        let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         for _ in 0..200 {
             hub.hub.drain_packets(&mut ctx, &mut hub.slab);
         }
@@ -2166,7 +2180,7 @@ mod hub_tests {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
-        let mut ctx = tick_context(&mut world, &border, &mut next);
+        let mut ctx = tick_context(overworld_row(hub), &mut world, &border, &mut next);
         hub.poll(&mut ctx)
     }
 
@@ -2343,7 +2357,7 @@ mod hub_tests {
             hub.slab.body_parts(g.player).unwrap().body.set_position(at);
             g
         };
-        // Placed in the level in place.
+        // Placed in the Overworld.
         let (mut placed, _a) = hub.guest(1, 1, "Placed");
         placed.placed = true;
         let placed = overworld(&mut hub, placed, [8.0, 64.0, 8.0]);
@@ -2365,14 +2379,14 @@ mod hub_tests {
         hub.push(elsewhere);
         assert_eq!(
             hub.hub
-                .loading_chunks(|_| true, &hub.slab)
+                .loading_chunks(overworld_row(&hub.hub), |_| true, &hub.slab)
                 .collect::<Vec<_>>(),
             vec![(0, 0), (6, -1)]
         );
         // The caller can leave a player out (a spectator that may not load chunks).
         assert_eq!(
             hub.hub
-                .loading_chunks(|g| g.name != "Held", &hub.slab)
+                .loading_chunks(overworld_row(&hub.hub), |g| g.name != "Held", &hub.slab)
                 .collect::<Vec<_>>(),
             vec![(0, 0)]
         );
@@ -2447,7 +2461,7 @@ mod hub_tests {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
-        let mut ctx = tick_context(&mut world, &border, &mut next);
+        let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         hub.ticks = hub.guests[1].held_since + 38;
         assert!(!hub.poll(&mut ctx).iter().any(|e| is_warn(e, "dropped")));
         assert!(hub.poll(&mut ctx).iter().any(|e| is_warn(e, "dropped")));
@@ -3111,7 +3125,7 @@ mod hub_tests {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
-        let mut ctx = tick_context(&mut world, &border, &mut next);
+        let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         hub.ticks = hub.guests[1].held_since + super::Settings::default().max_hold_ticks - 1;
         let events = hub.poll(&mut ctx);
         assert!(events.iter().any(|e| is_warn(e, "dropped")));
@@ -3668,16 +3682,15 @@ mod hub_tests {
         import_recentres_as_vanilla_in("minecraft:overworld");
     }
 
-    /// The same for a held player whose level is parked (the hub names another level in place,
-    /// as between two levels' ticks): the import asks that level's readiness, and the hub names the
-    /// level in place again after.
+    /// The same for a held player whose level is not the Overworld: the import asks that level's
+    /// readiness.
     #[test]
     fn an_import_in_a_parked_level_forgets_as_a_vanilla_move_does() {
         import_recentres_as_vanilla_in("minecraft:the_nether");
     }
 
     /// [`an_import_that_recentres_forgets_as_a_vanilla_move_does`] with the held player and its
-    /// level in `dimension`, the hub naming the Overworld.
+    /// level in `dimension`.
     fn import_recentres_as_vanilla_in(dimension: &str) {
         use sunrise_protocol::packets::play::Clientbound as C;
         let cases: serde_json::Value =
@@ -3714,7 +3727,6 @@ mod hub_tests {
             },
             Some((0, 0)),
         );
-        assert_eq!(hub.config.dimension, "minecraft:overworld");
         hub.guests.update(0, |g| {
             g.dimension = dimension.into();
             g.view_distance = 2;
@@ -3744,7 +3756,6 @@ mod hub_tests {
             sent, vanilla,
             "the import's centre and forgets are vanilla's move's"
         );
-        assert_eq!(hub.config.dimension, "minecraft:overworld");
     }
 
     #[test]

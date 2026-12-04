@@ -601,7 +601,7 @@ impl ServerGame<'_> {
             if player.angry
                 && let Some(host) = &self.server.lan
             {
-                host.hub.entity_event(id as i32, 13);
+                host.hub.entity_event(lp.lv.hub_level(), id as i32, 13);
             }
         }
         if let Some((source, cause)) = damage
@@ -614,8 +614,15 @@ impl ServerGame<'_> {
                 &lp.common.pl,
                 &lp.pl,
             );
-            host.hub
-                .damage_event(id as i32, kind, cause, direct, at, &players);
+            host.hub.damage_event(
+                lp.lv.hub_level(),
+                id as i32,
+                kind,
+                cause,
+                direct,
+                at,
+                &players,
+            );
         }
         for villager::HurtSound(name, at, volume, pitch) in sounds.into_iter().flatten() {
             let name = full_id(name);

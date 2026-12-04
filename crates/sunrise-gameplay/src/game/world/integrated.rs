@@ -475,7 +475,6 @@ impl crate::game::ServerGame<'_> {
             hardcore: self.common.level.hardcore,
             view_distance,
             simulation_distance: self.server.settings.simulation_distance.max(2),
-            dimension: lp.common.lv.dim().id().to_owned(),
             levels: self.server.level_shapes.clone(),
             level_seeds: self.server.levels.0.runtime.seeds(),
             seed: self.common.level.seed,

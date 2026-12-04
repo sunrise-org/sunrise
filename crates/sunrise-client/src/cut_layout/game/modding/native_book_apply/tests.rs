@@ -1279,12 +1279,11 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                             sunrise_items::items::ItemStack::new("minecraft:iron_ore", 2),
                         );
                         // Prime initial container snapshot so sync_containers reports real changes.
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+                        game.server.lan.as_mut().unwrap().hub.sync_containers(
+                            lp.lv.hub_level(),
+                            &lp.common.lv.world,
+                            &mut game.server.players,
+                        );
                         let _ = drain_clientbound(&rx);
 
                         // Ordinary placement updates real slots, leaves unrelated fuel slot 1 intact,
@@ -1313,12 +1312,11 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                                 .map(|s| (s.item.as_ref(), s.count)),
                             Some(("minecraft:coal", 2))
                         );
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+                        game.server.lan.as_mut().unwrap().hub.sync_containers(
+                            lp.lv.hub_level(),
+                            &lp.common.lv.world,
+                            &mut game.server.players,
+                        );
                         let sync_packets = drain_clientbound(&rx);
                         assert!(sync_packets.iter().any(|p| matches!(
                             p,

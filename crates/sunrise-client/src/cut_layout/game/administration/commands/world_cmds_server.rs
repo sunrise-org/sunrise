@@ -204,7 +204,6 @@ pub(crate) mod vehicle_damage_command_tests {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: "minecraft:overworld".into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 3,

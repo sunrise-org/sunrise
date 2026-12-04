@@ -1366,8 +1366,11 @@ fn a_damage_only_repair_reaches_the_open_menu_and_inventory() {
                         .get_mut(&POS)
                         .unwrap()
                         .slots_mut()[RESULT] = Some(repaired.clone());
-                    host.hub
-                        .sync_containers(&lp.common.lv.world, &mut game.server.players);
+                    host.hub.sync_containers(
+                        lp.lv.hub_level(),
+                        &lp.common.lv.world,
+                        &mut game.server.players,
+                    );
                     zero(
                         slot_replies(&rx)
                             .find(|set| set.container == window && set.slot == RESULT as i16)
@@ -1406,7 +1409,8 @@ fn a_damage_only_repair_reaches_the_open_menu_and_inventory() {
                     rx.try_iter().for_each(drop);
                     record_mut(game).common.inventory[0] = Some(repaired);
                     let host = game.server.lan.as_mut().unwrap();
-                    host.hub.sync_guest_after_tick(12, &mut game.server.players);
+                    host.hub
+                        .sync_guest_after_tick(lp.lv.hub_level(), 12, &mut game.server.players);
                     zero(
                         slot_replies(&rx)
                             .find(|set| set.container == 0 && set.slot == 36)

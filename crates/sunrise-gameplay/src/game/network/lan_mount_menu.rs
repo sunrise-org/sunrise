@@ -409,7 +409,11 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let Some(g) = host.hub.guest(conn).filter(|g| host.hub.here(g)) else {
+        let Some(g) = host
+            .hub
+            .guest(conn)
+            .filter(|g| host.hub.here(lp.lv.hub_level(), g))
+        else {
             return;
         };
         if self.lan_mount_valid(lp, g, mob) {

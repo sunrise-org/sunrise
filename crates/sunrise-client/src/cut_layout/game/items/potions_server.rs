@@ -281,7 +281,7 @@ pub(crate) mod tests {
                 vec!["minecraft:entity_effect".into()],
                 None,
             );
-            game.server.lan = Some(sunrise_gameplay::game::lan::LanHost::for_test(hub));
+            game.install_test_hub(lp, hub);
             let (tag, _) = sunrise_core::nbt::parse_snbt(
                 r#"{Pos:[0d,80d,0d],Duration:200,WaitTime:0,Radius:3f,custom_particle:{type:"test:measured",measure:257,ignored:42}}"#,
             ).unwrap();

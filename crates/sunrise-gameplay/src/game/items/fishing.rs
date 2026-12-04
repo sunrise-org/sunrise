@@ -1148,7 +1148,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.players.actor_conn().is_none()
             && matches!(h.state, State::Flying | State::Hooked(_))
         {
-            self.refresh_hook_targets();
+            self.refresh_hook_targets(lp.lv.hub_level());
         }
         h.previous = h.position;
         if h.ground.on_ground {
@@ -1678,7 +1678,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// The players a hook can catch: everyone but spectators and the dead
     /// (`Projectile.canHitEntity`), the host and the guests in the level.
-    pub(in crate::game::server_side) fn refresh_hook_targets(&mut self) {
+    pub(in crate::game::server_side) fn refresh_hook_targets(
+        &mut self,
+        level: sunrise_sim::lan::hub::levels::HubLevelId,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
@@ -1689,7 +1692,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &self.server.players))
         {
-            if host.hub.here(&g) && g.loaded && !g.body.death.dead && !g.spectator() {
+            if host.hub.here(level, &g) && g.loaded && !g.body.death.dead && !g.spectator() {
                 targets.push(HookTarget {
                     id: g.entity_id as u32,
                     bounds: g.bounds(),
@@ -1739,12 +1742,13 @@ impl crate::game::ServerGame<'_> {
     > {
         use sunrise_gameplay_common::game::commands_common::Target;
         let own = lp.common.pl.hook.iter().map(|hook| (hook, Target::Player));
-        let guests = self.server.lan.iter().flat_map(|host| {
+        let level = lp.lv.hub_level();
+        let guests = self.server.lan.iter().flat_map(move |host| {
             host.hub
                 .guests
                 .iter()
-                .filter(|g| {
-                    host.hub.here(g)
+                .filter(move |g| {
+                    host.hub.here(level, g)
                         && self.server.players.actor_conn() != Some(g.conn)
                         && !self.server.players.conn_in_action(g.conn)
                 })
@@ -1890,11 +1894,15 @@ impl crate::game::ServerGame<'_> {
 
 impl crate::game::ServerGame<'_> {
     /// The hooks guests track: each player's in the level.
-    pub(in crate::game::server_side) fn lan_hook_states(&self, out: &mut States) {
+    pub(in crate::game::server_side) fn lan_hook_states(
+        &self,
+        level: sunrise_sim::lan::hub::levels::HubLevelId,
+        out: &mut States,
+    ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        for g in host.hub.guests.iter().filter(|g| host.hub.here(g)) {
+        for g in host.hub.guests.iter().filter(|g| host.hub.here(level, g)) {
             if let Some(h) = self
                 .server
                 .players

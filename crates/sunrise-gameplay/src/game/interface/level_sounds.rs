@@ -89,6 +89,7 @@ impl ServerGame<'_> {
                 &lp.pl,
             );
             host.hub.sound(
+                lp.lv.hub_level(),
                 &heard.name,
                 at,
                 heard.volume,

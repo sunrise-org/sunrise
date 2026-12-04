@@ -138,7 +138,6 @@ pub fn bind_acting_guest(
     let uuid = game.server.players.actor_uuid().unwrap();
     let name = game.server.players.actor_name().map(str::to_owned).unwrap();
     let at = lp.common.pl.player.as_ref().unwrap().position;
-    let dimension = lp.common.lv.dim().id().to_owned();
     game.server.next_entity = game.server.next_entity.max(id);
     game.lan_host(
         lp,
@@ -159,7 +158,6 @@ pub fn bind_acting_guest(
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension,
             allow_flight: true,
             seed: 0,
             max_players: 2,

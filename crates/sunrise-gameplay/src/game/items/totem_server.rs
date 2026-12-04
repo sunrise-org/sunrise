@@ -81,7 +81,8 @@ impl ServerGame<'_> {
         if self.server.players.actor_conn().is_some()
             && let Some(host) = &self.server.lan
         {
-            host.hub.entity_event(entity, TOTEM_EVENT);
+            host.hub
+                .entity_event(lp.lv.hub_level(), entity, TOTEM_EVENT);
         }
     }
     /// Settle the hit, returning the remaining events instead of resuming if the acting body is gone.

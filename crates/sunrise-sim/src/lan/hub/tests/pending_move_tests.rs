@@ -2,11 +2,22 @@
 use super::*;
 pub(super) use crate::lan::guest::InboxItem;
 
+/// [`with_input_context_in`] for a hub whose Overworld row is the first it registered.
 pub(super) fn with_input_context<T>(run: impl FnOnce(&mut TickCtx<'_>) -> T) -> T {
+    let (mut scratch, _rx, _slab) = hub_with_a_guest();
+    let level = scratch.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+    with_input_context_in(level, run)
+}
+
+pub(super) fn with_input_context_in<T>(
+    level: crate::lan::hub::levels::HubLevelId,
+    run: impl FnOnce(&mut TickCtx<'_>) -> T,
+) -> T {
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     run(&mut TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut world,
@@ -107,7 +118,10 @@ pub(super) fn standing(listened: bool, inbox: Vec<S>) -> Standing {
 }
 
 pub(super) fn drain(hub: &mut Standing) -> Vec<HostEvent> {
-    with_input_context(|ctx| hub.hub.drain_packets(ctx, &mut hub.slab))
+    let level = hub
+        .hub
+        .register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+    with_input_context_in(level, |ctx| hub.hub.drain_packets(ctx, &mut hub.slab))
 }
 
 pub(super) fn moves(events: &[HostEvent]) -> Vec<u32> {

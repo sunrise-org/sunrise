@@ -44,8 +44,9 @@ fn first_tick_after_the_games_turn(unlocked: &[&str]) -> Vec<String> {
         record.recipes_unlocked.push((*id).to_owned());
     }
     while rx.try_recv().is_ok() {}
-    hub.flush_progress(1, &mut slab); // initial snapshot
-    hub.flush_progress(1, &mut slab); // next level tick's dirty progress
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+    hub.flush_progress(level, 1, &mut slab); // initial snapshot
+    hub.flush_progress(level, 1, &mut slab); // next level tick's dirty progress
     adds(&rx)
 }
 

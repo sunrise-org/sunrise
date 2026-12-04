@@ -335,7 +335,6 @@ fn production_login_and_local_body_constructor_admit_profile_and_real_loan() {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: lp.common.lv.dim().id().into(),
                 allow_flight: true,
                 seed: 0,
                 max_players: 2,

@@ -24,25 +24,15 @@ impl crate::game::ServerGame<'_> {
             }
         };
         host.hub.overworld_day = clocks.total(ClockId::OVERWORLD);
-        if level_clock == ClockId::OVERWORLD {
-            host.hub.level_clock = None;
-        } else {
-            let level_name = clocks.name(level_clock);
-            let level_total = clocks.total(level_clock);
-            let level_rate = guest_rate(clocks.state(level_clock));
-            match &mut host.hub.level_clock {
-                Some((name, stored_total, stored_rate)) if name.as_str() == level_name => {
-                    *stored_total = level_total;
-                    *stored_rate = level_rate;
-                }
-                slot => *slot = Some((level_name.to_owned(), level_total, level_rate)),
-            }
-        }
         for (id, name, total, state) in clocks.iter() {
-            if id != ClockId::OVERWORLD && id != level_clock {
+            if id != ClockId::OVERWORLD {
                 host.hub.set_clock_state(name, total, guest_rate(state));
             }
         }
+        host.hub.set_level_clock(
+            lp.lv.hub_level(),
+            (level_clock != ClockId::OVERWORLD).then(|| clocks.name(level_clock)),
+        );
     }
 
     pub(in crate::game) fn load_world_clocks(

@@ -77,7 +77,6 @@ fn a_guest_without_build_rights_neither_empties_nor_fills_a_bucket_under_spawn_p
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: "minecraft:overworld".into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 2,

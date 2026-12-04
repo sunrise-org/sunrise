@@ -240,7 +240,7 @@ impl Hub {
         ctx: &TickCtx,
         players: &mut impl PlayerProgress,
     ) {
-        let info = self.spawn_info(i, 0, ctx.sea_level, &*players);
+        let info = self.spawn_info(ctx.level, i, 0, ctx.sea_level, &*players);
         self.close_container_for(i, players);
         let abilities = players
             .mode_view(self.guests[i].player)
@@ -345,47 +345,8 @@ impl Hub {
         }));
     }
 
-    /// The level the players are in: the server holds one at a time, and the
-    /// hub's packets name it.
-    pub fn set_dimension(&mut self, dimension: &str) {
-        if self.config.dimension == dimension {
-            return;
-        }
-        // What this level's players were told stays with it.
-        let leaving = LevelSync {
-            last_clock: self.last_clock,
-            last_rate: self.last_rate,
-            last_level_clock: self.last_level_clock,
-            weather: self.weather,
-        };
-        let entering = self.level_sync.remove(dimension).unwrap_or_default();
-        self.level_sync
-            .insert(std::mem::take(&mut self.config.dimension), leaving);
-        (
-            self.last_clock,
-            self.last_rate,
-            self.last_level_clock,
-            self.weather,
-        ) = (
-            entering.last_clock,
-            entering.last_rate,
-            entering.last_level_clock,
-            entering.weather,
-        );
-        self.config.dimension = dimension.to_owned();
-        self.dimension_type = self
-            .sync
-            .id(
-                "minecraft:dimension_type",
-                self.config.levels.dimension_type(dimension),
-            )
-            .unwrap_or(0);
-        self.encoder
-            .set_dimension(self.config.levels.get(dimension));
-    }
-
-    /// ServerPlayer.teleport(TeleportTransition) into the level the hub now names
-    /// (`set_dimension`): ClientboundRespawnPacket keeping all data, then vanilla's packet order.
+    /// ServerPlayer.teleport(TeleportTransition) into `ctx.level`:
+    /// ClientboundRespawnPacket keeping all data, then vanilla's packet order.
     /// Nothing tracked in the old level is removed one by one: the client drops its whole level.
     ///
     /// Through a `portal`, vanilla finds the exit (an End platform, a Nether
@@ -403,9 +364,9 @@ impl Hub {
         ctx: &TickCtx,
         players: &mut impl PlayerProgress,
     ) -> LevelChange {
-        let info = self.spawn_info(i, portal_cooldown, ctx.sea_level, &*players);
+        let info = self.spawn_info(ctx.level, i, portal_cooldown, ctx.sea_level, &*players);
         self.close_container_for(i, players);
-        let view = self.before_travel(i);
+        let view = self.before_travel(ctx.level, i);
         let g = &self.guests[i];
         g.send(&C::Respawn(play::Respawn {
             spawn: info,
@@ -446,11 +407,12 @@ impl Hub {
             view,
         } = change;
         let left = self.guests[i].dimension.clone();
+        let entered = self.level(ctx.level).key.id();
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             // Out of the old level with its chunks (ChunkMap.removeEntity).
             super::super::chunk_watch::unwatch_all(&mut self.chunk_watches, g);
-            g.dimension = self.config.dimension.clone();
+            g.dimension = entered.to_owned();
             g.level_entered = self.ticks;
             // A mod's collision exclusions were the old level's (#3717).
             body.presence.collision_exclusions.clear();
@@ -465,7 +427,7 @@ impl Hub {
             g.place(&mut body, at);
         });
         // Its chunks, queues and entities left behind, or kept as a viewed level (#3716).
-        let viewed_weather = self.leave_level(i, &left, view, players);
+        let viewed_weather = self.leave_level(ctx.level, i, &left, view, players);
         if portal {
             // A teleport still pending from the old level is void: its late
             // acceptance must not move the player back there.

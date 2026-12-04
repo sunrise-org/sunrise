@@ -2720,7 +2720,7 @@ pub(in crate::game) mod fake_action_tests {
                     let guest = host.hub.guest(fake_conn).unwrap();
                     assert!(guest.is_fake());
                     assert!(guest.placed);
-                    assert_eq!(guest.dimension, host.hub.config.dimension);
+                    assert_eq!(guest.dimension, lp.common.lv.dim().id());
                     assert!(!guest.participates_online());
                     each_body(game, |body| *body.yaw = -90.0);
                     let near = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);

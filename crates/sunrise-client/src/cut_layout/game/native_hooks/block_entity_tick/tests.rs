@@ -450,7 +450,7 @@ fn aborted_block_entity_edits_preserve_a_queued_client_update() {
                         .as_mut()
                         .unwrap()
                         .hub
-                        .broadcast_changes(&mut lp.common.lv.world);
+                        .broadcast_changes(lp.lv.hub_level(), &mut lp.common.lv.world);
                     assert_eq!(
                         received_tags(),
                         [Tag::Compound(waiting)],
@@ -472,7 +472,7 @@ fn aborted_block_entity_edits_preserve_a_queued_client_update() {
                         .as_mut()
                         .unwrap()
                         .hub
-                        .broadcast_changes(&mut lp.common.lv.world);
+                        .broadcast_changes(lp.lv.hub_level(), &mut lp.common.lv.world);
                     assert!(received_tags().is_empty(), "replace={replace}");
                 }
             })

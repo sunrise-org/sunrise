@@ -70,7 +70,7 @@ impl ServerGame<'_> {
         // Players are server-wide records: the guest must stand in the mob's level.
         let in_place = self
             .guest_index(conn)
-            .is_some_and(|gi| self.guest_in_place(gi));
+            .is_some_and(|gi| self.guest_in_place(lp, gi));
         if !in_place {
             return Err(AttackRefused::OtherLevel);
         }

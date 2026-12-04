@@ -1,5 +1,5 @@
 //! Ordered raw/ordinary receiving turns and physical input ownership.
-use super::*;
+use super::{levels::HubLevelId, *};
 
 pub(super) struct PacketDrain {
     pub(super) conns: Vec<u32>,
@@ -13,11 +13,11 @@ pub(super) struct PacketDrain {
 }
 
 impl Hub {
-    fn drains_in(&self, g: &Guest) -> bool {
-        self.watches(g) || (g.respawning && g.dimension == self.config.dimension)
+    fn drains_in(&self, level: HubLevelId, g: &Guest) -> bool {
+        self.watches(level, g) || (g.respawning && g.dimension == self.level(level).key.id())
     }
 
-    /// Handle the players in this level's packets (`ServerGamePacketListenerImpl`
+    /// Handle the players in the tick's level's packets (`ServerGamePacketListenerImpl`
     /// for each), before the level's scheduled block ticks so a place landed in
     /// the same tick as a falling block's schedule still sees the support
     /// (#4510). `tick_level` then syncs what those packets (and the block ticks)
@@ -28,11 +28,12 @@ impl Hub {
         players: &mut impl PlayerProgress,
     ) -> Vec<HostEvent> {
         let mut events = Vec::new();
+        let level = ctx.level;
         let mut pass = self.packet_drain.take().unwrap_or_else(|| PacketDrain {
             conns: self
                 .guests
                 .iter()
-                .filter(|g| self.drains_in(g))
+                .filter(|g| self.drains_in(level, g))
                 .map(|g| g.conn)
                 .collect(),
             next: 0,
@@ -49,7 +50,7 @@ impl Hub {
             // reaches the next frozen poll. Do not apply input in that incarnation.
             if let Some(i) = self.guests.connection_index(conn)
                 && !self.discard_closed_input(i)
-                && self.drains_in(&self.guests[i])
+                && self.drains_in(level, &self.guests[i])
             {
                 let g = &self.guests[i];
                 let frozen = g.handover.is_some() || g.held || g.respawning;
@@ -69,7 +70,7 @@ impl Hub {
                     self.packet_drain = Some(pass);
                     return events;
                 }
-                if !frozen && self.here(&self.guests[i]) {
+                if !frozen && self.here(level, &self.guests[i]) {
                     self.tick_floating(i, &mut events, players);
                 }
             }
@@ -79,7 +80,7 @@ impl Hub {
             if pass
                 .spectator_source
                 .as_deref()
-                .is_some_and(|source| source != self.config.dimension.as_str())
+                .is_some_and(|source| source != self.level(level).key.id())
             {
                 self.packet_drain = Some(pass);
                 return events;

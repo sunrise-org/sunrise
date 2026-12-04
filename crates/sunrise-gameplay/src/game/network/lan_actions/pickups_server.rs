@@ -97,7 +97,8 @@ impl crate::game::ServerGame<'_> {
             }
             if let Some(host) = self.server.lan.as_ref() {
                 let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-                host.hub.take_item(shot.core.id as i32, id, 1, at, &players);
+                host.hub
+                    .take_item(lp.lv.hub_level(), shot.core.id as i32, id, 1, at, &players);
             }
         }
     }
@@ -253,7 +254,8 @@ impl crate::game::ServerGame<'_> {
         self.native_player_exp_cooldown_change(lp, player, name, 2);
         if let Some(host) = self.server.lan.as_ref() {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-            host.hub.take_item(orb_id as i32, id, 1, at, &players);
+            host.hub
+                .take_item(lp.lv.hub_level(), orb_id as i32, id, 1, at, &players);
         }
         let mut random = sunrise_level::random_source::create();
         let pitch = (random.next_float() - random.next_float()) * 0.35 + 0.9;
@@ -352,9 +354,10 @@ impl crate::game::ServerGame<'_> {
         // (handleTakeItemEntity).
         if let Some(host) = self.server.lan.as_ref() {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+            let level = lp.lv.hub_level();
             for (item, count) in taken {
                 host.hub
-                    .take_item(item as i32, id, count as i32, position, &players);
+                    .take_item(level, item as i32, id, count as i32, position, &players);
             }
         }
     }

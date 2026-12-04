@@ -618,7 +618,7 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
             C::ContainerSetContent(content) if content.container == window
                 && content.carried.as_ref().map(|item| item.count) == Some(3)
         )));
-        hub.sync_containers(&lp.common.lv.world, &mut game.server.players);
+        hub.sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(
             sent(&rx).is_empty(),
             "the full sync already sent the cursor"
@@ -636,7 +636,7 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
         hub.send_inventory(0, &mut game.server.players);
         assert!(matches!(&sent(&rx)[..], [C::ContainerSetContent(content)]
             if content.container == 0 && content.carried.as_ref().map(|item| item.count) == Some(2)));
-        hub.sync_containers(&lp.common.lv.world, &mut game.server.players);
+        hub.sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         let packets = sent(&rx);
         assert!(
             matches!(
@@ -645,7 +645,7 @@ fn a_cursor_cleared_outside_a_click_is_sent_once_on_the_next_broadcast() {
             ),
             "{packets:?}"
         );
-        hub.sync_containers(&lp.common.lv.world, &mut game.server.players);
+        hub.sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(sent(&rx).is_empty(), "the empty cursor was already sent");
         });
     });
@@ -2114,13 +2114,11 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
             );
             sent(&rx);
             lp.common.lv.world.block_entities.remove(&pos);
-            let events = game
-                .server
-                .lan
-                .as_mut()
-                .unwrap()
-                .hub
-                .sync_containers(&lp.common.lv.world, &mut game.server.players);
+            let events = game.server.lan.as_mut().unwrap().hub.sync_containers(
+                lp.lv.hub_level(),
+                &lp.common.lv.world,
+                &mut game.server.players,
+            );
             assert_eq!(events.len(), 1);
             assert!(sent(&rx).is_empty());
             assert_eq!(
@@ -3141,7 +3139,7 @@ fn owned_menu_slot_changed_fires_on_item_place_writes_and_deduplicates_per_trans
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+            .sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(
             sent(&rx)
                 .iter()
@@ -3153,7 +3151,7 @@ fn owned_menu_slot_changed_fires_on_item_place_writes_and_deduplicates_per_trans
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+            .sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(
             !sent(&rx)
                 .iter()
@@ -3685,7 +3683,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+            .sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(
                         sent(&rx12)
                             .iter()
@@ -3701,7 +3699,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+            .sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(
             !sent(&rx12)
                 .iter()
@@ -3740,7 +3738,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+            .sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(
                         sent(&rx12)
                             .iter()
@@ -3756,7 +3754,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+            .sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(
             !sent(&rx12)
                 .iter()
@@ -3784,7 +3782,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+            .sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(
                         sent(&rx12)
                             .iter()
@@ -3800,7 +3798,7 @@ fn block_menu_slot_changed_fires_on_external_container_writes_and_syncs_lan_view
             .as_mut()
             .unwrap()
             .hub
-            .sync_containers(&lp.common.lv.world, &mut game.server.players);
+            .sync_containers(lp.lv.hub_level(), &lp.common.lv.world, &mut game.server.players);
         assert!(
             !sent(&rx12)
                 .iter()

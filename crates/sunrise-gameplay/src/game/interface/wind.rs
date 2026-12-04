@@ -712,12 +712,13 @@ impl ServerGame<'_> {
                 &lp.common.pl,
                 &lp.pl,
             );
+            let level = lp.lv.hub_level();
             let guests: Vec<u32> = host
                 .hub
                 .guests
                 .iter()
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-                .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead)
+                .filter(|g| host.hub.here(level, g) && g.loaded && !g.body.death.dead)
                 .filter(|g| u32::try_from(g.entity_id).map_or(true, |id| combat.visits(id)))
                 .map(|g| g.conn)
                 .collect();

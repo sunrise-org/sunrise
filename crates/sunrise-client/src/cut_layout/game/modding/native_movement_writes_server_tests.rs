@@ -435,7 +435,6 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: "minecraft:overworld".into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 4,

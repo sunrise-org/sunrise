@@ -1,31 +1,6 @@
 //! Ordered Hub/action-stream tests. No prepared resources or game process.
+use super::pending_move_tests::with_input_context_in;
 use super::*;
-
-fn with_input_context<T>(run: impl FnOnce(&mut TickCtx<'_>) -> T) -> T {
-    let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
-    let mut next_entity = 2;
-    let border = crate::worldborder::WorldBorder::default();
-    run(&mut TickCtx {
-        game_time: 0,
-        sea_level: 63,
-        world: &mut world,
-        entities: &[],
-        next_entity: &mut next_entity,
-        spawn: [0.5, 64.0, 0.5],
-        spawn_angle: [0.0; 2],
-        spawn_dimension: "minecraft:overworld",
-        difficulty: 2,
-        difficulty_locked: false,
-        clock_rate: 1.0,
-        tick_rate: 20.0,
-        tick_frozen: false,
-        tick_steps: Default::default(),
-        collision: None,
-        border: &border,
-        streaming: None,
-        ticking: None,
-    })
-}
 
 fn publish_packet(hub: &Hub, packet: S) {
     let guest = &hub.guests[0];
@@ -44,7 +19,8 @@ fn provider_credit_survives_poll_inbox_and_derived_action_segment() {
     publish_packet(&hub, S::Punch(sunrise_protocol::packets::Empty));
     let reserved = provider.stats().reserved_bytes;
     assert!(reserved > 0);
-    with_input_context(|ctx| {
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+    with_input_context_in(level, |ctx| {
         drop(hub.poll(ctx, &mut slab));
         assert_eq!(provider.stats().queued_items, 0);
         assert_eq!(provider.stats().reserved_bytes, reserved);
@@ -68,7 +44,8 @@ fn leaving_physical_guest_keeps_then_discards_its_queued_input_credit() {
     provider
         .send(NetEvent::Left(conn, "test departure".into()))
         .unwrap();
-    with_input_context(|ctx| {
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+    with_input_context_in(level, |ctx| {
         let events = hub.poll(ctx, &mut slab);
         assert!(hub.guests.is_empty());
         assert!(provider.stats().reserved_bytes > 0);
@@ -87,7 +64,8 @@ fn derived_action_replies_wait_for_the_next_frozen_receiving_turn() {
     let (mut hub, _out, mut slab) = hub_with_a_guest();
     let provider = hub.lan.shared.events.clone();
     publish_packet(&hub, S::Punch(sunrise_protocol::packets::Empty));
-    with_input_context(|ctx| {
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+    with_input_context_in(level, |ctx| {
         drop(hub.poll(ctx, &mut slab));
         let events = hub.drain_packets(ctx, &mut slab);
         for event in events {
@@ -151,7 +129,8 @@ fn raw_boundary_orders_earlier_actions_callback_effect_and_later_movement() {
         publish_packet(&hub, S::Punch(sunrise_protocol::packets::Empty));
         publish_raw(&hub, vec![7]);
         publish_packet(&hub, rotation(30.0));
-        with_input_context(|ctx| {
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+        with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
             let tick = hub.ticks;
             let events = hub.drain_packets(ctx, &mut slab);
@@ -213,7 +192,8 @@ fn raw_resume_initializes_guest_and_ticks_floating_only_once() {
         });
         publish_raw(&hub, vec![1]);
         publish_raw(&hub, vec![2]);
-        with_input_context(|ctx| {
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+        with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
             for expected_paused in [true, true, false] {
                 drop(hub.drain_packets(ctx, &mut slab));
@@ -239,7 +219,8 @@ fn frozen_movement_does_not_discard_registered_raw_or_consume_later_movement() {
         publish_packet(&hub, rotation(10.0));
         publish_raw(&hub, vec![1]);
         publish_packet(&hub, rotation(30.0));
-        with_input_context(|ctx| {
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+        with_input_context_in(level, |ctx| {
             let before = view_of(&hub, &slab, 0).yaw;
             drop(hub.poll(ctx, &mut slab));
             let events = hub.drain_packets(ctx, &mut slab);
@@ -265,7 +246,8 @@ fn cancelled_epoch_and_left_physical_connection_never_yield_raw_callbacks() {
         let provider = hub.lan.shared.events.clone();
         publish_raw(&hub, vec![1]);
         transport.close();
-        with_input_context(|ctx| {
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+        with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
             let events = hub.drain_packets(ctx, &mut slab);
             assert!(!events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
@@ -281,7 +263,8 @@ fn cancelled_epoch_and_left_physical_connection_never_yield_raw_callbacks() {
         provider
             .send(NetEvent::Left(conn, "left physical incarnation".into()))
             .unwrap();
-        with_input_context(|ctx| {
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+        with_input_context_in(level, |ctx| {
             let events = hub.poll(ctx, &mut slab);
             assert!(!events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
             drop(events);
@@ -303,7 +286,8 @@ fn large_private_raw_and_thousands_of_tiny_records_use_byte_credit_not_wire_caps
         }
         let reserved = provider.stats().reserved_bytes;
         assert!(transport.reserve_ingress(8 << 20).is_err());
-        with_input_context(|ctx| {
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+        with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
             assert_eq!(provider.stats().reserved_bytes, reserved);
             assert_eq!(hub.guests[0].inbox.len(), 2001);
@@ -351,7 +335,8 @@ fn raw_disconnect_rejects_later_input_before_left_notification_is_polled() {
         publish_raw(&hub, vec![1]);
         publish_packet(&hub, rotation(30.0));
         publish_packet(&hub, S::Punch(sunrise_protocol::packets::Empty));
-        with_input_context(|ctx| {
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+        with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
             let first = hub.drain_packets(ctx, &mut slab);
             assert!(hub.packets_paused());
@@ -412,7 +397,8 @@ fn raw_never_overtakes_deferred_movement_and_cannot_reset_its_next_tick_deferral
             if !raw_before_move {
                 publish_raw(&hub, vec![1]);
             }
-            with_input_context(|ctx| {
+            let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+            with_input_context_in(level, |ctx| {
                 drop(hub.poll(ctx, &mut slab));
                 let first = hub.drain_packets(ctx, &mut slab);
                 assert_eq!(

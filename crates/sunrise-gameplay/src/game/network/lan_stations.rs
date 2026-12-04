@@ -1295,7 +1295,11 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let Some(g) = host.hub.guest(conn).filter(|g| host.hub.here(g)) else {
+        let Some(g) = host
+            .hub
+            .guest(conn)
+            .filter(|g| host.hub.here(lp.lv.hub_level(), g))
+        else {
             return;
         };
         let Some(gs) = host.menus.get(&conn).and_then(|p| p.station.as_ref()) else {
@@ -1345,7 +1349,11 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let Some(g) = host.hub.guest(conn).filter(|g| host.hub.here(g)) else {
+        let Some(g) = host
+            .hub
+            .guest(conn)
+            .filter(|g| host.hub.here(lp.lv.hub_level(), g))
+        else {
             return;
         };
         if self.lan_lectern_valid(lp, g, key) {

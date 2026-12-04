@@ -8,7 +8,6 @@ use crate::game::load_resources;
 use crate::settings::Settings;
 use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_core::geometry::Vec3;
-use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::Options;
 use sunrise_gameplay_common::game::resource_load::Progress;
 use sunrise_level::chunk::Chunk;
@@ -93,7 +92,6 @@ fn game<'a>(
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: Dim::Overworld.id().into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 2,

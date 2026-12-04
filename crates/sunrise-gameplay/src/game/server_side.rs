@@ -1581,6 +1581,7 @@ impl ServerState {
             lan_events: Vec::new(),
             lan_queues,
             lan_states: Default::default(),
+            hub_level: None,
             anims: Default::default(),
             raiding: raid_level,
             chunk_spawn_enemies: true,

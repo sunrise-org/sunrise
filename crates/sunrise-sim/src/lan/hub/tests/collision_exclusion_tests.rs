@@ -86,10 +86,12 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
     assert_eq!(through, open);
     assert!(through.last().unwrap().0[0] > 23.3, "past the wall");
 
-    let (hub, _rx, mut slab) = hub_with_a_guest();
+    let (mut hub, _rx, mut slab) = hub_with_a_guest();
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut walled,
@@ -155,7 +157,9 @@ fn a_change_of_level_and_a_respawn_clear_a_guests_exclusions() {
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut world,

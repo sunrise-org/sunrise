@@ -179,6 +179,7 @@ fn connect(port: u16, name: &str, known_pack: bool) -> Result<Bot, String> {
 /// Drive the hub like the game loop does until `done` is true.
 struct Server {
     hub: Hub,
+    level: sunrise_sim::lan::hub::levels::HubLevelId,
     world: World,
     next_entity: u32,
     placed: Vec<(u32, [i32; 3], u32, i32)>,
@@ -187,6 +188,7 @@ struct Server {
 impl Server {
     fn tick(&mut self, entities: &[EntityState]) {
         let mut ctx = TickCtx {
+            level: self.level,
             sea_level: 63,
             world: &mut self.world,
             entities,
@@ -284,7 +286,7 @@ fn server_sync(sync: Arc<SyncData>, net: NetConfig) -> Server {
         (Arc::<str>::from("minecraft:chest"), false),
     ];
     let encoder = ChunkEncoder::new(states, &sync.builtin, &biomes, &biomes, Default::default());
-    let hub = Hub::new(
+    let mut hub = Hub::new(
         lan,
         sync,
         encoder,
@@ -297,7 +299,6 @@ fn server_sync(sync: Arc<SyncData>, net: NetConfig) -> Server {
             view_distance: 3,
             simulation_distance: 3,
             integrated: true,
-            dimension: "minecraft:overworld".into(),
             seed: 1234,
             max_players: 8,
             levels: Default::default(),
@@ -307,8 +308,10 @@ fn server_sync(sync: Arc<SyncData>, net: NetConfig) -> Server {
             server_load().loop_context(sunrise_world::native_load_context::LoopSide::Server, []),
         ),
     );
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     Server {
         hub,
+        level,
         world: flat_world(),
         next_entity: 100,
         placed: Vec::new(),
@@ -1501,7 +1504,7 @@ fn changed_biomes_reach_the_players_that_see_the_column() {
         // The quart cell at x 4..8, y 4..8, z 8..12 of the column.
         chunk.set_biome_cell(1, 17, 2, 5);
     }
-    s.hub.resend_biomes(&s.world, &[(0, 0), (4, 4)]);
+    s.hub.resend_biomes(s.level, &s.world, &[(0, 0), (4, 4)]);
     let packet = run(&mut s, move || {
         loop {
             if let C::ChunksBiomes(p) = bot.recv_play()? {
@@ -1754,6 +1757,7 @@ fn a_respawned_guest_is_immune_until_its_client_loads_the_world() {
     let border = sunrise_client::worldborder::WorldBorder::default();
     let at = [8.5, f64::from(MIN_Y + 5), 8.5];
     let ctx = TickCtx {
+        level: s.level,
         sea_level: 63,
         world: &mut s.world,
         entities: &[],

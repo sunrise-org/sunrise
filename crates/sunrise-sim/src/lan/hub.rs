@@ -67,8 +67,11 @@ mod tracking;
 mod tracking_pass;
 use advancements::AdvancementOwners;
 use chat::yellow_names;
+pub use levels::HubLevelId;
 pub use pending_move::{Accepted, CommittedMove, Hearing, PendingMove};
 use raw_inbox::{PacketDrain, yield_raw};
+
+pub(in crate::lan) const UNREGISTERED: &str = "guest dimension must name a registered hub level";
 pub mod game_event {
     pub const NO_RESPAWN_BLOCK_AVAILABLE: u8 = 0;
     pub const START_RAINING: u8 = 1;
@@ -106,7 +109,6 @@ pub struct HubConfig {
     pub hardcore: bool,
     pub view_distance: i32,
     pub simulation_distance: i32,
-    pub dimension: String,
     /// `MinecraftServer.allowFlight`: true except on a dedicated server whose
     /// `allow-flight` is off.
     pub allow_flight: bool,
@@ -186,6 +188,8 @@ pub struct BodyFlags {
 
 /// Everything the hub needs from the game for one tick.
 pub struct TickCtx<'a> {
+    /// The level this tick is for: its row, players and packets.
+    pub level: HubLevelId,
     /// The active level's generator sea level (`CommonPlayerSpawnInfo`).
     pub sea_level: i32,
     pub world: &'a mut World,
@@ -404,10 +408,6 @@ pub struct Hub {
     /// The chunks players started and stopped watching, for the mods
     /// (`chunk_watch`): recorded only while a mod listens.
     pub chunk_watches: ChunkWatchLog,
-    /// Each level's columns lit but not ready to send yet (a neighbour not at FULL, or the ticket
-    /// level not ticking), with where they stood when last asked: asked again at each of that
-    /// level's polls (`poll_ready`), never against another level's columns.
-    pub(super) held: crate::fast_hash::FxHashMap<String, Waiters>,
     /// Kicks waiting for the game thread to notify native mods.
     pending_kicks: Vec<HostEvent>,
     /// The player who left whose logout the mods are hearing (`player_logged_out`), by
@@ -498,22 +498,11 @@ pub struct Hub {
     /// The name the server's user cache knew a joining player by, by UUID, looked up before the
     /// cache learns the new one (PlayerList.placeNewPlayer's `oldName`); taken by the join line.
     pub former_names: std::collections::HashMap<u128, String>,
-    last_clock: i64,
-    last_rate: f32,
-    /// The total and rate last told of the clock the level in place follows when it is not the
-    /// Overworld's (`level_clock`); `i64::MIN` while none is.
-    last_level_clock: (i64, f32),
-    /// The Overworld clock's total, written by every clock sync.
+    /// The Overworld clock's total, written by every clock sync (server-global, not per level).
     pub overworld_day: i64,
-    /// The name, total and rate of the clock the level in place follows when it is not the Overworld's.
-    pub level_clock: Option<(String, i64, f32)>,
     ticking: (f32, bool),
     /// The `tick_steps` count last broadcast.
     stepping: u32,
-    weather: (bool, f32, f32),
-    /// The clock and weather last sent in the levels not in place, by
-    /// dimension (`set_dimension` swaps them with the fields above).
-    level_sync: std::collections::HashMap<String, LevelSync>,
     /// Operators and their permission levels (dedicated servers).
     pub ops: std::collections::HashMap<u128, u8>,
     /// `entity-broadcast-range-percentage` (dedicated servers).
@@ -530,23 +519,13 @@ pub struct Hub {
     /// the other operators get a command's `[name: ...]` line (vanilla's
     /// broadcastToAdmins). False keeps it to the console's log.
     pub admin_feedback_to_ops: bool,
-    dimension_type: i32,
+    pub(in crate::lan) levels: Vec<levels::HubLevel>,
+    level_ids: crate::fast_hash::FxHashMap<&'static str, HubLevelId>,
     clock_ids: Vec<i32>,
-    /// The total and rate the guests are told of every clock but the Overworld's and the level
-    /// clock's, by registry id (`set_clock_state`). A clock the world has not
-    /// met is missing: the server holds it at 0, not advancing.
-    clock_states: std::collections::HashMap<i32, (i64, f32)>,
+    /// Every non-Overworld clock's total and rate by registry id, level clocks included.
+    pub(in crate::lan) clock_states: std::collections::HashMap<i32, (i64, f32)>,
     item_ids: std::collections::HashMap<Arc<str>, i32>,
     entity_types: std::collections::HashMap<String, i32>,
-    /// Each level's tracked entities, by dimension.
-    entities: std::collections::HashMap<String, Entities>,
-    /// Each level's entities that joined it after its tracking pass, as they
-    /// were then, and the server tick they were noted in (`note_joined`).
-    joined: std::collections::HashMap<String, (u64, Vec<EntityState>)>,
-    /// Each level's fresh entities that joined it during the tick before its
-    /// tracking pass (arrows shot by players or dispensers): paired as they
-    /// joined (IN_GROUND false), then updated in the next pass.
-    fresh_joined: std::collections::HashMap<String, Vec<EntityState>>,
     /// The ranges of entity ids taken this tick in the phases vanilla runs
     /// before the level's ChunkMap.tick (`Entities::synced`).
     pub synced: Vec<(i32, i32)>,
@@ -861,17 +840,6 @@ pub struct LevelNow<'a> {
 /// One level's columns lit but not ready to send yet, with where each stood when last asked.
 pub(super) type Waiters = crate::fast_hash::FxHashMap<(i32, i32), Readiness>;
 
-/// Level `level`'s waiters in `held` (`Hub::held`), made empty the first time.
-pub(super) fn waiters<'a>(
-    held: &'a mut crate::fast_hash::FxHashMap<String, Waiters>,
-    level: &str,
-) -> &'a mut Waiters {
-    if !held.contains_key(level) {
-        held.insert(level.to_owned(), Waiters::default());
-    }
-    held.get_mut(level).unwrap()
-}
-
 /// Whether chunk `key`, standing at `r`, goes to `g` now (`markChunkPendingToSend`): in its view a
 /// ready one, or for a held arrival a full one (it holds no ticket yet: `rebuild_chunk_tickets`
 /// takes the placed players, so its columns don't tick until it is placed, and its client waits for
@@ -962,10 +930,9 @@ fn arrivals(
 pub(super) enum Readiness {
     Ready,
     /// Lit with its 3×3, but its ticket level isn't ticking: an area may send it past the view
-    /// (`viewed_levels::own`, a Sunrise client's), the view may not yet. Asked again at each poll
-    /// (`Hub::held`).
+    /// (`viewed_levels::own`, a Sunrise client's), the view may not yet. Asked again at each poll.
     Loaded,
-    /// Lit, but a neighbour isn't at FULL yet: asked again at each poll (`Hub::held`).
+    /// Lit, but a neighbour isn't at FULL yet: asked again at each poll.
     Held,
     NotYet,
 }
@@ -1035,11 +1002,11 @@ impl<'w> Columns<'w> {
 
 /// What a level's players were last told of its clock and weather.
 #[derive(Clone, Copy)]
-struct LevelSync {
-    last_clock: i64,
-    last_rate: f32,
-    last_level_clock: (i64, f32),
-    weather: (bool, f32, f32),
+pub(in crate::lan) struct LevelSync {
+    pub(in crate::lan) last_clock: i64,
+    pub(in crate::lan) last_rate: f32,
+    pub(in crate::lan) last_level_clock: (i64, f32),
+    pub(in crate::lan) weather: (bool, f32, f32),
 }
 
 impl Default for LevelSync {
@@ -1061,15 +1028,7 @@ impl Hub {
         config: HubConfig,
         loop_context: Arc<LoopContext>,
     ) -> Self {
-        let dimension_type = sync
-            .id(
-                "minecraft:dimension_type",
-                config.levels.dimension_type(&config.dimension),
-            )
-            .unwrap_or(0);
         let clock_ids = (0..sync.dynamic.len("minecraft:world_clock") as i32).collect();
-        let mut encoder = encoder;
-        encoder.set_dimension(config.levels.get(&config.dimension));
         Self {
             payload_player_epoch: None,
             lan,
@@ -1093,11 +1052,7 @@ impl Hub {
             flat_world: false,
             debug_world: false,
             riding: Default::default(),
-            last_clock: i64::MIN,
-            last_rate: 0.0,
-            last_level_clock: (i64::MIN, 0.0),
             overworld_day: 0,
-            level_clock: None,
             ticking: (20.0, false),
             stepping: 0,
             ops: Default::default(),
@@ -1106,23 +1061,18 @@ impl Hub {
             chat_spam_threshold: 0,
             command_spam_threshold: 0,
             admin_feedback_to_ops: true,
-            weather: (false, 0.0, 0.0),
-            level_sync: Default::default(),
-            dimension_type,
+            levels: Vec::new(),
+            level_ids: Default::default(),
             clock_ids,
             clock_states: Default::default(),
             item_ids: Default::default(),
             entity_types: Default::default(),
-            entities: Default::default(),
-            joined: Default::default(),
-            fresh_joined: Default::default(),
             synced: Vec::new(),
             entity_out: Vec::new(),
             mod_commands: (serde_json::Value::Null, None),
             selector_tokens: Vec::new(),
             native_menu_events: Vec::new(),
             chunk_watches: ChunkWatchLog::default(),
-            held: Default::default(),
             packet_drain: None,
             pending_kicks: Vec::new(),
             departing: None,
@@ -1144,6 +1094,51 @@ impl Hub {
             former_names: std::collections::HashMap::new(),
             viewed: Default::default(),
         }
+    }
+
+    /// The row for `key`, made on first sight; a known key gets its shape and dimension type refreshed from `config.levels`.
+    pub fn register_level(&mut self, key: sunrise_core::level_key::LevelKey) -> HubLevelId {
+        let dimension_type = self
+            .sync
+            .id(
+                "minecraft:dimension_type",
+                self.config.levels.dimension_type(key.id()),
+            )
+            .unwrap_or(0);
+        let shape = self.config.levels.get(key.id());
+        if let Some(&id) = self.level_ids.get(key.id()) {
+            let row = &mut self.levels[id.index()];
+            row.dimension_type = dimension_type;
+            row.shape = shape;
+            return id;
+        }
+        let id = HubLevelId::from_index(self.levels.len());
+        self.levels
+            .push(levels::HubLevel::new(key, dimension_type, shape));
+        self.level_ids.insert(key.id(), id);
+        id
+    }
+
+    pub fn level_of(&self, dimension: &str) -> Option<HubLevelId> {
+        self.level_ids.get(dimension).copied()
+    }
+
+    pub fn level(&self, id: HubLevelId) -> &levels::HubLevel {
+        &self.levels[id.index()]
+    }
+
+    pub fn level_mut(&mut self, id: HubLevelId) -> &mut levels::HubLevel {
+        &mut self.levels[id.index()]
+    }
+
+    pub(in crate::lan) fn held_mut(&mut self, id: HubLevelId) -> &mut Waiters {
+        &mut self.levels[id.index()].held
+    }
+
+    /// The clock `level` follows (`None`: the Overworld's), by `minecraft:world_clock` name.
+    pub fn set_level_clock(&mut self, level: HubLevelId, clock: Option<&str>) {
+        self.levels[level.index()].clock =
+            clock.and_then(|name| self.sync.id("minecraft:world_clock", name));
     }
 
     pub fn guest(&self, conn: u32) -> Option<&Guest> {
@@ -1342,35 +1337,44 @@ impl Hub {
             .filter(|g| g.participates_online())
             .count()
     }
-    /// Whether an online guest is placed in the level in place (`config.dimension`).
-    pub fn here(&self, g: &Guest) -> bool {
-        g.placed_in(&self.config.dimension)
+    /// Whether an online guest is placed in `level`.
+    pub fn here(&self, level: HubLevelId, g: &Guest) -> bool {
+        g.placed_in(self.level(level).key.id())
     }
     /// Senders of the clients that see this attachment holder and negotiated sync.
     /// Entity deltas follow the same tracker as pairing, including held viewers.
     /// Own-player, level, chunk and block-entity routing otherwise stays unchanged.
-    pub fn attachment_recipients(&self, holder: Holder) -> Vec<super::PlayerSender> {
-        self.attachment_recipient_rows(holder)
+    pub fn attachment_recipients(
+        &self,
+        level: HubLevelId,
+        holder: Holder,
+    ) -> Vec<super::PlayerSender> {
+        self.attachment_recipient_rows(level, holder)
             .map(|guest| guest.sender.clone())
             .collect()
     }
     /// The eligible guest rows, for per-pairing cutoffs on ordered updates.
-    pub fn attachment_recipient_rows(&self, holder: Holder) -> impl Iterator<Item = &Guest> {
+    pub fn attachment_recipient_rows(
+        &self,
+        level: HubLevelId,
+        holder: Holder,
+    ) -> impl Iterator<Item = &Guest> {
+        let dimension = self.level(level).key.id();
         let owner = match holder {
-            Holder::Player(uuid) => self.holder_guest(uuid, &self.config.dimension),
+            Holder::Player(uuid) => self.holder_guest(uuid, dimension),
             _ => None,
         };
         self.guests.iter().filter(move |g| {
             let sees = match holder {
-                Holder::Entity(id) => self.watches(g) && g.tracker.is_tracking(id as i32),
+                Holder::Entity(id) => self.watches(level, g) && g.tracker.is_tracking(id as i32),
                 Holder::Player(_) => owner.is_some_and(|o| {
                     (g.conn == o.conn && g.participates_online())
-                        || (self.watches(g) && g.tracker.is_tracking(o.entity_id))
+                        || (self.watches(level, g) && g.tracker.is_tracking(o.entity_id))
                 }),
-                Holder::Level => self.here(g),
-                Holder::Chunk([x, z]) => self.here(g) && g.sent_chunks.contains(&(x, z)),
+                Holder::Level => self.here(level, g),
+                Holder::Chunk([x, z]) => self.here(level, g) && g.sent_chunks.contains(&(x, z)),
                 Holder::BlockEntity([x, _, z]) => {
-                    self.here(g) && g.sent_chunks.contains(&(x >> 4, z >> 4))
+                    self.here(level, g) && g.sent_chunks.contains(&(x >> 4, z >> 4))
                 }
                 _ => false,
             };
@@ -1378,48 +1382,33 @@ impl Hub {
         })
     }
 
-    /// How many passes the level in place's entity tracking has run (None before its first).
-    pub fn tracking_ticks(&self) -> Option<u32> {
-        self.entities
-            .get(&self.config.dimension)
-            .map(Entities::ticks)
+    /// How many passes `level`'s entity tracking has run (None before its first).
+    pub fn tracking_ticks(&self, level: HubLevelId) -> Option<u32> {
+        let entities = &self.level(level).entities;
+        let ticks = entities.ticks();
+        (ticks > 0 || !entities.is_empty()).then_some(ticks)
     }
-    /// Whether a guest is sent the level in place: the players placed in it, and
+    /// Whether a guest is sent `level`: the players placed in it, and
     /// the held ones, which look at it without being part of it.
-    pub fn watches(&self, g: &Guest) -> bool {
-        g.watches_level(&self.config.dimension)
+    pub fn watches(&self, level: HubLevelId, g: &Guest) -> bool {
+        g.watches_level(self.level(level).key.id())
     }
-    /// `f` run as level `dimension`'s, the hub naming it meanwhile (`set_dimension`: its players,
-    /// its waiters), then the level in place again.
-    fn as_level<R>(&mut self, dimension: &str, f: impl FnOnce(&mut Self) -> R) -> R {
-        if self.config.dimension == dimension {
-            return f(self);
-        }
-        let here = self.config.dimension.clone();
-        self.set_dimension(dimension);
-        let out = f(self);
-        self.set_dimension(&here);
-        out
-    }
-    /// The chunk under each player the level in place has to keep loaded: the players placed in
+    /// The chunk under each player `level` has to keep loaded: the players placed in
     /// it and the held ones, which are sent its chunks too ([`Self::watches`]), whose `loads`
     /// says so (a spectator may not load chunks). A server with only a held player must load
     /// and generate the world around it, or the player waits for ever for its world.
     pub fn loading_chunks<'a>(
         &'a self,
+        level: HubLevelId,
         loads: impl Fn(&Guest) -> bool + 'a,
         players: &'a impl PlayerBodies,
     ) -> impl Iterator<Item = (i32, i32)> + 'a {
         self.guests
             .simulation_iter()
-            .filter(move |g| self.watches(g) && loads(g))
+            .filter(move |g| self.watches(level, g) && loads(g))
             .map(move |g| g.chunk(players.body_view(g.player).expect(NO_RECORD)))
     }
-    /// `PlayerList.broadcastAll(packet, dimension)`: the players watching the level in place.
-    pub fn broadcast_level(&self, packet: &C) {
-        self.broadcast_in_level(&self.config.dimension, packet);
-    }
-    /// `PlayerList.broadcastAll(packet, dimension)`, for a level whether or not it is in place.
+    /// `PlayerList.broadcastAll(packet, dimension)`, for any level.
     pub fn broadcast_in_level(&self, dimension: &str, packet: &C) {
         let mut body = None;
         for g in self
@@ -1702,7 +1691,7 @@ impl Hub {
             *mode.permission = permission;
         }
         guest.joined_tick = self.ticks;
-        guest.dimension = self.config.dimension.clone();
+        guest.dimension = self.level(ctx.level).key.id().to_owned();
         self.guests.push(guest, slab);
         Some(conn)
     }
@@ -1766,7 +1755,7 @@ impl Hub {
             reduced_debug_info: self.reduced_debug_info,
             show_death_screen: !self.immediate_respawn,
             limited_crafting: self.limited_crafting,
-            spawn: self.spawn_info(i, 0, ctx.sea_level, &*players),
+            spawn: self.spawn_info(ctx.level, i, 0, ctx.sea_level, &*players),
             // MinecraftServer.usesAuthentication, enforceSecureProfile.
             online_mode: self.lan.shared.config.online.is_some(),
             enforces_secure_chat: self.enforces_secure_chat(),
@@ -1958,16 +1947,20 @@ impl Hub {
             .is_some_and(|c| c != self.guests[i].chunk(self.body_of(i, players)));
         if recentered {
             match level.filter(|l| self.guests[i].watches_level(l.dimension)) {
-                // `ChunkMap.move` after the readiness of the player's level, in place or parked:
-                // what became ready lands against the view the player had (`poll_ready`), then the
-                // view follows the player.
-                Some(l) => self.as_level(l.dimension, |hub| {
-                    hub.poll_ready(l.world, l.streaming, l.ticking);
+                // `ChunkMap.move` after the readiness of the player's level, in place or parked.
+                Some(l) => {
+                    let lvl = self.level_of(l.dimension).expect(UNREGISTERED);
+                    self.poll_ready(lvl, l.world, l.streaming, l.ticking);
                     let ready = |key| readiness(l.world, l.streaming, l.ticking, key);
-                    hub.update_view(i, Some(&ready), &mut *players);
-                }),
+                    self.update_view(lvl, i, Some(&ready), &mut *players);
+                }
                 // No level to ask: its next poll asks about the chunks that entered.
-                None => self.update_view(i, None, players),
+                None => {
+                    let lvl = self
+                        .level_of(&self.guests[i].dimension)
+                        .expect(UNREGISTERED);
+                    self.update_view(lvl, i, None, players);
+                }
             }
         }
         let g = &self.guests[i];
@@ -2622,16 +2615,13 @@ impl Hub {
     }
 
     /// ServerClockManager.createFullSyncPacket: every clock, each with its own total and rate
-    /// (the Overworld's, the one the level in place follows, the others' from
-    /// `set_clock_state`). Clocks do not advance without the advance_time rule.
+    /// (the Overworld's and every other clock from `set_clock_state`). Clocks do not advance
+    /// without the advance_time rule.
     pub(in crate::lan) fn time_packet(&self, game_time: i64, rate: f32) -> C {
         let overworld = self
             .sync
             .id("minecraft:world_clock", "minecraft:overworld")
             .unwrap_or(0);
-        let level_clock = self.level_clock.as_ref().and_then(|(name, total, rate)| {
-            Some((self.sync.id("minecraft:world_clock", name)?, *total, *rate))
-        });
         C::SetTime(play::SetTime {
             game_time,
             clocks: self
@@ -2644,15 +2634,6 @@ impl Hub {
                             total_ticks: self.overworld_day,
                             partial_tick: 0.0,
                             rate,
-                        }
-                    } else if let Some((_, level_total, level_rate)) =
-                        level_clock.filter(|(clock, ..)| *clock == id)
-                    {
-                        play::ClockState {
-                            clock: id,
-                            total_ticks: level_total,
-                            partial_tick: 0.0,
-                            rate: level_rate,
                         }
                     } else {
                         let (total_ticks, rate) =
@@ -3102,11 +3083,9 @@ impl Hub {
         self.guests[i].equipment_cache.equipment()
     }
 
-    /// Whether an entity is tracked by the current dimension's level.
-    pub fn tracks(&self, id: i32) -> bool {
-        self.entities
-            .get(&self.config.dimension)
-            .is_some_and(|l| l.tracks(id))
+    /// Whether an entity is tracked in `level`.
+    pub fn tracks(&self, level: HubLevelId, id: i32) -> bool {
+        self.level(level).entities.tracks(id)
     }
 
     /// All entities as one client sees them: the world's and the other players.
@@ -3119,12 +3098,15 @@ impl Hub {
         players: &impl PlayerProgress,
     ) {
         let prepare_span = crate::spans::guard("lan_track_prepare");
+        let lvl = ctx.level;
+        let dimension = self.level(lvl).key.id();
         let mut all: Vec<EntityState> = Vec::with_capacity(ctx.entities.len() + self.guests.len());
         let modified_particles =
             mod_api::__private::listened(mod_api::HookId::EffectParticleModification);
         let placed: Vec<usize> = (0..self.guests.len())
             .filter(|&i| {
-                self.here(&self.guests[i]) && self.guests[i].body_present(self.body_of(i, players))
+                self.here(lvl, &self.guests[i])
+                    && self.guests[i].body_present(self.body_of(i, players))
             })
             .collect();
         let guest_states: Vec<_> = placed
@@ -3175,22 +3157,20 @@ impl Hub {
         all.extend(guest_states);
         let mut entities: Vec<&EntityState> = all.iter().chain(ctx.entities).collect();
         // ChunkMap.tick: the level's entities, once for all its players.
-        let mut level = self
-            .entities
-            .remove(&self.config.dimension)
-            .unwrap_or_default();
-        let mut joined = noted_last_tick(self.joined.remove(&self.config.dimension), self.ticks);
-        if let Some(fresh) = self.fresh_joined.remove(&self.config.dimension) {
-            joined.extend(fresh);
-        }
+        let mut level = std::mem::take(&mut self.levels[lvl.index()].entities);
+        let prev_joined = std::mem::take(&mut self.levels[lvl.index()].joined);
+        let mut joined = noted_last_tick(
+            (!prev_joined.1.is_empty()).then_some(prev_joined),
+            self.ticks,
+        );
+        joined.extend(std::mem::take(&mut self.levels[lvl.index()].fresh_joined));
         let joined = level.joined_states(&entities, joined);
         Entities::starting_from(&mut entities, &joined);
         level.synced.clone_from(&self.synced);
         let mut outs = std::mem::take(&mut self.entity_out);
-        let dimension = &self.config.dimension;
         // The viewers include the held players: they are shown the entities around them, but are
         // not among the entities shown; then the clients viewing the level (`viewed_levels`).
-        let mut views = self.view_outs();
+        let mut views = self.view_outs(lvl);
         let here = |g: &Guest| g.watches_level(dimension);
         outs.resize_with(self.guests.iter().filter(|g| here(g)).count(), Vec::new);
         let (mut viewers, player_attachments) = self.guests.tracking_viewers_and_views(
@@ -3250,9 +3230,9 @@ impl Hub {
             g.sender.send_tracking_bodies(out);
         }
         self.entity_out = outs;
-        self.send_view_entities(views);
+        self.send_view_entities(lvl, views);
         drop(send_span);
-        self.entities.insert(self.config.dimension.clone(), level);
+        self.levels[lvl.index()].entities = level;
         // `ServerEntity.sendChanges`: a player marked `syncVelocity` also receives
         // `ClientboundSetEntityMotionPacket` itself, then both velocity sync flags clear.
         for i in placed {
@@ -3279,7 +3259,13 @@ impl Hub {
     /// ServerPlayer.stopSleepInBed: the wake-up animation goes to the player
     /// and those around, the pose is standing again and the sleep counter
     /// starts the wake-up fade (100).
-    pub fn wake(&mut self, i: usize, wake_immediately: bool, players: &mut impl PlayerBodies) {
+    pub fn wake(
+        &mut self,
+        level: HubLevelId,
+        i: usize,
+        wake_immediately: bool,
+        players: &mut impl PlayerBodies,
+    ) {
         let position = self.body_of(i, players).body.position();
         let mode = players.mode_parts(self.guests[i].player).expect(NO_RECORD);
         let Some(head) = mode.sleeping.take() else {
@@ -3304,6 +3290,7 @@ impl Hub {
         };
         // ClientboundAnimatePacket.WAKE_UP.
         self.broadcast_near(
+            level,
             at,
             128.0,
             &C::Animate(play::Animate { id, action: 0 }),
@@ -3316,10 +3303,10 @@ impl Hub {
 
     /// `ServerEntity.sendDirtyEntityData`: the tracker sends the player's initial
     /// health to its own connection before `ServerPlayer.tick` publishes progress.
-    pub fn sync_initial_health_data(&mut self, players: &mut impl PlayerBodies) {
+    pub fn sync_initial_health_data(&mut self, level: HubLevelId, players: &mut impl PlayerBodies) {
         for i in 0..self.guests.len() {
             let guest = &self.guests[i];
-            if !guest.sent_health_data && self.here(guest) {
+            if !guest.sent_health_data && self.here(level, guest) {
                 self.send_initial_health_data(i, players);
             }
         }
@@ -3729,9 +3716,14 @@ impl Hub {
 
     /// `ServerPlayer.tick`: publish this player's initial or dirty progress,
     /// separately from the connection's health and experience packets.
-    pub fn flush_progress(&mut self, conn: u32, players: &mut impl PlayerProgress) {
+    pub fn flush_progress(
+        &mut self,
+        level: HubLevelId,
+        conn: u32,
+        players: &mut impl PlayerProgress,
+    ) {
         if let Some(i) = self.guests.connection_index(conn)
-            && self.here(&self.guests[i])
+            && self.here(level, &self.guests[i])
         {
             self.sync_progress(i, players);
         }
@@ -4220,6 +4212,11 @@ pub(super) mod tests {
         slab.body_parts(hub.guests[i].player).unwrap()
     }
 
+    fn overworld(hub: &Hub) -> HubLevelId {
+        hub.level_of("minecraft:overworld")
+            .expect("overworld registered")
+    }
+
     /// The body values of the record behind guest `i`.
     pub(super) fn view_of<'a>(
         hub: &Hub,
@@ -4310,7 +4307,8 @@ pub(super) mod tests {
             .insert(pos, BlockEntity::Mod(Box::new(machine)));
         world.block_log = Some(vec![pos]);
         // Nobody has the chunk yet: no tag is built, and the fields wait.
-        hub.broadcast_block_changes(&mut world);
+        let level = overworld(&hub);
+        hub.broadcast_block_changes(level, &mut world);
         assert_eq!(BUILT.load(Ordering::Relaxed), 0);
         assert!(first.try_recv().is_err());
         hub.guests.update(0, |g| _ = g.sent_chunks.insert((0, 0)));
@@ -4355,14 +4353,14 @@ pub(super) mod tests {
         // The column goes whole in the same broadcast: the change is kept for the fields.
         world.bulk_log.insert((0, 0));
         world.block_log.as_mut().unwrap().extend([pos, pos]);
-        hub.broadcast_block_changes(&mut world);
+        hub.broadcast_block_changes(level, &mut world);
         let once = Tag::Compound(Compound::from([progress.clone(), effect]));
         for viewer in [&first, &second] {
             assert_eq!(tags(viewer), std::slice::from_ref(&once));
         }
         let built = BUILT.load(Ordering::Relaxed);
         world.block_log.as_mut().unwrap().push(pos);
-        hub.broadcast_block_changes(&mut world);
+        hub.broadcast_block_changes(level, &mut world);
         let plain = Tag::Compound(Compound::from([progress.clone()]));
         for viewer in [&first, &second] {
             assert_eq!(tags(viewer), std::slice::from_ref(&plain));
@@ -4472,11 +4470,12 @@ pub(super) mod tests {
         assert!(hub.guests[0].sent_chunks.contains(&(1, 0)));
 
         // 2. Block-change broadcast: bad update is dropped; valid update still reaches viewers.
+        let level = overworld(&hub);
         hub.guests.update(0, |g| {
             g.sent_chunks.insert((0, 0));
         });
         world.block_log = Some(vec![bad_pos, ok_pos]);
-        hub.broadcast_block_changes(&mut world);
+        hub.broadcast_block_changes(level, &mut world);
         let mut updates = Vec::new();
         while let Ok(out) = rx.try_recv() {
             let crate::lan::Out::Packet(body) = out else {
@@ -4502,6 +4501,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            level,
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -4613,7 +4613,8 @@ pub(super) mod tests {
         assert!(!hub.has_chunk_resend_target("minecraft:overworld", (5, 0)));
         assert!(!hub.has_chunk_resend_target("minecraft:overworld", (6, 0)));
 
-        hub.broadcast_block_changes(&mut world);
+        let level = overworld(&hub);
+        hub.broadcast_block_changes(level, &mut world);
         let mut resent = Vec::new();
         while let Ok(crate::lan::Out::Packet(body)) = rx.try_recv() {
             let mut r = sunrise_protocol::buf::Reader::new(&body);
@@ -4629,7 +4630,7 @@ pub(super) mod tests {
         );
 
         // `update_view` still prunes the columns that left the view even with the same centre.
-        hub.update_view(0, Some(&|_| Readiness::NotYet), &mut slab);
+        hub.update_view(level, 0, Some(&|_| Readiness::NotYet), &mut slab);
         let mut forgotten = Vec::new();
         let mut saw_center = false;
         while let Ok(crate::lan::Out::Packet(body)) = rx.try_recv() {
@@ -4717,7 +4718,8 @@ pub(super) mod tests {
             ]]
         );
         assert_eq!(hub.guests[0].sent_pose, Pose::Sleeping);
-        hub.wake(0, false, &mut slab);
+        let level = overworld(&hub);
+        hub.wake(level, 0, false, &mut slab);
         assert_eq!(
             drain(&rx).0,
             [vec![
@@ -4757,6 +4759,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            level,
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -5178,7 +5181,6 @@ pub(super) mod tests {
             hardcore: false,
             view_distance: 10,
             simulation_distance: 10,
-            dimension: "minecraft:overworld".into(),
             allow_flight: false,
             seed: 0,
             max_players: 20,
@@ -5195,6 +5197,7 @@ pub(super) mod tests {
                 sunrise_world::native_load_context::LoopSide::Server,
             ),
         );
+        hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         let (tx, rx) = std::sync::mpsc::channel();
         let mut slab = crate::lan::TestSlab::default();
         let mut bob = Guest::new(
@@ -5258,10 +5261,11 @@ pub(super) mod tests {
     #[test]
     fn an_empty_advancement_tree_still_sends_a_first_reset_after_staging() {
         let (mut hub, rx, mut slab) = hub_with_a_guest();
+        let level = overworld(&hub);
         hub.mods_loaded = true;
         hub.sync_player_state(0, &mut slab);
         assert!(hub.native_advancement_grants.is_empty());
-        hub.flush_progress(1, &mut slab);
+        hub.flush_progress(level, 1, &mut slab);
         let task = hub.native_advancement_grants.pop().unwrap();
         assert!(task.grants.is_empty());
         let before: Vec<_> = rx.try_iter().collect();
@@ -5281,7 +5285,7 @@ pub(super) mod tests {
             _ => false,
         });
         assert!(found, "the first packet resets the client's empty tree");
-        hub.flush_progress(1, &mut slab);
+        hub.flush_progress(level, 1, &mut slab);
         assert!(
             hub.native_advancement_grants.is_empty(),
             "an empty tree publishes its initial snapshot only once"
@@ -5359,8 +5363,10 @@ pub(super) mod tests {
         let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next_entity = 39;
+        let level = overworld(&hub);
         let entities = [near, untracked];
         let mut ctx = TickCtx {
+            level,
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -5384,9 +5390,9 @@ pub(super) mod tests {
         assert!(hub.guests[0].tracker.is_tracking(37));
         assert!(!hub.guests[0].tracker.is_tracking(38));
         while rx.try_recv().is_ok() {}
-        hub.entity_event(37, 2);
-        hub.entity_event(38, 2);
-        hub.entity_event(own, 35);
+        hub.entity_event(level, 37, 2);
+        hub.entity_event(level, 38, 2);
+        hub.entity_event(level, own, 35);
         assert_eq!(sent_entity_events(&rx), vec![(37, 2), (own, 35)]);
     }
 
@@ -5447,6 +5453,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            level: overworld(hub),
             game_time: 0,
             sea_level: 63,
             world,
@@ -5527,6 +5534,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            level: overworld(&hub),
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -5583,6 +5591,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            level: overworld(&hub),
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -5678,6 +5687,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            level: overworld(&hub),
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -5817,18 +5827,20 @@ pub(super) mod tests {
         fake.entity_id = 2;
         fake.held = true;
         hub.guests.push(fake, &mut slab);
-        assert!(!hub.here(&hub.guests[0]));
-        assert!(hub.watches(&hub.guests[0]));
-        assert!(!hub.watches(&hub.guests[1]));
+        let level = overworld(&hub);
+        assert!(!hub.here(level, &hub.guests[0]));
+        assert!(hub.watches(level, &hub.guests[0]));
+        assert!(!hub.watches(level, &hub.guests[1]));
         assert_eq!(
-            hub.loading_chunks(|_| true, &slab).collect::<Vec<_>>(),
+            hub.loading_chunks(level, |_| true, &slab)
+                .collect::<Vec<_>>(),
             [(0, 0)]
         );
         let packet = C::GameEvent(play::GameEvent {
             event: game_event::IMMEDIATE_RESPAWN,
             param: 1.0,
         });
-        hub.broadcast_level(&packet);
+        hub.broadcast_in_level(hub.level(level).key.id(), &packet);
         hub.broadcast_watching(&packet);
         hub.broadcast(&packet);
         assert_eq!(
@@ -5876,6 +5888,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            level: overworld(&hub),
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -6047,6 +6060,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            level: overworld(&hub),
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -6177,10 +6191,12 @@ pub(super) mod tests {
         let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
         let mut next_entity = 200;
         let border = crate::worldborder::WorldBorder::default();
+        let level = overworld(&hub);
         let mut track = |hub: &mut Hub, state: EntityState| {
             let entities = [state];
             hub.track_entities(
                 &mut TickCtx {
+                    level,
                     game_time: 0,
                     sea_level: 63,
                     world: &mut world,
@@ -6253,7 +6269,7 @@ pub(super) mod tests {
         assert_eq!(sent(&bob_rx), expected);
 
         // Paired as it joins, after the tracking pass.
-        hub.note_joined(&[zombie(101, only_named)], None, &mut slab);
+        hub.note_joined(level, &[zombie(101, only_named)], None, &mut slab);
         assert_eq!(sent(&ann_rx), [data(101, &[&particles(&[&NAMED])])]);
         assert_eq!(sent(&bob_rx), [data(101, &[&particles(&[])])]);
     }
@@ -6442,6 +6458,7 @@ pub(super) mod tests {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            level: overworld(&hub),
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -6732,6 +6749,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            level: overworld(&hub),
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -6821,6 +6839,7 @@ pub(super) mod tests {
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let mut ctx = TickCtx {
+            level: overworld(&hub),
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -7096,9 +7115,13 @@ pub(super) mod tests {
 
     /// The hub's chunk step for its one guest, as many batches as the level holds.
     fn send_chunks(hub: &mut Hub, world: &mut World, slab: &mut crate::lan::TestSlab) {
+        let level = hub
+            .level_of(&hub.guests[0].dimension)
+            .expect("guest level registered");
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            level,
             game_time: 0,
             sea_level: 63,
             world,
@@ -7185,12 +7208,13 @@ pub(super) mod tests {
         };
         while rx.try_recv().is_ok() {}
         hub.ticks = hub.guests[0].placed_at + 2;
+        let level = overworld(&hub);
         let mut out = Vec::new();
         for (t, tick) in list(&script["ticks"]).iter().enumerate() {
             out.push(format!("tick {t}"));
             if t == 0 {
                 at(&mut hub, &mut slab, key(&script["join"]));
-                hub.follow_view(0, &world, None, None, &mut slab);
+                hub.follow_view(level, 0, &world, None, None, &mut slab);
             }
             for k in list(&tick["unready"]) {
                 world.chunks.remove(&key(&k));
@@ -7206,7 +7230,7 @@ pub(super) mod tests {
                     lit(&mut world, key(k));
                 } else {
                     at(&mut hub, &mut slab, key(&packet["move"]));
-                    hub.follow_view(0, &world, None, None, &mut slab);
+                    hub.follow_view(level, 0, &world, None, None, &mut slab);
                 }
             }
             kit_chunk_pass(&mut hub, &mut world, &mut slab);
@@ -7241,9 +7265,21 @@ pub(super) mod tests {
         ticking: Option<crate::ticket_levels::Levels>,
         slab: &mut crate::lan::TestSlab,
     ) {
+        let level = overworld(hub);
+        chunk_pass_in(hub, level, world, ticking, slab);
+    }
+
+    fn chunk_pass_in(
+        hub: &mut Hub,
+        level: HubLevelId,
+        world: &mut World,
+        ticking: Option<crate::ticket_levels::Levels>,
+        slab: &mut crate::lan::TestSlab,
+    ) {
         let mut next_entity = 100;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            level,
             game_time: 0,
             sea_level: 63,
             world,
@@ -7507,7 +7543,7 @@ pub(super) mod tests {
         );
     }
 
-    /// Each level keeps its own readiness waiters (`Hub::held`): a poll of another level, where
+    /// Each level keeps its own readiness waiters (`HubLevel::held`): a poll of another level, where
     /// nothing stands at those coordinates, doesn't drop them, and once their ticket ticks they
     /// go to the guest that waits for them, without a new column event.
     #[test]
@@ -7517,6 +7553,8 @@ pub(super) mod tests {
             .filter(|&(x, z)| tracked(0, 0, 2, x, z))
             .collect();
         let (mut hub, rx, mut slab) = hub_with_a_guest();
+        let overworld_id = overworld(&hub);
+        let nether_id = hub.register_level(sunrise_core::level_key::LevelKey::NETHER);
         hub.ticks = hub.guests[0].placed_at + 2;
         move_to_xz(&hub, &mut slab, 0, [8.0, 8.0]);
         hub.guests.update(0, |g| {
@@ -7530,23 +7568,23 @@ pub(super) mod tests {
         lit_columns(&mut overworld, view.iter().copied());
         while rx.try_recv().is_ok() {}
         // Lit, but no ticket ticks there yet: they wait.
-        chunk_pass_with(
+        chunk_pass_in(
             &mut hub,
+            overworld_id,
             &mut overworld,
             Some(ticket_levels(&[])),
             &mut slab,
         );
         assert_eq!(sent_chunks(&rx), Vec::<(i32, i32)>::new());
         // The Nether's pass, with nothing at those coordinates.
-        let dimension = std::mem::replace(&mut hub.config.dimension, "minecraft:the_nether".into());
         let mut nether = World::new(sunrise_world::registry::BlockStateId(0), 0);
         nether.chunks.track_send_ready(true);
-        chunk_pass_with(&mut hub, &mut nether, None, &mut slab);
-        hub.config.dimension = dimension;
+        chunk_pass_in(&mut hub, nether_id, &mut nether, None, &mut slab);
         // Back in the overworld, the player's ticket now ticks there.
         hub.ticks += 1;
-        chunk_pass_with(
+        chunk_pass_in(
             &mut hub,
+            overworld_id,
             &mut overworld,
             Some(ticket_levels(&[(0, 0)])),
             &mut slab,
@@ -7652,10 +7690,11 @@ pub(super) mod tests {
                 .set_position([0.5, 64.0, 0.5]);
             send_chunks(&mut hub, &mut world, &mut slab);
             assert_eq!(watches(&mut hub).len(), 8);
-            hub.set_dimension("minecraft:the_nether");
+            let nether = hub.register_level(sunrise_core::level_key::LevelKey::NETHER);
             let mut next_entity = 100;
             let border = crate::worldborder::WorldBorder::default();
             let ctx = TickCtx {
+                level: nether,
                 game_time: 0,
                 sea_level: 63,
                 world: &mut world,
@@ -7750,7 +7789,8 @@ pub(super) mod tests {
         // Far enough that none of the three is in the new view.
         move_to_xz(&hub, &mut slab, 0, [16.0 * (4 * r) as f64 + 8.0, 8.0]);
         while rx.try_recv().is_ok() {}
-        hub.update_view(0, Some(&|_| Readiness::NotYet), &mut slab);
+        let level = overworld(&hub);
+        hub.update_view(level, 0, Some(&|_| Readiness::NotYet), &mut slab);
         // The views' squares don't meet: every chunk of the old view leaves, by x then z, each
         // forgotten but the pending one.
         let mut expected = Vec::new();
@@ -7784,9 +7824,11 @@ pub(super) mod tests {
         let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
         lit_columns(&mut world, [became_ready]);
         while rx.try_recv().is_ok() {}
-        hub.poll_ready(&world, None, None);
+        let level = overworld(&hub);
+        hub.poll_ready(level, &world, None, None);
         assert!(hub.guests[0].pending_chunks.contains(&pack(became_ready)));
         hub.update_view(
+            level,
             0,
             Some(&|key| readiness(&world, None, None, key)),
             &mut slab,
@@ -7818,12 +7860,13 @@ pub(super) mod tests {
             move_to_xz(&hub, &mut slab, 0, [8.0, 8.0]);
             hub.guests.update(0, |g| g.center = None);
             // Both enter the view while nothing is ready.
-            hub.update_view(0, Some(&|_| Readiness::NotYet), &mut slab);
+            let level = overworld(&hub);
+            hub.update_view(level, 0, Some(&|_| Readiness::NotYet), &mut slab);
             assert_eq!(hub.guests[0].tracked_view, Some(((0, 0), r)));
             let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
             lit_columns(&mut world, [first]);
             lit_columns(&mut world, [second]);
-            hub.poll_ready(&world, None, None);
+            hub.poll_ready(level, &world, None, None);
             let order: Vec<_> = hub.guests[0].pending_chunks.stream().map(unpack).collect();
             assert_eq!(order, vec![first, second]);
         }
@@ -8088,7 +8131,8 @@ pub(super) mod tests {
             };
 
         // The declaration is larger than any Vec can hold; it is not used as a capacity.
-        hub.sync_containers(&world, &mut slab);
+        let level = overworld(&hub);
+        hub.sync_containers(level, &world, &mut slab);
         let packets = drain_data(&rx);
         let mut by_id = BTreeMap::new();
         for packet in packets {
@@ -8106,7 +8150,7 @@ pub(super) mod tests {
         assert_eq!(by_id.get(&i16::MAX), Some(&33));
 
         // Unchanged sync emits no data packets.
-        hub.sync_containers(&world, &mut slab);
+        hub.sync_containers(level, &world, &mut slab);
         assert!(drain_data(&rx).is_empty());
 
         // Changing a representable slot above 255 sends only that slot; changing an
@@ -8117,7 +8161,7 @@ pub(super) mod tests {
             entity.data[300] = 222;
             entity.data[65_536] = 555;
         }
-        hub.sync_containers(&world, &mut slab);
+        hub.sync_containers(level, &world, &mut slab);
         let updates = drain_data(&rx);
         assert_eq!(updates.len(), 1);
         assert_eq!(
@@ -8130,7 +8174,7 @@ pub(super) mod tests {
             panic!("missing menu block entity");
         };
         entity.data.truncate(301);
-        hub.sync_containers(&world, &mut slab);
+        hub.sync_containers(level, &world, &mut slab);
         let updates = drain_data(&rx);
         assert_eq!(updates.len(), 1);
         assert_eq!((updates[0].id, updates[0].value), (i16::MAX, 0));
@@ -8214,10 +8258,12 @@ pub(super) mod tests {
         ann.sent_chunks.insert((0, 0));
         hub.guests.push(ann, &mut slab);
 
+        let level = overworld(&hub);
         let mut world = floor_at(0);
         let border = crate::worldborder::WorldBorder::default();
         let mut next_entity = 10;
         let mut ctx = TickCtx {
+            level,
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -8313,7 +8359,7 @@ pub(super) mod tests {
                 replace: false,
                 changes: vec![removal],
             };
-            for sender in hub.attachment_recipients(holder) {
+            for sender in hub.attachment_recipients(level, holder) {
                 let epoch = sender.payload_transport().epoch().unwrap();
                 let prepared = Endpoint::server(sender)
                     .prepare(
@@ -8367,9 +8413,12 @@ pub(super) mod tests {
             Some(GameMode::Adventure)
         );
         while rx.try_recv().is_ok() {}
+        let ow = overworld(&hub);
+        let nether = hub.register_level(sunrise_core::level_key::LevelKey::NETHER);
         let mut next_entity = 2;
         let border = crate::worldborder::WorldBorder::default();
         let ctx = TickCtx {
+            level: nether,
             game_time: 0,
             sea_level: 63,
             world: &mut world,
@@ -8389,8 +8438,10 @@ pub(super) mod tests {
             streaming: None,
             ticking: None,
         };
-        assert_eq!(hub.spawn_info(0, 0, 63, &slab).previous_game_type, Some(2));
-        hub.set_dimension("minecraft:the_nether");
+        assert_eq!(
+            hub.spawn_info(ow, 0, 0, 63, &slab).previous_game_type,
+            Some(2)
+        );
         let change = hub.begin_level_change(0, [10.5, 64.0, 10.5], 0.0, None, 0, &ctx, &mut slab);
         hub.send_commands(0, hub.commands_packet(mode_of(&hub, &slab, 0).permission));
         hub.finish_level_change(0, change, false, &ctx, &mut slab);
@@ -8537,5 +8588,152 @@ pub(super) mod tests {
         let kept = mode_of(&hub, &slab, 0);
         assert_eq!(kept.mode, GameMode::Creative);
         assert_eq!(kept.abilities, overridden);
+    }
+
+    #[test]
+    fn unregistered_level_of_is_none_and_register_level_refreshes_in_place() {
+        use sunrise_core::level_key::LevelKey;
+        let (mut hub, _rx, _slab) = hub_with_a_guest();
+        assert_eq!(hub.level_of("minecraft:the_nether"), None);
+        let ow = overworld(&hub);
+        assert_eq!(hub.level(ow).key, LevelKey::OVERWORLD);
+        let nether = hub.register_level(LevelKey::NETHER);
+        assert_ne!(ow, nether);
+        assert_eq!(hub.level_of("minecraft:the_nether"), Some(nether));
+        let custom = crate::chunk::LevelShape {
+            height: 128,
+            ..crate::chunk::LevelShape::NETHER
+        };
+        hub.config.levels.nether = custom;
+        assert_eq!(hub.register_level(LevelKey::NETHER), nether);
+        assert_eq!(hub.level(nether).shape(), custom);
+    }
+
+    #[test]
+    fn sync_world_sends_each_levels_own_clock_independently() {
+        use sunrise_core::level_key::LevelKey;
+        let mut sync = SyncData::empty();
+        sync.dynamic.registries.insert(
+            "minecraft:world_clock".into(),
+            ["minecraft:overworld", "demo:nether_clock"]
+                .into_iter()
+                .map(|name| (name.into(), Some(Tag::End)))
+                .collect(),
+        );
+        let (mut hub, ow_rx, mut slab) = hub_with_sync(sync);
+        let ow = overworld(&hub);
+        let nether = hub.register_level(LevelKey::NETHER);
+        let (tx, ne_rx) = std::sync::mpsc::channel();
+        let mut ann = Guest::new(
+            slab.alloc_at([0.5, 64.0, 0.5]),
+            crate::lan::Joined {
+                conn: 2,
+                uuid: 2,
+                name: "Ann".into(),
+                properties: Vec::new(),
+                info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
+                brand: "vanilla".into(),
+                sender: crate::lan::PlayerSender::new(tx, Arc::default()),
+                latency: Arc::new(std::sync::atomic::AtomicI32::new(0)),
+                address: "127.0.0.1:25566".parse().unwrap(),
+                expected: false,
+            },
+            2,
+            [0.5, 64.0, 0.5],
+            8,
+        );
+        ann.placed = true;
+        ann.dimension = "minecraft:the_nether".into();
+        hub.guests.push(ann, &mut slab);
+
+        hub.overworld_day = 100;
+        hub.set_clock_state("demo:nether_clock", 500, 0.0);
+        hub.set_level_clock(ow, None);
+        hub.set_level_clock(nether, Some("demo:nether_clock"));
+
+        let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
+        let border = crate::worldborder::WorldBorder::default();
+        let mut next_entity = 10;
+        let mut sync_once = |hub: &mut Hub, level: HubLevelId, world: &mut World| {
+            let ctx = TickCtx {
+                level,
+                game_time: 1,
+                sea_level: 63,
+                world,
+                entities: &[],
+                next_entity: &mut next_entity,
+                spawn: [0.5, 64.0, 0.5],
+                spawn_angle: [0.0; 2],
+                spawn_dimension: "minecraft:overworld",
+                difficulty: 2,
+                difficulty_locked: false,
+                clock_rate: 0.0,
+                tick_rate: 20.0,
+                tick_frozen: true,
+                tick_steps: Default::default(),
+                collision: None,
+                border: &border,
+                streaming: None,
+                ticking: None,
+            };
+            hub.sync_world(&ctx);
+        };
+        hub.ticks = 1;
+        sync_once(&mut hub, ow, &mut world);
+        sync_once(&mut hub, nether, &mut world);
+        let _ = queued_play_packets(&ow_rx).count();
+        let _ = queued_play_packets(&ne_rx).count();
+
+        // Jump only the Nether's custom clock while ticks are frozen.
+        hub.ticks = 2;
+        hub.set_clock_state("demo:nether_clock", 1_500, 0.0);
+        sync_once(&mut hub, ow, &mut world);
+        sync_once(&mut hub, nether, &mut world);
+
+        let ow_times: Vec<_> = queued_play_packets(&ow_rx)
+            .filter_map(|p| match p {
+                C::SetTime(t) => Some(t.clocks),
+                _ => None,
+            })
+            .collect();
+        let ne_times: Vec<_> = queued_play_packets(&ne_rx)
+            .filter_map(|p| match p {
+                C::SetTime(t) => Some(t.clocks),
+                _ => None,
+            })
+            .collect();
+        assert!(ow_times.is_empty());
+        assert_eq!(ne_times.len(), 1);
+        assert_eq!(ne_times[0].len(), 1);
+        assert_eq!(ne_times[0][0].total_ticks, 1_500);
+    }
+
+    #[test]
+    fn send_arrival_state_recenter_keeps_other_level_rows_unchanged() {
+        use sunrise_core::level_key::LevelKey;
+        let (mut hub, _rx, mut slab) = hub_with_a_guest();
+        let ow = overworld(&hub);
+        let nether = hub.register_level(LevelKey::NETHER);
+        hub.levels[ow.index()].held.insert((9, 9), Readiness::Held);
+        hub.guests.update(0, |g| {
+            g.placed = false;
+            g.held = true;
+            g.dimension = "minecraft:the_nether".into();
+            g.center = Some((0, 0));
+            g.tracked_view = Some(((0, 0), 2));
+            g.view_distance = 2;
+        });
+        move_to_xz(&hub, &mut slab, 0, [64.5, 8.5]);
+        let mut nether_world = World::new(sunrise_world::registry::BlockStateId(0), 0);
+        lit_columns(&mut nether_world, [(4, 0)]);
+        let now = LevelNow {
+            dimension: "minecraft:the_nether",
+            world: &nether_world,
+            streaming: None,
+            ticking: None,
+        };
+        assert!(hub.send_arrival_state(0, Some(now), &mut slab));
+        assert_eq!(hub.level(ow).held.get(&(9, 9)), Some(&Readiness::Held));
+        assert_eq!(hub.level(nether).key, LevelKey::NETHER);
     }
 }

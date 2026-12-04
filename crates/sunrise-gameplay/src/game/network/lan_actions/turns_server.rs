@@ -251,12 +251,13 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let level = lp.lv.hub_level();
         let conns: Vec<u32> = host
             .hub
             .guests
             .iter()
             .filter(|g| {
-                host.hub.here(g)
+                host.hub.here(level, g)
                     && g.loaded
                     && players.body_view(g.player).is_some_and(|b| !b.death.dead)
             })
@@ -719,8 +720,9 @@ impl crate::game::ServerGame<'_> {
             lp.pl.out.entity_events.clear();
         }
         // LivingEntity.onEquippedItemBroken: `broadcastEntityEvent`, the guest too.
+        let level = lp.lv.hub_level();
         for event in lp.pl.out.equipment_breaks.drain(..) {
-            host.hub.entity_event(entity_id, event);
+            host.hub.entity_event(level, entity_id, event);
         }
         // ServerItemCooldowns.onCooldownStarted: the guest's own cooldown.
         if host.hub.guests[i].participates_online() {
@@ -1206,7 +1208,8 @@ impl crate::game::ServerGame<'_> {
             .damage
             .definition(source)
             .map_or("minecraft:generic", |d| d.name.as_str());
-        host.hub.damage_event(id, kind, None, None, at, &players);
+        host.hub
+            .damage_event(lp.lv.hub_level(), id, kind, None, None, at, &players);
     }
 
     /// `LivingEntity.playHurtSound` for a guest: the server's `Entity.playSound`

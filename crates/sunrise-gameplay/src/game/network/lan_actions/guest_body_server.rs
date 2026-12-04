@@ -354,7 +354,7 @@ impl crate::game::ServerGame<'_> {
                     if let Some(host) = self.server.lan.as_ref()
                         && let Some(id) = host.hub.guest(conn).map(|g| g.entity_id)
                     {
-                        host.hub.entity_event(id, event as i8);
+                        host.hub.entity_event(lp.lv.hub_level(), id, event as i8);
                     }
                 }
                 MotionEvent::Fall(sunrise_sim::landing::FallEvent::BlockFallSound {
@@ -409,6 +409,7 @@ impl crate::game::ServerGame<'_> {
                     if let Some(host) = self.server.lan.as_ref() {
                         crate::game::lan_particles::send_snowflake_particle(
                             host,
+                            lp.lv.hub_level(),
                             [position.x, position.y, position.z],
                             [velocity.x, velocity.y, velocity.z],
                             &crate::game::server_side::players::ServerPlayersRef::new(
@@ -427,6 +428,7 @@ impl crate::game::ServerGame<'_> {
                         && let Some(g) = host.hub.guest(conn)
                     {
                         host.hub.entity_event(
+                            lp.lv.hub_level(),
                             g.entity_id,
                             sunrise_gameplay_common::game::combat_common::DROWN_EVENT,
                         );
@@ -456,7 +458,7 @@ impl crate::game::ServerGame<'_> {
                         self.send_level_sound(lp, LevelSound::new(name, at, 1.0, 1.0), Some(conn));
                     }
                     if particles && let Some(host) = self.server.lan.as_ref() {
-                        host.hub.entity_event(id, 53);
+                        host.hub.entity_event(lp.lv.hub_level(), id, 53);
                     }
                 }
                 _ => {}

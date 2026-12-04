@@ -57,6 +57,7 @@ impl Drop for Resources {
 
 pub struct Host {
     pub hub: Hub,
+    level: sunrise_sim::lan::hub::levels::HubLevelId,
     world: World,
     next_entity: u32,
     slab: sunrise_sim::lan::TestSlab,
@@ -86,7 +87,6 @@ impl Host {
             view_distance: 3,
             simulation_distance: 3,
             integrated: true,
-            dimension: "minecraft:overworld".into(),
             seed: 1,
             max_players: 8,
             levels: Default::default(),
@@ -96,8 +96,11 @@ impl Host {
             load_context(DataLoadOrigin::ServerDataLoad)
                 .loop_context(sunrise_world::native_load_context::LoopSide::Server, []),
         );
+        let mut hub = Hub::new(lan, sync, encoder, config, load);
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         Self {
-            hub: Hub::new(lan, sync, encoder, config, load),
+            hub,
+            level,
             world: World::new(BlockStateId(0), 0),
             next_entity: 100,
             slab: sunrise_sim::lan::TestSlab::new(),
@@ -110,6 +113,7 @@ impl Host {
 
     pub fn tick(&mut self) {
         let mut ctx = TickCtx {
+            level: self.level,
             sea_level: 63,
             world: &mut self.world,
             entities: &[],

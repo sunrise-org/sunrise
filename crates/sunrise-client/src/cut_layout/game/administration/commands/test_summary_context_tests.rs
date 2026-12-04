@@ -87,7 +87,6 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: Dim::Overworld.id().into(),
             allow_flight: false,
             seed: 0,
             max_players: 4,

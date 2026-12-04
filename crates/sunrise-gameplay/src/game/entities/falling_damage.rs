@@ -107,13 +107,14 @@ impl crate::game::ServerGame<'_> {
                         &lp.common.pl,
                         &lp.pl,
                     );
+                    let level = lp.lv.hub_level();
                     let conns = host
                         .hub
                         .guests
                         .iter()
                         .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
                         .filter(|g| {
-                            host.hub.here(g)
+                            host.hub.here(level, g)
                                 && g.loaded
                                 && !g.body.death.dead
                                 && !g.creative()
@@ -258,6 +259,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(host) = &self.server.lan
         {
             host.hub.send_to_tracking(
+                lp.lv.hub_level(),
                 block.core.id as i32,
                 &sunrise_protocol::packets::play::Clientbound::AddTransientBlock(
                     sunrise_protocol::packets::play::AddTransientBlock {

@@ -308,7 +308,6 @@ pub(crate) mod tests {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: lp.common.lv.dim().id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 2,
@@ -434,6 +433,7 @@ pub(crate) mod tests {
     ) {
         use sunrise_sim::lan::hub::TickCtx;
         let mut ctx = TickCtx {
+            level: lp.lv.hub_level(),
             world: &mut lp.common.lv.world,
             entities: &[],
             next_entity: &mut game.server.next_entity,

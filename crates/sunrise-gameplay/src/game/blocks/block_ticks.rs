@@ -38,6 +38,7 @@ impl crate::game::ServerGame<'_> {
         // below).
         scratch.inside.clear();
         let guests = self.lan_block_trigger_boxes(
+            lp.lv.hub_level(),
             &crate::game::server_side::players::ServerPlayersRef::new(
                 &self.server.players,
                 &lp.common.pl,
@@ -119,11 +120,14 @@ impl crate::game::ServerGame<'_> {
                 )
             })
             .chain(
-                self.lan_guest_feet(&crate::game::server_side::players::ServerPlayersRef::new(
-                    &self.server.players,
-                    &lp.common.pl,
-                    &lp.pl,
-                ))
+                self.lan_guest_feet(
+                    lp.lv.hub_level(),
+                    &crate::game::server_side::players::ServerPlayersRef::new(
+                        &self.server.players,
+                        &lp.common.pl,
+                        &lp.pl,
+                    ),
+                )
                 .into_iter()
                 .map(|(at, on_ground)| (at, on_ground, 0.3)),
             );

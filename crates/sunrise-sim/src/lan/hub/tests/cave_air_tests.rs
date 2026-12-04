@@ -56,7 +56,9 @@ fn a_guest_hovering_in_cave_air_is_kicked_for_flying() {
     let mut events = Vec::new();
     let border = crate::worldborder::WorldBorder::default();
     let mut next_entity = 2;
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut world,

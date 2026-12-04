@@ -73,7 +73,6 @@ pub fn open_fixture_hub(
         hardcore: false,
         view_distance: 2,
         simulation_distance: 2,
-        dimension: lp.common.lv.dim().id().to_owned(),
         allow_flight: true,
         seed: 0,
         max_players: 2,

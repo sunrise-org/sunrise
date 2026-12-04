@@ -2,13 +2,16 @@
 //! acknowledgement there, and only the return of `respawn` moves the listener to the fresh one.
 use super::*;
 use crate::lan::bodies::{BodyResolution, PlayerBodyId};
+use crate::lan::hub::levels::HubLevelId;
 
 fn respawn_ctx<'a>(
+    level: HubLevelId,
     world: &'a mut World,
     next_entity: &'a mut u32,
     border: &'a crate::worldborder::WorldBorder,
 ) -> TickCtx<'a> {
     TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world,
@@ -36,7 +39,8 @@ fn a_respawn_writes_the_old_body_then_the_listener_adopts_the_fresh_one() {
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
-    let ctx = respawn_ctx(&mut world, &mut next_entity, &border);
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+    let ctx = respawn_ctx(level, &mut world, &mut next_entity, &border);
     let died_at = [40.5, 70.0, -12.5];
     {
         let mut body = parts_of(&hub, &mut slab, 0);

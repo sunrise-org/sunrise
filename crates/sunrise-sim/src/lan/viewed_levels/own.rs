@@ -9,7 +9,10 @@
 //! holds it, and released. A vanilla client, or an older Sunrise one, gets the area's ticket and
 //! nothing past its view.
 use super::{
-    super::{chunk_watch, hub::Hub, hub::Readiness, hub::pack, hub::tracked},
+    super::{
+        chunk_watch,
+        hub::{Hub, Readiness, levels::HubLevelId, pack, tracked},
+    },
     areas::ChunkArea,
     view::{LINGER, covers, distance},
 };
@@ -117,6 +120,7 @@ impl Hub {
     /// answered no revision 5, and one compare while it keeps nothing.
     pub(in crate::lan) fn update_far(
         &mut self,
+        level: HubLevelId,
         i: usize,
         ready: Option<&dyn Fn((i32, i32)) -> Readiness>,
     ) {
@@ -131,7 +135,7 @@ impl Hub {
         let now = self.ticks;
         let cap = self.viewed.caps.for_client(answer).loaded_per_player as usize;
         let watches = &mut self.chunk_watches;
-        let held = super::super::hub::waiters(&mut self.held, &self.config.dimension);
+        let mut held = Vec::new();
         let active = self.viewed.active.clone();
         self.guests.update(i, |g| {
             let released = g.viewed.own.due(now);
@@ -174,15 +178,17 @@ impl Hub {
                     Some(Readiness::Ready | Readiness::Loaded) => {
                         g.pending_chunks.insert(&pack(key));
                     }
-                    Some(Readiness::Held) => {
-                        held.entry(key).or_insert(Readiness::Held);
-                    }
+                    Some(Readiness::Held) => held.push(key),
                     Some(Readiness::NotYet) => {}
                     None => g.recheck_chunks.push(key),
                 }
             }
             g.viewed.recount(&active);
         });
+        let waiting = self.held_mut(level);
+        for key in held {
+            waiting.entry(key).or_insert(Readiness::Held);
+        }
     }
 }
 

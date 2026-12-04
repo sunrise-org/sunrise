@@ -814,7 +814,7 @@ mod tests {
                             game.tick_guests(lp);
                             let guest = game.command_guest(12).unwrap();
                             assert_eq!(tick_count(game), before);
-                            assert!(!game.server.lan.as_ref().unwrap().hub.here(guest));
+                            assert!(!game.server.lan.as_ref().unwrap().hub.here(lp.lv.hub_level(), guest));
                             game.guest_respawn(lp, 12);
                         }
                         let guest = game.server.lan.as_ref().unwrap().hub.guest(12).unwrap();

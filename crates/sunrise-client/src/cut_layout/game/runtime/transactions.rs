@@ -1573,7 +1573,6 @@ pub(crate) mod mod_capability_tests {
                         hardcore: false,
                         view_distance: 10,
                         simulation_distance: 10,
-                        dimension: "minecraft:overworld".into(),
                         allow_flight: false,
                         seed: 0,
                         max_players: 20,

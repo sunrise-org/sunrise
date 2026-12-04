@@ -2,7 +2,6 @@ use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
 use sunrise_core::position::ChunkPos;
-use sunrise_gameplay_common::game::Dim;
 use sunrise_level::chunk::Chunk;
 use sunrise_protocol::packets::configuration::ClientInformation;
 use sunrise_sim::{
@@ -176,7 +175,6 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: Dim::Overworld.id().into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 2,

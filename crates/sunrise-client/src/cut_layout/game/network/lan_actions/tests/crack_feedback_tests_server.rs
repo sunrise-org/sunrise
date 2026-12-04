@@ -85,7 +85,6 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: "minecraft:overworld".into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 6,

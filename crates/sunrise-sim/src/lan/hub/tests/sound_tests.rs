@@ -28,7 +28,9 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let border = crate::worldborder::WorldBorder::default();
     let mut next_entity = 38;
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let mut ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut world,
@@ -58,8 +60,9 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
         velocity: [0.25, 0.0, 0.0],
         ..EntityState::default()
     };
-    hub.note_joined(std::slice::from_ref(&trident), None, &mut slab);
+    hub.note_joined(level, std::slice::from_ref(&trident), None, &mut slab);
     hub.captured_sound(
+        level,
         &sunrise_game_data::sound_source::ServerSound {
             event: "minecraft:item.trident.throw".into(),
             position: trident.position,
@@ -107,7 +110,7 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
     );
     hub.native_tracking.clear();
     hub.attachment_snapshots.clear();
-    hub.note_joined(std::slice::from_ref(&trident), None, &mut slab);
+    hub.note_joined(level, std::slice::from_ref(&trident), None, &mut slab);
     hub.collect_tracking();
     assert!(hub.native_tracking.is_empty());
     assert!(hub.attachment_snapshots.is_empty());
@@ -133,7 +136,9 @@ fn a_captured_sound_reaches_the_client_before_its_emitter_is_removed() {
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let border = crate::worldborder::WorldBorder::default();
     let mut next_entity = 38;
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let mut ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut world,
@@ -170,10 +175,10 @@ fn a_captured_sound_reaches_the_client_before_its_emitter_is_removed() {
         seed: None,
     };
     let mut sounds = vec![sound];
-    hub.prepare_captured_sounds(&mut sounds, ctx.entities, &slab);
+    hub.prepare_captured_sounds(level, &mut sounds, ctx.entities, &slab);
     hub.track_entities(&mut ctx, None, &slab);
     for sound in sounds {
-        hub.captured_sound(&sound, None, &slab);
+        hub.captured_sound(level, &sound, None, &slab);
     }
     hub.finish_captured_sounds();
     let mut order = Vec::new();
@@ -235,7 +240,9 @@ fn a_new_pair_does_not_reorder_sounds_or_remove_an_old_emitter_early() {
             let mut next_entity = 40;
             let previous = [old.clone(), other];
             let current = [fresh];
+            let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
             let mut ctx = TickCtx {
+                level,
                 game_time: 0,
                 sea_level: 63,
                 world: &mut world,
@@ -284,11 +291,11 @@ fn a_new_pair_does_not_reorder_sounds_or_remove_an_old_emitter_early() {
             };
             let holding = batching.then(crate::lan::Holding::start);
             ctx.entities = &current;
-            hub.prepare_captured_sounds(&mut sounds, ctx.entities, &slab);
+            hub.prepare_captured_sounds(level, &mut sounds, ctx.entities, &slab);
             assert_eq!(sounds.len(), if new_first { 2 } else { 1 });
             hub.track_entities(&mut ctx, None, &slab);
             for sound in sounds {
-                hub.captured_sound(&sound, None, &slab);
+                hub.captured_sound(level, &sound, None, &slab);
             }
             hub.finish_captured_sounds();
             drop(holding);
@@ -367,7 +374,8 @@ fn a_new_pair_does_not_reorder_sounds_or_remove_an_old_emitter_early() {
 #[test]
 fn direct_removals_split_the_sound_emitters_and_do_not_leak_into_the_next_batch() {
     for targeted in [false, true] {
-        let (hub, rx, slab) = hub_with_a_guest();
+        let (mut hub, rx, slab) = hub_with_a_guest();
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         let sound = sunrise_game_data::sound_source::ServerSound {
             event: "fixture:bound".into(),
             position: [0.5, 64.0, 0.5],
@@ -389,7 +397,7 @@ fn direct_removals_split_the_sound_emitters_and_do_not_leak_into_the_next_batch(
             id: 38,
             ..EntityState::default()
         };
-        hub.prepare_captured_sounds(&mut sounds, std::slice::from_ref(&fresh), &slab);
+        hub.prepare_captured_sounds(level, &mut sounds, std::slice::from_ref(&fresh), &slab);
         let removal = C::RemoveEntities(play::RemoveEntities { ids: vec![37, 99] });
         if targeted {
             hub.send_to(1, &removal);
@@ -402,7 +410,7 @@ fn direct_removals_split_the_sound_emitters_and_do_not_leak_into_the_next_batch(
         assert_eq!(packet.ids, vec![99]);
         assert!(rx.try_recv().is_err(), "the sound emitter is held");
         for sound in sounds {
-            hub.captured_sound(&sound, None, &slab);
+            hub.captured_sound(level, &sound, None, &slab);
         }
         assert!(matches!(next_sent_packet(&rx),C::SoundEntity(p) if p.id==38));
         assert!(matches!(next_sent_packet(&rx),C::SoundEntity(p) if p.id==37));
@@ -424,6 +432,7 @@ fn direct_removals_split_the_sound_emitters_and_do_not_leak_into_the_next_batch(
 #[test]
 fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
     let (mut hub, rx, mut slab) = hub_with_a_guest();
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     *hub.sound_seeds.lock().unwrap() = LegacyRandom::new(0);
     let mut random = LegacyRandom::new(0);
     let mut sound = sunrise_game_data::sound_source::ServerSound {
@@ -439,7 +448,7 @@ fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
     parts_of(&hub, &mut slab, 0).body.set_position([0.0; 3]);
     // The server broadcasts by distance even if this player does not track
     // the emitter; the receiving client decides whether it knows that id.
-    hub.captured_sound(&sound, None, &slab);
+    hub.captured_sound(level, &sound, None, &slab);
     let C::SoundEntity(packet) = next_sent_packet(&rx) else {
         panic!("expected entity sound")
     };
@@ -451,24 +460,24 @@ fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
     assert_eq!(packet.sound, (-1, Some(("fixture:bound".into(), None))));
 
     sound.except_entity = Some(hub.guests[0].entity_id as u32);
-    hub.captured_sound(&sound, None, &slab);
+    hub.captured_sound(level, &sound, None, &slab);
     random.next_long();
     assert!(rx.try_recv().is_err());
     sound.except_entity = None;
-    hub.captured_sound(&sound, Some(hub.guests[0].conn), &slab);
+    hub.captured_sound(level, &sound, Some(hub.guests[0].conn), &slab);
     random.next_long();
     assert!(rx.try_recv().is_err());
 
     parts_of(&hub, &mut slab, 0)
         .body
         .set_position([16.0, 0.0, 0.0]);
-    hub.captured_sound(&sound, None, &slab);
+    hub.captured_sound(level, &sound, None, &slab);
     random.next_long();
     assert!(rx.try_recv().is_err(), "the radius itself is excluded");
     parts_of(&hub, &mut slab, 0)
         .body
         .set_position([15.99, 0.0, 0.0]);
-    hub.captured_sound(&sound, None, &slab);
+    hub.captured_sound(level, &sound, None, &slab);
     let C::SoundEntity(packet) = next_sent_packet(&rx) else {
         panic!("expected entity sound")
     };
@@ -482,7 +491,7 @@ fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
         let value = "minecraft:the_nether".into();
         hub.guests.update(0, |g| g.dimension = value);
     }
-    hub.captured_sound(&sound, None, &slab);
+    hub.captured_sound(level, &sound, None, &slab);
     random.next_long();
     assert!(rx.try_recv().is_err());
     {
@@ -493,7 +502,7 @@ fn captured_entity_sound_routes_by_player_dimension_range_and_exclusion() {
         let value = false;
         hub.guests.update(0, |g| g.placed = value);
     }
-    hub.captured_sound(&sound, None, &slab);
+    hub.captured_sound(level, &sound, None, &slab);
     random.next_long();
     assert!(rx.try_recv().is_err());
     assert_eq!(hub.next_sound_seed(), random.next_long());
@@ -506,7 +515,8 @@ fn captured_and_direct_sounds_share_the_server_seed_stream_and_synced_registry()
         "minecraft:sound_event".into(),
         sunrise_protocol::registry::Ids::from_names(vec!["fixture:bound".into()]),
     );
-    let (hub, rx, slab) = hub_with_sync(sync);
+    let (mut hub, rx, slab) = hub_with_sync(sync);
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     *hub.sound_seeds.lock().unwrap() = LegacyRandom::new(0);
     let mut random = LegacyRandom::new(0);
     let sound = sunrise_game_data::sound_source::ServerSound {
@@ -519,18 +529,36 @@ fn captured_and_direct_sounds_share_the_server_seed_stream_and_synced_registry()
         except_entity: None,
         seed: None,
     };
-    hub.sound("fixture:bound", sound.position, 1.0, 1.0, 6, None, &slab);
+    hub.sound(
+        level,
+        "fixture:bound",
+        sound.position,
+        1.0,
+        1.0,
+        6,
+        None,
+        &slab,
+    );
     let C::Sound(packet) = next_sent_packet(&rx) else {
         panic!("expected positional sound")
     };
     assert_eq!(packet.seed, random.next_long());
-    hub.captured_sound(&sound, None, &slab);
+    hub.captured_sound(level, &sound, None, &slab);
     let C::SoundEntity(packet) = next_sent_packet(&rx) else {
         panic!("expected entity sound")
     };
     assert_eq!(packet.sound, (0, None));
     assert_eq!(packet.seed, random.next_long());
-    hub.sound("fixture:bound", sound.position, 1.0, 1.0, 6, None, &slab);
+    hub.sound(
+        level,
+        "fixture:bound",
+        sound.position,
+        1.0,
+        1.0,
+        6,
+        None,
+        &slab,
+    );
     let C::Sound(packet) = next_sent_packet(&rx) else {
         panic!("expected positional sound")
     };
@@ -543,10 +571,10 @@ fn global_event_sent_to(at: [f64; 3], dimension: &str) -> play::LevelEvent {
     global_event_sent_while(at, dimension, "minecraft:overworld")
 }
 
-/// `global_event_sent_to` with level `in_place` in place when the event is sent.
+/// `global_event_sent_to` with the row of level `in_place` registered beside the overworld's.
 fn global_event_sent_while(at: [f64; 3], dimension: &str, in_place: &str) -> play::LevelEvent {
     let (mut hub, rx, mut slab) = hub_with_a_guest();
-    hub.config.dimension = in_place.into();
+    hub.register_level(sunrise_core::level_key::LevelKey::parse(in_place).unwrap());
     parts_of(&hub, &mut slab, 0).body.set_position(at);
     hub.guests.update(0, |g| g.dimension = dimension.into());
     while rx.try_recv().is_ok() {}
@@ -593,11 +621,11 @@ fn a_global_level_event_reaches_a_player_in_another_level_at_their_own_block() {
     assert!(packet.global);
 }
 
-/// An event queued during the overworld's pass and sent during the Nether's
-/// keeps its own level: an overworld player near it gets its position, not
+/// An event queued during the overworld's pass and sent while the Nether has a
+/// row keeps its own level: an overworld player near it gets its position, not
 /// their own block as a player of another level would.
 #[test]
-fn a_global_level_event_keeps_its_level_when_another_level_is_in_place() {
+fn a_global_level_event_keeps_its_level_when_another_level_has_a_row() {
     assert_eq!(
         global_event_sent_while(
             [30.5, 64.0, -3.5],
@@ -622,6 +650,7 @@ fn a_late_spawn_pairs_with_the_only_held_viewer_before_the_next_pass() {
         sunrise_protocol::registry::Ids::from_names(vec!["minecraft:trident".into()]),
     );
     let (mut hub, _rx, mut slab) = hub_with_sync(sync);
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let transport = Transport::capture(Side::Server, crate::lan::PAYLOAD_RECORD_OVERHEAD).unwrap();
     transport
         .accept(transport.local.manifest.entries())
@@ -635,8 +664,8 @@ fn a_late_spawn_pairs_with_the_only_held_viewer_before_the_next_pass() {
         g.sent_chunks.insert((0, 0));
         g.sender = sender;
     });
-    assert!(!hub.guests.iter().any(|g| hub.here(g)));
-    assert!(hub.guests.iter().any(|g| hub.watches(g)));
+    assert!(!hub.guests.iter().any(|g| hub.here(level, g)));
+    assert!(hub.guests.iter().any(|g| hub.watches(level, g)));
 
     let trident = EntityState {
         id: 37,
@@ -650,7 +679,7 @@ fn a_late_spawn_pairs_with_the_only_held_viewer_before_the_next_pass() {
         name: "flight".into(),
         value: Some([("n".into(), Tag::Int(9))].into()),
     };
-    let ticks = hub.tracking_ticks().unwrap_or_default();
+    let ticks = hub.tracking_ticks(level).unwrap_or_default();
     crate::lan::entity::with_synced_tags(&["test:flight", "test:bad"], || {
         let mut store = mod_api::testing::FakeHost::default();
         mod_api::testing::attachment_key("test", "flight")
@@ -660,13 +689,14 @@ fn a_late_spawn_pairs_with_the_only_held_viewer_before_the_next_pass() {
             .set(&mut store, Holder::Level, [("bad".into(), Tag::End)].into())
             .unwrap();
         hub.note_joined(
+            level,
             &[trident],
             Some(&[(37, store.attachments)].into_iter().collect()),
             &mut slab,
         );
     });
 
-    assert_eq!(hub.tracking_ticks(), Some(ticks));
+    assert_eq!(hub.tracking_ticks(level), Some(ticks));
     let queued: Vec<_> = inspect().iter().map(|body| decode_packet(body)).collect();
     let [
         C::BundleDelimiter(_),
@@ -703,6 +733,7 @@ fn late_pairing_is_one_publication_amid_concurrent_reliable_replies() {
         sunrise_protocol::registry::Ids::from_names(vec!["minecraft:trident".into()]),
     );
     let (mut hub, _rx, mut slab) = hub_with_sync(sync);
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let transport = Transport::capture(Side::Server, crate::lan::PAYLOAD_RECORD_OVERHEAD).unwrap();
     transport
         .accept(transport.local.manifest.entries())
@@ -745,7 +776,7 @@ fn late_pairing_is_one_publication_amid_concurrent_reliable_replies() {
         });
         ready.wait();
         crate::lan::entity::with_synced_tags(&["test:flight"], || {
-            hub.note_joined(&[trident], Some(&maps), &mut slab); // No Holding guard.
+            hub.note_joined(level, &[trident], Some(&maps), &mut slab); // No Holding guard.
         });
     });
     let queued: Vec<_> = inspect().iter().map(|body| decode_packet(body)).collect();

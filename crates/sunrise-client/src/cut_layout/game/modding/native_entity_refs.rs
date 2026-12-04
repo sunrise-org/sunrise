@@ -2037,7 +2037,6 @@ pub(crate) mod tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: lp.common.lv.dim().id().to_owned(),
                     allow_flight: true,
                     seed: 0,
                     max_players: 2,
@@ -2609,7 +2608,6 @@ pub(crate) mod tests {
                     hardcore: false,
                     view_distance: 10,
                     simulation_distance: 10,
-                    dimension: "minecraft:overworld".into(),
                     allow_flight: false,
                     seed: 0,
                     max_players: 20,
@@ -2707,7 +2705,6 @@ pub(crate) mod tests {
                     hardcore: false,
                     view_distance: 10,
                     simulation_distance: 10,
-                    dimension: "minecraft:overworld".into(),
                     allow_flight: false,
                     seed: 0,
                     max_players: 20,
@@ -2791,8 +2788,9 @@ pub(crate) mod tests {
                 real.placed = true;
                 hub.guests.push(real, &mut game.server.players);
                 hub.guests.push(fake, &mut game.server.players);
-                assert!(hub.here(&hub.guests[0]));
-                assert!(!hub.here(&hub.guests[1]));
+                let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+                assert!(hub.here(level, &hub.guests[0]));
+                assert!(!hub.here(level, &hub.guests[1]));
                 let packet = Clientbound::SetSimulationDistance(Distance { distance: 8 });
                 let hold = Holding::start();
                 hub.send_to(fake_id, &packet);

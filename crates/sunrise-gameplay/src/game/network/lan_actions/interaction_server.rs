@@ -256,11 +256,12 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return Err(ActionRefused::Stale);
         };
+        let level = lp.lv.hub_level();
         let aimed = if let Some(other) = host
             .hub
             .guests
             .iter()
-            .find(|g| g.entity_id == id && g.conn != conn && host.hub.here(g))
+            .find(|g| g.entity_id == id && g.conn != conn && host.hub.here(level, g))
             .map(|g| g.conn)
         {
             self.command_guest_read(lp, other)
@@ -288,7 +289,7 @@ impl crate::game::ServerGame<'_> {
         if self.cannot_attack(lp, id) {
             return Ok(Struck::Stopped);
         }
-        if let Some(victim) = self.pvp_victim(conn, id) {
+        if let Some(victim) = self.pvp_victim(lp.lv.hub_level(), conn, id) {
             let Ok(Some(strike)) =
                 self.as_player_at(lp, gi, conn, |g, lp| g.pvp_strike(lp, id as u32))
             else {
@@ -596,11 +597,12 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Aabb> {
         let host = self.server.lan.as_ref()?;
         let conn = host.hub.guests[gi].conn;
+        let level = lp.lv.hub_level();
         if let Some(g) = host
             .hub
             .guests
             .simulation_iter()
-            .find(|g| g.entity_id == id && g.conn != conn && host.hub.here(g))
+            .find(|g| g.entity_id == id && g.conn != conn && host.hub.here(level, g))
         {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             return Some(GuestRead::of(g, &players).expect(NO_RECORD).bounds());

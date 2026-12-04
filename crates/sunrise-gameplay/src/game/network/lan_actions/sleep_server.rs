@@ -318,10 +318,11 @@ impl crate::game::ServerGame<'_> {
         let Some(gi) = host.hub.guests.connection_index(conn) else {
             return;
         };
+        let level = lp.lv.hub_level();
         let mut players =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        host.hub.wake(gi, wake_immediately, &mut players);
-        let woke = if host.hub.here(&host.hub.guests[gi]) {
+        host.hub.wake(level, gi, wake_immediately, &mut players);
+        let woke = if host.hub.here(level, &host.hub.guests[gi]) {
             let key = host.hub.guests[gi].player;
             players.mode_parts(key).and_then(|m| m.woke_from.take())
         } else {
@@ -388,11 +389,12 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let count = host.hub.guests.len();
+        let level = lp.lv.hub_level();
         for gi in 0..count {
             let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
-            let woke = if host.hub.here(&host.hub.guests[gi]) {
+            let woke = if host.hub.here(level, &host.hub.guests[gi]) {
                 let key = host.hub.guests[gi].player;
                 let mut players =
                     ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);

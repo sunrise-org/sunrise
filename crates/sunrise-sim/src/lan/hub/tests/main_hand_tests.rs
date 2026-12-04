@@ -17,7 +17,9 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
     hub.entity_types.insert("minecraft:player".into(), 0);
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let mut next_entity = 3;
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let mut ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut world,

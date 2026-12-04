@@ -936,6 +936,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let hero_guest = {
+                let level = lp.lv.hub_level();
                 let players = crate::game::server_side::players::ServerPlayersRef::new(
                     &self.server.players,
                     &lp.common.pl,
@@ -945,7 +946,7 @@ impl crate::game::ServerGame<'_> {
                     host.hub.guests.iter().enumerate().find_map(|(i, g)| {
                         let g = sunrise_sim::lan::GuestRead::of(g, &players)?;
                         (g.uuid == uuid
-                            && host.hub.here(&g)
+                            && host.hub.here(level, &g)
                             && g.loaded
                             && !g.body.death.dead
                             && g.body.body.health() > 0.0
@@ -977,7 +978,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let dim = host.hub.config.dimension.clone();
+        let dim = lp.common.lv.dim().id();
         let players = crate::game::server_side::players::ServerPlayersRef::new(
             &self.server.players,
             &lp.common.pl,

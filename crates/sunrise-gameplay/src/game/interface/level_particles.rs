@@ -147,7 +147,8 @@ impl ServerGame<'_> {
                 &lp.common.pl,
                 &lp.pl,
             );
-            host.hub.level_event(id, pos, data, None, &players);
+            host.hub
+                .level_event(lp.lv.hub_level(), id, pos, data, None, &players);
         } else {
             lp.lv.lan_events.extend(recorded);
         }

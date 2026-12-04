@@ -632,7 +632,7 @@ impl ServerGame<'_> {
         };
         let mut ids: Vec<i32> = carried_maps.iter().filter_map(map_id).collect();
         let now = self.level_data.game_time;
-        if now % 10 == 0 && host.hub.here(g) {
+        if now % 10 == 0 && host.hub.here(lp.lv.hub_level(), g) {
             let framed: Vec<(i32, Framed, bool)> = lp
                 .common
                 .lv

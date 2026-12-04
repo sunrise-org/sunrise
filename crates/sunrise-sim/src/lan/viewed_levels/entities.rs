@@ -1,5 +1,5 @@
-//! The entities of a viewed level (#3716, 9d): a client that views the level in place from
-//! another tracks its entities as one more viewer of the level's tracking pass (`Entities::tick`),
+//! The entities of a viewed level (#3716, 9d): a client that views a level from another
+//! tracks its entities as one more viewer of the level's tracking pass (`Entities::tick`),
 //! with its view's own tracker and chunks, and is sent their packets wrapped in runs.
 //!
 //! It tracks an entity as Immersive Portals' chunk tracking does (`MixinTrackedEntity`): the
@@ -10,7 +10,10 @@
 //!
 //! An entity of a `Loaded` area is sent and stands still: nothing ticks there.
 use super::{
-    super::{guest::Guest, hub::Hub},
+    super::{
+        guest::Guest,
+        hub::{Hub, levels::HubLevelId},
+    },
     send::Runs,
 };
 use sunrise_protocol::{
@@ -63,34 +66,38 @@ fn scoped(body: &[u8]) -> bool {
 }
 
 impl Hub {
-    /// An empty output for each client that views the level in place, in the guests' order, for
-    /// the tracking pass; none, without looking at a player, while nobody views a level.
-    pub(in crate::lan) fn view_outs(&self) -> Vec<Vec<crate::lan::Body>> {
+    /// An empty output for each client that views `level`, in the guests' order, for the
+    /// tracking pass; none, without looking at a player, while nobody views a level.
+    pub(in crate::lan) fn view_outs(&self, level: HubLevelId) -> Vec<Vec<crate::lan::Body>> {
         if !self.viewed.active() {
             return Vec::new();
         }
-        let dimension = &self.config.dimension;
+        let dimension = self.level(level).key.id();
         let viewers = self.guests.iter().filter(|g| tracks_view(g, dimension));
         viewers.map(|_| Vec::new()).collect()
     }
 
     /// What the tracking pass gave each viewing client (`view_outs`), wrapped in runs of its
     /// view's level, and its tracker's events dropped.
-    pub(in crate::lan) fn send_view_entities(&mut self, outs: Vec<Vec<crate::lan::Body>>) {
+    pub(in crate::lan) fn send_view_entities(
+        &mut self,
+        level: HubLevelId,
+        outs: Vec<Vec<crate::lan::Body>>,
+    ) {
         if outs.is_empty() {
             return;
         }
-        let dimension = self.config.dimension.clone();
+        let dimension = self.level(level).key.id();
         let mut outs = outs.into_iter();
         for i in 0..self.guests.len() {
-            if !tracks_view(&self.guests[i], &dimension) {
+            if !tracks_view(&self.guests[i], dimension) {
                 continue;
             }
             let Some(out) = outs.next() else {
                 return;
             };
             self.guests.update(i, |g| {
-                let Some(view) = g.viewed.views.get_mut(&dimension) else {
+                let Some(view) = g.viewed.views.get_mut(dimension) else {
                     return;
                 };
                 view.tracker.take_events();
@@ -103,11 +110,11 @@ impl Hub {
         }
     }
 
-    /// `ChunkMap.sendToTrackingPlayers` for the clients that view the level in place: those whose
-    /// view tracks entity `id` get `packet` wrapped (its events and animations).
-    pub(in crate::lan) fn send_view_trackers(&self, id: i32, packet: &C) {
+    /// `ChunkMap.sendToTrackingPlayers` for the clients that view `level`: those whose view
+    /// tracks entity `id` get `packet` wrapped (its events and animations).
+    pub(in crate::lan) fn send_view_trackers(&self, level: HubLevelId, id: i32, packet: &C) {
         if self.viewed.active() && viewed_levels::LEVEL_SCOPED.contains(&packet.id()) {
-            self.send_to_views(|view| view.tracker.is_tracking(id), packet);
+            self.send_to_views(level, |view| view.tracker.is_tracking(id), packet);
         }
     }
 }

@@ -120,6 +120,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         host.hub.broadcast_near(
+            lp.lv.hub_level(),
             [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])],
             32.0,
             &C::BlockDestruction(play::BlockDestruction {

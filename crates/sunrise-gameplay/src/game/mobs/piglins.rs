@@ -599,12 +599,15 @@ impl ServerGame<'_> {
             &lp.pl,
         );
         let players = &players;
+        let level = lp.lv.hub_level();
         let guests = self.server.lan.iter().flat_map(move |h| {
             h.hub
                 .guests
                 .iter()
                 .filter_map(move |g| sunrise_sim::lan::GuestRead::of(g, players))
-                .filter(move |g| h.hub.here(g) && g.loaded && !g.body.death.dead && !g.spectator())
+                .filter(move |g| {
+                    h.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.spectator()
+                })
                 .map(|g| g.position())
         });
         let d = |p: &[f64; 3]| at.distance_squared(Vec3::new(p[0], p[1], p[2]));
@@ -658,11 +661,12 @@ impl ServerGame<'_> {
                 &lp.common.pl,
                 &lp.pl,
             );
+            let level = lp.lv.hub_level();
             for g in &h.hub.guests {
                 let Some(g) = sunrise_sim::lan::GuestRead::of(g, &players) else {
                     continue;
                 };
-                if h.hub.here(&g)
+                if h.hub.here(level, &g)
                     && g.loaded
                     && !g.body.death.dead
                     && !g.spectator()

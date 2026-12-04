@@ -96,7 +96,6 @@ pub(in crate::game) mod swing_echo_tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: "minecraft:overworld".into(),
                     allow_flight: false,
                     seed: 0,
                     max_players: 2,
@@ -191,7 +190,7 @@ pub(in crate::game) mod swing_echo_tests {
             assert_eq!(swings_back(), 0, "a placement is not swung back");
             // The swing ends before the next use can start one.
             for _ in 0..8 {
-                game.lan_swings();
+                game.lan_swings(lp.lv.hub_level());
             }
             game.server.players.get_mut(player).unwrap().common.selected = 1;
             // BedBlock.useWithoutItem: SUCCESS_SERVER, the server's swing only.
@@ -289,7 +288,6 @@ pub(in crate::game) mod item_on_block_cooldown_tests {
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: "minecraft:overworld".into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 2,

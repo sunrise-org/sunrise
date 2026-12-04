@@ -203,6 +203,8 @@ pub struct ServerLevel {
     pub lan_queues: LanEventLevelState,
     /// The hub's tracked entities of this level as its last tick described them.
     pub lan_states: sunrise_sim::lan::entity::States,
+    /// This level's row in the LAN hub; set whenever a hub and this level are both open.
+    pub(in crate::game) hub_level: Option<sunrise_sim::lan::hub::levels::HubLevelId>,
     pub anims: BlockEntityLevelTicks,
     pub raiding: RaidLevelState,
     pub(in crate::game) chunk_spawn_enemies: bool,
@@ -210,6 +212,21 @@ pub struct ServerLevel {
     pub(in crate::game::server_side) creaking: CreakingLevelState,
     /// Natural spawning's candidate cache: each level keeps its own players' squares.
     pub(in crate::game::server_side) spawn_scratch: super::natural_spawning::SpawnScratch,
+}
+
+impl ServerLevel {
+    /// The row while a hub runs; asking without a hub is a bug.
+    pub fn hub_level(&self) -> sunrise_sim::lan::hub::levels::HubLevelId {
+        self.hub_level
+            .expect("a level open beside a LAN hub has a hub row")
+    }
+
+    pub(in crate::game) fn set_hub_level(
+        &mut self,
+        id: Option<sunrise_sim::lan::hub::levels::HubLevelId>,
+    ) {
+        self.hub_level = id;
+    }
 }
 
 /// One level's storage reached where it stands, in place or at home, for a restore that runs no callback.
@@ -2050,6 +2067,7 @@ fn new_level_record(
             lan_events: Vec::new(),
             lan_queues,
             lan_states,
+            hub_level: None,
             anims,
             raiding,
             chunk_spawn_enemies: true,
@@ -2197,9 +2215,17 @@ impl crate::game::ServerGame<'_> {
         world.golem_heads = Some(self.resolve_golem_heads());
         let border = self.load_border(dim);
         let clock = self.clock_of_dim(dim);
-        Ok(new_level_record(
-            dim, clock, world, streaming, locator, save, seed, border,
-        ))
+        let mut record =
+            new_level_record(dim, clock, world, streaming, locator, save, seed, border);
+        if let Some(host) = self.server.lan.as_mut() {
+            let id = host
+                .hub
+                .register_level(sunrise_core::level_key::LevelKey::from_interned_id(
+                    dim.id(),
+                ));
+            record.server.set_hub_level(Some(id));
+        }
+        Ok(record)
     }
 
     /// Every loaded server level in `MinecraftServer.levels` creation order.
@@ -2432,10 +2458,6 @@ impl crate::game::ServerGame<'_> {
         if swapped {
             self.share_spawn_conditions(lp);
         }
-        if let Some(h) = self.server.lan.as_mut() {
-            h.hub.set_dimension(lp.common.lv.dim().id());
-        }
-        self.sync_hub_clocks(lp);
     }
 
     /// Shared scope body for `run_in_level` and `run_in_level_opening`; callers check residence first.

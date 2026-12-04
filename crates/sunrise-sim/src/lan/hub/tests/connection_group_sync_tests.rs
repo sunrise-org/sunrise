@@ -1,4 +1,5 @@
 use super::*;
+use crate::lan::hub::levels::HubLevelId;
 use crate::lan::viewed_levels::areas::{ChunkArea, ChunkAreaMode};
 use sunrise_protocol::{
     buf::Reader,
@@ -132,8 +133,9 @@ fn grouped_world() -> World {
     world
 }
 
-fn in_tick(world: &mut World, f: impl FnOnce(&mut TickCtx<'_>)) {
+fn in_tick(level: HubLevelId, world: &mut World, f: impl FnOnce(&mut TickCtx<'_>)) {
     f(&mut TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world,
@@ -172,7 +174,8 @@ fn chunk_send_keeps_the_vanilla_body_for_both_kinds_of_unnegotiated_peer() {
         }
         hub.ticks = 10;
         let mut world = grouped_world();
-        in_tick(&mut world, |ctx| hub.update_chunks(ctx, &mut slab));
+        let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+        in_tick(level, &mut world, |ctx| hub.update_chunks(ctx, &mut slab));
         let ours = bodies(&rx_sunrise);
         let plain = bodies(&rx_plain);
         let group = ours.iter().position(|body| matches!(decode(body), C::CustomPayload(p) if p.channel == connection_groups::CHANNEL)).unwrap();
@@ -221,6 +224,7 @@ fn corrective_block_update_bundles_its_group_or_clear_only_for_the_negotiated_ho
 #[test]
 fn group_only_changes_publish_current_blocks_and_never_add_vanilla_traffic() {
     let (mut hub, rx_groups, rx_plain, _slab) = hub_with_sunrise_and_vanilla();
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let mut world = grouped_world();
     world.block_log = Some(Vec::new());
     world.connection_group_log = Some(Default::default());
@@ -238,7 +242,7 @@ fn group_only_changes_publish_current_blocks_and_never_add_vanilla_traffic() {
     assert!(world.set_connection_group(3, 64, 5, Some(101), true));
     // This group's column has not been sent to either player.
     assert!(world.set_connection_group(17, 64, 1, Some(99), true));
-    hub.broadcast_block_changes(&mut world);
+    hub.broadcast_block_changes(level, &mut world);
     let (_, p) = pair(&bodies(&rx_groups), &section(at, Some(101)));
     assert!(matches!(p, C::BlockUpdate(p) if p.pos == at && p.state == state.0 as i32));
     assert!(bodies(&rx_plain).is_empty());
@@ -248,24 +252,24 @@ fn group_only_changes_publish_current_blocks_and_never_add_vanilla_traffic() {
     // bundle. The ordinary recipient sees the same bytes, once, no delimiters.
     world.block_log.as_mut().unwrap().push((3, 64, 5));
     assert!(world.invalidate_replaced_group((3, 64, 5)));
-    hub.broadcast_block_changes(&mut world);
+    hub.broadcast_block_changes(level, &mut world);
     let (body, _) = pair(&bodies(&rx_groups), &section(at, None));
     assert_eq!(bodies(&rx_plain), [body]);
 
     // A scheduled block in the next tick uses the existing held block log.
     world.block_log_held.push((3, 64, 5));
     assert!(world.set_connection_group(3, 64, 5, Some(40), true));
-    hub.broadcast_block_changes(&mut world);
+    hub.broadcast_block_changes(level, &mut world);
     assert!(bodies(&rx_groups).is_empty());
     world.block_log = Some(std::mem::take(&mut world.block_log_held));
-    hub.broadcast_block_changes(&mut world);
+    hub.broadcast_block_changes(level, &mut world);
     let (body, _) = pair(&bodies(&rx_groups), &section(at, Some(40)));
     assert_eq!(bodies(&rx_plain), [body]);
 
     // A bare bulk column is authoritative for an empty group map.
     assert!(world.invalidate_replaced_group((3, 64, 5)));
     world.bulk_log.insert((0, 0));
-    hub.broadcast_block_changes(&mut world);
+    hub.broadcast_block_changes(level, &mut world);
     let got = bodies(&rx_groups);
     assert!(matches!(got.as_slice(), [body] if matches!(decode(body), C::LevelChunkWithLight(_))));
     assert_eq!(bodies(&rx_plain), got);
@@ -278,6 +282,7 @@ fn group_only_changes_publish_current_blocks_and_never_add_vanilla_traffic() {
 #[test]
 fn an_incremental_broadcast_leaves_a_whole_column_with_its_changes_for_the_full_one() {
     let (mut hub, rx_groups, rx_plain, _slab) = hub_with_sunrise_and_vanilla();
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let mut world = grouped_world();
     world.block_log = Some(Vec::new());
     world.connection_group_log = Some(Default::default());
@@ -299,7 +304,7 @@ fn an_incremental_broadcast_leaves_a_whole_column_with_its_changes_for_the_full_
     assert!(world.set_connection_group(3, 64, 5, Some(100), true));
     world.bulk_log.insert((0, 0));
 
-    hub.broadcast_incremental_block_changes(&mut world);
+    hub.broadcast_incremental_block_changes(level, &mut world);
     let plain = bodies(&rx_plain);
     assert!(
         matches!(plain.as_slice(), [body] if matches!(decode(body), C::BlockUpdate(b) if b.pos == elsewhere)),
@@ -318,7 +323,7 @@ fn an_incremental_broadcast_leaves_a_whole_column_with_its_changes_for_the_full_
 
     // What a block entity's load publishes before the full broadcast goes with the column.
     assert!(world.set_connection_group(3, 64, 5, Some(101), true));
-    hub.broadcast_block_changes(&mut world);
+    hub.broadcast_block_changes(level, &mut world);
     let (column, packet) = pair(&bodies(&rx_groups), &section(at, Some(101)));
     assert!(matches!(packet, C::LevelChunkWithLight(c) if (c.x, c.z) == (0, 0)));
     assert_eq!(bodies(&rx_plain), [column]);
@@ -368,9 +373,11 @@ fn viewed_group_bundle_keeps_a_normal_scoped_run_first_and_omits_metadata_withou
         )
         .unwrap();
     }
-    hub.set_dimension("minecraft:the_nether");
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::NETHER);
     let mut world = grouped_world();
-    in_tick(&mut world, |ctx| assert!(hub.viewed_pass(ctx, &mut slab)));
+    in_tick(level, &mut world, |ctx| {
+        assert!(hub.viewed_pass(ctx, &mut slab))
+    });
     let scoped = |body: &[u8]| {
         let C::CustomPayload(cp) = decode(body) else {
             return None;

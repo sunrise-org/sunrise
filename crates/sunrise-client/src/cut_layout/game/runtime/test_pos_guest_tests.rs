@@ -88,7 +88,6 @@ pub(crate) fn game(
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: Dim::Overworld.id().into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 2,

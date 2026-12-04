@@ -4,7 +4,6 @@
 //! entity hover and the name a shift-click inserts.
 use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_game_data::text::Text;
-use sunrise_gameplay_common::game::Dim;
 use sunrise_protocol::packets::configuration::ClientInformation;
 use sunrise_sim::{
     lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig},
@@ -78,7 +77,6 @@ fn game_with_two_guests<'a>(
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: Dim::Overworld.id().into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 3,

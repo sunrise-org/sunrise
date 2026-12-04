@@ -18,21 +18,21 @@ impl Hub {
         // A caller that consumes raw events must resume the inbox before
         // running level/maintenance work. Game uses the split methods.
         if !self.packets_paused() {
-            self.sync_initial_health_data(slab);
+            self.sync_initial_health_data(ctx.level, slab);
             for i in 0..self.guests.len() {
-                if self.here(&self.guests[i]) {
+                if self.here(ctx.level, &self.guests[i]) {
                     self.sync_progress(i, slab);
                 }
             }
             events.extend(self.tick_level(ctx, None, slab));
-            self.finish_tracking_pass(slab);
+            self.finish_tracking_pass(ctx.level, slab);
             self.end_tick();
         }
         events
     }
 
     /// The network since the last tick, once per server tick before any
-    /// level ticks: joins (into the level in place), leaves, and each guest's
+    /// level ticks: joins (into `ctx.level`), leaves, and each guest's
     /// packets queued for its own level's pass.
     pub fn poll(
         &mut self,
@@ -206,7 +206,7 @@ impl Hub {
         events.push(HostEvent::InputCredits(credits));
     }
 
-    /// The level in place's part of the tick (`ServerLevel.tick`'s chunk
+    /// The level `ctx.level`'s part of the tick (`ServerLevel.tick`'s chunk
     /// map and the connections of the players in it): the chunks, block
     /// changes, containers and entities they see. Player packets are drained
     /// earlier (`drain_packets`) so scheduled ticks see what they placed.
@@ -242,7 +242,13 @@ impl Hub {
         publish_players: bool,
         players: &mut impl PlayerProgress,
     ) -> Vec<HostEvent> {
-        if !self.guests.simulation_iter().any(|g| self.watches(g)) {
+        let level = ctx.level;
+        let dimension = self.level(level).key.id();
+        if !self
+            .guests
+            .simulation_iter()
+            .any(|g| self.watches(level, g))
+        {
             // ServerTickRateManager broadcasts a change to the players there
             // are; one who joins later is sent the state as it is then
             // (`updateJoiningPlayer`).
@@ -260,7 +266,7 @@ impl Hub {
             if !self
                 .guests
                 .iter()
-                .any(|g| g.participates_online() && g.dimension == self.config.dimension)
+                .any(|g| g.participates_online() && g.dimension == dimension)
             {
                 let _ = ctx.world.block_log.take();
                 ctx.world.connection_group_log = None;
@@ -286,20 +292,20 @@ impl Hub {
         crate::spans::time("lan_chunks", || self.update_chunks(ctx, players));
         crate::spans::time("lan_viewed_levels", || self.send_viewed(ctx, &*players));
         crate::spans::time("lan_block_changes", || {
-            self.broadcast_light_changes(ctx.world);
-            self.broadcast_block_changes(ctx.world);
+            self.broadcast_light_changes(level, ctx.world);
+            self.broadcast_block_changes(level, ctx.world);
         });
         // ServerGamePacketListenerImpl.tick: the actions handled since the last tick are
         // acknowledged after the block changes they made were sent, so a client's predicted
         // blocks settle on the server's states.
-        for g in self.guests.iter().filter(|g| self.here(g)) {
+        for g in self.guests.iter().filter(|g| self.here(level, g)) {
             let sequence = g.ack_up_to.replace(-1);
             if sequence >= 0 {
                 g.send(&C::BlockChangedAck(play::BlockChangedAck { sequence }));
             }
         }
         let events = crate::spans::time("lan_containers", || {
-            self.sync_containers(ctx.world, players)
+            self.sync_containers(level, ctx.world, players)
         });
         self.sync_hidden(&*players);
         crate::spans::time("lan_track_entities", || {
@@ -310,16 +316,21 @@ impl Hub {
                 // The mods hear the pass's pairings first (`finish_tracking_pass`).
                 self.players_after_tracking = true;
             } else {
-                self.sync_players(players);
+                self.sync_players(level, players);
             }
         }
         events
     }
 
     /// `ServerPlayer.doTick`'s health, food, experience and effects after a connection tick.
-    pub fn sync_guest_after_tick(&mut self, conn: u32, players: &mut impl PlayerProgress) {
+    pub fn sync_guest_after_tick(
+        &mut self,
+        level: HubLevelId,
+        conn: u32,
+        players: &mut impl PlayerProgress,
+    ) {
         if let Some(i) = self.guests.connection_index(conn)
-            && self.here(&self.guests[i])
+            && self.here(level, &self.guests[i])
         {
             self.sync_player_state(i, players);
             self.sync_effects(i, &*players);
@@ -327,10 +338,10 @@ impl Hub {
     }
 
     /// `ServerPlayer.doTick`'s health, food, experience and effects for the level's players.
-    pub(super) fn sync_players(&mut self, players: &mut impl PlayerProgress) {
+    pub(super) fn sync_players(&mut self, level: HubLevelId, players: &mut impl PlayerProgress) {
         crate::spans::time("lan_player_state", || {
             for i in 0..self.guests.len() {
-                if self.here(&self.guests[i]) {
+                if self.here(level, &self.guests[i]) {
                     self.sync_player_state(i, players);
                     self.sync_effects(i, &*players);
                 }
@@ -525,69 +536,82 @@ impl Hub {
     }
 
     /// Time and weather (ServerLevel.tickTime / advanceWeatherCycle broadcasts).
-    fn sync_world(&mut self, ctx: &TickCtx) {
+    pub(super) fn sync_world(&mut self, ctx: &TickCtx) {
         let world = &*ctx.world;
-        // MinecraftServer.tickServer: the game time every 20 ticks
-        // (forceGameTimeSynchronization, no clocks).
+        let level = ctx.level;
+        let dimension = self.level(level).key.id();
+        // MinecraftServer.tickServer: game time every 20 ticks (no clocks).
         if self.ticks.is_multiple_of(20) {
-            self.broadcast_level(&C::SetTime(play::SetTime {
-                game_time: ctx.game_time,
-                clocks: Vec::new(),
-            }));
+            self.broadcast_in_level(
+                dimension,
+                &C::SetTime(play::SetTime {
+                    game_time: ctx.game_time,
+                    clocks: Vec::new(),
+                }),
+            );
         }
-        // ServerClockManager.modifyClock: a day that jumped (`time set`, `time
-        // add`) or a new rate updates the overworld clock.
+        // ServerClockManager.modifyClock: a day jump or rate change updates the overworld clock.
         let (day, rate) = (self.overworld_day, ctx.clock_rate);
         let step = i64::from(rate.ceil() as i32).max(1);
-        if self.last_clock != i64::MIN
-            && ((day - self.last_clock).abs() > step || rate != self.last_rate)
+        let sync = self.level(level).sync;
+        if sync.last_clock != i64::MIN
+            && ((day - sync.last_clock).abs() > step || rate != sync.last_rate)
         {
             let overworld = self
                 .sync
                 .id("minecraft:world_clock", "minecraft:overworld")
                 .unwrap_or(0);
-            self.broadcast_level(&C::SetTime(play::SetTime {
-                game_time: ctx.game_time,
-                clocks: vec![play::ClockState {
-                    clock: overworld,
-                    total_ticks: day,
-                    partial_tick: 0.0,
-                    rate,
-                }],
-            }));
+            self.broadcast_in_level(
+                dimension,
+                &C::SetTime(play::SetTime {
+                    game_time: ctx.game_time,
+                    clocks: vec![play::ClockState {
+                        clock: overworld,
+                        total_ticks: day,
+                        partial_tick: 0.0,
+                        rate,
+                    }],
+                }),
+            );
         }
-        self.last_clock = day;
-        self.last_rate = rate;
-        // The same for the clock the level follows when it is not the Overworld's: a jump
-        // (`time set` in the level) or a new rate reaches its players at once.
-        match self.level_clock.clone() {
-            Some((name, total, level_rate)) => {
-                let (last_total, last_rate) = self.last_level_clock;
+        self.levels[level.index()].sync.last_clock = day;
+        self.levels[level.index()].sync.last_rate = rate;
+        // Same for the clock this level follows when it is not the Overworld's.
+        let level_clock = self.level(level).clock.and_then(|id| {
+            self.clock_states
+                .get(&id)
+                .map(|&(total, level_rate)| (id, total, level_rate))
+        });
+        match level_clock {
+            Some((clock, total, level_rate)) => {
+                let (last_total, last_rate) = sync.last_level_clock;
                 let step = i64::from(level_rate.ceil() as i32).max(1);
                 if last_total != i64::MIN
                     && ((total - last_total).abs() > step || level_rate != last_rate)
-                    && let Some(clock) = self.sync.id("minecraft:world_clock", &name)
                 {
-                    self.broadcast_level(&C::SetTime(play::SetTime {
-                        game_time: ctx.game_time,
-                        clocks: vec![play::ClockState {
-                            clock,
-                            total_ticks: total,
-                            partial_tick: 0.0,
-                            rate: level_rate,
-                        }],
-                    }));
+                    self.broadcast_in_level(
+                        dimension,
+                        &C::SetTime(play::SetTime {
+                            game_time: ctx.game_time,
+                            clocks: vec![play::ClockState {
+                                clock,
+                                total_ticks: total,
+                                partial_tick: 0.0,
+                                rate: level_rate,
+                            }],
+                        }),
+                    );
                 }
-                self.last_level_clock = (total, level_rate);
+                self.levels[level.index()].sync.last_level_clock = (total, level_rate);
             }
-            None => self.last_level_clock = (i64::MIN, 0.0),
+            None => self.levels[level.index()].sync.last_level_clock = (i64::MIN, 0.0),
         }
         self.sync_ticking(ctx.tick_rate, ctx.tick_frozen, ctx.tick_steps);
-        let state = weather::state(world, &self.config.dimension);
-        weather::send_updates(Some(self.weather), state, |packet| {
-            self.broadcast_level(packet);
+        let state = weather::state(world, dimension);
+        weather::send_updates(Some(sync.weather), state, |packet| {
+            self.broadcast_in_level(dimension, packet);
         });
-        self.weather = state;
+        self.levels[level.index()].sync.weather = state;
     }
 
     // ---- chunks --------------------------------------------------------
@@ -596,17 +620,19 @@ impl Hub {
     /// landed since the last poll first (against the view it had), then its view follows it.
     pub(super) fn follow_view(
         &mut self,
+        level: HubLevelId,
         i: usize,
         world: &World,
         streaming: Option<&sunrise_level::chunk_streamer::ChunkState>,
         ticking: Option<&crate::ticket_levels::Levels>,
         players: &mut impl PlayerBodies,
     ) {
-        if !self.watches(&self.guests[i]) {
+        if !self.watches(level, &self.guests[i]) {
             return;
         }
-        self.poll_ready(world, streaming, ticking);
+        self.poll_ready(level, world, streaming, ticking);
         self.update_view(
+            level,
             i,
             Some(&|key| readiness(world, streaming, ticking, key)),
             players,
@@ -618,15 +644,17 @@ impl Hub {
     /// view follows its player (a teleport, a changed view distance).
     pub fn update_views(
         &mut self,
+        level: HubLevelId,
         world: &World,
         streaming: Option<&sunrise_level::chunk_streamer::ChunkState>,
         ticking: Option<&crate::ticket_levels::Levels>,
         players: &mut impl PlayerBodies,
     ) {
-        self.poll_ready(world, streaming, ticking);
+        self.poll_ready(level, world, streaming, ticking);
         for i in 0..self.guests.len() {
-            if self.watches(&self.guests[i]) {
+            if self.watches(level, &self.guests[i]) {
                 self.update_view(
+                    level,
                     i,
                     Some(&|key| readiness(world, streaming, ticking, key)),
                     players,
@@ -642,16 +670,18 @@ impl Hub {
     /// nothing changes the level in between, and each player's packets keep their order.
     pub(super) fn update_chunks(&mut self, ctx: &TickCtx, players: &mut impl PlayerBodies) {
         let mut laps = crate::spans::laps();
+        let level = ctx.level;
+        let shape = self.level(level).shape();
         let (streaming, ticking) = (ctx.streaming, ctx.ticking.as_ref());
-        self.poll_ready(&*ctx.world, streaming, ticking);
+        self.poll_ready(level, &*ctx.world, streaming, ticking);
         let world = &*ctx.world;
         let watching = self.chunk_watches.recording();
         let mut batches = Vec::new();
         for i in 0..self.guests.len() {
-            if self.watches(&self.guests[i]) {
+            if self.watches(level, &self.guests[i]) {
                 let ready = |key| readiness(world, streaming, ticking, key);
-                self.update_far(i, Some(&ready));
-                self.update_view(i, Some(&ready), players);
+                self.update_far(level, i, Some(&ready));
+                self.update_view(level, i, Some(&ready), players);
                 if let Some(batch) = self.next_batch(i, world, streaming, ticking, players) {
                     batches.push((i, batch));
                 }
@@ -675,11 +705,13 @@ impl Hub {
             })
             .collect();
         laps.lap("lan_chunks_select");
-        self.encoder.warm(&columns.chunks);
+        self.encoder.warm(shape, &columns.chunks);
         laps.lap("lan_chunks_warm");
-        let encoded_results = self.encoder.bodies_with(&columns.chunks, world, &|x, z| {
-            ctx.streaming.and_then(|s| s.proto_sections(x, z))
-        });
+        let encoded_results = self
+            .encoder
+            .bodies_with(shape, &columns.chunks, world, &|x, z| {
+                ctx.streaming.and_then(|s| s.proto_sections(x, z))
+            });
         let mut encoded: Vec<Option<Vec<u8>>> = encoded_results
             .into_iter()
             .enumerate()
@@ -792,6 +824,7 @@ impl Hub {
     /// forgotten (`PlayerChunkSender.dropChunk`).
     pub(super) fn update_view(
         &mut self,
+        level: HubLevelId,
         i: usize,
         ready: Option<&dyn Fn((i32, i32)) -> Readiness>,
         players: &mut impl PlayerBodies,
@@ -827,7 +860,8 @@ impl Hub {
                         }
                         // Lit but not ready: asked again at each poll.
                         Some(Readiness::Held | Readiness::Loaded) => {
-                            waiters(&mut self.held, &self.config.dimension)
+                            self.levels[level.index()]
+                                .held
                                 .entry(key)
                                 .or_insert(Readiness::Held);
                         }
@@ -870,19 +904,20 @@ impl Hub {
     /// (`viewed_levels::own`) joins once it is full and lit, its ticket level ticking or not.
     pub(super) fn poll_ready(
         &mut self,
+        level: HubLevelId,
         world: &World,
         streaming: Option<&sunrise_level::chunk_streamer::ChunkState>,
         ticking: Option<&crate::ticket_levels::Levels>,
     ) {
         // What became ready to send (`Ready`), or full past the view (`Loaded`), this poll.
         let mut became = Vec::new();
-        let mut waiting = self.held.remove(&self.config.dimension).unwrap_or_default();
+        let mut waiting = std::mem::take(&mut self.levels[level.index()].held);
         let events = world.chunks.take_send_ready();
         arrivals(&mut waiting, &mut became, &events, |key, later| {
             readiness_before(world, streaming, ticking, key, later)
         });
         for i in 0..self.guests.len() {
-            if !self.watches(&self.guests[i]) {
+            if !self.watches(level, &self.guests[i]) {
                 continue;
             }
             let held = &mut waiting;
@@ -917,9 +952,7 @@ impl Hub {
                 }
             });
         }
-        if !waiting.is_empty() {
-            self.held.insert(self.config.dimension.clone(), waiting);
-        }
+        self.levels[level.index()].held = waiting;
     }
 
     /// PlayerChunkSender.sendNextChunks' choice (`collectChunksToSend`): as many as the batch
@@ -1004,15 +1037,16 @@ impl Hub {
     /// `ChunkMap.resendBiomesForChunks`: each player in the level is sent,
     /// in one packet, the biomes of those of `columns` it has been sent
     /// (`getPlayers(pos, false)`), in the order given.
-    pub fn resend_biomes(&mut self, world: &World, columns: &[(i32, i32)]) {
+    pub fn resend_biomes(&mut self, level: HubLevelId, world: &World, columns: &[(i32, i32)]) {
+        let shape = self.level(level).shape();
         let data: Vec<_> = columns
             .iter()
-            .filter_map(|key| Some((*key, self.encoder.biome_data(world.chunks.get(key)?))))
+            .filter_map(|key| Some((*key, self.encoder.biome_data(shape, world.chunks.get(key)?))))
             .collect();
         let watching: Vec<_> = self
             .guests
             .simulation_iter()
-            .filter(|g| self.watches(g))
+            .filter(|g| self.watches(level, g))
             .collect();
         let bodies =
             super::super::biome_resend::bodies(watching.iter().map(|g| &g.sent_chunks), &data);
@@ -1027,10 +1061,10 @@ impl Hub {
     /// before the block events: what changed since the last time (the last
     /// tick's block events, entities and block entities, this tick's
     /// scheduled and random ticks), as it is now.
-    pub fn broadcast_changes(&mut self, world: &mut World) {
-        if self.guests.iter().any(|g| self.here(g)) || self.viewed_here() {
-            self.broadcast_light_changes(world);
-            self.broadcast_block_changes(world);
+    pub fn broadcast_changes(&mut self, level: HubLevelId, world: &mut World) {
+        if self.guests.iter().any(|g| self.here(level, g)) || self.viewed_here(level) {
+            self.broadcast_light_changes(level, world);
+            self.broadcast_block_changes(level, world);
         }
     }
 }

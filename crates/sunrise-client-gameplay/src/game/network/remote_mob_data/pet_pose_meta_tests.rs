@@ -53,7 +53,6 @@ pub(super) fn meta_hub_with(sync: sunrise_sim::lan::data::SyncData) -> sunrise_s
         hardcore: false,
         view_distance: 10,
         simulation_distance: 10,
-        dimension: "minecraft:overworld".into(),
         allow_flight: false,
         seed: 0,
         max_players: 20,

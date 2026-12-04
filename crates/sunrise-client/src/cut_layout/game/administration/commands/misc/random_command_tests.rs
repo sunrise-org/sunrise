@@ -2,9 +2,9 @@
 //! `/random reset` completes (RandomCommand).
 use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_game_data::text::Text;
+use sunrise_gameplay::game::game_tests::tests::server_game;
 use sunrise_protocol::packets::{configuration::ClientInformation, play::Clientbound};
 use sunrise_sim::lan::{Joined, NetConfig, Out, PlayerSender, guest::Guest, hub::HubConfig};
-use {sunrise_gameplay::game::game_tests::tests::server_game, sunrise_gameplay_common::game::Dim};
 
 /// The packets a guest's connection was sent, encoded.
 pub(crate) fn packets(receiver: &mpsc::Receiver<Out>) -> Vec<Vec<u8>> {
@@ -86,7 +86,6 @@ pub(crate) fn server_with_guests<'a>(
                 hardcore: false,
                 view_distance: 2,
                 simulation_distance: 2,
-                dimension: Dim::Overworld.id().into(),
                 allow_flight: false,
                 seed: 0,
                 max_players: 4,

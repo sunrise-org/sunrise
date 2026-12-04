@@ -184,6 +184,7 @@ macro_rules! server_ctx {
         let spawn = $s.world_spawn_position();
         let clock_rate = $s.network_clock_rate();
         TickCtx {
+            level: $lp.lv.hub_level(),
             world: &mut $lp.common.lv.world,
             entities: &[],
             next_entity: &mut $s.server.next_entity,
@@ -466,7 +467,7 @@ impl crate::game::ServerGame<'_> {
             .guests
             .iter()
             .filter(|g| {
-                host.hub.here(g)
+                host.hub.here(lp.lv.hub_level(), g)
                     && g.loaded
                     && players.body_view(g.player).is_some_and(|b| !b.death.dead)
                     && players.mode_view(g.player).is_some_and(|m| !m.spectator())
@@ -1454,7 +1455,7 @@ impl crate::game::ServerGame<'_> {
                                 ServerPlayersRef::new(&g.server.players, &lp.common.pl, &lp.pl);
                             if g.server.lan.as_ref().is_some_and(|host| {
                                 host.hub.guest(trip.conn).is_some_and(|guest| {
-                                    host.hub.here(guest)
+                                    host.hub.here(lp.lv.hub_level(), guest)
                                         && players
                                             .body_view(guest.player)
                                             .is_some_and(|b| !b.death.dead)
@@ -2138,6 +2139,7 @@ impl crate::game::ServerGame<'_> {
         let clock_rate = self.network_clock_rate();
         (
             TickCtx {
+                level: lp.lv.hub_level(),
                 sea_level: lp
                     .common
                     .lv

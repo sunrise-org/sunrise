@@ -43,7 +43,9 @@ fn a_reported_move_through_a_shulker_is_moved_wrongly_and_one_that_stops_at_its_
     let (mut hub, _rx, mut slab) = hub_with_a_guest();
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut world,
@@ -107,7 +109,9 @@ fn with_rig(test: impl FnOnce(&mut Hub, &mut TickCtx, &mut crate::lan::TestSlab)
     let (mut hub, _rx, mut slab) = hub_with_a_guest();
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let mut ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut world,

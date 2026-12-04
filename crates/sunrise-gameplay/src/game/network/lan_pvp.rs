@@ -156,7 +156,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The player `id` that guest `conn` attacks, if it is one.
-    pub(in crate::game::server_side) fn pvp_victim(&self, conn: u32, id: i32) -> Option<Victim> {
+    pub(in crate::game::server_side) fn pvp_victim(
+        &self,
+        level: sunrise_sim::lan::hub::levels::HubLevelId,
+        conn: u32,
+        id: i32,
+    ) -> Option<Victim> {
         let host = self.server.lan.as_ref()?;
         host.hub
             .guests
@@ -164,7 +169,7 @@ impl crate::game::ServerGame<'_> {
             .find(|g| {
                 g.entity_id == id
                     && g.conn != conn
-                    && host.hub.here(g)
+                    && host.hub.here(level, g)
                     && self
                         .server
                         .players
@@ -741,6 +746,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let from = Vec3::new(sweep.from[0], sweep.from[1], sweep.from[2]);
+        let level = lp.lv.hub_level();
         let mut victims = Vec::new();
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         for g in host
@@ -750,7 +756,7 @@ impl crate::game::ServerGame<'_> {
             .filter_map(|g| GuestRead::of(g, &players))
         {
             let at = g.position();
-            if host.hub.here(&g)
+            if host.hub.here(level, &g)
                 && g.loaded
                 && !g.body.death.dead
                 && !g.spectator()

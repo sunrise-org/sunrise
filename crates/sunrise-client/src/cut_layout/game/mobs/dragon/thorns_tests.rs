@@ -164,7 +164,6 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: "minecraft:overworld".into(),
                     allow_flight: false,
                     seed: 0,
                     max_players: 2,

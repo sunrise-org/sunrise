@@ -18,7 +18,6 @@ use {
     crate::game::client_side::native_hotbar_slot::hotbar_slot_tests::logged_in,
     crate::game::client_side::native_hotbar_slot::hotbar_slot_tests::sent,
     crate::game::server_side::native_entity_refs::tests::with_client_game,
-    sunrise_gameplay::game::lan::LanHost,
     sunrise_gameplay::game::native_entity_refs::tests::fixture_root,
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
@@ -141,7 +140,7 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
             let record = game.server.players.get_mut(key).unwrap();
             record.server.permission = 4;
             record.mode_parts().set_mode(sunrise_core::game_mode::GameMode::Creative);
-            game.server.lan = Some(LanHost::for_test(hub));
+            game.install_test_hub(lp2, hub);
             for packet in outgoing {
                 game.lan_guest_packet(lp2, 1, packet);
             }
@@ -158,7 +157,8 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
                 game.run_guest_commands(lp2);
             }
             let hub = &mut game.server.lan.as_mut().unwrap().hub;
-            hub.sync_guest_after_tick(1, &mut game.server.players);
+            let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+            hub.sync_guest_after_tick(level, 1, &mut game.server.players);
             let mut feedback = Vec::new();
             for out in rx.try_iter() {
                 let bodies = match out {

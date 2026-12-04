@@ -8,7 +8,6 @@ use crate::settings::Settings;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
-use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::Options;
 #[cfg(test)]
 use sunrise_gameplay_common::game::commands_common::Target;
@@ -771,7 +770,6 @@ fn host_with_guest(
         hardcore: false,
         view_distance: 2,
         simulation_distance: 2,
-        dimension: Dim::Overworld.id().into(),
         allow_flight: false,
         seed: 0,
         max_players: 2,

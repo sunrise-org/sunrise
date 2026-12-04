@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
             .hub
             .guests
             .iter()
-            .find(|g| g.entity_id == id && host.hub.here(g))
+            .find(|g| g.entity_id == id && host.hub.here(lp.lv.hub_level(), g))
         {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             let state = players.body_view(g.player).expect(NO_RECORD);

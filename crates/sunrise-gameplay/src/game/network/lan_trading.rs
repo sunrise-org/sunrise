@@ -748,7 +748,10 @@ impl crate::game::ServerGame<'_> {
     ) {
         let Some((window, sync_result, close)) = self.server.lan.as_ref().and_then(|host| {
             let gm = host.menus.get(&conn)?.merchant.as_ref()?;
-            let g = host.hub.guest(conn).filter(|g| host.hub.here(g))?;
+            let g = host
+                .hub
+                .guest(conn)
+                .filter(|g| host.hub.here(lp.lv.hub_level(), g))?;
             let sync_result = gm.slots[2] != gm.sent_result;
             let close = gm
                 .merchant
@@ -839,7 +842,7 @@ impl crate::game::ServerGame<'_> {
                 sunrise_sim::lan::playerdata::ints_uuid(uuid),
                 lp.common.lv.dim().id(),
             )
-            .filter(|guest| host.hub.here(guest))
+            .filter(|guest| host.hub.here(lp.lv.hub_level(), guest))
         else {
             return false;
         };
@@ -888,7 +891,7 @@ impl crate::game::ServerGame<'_> {
                     host.hub
                         .guests
                         .iter()
-                        .find(|g| g.conn == conn && host.hub.here(g))
+                        .find(|g| g.conn == conn && host.hub.here(lp.lv.hub_level(), g))
                 })
                 .map(|g| uuid_words(g.uuid))
             else {
@@ -1129,7 +1132,6 @@ pub mod tests {
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: lp.common.lv.dim().id().to_owned(),
             allow_flight: true,
             seed: 0,
             max_players: 2,

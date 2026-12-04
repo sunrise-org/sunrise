@@ -970,7 +970,7 @@ pub(crate) mod credits_respawn_tests {
         let mut body = game.server.players.by_conn_mut(host, 2).unwrap().body_parts();
         body.body.set_health(13.0);
         body.body.set_food(9, 2.0);
-        host.hub.sync_guest_after_tick(2, &mut game.server.players);
+        host.hub.sync_guest_after_tick(lp.lv.hub_level(), 2, &mut game.server.players);
         assert!(host.hub.guests[0].sent_health.is_some());
         let read = sunrise_sim::lan::GuestRead::of(&host.hub.guests[0], &game.server.players);
         assert!(read.unwrap().client_loaded());
@@ -988,7 +988,7 @@ pub(crate) mod credits_respawn_tests {
         game.server.players.get_mut(key).unwrap().server.data.won_game = true;
         game.tick_lan_packets(lp);
         let host = game.server.lan.as_mut().unwrap();
-        host.hub.sync_guest_after_tick(2, &mut game.server.players);
+        host.hub.sync_guest_after_tick(lp.lv.hub_level(), 2, &mut game.server.players);
         let delivered: Vec<_> = received_packets(&rx).collect();
         assert!(delivered.iter().any(|packet| matches!(packet,
             C::SetHealth(health) if (health.health, health.food, health.saturation) == (13.0, 9, 2.0)
@@ -1052,7 +1052,6 @@ pub(crate) mod credits_respawn_tests {
                     hardcore: false,
                     view_distance: 2,
                     simulation_distance: 2,
-                    dimension: "minecraft:overworld".into(),
                     allow_flight: false,
                     seed: 0,
                     max_players: 2,

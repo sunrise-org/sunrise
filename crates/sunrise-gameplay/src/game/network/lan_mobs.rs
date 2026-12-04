@@ -84,13 +84,14 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
+        let level = lp.lv.hub_level();
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let conns: Vec<(u32, u128, [f64; 3])> = host
             .hub
             .guests
             .iter()
             .filter_map(|g| GuestRead::of(g, &players))
-            .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.is_fake())
+            .filter(|g| host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.is_fake())
             .map(|g| {
                 let at = g.position();
                 let before = g.body.presence.previous_position;
@@ -205,7 +206,7 @@ impl ServerGame<'_> {
             || owner.kind != Kind::Player
             || owner.dimension != lp.common.lv.dim().key()
             || !g.participates_online()
-            || !host.hub.here(g)
+            || !host.hub.here(lp.lv.hub_level(), g)
             || !g.placed
             || !g.loaded
             || body.death.dead
@@ -416,6 +417,7 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let level = lp.lv.hub_level();
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let conns: Vec<u32> = host
             .hub
@@ -423,7 +425,7 @@ impl ServerGame<'_> {
             .iter()
             .filter_map(|g| GuestRead::of(g, &players))
             .filter(|g| {
-                host.hub.here(g) && g.loaded && !g.body.death.dead && Some(g.conn) != except
+                host.hub.here(level, g) && g.loaded && !g.body.death.dead && Some(g.conn) != except
             })
             .map(|g| g.conn)
             .collect();
@@ -478,6 +480,7 @@ impl ServerGame<'_> {
     /// (`Entity.isIgnoringBlockTriggers`).
     pub(in crate::game) fn lan_block_trigger_boxes(
         &self,
+        level: sunrise_sim::lan::hub::levels::HubLevelId,
         players: &impl PlayerProgress,
     ) -> Vec<([f64; 3], [f64; 3])> {
         let Some(host) = self.server.lan.as_ref() else {
@@ -487,7 +490,7 @@ impl ServerGame<'_> {
             .guests
             .simulation_iter()
             .filter_map(|g| GuestRead::of(g, players))
-            .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.spectator())
+            .filter(|g| host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.spectator())
             .map(|g| {
                 let b = g.bounds();
                 let (lo, hi) = (b.min_position(), b.max_position());
@@ -498,6 +501,7 @@ impl ServerGame<'_> {
     /// The same guests' cast fishing hooks, for `GameLevel::trigger_projectiles`.
     pub(in crate::game::server_side) fn lan_hook_triggers(
         &self,
+        level: sunrise_sim::lan::hub::levels::HubLevelId,
         out: &mut Vec<(Aabb, bool)>,
         players: &impl PlayerProgress,
     ) {
@@ -509,7 +513,9 @@ impl ServerGame<'_> {
                 .guests
                 .simulation_iter()
                 .filter_map(|g| GuestRead::of(g, players))
-                .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.spectator())
+                .filter(|g| {
+                    host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.spectator()
+                })
                 .map(|g| g.row)
                 .filter_map(|g| self.server.players.get(g.player)?.common.hook.as_ref())
                 .map(|hook| (hook.bounds(), hook.applies_block_effects())),
@@ -519,6 +525,7 @@ impl ServerGame<'_> {
     /// blocks that also ask that (`BigDripleafBlock.canEntityTilt`).
     pub(in crate::game::server_side) fn lan_guest_feet(
         &self,
+        level: sunrise_sim::lan::hub::levels::HubLevelId,
         players: &impl PlayerProgress,
     ) -> Vec<([f64; 3], bool)> {
         let Some(host) = self.server.lan.as_ref() else {
@@ -528,7 +535,7 @@ impl ServerGame<'_> {
             .guests
             .iter()
             .filter_map(|g| GuestRead::of(g, players))
-            .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.spectator())
+            .filter(|g| host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.spectator())
             .map(|g| (g.position(), g.body.body.on_ground()))
             .collect()
     }
@@ -648,7 +655,7 @@ impl ServerGame<'_> {
             h.hub
                 .guests
                 .simulation_iter()
-                .filter(|g| h.hub.here(g))
+                .filter(|g| h.hub.here(lp.lv.hub_level(), g))
                 .filter_map(|g| GuestRead::of(g, &players))
         });
         guests

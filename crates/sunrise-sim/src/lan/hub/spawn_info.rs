@@ -1,6 +1,6 @@
 //! `CommonPlayerSpawnInfo` for a guest: the login, respawn and travel packets share it.
 
-use super::Hub;
+use super::{Hub, levels::HubLevelId};
 use crate::lan::{PlayerProgress, player_parts::NO_RECORD};
 use sunrise_core::game_mode::GameMode;
 use sunrise_protocol::packets::play;
@@ -25,21 +25,23 @@ impl Hub {
     /// `CommonPlayerSpawnInfo`, with the player's `portalCooldown`.
     pub(in crate::lan) fn spawn_info(
         &self,
+        level: HubLevelId,
         i: usize,
         portal_cooldown: i32,
         sea_level: i32,
         players: &impl PlayerProgress,
     ) -> play::SpawnInfo {
         let g = &self.guests[i];
+        let row = self.level(level);
         let mode = players.mode_view(g.player).expect(NO_RECORD);
         let progress = self.progress_of(i, players);
         play::SpawnInfo {
-            dimension_type: self.dimension_type,
-            dimension: self.config.dimension.clone(),
+            dimension_type: row.dimension_type(),
+            dimension: row.key.id().to_owned(),
             seed: sunrise_core::biome::obfuscate_seed(
                 self.config
                     .level_seeds
-                    .get(&self.config.dimension)
+                    .get(row.key.id())
                     .copied()
                     .unwrap_or(self.config.seed),
             ),

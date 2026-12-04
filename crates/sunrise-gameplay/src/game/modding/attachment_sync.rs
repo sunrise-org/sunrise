@@ -140,7 +140,7 @@ impl ServerGame<'_> {
             if !reads && !reads_collider {
                 continue;
             }
-            if guest.dimension != hub.config.dimension {
+            if guest.dimension != lp.common.lv.dim().id() {
                 hub.attachment_snapshots.push(snapshot);
                 continue;
             }
@@ -179,12 +179,11 @@ impl ServerGame<'_> {
         }
         // A landed block entity is a new holder: what its clients held of it
         // went with their moving piston's copy.
+        let level = lp.lv.hub_level();
         for holder in landings {
-            let senders = self
-                .server
-                .lan
-                .as_ref()
-                .map_or_else(Vec::new, |host| host.hub.attachment_recipients(holder));
+            let senders = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
+                host.hub.attachment_recipients(level, holder)
+            });
             if senders.is_empty() {
                 continue;
             }
@@ -213,7 +212,7 @@ impl ServerGame<'_> {
                 .lan
                 .as_ref()
                 .into_iter()
-                .flat_map(|host| host.hub.attachment_recipient_rows(holder))
+                .flat_map(|host| host.hub.attachment_recipient_rows(level, holder))
                 .map(|guest| (guest.uuid, guest.sender.clone()))
                 .collect();
             let Ok(map) =

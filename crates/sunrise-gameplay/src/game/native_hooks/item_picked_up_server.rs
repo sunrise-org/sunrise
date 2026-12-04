@@ -216,9 +216,16 @@ impl crate::game::ServerGame<'_> {
                     &lp.common.pl,
                     &lp.pl,
                 );
+                let level = lp.lv.hub_level();
                 for &(item, count) in &taken {
-                    host.hub
-                        .take_item(item as i32, collector, count as i32, position, &players);
+                    host.hub.take_item(
+                        level,
+                        item as i32,
+                        collector,
+                        count as i32,
+                        position,
+                        &players,
+                    );
                 }
             }
             return taken.iter().map(|&(_, count)| count).sum();

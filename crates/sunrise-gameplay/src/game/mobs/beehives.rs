@@ -501,6 +501,7 @@ impl crate::game::ServerGame<'_> {
             players.push(None);
         }
         if let Some(host) = self.server.lan.as_ref() {
+            let level = lp.lv.hub_level();
             let records = crate::game::server_side::players::ServerPlayersRef::new(
                 &self.server.players,
                 &lp.common.pl,
@@ -511,7 +512,9 @@ impl crate::game::ServerGame<'_> {
                     .guests
                     .iter()
                     .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-                    .filter(|g| host.hub.here(g) && g.loaded && !g.body.death.dead && !g.is_fake())
+                    .filter(|g| {
+                        host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.is_fake()
+                    })
                     .filter(|g| g.bounds().intersects(area))
                     .map(|g| Some(g.conn)),
             );

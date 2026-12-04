@@ -224,7 +224,10 @@ impl crate::game::ServerGame<'_> {
         let g = &host.hub.guests[gi];
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let state = players.body_view(g.player).expect(NO_RECORD);
-        let Some(vehicle) = state.vehicle.filter(|_| host.hub.here(g)) else {
+        let Some(vehicle) = state
+            .vehicle
+            .filter(|_| host.hub.here(lp.lv.hub_level(), g))
+        else {
             return;
         };
         if lp.common.lv.persist.removed_vehicles.contains_key(&vehicle) {
@@ -377,7 +380,7 @@ impl crate::game::ServerGame<'_> {
             .body_view(guest.player)
             .expect(NO_RECORD)
             .vehicle;
-        let Some(vehicle) = riding.filter(|_| host.hub.here(guest)) else {
+        let Some(vehicle) = riding.filter(|_| host.hub.here(lp.lv.hub_level(), guest)) else {
             return;
         };
         let at = lp

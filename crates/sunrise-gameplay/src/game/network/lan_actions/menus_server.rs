@@ -254,8 +254,9 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
+        let level = lp.lv.hub_level();
         let Some(dead) = self.server.lan.as_ref().and_then(|host| {
-            let g = host.hub.guest(conn).filter(|g| host.hub.here(g))?;
+            let g = host.hub.guest(conn).filter(|g| host.hub.here(level, g))?;
             let dead = self.command_guest_read(lp, conn)?.body.death.dead;
             let close = (dead
                 && super::super::native_menus::open_menu_of(host, &self.server.players, conn)
@@ -281,11 +282,12 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let level = lp.lv.hub_level();
         let conns: Vec<u32> = host
             .hub
             .guests
             .iter()
-            .filter(|g| host.hub.here(g) && !self.player_tick_canceled(g.conn))
+            .filter(|g| host.hub.here(level, g) && !self.player_tick_canceled(g.conn))
             .map(|g| g.conn)
             .collect();
         for conn in conns {

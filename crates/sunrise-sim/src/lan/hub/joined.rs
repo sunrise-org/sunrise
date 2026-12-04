@@ -1,30 +1,28 @@
 //! Entities that join a level between tracking passes (`ChunkMap.addEntity`): paired as they
 //! joined, before their first tick.
-use super::{Hub, entity_type, take_tracking, tracking_pass};
+use super::{Hub, entity_type, levels::HubLevelId, take_tracking, tracking_pass};
 use crate::lan::{PlayerBodies, entity::EntityState, guest::Guest};
 
 impl Hub {
     /// Fresh entities that joined during the current tick before the tracking pass:
     /// paired from their state as they joined (ChunkMap.addEntity), before their first tick.
-    pub fn note_fresh_joined(&mut self, entities: &[EntityState]) {
+    pub fn note_fresh_joined(&mut self, level: HubLevelId, entities: &[EntityState]) {
         let joined: Vec<_> = entities
             .iter()
-            .filter(|e| !self.tracks(e.id))
+            .filter(|e| !self.tracks(level, e.id))
             .cloned()
             .collect();
         if joined.is_empty() {
             return;
         }
-        self.fresh_joined
-            .entry(self.config.dimension.clone())
-            .or_default()
-            .extend(joined);
+        self.levels[level.index()].fresh_joined.extend(joined);
     }
 
     /// `ChunkMap.addEntity` for late arrivals, before their sounds are sent.
     /// Pairing does not run another tracking pass or advance entity clocks.
     pub fn note_joined(
         &mut self,
+        level: HubLevelId,
         entities: &[EntityState],
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
@@ -34,7 +32,7 @@ impl Hub {
         if entities.is_empty() {
             return;
         }
-        let dimension = &self.config.dimension;
+        let dimension = self.level(level).key.id();
         let watches = |g: &Guest| g.watches_level(dimension);
         let mut outs: Vec<Vec<crate::lan::Body>> = self
             .guests
@@ -59,11 +57,11 @@ impl Hub {
         };
         let attachments: Option<&crate::lan::entity::InitialAttachmentLookup<'_>> =
             self.sync_attachments.then_some(&attachment_lookup);
-        let level = self.entities.entry(dimension.clone()).or_default();
-        level.range_percent = Some(self.entity_range_percent);
-        level.attachment_codec_context = self.attachment_codec_context.clone();
+        let row = &mut self.levels[level.index()].entities;
+        row.range_percent = Some(self.entity_range_percent);
+        row.attachment_codec_context = self.attachment_codec_context.clone();
         let (types, sync) = (&mut self.entity_types, &self.sync);
-        level.pair_after_tick(entities, &self.riding, &mut viewers, attachments, |kind| {
+        row.pair_after_tick(entities, &self.riding, &mut viewers, attachments, |kind| {
             entity_type(types, sync, kind)
         });
         drop(viewers);

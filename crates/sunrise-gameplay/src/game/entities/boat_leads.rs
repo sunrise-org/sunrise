@@ -90,7 +90,7 @@ impl ServerGame<'_> {
                 if let Some((host, g)) = guest {
                     let g = sunrise_sim::lan::GuestRead::of(g, &records)
                         .expect(crate::game::lan_crafting::NO_RECORD);
-                    if !host.hub.here(&g) || !g.loaded {
+                    if !host.hub.here(lp.lv.hub_level(), &g) || !g.loaded {
                         return Held::Elsewhere;
                     }
                     if g.body.death.dead || g.spectator() {

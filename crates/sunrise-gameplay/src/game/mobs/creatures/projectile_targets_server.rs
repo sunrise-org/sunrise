@@ -291,6 +291,7 @@ impl<'r> crate::game::ServerGame<'r> {
                     &lp.common.pl,
                     &lp.pl,
                 );
+                let level = lp.lv.hub_level();
                 if let Some(host) = self.server.lan.as_ref()
                     && let Some(g) = host
                         .hub
@@ -299,7 +300,7 @@ impl<'r> crate::game::ServerGame<'r> {
                         .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
                         .find(|g| {
                             g.entity_id as u32 == id
-                                && host.hub.here(g)
+                                && host.hub.here(level, g)
                                 && g.loaded
                                 && !g.body.death.dead
                                 && !g.spectator()
@@ -1098,13 +1099,14 @@ impl<'r> crate::game::ServerGame<'r> {
                 &lp.common.pl,
                 &lp.pl,
             );
+            let level = lp.lv.hub_level();
             for g in host
                 .hub
                 .guests
                 .iter()
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
             {
-                if host.hub.here(&g) && g.loaded && !g.body.death.dead && !g.spectator() {
+                if host.hub.here(level, &g) && g.loaded && !g.body.death.dead && !g.spectator() {
                     let who = Who::Mob(g.entity_id as u32);
                     if query
                         .arrow_friendly_fire

@@ -5,7 +5,7 @@
 //! once nothing of it is left. Its entities go in the tracking pass (`entities`).
 use super::super::{
     PlayerProgress,
-    hub::{Hub, TickCtx},
+    hub::{Hub, TickCtx, levels::HubLevelId},
     weather,
 };
 use super::view::View;
@@ -39,12 +39,12 @@ pub(crate) struct Clock {
 }
 
 impl Clock {
-    /// The clocks of the level in place now, at the Overworld clock's `rate`.
-    fn now(hub: &Hub, rate: f32) -> Self {
+    /// The clocks of `level` now, at the Overworld clock's `rate`.
+    fn now(hub: &Hub, level: HubLevelId, rate: f32) -> Self {
         Self {
             day: hub.overworld_day,
             rate,
-            level: (hub.level_clock.as_ref()).map(|&(_, total, rate)| (total, rate)),
+            level: (hub.level(level).clock).and_then(|id| hub.clock_states.get(&id).copied()),
         }
     }
 
@@ -190,7 +190,7 @@ impl Hub {
     /// ticked it, or a view pass): its changes go to the viewers, then its viewed-level sending.
     /// False, and nothing done, while nobody views it.
     pub fn viewed_pass(&mut self, ctx: &mut TickCtx, players: &mut impl PlayerProgress) -> bool {
-        if !self.viewed_broadcast_in(ctx.world, true) {
+        if !self.viewed_broadcast_in(ctx.level, ctx.world, true) {
             return false;
         }
         self.send_viewed(ctx, &*players);
@@ -198,7 +198,7 @@ impl Hub {
         true
     }
 
-    /// The incremental changes of the level in place since its last pass, to its viewers: its
+    /// The incremental changes of `level` since its last pass, to its viewers: its
     /// light, then its blocks with their connection groups (`ChunkHolder.broadcastChanges`,
     /// which `ServerChunkCache.tick` runs before the level's block entities tick). False, and
     /// nothing done, while nobody views it. A view pass sends them before the block entities
@@ -206,12 +206,12 @@ impl Hub {
     /// with that group, as vanilla's tick order sends it; what their load changes goes after.
     /// Whole columns (bulk changes and resends) wait for [`Self::viewed_pass`], after the
     /// loads, so they carry the groups the loads publish.
-    pub fn viewed_broadcast_incremental(&mut self, world: &mut World) -> bool {
-        self.viewed_broadcast_in(world, false)
+    pub fn viewed_broadcast_incremental(&mut self, level: HubLevelId, world: &mut World) -> bool {
+        self.viewed_broadcast_in(level, world, false)
     }
 
-    fn viewed_broadcast_in(&mut self, world: &mut World, whole: bool) -> bool {
-        if !self.viewed_here() {
+    fn viewed_broadcast_in(&mut self, level: HubLevelId, world: &mut World, whole: bool) -> bool {
+        if !self.viewed_here(level) {
             return false;
         }
         if world.block_log.is_none() {
@@ -223,40 +223,41 @@ impl Hub {
         if world.light_log.is_none() {
             world.light_log = Some(Default::default());
         }
-        self.broadcast_light_changes(world);
+        self.broadcast_light_changes(level, world);
         if whole {
-            self.broadcast_block_changes(world);
+            self.broadcast_block_changes(level, world);
         } else {
-            self.broadcast_incremental_block_changes(world);
+            self.broadcast_incremental_block_changes(level, world);
         }
         true
     }
 
-    /// Each player's view of the level in place (`Guest::views_level`).
+    /// Each player's view of the tick's level (`Guest::views_level`).
     pub(in crate::lan) fn send_viewed(&mut self, ctx: &TickCtx, players: &impl PlayerProgress) {
         if !self.viewed.active() {
             return;
         }
-        let dimension = self.config.dimension.clone();
+        let level = ctx.level;
+        let dimension = self.level(level).key.id();
         let active = self.viewed.active.clone();
         for i in 0..self.guests.len() {
-            if !self.guests[i].views_level(&dimension) {
+            if !self.guests[i].views_level(dimension) {
                 continue;
             }
-            if self.open_view(i, ctx, players) && self.update_viewed(i) {
-                self.send_view_batch(i, ctx.world, ctx.streaming);
-                self.send_view_state(i, ctx.game_time, ctx.world, ctx.clock_rate);
+            if self.open_view(i, ctx, players) && self.update_viewed(level, i) {
+                self.send_view_batch(level, i, ctx.world, ctx.streaming);
+                self.send_view_state(level, i, ctx.game_time, ctx.world, ctx.clock_rate);
             }
             self.guests.update(i, |g| g.viewed.recount(&active));
         }
     }
 
-    /// Guest `i`'s view of the level in place: its queue made again when the areas changed, the
+    /// Guest `i`'s view of `level`: its queue made again when the areas changed, the
     /// chunks no area covered for [`super::view::LINGER`] ticks forgotten, and `close` once
     /// nothing of it is left. False once closed.
-    fn update_viewed(&mut self, i: usize) -> bool {
+    fn update_viewed(&mut self, level: HubLevelId, i: usize) -> bool {
         let ticks = self.ticks;
-        let dimension = &self.config.dimension;
+        let dimension = self.level(level).key.id();
         self.guests.update(i, |g| {
             let v = &mut g.viewed;
             let areas: Vec<_> = v.areas_in(dimension).cloned().collect();
@@ -281,11 +282,11 @@ impl Hub {
         })
     }
 
-    /// Opens the level in place on guest `i`'s client if it is not open yet: `open`, then its
+    /// Opens the tick's level on guest `i`'s client if it is not open yet: `open`, then its
     /// clock and weather. False when its client can view no more levels, or cannot name this one
     /// (`Viewed::name_new`).
     fn open_view(&mut self, i: usize, ctx: &TickCtx, players: &impl PlayerProgress) -> bool {
-        let dimension = &self.config.dimension;
+        let dimension = self.level(ctx.level).key.id();
         let g = &self.guests[i];
         if g.viewed.views.contains_key(dimension) {
             return true;
@@ -300,21 +301,20 @@ impl Hub {
         let Some(level) = self.guests.update(i, name) else {
             return false;
         };
-        let spawn = self.spawn_info(i, 0, ctx.sea_level, players);
+        let spawn = self.spawn_info(ctx.level, i, 0, ctx.sea_level, players);
         let mut runs = Runs::new(level);
         runs.push(&self.time_packet(ctx.game_time, ctx.clock_rate).encode());
         let state = weather::state(ctx.world, dimension);
         weather::send_updates(None, state, |packet| {
             runs.push(&packet.encode());
         });
-        let clock = Clock::now(self, ctx.clock_rate);
-        let dimension = dimension.clone();
+        let clock = Clock::now(self, ctx.level, ctx.clock_rate);
         let caps = self.viewed.caps;
         self.guests.update(i, |g| {
             let mut view = View::new(level);
             view.weather = state;
             view.clock = clock;
-            g.viewed.views.insert(dimension, view);
+            g.viewed.views.insert(dimension.to_owned(), view);
             let columns = caps.for_client(g.sender.viewed_levels).loaded_per_player;
             g.sender.send(viewed_levels::open(level, columns, &spawn));
             g.sender.send_many(runs.finish());
@@ -322,9 +322,17 @@ impl Hub {
         true
     }
 
-    /// The next batch of the level in place guest `i` views: its ready columns nearest to an
+    /// The next batch of `level` guest `i` views: its ready columns nearest to an
     /// area's centre first, as many as the batch quota its own level left.
-    fn send_view_batch(&mut self, i: usize, world: &World, streaming: Option<&ChunkState>) {
+    fn send_view_batch(
+        &mut self,
+        level: HubLevelId,
+        i: usize,
+        world: &World,
+        streaming: Option<&ChunkState>,
+    ) {
+        let dimension = self.level(level).key.id();
+        let shape = self.level(level).shape();
         let g = &self.guests[i];
         if self.ticks <= g.placed_at + 1
             || g.unacknowledged >= g.max_unacknowledged
@@ -332,7 +340,7 @@ impl Hub {
         {
             return;
         }
-        let Some(view) = g.viewed.views.get(&self.config.dimension) else {
+        let Some(view) = g.viewed.views.get(dimension) else {
             return;
         };
         // The client keeps at most its cap of columns of a viewed level (the cap its `open` said,
@@ -352,8 +360,8 @@ impl Hub {
             return;
         }
         let chunks: Vec<&Chunk> = taken.iter().map(|&(_, c)| c).collect();
-        self.encoder.warm(&chunks);
-        let encoded = self.encoder.bodies_with(&chunks, world, &|x, z| {
+        self.encoder.warm(shape, &chunks);
+        let encoded = self.encoder.bodies_with(shape, &chunks, world, &|x, z| {
             streaming.and_then(|s| s.proto_sections(x, z))
         });
         let mut ok_taken = Vec::with_capacity(taken.len());
@@ -388,7 +396,6 @@ impl Hub {
         if sent.is_empty() && failed.is_empty() {
             return;
         }
-        let dimension = self.config.dimension.clone();
         let size = sent.len();
         self.guests.update(i, |g| {
             if size > 0 {
@@ -404,7 +411,7 @@ impl Hub {
                 }));
                 g.unacknowledged += 1;
             }
-            if let Some(view) = g.viewed.views.get_mut(&dimension) {
+            if let Some(view) = g.viewed.views.get_mut(dimension) {
                 let mut remove: Vec<(usize, bool)> = sent
                     .into_iter()
                     .map(|idx| (idx, true))
@@ -424,16 +431,23 @@ impl Hub {
     /// The level's game time every 20 ticks (`MinecraftServer.forceGameTimeSynchronization`, as
     /// `sync_world`), every clock when one jumped or changed rate (`time set`, `time add`, a
     /// clock paused or sped up: `ServerClockManager.modifyClock`), and its weather as it changes.
-    fn send_view_state(&mut self, i: usize, game_time: i64, world: &World, clock_rate: f32) {
-        let dimension = self.config.dimension.clone();
+    fn send_view_state(
+        &mut self,
+        level: HubLevelId,
+        i: usize,
+        game_time: i64,
+        world: &World,
+        clock_rate: f32,
+    ) {
+        let dimension = self.level(level).key.id();
         let sync_time = self.ticks.is_multiple_of(20);
-        let clock = Clock::now(self, clock_rate);
-        let state = weather::state(world, &dimension);
-        let clocks = (self.guests[i].viewed.view(&dimension))
+        let clock = Clock::now(self, level, clock_rate);
+        let state = weather::state(world, dimension);
+        let clocks = (self.guests[i].viewed.view(dimension))
             .filter(|view| view.clock.changed(&clock))
             .map(|_| self.time_packet(game_time, clock_rate).encode());
         self.guests.update(i, |g| {
-            let Some(view) = g.viewed.views.get_mut(&dimension) else {
+            let Some(view) = g.viewed.views.get_mut(dimension) else {
                 return;
             };
             let mut runs = Runs::new(view.level);
@@ -457,21 +471,26 @@ impl Hub {
         });
     }
 
-    /// Sends `packet` to the players whose client views the level in place and holds chunk
-    /// `key` of it, wrapped (block events and level events near a viewed chunk).
-    pub(in crate::lan) fn send_viewers_of(&self, key: (i32, i32), packet: &C) {
-        self.send_to_views(|view| view.sent.contains(&key), packet);
+    /// Sends `packet` to the players whose client views `level` and holds chunk `key` of it,
+    /// wrapped (block events and level events near a viewed chunk).
+    pub(in crate::lan) fn send_viewers_of(&self, level: HubLevelId, key: (i32, i32), packet: &C) {
+        self.send_to_views(level, |view| view.sent.contains(&key), packet);
     }
 
-    /// Sends `packet`, wrapped, to the players whose client views the level in place in a view
-    /// `holds` picks.
-    pub(super) fn send_to_views(&self, holds: impl Fn(&View) -> bool, packet: &C) {
+    /// Sends `packet`, wrapped, to the players whose client views `level` in a view `holds`
+    /// picks.
+    pub(super) fn send_to_views(
+        &self,
+        level: HubLevelId,
+        holds: impl Fn(&View) -> bool,
+        packet: &C,
+    ) {
         if !self.viewed.active() {
             return;
         }
         let mut body = None;
         for g in self.guests.iter() {
-            if let Some(view) = self.view_here(g).filter(|v| holds(v)) {
+            if let Some(view) = self.view_here(level, g).filter(|v| holds(v)) {
                 let body = body.get_or_insert_with(|| packet.encode());
                 let mut runs = Runs::new(view.level);
                 runs.push(body);

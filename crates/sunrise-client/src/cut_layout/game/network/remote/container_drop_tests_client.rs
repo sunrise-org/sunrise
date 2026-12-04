@@ -20,7 +20,6 @@ use {
     crate::game::client_side::native_hotbar_slot::hotbar_slot_tests::logged_in,
     crate::game::client_side::native_hotbar_slot::hotbar_slot_tests::sent,
     crate::game::server_side::native_entity_refs::tests::with_client_game,
-    sunrise_gameplay::game::lan::LanHost,
     sunrise_gameplay::game::native_entity_refs::tests::fixture_root,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
     sunrise_gameplay::game::server_side::lan_particles::tests::test_hub,
@@ -407,7 +406,7 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
                         .mode_parts()
                         .set_mode(sunrise_core::game_mode::GameMode::Creative);
                     record.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
-                    server.server.lan = Some(LanHost::for_test(hub));
+                    server.install_test_hub(lp, hub);
                     for packet in outgoing {
                         server.lan_guest_packet(lp, 1, packet);
                     }

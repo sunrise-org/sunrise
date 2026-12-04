@@ -131,9 +131,11 @@ fn a_client_and_a_server_that_disagree_about_a_parts_state_get_a_correction() {
         }));
     });
     let (mut hub, _rx, mut slab) = hub_with_a_guest();
+    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let mut next_entity = 2;
     let border = crate::worldborder::WorldBorder::default();
     let ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut walled,

@@ -1121,12 +1121,11 @@ pub(crate) mod tests {
                     .hub
                     .send_inventory(0, &mut game.server.players);
                 let _ = cursor_packets(&rx);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_guest_after_tick(1, &mut game.server.players);
+                game.server.lan.as_mut().unwrap().hub.sync_guest_after_tick(
+                    lp.lv.hub_level(),
+                    1,
+                    &mut game.server.players,
+                );
                 assert!(cursor_packets(&rx).is_empty());
 
                 let direct_instrument = Tag::compound([
@@ -1186,12 +1185,11 @@ pub(crate) mod tests {
                     )
                 })
                 .unwrap();
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_guest_after_tick(1, &mut game.server.players);
+                game.server.lan.as_mut().unwrap().hub.sync_guest_after_tick(
+                    lp.lv.hub_level(),
+                    1,
+                    &mut game.server.players,
+                );
                 let updates = cursor_packets(&rx);
                 let [Some(parked)] = updates.as_slice() else {
                     panic!("expected one carried stack update, got {updates:?}");
@@ -1253,12 +1251,11 @@ pub(crate) mod tests {
                         rest: Vec::new(),
                     })
                 );
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_guest_after_tick(1, &mut game.server.players);
+                game.server.lan.as_mut().unwrap().hub.sync_guest_after_tick(
+                    lp.lv.hub_level(),
+                    1,
+                    &mut game.server.players,
+                );
                 assert!(cursor_packets(&rx).is_empty());
 
                 // A resident component whose registry reference cannot be represented for
@@ -1272,7 +1269,7 @@ pub(crate) mod tests {
                     stack.damage = 7;
                 }
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                hub.sync_guest_after_tick(1, &mut game.server.players);
+                hub.sync_guest_after_tick(lp.lv.hub_level(), 1, &mut game.server.players);
                 let updates = cursor_packets(&rx);
                 let [Some(edited)] = updates.as_slice() else {
                     panic!(
@@ -1283,7 +1280,7 @@ pub(crate) mod tests {
                     edited.component(component::DAMAGE),
                     Some(&Component::Int(7))
                 );
-                hub.sync_guest_after_tick(1, &mut game.server.players);
+                hub.sync_guest_after_tick(lp.lv.hub_level(), 1, &mut game.server.players);
                 assert!(cursor_packets(&rx).is_empty());
 
                 // Open a container menu, populate and snapshot its cursor, then edit while acting.
@@ -1313,12 +1310,11 @@ pub(crate) mod tests {
                 );
                 let _ = cursor_packets(&rx);
                 let server = &mut game.server;
-                server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_containers(&lp.common.lv.world, &mut server.players);
+                server.lan.as_mut().unwrap().hub.sync_containers(
+                    lp.lv.hub_level(),
+                    &lp.common.lv.world,
+                    &mut server.players,
+                );
                 assert!(cursor_packets(&rx).is_empty());
 
                 let acting_name = Tag::String("synced acting cursor".into());
@@ -1349,26 +1345,23 @@ pub(crate) mod tests {
                     .hub
                     .stack(&Some(acting_expected));
                 let server = &mut game.server;
-                server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_containers(&lp.common.lv.world, &mut server.players);
+                server.lan.as_mut().unwrap().hub.sync_containers(
+                    lp.lv.hub_level(),
+                    &lp.common.lv.world,
+                    &mut server.players,
+                );
                 assert_eq!(cursor_packets(&rx), vec![acting_net]);
                 let server = &mut game.server;
-                server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_containers(&lp.common.lv.world, &mut server.players);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_guest_after_tick(1, &mut game.server.players);
+                server.lan.as_mut().unwrap().hub.sync_containers(
+                    lp.lv.hub_level(),
+                    &lp.common.lv.world,
+                    &mut server.players,
+                );
+                game.server.lan.as_mut().unwrap().hub.sync_guest_after_tick(
+                    lp.lv.hub_level(),
+                    1,
+                    &mut game.server.players,
+                );
                 assert!(cursor_packets(&rx).is_empty());
             });
         });
@@ -1509,12 +1502,11 @@ pub(crate) mod tests {
                     .hub
                     .stack(&Some(renamed_paper.clone()));
                 assert_eq!(cursor_updates(&rx), vec![renamed_net]);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_guest_after_tick(1, &mut game.server.players);
+                game.server.lan.as_mut().unwrap().hub.sync_guest_after_tick(
+                    lp.lv.hub_level(),
+                    1,
+                    &mut game.server.players,
+                );
                 assert!(cursor_updates(&rx).is_empty());
 
                 // A follow-up click with the exact current component hash agrees silently.
@@ -1534,12 +1526,11 @@ pub(crate) mod tests {
                     }),
                 );
                 assert!(cursor_updates(&rx).is_empty());
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_guest_after_tick(1, &mut game.server.players);
+                game.server.lan.as_mut().unwrap().hub.sync_guest_after_tick(
+                    lp.lv.hub_level(),
+                    1,
+                    &mut game.server.players,
+                );
                 assert!(cursor_updates(&rx).is_empty());
 
                 // Crafting-table path: open table (syncing renamed_paper), then change carried's
@@ -1595,12 +1586,11 @@ pub(crate) mod tests {
                     })
                     .collect();
                 assert_eq!(corrected_cursor, vec![table_net]);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_guest_after_tick(1, &mut game.server.players);
+                game.server.lan.as_mut().unwrap().hub.sync_guest_after_tick(
+                    lp.lv.hub_level(),
+                    1,
+                    &mut game.server.players,
+                );
                 assert!(cursor_updates(&rx).is_empty());
 
                 // A crafting click with the exact component hash agrees and sends no resync.
@@ -1635,12 +1625,11 @@ pub(crate) mod tests {
                     })
                     .collect();
                 assert!(resyncs.is_empty());
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .sync_guest_after_tick(1, &mut game.server.players);
+                game.server.lan.as_mut().unwrap().hub.sync_guest_after_tick(
+                    lp.lv.hub_level(),
+                    1,
+                    &mut game.server.players,
+                );
                 assert!(cursor_updates(&rx).is_empty());
             });
         });

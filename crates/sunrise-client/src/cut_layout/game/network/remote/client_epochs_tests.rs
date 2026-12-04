@@ -220,8 +220,10 @@ fn a_dimension_change_uses_the_destination_weather_strengths() {
                                  server: &mut ServerGame<'_>,
                                  server_lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                  dimension: &str| {
-                                    hub.set_dimension(dimension);
-                                    let (ctx, players) = server.server_ctx_and_players(server_lp);
+                                    let (mut ctx, players) = server.server_ctx_and_players(server_lp);
+                                    ctx.level = hub.register_level(
+                                        sunrise_core::level_key::LevelKey::parse(dimension).unwrap(),
+                                    );
                                     let change = hub.begin_level_change(
                                         0,
                                         [0.5, 64.0, 0.5],

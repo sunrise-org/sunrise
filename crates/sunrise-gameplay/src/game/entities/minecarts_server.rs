@@ -1365,13 +1365,14 @@ impl crate::game::ServerGame<'_> {
                 &lp.common.pl,
                 &lp.pl,
             );
+            let level = lp.lv.hub_level();
             for g in host
                 .hub
                 .guests
                 .iter()
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
                 .filter(|g| {
-                    host.hub.here(g)
+                    host.hub.here(level, g)
                         && g.loaded
                         && !g.body.death.dead
                         && !g.spectator()

@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return true;
         };
-        if !self.guest_in_place(gi) {
+        if !self.guest_in_place(lp, gi) {
             return true;
         }
         let guest = &host.hub.guests[gi];
@@ -69,15 +69,19 @@ impl crate::game::ServerGame<'_> {
         true
     }
 
-    /// Whether guest `gi` is in the level in place and has not left: a connected guest here,
+    /// Whether guest `gi` is in the turn's level and has not left: a connected guest here,
     /// or a fake placed in it.
-    pub(in crate::game) fn guest_in_place(&self, gi: usize) -> bool {
+    pub(in crate::game) fn guest_in_place(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        gi: usize,
+    ) -> bool {
         let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
         let guest = &host.hub.guests[gi];
-        let present = host.hub.here(guest)
-            || (guest.is_fake() && guest.placed && guest.dimension == host.hub.config.dimension);
+        let present = host.hub.here(lp.lv.hub_level(), guest)
+            || (guest.is_fake() && guest.placed && guest.dimension == lp.common.lv.dim().id());
         present && guest.left_reason.is_empty()
     }
 

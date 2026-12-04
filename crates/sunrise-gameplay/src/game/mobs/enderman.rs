@@ -287,6 +287,7 @@ impl ServerGame<'_> {
             .into_iter()
             .chain(
                 self.lan_block_trigger_boxes(
+                    lp.lv.hub_level(),
                     &crate::game::server_side::players::ServerPlayersRef::new(
                         &self.server.players,
                         &lp.common.pl,

@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
         let target = self.native_entity_target(lp, entity)?;
         if let Target::Guest(conn) = target {
             let hub = &self.server.lan.as_ref()?.hub;
-            hub.guest(conn).filter(|g| hub.here(g))?;
+            hub.guest(conn).filter(|g| hub.here(lp.lv.hub_level(), g))?;
         }
         Some((entity.id(), target))
     }

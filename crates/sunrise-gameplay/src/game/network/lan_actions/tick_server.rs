@@ -170,11 +170,12 @@ impl crate::game::ServerGame<'_> {
             // Like the rest of doTick outside Player.tick, LOCATION also runs
             // for unloaded spectators and canceled entity ticks.
             let tick_count = {
+                let level = lp.lv.hub_level();
                 let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
                 self.server
                     .lan
                     .as_ref()
-                    .and_then(|host| host.hub.guest(conn).filter(|g| host.hub.here(g)))
+                    .and_then(|host| host.hub.guest(conn).filter(|g| host.hub.here(level, g)))
                     .and_then(|guest| {
                         players
                             .body_view(guest.player)?
@@ -220,13 +221,14 @@ impl crate::game::ServerGame<'_> {
         // where NeoForge posts PlayerTickEvent.Pre/Post) unless the player
         // is a spectator touching an unloaded chunk. Decided once, before
         // the body, as vanilla's `if` is.
+        let level = lp.lv.hub_level();
         let Some((gi, body)) = self.server.lan.as_ref().and_then(|host| {
             let gi = host.hub.guests.connection_index(conn)?;
             let guest = &host.hub.guests[gi];
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             let read = GuestRead::of(guest, &players)?;
             host.hub
-                .here(guest)
+                .here(level, guest)
                 .then(|| (gi, self.guest_body_ticks(lp, read)))
         }) else {
             return;
@@ -376,7 +378,7 @@ impl crate::game::ServerGame<'_> {
             .hub
             .guests
             .connection_index(conn)
-            .filter(|&i| host.hub.here(&host.hub.guests[i]))
+            .filter(|&i| host.hub.here(level, &host.hub.guests[i]))
         else {
             return;
         };
@@ -462,8 +464,10 @@ impl crate::game::ServerGame<'_> {
             store_equipment_history,
         };
 
+        let level = lp.lv.hub_level();
         let Some((entity_id, changed)) = self.server.lan.as_ref().and_then(|host| {
-            let g = guest_by_hint(&host.hub.guests, gi, conn).filter(|g| host.hub.here(g))?;
+            let g =
+                guest_by_hint(&host.hub.guests, gi, conn).filter(|g| host.hub.here(level, g))?;
             let play = self.server.players.get(g.player)?;
             let last = play.server.last_equipment.as_deref();
             Some((
@@ -487,7 +491,7 @@ impl crate::game::ServerGame<'_> {
                     return;
                 };
                 let Some(g) =
-                    guest_by_hint(&host.hub.guests, gi, conn).filter(|g| host.hub.here(g))
+                    guest_by_hint(&host.hub.guests, gi, conn).filter(|g| host.hub.here(level, g))
                 else {
                     break;
                 };
@@ -528,7 +532,7 @@ impl crate::game::ServerGame<'_> {
         if any_changed
             && let Some(gi) = self.server.lan.as_ref().and_then(|host| {
                 let gi = host.hub.guests.connection_index(conn)?;
-                host.hub.here(&host.hub.guests[gi]).then_some(gi)
+                host.hub.here(level, &host.hub.guests[gi]).then_some(gi)
             })
         {
             let _ = self.as_player_at(lp, gi, conn, |g, lp| g.put_equipment_modifiers(lp));
@@ -566,6 +570,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         };
         let mut spans = GuestConnSpans::default();
+        let level = lp.lv.hub_level();
         let conns: Vec<_> = host
             .hub
             .guests
@@ -575,7 +580,7 @@ impl crate::game::ServerGame<'_> {
                 if across_levels {
                     g.placed && g.participates_in_player_simulation()
                 } else {
-                    host.hub.here(g)
+                    host.hub.here(level, g)
                 }
             })
             .map(|g| g.conn)
@@ -607,7 +612,7 @@ impl crate::game::ServerGame<'_> {
                                 .is_some_and(|p| p.common.hook.is_some())
                         })
                     }) {
-                        self.refresh_hook_targets();
+                        self.refresh_hook_targets(lp.lv.hub_level());
                     }
                 }
                 let sample = sunrise_level::spans::SpanTotal::start_wall();
@@ -645,7 +650,7 @@ impl crate::game::ServerGame<'_> {
                             .is_some_and(|p| p.common.hook.is_some())
                     })
                 }) {
-                    g.refresh_hook_targets();
+                    g.refresh_hook_targets(lp.lv.hub_level());
                 }
                 while i < conns.len() {
                     let conn = conns[i];
@@ -674,6 +679,7 @@ impl crate::game::ServerGame<'_> {
                     if let Some(host) = g.server.lan.as_mut() {
                         let sample = sunrise_level::spans::SpanTotal::start_wall();
                         host.hub.sync_guest_after_tick(
+                            lp.lv.hub_level(),
                             conn,
                             &mut ServerPlayers::new(
                                 &mut g.server.players,
@@ -730,15 +736,15 @@ impl crate::game::ServerGame<'_> {
         let mut spans = LevelGuestSpans::default();
         // `EntityEvent.Size` for the poses the guests' moves set since the last tick.
         self.native_guest_sizes(lp);
+        let level = lp.lv.hub_level();
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
         let sync_sample = sunrise_level::spans::SpanTotal::start_wall();
-        host.hub.sync_initial_health_data(&mut ServerPlayers::new(
-            &mut self.server.players,
-            &mut lp.common.pl,
-            &mut lp.pl,
-        ));
+        host.hub.sync_initial_health_data(
+            level,
+            &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+        );
         spans.sync.add_wall_sample(sync_sample);
         Self::sync_hub_mod_flags(&mut host.hub);
         let turns: Vec<_> = {
@@ -746,7 +752,7 @@ impl crate::game::ServerGame<'_> {
             host.hub
                 .guests
                 .iter()
-                .filter(|g| host.hub.here(g))
+                .filter(|g| host.hub.here(level, g))
                 .map(|g| {
                     let riding = players.body_view(g.player).expect(NO_RECORD).vehicle;
                     (g.conn, riding.is_some())
@@ -788,7 +794,7 @@ impl crate::game::ServerGame<'_> {
                     sample: sunrise_level::spans::SpanTotal::start_wall(),
                 });
                 let Some(entity_id) = self.server.lan.as_ref().and_then(|host| {
-                    let g = host.hub.guest(conn).filter(|g| host.hub.here(g))?;
+                    let g = host.hub.guest(conn).filter(|g| host.hub.here(level, g))?;
                     Some(g.entity_id as u32)
                 }) else {
                     continue;
@@ -804,12 +810,11 @@ impl crate::game::ServerGame<'_> {
                     self.common.creatures.canceled_players.push(conn);
                     continue;
                 }
-                if self
-                    .server
-                    .lan
-                    .as_ref()
-                    .is_none_or(|host| host.hub.guest(conn).is_none_or(|g| !host.hub.here(g)))
-                {
+                if self.server.lan.as_ref().is_none_or(|host| {
+                    host.hub
+                        .guest(conn)
+                        .is_none_or(|g| !host.hub.here(level, g))
+                }) {
                     continue;
                 }
                 crate::game::record_turn!(
@@ -845,7 +850,7 @@ impl crate::game::ServerGame<'_> {
                         .hub
                         .guests
                         .connection_index(conn)
-                        .filter(|&i| host.hub.here(&host.hub.guests[i]))
+                        .filter(|&i| host.hub.here(level, &host.hub.guests[i]))
                 {
                     if let Some((pos, _)) = self
                         .server
@@ -915,6 +920,7 @@ impl crate::game::ServerGame<'_> {
                     let sync_sample = sunrise_level::spans::SpanTotal::start_wall();
                     if let Some(host) = self.server.lan.as_mut() {
                         host.hub.flush_progress(
+                            level,
                             conn,
                             &mut crate::game::server_side::players::ServerPlayers::new(
                                 &mut self.server.players,
@@ -928,7 +934,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     if let Some(host) = self.server.lan.as_mut()
                         && let Some(gi) = host.hub.guests.connection_index(conn)
-                        && host.hub.here(&host.hub.guests[gi])
+                        && host.hub.here(level, &host.hub.guests[gi])
                         && host.hub.guests[gi].post_effects_dirty
                     {
                         host.hub.send_post_effects(

@@ -404,7 +404,7 @@ impl crate::game::ServerGame<'_> {
                 .hub
                 .guests
                 .iter()
-                .filter(|g| host.hub.here(g))
+                .filter(|g| host.hub.here(lp.lv.hub_level(), g))
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
             {
                 let [x, y, z] = g.position();
@@ -1332,7 +1332,8 @@ impl crate::game::ServerGame<'_> {
                 &lp.common.pl,
                 &lp.pl,
             );
-            host.hub.take_item(t.core.id as i32, by.id, 1, at, &records);
+            host.hub
+                .take_item(lp.lv.hub_level(), t.core.id as i32, by.id, 1, at, &records);
         }
         if by.guest.is_none() {
             let pitch = ((lp.common.lv.world.random.next_float()

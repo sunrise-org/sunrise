@@ -211,15 +211,16 @@ impl crate::game::ServerGame<'_> {
             Ok(v) => v,
             Err(e) => return json!({ "error": format!("the request is not JSON: {e}") }),
         };
-        // The held player's level, which a recentring import asks readiness against: the level in
-        // place, or the parked one it is held in (the server swaps the levels between ticks).
+        // The held player's level, which a recentring import asks readiness against: the turn's
+        // level, or the parked one it is held in.
         let Some(hub) = self.server.lan.as_ref().map(|host| &host.hub) else {
             return json!({ "error": "the server is not open to players" });
         };
+        let turn_dimension = lp.common.lv.dim().id();
         let dimension = (hub.guests.iter())
             .find(|g| g.uuid == uuid && g.held && !g.placed)
-            .map_or_else(|| hub.config.dimension.clone(), |g| g.dimension.clone());
-        let parked = (dimension != hub.config.dimension)
+            .map_or_else(|| turn_dimension.to_owned(), |g| g.dimension.clone());
+        let parked = (dimension != turn_dimension)
             .then(|| self.server.levels.0.home(Dim::from_id(&dimension)))
             .flatten();
         let ticking = parked.map_or_else(
@@ -234,7 +235,7 @@ impl crate::game::ServerGame<'_> {
             Some(p) => &p.server.streaming,
             None => &lp.lv.streaming,
         };
-        let in_place = parked.is_some() || dimension == hub.config.dimension;
+        let in_place = parked.is_some() || dimension == turn_dimension;
         let Some(host) = self.server.lan.as_mut() else {
             return json!({ "error": "the server is not open to players" });
         };
@@ -669,7 +670,6 @@ mod tests {
                 game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                assert_eq!(hub.config.dimension, "minecraft:overworld");
                 hub.transfers = Some(arrivals::Transfers::new(arrivals::Settings::default()));
 
                 // The record: a fixture guest's, in the Nether at chunk (7, 0) (x 120.5 is block 120),
@@ -786,8 +786,7 @@ mod tests {
                     vanilla,
                     "the import's centre and forgets are vanilla's move's"
                 );
-                let hub = &game.server.lan.as_ref().unwrap().hub;
-                assert_eq!(hub.config.dimension, "minecraft:overworld");
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             });
         });
     }

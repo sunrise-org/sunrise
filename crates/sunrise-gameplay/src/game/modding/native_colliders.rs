@@ -372,13 +372,14 @@ impl crate::game::ServerGame<'_> {
         fresh: &HashSet<(u128, u32)>,
     ) {
         let changes = std::mem::take(&mut self.server.collider_changes);
+        let level = lp.lv.hub_level();
         for change in changes {
             let senders = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
                 host.hub
                     .guests
                     .iter()
                     .filter(|g| {
-                        host.hub.here(g)
+                        host.hub.here(level, g)
                             && g.placed
                             && g.negotiated_collider_sync()
                             && g.tracker.is_tracking(change.entity as i32)

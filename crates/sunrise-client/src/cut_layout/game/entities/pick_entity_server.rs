@@ -202,9 +202,7 @@ pub(crate) mod tests {
                             record.common.inventory[0] = None;
                             record.common.selected = 0;
                         }
-                        game.server.lan = Some(
-                            sunrise_gameplay::game::server_side::lan::LanHost::for_test(hub),
-                        );
+                        game.install_test_hub(lp, hub);
 
                         for (id, expected) in [
                             (far_knot as i32, None),

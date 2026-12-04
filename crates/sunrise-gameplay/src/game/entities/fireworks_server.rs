@@ -216,7 +216,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(host) = &self.server.lan
         {
             host.hub
-                .entity_event(r.core.id as i32, FIREWORK_EXPLODE_EVENT);
+                .entity_event(lp.lv.hub_level(), r.core.id as i32, FIREWORK_EXPLODE_EVENT);
         }
         // `this.gameEvent(GameEvent.EXPLODE, this.getOwner())`, before the blast.
         self.rocket_explode_event(lp, r.owner, r.guest, at);
@@ -269,7 +269,7 @@ impl crate::game::ServerGame<'_> {
                     .iter()
                     .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
                 {
-                    if host.hub.here(&g)
+                    if host.hub.here(lp.lv.hub_level(), &g)
                         && !g.spectator()
                         && Some(g.conn) != boosted
                         && g.bounds().intersects(reach)

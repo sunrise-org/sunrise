@@ -422,10 +422,11 @@ impl ServerGame<'_> {
             return;
         };
         let hub = &host.hub;
+        let level = lp.lv.hub_level();
         let guests: Vec<(u128, i32)> = hub
             .guests
             .iter()
-            .filter(|g| hub.here(g))
+            .filter(|g| hub.here(level, g))
             .map(|g| (g.uuid, g.entity_id))
             .collect();
         for b in lp
@@ -978,6 +979,7 @@ impl ServerGame<'_> {
             return;
         };
         let hub = &mut host.hub;
+        let level = lp.lv.hub_level();
         let chunks = &lp.common.lv.world.chunks;
         let owner = |who: Option<sunrise_sim::mobs::Who>| match who {
             Some(sunrise_sim::mobs::Who::Mob(id)) => id as i32,
@@ -1212,14 +1214,14 @@ impl ServerGame<'_> {
             // is paired as it joined with IN_GROUND=false, and its first update is deferred
             // to the next tick's send_changes so impact updates (e.g. point-blank wall
             // collision) arrive after the client's first tick has completed.
-            if !hub.tracks(p.core.id as i32)
+            if !hub.tracks(level, p.core.id as i32)
                 && crate::game::native_entity_refs::entity_section_accessible(
                     chunks,
                     at(p.core.position),
                 )
                 && let Some(joined) = fresh_projectile_pairing_state(p, kind, data, uuid)
             {
-                hub.note_fresh_joined(&[joined]);
+                hub.note_fresh_joined(level, &[joined]);
             }
         }
         // Thrown potions and bottles: ThrowableItemProjectile.DATA_ITEM_STACK

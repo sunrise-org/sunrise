@@ -22,7 +22,6 @@ use sunrise_sim::{
 };
 use {
     sunrise_gameplay::game::lan::LanSettings, sunrise_gameplay::game::native_entity_refs::tests,
-    sunrise_gameplay_common::game::Dim,
     sunrise_gameplay_common::game::execution_role::ExecutionRole,
 };
 
@@ -222,7 +221,6 @@ pub(crate) fn run_interact_with_a_pig_or_strider() {
                         hardcore: false,
                         view_distance: 2,
                         simulation_distance: 2,
-                        dimension: Dim::Overworld.id().to_owned(),
                         allow_flight: true,
                         seed: 0,
                         max_players: 16,

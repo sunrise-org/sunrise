@@ -1783,10 +1783,7 @@ impl<'a> crate::game::ServerGame<'a> {
         &'b self,
         lp: &'b crate::game::server_side::ServerTurn,
     ) -> impl Iterator<Item = &'b sunrise_sim::lan::guest::Guest> + 'b {
-        self.server
-            .lan
-            .iter()
-            .flat_map(move |h| self.guests_placed_in(lp, &h.hub.config.dimension))
+        self.guests_placed_in(lp, lp.common.lv.dim().id())
     }
     /// The guests placed in level `dimension`, past the acting one.
     fn guests_placed_in<'s>(

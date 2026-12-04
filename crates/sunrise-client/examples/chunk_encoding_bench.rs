@@ -10,17 +10,19 @@ use std::{
 };
 use sunrise_client::{
     assets::Assets,
-    chunk::{Chunk, Section},
+    chunk::{Chunk, LevelShape, Section},
     lan::chunks::ChunkEncoder,
     save::SaveTables,
     spans::thread_cpu,
     world::World,
 };
 
+const SHAPE: LevelShape = LevelShape::OVERWORLD;
+
 fn bodies(encoder: &ChunkEncoder, columns: &[&Chunk], world: &World) -> Vec<Vec<u8>> {
     columns
         .iter()
-        .map(|c| encoder.body_in(c, world).unwrap())
+        .map(|c| encoder.body_in(SHAPE, c, world).unwrap())
         .collect()
 }
 
@@ -142,7 +144,7 @@ fn main() -> sunrise_client::Result<()> {
                 let mut h = DefaultHasher::new();
                 let mut biome_bytes = 0;
                 for c in &columns {
-                    let b = encoder.biome_data(c);
+                    let b = encoder.biome_data(SHAPE, c);
                     b.buffer.hash(&mut h);
                     biome_bytes += b.buffer.len();
                 }
@@ -150,7 +152,7 @@ fn main() -> sunrise_client::Result<()> {
                 let cpu = thread_cpu();
                 for _ in 0..50 {
                     for c in &columns {
-                        black_box(encoder.biome_data(c));
+                        black_box(encoder.biome_data(SHAPE, c));
                     }
                 }
                 let wall_us = start.elapsed().as_secs_f64() * 1e6 / 50.0;
@@ -167,12 +169,12 @@ fn main() -> sunrise_client::Result<()> {
         }
         for cold in [true, false] {
             let e = make();
-            e.warm(&columns);
+            e.warm(SHAPE, &columns);
             assert_eq!(bodies(&e, &columns, &world), expected);
             for sample in 0..8 {
                 let encoder = if cold { make() } else { e.detached() };
                 if !cold {
-                    encoder.warm(&columns);
+                    encoder.warm(SHAPE, &columns);
                     black_box(bodies(&encoder, &columns, &world));
                 }
                 let wall = Instant::now();
@@ -180,7 +182,7 @@ fn main() -> sunrise_client::Result<()> {
                 let rounds = if cold { 1 } else { 10 };
                 for _ in 0..rounds {
                     if cold {
-                        encoder.warm(&columns);
+                        encoder.warm(SHAPE, &columns);
                     }
                     black_box(bodies(&encoder, &columns, &world));
                 }

@@ -449,6 +449,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(host) = self.server.lan.as_ref() {
             host.hub.broadcast_near(
+                lp.lv.hub_level(),
                 [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])],
                 64.0,
                 &sunrise_protocol::packets::play::Clientbound::BlockDestruction(

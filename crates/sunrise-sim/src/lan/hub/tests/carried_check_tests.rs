@@ -165,7 +165,11 @@ impl<'a> Guestside<'a> {
                 .push_back(crate::lan::guest::InboxItem::uncredited(packet));
         }
         let mut next = 2;
+        let level = self
+            .hub
+            .register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         let mut ctx = TickCtx {
+            level,
             game_time: 0,
             sea_level: 63,
             world: &mut self.world,
@@ -1305,7 +1309,11 @@ fn a_carried_guests_settle_asks_a_part_about_the_guest() {
     side.world.set(22, 9, 12, glass).unwrap();
     let id = side.hub.guests[0].entity_id;
     let mut next = 2;
+    let level = side
+        .hub
+        .register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let ctx = TickCtx {
+        level,
         game_time: 0,
         sea_level: 63,
         world: &mut side.world,

@@ -235,7 +235,6 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                         hardcore: false,
                         view_distance: 10,
                         simulation_distance: 10,
-                        dimension: "minecraft:overworld".into(),
                         allow_flight: false,
                         seed: 0,
                         max_players: 20,

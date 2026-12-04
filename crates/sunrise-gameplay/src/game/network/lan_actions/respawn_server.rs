@@ -334,7 +334,7 @@ impl crate::game::ServerGame<'_> {
         let g = &host.hub.guests[gi];
         if self.guest_dying(lp, g) {
             let (uuid, name, player) = (g.uuid, g.name.clone(), g.player);
-            let here = host.hub.here(g);
+            let here = host.hub.here(lp.lv.hub_level(), g);
             let (at, eye, xp, spectator) = if acting {
                 let Some(body) = lp.common.pl.player.as_ref() else {
                     return;
@@ -470,7 +470,7 @@ impl crate::game::ServerGame<'_> {
                 &C::PlayerCombatKill(play::PlayerCombatKill { id, message }),
             );
             // LivingEntity.die: the death animation, the dying player included.
-            host.hub.entity_event(id, 3);
+            host.hub.entity_event(lp.lv.hub_level(), id, 3);
             // LivingDropsEvent: the source living_death heard, even with no
             // combat entry (`/kill`), and the last-hurt-by-player memory.
             let recently_hit = self
@@ -815,6 +815,7 @@ impl crate::game::ServerGame<'_> {
         let clock_rate = self.network_clock_rate();
         let world_spawn = self.world_spawn_position();
         let ctx = TickCtx {
+            level: lp.lv.hub_level(),
             world: &mut lp.common.lv.world,
             entities: &[],
             next_entity: &mut self.server.next_entity,

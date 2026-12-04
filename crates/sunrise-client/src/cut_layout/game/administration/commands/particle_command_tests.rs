@@ -240,7 +240,7 @@ fn typed_particle_command_encoder_refusal_does_not_deliver_to_a_guest() {
             .seed(position);
     }
     game.with_turn(|game, lp| {
-        game.server.lan = Some(sunrise_gameplay::game::lan::LanHost::for_test(hub));
+        game.install_test_hub(lp, hub);
         game.server.players.forged_actor().conn = Some(1);
         assert!(game.run_command(
             lp,

@@ -1990,7 +1990,6 @@ fn install_bench_guests(
             hardcore: false,
             view_distance: 2,
             simulation_distance: 2,
-            dimension: lp.common.lv.dim().id().to_owned(),
             allow_flight: false,
             seed: 0,
             max_players: count as usize,

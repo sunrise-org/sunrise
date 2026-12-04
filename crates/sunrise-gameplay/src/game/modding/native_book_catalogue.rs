@@ -131,7 +131,7 @@ impl crate::game::ServerGame<'_> {
         let Some(guest) = host.hub.guest_read(conn, &players) else {
             return false;
         };
-        if !host.hub.here(&guest)
+        if !host.hub.here(lp.lv.hub_level(), &guest)
             || guest.spectator()
             || guest.body.death.dead
             || !self.guest_menu_still_valid(lp, conn)
@@ -193,7 +193,7 @@ impl crate::game::ServerGame<'_> {
                 .hub
                 .guest_read(conn, &players)
                 .ok_or(Refusal::Unavailable)?;
-            if !host.hub.here(&guest)
+            if !host.hub.here(lp.lv.hub_level(), &guest)
                 || guest.spectator()
                 || guest.body.death.dead
                 || !self.guest_menu_still_valid(lp, conn)

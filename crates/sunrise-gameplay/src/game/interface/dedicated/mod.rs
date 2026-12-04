@@ -1215,7 +1215,6 @@ impl crate::game::ServerGame<'_> {
             owner_profile: None,
             singleplayer_profile: None,
         };
-        let dimension = self.with_turn(|_, lp| lp.common.lv.dim().id().to_owned());
         let config = HubConfig {
             allow_flight: props.allow_flight,
             default_game_mode: game_mode,
@@ -1224,7 +1223,6 @@ impl crate::game::ServerGame<'_> {
             hardcore: self.common.level.hardcore,
             view_distance: props.view_distance,
             simulation_distance: props.simulation_distance.clamp(2, 32),
-            dimension,
             levels: self.server.level_shapes.clone(),
             level_seeds: self.server.levels.0.runtime.seeds(),
             seed: self.common.level.seed,
@@ -1625,6 +1623,7 @@ impl crate::game::ServerGame<'_> {
             // holds the world loaded around it as a placed player does.
             h.hub
                 .loading_chunks(
+                    lp.lv.hub_level(),
                     |g| {
                         super::game_mode::loads_chunks(
                             rule,

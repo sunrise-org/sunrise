@@ -19,7 +19,12 @@ use sunrise_protocol::{
 use sunrise_sim::lan::server_effects::{
     ServerExplosion, ServerExplosionParticle, ServerParticle, ServerQueuedParticle,
 };
-use sunrise_sim::lan::{Body, PlayerBodies, containers::within_range, guest::Guest, hub::Hub};
+use sunrise_sim::lan::{
+    Body, PlayerBodies,
+    containers::within_range,
+    guest::Guest,
+    hub::{Hub, levels::HubLevelId},
+};
 use sunrise_world::registry::BlockStateId;
 
 /// `PowderSnowBlock.entityInside`'s server roll. The branch and both float
@@ -88,6 +93,7 @@ pub(in crate::game::server_side) fn send_native_nearby(
 
 pub(in crate::game::server_side) fn send_soul_particle(
     host: &super::lan::LanHost,
+    level: HubLevelId,
     at: [f64; 3],
     velocity: [f64; 3],
     players: &impl PlayerBodies,
@@ -110,7 +116,7 @@ pub(in crate::game::server_side) fn send_soul_particle(
     });
     broadcast_guests(
         host.hub.guests.iter().filter(|g| {
-            if !host.hub.here(g) || !g.participates_online() {
+            if !host.hub.here(level, g) || !g.participates_online() {
                 return false;
             }
             let Some(position) = guest_at(players, g) else {
@@ -135,6 +141,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(host) = self.server.lan.as_ref() {
             send_snowflake_particle(
                 host,
+                lp.lv.hub_level(),
                 at,
                 velocity,
                 &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
@@ -145,6 +152,7 @@ impl crate::game::ServerGame<'_> {
 
 pub(in crate::game) fn send_snowflake_particle(
     host: &super::lan::LanHost,
+    level: HubLevelId,
     at: [f64; 3],
     velocity: [f64; 3],
     players: &impl PlayerBodies,
@@ -167,7 +175,7 @@ pub(in crate::game) fn send_snowflake_particle(
     });
     broadcast_guests(
         host.hub.guests.iter().filter(|g| {
-            if !host.hub.here(g) || !g.participates_online() {
+            if !host.hub.here(level, g) || !g.participates_online() {
                 return false;
             }
             let Some(position) = guest_at(players, g) else {
@@ -184,6 +192,7 @@ pub(in crate::game) fn send_snowflake_particle(
 
 pub(in crate::game::server_side) fn send_hub_level_particles(
     hub: &Hub,
+    level: HubLevelId,
     particle: &ServerParticle,
     at: [f64; 3],
     spread: [f64; 3],
@@ -207,7 +216,7 @@ pub(in crate::game::server_side) fn send_hub_level_particles(
     });
     broadcast_guests(
         hub.guests.iter().filter(|guest| {
-            if !hub.here(guest)
+            if !hub.here(level, guest)
                 || !guest.participates_online()
                 || sunrise_only && !guest.is_sunrise()
             {
@@ -251,7 +260,7 @@ impl crate::game::ServerGame<'_> {
         });
         broadcast_guests(
             host.hub.guests.iter().filter(|g| {
-                if !host.hub.here(g)
+                if !host.hub.here(lp.lv.hub_level(), g)
                     || !g.participates_online()
                     || (sunrise_only && !g.is_sunrise())
                 {
@@ -286,6 +295,7 @@ impl crate::game::ServerGame<'_> {
         };
         send_hub_level_particles(
             hub,
+            lp.lv.hub_level(),
             particle,
             at,
             spread,
@@ -650,7 +660,7 @@ impl crate::game::ServerGame<'_> {
         });
         if let Some(packet) = packet {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-            self.send_explosion(packet, &pushed, &players);
+            self.send_explosion(lp.lv.hub_level(), packet, &pushed, &players);
         }
     }
 
@@ -695,6 +705,7 @@ impl crate::game::ServerGame<'_> {
         });
         if let Some(packet) = packet {
             self.send_explosion(
+                lp.lv.hub_level(),
                 packet,
                 pushed,
                 &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
@@ -706,6 +717,7 @@ impl crate::game::ServerGame<'_> {
     /// `pushed` holds for them.
     pub(in crate::game::server_side) fn send_explosion(
         &self,
+        level: HubLevelId,
         mut packet: play::Explode,
         pushed: &[(u32, [f64; 3])],
         players: &impl PlayerBodies,
@@ -715,7 +727,7 @@ impl crate::game::ServerGame<'_> {
         };
         let center = packet.center;
         let plain = C::Explode(packet.clone()).encode();
-        for g in host.hub.guests.iter().filter(|g| host.hub.here(g)) {
+        for g in host.hub.guests.iter().filter(|g| host.hub.here(level, g)) {
             let Some(position) = guest_at(players, g) else {
                 continue;
             };
@@ -830,6 +842,11 @@ pub mod tests {
         );
     }
 
+    #[cfg(test)]
+    fn overworld(hub: &Hub) -> sunrise_sim::lan::hub::levels::HubLevelId {
+        hub.level_of("minecraft:overworld").unwrap()
+    }
+
     /// A hub whose `minecraft:particle_type` registry holds `particle_names`
     /// in registry order, plus a near guest at (5, 64, 5) and a far one at
     /// (100, 64, 100).
@@ -883,7 +900,6 @@ pub mod tests {
             hardcore: false,
             view_distance: 10,
             simulation_distance: 10,
-            dimension: "minecraft:overworld".into(),
             allow_flight: false,
             seed: 0,
             max_players: 20,
@@ -902,6 +918,7 @@ pub mod tests {
             ),
         );
 
+        hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         let mut slab = sunrise_sim::lan::TestSlab::new();
         let guest = |slab: &mut sunrise_sim::lan::TestSlab, conn, uuid, name: &str, at, tx| {
             let mut g = Guest::new(
@@ -1071,7 +1088,16 @@ pub mod tests {
         let options = ParticleOptions::typed(typed).unwrap();
         let server_particle = server_particle_from_options(&options, None).unwrap();
         let at = [1.0, 2.0, 3.0];
-        send_hub_level_particles(&hub, &server_particle, at, [0.25, 0.5, 1.0], 2.0, 2, &slab);
+        send_hub_level_particles(
+            &hub,
+            overworld(&hub),
+            &server_particle,
+            at,
+            [0.25, 0.5, 1.0],
+            2.0,
+            2,
+            &slab,
+        );
         assert!(vanilla.try_recv().is_err());
         let mut packet = level_particles(&sunrise);
         let Some(ParticleData::Mod {
@@ -1118,6 +1144,7 @@ pub mod tests {
 
         send_hub_level_particles(
             &hub,
+            overworld(&hub),
             &ServerParticle::simple(ParticleType::from_name("crit").unwrap()),
             at,
             [0.0; 3],
@@ -1156,7 +1183,16 @@ pub mod tests {
 
         let at = [0.0, 64.0, 0.0];
         let particle = ServerParticle::simple(ParticleType::from_name("crit").unwrap());
-        send_hub_level_particles(&hub, &particle, at, [0.2, 0.2, 0.2], 0.0, 15, &slab);
+        send_hub_level_particles(
+            &hub,
+            overworld(&hub),
+            &particle,
+            at,
+            [0.2, 0.2, 0.2],
+            0.0,
+            15,
+            &slab,
+        );
 
         assert!(
             rx_far.try_recv().is_err(),
@@ -1186,7 +1222,16 @@ pub mod tests {
         let source = PositionSource::Block([3, 64, -7]);
         let at = [1.25, 64.0, 3.75];
         let particle = ServerParticle::vibration(source, 14);
-        send_hub_level_particles(&hub, &particle, at, [0.0; 3], 0.0, 1, &slab);
+        send_hub_level_particles(
+            &hub,
+            overworld(&hub),
+            &particle,
+            at,
+            [0.0; 3],
+            0.0,
+            1,
+            &slab,
+        );
 
         assert!(rx_far.try_recv().is_err(), "only players within 32 blocks");
         let p = level_particles(&rx_near);
@@ -1211,7 +1256,16 @@ pub mod tests {
             y_offset: 1.15,
         };
         let particle = ServerParticle::vibration(source, 7);
-        send_hub_level_particles(&hub, &particle, at, [0.0; 3], 0.0, 1, &slab);
+        send_hub_level_particles(
+            &hub,
+            overworld(&hub),
+            &particle,
+            at,
+            [0.0; 3],
+            0.0,
+            1,
+            &slab,
+        );
         assert!(rx_far.try_recv().is_err(), "only players within 32 blocks");
         let p = level_particles(&rx_near);
         assert_eq!(p.count, 1);
@@ -1287,7 +1341,16 @@ pub mod tests {
 
         let at = [0.0, 64.0, 0.0];
         let particle = ServerParticle::colored(ParticleType::Flash, [1.0, 0.0, 0.0, 1.0]);
-        send_hub_level_particles(&hub, &particle, at, [0.0; 3], 0.0, 1, &slab);
+        send_hub_level_particles(
+            &hub,
+            overworld(&hub),
+            &particle,
+            at,
+            [0.0; 3],
+            0.0,
+            1,
+            &slab,
+        );
 
         assert!(rx_far.try_recv().is_err(), "only players within 32 blocks");
         let p = level_particles(&rx_near);
@@ -1419,7 +1482,7 @@ pub mod tests {
         .encode();
         {
             let _hold = sunrise_sim::lan::Holding::start();
-            send_soul_particle(&host, at, [0.1, 0.2, 0.3], &slab);
+            send_soul_particle(&host, overworld(&host.hub), at, [0.1, 0.2, 0.3], &slab);
             let held1 = host.hub.guests[0].sender.test_held_bodies();
             let held2 = host.hub.guests[1].sender.test_held_bodies();
             assert_eq!(held1.len(), 1);
@@ -1476,7 +1539,7 @@ pub mod tests {
         .encode();
         {
             let _hold = sunrise_sim::lan::Holding::start();
-            send_snowflake_particle(&host, at, [0.25, 0.05, -0.25], &slab);
+            send_snowflake_particle(&host, overworld(&host.hub), at, [0.25, 0.05, -0.25], &slab);
             let h1 = host.hub.guests[0].sender.test_held_bodies();
             let h2 = host.hub.guests[1].sender.test_held_bodies();
             let (Body::Shared(a), Body::Shared(b)) = (&h1[0], &h2[0]) else {
@@ -1504,6 +1567,7 @@ pub mod tests {
         let holding = sunrise_sim::lan::Holding::start();
         send_hub_level_particles(
             &host.hub,
+            overworld(&host.hub),
             &ServerParticle::simple(ParticleType::Crit),
             [5.0, 64.0, 5.0],
             [0.0; 3],

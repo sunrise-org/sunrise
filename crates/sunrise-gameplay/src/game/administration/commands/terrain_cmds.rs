@@ -304,7 +304,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if let Some(host) = self.server.lan.as_mut() {
-            host.hub.resend_biomes(&lp.common.lv.world, columns);
+            host.hub
+                .resend_biomes(lp.lv.hub_level(), &lp.common.lv.world, columns);
         }
     }
     /// Set the biome cell holding `pos` (a 4x4x4 cell, `QuartPos`) to the biome named `biome`

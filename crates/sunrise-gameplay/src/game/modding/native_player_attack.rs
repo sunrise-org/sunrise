@@ -112,7 +112,7 @@ impl ServerGame<'_> {
         else {
             return Err(AttackRefused::Stale);
         };
-        if from != to || !self.guest_in_place(gi) {
+        if from != to || !self.guest_in_place(lp, gi) {
             return Err(AttackRefused::OtherLevel);
         }
         if target.id() == me.id() {

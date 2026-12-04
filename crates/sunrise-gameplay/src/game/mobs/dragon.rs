@@ -1145,6 +1145,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         if let Some(h) = self.server.lan.as_ref() {
+            let level = lp.lv.hub_level();
             let records = crate::game::server_side::players::ServerPlayersRef::new(
                 &self.server.players,
                 &lp.common.pl,
@@ -1154,7 +1155,7 @@ impl crate::game::ServerGame<'_> {
                 .hub
                 .guests
                 .iter()
-                .filter(|g| h.hub.here(g) && g.loaded)
+                .filter(|g| h.hub.here(level, g) && g.loaded)
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
             {
                 let [x, y, z] = g.position();

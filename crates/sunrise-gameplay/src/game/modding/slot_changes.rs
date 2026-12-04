@@ -611,7 +611,7 @@ impl crate::game::ServerGame<'_> {
                     return;
                 };
                 let items = entity.items.clone();
-                self.record_block_slot_changed_seen(pos, &items);
+                self.record_block_slot_changed_seen(lp.lv.hub_level(), pos, &items);
             }
         }
     }
@@ -637,7 +637,12 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn record_block_slot_changed_seen(&mut self, pos: Pos, items: &[Option<ItemStack>]) {
+    fn record_block_slot_changed_seen(
+        &mut self,
+        level: sunrise_sim::lan::hub::levels::HubLevelId,
+        pos: Pos,
+        items: &[Option<ItemStack>],
+    ) {
         let viewers: Vec<(u32, usize)> = self
             .server
             .lan
@@ -648,7 +653,7 @@ impl crate::game::ServerGame<'_> {
                     .block_mod_menu_viewers(pos)
                     .iter()
                     .map(|&gi| &host.hub.guests[gi])
-                    .filter(|g| g.placed && host.hub.here(g))
+                    .filter(|g| g.placed && host.hub.here(level, g))
                     .filter_map(|g| {
                         let open = g.menu.as_ref()?;
                         let layout = open.mod_type?;
@@ -749,8 +754,9 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
+        let level = lp.lv.hub_level();
         let viewers = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
-            listening_block_menu_viewers(&host.hub.guests, |g| host.hub.here(g), pos)
+            listening_block_menu_viewers(&host.hub.guests, |g| host.hub.here(level, g), pos)
         });
         let Some(rep) = viewers
             .iter()
@@ -771,7 +777,7 @@ impl crate::game::ServerGame<'_> {
                 Some(fallback) => resized_items(&fallback, rep.layout.slots),
                 None if !rep.sent.is_empty() => resized_items(&rep.sent, rep.layout.slots),
                 None => {
-                    self.record_block_slot_changed_seen(pos, &after);
+                    self.record_block_slot_changed_seen(lp.lv.hub_level(), pos, &after);
                     return;
                 }
             },
