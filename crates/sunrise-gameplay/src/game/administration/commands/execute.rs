@@ -106,11 +106,12 @@ impl crate::game::ServerGame<'_> {
             cart: None,
         }
     }
-    /// The server as a source (function ticks and schedules,
-    /// `MinecraftServer.createCommandSourceStack`): the world spawn, in its level
-    /// (`findRespawnDimension`), whichever level is in place.
-    pub fn server_source(&self, lp: &crate::game::server_side::ServerTurn) -> Source {
-        let level = self.world_spawn_level();
+    /// The server as a source bound to an explicit level.
+    pub(in crate::game) fn server_source_in(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: Dim,
+    ) -> Source {
         Source {
             entity: None,
             pos: self.server_position(lp),
@@ -126,6 +127,12 @@ impl crate::game::ServerGame<'_> {
             block: None,
             cart: None,
         }
+    }
+    /// The server as a source (function ticks and schedules,
+    /// `MinecraftServer.createCommandSourceStack`): the world spawn, in its level
+    /// (`findRespawnDimension`), whichever level is in place.
+    pub fn server_source(&self, lp: &crate::game::server_side::ServerTurn) -> Source {
+        self.server_source_in(lp, self.world_spawn_level())
     }
     /// Server-side `Entity.getEyeHeight`: reads server guest state, entity tables, and saved interaction height.
     pub(in crate::game) fn server_target_eye_height(

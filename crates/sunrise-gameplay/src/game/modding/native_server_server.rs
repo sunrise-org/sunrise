@@ -692,15 +692,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let ran = self.as_console_in_spawn_level(lp, |game, lp| {
-            let previous = game
-                .server
-                .command_source
-                .replace(super::commands::execute::Source {
-                    silent: false,
-                    ..game.server_source(lp)
-                });
             game.run_command(lp, line);
-            game.server.command_source = previous;
         });
         if let Err(why) = ran {
             log::warn!("console line refused: {why}");

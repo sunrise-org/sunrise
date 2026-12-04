@@ -339,19 +339,18 @@ impl ServerGame<'_> {
                     let earlier = self.common.adv.announced.len();
                     self.server.cmds.0.broadcast_announced = earlier;
                     self.harness_owner(lp, |g, lp| {
-                        let previous = g.server.command_source.clone();
+                        let cmd = command.strip_prefix('/').unwrap_or(command);
                         if op["source"].as_str() == Some("console") {
-                            // Actual server source; permission-only `as_console`
-                            // otherwise keeps the connected owner's entity.
-                            g.server.command_source = Some(super::commands::execute::Source {
+                            let source = super::commands::execute::Source {
                                 silent: false,
-                                ..g.server_source(lp)
+                                ..g.server_source_in(lp, lp.common.lv.dim())
+                            };
+                            g.with_command_source(source, |g| {
+                                g.as_console(lp, |g, lp| g.run_command(lp, cmd));
                             });
+                        } else {
+                            g.as_console(lp, |g, lp| g.run_command(lp, cmd));
                         }
-                        g.as_console(lp, |g, lp| {
-                            g.run_command(lp, command.strip_prefix('/').unwrap_or(command))
-                        });
-                        g.server.command_source = previous;
                         Ok(())
                     })?;
                     // What the command's own `broadcastChanges` earned is announced

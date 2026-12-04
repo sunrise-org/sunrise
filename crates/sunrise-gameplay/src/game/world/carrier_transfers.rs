@@ -996,11 +996,7 @@ impl ServerGame<'_> {
             Ok(sunrise_sim::save::carrier::Opened::NeverUsed) => return Ok(()),
             Err(error) => return Err(format!("world load refused: {error}").into()),
         };
-        // Recovery enters the operation's own dimension and no other: a
-        // transfer in the Nether recovers in the Nether even when the
-        // world opens in the Overworld with the Nether not parked -
-        // the scope opens an unheld level on demand. A dimension id
-        // the world cannot hold at all refuses the load.
+        // Recovery enters the operation's own dimension on demand and refuses unknown dimension ids.
         let target = match dimension.as_str() {
             "minecraft:overworld" => sunrise_gameplay_common::game::Dim::Overworld,
             "minecraft:the_nether" => sunrise_gameplay_common::game::Dim::Nether,

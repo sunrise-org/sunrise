@@ -779,6 +779,28 @@ impl crate::game::ServerGame<'_> {
             ..s
         })
     }
+    /// Run `f` with `source` installed as `command_source`, restoring the prior source on return or unwind.
+    pub(in crate::game) fn with_command_source<T>(
+        &mut self,
+        source: Source,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        struct CommandSourceGuard<'a, 'g> {
+            game: &'a mut crate::game::ServerGame<'g>,
+            previous: Option<Source>,
+        }
+        impl Drop for CommandSourceGuard<'_, '_> {
+            fn drop(&mut self) {
+                self.game.server.command_source = self.previous.take();
+            }
+        }
+        let previous = self.server.command_source.replace(source);
+        let guard = CommandSourceGuard {
+            game: self,
+            previous,
+        };
+        f(guard.game)
+    }
     /// Evaluate `f` with `source` as the command source, in a scope of its level (`CommandSourceStack.getLevel`).
     pub fn with_source<T>(
         &mut self,
@@ -787,9 +809,7 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> std::result::Result<T, SourceRefused> {
         let dimension = source.dimension;
-        let previous = self.server.command_source.replace(source);
-        let out = self.run_in_level_opening(lp, dimension, f);
-        self.server.command_source = previous;
+        let out = self.with_command_source(source, |g| g.run_in_level_opening(lp, dimension, f));
         out.map_err(|e| {
             log::error!("could not open {}: {e}", dimension.id());
             SourceRefused { dimension }
@@ -871,3 +891,78 @@ pub mod score_condition_tests {
 }
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
+
+#[cfg(test)]
+mod source_scope_tests {
+    use super::*;
+    use crate::game::native_entity_refs::tests::with_game;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    #[test]
+    #[ignore = "daily"]
+    fn console_overworld_fallback_runs_nested_execute_without_reopening_closed_spawn_level() {
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                game.common.level.world_spawn_dimension = Some("minecraft:the_nether".into());
+                assert!(game.server.levels.0.slot(Dim::Nether).is_none());
+                let ran = game
+                    .as_console_in_spawn_level(lp, |g, lp| {
+                        assert_eq!(lp.common.lv.dim(), Dim::Overworld);
+                        let src = g.server.command_source.as_ref().expect("console source");
+                        assert_eq!(src.dimension, Dim::Overworld);
+                        assert_eq!(src.origin_dimension, Dim::Overworld);
+                        g.run_command(lp, "execute run seed")
+                    })
+                    .expect("console falls back to Overworld");
+                assert!(ran);
+                assert!(
+                    game.server.levels.0.slot(Dim::Nether).is_none(),
+                    "nested execute must not reopen closed spawn level"
+                );
+                let native = game.run_console_command(lp, "execute run seed", None);
+                assert!(native.success);
+                assert!(
+                    game.server.levels.0.slot(Dim::Nether).is_none(),
+                    "native console must not reopen closed spawn level"
+                );
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn with_source_restores_outer_source_and_level_on_unwind() {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let outer = Source {
+                    pos: [1.0, 2.0, 3.0],
+                    ..game.server_source_in(lp, Dim::Overworld)
+                };
+                game.server.command_source = Some(outer.clone());
+                let inner = Source {
+                    pos: [9.0, 8.0, 7.0],
+                    ..game.server_source_in(lp, Dim::Nether)
+                };
+                let panicked = catch_unwind(AssertUnwindSafe(|| {
+                    let _ = game.with_source(lp, inner, |g, lp| {
+                        assert_eq!(lp.common.lv.dim(), Dim::Nether);
+                        assert_eq!(
+                            g.server.command_source.as_ref().map(|s| s.dimension),
+                            Some(Dim::Nether)
+                        );
+                        panic!("inner command boom");
+                    });
+                }));
+                assert!(panicked.is_err());
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
+                let restored = game
+                    .server
+                    .command_source
+                    .as_ref()
+                    .expect("outer source restored");
+                assert_eq!(restored.dimension, outer.dimension);
+                assert_eq!(restored.pos, outer.pos);
+            });
+        });
+    }
+}

@@ -118,13 +118,17 @@ impl ServerGame<'_> {
         let outer_chat = self.server.chat_capture.take();
         let success = self
             .as_console_in_spawn_level(lp, |g, lp| {
+                let base = g
+                    .server
+                    .command_source
+                    .clone()
+                    .unwrap_or_else(|| g.server_source_in(lp, lp.common.lv.dim()));
                 let source = Source {
                     silent,
                     native_output: Some(sink),
-                    ..g.server_source(lp)
+                    ..base
                 };
-                g.server.command_source = Some(source);
-                g.run_command(lp, line)
+                g.with_command_source(source, |g| g.run_command(lp, line))
             })
             .unwrap_or_else(|why| {
                 log::warn!("console line refused: {why}");

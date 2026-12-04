@@ -1,5 +1,7 @@
 # Daily rows for level-state swap and real-locator tests (require prepared resources).
 # PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+sunrise-gameplay game::server_side::commands_server::execute::source_scope_tests::console_overworld_fallback_runs_nested_execute_without_reopening_closed_spawn_level lib daily resources
+sunrise-gameplay game::server_side::commands_server::execute::source_scope_tests::with_source_restores_outer_source_and_level_on_unwind lib daily resources
 sunrise-gameplay game::server_side::levels::tests::a_panic_at_depth_two_restores_the_root_and_every_pin lib daily resources
 sunrise-gameplay game::server_side::levels::tests::a_stale_id_after_close_is_not_the_next_occupant lib daily resources
 sunrise-gameplay game::server_side::levels::tests::begin_on_a_stale_or_shell_id_changes_nothing lib daily resources

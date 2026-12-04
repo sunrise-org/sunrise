@@ -1891,12 +1891,9 @@ impl crate::game::ServerGame<'_> {
         let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             let source = super::commands::execute::Source {
                 silent: false,
-                ..g.server_source(lp)
+                ..g.server_source_in(lp, lp.common.lv.dim())
             };
-            let outer = g.server.command_source.replace(source);
-            let out = g.as_console(lp, f);
-            g.server.command_source = outer;
-            out
+            g.with_command_source(source, |g| g.as_console(lp, f))
         };
         let Some(spawn) = console_level(lp.common.lv.dim(), self.world_spawn_level()) else {
             return Ok(body(self, lp));

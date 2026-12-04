@@ -196,7 +196,7 @@ impl crate::game::ServerGame<'_> {
     /// and End credits return (`was_death = false`).
     ///
     /// Expects old-player removal/menu-close work to have completed against the old state
-    /// and the destination level to be open (`self.enter_level`). Copies eligible
+    /// and the destination level to be open (`run_in_level_opening`). Copies eligible
     /// attachments into a fresh replacement map unconditionally, retains the old player
     /// when `player_clone` is listened, assigns the replacement's destination dimension
     /// without placing it, reinitializes the replacement `ServerPlayer`, and dispatches
