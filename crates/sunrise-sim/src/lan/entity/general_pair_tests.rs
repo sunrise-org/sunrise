@@ -160,9 +160,15 @@ fn pass(level: &mut Entities, clients: &mut [Client], at: &[[f64; 3]], states: &
         })
         .collect();
     let refs: Vec<&EntityState> = states.iter().collect();
-    level.tick(&refs, &Riding::default(), &mut viewers, None, |kind| {
-        kind.starts_with("minecraft:").then_some(5)
-    });
+    level.tick_with_context(
+        &refs,
+        &Riding::default(),
+        &[],
+        &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+        &mut viewers,
+        None,
+        |kind| kind.starts_with("minecraft:").then_some(5),
+    );
     drop(viewers);
     for (c, out) in clients.iter_mut().zip(outs) {
         c.sent.push(out);

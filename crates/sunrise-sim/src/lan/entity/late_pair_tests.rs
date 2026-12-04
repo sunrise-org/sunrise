@@ -47,6 +47,7 @@ fn late_pairing_does_not_duplicate_or_spend_the_next_arrow_update() {
     level.pair_after_tick(
         std::slice::from_ref(&e),
         &riding,
+        &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
         &mut viewers,
         None,
         |_| Some(0),
@@ -67,6 +68,7 @@ fn late_pairing_does_not_duplicate_or_spend_the_next_arrow_update() {
     level.pair_after_tick(
         std::slice::from_ref(&e),
         &riding,
+        &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
         &mut viewers,
         None,
         |_| Some(0),
@@ -134,9 +136,14 @@ fn late_pairing_keeps_chunk_range_and_own_entity_filters() {
             out: &mut out,
         }];
         level.tick(&[], &Riding::default(), &mut viewers, None, |_| Some(0));
-        level.pair_after_tick(&[trident()], &Riding::default(), &mut viewers, None, |_| {
-            Some(0)
-        });
+        level.pair_after_tick(
+            &[trident()],
+            &Riding::default(),
+            &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+            &mut viewers,
+            None,
+            |_| Some(0),
+        );
         assert_eq!(
             viewers[0].tracker.is_tracking(37),
             expected,
@@ -186,7 +193,14 @@ fn a_vehicle_uses_a_later_passengers_range_in_the_same_late_batch() {
         let mut riding = Riding::default();
         riding.add(37, 38);
         level.tick(&[], &riding, &mut viewers, None, |_| Some(0));
-        level.pair_after_tick(&entities, &riding, &mut viewers, None, |_| Some(0));
+        level.pair_after_tick(
+            &entities,
+            &riding,
+            &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+            &mut viewers,
+            None,
+            |_| Some(0),
+        );
         // Outside the boat's 128 blocks, inside its ghast passenger's 160.
         assert!(viewers[0].tracker.is_tracking(37));
         assert!(viewers[0].tracker.is_tracking(38));

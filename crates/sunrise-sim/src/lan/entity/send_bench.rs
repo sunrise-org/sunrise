@@ -87,16 +87,38 @@ impl Scene {
             })
             .collect();
         let riding = Riding::default();
+        let codec_context = sunrise_mod_runtime::attachments::SharedCodecContext::empty();
         let started = Instant::now();
         if !send_only {
-            self.level
-                .tick(&refs, &riding, &mut viewers, None, |_| Some(5));
+            self.level.tick_with_context(
+                &refs,
+                &riding,
+                &[],
+                &codec_context,
+                &mut viewers,
+                None,
+                |_| Some(5),
+            );
         } else if self.level.send_apart_always == Some(true) {
-            self.level
-                .send_on_threads(&refs, &riding, &mut viewers, &self.active, None);
+            self.level.send_on_threads(
+                &refs,
+                &riding,
+                &[],
+                &codec_context,
+                &mut viewers,
+                &self.active,
+                None,
+            );
         } else {
-            self.level
-                .send_in_order(&refs, &riding, &mut viewers, &self.active, None);
+            self.level.send_in_order(
+                &refs,
+                &riding,
+                &[],
+                &codec_context,
+                &mut viewers,
+                &self.active,
+                None,
+            );
         }
         started.elapsed()
     }

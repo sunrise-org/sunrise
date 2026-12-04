@@ -157,9 +157,15 @@ mod tests {
             tracker,
             out: &mut out,
         }];
-        level.tick(&entities, &Riding::default(), &mut viewer, None, |_| {
-            Some(1)
-        });
+        level.tick_with_context(
+            &entities,
+            &Riding::default(),
+            &[],
+            &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+            &mut viewer,
+            None,
+            |_| Some(1),
+        );
     }
 
     /// Immersive Portals' rule, from the area and not the player's place: a zombie (tracked 8
@@ -202,9 +208,15 @@ mod tests {
             tracker: &mut tracker,
             out: &mut out,
         }];
-        level.tick(&entities, &Riding::default(), &mut viewer, None, |_| {
-            Some(1)
-        });
+        level.tick_with_context(
+            &entities,
+            &Riding::default(),
+            &[],
+            &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+            &mut viewer,
+            None,
+            |_| Some(1),
+        );
         assert!(tracker.is_tracking(1) && tracker.is_tracking(3));
         assert!(!tracker.is_tracking(2));
     }

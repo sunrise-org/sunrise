@@ -141,8 +141,10 @@ impl EntityState {
     pub fn reset(&mut self, id: i32, uuid: u128, kind: &str) {
         self.id = id;
         self.uuid = uuid;
-        self.kind.clear();
-        self.kind.push_str(kind);
+        if self.kind != kind {
+            self.kind.clear();
+            self.kind.push_str(kind);
+        }
         self.position = [0.0; 3];
         (self.yaw, self.pitch, self.head_yaw) = (0.0, 0.0, 0.0);
         self.on_ground = false;
@@ -1254,14 +1256,6 @@ pub struct Entities {
     /// `entity-broadcast-range-percentage` (None: 100), which scales every
     /// type's tracking range (MinecraftServer.getScaledTrackingDistance).
     pub range_percent: Option<i32>,
-    /// ServerLevel.tick runs ChunkMap.tick after the block ticks, the raids
-    /// and ServerChunkCache.tickChunks' spawning and thunder, and before the
-    /// entities: an entity that joined the level by then (ids in these
-    /// ranges, each from after its first number up to its second; a player
-    /// aside) has its first update in the pass that pairs it, before it
-    /// moves. One the entities' own ticks added waits for the next pass, as
-    /// vanilla's waits for the next tick.
-    pub synced: Vec<(i32, i32)>,
     states: slab::ServerEntities,
     /// The level tick, stamped on every entity still in the level.
     tick: u32,
@@ -1276,6 +1270,10 @@ pub struct Entities {
     /// that moved checks only the chunks within its view distance.
     chunk_members: Vec<Vec<u32>>,
     flags: Vec<Vec<u8>>,
+    /// Per-viewer newly paired entity indices collected during the sweep, kept between ticks.
+    starts: Vec<Vec<usize>>,
+    /// Entities with updates or new pairings this tick, kept between ticks.
+    active: Vec<usize>,
     /// Whether a client starts tracking each entity this tick.
     pairs: Vec<bool>,
     /// The entities that appeared or moved to another section this tick
@@ -1294,9 +1292,6 @@ pub struct Entities {
     /// Tests: force the send strategy.
     #[cfg(test)]
     send_apart_always: Option<bool>,
-    /// Context passed to persistence and sync attachment codecs when
-    /// projecting initial synced attachments during entity pairing.
-    pub attachment_codec_context: sunrise_mod_runtime::attachments::SharedCodecContext,
 }
 
 /// The isolated send benchmark regresses at 120 viewers, but consistently improves
@@ -1606,11 +1601,14 @@ impl Entities {
         &mut self,
         entities: &[EntityState],
         riding: &Riding,
+        codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
         attachments: Option<&InitialAttachmentLookup<'_>>,
         mut kind: impl FnMut(&str) -> Option<i32>,
     ) {
-        let project = capture_attachment_projection(self.attachment_codec_context.clone(), true);
+        let project = (attachments.is_some()
+            && viewers.iter().any(|v| v.attachment_sender.is_some()))
+        .then(|| capture_attachment_projection(codec_context.clone(), true));
         for e in entities {
             if self.states.contains_key(&e.id) {
                 continue;
@@ -1666,8 +1664,10 @@ impl Entities {
                 let Some(bodies) = built else {
                     continue;
                 };
-                if v.attachment_sender.is_some() {
-                    bodies.prepare_attachments(e, attachments, &project);
+                if let Some(project) = &project
+                    && v.attachment_sender.is_some()
+                {
+                    bodies.prepare_attachments(e, attachments, project);
                 }
                 let attachment_sync_from = bodies.write_to(v);
                 v.tracker.seen.insert(e.id, Arc::clone(&s.tracked));
@@ -1748,6 +1748,17 @@ impl Entities {
         }
     }
 
+    #[cfg(test)]
+    pub(in crate::lan) fn active_capacity(&self) -> usize {
+        self.active.capacity()
+    }
+
+    #[cfg(test)]
+    pub(in crate::lan) fn reset_scratch_for_test(&mut self) {
+        self.active = Vec::new();
+        self.starts = Vec::new();
+    }
+
     /// One tick of ChunkMap.tick for the entities in the level now and the
     /// clients in it: each client first loses the entities that left its
     /// range or the level (one ClientboundRemoveEntitiesPacket), then each
@@ -1758,6 +1769,31 @@ impl Entities {
         &mut self,
         entities: &[&EntityState],
         riding: &Riding,
+        viewers: &mut [Viewer],
+        attachments: Option<&InitialAttachmentLookup<'_>>,
+        kind: impl FnMut(&str) -> Option<i32>,
+    ) {
+        self.tick_with_context(
+            entities,
+            riding,
+            &[],
+            &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+            viewers,
+            attachments,
+            kind,
+        );
+    }
+
+    /// [`Self::tick`] with borrowed `synced` id ranges (entities added before
+    /// `ChunkMap.tick` whose first update rides along with their pairing) and
+    /// `codec_context` for initial attachment sync projection.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick_with_context(
+        &mut self,
+        entities: &[&EntityState],
+        riding: &Riding,
+        synced: &[(i32, i32)],
+        codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
         attachments: Option<&InitialAttachmentLookup<'_>>,
         mut kind: impl FnMut(&str) -> Option<i32>,
@@ -1885,7 +1921,8 @@ impl Entities {
         // player's packets keep their order, as vanilla's do.
         let mut flags = std::mem::take(&mut self.flags);
         flags.resize_with(viewers.len(), Vec::new);
-        let mut starts: Vec<Vec<usize>> = vec![Vec::new(); viewers.len()];
+        let mut starts = std::mem::take(&mut self.starts);
+        starts.resize_with(viewers.len(), Vec::new);
         let mut players: Vec<(&mut Viewer, &mut Vec<u8>, &mut Vec<usize>)> = viewers
             .iter_mut()
             .zip(&mut flags)
@@ -1902,10 +1939,13 @@ impl Entities {
                 &self.moved,
             );
             crate::parallel::par_chunks_mut(&mut players, 16, |players| {
+                let mut held = Vec::new();
                 for (v, flags, starts) in players {
                     flags.clear();
-                    let mut held = vec![0; chunks.len()];
-                    let (chunks, held) = (&**chunks, &mut held);
+                    starts.clear();
+                    held.clear();
+                    held.resize(chunks.len(), 0);
+                    let (chunks, held) = (&**chunks, held.as_mut_slice());
                     let mut kept = 0;
                     let room = sunrise_protocol::viewed_levels::MAX_ENTITIES;
                     // A client that moved (ChunkMap.move), or whose own entity
@@ -2046,18 +2086,36 @@ impl Entities {
                 self.pairs[index] = true;
             }
         }
-        // The entities with something to send or someone to pair with: an unchanged leash
-        // is all the pass below would do with the rest, which is nothing.
-        let active: Vec<usize> = (0..self.probes.len())
-            .filter(|&index| !self.quiet[index] || self.pairs[index])
-            .collect();
+        self.starts = starts;
+        let mut active = std::mem::take(&mut self.active);
+        active.clear();
+        active.extend(
+            (0..self.probes.len()).filter(|&index| !self.quiet[index] || self.pairs[index]),
+        );
         laps.lap("lan_track_visibility");
         if self.send_apart(viewers.len(), active.len()) {
-            self.send_on_threads(entities, riding, viewers, &active, attachments);
+            self.send_on_threads(
+                entities,
+                riding,
+                synced,
+                codec_context,
+                viewers,
+                &active,
+                attachments,
+            );
         } else {
-            self.send_in_order(entities, riding, viewers, &active, attachments);
+            self.send_in_order(
+                entities,
+                riding,
+                synced,
+                codec_context,
+                viewers,
+                &active,
+                attachments,
+            );
             laps.lap("lan_track_diff_encode_fanout");
         }
+        self.active = active;
         // ChunkMap.removeEntity for the ones no longer in the level.
         if self.states.len() > stamped {
             self.states.retain(|s| s.seen == now);
@@ -2076,15 +2134,20 @@ impl Entities {
 
     /// The send pass of [`Self::tick`], one entity after the other: its changes made once and
     /// sent to every client tracking it, and the clients that start tracking it paired with it.
+    #[allow(clippy::too_many_arguments)]
     fn send_in_order(
         &mut self,
         entities: &[&EntityState],
         riding: &Riding,
+        synced_ranges: &[(i32, i32)],
+        codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
         active: &[usize],
         attachments: Option<&InitialAttachmentLookup<'_>>,
     ) {
-        let project = capture_attachment_projection(self.attachment_codec_context.clone(), true);
+        let project = (attachments.is_some()
+            && viewers.iter().any(|v| v.attachment_sender.is_some()))
+        .then(|| capture_attachment_projection(codec_context.clone(), true));
         for &index in active {
             let e = entities[self.probes[index].input as usize];
             let s = self.states.at_mut(self.states.slot_of_index(index));
@@ -2096,8 +2159,7 @@ impl Entities {
             let synced = s.added
                 && e.kind != "minecraft:player"
                 && !s.arrow
-                && self
-                    .synced
+                && synced_ranges
                     .iter()
                     .any(|&(after, through)| e.id > after && e.id <= through);
             if !s.added || synced {
@@ -2137,8 +2199,10 @@ impl Entities {
                             .then(|| PairingBodies::of(&packets))
                     })
                 {
-                    if v.attachment_sender.is_some() {
-                        bodies.prepare_attachments(e, attachments, &project);
+                    if let Some(project) = &project
+                        && v.attachment_sender.is_some()
+                    {
+                        bodies.prepare_attachments(e, attachments, project);
                     }
                     let attachment_sync_from = bodies.write_to(v);
                     // The bundle ends here: its changes follow (sendChanges), after
@@ -2173,10 +2237,13 @@ impl Entities {
     /// order for each client: each entity's packets made and encoded once (an entity's state
     /// is its own), then each client's packets, entity by entity (a client's list and tracker
     /// are its own).
+    #[allow(clippy::too_many_arguments)]
     fn send_on_threads(
         &mut self,
         entities: &[&EntityState],
         riding: &Riding,
+        synced_ranges: &[(i32, i32)],
+        codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
         active: &[usize],
         attachments: Option<&InitialAttachmentLookup<'_>>,
@@ -2193,10 +2260,8 @@ impl Entities {
             states,
             pairs,
             is_moved,
-            synced: synced_ranges,
             flags,
             probes,
-            attachment_codec_context,
             ..
         } = self;
         let mut laps = crate::spans::laps();
@@ -2212,7 +2277,7 @@ impl Entities {
                 synced: false,
             })
             .collect();
-        let (pairs, is_moved, synced_ranges) = (&*pairs, &*is_moved, &*synced_ranges);
+        let (pairs, is_moved) = (&*pairs, &*is_moved);
         sunrise_threads::par_chunks_mut(&mut made, 64, |part| {
             let mut packets = Vec::new();
             for m in part {
@@ -2251,7 +2316,7 @@ impl Entities {
         // Only a new, eligible negotiated tracker causes an encode. Mod codecs
         // run on the server owner; parallel packet assembly consumes only bytes.
         if attachments.is_some() && viewers.iter().any(|v| v.attachment_sender.is_some()) {
-            let project = capture_attachment_projection(attachment_codec_context.clone(), true);
+            let project = capture_attachment_projection(codec_context.clone(), true);
             for m in &made {
                 if let (Some(pairing), Some(kind)) = (&m.pairing, m.state.kind)
                     && viewers.iter().zip(&*flags).any(|(v, flags)| {
@@ -2493,7 +2558,6 @@ mod tests {
                 let moved: Vec<bool> = (0..players).map(|_| tick == 0 || next(2) == 0).collect();
                 for side in 0..2 {
                     let level_side = &mut both[side];
-                    level_side.synced.clone_from(&synced);
                     for out in &mut outs[side] {
                         out.clear();
                     }
@@ -2518,7 +2582,15 @@ mod tests {
                             out,
                         })
                         .collect();
-                    level_side.tick(&refs, &Riding::default(), &mut viewers, None, |_| Some(5));
+                    level_side.tick_with_context(
+                        &refs,
+                        &Riding::default(),
+                        &synced,
+                        &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+                        &mut viewers,
+                        None,
+                        |_| Some(5),
+                    );
                 }
                 let events = |trackers: &mut Vec<Tracker>| -> Vec<Vec<(bool, i32)>> {
                     trackers
@@ -3215,11 +3287,28 @@ mod tests {
             }
         }
         fn tick(&mut self, level: &mut Entities, entities: &[&EntityState]) {
-            self.tick_with_attachments(level, entities, None);
+            self.tick_with_context(level, &[], entities, None);
+        }
+        fn tick_synced(
+            &mut self,
+            level: &mut Entities,
+            synced: &[(i32, i32)],
+            entities: &[&EntityState],
+        ) {
+            self.tick_with_context(level, synced, entities, None);
         }
         fn tick_with_attachments(
             &mut self,
             level: &mut Entities,
+            entities: &[&EntityState],
+            attachments: Option<&InitialAttachmentLookup<'_>>,
+        ) {
+            self.tick_with_context(level, &[], entities, attachments);
+        }
+        fn tick_with_context(
+            &mut self,
+            level: &mut Entities,
+            synced: &[(i32, i32)],
             entities: &[&EntityState],
             attachments: Option<&InitialAttachmentLookup<'_>>,
         ) {
@@ -3262,9 +3351,11 @@ mod tests {
                     out: o1,
                 },
             ];
-            level.tick(
+            level.tick_with_context(
                 entities,
                 &Riding::default(),
+                synced,
+                &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
                 &mut viewers,
                 attachments,
                 |_| Some(100),
@@ -3330,6 +3421,7 @@ mod tests {
                 level.pair_after_tick(
                     &[marker.clone(), general.clone(), next.clone()],
                     &riding,
+                    &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
                     &mut viewer,
                     None,
                     |_| Some(100),
@@ -3637,16 +3729,13 @@ mod tests {
             )))
         };
         let passes = |synced: Vec<(i32, i32)>| {
-            let mut level = Entities {
-                synced,
-                ..Entities::default()
-            };
+            let mut level = Entities::default();
             let mut c = Clients::new();
-            c.tick(&mut level, &[&sand]);
+            c.tick_synced(&mut level, &synced, &[&sand]);
             let paired = c.out[0][3..].to_vec();
             let mut fallen = sand.clone();
             fallen.position[1] -= 0.04;
-            c.tick(&mut level, &[&fallen]);
+            c.tick_synced(&mut level, &synced, &[&fallen]);
             (paired, c.out[0].clone())
         };
         // Updated in place as it was paired; its fall waits for tick 20.
@@ -3666,10 +3755,8 @@ mod tests {
     /// !this.firstTick guard and triggering the shake animation.
     #[test]
     fn fresh_arrow_pairs_as_joined_and_defers_in_ground_update_to_next_tick() {
-        let mut level = Entities {
-            synced: vec![(i32::MIN, 7)],
-            ..Entities::default()
-        };
+        let mut level = Entities::default();
+        let synced = [(i32::MIN, 7)];
         let mut c = Clients::new();
         let mut joined = state(0.0);
         joined.kind = "minecraft:arrow".into();
@@ -3686,9 +3773,8 @@ mod tests {
             vec![(8, serializer::BYTE, Value::Byte(0))]
         );
 
-        // Tick 0: arrow is paired. Because it's an arrow, send_changes does not run on tick 0
-        // even though level.synced contains its id.
-        c.tick(&mut level, &entities);
+        // Tick 0: arrows defer send_changes even when synced contains their id.
+        c.tick_synced(&mut level, &synced, &entities);
         let in_ground_true = body(play::Clientbound::SetEntityData(SetEntityData {
             id: 7,
             values: vec![(8, serializer::BYTE, Value::Byte(1))],
@@ -3697,7 +3783,7 @@ mod tests {
 
         // Tick 1: arrow is in the wall (IN_GROUND = true).
         let next_entities = vec![&stuck];
-        c.tick(&mut level, &next_entities);
+        c.tick_synced(&mut level, &synced, &next_entities);
 
         // Tick 1 sends SetEntityData with IN_GROUND=true.
         assert!(c.out[0].contains(&in_ground_true), "{:?}", c.out[0]);
@@ -4224,6 +4310,7 @@ mod tests {
         level.pair_after_tick(
             &[e_small, e_oversized],
             &Riding::default(),
+            &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
             &mut viewers,
             Some(&lookup),
             |_| Some(100),

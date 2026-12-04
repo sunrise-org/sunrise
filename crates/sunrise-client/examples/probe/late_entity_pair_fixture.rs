@@ -76,6 +76,7 @@ pub fn main() -> Result<()> {
                 level.pair_after_tick(
                     std::slice::from_ref(&e),
                     &riding,
+                    &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
                     &mut viewers,
                     None,
                     |_| Some(kind),

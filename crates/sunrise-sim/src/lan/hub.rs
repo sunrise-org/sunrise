@@ -531,6 +531,10 @@ pub struct Hub {
     pub synced: Vec<(i32, i32)>,
     /// What one tick of entity tracking sends each guest, kept between ticks.
     entity_out: Vec<Vec<super::Body>>,
+    /// Guest row indices placed in the level during entity tracking, kept between ticks.
+    track_placed: Vec<usize>,
+    /// Guest entity states built during entity tracking, reused across ticks.
+    track_guest_states: super::entity::States,
     /// Server mods' commands, a root in the commands report's format, sent
     /// after vanilla's; the key the game last set them for.
     mod_commands: (serde_json::Value, Option<u64>),
@@ -1069,6 +1073,8 @@ impl Hub {
             entity_types: Default::default(),
             synced: Vec::new(),
             entity_out: Vec::new(),
+            track_placed: Vec::new(),
+            track_guest_states: Default::default(),
             mod_commands: (serde_json::Value::Null, None),
             selector_tokens: Vec::new(),
             native_menu_events: Vec::new(),
@@ -2944,6 +2950,119 @@ impl Hub {
         }
     }
 
+    fn push_player_effect_meta(
+        &self,
+        _g: &Guest,
+        progress: ProgressPartsRef<'_>,
+        modified: bool,
+        out: &mut Vec<(u8, i32, Value)>,
+    ) {
+        if modified {
+            if let Some(m) = progress.data.modified_effect_particles.as_ref() {
+                out.extend(m.meta.iter().cloned());
+            }
+        } else if !progress.effects.list.is_empty() {
+            let (particles, ambient) = crate::effects::effect_particles(
+                progress.effects.list.iter().map(EffectInstance::shown),
+            );
+            let particles: Vec<_> = particles
+                .iter()
+                .filter_map(|p| self.particle(p, None))
+                .collect();
+            if !particles.is_empty() {
+                out.push((
+                    10,
+                    serializer::PARTICLES,
+                    Value::Particles(particles.into()),
+                ));
+            }
+            if ambient {
+                out.push((11, serializer::BOOLEAN, Value::Bool(true)));
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fill_player_state(
+        &self,
+        state: &mut EntityState,
+        position: [f64; 3],
+        rot: (f32, f32, f32),
+        on_ground: bool,
+        flags: (bool, bool, bool),
+        body: BodyFlags,
+        living_flags: i8,
+        bed: Option<[i32; 3]>,
+        info: &ClientInformation,
+        health: f32,
+    ) {
+        let (sneaking, sprinting, sleeping) = flags;
+        let shared = shared_flags(sneaking, sprinting, &body);
+        // Entity.DATA_POSE: body's updatePlayerPose, or desired_pose before the body exists.
+        let pose = body
+            .pose
+            .unwrap_or_else(|| {
+                crate::pose::desired_pose(
+                    state.id,
+                    crate::pose::PoseFlags {
+                        sleeping,
+                        swimming: body.swimming,
+                        fall_flying: body.gliding,
+                        auto_spin_attack: body.spin_attack,
+                        shift_key_down: sneaking,
+                        flying: body.flying,
+                    },
+                )
+            })
+            .id();
+        state.position = position;
+        state.yaw = rot.0;
+        state.pitch = rot.1;
+        state.head_yaw = rot.2;
+        state.on_ground = on_ground;
+        if shared != 0 {
+            state.meta.push((0, serializer::BYTE, Value::Byte(shared)));
+        }
+        if pose != 0 {
+            state.meta.push((6, serializer::POSE, Value::Id(pose)));
+        }
+        // Always present so stopping item use registers as a change back to 0.
+        state
+            .meta
+            .push((8, serializer::BYTE, Value::Byte(living_flags)));
+        // LivingEntity.SLEEPING_POS for clients that draw the player lying in bed.
+        if let Some(bed) = bed.filter(|_| sleeping) {
+            state
+                .meta
+                .push((14, serializer::OPTIONAL_BLOCK_POS, Value::OptPos(Some(bed))));
+        }
+        if (health - 1.0).abs() > f32::EPSILON && health != 20.0 {
+            state
+                .meta
+                .push((9, serializer::FLOAT, Value::Float(health)));
+        }
+        // The effect swirls go back to none.
+        state.defaults.push((
+            10,
+            serializer::PARTICLES,
+            Value::Particles(Particles::new()),
+        ));
+        state
+            .defaults
+            .push((11, serializer::BOOLEAN, Value::Bool(false)));
+        // ServerPlayer.updateOptions takes both the arm and skin layers from ClientInformation.
+        avatar_main_arm_meta(info.main_hand == 0, &mut state.meta, &mut state.defaults);
+        if info.model_customisation != 0 {
+            state.meta.push((
+                16,
+                serializer::BYTE,
+                Value::Byte(info.model_customisation as i8),
+            ));
+        }
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     fn player_state(
         &self,
         id: i32,
@@ -2961,109 +3080,42 @@ impl Hub {
         attributes: Vec<play::AttributeSnapshot>,
         effect_meta: Vec<(u8, i32, Value)>,
     ) -> EntityState {
-        let (sneaking, sprinting, sleeping) = flags;
-        let shared = shared_flags(sneaking, sprinting, &body);
-        // Entity.DATA_POSE: the pose the body's updatePlayerPose took. Before
-        // the body exists, the pose it would ask for (Player.getDesiredPose).
-        let pose = body
-            .pose
-            .unwrap_or_else(|| {
-                crate::pose::desired_pose(
-                    id,
-                    crate::pose::PoseFlags {
-                        sleeping,
-                        swimming: body.swimming,
-                        fall_flying: body.gliding,
-                        auto_spin_attack: body.spin_attack,
-                        shift_key_down: sneaking,
-                        flying: body.flying,
-                    },
-                )
-            })
-            .id();
-        let mut meta = Vec::new();
-        if shared != 0 {
-            meta.push((0, serializer::BYTE, Value::Byte(shared)));
-        }
-        if pose != 0 {
-            meta.push((6, serializer::POSE, Value::Id(pose)));
-        }
-        // Always there: the trackers send the entries that changed, and an
-        // item no longer in use is a change back to 0.
-        meta.push((8, serializer::BYTE, Value::Byte(living_flags)));
-        // LivingEntity.SLEEPING_POS: the others draw the player lying in it,
-        // a player paired later too.
-        if let Some(bed) = bed.filter(|_| sleeping) {
-            meta.push((14, serializer::OPTIONAL_BLOCK_POS, Value::OptPos(Some(bed))));
-        }
-        if (health - 1.0).abs() > f32::EPSILON && health != 20.0 {
-            meta.push((9, serializer::FLOAT, Value::Float(health)));
-        }
-        // The effect swirls go back to none.
-        let mut defaults = vec![
-            (
-                10,
-                serializer::PARTICLES,
-                Value::Particles(Particles::new()),
-            ),
-            (11, serializer::BOOLEAN, Value::Bool(false)),
-        ];
-        // ServerPlayer.updateOptions takes both the arm and the skin layers
-        // from ClientInformation.
-        avatar_main_arm_meta(info.main_hand == 0, &mut meta, &mut defaults);
-        if info.model_customisation != 0 {
-            meta.push((
-                16,
-                serializer::BYTE,
-                Value::Byte(info.model_customisation as i8),
-            ));
-        }
-        meta.extend(effect_meta);
-        EntityState {
-            id,
-            uuid,
-            kind: "minecraft:player".into(),
+        let mut state = EntityState::default();
+        state.reset(id, uuid, "minecraft:player");
+        self.fill_player_state(
+            &mut state,
             position,
-            yaw: rot.0,
-            pitch: rot.1,
-            head_yaw: rot.2,
+            rot,
             on_ground,
-            velocity: [0.0; 3],
-            data: 0,
-            meta,
-            display: None,
-            forced_meta: [0; 4],
-            defaults,
-            equipment,
-            attributes,
-            precise: false,
-            vertical_collision: false,
-            horizontal_collision: false,
-            needs_sync: false,
-            sync_position: false,
-            sync_velocity: false,
-            stepped: false,
-            idle: false,
-            bare: false,
-            minecart_steps: None,
-            leash: None,
-            spectator: false,
-            watching: false,
-            hidden: None,
-            general: None,
-        }
+            flags,
+            body,
+            living_flags,
+            bed,
+            info,
+            health,
+        );
+        state.equipment = equipment;
+        state.attributes = attributes;
+        state.meta.extend(effect_meta);
+        state
     }
 
     /// Convert only equipment whose full typed source changed, including body and saddle.
-    fn guest_equipment(
+    fn fill_guest_equipment(
         &mut self,
         i: usize,
         players: &impl PlayerRecords,
-    ) -> Vec<(u8, Option<sunrise_protocol::item::Stack>)> {
+        out: &mut Vec<(u8, Option<sunrise_protocol::item::Stack>)>,
+    ) {
+        out.clear();
         let record = players.view(self.guests[i].player).expect(NO_RECORD);
+        let mut any = false;
         for index in 0..equipment_cache::SLOTS {
             let g = &self.guests[i];
             let source = equipment_source(record, index);
+            if source.is_some() {
+                any = true;
+            }
             if !g.equipment_cache.is_stale(index, source) {
                 continue;
             }
@@ -3072,7 +3124,20 @@ impl Hub {
             self.guests
                 .update(i, |g| g.equipment_cache.store(index, source, converted));
         }
-        self.guests[i].equipment_cache.equipment()
+        if any {
+            out.extend(self.guests[i].equipment_cache.equipment());
+        }
+    }
+
+    #[cfg(test)]
+    fn guest_equipment(
+        &mut self,
+        i: usize,
+        players: &impl PlayerRecords,
+    ) -> Vec<(u8, Option<sunrise_protocol::item::Stack>)> {
+        let mut out = Vec::new();
+        self.fill_guest_equipment(i, players, &mut out);
+        out
     }
 
     /// Whether an entity is tracked in `level`.
@@ -3092,62 +3157,63 @@ impl Hub {
         let prepare_span = crate::spans::guard("lan_track_prepare");
         let lvl = ctx.level;
         let dimension = self.level(lvl).key.id();
-        let mut all: Vec<EntityState> = Vec::with_capacity(ctx.entities.len() + self.guests.len());
         let modified_particles =
             mod_api::__private::listened(mod_api::HookId::EffectParticleModification);
-        let placed: Vec<usize> = (0..self.guests.len())
-            .filter(|&i| {
-                self.here(lvl, &self.guests[i])
-                    && self.guests[i].body_present(self.body_of(i, players))
-            })
-            .collect();
-        let guest_states: Vec<_> = placed
-            .iter()
-            .copied()
-            .map(|i| {
-                let equipment = self.guest_equipment(i, players);
-                let g = &self.guests[i];
-                let body = self.body_of(i, players);
-                let mode = players.mode_view(g.player).expect(NO_RECORD);
-                let progress = self.progress_of(i, players);
-                let motion = body.body.motion();
-                let mut state = self.player_state(
-                    g.entity_id,
-                    g.uuid,
-                    body.body.position(),
-                    (body.yaw, body.pitch, body.presence.head_yaw),
-                    body.body.on_ground(),
-                    (
-                        body.presence.sneaking,
-                        body.body.sprinting(),
-                        mode.is_sleeping(),
-                    ),
-                    guest_body(body, mode, progress),
-                    body.presence.living_flags,
-                    mode.sleeping,
-                    &g.info,
-                    body.body.health(),
-                    equipment,
-                    motion
-                        .map(|m| super::attributes::syncable(&m.attributes))
-                        .unwrap_or_default(),
-                    self.player_effect_meta(g, progress, modified_particles),
-                );
-                state.velocity =
-                    motion.map_or([0.0; 3], |m| [m.velocity.x, m.velocity.y, m.velocity.z]);
-                state.needs_sync = g.needs_sync;
-                state.sync_velocity = g.sync_velocity;
-                state.spectator = mode.spectator();
-                state.watching = body.presence.watching;
-                state.hidden = self.hidden.get(&g.uuid).copied();
-                stuck_meta(&mut state.meta, &mut state.defaults, body.presence.stuck);
-                frozen_meta(&mut state, motion.map_or(0, |m| m.ticks_frozen));
-                shoulder_meta(&mut state, body.presence.shoulders);
+        let mut placed = std::mem::take(&mut self.track_placed);
+        placed.clear();
+        for i in 0..self.guests.len() {
+            if self.here(lvl, &self.guests[i])
+                && self.guests[i].body_present(self.body_of(i, players))
+            {
+                placed.push(i);
+            }
+        }
+        let mut guest_states = std::mem::take(&mut self.track_guest_states);
+        guest_states.clear();
+        for &i in &placed {
+            let (entity_id, uuid) = (self.guests[i].entity_id, self.guests[i].uuid);
+            let state = guest_states.add(entity_id, uuid, "minecraft:player");
+            self.fill_guest_equipment(i, players, &mut state.equipment);
+            let g = &self.guests[i];
+            let body = self.body_of(i, players);
+            let mode = players.mode_view(g.player).expect(NO_RECORD);
+            let progress = self.progress_of(i, players);
+            let motion = body.body.motion();
+            self.fill_player_state(
+                state,
+                body.body.position(),
+                (body.yaw, body.pitch, body.presence.head_yaw),
+                body.body.on_ground(),
+                (
+                    body.presence.sneaking,
+                    body.body.sprinting(),
+                    mode.is_sleeping(),
+                ),
+                guest_body(body, mode, progress),
+                body.presence.living_flags,
+                mode.sleeping,
+                &g.info,
+                body.body.health(),
+            );
+            if let Some(m) = motion {
                 state
-            })
-            .collect();
-        all.extend(guest_states);
-        let mut entities: Vec<&EntityState> = all.iter().chain(ctx.entities).collect();
+                    .attributes
+                    .extend(super::attributes::syncable_snapshots(&m.attributes));
+            }
+            self.push_player_effect_meta(g, progress, modified_particles, &mut state.meta);
+            state.velocity =
+                motion.map_or([0.0; 3], |m| [m.velocity.x, m.velocity.y, m.velocity.z]);
+            state.needs_sync = g.needs_sync;
+            state.sync_velocity = g.sync_velocity;
+            state.spectator = mode.spectator();
+            state.watching = body.presence.watching;
+            state.hidden = self.hidden.get(&g.uuid).copied();
+            stuck_meta(&mut state.meta, &mut state.defaults, body.presence.stuck);
+            frozen_meta(state, motion.map_or(0, |m| m.ticks_frozen));
+            shoulder_meta(state, body.presence.shoulders);
+        }
+        let mut entities: Vec<&EntityState> =
+            guest_states.as_slice().iter().chain(ctx.entities).collect();
         // ChunkMap.tick: the level's entities, once for all its players.
         let mut level = std::mem::take(&mut self.levels[lvl.index()].entities);
         let prev_joined = std::mem::take(&mut self.levels[lvl.index()].joined);
@@ -3158,10 +3224,8 @@ impl Hub {
         joined.extend(std::mem::take(&mut self.levels[lvl.index()].fresh_joined));
         let joined = level.joined_states(&entities, joined);
         Entities::starting_from(&mut entities, &joined);
-        level.synced.clone_from(&self.synced);
         let mut outs = std::mem::take(&mut self.entity_out);
-        // The viewers include the held players: they are shown the entities around them, but are
-        // not among the entities shown; then the clients viewing the level (`viewed_levels`).
+        // Viewers include held players and cross-level viewers (`viewed_levels`).
         let mut views = self.view_outs(lvl);
         let here = |g: &Guest| g.watches_level(dimension);
         outs.resize_with(self.guests.iter().filter(|g| here(g)).count(), Vec::new);
@@ -3169,6 +3233,7 @@ impl Hub {
             here,
             outs.iter_mut(),
             true,
+            self.sync_attachments,
             (dimension, &mut views),
             players,
         );
@@ -3187,17 +3252,30 @@ impl Hub {
         let attachments: Option<&crate::lan::entity::InitialAttachmentLookup<'_>> =
             self.sync_attachments.then_some(&attachment_lookup);
         level.range_percent = Some(self.entity_range_percent);
-        level.attachment_codec_context = self.attachment_codec_context.clone();
-        let (types, sync) = (&mut self.entity_types, &self.sync);
+        let (types, sync, riding, synced, codec_context) = (
+            &mut self.entity_types,
+            &self.sync,
+            &self.riding,
+            &self.synced,
+            &self.attachment_codec_context,
+        );
         drop(prepare_span);
-        level.tick(&entities, &self.riding, &mut viewers, attachments, |kind| {
-            entity_type(types, sync, kind)
-        });
+        level.tick_with_context(
+            &entities,
+            riding,
+            synced,
+            codec_context,
+            &mut viewers,
+            attachments,
+            |kind| entity_type(types, sync, kind),
+        );
         drop(viewers);
         drop(player_attachments);
+        drop(entities);
+        drop(joined);
+        self.track_guest_states = guest_states;
         let send_span = crate::spans::guard("lan_track_send");
-        // While a mod listens, a player's output that started or stopped tracking waits for the
-        // game to tell the mods at each pairing's packet (`tracking_pass`).
+        // While a mod listens, pairing outputs wait for the game to notify mods.
         let hold = tracking_pass::tracking_listened();
         let mut rows = outs.iter_mut();
         for i in 0..self.guests.len() {
@@ -3225,9 +3303,8 @@ impl Hub {
         self.send_view_entities(lvl, views);
         drop(send_span);
         self.levels[lvl.index()].entities = level;
-        // `ServerEntity.sendChanges`: a player marked `syncVelocity` also receives
-        // `ClientboundSetEntityMotionPacket` itself, then both velocity sync flags clear.
-        for i in placed {
+        // `ServerEntity.sendChanges`: a `syncVelocity` player also gets its own motion packet.
+        for &i in &placed {
             let sync_vel = self.guests.update(i, |g| {
                 let sync = g.sync_velocity;
                 g.needs_sync = false;
@@ -3246,6 +3323,7 @@ impl Hub {
                 self.guests[i].send(&C::SetEntityMotion(play::SetEntityMotion { id, velocity }));
             }
         }
+        self.track_placed = placed;
     }
 
     /// ServerPlayer.stopSleepInBed: the wake-up animation goes to the player
@@ -8727,5 +8805,391 @@ pub(super) mod tests {
         assert!(hub.send_arrival_state(0, Some(now), &mut slab));
         assert_eq!(hub.level(ow).held.get(&(9, 9)), Some(&Readiness::Held));
         assert_eq!(hub.level(nether).key, LevelKey::NETHER);
+    }
+
+    fn drain_wire_bytes(rx: &std::sync::mpsc::Receiver<crate::lan::Out>) -> Vec<Vec<u8>> {
+        use crate::lan::Out;
+        rx.try_iter()
+            .flat_map(|out| match out {
+                Out::Packet(body) => vec![body],
+                Out::Packets(bodies) => bodies,
+                Out::Disconnect(_) => Vec::new(),
+            })
+            .collect()
+    }
+
+    fn tracking_scene(
+        guests: usize,
+        world_entities: usize,
+    ) -> (
+        Hub,
+        Vec<std::sync::mpsc::Receiver<crate::lan::Out>>,
+        crate::lan::TestSlab,
+        Vec<EntityState>,
+    ) {
+        let mut sync = SyncData::empty();
+        sync.builtin.registries.insert(
+            "minecraft:entity_type".to_string(),
+            sunrise_protocol::registry::Ids::from_names(vec![
+                "minecraft:player".to_string(),
+                "minecraft:zombie".to_string(),
+            ]),
+        );
+        let (mut hub, first_rx, mut slab) = hub_with_sync(sync);
+        hub.guests.update(0, |g| {
+            g.sent_chunks.insert((0, 0));
+        });
+        let mut rxs = vec![first_rx];
+        for k in 1..guests {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let pos = [0.5 + (k % 8) as f64 * 0.5, 64.0, 0.5 + (k / 8) as f64 * 0.5];
+            let mut g = Guest::new(
+                slab.alloc_at(pos),
+                crate::lan::Joined {
+                    conn: k as u32 + 1,
+                    uuid: k as u128 + 1,
+                    name: format!("Guest{k}"),
+                    properties: Vec::new(),
+                    info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
+                    brand: "sunrise".into(),
+                    sender: crate::lan::PlayerSender::new(tx, std::sync::Arc::default()),
+                    latency: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0)),
+                    address: "127.0.0.1:25565".parse().unwrap(),
+                    expected: false,
+                },
+                k as i32 + 1,
+                pos,
+                8,
+            );
+            g.placed = true;
+            g.dimension = "minecraft:overworld".into();
+            g.sent_chunks.insert((0, 0));
+            hub.guests.push(g, &mut slab);
+            rxs.push(rx);
+        }
+        let entities = (0..world_entities)
+            .map(|j| EntityState {
+                id: 1000 + j as i32,
+                uuid: 1000 + j as u128,
+                kind: "minecraft:zombie".into(),
+                position: [0.5 + (j % 8) as f64, 64.0, 0.5 + ((j / 8) % 8) as f64],
+                on_ground: true,
+                ..EntityState::default()
+            })
+            .collect();
+        (hub, rxs, slab, entities)
+    }
+
+    fn run_track_pass(
+        hub: &mut Hub,
+        world: &mut World,
+        border: &crate::worldborder::WorldBorder,
+        entities: &[EntityState],
+        slab: &crate::lan::TestSlab,
+    ) {
+        let level = overworld(hub);
+        let mut next_entity = 5000;
+        let mut ctx = TickCtx {
+            level,
+            game_time: 0,
+            sea_level: 63,
+            world,
+            entities,
+            next_entity: &mut next_entity,
+            spawn: [0.5, 64.0, 0.5],
+            spawn_angle: [0.0; 2],
+            spawn_dimension: "minecraft:overworld",
+            difficulty: 2,
+            difficulty_locked: false,
+            clock_rate: 1.0,
+            tick_rate: 20.0,
+            tick_frozen: false,
+            tick_steps: Default::default(),
+            collision: None,
+            border,
+            streaming: None,
+            ticking: None,
+        };
+        hub.track_entities(&mut ctx, None, slab);
+    }
+
+    #[test]
+    fn track_entities_reuses_scratch_buffers_with_identical_packets() {
+        let (mut reused, reused_rxs, mut reused_slab, mut reused_entities) = tracking_scene(6, 24);
+        let (mut fresh, fresh_rxs, mut fresh_slab, mut fresh_entities) = tracking_scene(6, 24);
+        let mut reused_world = floor_at(0);
+        let mut fresh_world = floor_at(0);
+        let level = overworld(&reused);
+
+        let border = crate::worldborder::WorldBorder::default();
+        for tick in 0..6usize {
+            for (hub, slab, entities) in [
+                (&mut reused, &mut reused_slab, &mut reused_entities),
+                (&mut fresh, &mut fresh_slab, &mut fresh_entities),
+            ] {
+                for i in 0..hub.guests.len() {
+                    let x = 0.5 + (i % 8) as f64 * 0.5 + tick as f64 * 0.25;
+                    let z = 0.5 + (i / 8) as f64 * 0.5;
+                    move_to_xz(hub, slab, i, [x, z]);
+                    parts_of(hub, slab, i).presence.sneaking = (tick + i).is_multiple_of(2);
+                }
+                for (j, e) in entities.iter_mut().enumerate() {
+                    e.position[0] += 0.125;
+                    e.yaw = ((tick * 15 + j) % 360) as f32;
+                }
+            }
+            fresh.track_placed = Vec::new();
+            fresh.track_guest_states = Default::default();
+            fresh.levels[level.index()]
+                .entities
+                .reset_scratch_for_test();
+
+            run_track_pass(
+                &mut reused,
+                &mut reused_world,
+                &border,
+                &reused_entities,
+                &reused_slab,
+            );
+            run_track_pass(
+                &mut fresh,
+                &mut fresh_world,
+                &border,
+                &fresh_entities,
+                &fresh_slab,
+            );
+
+            for (i, (rx_a, rx_b)) in reused_rxs.iter().zip(&fresh_rxs).enumerate() {
+                assert_eq!(
+                    drain_wire_bytes(rx_a),
+                    drain_wire_bytes(rx_b),
+                    "tick {tick}, guest {i}"
+                );
+            }
+        }
+        assert!(reused.track_placed.capacity() >= 6);
+        assert_eq!(reused.track_guest_states.as_slice().len(), 6);
+        assert!(reused.levels[level.index()].entities.active_capacity() >= 6);
+    }
+
+    #[cfg(not(feature = "tracker-send-bench"))]
+    #[test]
+    fn track_entities_steady_state_allocations_do_not_grow_with_guest_count() {
+        let measure_steady = |guests: usize, world_entities: usize| {
+            let (mut hub, rxs, slab, entities) = tracking_scene(guests, world_entities);
+            let mut world = floor_at(0);
+            let border = crate::worldborder::WorldBorder::default();
+            for _ in 0..2 {
+                run_track_pass(&mut hub, &mut world, &border, &entities, &slab);
+                for rx in &rxs {
+                    let _ = drain_wire_bytes(rx);
+                }
+            }
+            let level = overworld(&hub);
+            let placed_cap = hub.track_placed.capacity();
+            let active_cap = hub.levels[level.index()].entities.active_capacity();
+            let (_, counts) = sunrise_threads::allocation_probe::measure(|| {
+                run_track_pass(&mut hub, &mut world, &border, &entities, &slab);
+            });
+            assert!(hub.track_placed.capacity() >= placed_cap && placed_cap >= guests);
+            assert!(hub.levels[level.index()].entities.active_capacity() >= active_cap);
+            counts
+        };
+
+        let small = measure_steady(4, 200);
+        let medium = measure_steady(16, 200);
+        let large = measure_steady(20, 200);
+        assert_eq!(
+            medium.calls, small.calls,
+            "steady allocation count grew between 4 and 16 guests: small={small:?} medium={medium:?}"
+        );
+        assert!(
+            small.calls <= 6,
+            "expected constant O(1) steady allocation calls for 4 guests + 200 entities: {small:?}"
+        );
+        assert!(
+            large.bytes < (20 + 200) * 48,
+            "steady allocation bytes too large for 20 guests + 200 entities: {large:?}"
+        );
+    }
+
+    #[test]
+    fn unnegotiated_and_disabled_attachment_sync_skips_player_attachments_map() {
+        crate::lan::entity::with_synced_tags(&["test:badge"], || {
+            use sunrise_core::nbt::Tag;
+            use sunrise_mod_runtime::attachments::AttachmentSync;
+            use sunrise_protocol::payload_negotiation::{Control, Negotiation};
+
+            let negotiated_sender = || {
+                let local =
+                    crate::raw_payloads::Local::capture(crate::raw_payloads::Side::Server).unwrap();
+                let mut neg = Negotiation::new(local.manifest.clone());
+                neg.receive(Control::Offer(local.manifest.clone())).unwrap();
+                let accepted = neg.accepted().unwrap().to_vec();
+                let transport = crate::raw_payloads::Transport::new(
+                    local,
+                    crate::raw_payloads::Side::Server,
+                    crate::lan::PAYLOAD_RECORD_OVERHEAD,
+                );
+                transport.accept(&accepted).unwrap();
+                transport.finish_configuration().unwrap();
+                crate::lan::PlayerSender::payload_executor_test_sender(transport)
+            };
+
+            let make_hub = |with_badge: bool, negotiate_viewer: bool, sync_attachments: bool| {
+                let mut sync = SyncData::empty();
+                sync.builtin.registries.insert(
+                    "minecraft:entity_type".to_string(),
+                    sunrise_protocol::registry::Ids::from_names(vec![
+                        "minecraft:player".to_string(),
+                    ]),
+                );
+                let (mut hub, _bob_rx, mut slab) = hub_with_sync(sync);
+                hub.sync_attachments = sync_attachments;
+                hub.guests.update(0, |g| {
+                    g.sent_chunks.insert((0, 0));
+                    if with_badge {
+                        g.attachments.apply_sync(AttachmentSync {
+                            namespace: "test".into(),
+                            name: "badge".into(),
+                            value: Some([("n".into(), Tag::Int(9))].into()),
+                        });
+                    }
+                });
+                let (ann_sender, ann_queued): (_, Box<dyn Fn() -> Vec<Vec<u8>>>) =
+                    if negotiate_viewer {
+                        let (sender, queued) = negotiated_sender();
+                        (sender, Box::new(queued))
+                    } else {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let sender = crate::lan::PlayerSender::new(tx, std::sync::Arc::default());
+                        (sender, Box::new(move || drain_wire_bytes(&rx)))
+                    };
+                let mut ann = Guest::new(
+                    slab.alloc_at([2.5, 64.0, 0.5]),
+                    crate::lan::Joined {
+                        conn: 2,
+                        uuid: 2,
+                        name: "Ann".into(),
+                        properties: Vec::new(),
+                        info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
+                        brand: "sunrise".into(),
+                        sender: ann_sender,
+                        latency: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0)),
+                        address: "127.0.0.1:25566".parse().unwrap(),
+                        expected: false,
+                    },
+                    2,
+                    [2.5, 64.0, 0.5],
+                    8,
+                );
+                ann.placed = true;
+                ann.dimension = "minecraft:overworld".into();
+                ann.sent_chunks.insert((0, 0));
+                hub.guests.push(ann, &mut slab);
+                (hub, slab, ann_queued)
+            };
+
+            // Disabled sync_attachments skips player_attachments even for a negotiated viewer.
+            {
+                let (mut hub, slab, _) = make_hub(true, true, false);
+                let mut outs = vec![Vec::new(); 2];
+                let (viewers, player_attachments) = hub.guests.tracking_viewers_and_views(
+                    |g| g.watches_level("minecraft:overworld"),
+                    outs.iter_mut(),
+                    false,
+                    false,
+                    ("minecraft:overworld", &mut []),
+                    &slab,
+                );
+                assert_eq!(viewers.len(), 2);
+                assert!(viewers.iter().all(|v| v.attachment_sender.is_none()));
+                assert!(player_attachments.is_empty());
+                assert_eq!(player_attachments.capacity(), 0);
+            }
+
+            // Enabled sync_attachments with no negotiated viewer also skips player_attachments.
+            {
+                let (mut hub, slab, _) = make_hub(true, false, true);
+                let mut outs = vec![Vec::new(); 2];
+                let (viewers, player_attachments) = hub.guests.tracking_viewers_and_views(
+                    |g| g.watches_level("minecraft:overworld"),
+                    outs.iter_mut(),
+                    false,
+                    true,
+                    ("minecraft:overworld", &mut []),
+                    &slab,
+                );
+                assert_eq!(viewers.len(), 2);
+                assert!(viewers.iter().all(|v| v.attachment_sender.is_none()));
+                assert!(player_attachments.is_empty());
+                assert_eq!(player_attachments.capacity(), 0);
+            }
+
+            // Enabled sync_attachments with a negotiated viewer populates player_attachments.
+            {
+                let (mut hub, slab, _) = make_hub(true, true, true);
+                let mut outs = vec![Vec::new(); 2];
+                let (viewers, player_attachments) = hub.guests.tracking_viewers_and_views(
+                    |g| g.watches_level("minecraft:overworld"),
+                    outs.iter_mut(),
+                    false,
+                    true,
+                    ("minecraft:overworld", &mut []),
+                    &slab,
+                );
+                assert_eq!(viewers.len(), 2);
+                assert!(viewers[1].attachment_sender.is_some());
+                assert_eq!(player_attachments.len(), 1);
+            }
+
+            // Wire packets with sync_attachments=false match a session with no attachments.
+            let (mut disabled_hub, disabled_slab, disabled_queued) = make_hub(true, true, false);
+            let (mut plain_hub, plain_slab, plain_queued) = make_hub(false, true, false);
+            let mut world_a = floor_at(0);
+            let mut world_b = floor_at(0);
+            let border = crate::worldborder::WorldBorder::default();
+            run_track_pass(
+                &mut disabled_hub,
+                &mut world_a,
+                &border,
+                &[],
+                &disabled_slab,
+            );
+            run_track_pass(&mut plain_hub, &mut world_b, &border, &[], &plain_slab);
+            assert_eq!(disabled_queued(), plain_queued());
+
+            #[cfg(not(feature = "tracker-send-bench"))]
+            {
+                let (mut with_att, slab_a, _) = make_hub(true, true, false);
+                let (mut without_att, slab_b, _) = make_hub(false, true, false);
+                let mut outs_a = vec![Vec::new(); 2];
+                let mut outs_b = vec![Vec::new(); 2];
+                let (_, counts_with) = sunrise_threads::allocation_probe::measure(|| {
+                    with_att.guests.tracking_viewers_and_views(
+                        |g| g.watches_level("minecraft:overworld"),
+                        outs_a.iter_mut(),
+                        false,
+                        false,
+                        ("minecraft:overworld", &mut []),
+                        &slab_a,
+                    )
+                });
+                let (_, counts_without) = sunrise_threads::allocation_probe::measure(|| {
+                    without_att.guests.tracking_viewers_and_views(
+                        |g| g.watches_level("minecraft:overworld"),
+                        outs_b.iter_mut(),
+                        false,
+                        false,
+                        ("minecraft:overworld", &mut []),
+                        &slab_b,
+                    )
+                });
+                assert_eq!(
+                    (counts_with.calls, counts_with.bytes),
+                    (counts_without.calls, counts_without.bytes)
+                );
+            }
+        });
     }
 }

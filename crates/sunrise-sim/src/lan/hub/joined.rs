@@ -40,9 +40,13 @@ impl Hub {
             .filter(|g| watches(g))
             .map(|_| Vec::new())
             .collect();
-        let (mut viewers, player_attachments) =
-            self.guests
-                .tracking_viewers(watches, outs.iter_mut(), false, &*players);
+        let (mut viewers, player_attachments) = self.guests.tracking_viewers(
+            watches,
+            outs.iter_mut(),
+            false,
+            self.sync_attachments,
+            &*players,
+        );
         let attachment_lookup = |e: &EntityState| {
             if e.kind == "minecraft:player" {
                 player_attachments.get(&e.id).map(|&(uuid, map)| {
@@ -59,11 +63,19 @@ impl Hub {
             self.sync_attachments.then_some(&attachment_lookup);
         let row = &mut self.levels[level.index()].entities;
         row.range_percent = Some(self.entity_range_percent);
-        row.attachment_codec_context = self.attachment_codec_context.clone();
-        let (types, sync) = (&mut self.entity_types, &self.sync);
-        row.pair_after_tick(entities, &self.riding, &mut viewers, attachments, |kind| {
-            entity_type(types, sync, kind)
-        });
+        let (types, sync, codec_context) = (
+            &mut self.entity_types,
+            &self.sync,
+            &self.attachment_codec_context,
+        );
+        row.pair_after_tick(
+            entities,
+            &self.riding,
+            codec_context,
+            &mut viewers,
+            attachments,
+            |kind| entity_type(types, sync, kind),
+        );
         drop(viewers);
         drop(player_attachments);
         // As a tracking pass's: held for the game while a mod listens (`tracking_pass`).

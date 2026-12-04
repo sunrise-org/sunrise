@@ -123,12 +123,20 @@ impl GuestList {
         visible: impl Fn(&Guest) -> bool,
         outputs: impl IntoIterator<Item = &'a mut Vec<super::Body>>,
         take_moved: bool,
+        sync_attachments: bool,
         players: &impl PlayerBodies,
     ) -> (
         Vec<super::entity::Viewer<'a>>,
         crate::fast_hash::FxHashMap<i32, (u128, &'a sunrise_mod_runtime::attachments::Attachments)>,
     ) {
-        self.tracking_viewers_and_views(visible, outputs, take_moved, ("", &mut []), players)
+        self.tracking_viewers_and_views(
+            visible,
+            outputs,
+            take_moved,
+            sync_attachments,
+            ("", &mut []),
+            players,
+        )
     }
 
     /// [`Self::tracking_viewers`], then the clients that view level `views.0` from another
@@ -140,6 +148,7 @@ impl GuestList {
         visible: impl Fn(&Guest) -> bool,
         outputs: impl IntoIterator<Item = &'a mut Vec<super::Body>>,
         take_moved: bool,
+        sync_attachments: bool,
         (dimension, views): (&str, &'a mut [Vec<super::Body>]),
         players: &impl PlayerBodies,
     ) -> (
@@ -148,8 +157,13 @@ impl GuestList {
     ) {
         use super::viewed_levels::entities::tracks_view;
         let viewing = !views.is_empty();
+        let attachments_negotiated = sync_attachments
+            && self
+                .rows
+                .iter()
+                .any(|g| visible(g) && g.negotiated_attachment_sync());
         let (mut outputs, mut views) = (outputs.into_iter(), views.iter_mut());
-        let mut viewers = Vec::new();
+        let mut viewers = Vec::with_capacity(outputs.size_hint().0 + views.len());
         let mut player_attachments = crate::fast_hash::FxHashMap::default();
         for g in self.rows.iter_mut() {
             let mode = players
@@ -159,8 +173,9 @@ impl GuestList {
             let is_visible = visible(g);
             let general_entity = is_visible && g.negotiated_general_entity();
             let attachment_sender =
-                (is_visible && g.negotiated_attachment_sync()).then(|| g.sender.clone());
-            if g.attachments.has_index_entries() {
+                (attachments_negotiated && is_visible && g.negotiated_attachment_sync())
+                    .then(|| g.sender.clone());
+            if attachments_negotiated && g.attachments.has_index_entries() {
                 player_attachments.insert(g.entity_id, (g.uuid, &*g.attachments));
             }
             let (chunks, sources, far, tracker, out, moved) = if is_visible {
