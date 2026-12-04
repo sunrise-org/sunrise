@@ -101,6 +101,7 @@ impl ServerGame<'_> {
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
             core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::TNT,
                 self.server.next_entity,
                 position,
                 Vec3::new(-rot.sin() * 0.02, f64::from(0.2f32), -rot.cos() * 0.02),
@@ -672,7 +673,12 @@ pub mod tests {
             size_answer: None,
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(1, Vec3::ZERO, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::TNT,
+                1,
+                Vec3::ZERO,
+                Vec3::ZERO,
+            ),
             previous: Vec3::ZERO,
             fuse: 400,
             ticks: 0,
@@ -746,6 +752,7 @@ pub mod tests {
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
             core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::TNT,
                 0,
                 Vec3::new(0.5, 1.0, 0.5),
                 Vec3::ZERO,

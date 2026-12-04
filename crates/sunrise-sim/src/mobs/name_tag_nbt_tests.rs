@@ -13,7 +13,7 @@ use sunrise_core::nbt::Tag;
 /// A cow type, without the prepared resources a test machine may not have.
 fn kind() -> Arc<MobType> {
     Arc::new(MobType {
-        type_key: Default::default(),
+        type_key: mod_api::__private::entity_types::COW,
         id: "minecraft:cow".into(),
         species: Species::Cow,
         width: 0.9,

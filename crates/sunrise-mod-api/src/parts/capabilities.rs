@@ -544,23 +544,31 @@ pub mod tests {
             "test:later_entity",
             |_, _, ()| None,
         );
-        registration.entity_capability(&ENTITY_ITEMS, "minecraft:pigg", |_, _, ()| None);
+        registration.entity_capability(&ENTITY_ITEMS, "test:pigg", |_, _, ()| None);
         install_registrar(registrar, &rule_schema()).unwrap();
 
         let errors = mod_vocab::__private::resolve_items(["test:later_item"]).unwrap_err();
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].mod_id, "provider");
         assert_eq!(errors[0].id, "test:typo_item");
-        let errors = mod_vocab::__private::resolve_entity_types(["test:later_entity"], |_| None)
-            .unwrap_err();
+        let vanilla = mod_vocab::__private::entity_types::VANILLA_NAMES;
+        let errors = mod_vocab::__private::resolve_entity_types(
+            vanilla.iter().copied().chain(["test:later_entity"]),
+            |_| None,
+        )
+        .unwrap_err();
         assert_eq!(
             errors,
-            ["mod provider requested unknown entity type minecraft:pigg"]
+            ["mod provider requested unknown entity type test:pigg"]
         );
         mod_vocab::__private::resolve_items(["test:later_item", "test:typo_item"]).unwrap();
-        mod_vocab::__private::resolve_entity_types(["test:later_entity", "minecraft:pigg"], |_| {
-            None
-        })
+        mod_vocab::__private::resolve_entity_types(
+            vanilla
+                .iter()
+                .copied()
+                .chain(["test:later_entity", "test:pigg"]),
+            |_| None,
+        )
         .unwrap();
     }
 

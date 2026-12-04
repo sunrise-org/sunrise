@@ -529,6 +529,7 @@ pub fn read_general_record(
 pub struct GeneralTypeCatalog {
     entries: Vec<mod_api::__private::GeneralEntityTypeDeclaration>,
     by_key: FxHashMap<String, usize>,
+    keys: std::sync::OnceLock<Box<[mod_api::EntityTypeKey]>>,
 }
 
 impl GeneralTypeCatalog {
@@ -553,7 +554,25 @@ impl GeneralTypeCatalog {
         Ok(Self {
             entries: sorted,
             by_key,
+            keys: std::sync::OnceLock::new(),
         })
+    }
+
+    /// The registry key of `slot`'s type, resolved for every slot on first use.
+    pub fn type_key(&self, slot: usize) -> mod_api::EntityTypeKey {
+        self.keys.get_or_init(|| {
+            self.entries
+                .iter()
+                .map(|entry| {
+                    mod_api::__private::resolved_entity_type_key(&entry.id).unwrap_or_else(|| {
+                        panic!(
+                            "general entity type {} has no entity registry slot",
+                            entry.id
+                        )
+                    })
+                })
+                .collect()
+        })[slot]
     }
 
     /// The type's standing box at `at`, shared by server queries and client culling.
@@ -1416,6 +1435,7 @@ pub mod tests {
         rows.bind_residency(&journal, owner, |row| (row.core.id, row.core.join));
         rows.push(GeneralRow {
             core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::MARKER,
                 42,
                 Vec3::new(0.5, 64.0, 0.5),
                 Vec3::ZERO,

@@ -83,6 +83,7 @@ mod tests {
             let second = FallingBlock {
                 attachment_lifetime: Default::default(),
                 core: sunrise_sim::entity_core::EntityCore::new(
+                    mod_api::__private::entity_types::FALLING_BLOCK,
                     72,
                     at,
                     lp.common.lv.entities.falling[0].core.velocity,
@@ -205,7 +206,12 @@ mod tests {
             sync_velocity: false,
             attachment_lifetime: Default::default(),
             rotation: [0.0; 2],
-            core: sunrise_sim::entity_core::EntityCore::new(71, at, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::FALLING_BLOCK,
+                71,
+                at,
+                Vec3::ZERO,
+            ),
             state,
             blocks_building: true,
             start_pos: BlockPos::new(0, 70, 0),

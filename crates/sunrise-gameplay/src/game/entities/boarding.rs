@@ -839,6 +839,7 @@ mod tests {
     ) -> sunrise_gameplay_common::game::general::GeneralRow {
         sunrise_gameplay_common::game::general::GeneralRow {
             core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::MARKER,
                 id,
                 Vec3::new(0.0, 64.0, 0.0),
                 Vec3::ZERO,

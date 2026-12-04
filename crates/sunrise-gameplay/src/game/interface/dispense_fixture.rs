@@ -1862,10 +1862,7 @@ impl crate::game::ServerGame<'_> {
         }
         for shot in &lp.common.lv.entities.projectiles {
             let kind = match &shot.kind {
-                ProjectileKind::Arrow {
-                    effect: Some(("minecraft:glowing", 200)),
-                    ..
-                } => "minecraft:spectral_arrow",
+                ProjectileKind::SpectralArrow { .. } => "minecraft:spectral_arrow",
                 ProjectileKind::Arrow { .. } => "minecraft:arrow",
                 ProjectileKind::Snowball => "minecraft:snowball",
                 ProjectileKind::Egg => "minecraft:egg",

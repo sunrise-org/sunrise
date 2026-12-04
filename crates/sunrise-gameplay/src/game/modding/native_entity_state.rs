@@ -1188,7 +1188,12 @@ pub mod tests {
                     sync_velocity: false,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
-                    core: sunrise_sim::entity_core::EntityCore::new(id, Vec3::ZERO, Vec3::ZERO),
+                    core: sunrise_sim::entity_core::EntityCore::new(
+                        mod_api::__private::entity_types::FALLING_BLOCK,
+                        id,
+                        Vec3::ZERO,
+                        Vec3::ZERO,
+                    ),
                     state,
                     blocks_building: true,
                     start_pos: BlockPos::default(),

@@ -469,7 +469,8 @@ mod tests {
 
     fn synthetic_mob(id: u32, kind: &str, species: Species, anim: Anim) -> Mob {
         let mob_type = Arc::new(MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::vanilla_key(kind)
+                .unwrap_or(mod_api::__private::entity_types::MARKER),
             id: kind.into(),
             species,
             width: 0.6,

@@ -1239,7 +1239,12 @@ pub(in crate::game) mod tests {
             size_answer: None,
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(1, Vec3::ZERO, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::TNT,
+                1,
+                Vec3::ZERO,
+                Vec3::ZERO,
+            ),
             previous: Vec3::ZERO,
             fuse: 80,
             ticks: 0,

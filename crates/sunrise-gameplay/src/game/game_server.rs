@@ -1093,7 +1093,12 @@ impl crate::game::ServerGame<'_> {
             size_answer: None,
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(id, position, velocity),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::FALLING_BLOCK,
+                id,
+                position,
+                velocity,
+            ),
             state,
             blocks_building: true,
             start_pos: BlockPos::containing(position),

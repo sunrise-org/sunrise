@@ -633,6 +633,7 @@ pub(crate) mod tests {
                             attachment_lifetime: Default::default(),
                             rotation: [0.0, 0.0],
                             core: sunrise_sim::entity_core::EntityCore::new(
+                                mod_api::__private::entity_types::TNT,
                                 0,
                                 Vec3::ZERO,
                                 Vec3::ZERO,

@@ -1198,7 +1198,12 @@ fn a_falling_block_finishes_each_hit_before_the_next_victim() {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0; 2],
-                    core: sunrise_sim::entity_core::EntityCore::new(225050, at, Vec3::ZERO),
+                    core: sunrise_sim::entity_core::EntityCore::new(
+                        mod_api::__private::entity_types::FALLING_BLOCK,
+                        225050,
+                        at,
+                        Vec3::ZERO,
+                    ),
                     blocks_building: true,
                     state: game
                         .pack

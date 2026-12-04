@@ -190,6 +190,7 @@ mod tests {
             fall_distance: 0.0,
             rotation: [0.0, 0.0],
             core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::EXPERIENCE_ORB,
                 0,
                 at,
                 sunrise_core::geometry::Vec3::new(0.0, 0.0, 0.0),

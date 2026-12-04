@@ -11,7 +11,12 @@ impl ItemEntity {
             size_answer: None,
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
-            core: crate::entity_core::EntityCore::new(id, position, velocity),
+            core: crate::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::ITEM,
+                id,
+                position,
+                velocity,
+            ),
             no_gravity: false,
             health: 5,
             fire_ticks: 0,

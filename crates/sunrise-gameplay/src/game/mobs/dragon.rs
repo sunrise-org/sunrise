@@ -418,7 +418,12 @@ impl DragonHitHooks {
 pub(in crate::game::server_side) fn shrugs(direct: Option<&ProjectileKind>) -> bool {
     matches!(
         direct,
-        Some(ProjectileKind::Arrow { .. } | ProjectileKind::Trident | ProjectileKind::WindCharge)
+        Some(
+            ProjectileKind::Arrow { .. }
+                | ProjectileKind::SpectralArrow { .. }
+                | ProjectileKind::Trident
+                | ProjectileKind::WindCharge
+        )
     )
 }
 /// `Vec3.normalize`: zero under a length of `1.0E-5F`.

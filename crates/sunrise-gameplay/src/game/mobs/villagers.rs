@@ -1025,7 +1025,12 @@ pub(in crate::game) mod entity_event_particle_tests {
                 attachment_lifetime: Default::default(),
                 fall_distance: 0.0,
                 rotation: [0.0, 0.0],
-                core: sunrise_sim::entity_core::EntityCore::new(id, at, Vec3::ZERO),
+                core: sunrise_sim::entity_core::EntityCore::new(
+                    mod_api::__private::entity_types::ITEM,
+                    id,
+                    at,
+                    Vec3::ZERO,
+                ),
                 no_gravity: false,
                 thrower: None,
                 target: None,

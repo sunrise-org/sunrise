@@ -158,6 +158,7 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                     item: "minecraft:snowball",
                     damage: 0.0,
                     slot: 0,
+                    key: mod_api::__private::entity_types::MARKER,
                 };
                 for mode in [GameMode::Survival, GameMode::Creative] {
                     for kind in [

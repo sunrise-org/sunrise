@@ -130,26 +130,56 @@ pub struct ThrownType {
     pub damage: f32,
     /// its index in [`thrown_types`]: the slot a per-type table keeps it under.
     pub slot: usize,
+    /// Its entity type's registry key, bound once when the entity registry resolved.
+    pub key: mod_api::EntityTypeKey,
 }
-/// the thrown types content mods declare, in registry order.
+type ThrownDeclaration = (&'static str, &'static str, f32);
+/// the thrown types content mods declare, `(id, item, damage)`, in registry order.
+static THROWN_DECLARED: std::sync::OnceLock<Vec<ThrownDeclaration>> = std::sync::OnceLock::new();
+/// the declared thrown types once their entity registry keys are bound.
 static THROWN_TYPES: std::sync::OnceLock<Vec<ThrownType>> = std::sync::OnceLock::new();
-/// registers the content mods' thrown types, `(id, item, damage)`, a list
-/// set once per process (false when it already was).
+/// Declares the content mods' thrown types `(id, item, damage)`, once per process (false when already declared).
 pub fn register_thrown_types(types: impl IntoIterator<Item = (String, String, f32)>) -> bool {
-    if THROWN_TYPES.get().is_some() {
+    if THROWN_DECLARED.get().is_some() {
         return false;
     }
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let types = types
         .into_iter()
-        .enumerate()
-        .map(|(slot, (id, item, damage))| ThrownType {
-            id: leak(id),
-            item: leak(item),
-            damage,
-            slot,
-        });
-    THROWN_TYPES.set(types.collect()).is_ok()
+        .map(|(id, item, damage)| (leak(id), leak(item), damage));
+    THROWN_DECLARED.set(types.collect()).is_ok()
+}
+/// The declared thrown type ids in registry order, bound or not (the reload warning compares them).
+pub fn declared_thrown_ids() -> impl Iterator<Item = &'static str> {
+    THROWN_DECLARED.get().into_iter().flatten().map(|d| d.0)
+}
+/// Binds every declared thrown type to its entity registry key; a missing slot is a load error naming the type.
+pub fn bind_thrown_type_keys(
+    key: impl Fn(&str) -> Option<mod_api::EntityTypeKey>,
+) -> Result<(), Vec<String>> {
+    let declared = THROWN_DECLARED.get().map_or(&[][..], Vec::as_slice);
+    if declared.is_empty() || THROWN_TYPES.get().is_some() {
+        return Ok(());
+    }
+    let mut types = Vec::with_capacity(declared.len());
+    let mut errors = Vec::new();
+    for (slot, &(id, item, damage)) in declared.iter().enumerate() {
+        match key(id) {
+            Some(key) => types.push(ThrownType {
+                id,
+                item,
+                damage,
+                slot,
+                key,
+            }),
+            None => errors.push(format!("thrown type {id} has no entity registry slot")),
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let _ = THROWN_TYPES.set(types);
+    Ok(())
 }
 /// the content mods' thrown types, in registry order.
 pub fn thrown_types() -> &'static [ThrownType] {
@@ -162,6 +192,7 @@ pub fn thrown_types() -> &'static [ThrownType] {
 #[cfg(test)]
 pub(crate) fn register_test_types() {
     let _ = register_thrown_types([("ruby:bolt".into(), "ruby:gem".into(), 2.0)]);
+    let _ = bind_thrown_type_keys(|_| Some(mod_api::__private::entity_types::MARKER));
     let _ = crate::lan::tracking::register_templates([
         ("ruby:bolt".into(), "minecraft:snowball".into()),
         ("ruby:hound".into(), "minecraft:wolf".into()),
@@ -189,6 +220,11 @@ pub enum ProjectileKind {
         base_damage: f64,
         critical: bool,
         effect: Option<(&'static str, i32)>,
+    },
+    /// `SpectralArrow`: its own entity type; its Glowing duration is `ArrowState.spectral_duration`.
+    SpectralArrow {
+        base_damage: f64,
+        critical: bool,
     },
     /// `ThrownTrident` of a mob (a drowned's): flies and sticks with
     /// `AbstractArrow`'s tick; the trident itself is the arrow state's
@@ -276,7 +312,7 @@ impl ProjectileKind {
     /// wind charges, else the default 0.85 of the box height.
     pub fn eye_height(&self) -> f64 {
         match self {
-            Self::Arrow { .. } | Self::Trident => f64::from(0.13_f32),
+            Self::Arrow { .. } | Self::SpectralArrow { .. } | Self::Trident => f64::from(0.13_f32),
             Self::WindCharge | Self::BreezeWindCharge => 0.0,
             _ => f64::from(self.size() as f32 * 0.85_f32),
         }
@@ -284,7 +320,7 @@ impl ProjectileKind {
     /// The width and height of its entity type's `sized(...)`.
     pub fn size(&self) -> f64 {
         match self {
-            Self::Arrow { .. } | Self::Trident => 0.5,
+            Self::Arrow { .. } | Self::SpectralArrow { .. } | Self::Trident => 0.5,
             Self::Snowball
             | Self::Egg
             | Self::EnderPearl
@@ -303,7 +339,7 @@ impl ProjectileKind {
     /// Its type's `getDimensions()`: [`Self::size`] square, with the type's eye height.
     pub fn dimensions(&self) -> [f32; 3] {
         let eye = match self {
-            Self::Arrow { .. } | Self::Trident => 0.13,
+            Self::Arrow { .. } | Self::SpectralArrow { .. } | Self::Trident => 0.13,
             Self::Snowball
             | Self::Egg
             | Self::EnderPearl
@@ -324,6 +360,7 @@ impl ProjectileKind {
     pub fn id(&self) -> &'static str {
         match self {
             Self::Arrow { .. } => "minecraft:arrow",
+            Self::SpectralArrow { .. } => "minecraft:spectral_arrow",
             Self::Trident => "minecraft:trident",
             Self::Snowball => "minecraft:snowball",
             Self::Egg => "minecraft:egg",
@@ -341,6 +378,50 @@ impl ProjectileKind {
             Self::Potion(_, false) => "minecraft:splash_potion",
             Self::ExperienceBottle => "minecraft:experience_bottle",
             Self::Thrown(t) => t.id,
+        }
+    }
+    /// `ArrowItem.createArrow` vs `SpectralArrowItem.createArrow`: the one place an ammo item decides the class.
+    pub fn for_ammo(
+        ammo: &str,
+        base_damage: f64,
+        critical: bool,
+        effect: Option<(&'static str, i32)>,
+    ) -> Self {
+        if ammo == "minecraft:spectral_arrow" {
+            Self::SpectralArrow {
+                base_damage,
+                critical,
+            }
+        } else {
+            Self::Arrow {
+                base_damage,
+                critical,
+                effect,
+            }
+        }
+    }
+    /// Its entity type's registry key (mod thrown types carry their bound key).
+    pub fn type_key(&self) -> mod_api::EntityTypeKey {
+        use mod_api::__private::entity_types as types;
+        match self {
+            Self::Arrow { .. } => types::ARROW,
+            Self::SpectralArrow { .. } => types::SPECTRAL_ARROW,
+            Self::Trident => types::TRIDENT,
+            Self::Snowball => types::SNOWBALL,
+            Self::Egg => types::EGG,
+            Self::EnderPearl => types::ENDER_PEARL,
+            Self::SmallFireball => types::SMALL_FIREBALL,
+            Self::LargeFireball { .. } => types::FIREBALL,
+            Self::DragonFireball => types::DRAGON_FIREBALL,
+            Self::LlamaSpit => types::LLAMA_SPIT,
+            Self::WindCharge => types::WIND_CHARGE,
+            Self::BreezeWindCharge => types::BREEZE_WIND_CHARGE,
+            Self::ShulkerBullet { .. } => types::SHULKER_BULLET,
+            Self::WitherSkull { .. } => types::WITHER_SKULL,
+            Self::Potion(_, true) => types::LINGERING_POTION,
+            Self::Potion(_, false) => types::SPLASH_POTION,
+            Self::ExperienceBottle => types::EXPERIENCE_BOTTLE,
+            Self::Thrown(t) => t.key,
         }
     }
 }
@@ -716,7 +797,9 @@ impl crate::entity_rules::EntityRules for Projectile {
     /// Each projectile class's `getDefaultGravity`.
     fn get_default_gravity(&self) -> f64 {
         match &self.kind {
-            ProjectileKind::Arrow { .. } | ProjectileKind::Trident => 0.05,
+            ProjectileKind::Arrow { .. }
+            | ProjectileKind::SpectralArrow { .. }
+            | ProjectileKind::Trident => 0.05,
             ProjectileKind::SmallFireball
             | ProjectileKind::LargeFireball { .. }
             | ProjectileKind::DragonFireball
@@ -807,8 +890,31 @@ impl Projectile {
     pub(crate) fn collision_owner(&self) -> Option<Who> {
         self.owner_vehicle.map(Who::Mob).or(self.owner)
     }
+    /// `ProjectileUtil.getMobArrow` for an arrow the mob AI built before its ammo was known; before it joins a level.
+    #[must_use]
+    pub fn into_ammo_class(mut self, ammo: &str) -> Self {
+        debug_assert_eq!(self.core.id, 0, "re-classed after joining a level");
+        if let ProjectileKind::Arrow {
+            base_damage,
+            critical,
+            effect,
+        } = self.kind
+            && let kind @ ProjectileKind::SpectralArrow { .. } =
+                ProjectileKind::for_ammo(ammo, base_damage, critical, effect)
+        {
+            self.core.kind = kind.type_key();
+            self.kind = kind;
+        }
+        self
+    }
     pub fn new(kind: ProjectileKind, position: Vec3, owner: Option<Who>) -> Self {
-        let kind_is_arrow = matches!(kind, ProjectileKind::Arrow { .. } | ProjectileKind::Trident);
+        let kind_is_arrow = matches!(
+            kind,
+            ProjectileKind::Arrow { .. }
+                | ProjectileKind::SpectralArrow { .. }
+                | ProjectileKind::Trident
+        );
+        let spectral = matches!(kind, ProjectileKind::SpectralArrow { .. });
         // `Fireball.defineSynchedData`: DATA_ITEM_STACK starts as a fire charge.
         let item = kind
             .is_item_fireball()
@@ -832,7 +938,7 @@ impl Projectile {
         Self {
             size_answer: None,
             attachment_lifetime: Default::default(),
-            core: crate::entity_core::EntityCore::new(0, position, Vec3::ZERO),
+            core: crate::entity_core::EntityCore::new(kind.type_key(), 0, position, Vec3::ZERO),
             thrown_item: None,
             egg_variant: None,
             kind,
@@ -873,7 +979,13 @@ impl Projectile {
             fall_distance: 0.0,
             synced_fire: false,
             item,
-            arrow: kind_is_arrow.then(|| Box::new(crate::entities::arrows::ArrowState::new())),
+            arrow: kind_is_arrow.then(|| {
+                let mut state = Box::new(crate::entities::arrows::ArrowState::new());
+                if spectral {
+                    state.pickup_item = crate::items::ItemStack::new("minecraft:spectral_arrow", 1);
+                }
+                state
+            }),
             uuid: Some(uuid),
         }
     }
@@ -965,10 +1077,16 @@ impl Projectile {
     }
     /// `AbstractArrow.isCritArrow`.
     pub fn critical(&self) -> bool {
-        matches!(self.kind, ProjectileKind::Arrow { critical: true, .. })
+        matches!(
+            self.kind,
+            ProjectileKind::Arrow { critical: true, .. }
+                | ProjectileKind::SpectralArrow { critical: true, .. }
+        )
     }
     pub fn set_critical(&mut self, value: bool) {
-        if let ProjectileKind::Arrow { critical, .. } = &mut self.kind {
+        if let ProjectileKind::Arrow { critical, .. }
+        | ProjectileKind::SpectralArrow { critical, .. } = &mut self.kind
+        {
             *critical = value;
         }
     }
@@ -1000,7 +1118,11 @@ impl Projectile {
                 trail.push((ParticleType::Bubble, at, speed));
             }
         }
-        if matches!(self.kind, ProjectileKind::Arrow { critical: true, .. }) {
+        if matches!(
+            self.kind,
+            ProjectileKind::Arrow { critical: true, .. }
+                | ProjectileKind::SpectralArrow { critical: true, .. }
+        ) {
             for i in 0..4 {
                 let t = i as f64 / 4.0;
                 trail.push((
@@ -1013,7 +1135,10 @@ impl Projectile {
         trail
     }
     pub fn is_arrow(&self) -> bool {
-        matches!(self.kind, ProjectileKind::Arrow { .. })
+        matches!(
+            self.kind,
+            ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. }
+        )
     }
     /// A `ThrowableProjectile`: snowballs, eggs, ender pearls, potions, a
     /// content mod's thrown item and a llama's spit. They are the projectiles
@@ -1124,26 +1249,13 @@ impl Projectile {
         }
         pitch
     }
-    /// Whether it is a `SpectralArrow` (its own entity type): a spectral
-    /// arrow's pickup item, or the glowing effect a dispenser shoots with.
+    /// Whether it is a `SpectralArrow` (its own entity type), fixed when it was created.
     pub fn is_spectral_arrow(&self) -> bool {
-        let ProjectileKind::Arrow { effect, .. } = &self.kind else {
-            return false;
-        };
-        effect.is_some_and(|(id, _)| id == "minecraft:glowing")
-            || self
-                .arrow
-                .as_ref()
-                .is_some_and(|a| a.spectral || &*a.pickup_item.item == "minecraft:spectral_arrow")
+        matches!(self.kind, ProjectileKind::SpectralArrow { .. })
     }
-    /// Its entity type id (`minecraft:spectral_arrow` for a spectral arrow,
-    /// else its kind's id).
+    /// Its entity type id.
     pub fn entity_type(&self) -> &'static str {
-        if self.is_spectral_arrow() {
-            "minecraft:spectral_arrow"
-        } else {
-            self.kind.id()
-        }
+        self.kind.id()
     }
     /// `Arrow.ID_EFFECT_COLOR` (`updateColor`): `PotionContents.getColor` of
     /// the contents the arrow carries, from its pickup item, or the effect a
@@ -1154,9 +1266,6 @@ impl Projectile {
         let ProjectileKind::Arrow { effect, .. } = &self.kind else {
             return -1;
         };
-        if self.is_spectral_arrow() {
-            return -1;
-        }
         let color = match (effect, &self.arrow) {
             // One added effect is one custom effect: its own colour, opaque.
             (Some((id, _)), _) => crate::brewing::effect(id).map(|e| e.shown_color() | 0xFF00_0000),
@@ -2157,7 +2266,9 @@ impl Projectile {
                 self.apply_hurting_inertia(water);
             }
             // Arrows and tridents tick with `arrows::tick`.
-            ProjectileKind::Arrow { .. } | ProjectileKind::Trident => {}
+            ProjectileKind::Arrow { .. }
+            | ProjectileKind::SpectralArrow { .. }
+            | ProjectileKind::Trident => {}
             // LlamaSpit.tick: gone in water; drag and gravity follow the move.
             ProjectileKind::LlamaSpit => {
                 if water {
@@ -2291,7 +2402,9 @@ impl Projectile {
     }
     /// AbstractArrow.onHitEntity damage: ceil(speed * base) plus crit bonus.
     pub fn arrow_damage(&mut self) -> f32 {
-        let ProjectileKind::Arrow { base_damage, .. } = self.kind else {
+        let (ProjectileKind::Arrow { base_damage, .. }
+        | ProjectileKind::SpectralArrow { base_damage, .. }) = self.kind
+        else {
             return 0.0;
         };
         self.arrow_damage_with_base(base_damage)
@@ -2306,7 +2419,9 @@ impl Projectile {
     }
     /// `AbstractArrow.onHitEntity` critical bonus draw, run after the pierce budget check.
     pub fn arrow_apply_crit(&mut self, mut damage: i32) -> f32 {
-        let ProjectileKind::Arrow { critical, .. } = self.kind else {
+        let (ProjectileKind::Arrow { critical, .. }
+        | ProjectileKind::SpectralArrow { critical, .. }) = self.kind
+        else {
             return damage as f32;
         };
         if critical {
@@ -2318,7 +2433,7 @@ impl Projectile {
     /// Finish an arrow hit after enchantments transform its base damage, before
     /// speed scaling, rounding and the projectile's critical random draw.
     pub fn arrow_damage_with_base(&mut self, base_damage: f64) -> f32 {
-        if !matches!(self.kind, ProjectileKind::Arrow { .. }) {
+        if !self.is_arrow() {
             return 0.0;
         }
         let damage = self.arrow_damage_rounded(base_damage);
@@ -2358,7 +2473,10 @@ impl Projectile {
             ProjectileKind::WitherSkull { dangerous: false } => "entity/wither/wither",
             ProjectileKind::WitherSkull { dangerous: true } => "entity/wither/wither_invulnerable",
             // Drawn as their models by the game.
-            ProjectileKind::Arrow { .. } | ProjectileKind::Trident | ProjectileKind::Thrown(_) => {
+            ProjectileKind::Arrow { .. }
+            | ProjectileKind::SpectralArrow { .. }
+            | ProjectileKind::Trident
+            | ProjectileKind::Thrown(_) => {
                 return None;
             }
         })
@@ -3957,6 +4075,7 @@ mod tests {
             item: "ruby:gem",
             damage: 2.0,
             slot: 0,
+            key: mod_api::__private::entity_types::MARKER,
         };
         let start = Vec3::new(0.0, 100.0, 0.0);
         let mut snowball = Projectile::new(ProjectileKind::Snowball, start, None);
@@ -4674,16 +4793,111 @@ mod render_light_tests {
             effect: None,
         });
         assert_eq!(arrow.entity_type(), "minecraft:arrow");
-        let spectral = shot(ProjectileKind::Arrow {
+        let spectral = shot(ProjectileKind::SpectralArrow {
             base_damage: 2.0,
             critical: false,
-            effect: Some(("minecraft:glowing", 200)),
         });
         assert_eq!(spectral.entity_type(), "minecraft:spectral_arrow");
         assert_eq!(
             shot(ProjectileKind::SmallFireball).entity_type(),
             "minecraft:small_fireball"
         );
+    }
+
+    #[test]
+    fn projectile_key_exhaustive() {
+        use mod_api::__private::entity_types::vanilla_key;
+        let stack = |item| Box::new(crate::items::ItemStack::new(item, 1));
+        let kinds = [
+            ProjectileKind::Arrow {
+                base_damage: 2.0,
+                critical: false,
+                effect: None,
+            },
+            ProjectileKind::SpectralArrow {
+                base_damage: 2.0,
+                critical: false,
+            },
+            ProjectileKind::Trident,
+            ProjectileKind::Snowball,
+            ProjectileKind::Egg,
+            ProjectileKind::EnderPearl,
+            ProjectileKind::SmallFireball,
+            ProjectileKind::LargeFireball { power: 1 },
+            ProjectileKind::DragonFireball,
+            ProjectileKind::LlamaSpit,
+            ProjectileKind::WindCharge,
+            ProjectileKind::BreezeWindCharge,
+            ProjectileKind::ShulkerBullet {
+                target: None,
+                dir: None,
+                steps: 0,
+                delta: [0.0; 3],
+                seed: 0,
+            },
+            ProjectileKind::WitherSkull { dangerous: false },
+            ProjectileKind::Potion(stack("minecraft:splash_potion"), false),
+            ProjectileKind::Potion(stack("minecraft:lingering_potion"), true),
+            ProjectileKind::ExperienceBottle,
+        ];
+        for kind in kinds {
+            assert_eq!(vanilla_key(kind.id()), Some(kind.type_key()), "{kind:?}");
+            assert_eq!(shot(kind.clone()).core.kind, kind.type_key());
+        }
+        register_test_types();
+        let bolt = ProjectileKind::Thrown(thrown_type("ruby:bolt").unwrap());
+        assert_eq!(shot(bolt).core.kind, thrown_type("ruby:bolt").unwrap().key);
+    }
+
+    #[test]
+    fn for_ammo_classes_spectral_only() {
+        let effect = Some(("minecraft:slowness", 100));
+        assert_eq!(
+            ProjectileKind::for_ammo("minecraft:spectral_arrow", 2.0, true, effect),
+            ProjectileKind::SpectralArrow {
+                base_damage: 2.0,
+                critical: true
+            }
+        );
+        for ammo in ["minecraft:arrow", "minecraft:tipped_arrow"] {
+            assert_eq!(
+                ProjectileKind::for_ammo(ammo, 2.0, true, effect),
+                ProjectileKind::Arrow {
+                    base_damage: 2.0,
+                    critical: true,
+                    effect
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn into_ammo_class_keeps_damage_crit_and_rekeys() {
+        use mod_api::__private::entity_types as types;
+        let arrow = || {
+            shot(ProjectileKind::Arrow {
+                base_damage: 3.5,
+                critical: true,
+                effect: Some(("minecraft:slowness", 100)),
+            })
+        };
+        let spectral = arrow().into_ammo_class("minecraft:spectral_arrow");
+        assert_eq!(
+            spectral.kind,
+            ProjectileKind::SpectralArrow {
+                base_damage: 3.5,
+                critical: true
+            }
+        );
+        assert_eq!(spectral.core.kind, types::SPECTRAL_ARROW);
+        for ammo in ["minecraft:arrow", "minecraft:tipped_arrow"] {
+            let same = arrow().into_ammo_class(ammo);
+            assert_eq!(same.kind, arrow().kind);
+            assert_eq!(same.core.kind, types::ARROW);
+        }
+        let trident = shot(ProjectileKind::Trident).into_ammo_class("minecraft:spectral_arrow");
+        assert_eq!(trident.kind, ProjectileKind::Trident);
+        assert_eq!(trident.core.kind, types::TRIDENT);
     }
     /// `ThrownEgg.onHit`: the hatchlings take the variant of the item's
     /// `CHICKEN_VARIANT` component (egg temperate, blue cold, brown warm).
@@ -4786,7 +5000,9 @@ mod enchanted_arrow_order_tests {
         arrow.core.velocity = Vec3::new(3.0, 0.0, 0.0);
         // Power I adds 1 to base damage, not to the scaled hit.
         assert_eq!(arrow.arrow_damage_with_base(3.0), 9.0);
-        if let ProjectileKind::Arrow { critical, .. } = &mut arrow.kind {
+        if let ProjectileKind::Arrow { critical, .. }
+        | ProjectileKind::SpectralArrow { critical, .. } = &mut arrow.kind
+        {
             *critical = true;
         }
         arrow.random.0 = sunrise_core::random::LegacyRandom::new(42);

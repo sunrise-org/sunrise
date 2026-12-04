@@ -183,7 +183,12 @@ impl crate::game::ServerGame<'_> {
         let mut trident = ThrownTrident {
             size_answer: None,
             attachment_lifetime: Default::default(),
-            core: sunrise_sim::entity_core::EntityCore::new(id, start, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::TRIDENT,
+                id,
+                start,
+                Vec3::ZERO,
+            ),
             loyalty: 0,
             stack: thrown,
             previous: start,

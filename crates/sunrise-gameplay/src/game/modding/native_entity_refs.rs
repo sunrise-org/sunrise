@@ -1054,7 +1054,7 @@ impl crate::game::ServerGame<'_> {
                 if self.common.native_lifecycle.epoch() == Some(entity.epoch())
                     && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id())
                 {
-                    return mob.kind.type_key;
+                    return Some(mob.kind.type_key);
                 }
                 None
             }

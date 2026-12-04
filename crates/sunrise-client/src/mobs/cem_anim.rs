@@ -1190,7 +1190,7 @@ mod tests {
     fn a_fox_sits_by_its_own_flags() {
         let mut m = mob();
         m.kind = std::sync::Arc::new(crate::mobs::MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::FOX,
             species: crate::mobs::Species::Fox,
             ..(*m.kind).clone()
         });

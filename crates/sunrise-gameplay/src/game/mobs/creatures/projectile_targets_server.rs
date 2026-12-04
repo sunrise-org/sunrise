@@ -140,7 +140,9 @@ impl<'r> crate::game::ServerGame<'r> {
             .resolved_projectile_owner(lp, shot.owner, shot.guest)
             .is_some();
         match shot.kind {
-            ProjectileKind::Arrow { .. } => "minecraft:arrow",
+            ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. } => {
+                "minecraft:arrow"
+            }
             ProjectileKind::Trident => "minecraft:trident",
             ProjectileKind::SmallFireball | ProjectileKind::LargeFireball { .. } => {
                 if has_owner {

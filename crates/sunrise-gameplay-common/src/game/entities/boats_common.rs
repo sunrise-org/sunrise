@@ -990,6 +990,7 @@ impl Boat {
     }
 
     pub fn new(id: u32, wood: Arc<str>, position: Vec3, yaw: f32) -> Self {
+        let keys = boat_keys(&wood).expect("boat wood from any_boat_wood or a vanilla literal");
         let suffix = if &*wood == "bamboo" { "raft" } else { "boat" };
         let type_names = [
             format!("minecraft:{wood}_{suffix}").into(),
@@ -998,7 +999,7 @@ impl Boat {
         Self {
             size_answer: None,
             pitch: 0.0,
-            core: sunrise_sim::entity_core::EntityCore::new(id, position, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(keys[0], id, position, Vec3::ZERO),
             attachment_lifetime: Default::default(),
             wood,
             type_names,
@@ -1087,6 +1088,9 @@ impl Boat {
     }
     /// A chest boat or chest raft.
     pub fn with_chest(mut self) -> Self {
+        let keys =
+            boat_keys(&self.wood).expect("boat wood from any_boat_wood or a vanilla literal");
+        self.core.kind = keys[1];
         self.chest = true;
         self.items = vec![None; CHEST_SLOTS];
         self
@@ -1275,7 +1279,7 @@ pub fn any_boat_wood(item: &str) -> Option<(&str, bool)> {
         .strip_suffix("_chest_boat")
         .or_else(|| name.strip_suffix("_chest_raft"))
     {
-        return Some((wood, true));
+        return boat_keys(wood).map(|_| (wood, true));
     }
     boat_wood(item).map(|w| (w, false))
 }
@@ -1283,7 +1287,25 @@ pub(in crate::game) fn boat_wood(item: &str) -> Option<&str> {
     let name = item.strip_prefix("minecraft:")?;
     name.strip_suffix("_boat")
         .or_else(|| name.strip_suffix("_raft"))
-        .filter(|w| !w.ends_with("_chest"))
+        .filter(|w| !w.ends_with("_chest") && boat_keys(w).is_some())
+}
+/// `EntityType.<WOOD>_BOAT` and `<WOOD>_CHEST_BOAT` (rafts for bamboo): the plain and chest keys of a vanilla wood.
+pub fn boat_keys(wood: &str) -> Option<[mod_api::EntityTypeKey; 2]> {
+    use mod_api::__private::entity_types as types;
+    Some(match wood {
+        "acacia" => [types::ACACIA_BOAT, types::ACACIA_CHEST_BOAT],
+        "bamboo" => [types::BAMBOO_RAFT, types::BAMBOO_CHEST_RAFT],
+        "birch" => [types::BIRCH_BOAT, types::BIRCH_CHEST_BOAT],
+        "cherry" => [types::CHERRY_BOAT, types::CHERRY_CHEST_BOAT],
+        "dark_oak" => [types::DARK_OAK_BOAT, types::DARK_OAK_CHEST_BOAT],
+        "jungle" => [types::JUNGLE_BOAT, types::JUNGLE_CHEST_BOAT],
+        "mangrove" => [types::MANGROVE_BOAT, types::MANGROVE_CHEST_BOAT],
+        "oak" => [types::OAK_BOAT, types::OAK_CHEST_BOAT],
+        "pale_oak" => [types::PALE_OAK_BOAT, types::PALE_OAK_CHEST_BOAT],
+        "poplar" => [types::POPLAR_BOAT, types::POPLAR_CHEST_BOAT],
+        "spruce" => [types::SPRUCE_BOAT, types::SPRUCE_CHEST_BOAT],
+        _ => return None,
+    })
 }
 /// `EntityType.by`: a boat-shaped id still needs a registered entity type.
 pub fn registered_boat<'a>(
@@ -1558,4 +1580,38 @@ fn split_boat_contact_hurts(
         }
     }
     (rest, hurts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WOODS: [&str; 11] = [
+        "acacia", "bamboo", "birch", "cherry", "dark_oak", "jungle", "mangrove", "oak", "pale_oak",
+        "poplar", "spruce",
+    ];
+
+    #[test]
+    fn boat_key_every_wood() {
+        use mod_api::__private::entity_types::vanilla_key;
+        let mut seen = std::collections::HashSet::new();
+        for wood in WOODS {
+            let suffix = if wood == "bamboo" { "raft" } else { "boat" };
+            let keys = boat_keys(wood).unwrap();
+            assert_eq!(
+                Some(keys[0]),
+                vanilla_key(&format!("minecraft:{wood}_{suffix}"))
+            );
+            assert_eq!(
+                Some(keys[1]),
+                vanilla_key(&format!("minecraft:{wood}_chest_{suffix}"))
+            );
+            assert!(seen.insert(keys[0]) && seen.insert(keys[1]));
+            let boat = Boat::new(1, wood.into(), Vec3::ZERO, 0.0);
+            assert_eq!(boat.core.kind, keys[0]);
+            assert_eq!(boat.with_chest().core.kind, keys[1]);
+        }
+        assert!(boat_keys("crimson").is_none());
+        assert!(any_boat_wood("minecraft:crimson_boat").is_none());
+    }
 }

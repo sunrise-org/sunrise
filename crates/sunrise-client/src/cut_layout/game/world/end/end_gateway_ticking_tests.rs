@@ -19,7 +19,12 @@ fn item(id: u32, at: Vec3) -> ItemEntity {
         fall_distance: 0.0,
         random: sunrise_core::random::LegacyRandom::new(0),
         rotation: [0.0, 0.0],
-        core: sunrise_sim::entity_core::EntityCore::new(id, at, Vec3::ZERO),
+        core: sunrise_sim::entity_core::EntityCore::new(
+            mod_api::__private::entity_types::ITEM,
+            id,
+            at,
+            Vec3::ZERO,
+        ),
         no_gravity: true,
         thrower: None,
         target: None,

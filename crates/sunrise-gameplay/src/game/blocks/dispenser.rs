@@ -1219,10 +1219,9 @@ impl crate::game::ServerGame<'_> {
                         critical: false,
                         effect: None,
                     },
-                    "minecraft:spectral_arrow" => ProjectileKind::Arrow {
+                    "minecraft:spectral_arrow" => ProjectileKind::SpectralArrow {
                         base_damage: 2.0,
                         critical: false,
-                        effect: Some(("minecraft:glowing", 200)),
                     },
                     "minecraft:tipped_arrow" => ProjectileKind::Arrow {
                         base_damage: 2.0,

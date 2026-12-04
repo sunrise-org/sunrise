@@ -229,6 +229,7 @@ fn client_item(
         attachment_lifetime: Default::default(),
         rotation: [0.0, 0.0],
         core: sunrise_sim::entity_core::EntityCore::new(
+            mod_api::__private::entity_types::ITEM,
             id,
             at,
             Vec3::new(velocity[0], velocity[1], velocity[2]),

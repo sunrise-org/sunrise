@@ -1388,12 +1388,10 @@ fn section_host_and_game_read_the_same_entity_type_defaults() {
             // A new installation resolves its own keys and sees no old suppliers before publication.
             sunrise_gameplay_common::game::api_values::install_parts(&[]).unwrap();
             mod_api::__private::resolve_entity_types(
-                [
-                    "minecraft:zombie",
-                    "minecraft:skeleton",
-                    "minecraft:item",
-                    "ruby:titan",
-                ],
+                mod_api::__private::entity_types::VANILLA_NAMES
+                    .iter()
+                    .copied()
+                    .chain(["ruby:titan"]),
                 |_| None,
             )
             .unwrap();

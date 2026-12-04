@@ -815,7 +815,12 @@ pub(in crate::game) mod tests {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0; 2],
-                    core: sunrise_sim::entity_core::EntityCore::new(9101, at, Vec3::ZERO),
+                    core: sunrise_sim::entity_core::EntityCore::new(
+                        mod_api::__private::entity_types::FALLING_BLOCK,
+                        9101,
+                        at,
+                        Vec3::ZERO,
+                    ),
                     blocks_building: true,
                     state: game
                         .pack

@@ -90,7 +90,7 @@ pub(in crate::game::client_side) fn load_player_type(
         .any(|key| key == "minecraft:player#main")
         .then(|| {
             Arc::new(MobType {
-                type_key: Default::default(),
+                type_key: mod_api::__private::entity_types::PLAYER,
                 id: "minecraft:player".into(),
                 // Players render as a humanoid; the species only drives local AI.
                 species: sunrise_sim::mobs::Species::Zombie,

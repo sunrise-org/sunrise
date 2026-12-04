@@ -10,21 +10,20 @@ pub fn arrow_to_nbt(
     items: &crate::items::Items,
 ) -> Option<Tag> {
     let a = p.arrow.as_deref()?;
-    let ProjectileKind::Arrow {
+    let (ProjectileKind::Arrow {
         base_damage,
         critical,
         ..
-    } = p.kind
+    }
+    | ProjectileKind::SpectralArrow {
+        base_damage,
+        critical,
+    }) = p.kind
     else {
         return None;
     };
     let base = Base {
-        // A spectral arrow is its own entity type.
-        id: if a.spectral || &*a.pickup_item.item == "minecraft:spectral_arrow" {
-            "minecraft:spectral_arrow"
-        } else {
-            "minecraft:arrow"
-        },
+        id: p.kind.id(),
         uuid,
         position: p.core.position,
         motion: p.core.velocity,
@@ -34,7 +33,7 @@ pub fn arrow_to_nbt(
     };
     let mut tag = base.tag(raw);
     // `SpectralArrow.addAdditionalSaveData` always writes its integer duration.
-    if base.id == "minecraft:spectral_arrow" {
+    if matches!(p.kind, ProjectileKind::SpectralArrow { .. }) {
         put(&mut tag, "Duration", Tag::Int(a.spectral_duration));
     }
     for (key, value) in [
@@ -106,10 +105,19 @@ pub fn arrow_from_nbt(
         .get("item")
         .and_then(item_from_nbt)
         .unwrap_or_else(|| crate::items::ItemStack::new(default_item, 1));
-    let kind = ProjectileKind::Arrow {
-        base_damage: float(tag.get("damage")).unwrap_or(2.0),
-        critical: flag(tag, "crit"),
-        effect: effect(&item),
+    let base_damage = float(tag.get("damage")).unwrap_or(2.0);
+    let critical = flag(tag, "crit");
+    let kind = if spectral {
+        ProjectileKind::SpectralArrow {
+            base_damage,
+            critical,
+        }
+    } else {
+        ProjectileKind::Arrow {
+            base_damage,
+            critical,
+            effect: effect(&item),
+        }
     };
     let mut p = Projectile::new(kind, position, from_player.then_some(Who::Player));
     p.core.velocity = motion(tag);
@@ -139,7 +147,6 @@ pub fn arrow_from_nbt(
             _ => false,
         })
         .cloned();
-    a.spectral = spectral;
     // `SpectralArrow.readAdditionalSaveData`: absent Duration defaults to 200.
     if spectral {
         a.spectral_duration = number(tag.get("Duration")).unwrap_or(200) as i32;
@@ -378,7 +385,7 @@ pub fn saved_with_chunk(p: &Projectile) -> bool {
         | ProjectileKind::LlamaSpit
         | ProjectileKind::ShulkerBullet { .. }
         | ProjectileKind::Thrown(_) => true,
-        ProjectileKind::Arrow { .. } => p.arrow.is_some(),
+        ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. } => p.arrow.is_some(),
         // Not written yet: tridents save from their own list. Wither skulls and
         // bullets are written now.
         ProjectileKind::Trident => false,

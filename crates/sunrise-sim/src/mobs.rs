@@ -267,10 +267,8 @@ pub struct MobType {
     /// TemptGoal items when they differ from the food.
     pub tempt: Arc<[String]>,
     pub passenger_attachments: Vec<[f32; 3]>,
-    /// The type's key in the entity-type registry the accepted resources were loaded with
-    /// (`Entity.getType`): set when the game accepts its type table, none in a table built
-    /// without one.
-    pub type_key: Option<mod_api::EntityTypeKey>,
+    /// The type's key in the entity-type registry (`Entity.getType`).
+    pub type_key: mod_api::EntityTypeKey,
 }
 impl MobType {
     /// `EntityType.isAllowedInPeaceful`, including a living mod type's override.
@@ -508,7 +506,9 @@ impl MobTypes {
                         .or(def.food_tag())
                         .map_or_else(|| Arc::from(Vec::new()), tag),
                     passenger_attachments,
-                    type_key: None,
+                    type_key: mod_api::__private::entity_types::vanilla_key(&id)
+                        .or_else(|| mod_api::__private::resolved_entity_type_key(&id))
+                        .unwrap_or(mod_api::__private::entity_types::MARKER),
                     category,
                     id,
                 },
@@ -3578,7 +3578,7 @@ impl Mob {
     ) -> Self {
         let mut mob = Self {
             attachment_lifetime: Default::default(),
-            core: crate::entity_core::EntityCore::new(id, position, Vec3::ZERO),
+            core: crate::entity_core::EntityCore::new(kind.type_key, id, position, Vec3::ZERO),
             health: kind.max_health,
             previous: position,
             yaw,
@@ -5733,7 +5733,7 @@ pub mod sensor_scan_tests {
             food: Arc::default(),
             tempt: Arc::default(),
             passenger_attachments: Vec::new(),
-            type_key: None,
+            type_key: mod_api::__private::entity_types::COW,
         })
     }
     #[test]

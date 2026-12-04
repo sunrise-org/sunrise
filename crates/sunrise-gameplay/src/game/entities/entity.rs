@@ -44,6 +44,13 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     /// The kind's serializer overlays its object-owned attachments itself (for
     /// recursive object trees); the common save walk must not encode them twice.
     const SERIALIZES_ATTACHMENTS: bool = false;
+    /// The entity type's registry key, written once at construction into `EntityCore.kind`.
+    /// Required, so a new kind states where its key lives.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "consumed by typed entity hooks and tick walk")
+    )]
+    fn type_key(&self) -> mod_api::EntityTypeKey;
     /// Saves entity `index` of this kind into its chunk's entity list: the
     /// chunk and the NBT when it lies in `keys` and is saved with its chunk.
     /// Required, so a new kind states how it saves.
@@ -2501,6 +2508,10 @@ impl crate::game::ServerGame<'_> {
 
 impl ServerEntity for Mob {
     const SERIALIZES_ATTACHMENTS: bool = true;
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
@@ -2548,6 +2559,10 @@ impl ServerEntity for Mob {
 }
 
 impl ServerEntity for ItemEntity {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
@@ -2585,6 +2600,10 @@ impl ServerEntity for ItemEntity {
 }
 
 impl ServerEntity for ExperienceOrb {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
@@ -2622,6 +2641,10 @@ impl ServerEntity for ExperienceOrb {
 }
 
 impl ServerEntity for Boat {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
@@ -2670,6 +2693,10 @@ impl ServerEntity for Boat {
 }
 
 impl ServerEntity for Minecart {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
@@ -2718,6 +2745,10 @@ impl ServerEntity for Minecart {
 }
 
 impl ServerEntity for ArmorStand {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
@@ -2764,6 +2795,10 @@ impl ServerEntity for ArmorStand {
 }
 
 impl ServerEntity for PrimedTnt {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
@@ -2809,6 +2844,10 @@ impl ServerEntity for PrimedTnt {
 }
 
 impl ServerEntity for FallingBlock {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
@@ -2843,6 +2882,10 @@ impl ServerEntity for FallingBlock {
 }
 
 impl ServerEntity for Projectile {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn portal_after_move(&self) -> bool {
         !matches!(
             self.kind,
@@ -2937,6 +2980,10 @@ impl ServerEntity for Projectile {
 }
 
 impl ServerEntity for Rocket {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
@@ -2979,6 +3026,10 @@ impl ServerEntity for Rocket {
 }
 
 impl ServerEntity for ThrownTrident {
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
     fn portal_after_move(&self) -> bool {
         true
     }
@@ -3168,6 +3219,71 @@ pub(in crate::game) mod join_order_tests {
 }
 
 #[cfg(test)]
+pub(in crate::game) mod type_key_tests {
+    use super::ServerEntity;
+    use mod_api::__private::entity_types as types;
+    use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay_common::game::{
+        boats_common::Boat,
+        fireworks::Rocket,
+        minecarts::{CartKind, Minecart},
+    };
+    use sunrise_sim::{
+        entities::{ArmorStand, ExperienceOrb},
+        projectiles::{Projectile, ProjectileKind},
+        thrown_trident::ThrownTrident,
+    };
+
+    #[test]
+    fn type_key_per_family() {
+        let at = Vec3::new(0.5, 64.0, 0.5);
+        assert_eq!(
+            ServerEntity::type_key(&Boat::new(1, "oak".into(), at, 0.0)),
+            types::OAK_BOAT
+        );
+        let chest = Boat::new(2, "bamboo".into(), at, 0.0).with_chest();
+        assert_eq!(ServerEntity::type_key(&chest), types::BAMBOO_CHEST_RAFT);
+        assert_eq!(
+            ServerEntity::type_key(&Minecart::new(3, CartKind::Hopper, at)),
+            types::HOPPER_MINECART
+        );
+        let arrow = ProjectileKind::Arrow {
+            base_damage: 2.0,
+            critical: false,
+            effect: None,
+        };
+        assert_eq!(
+            ServerEntity::type_key(&Projectile::new(arrow, at, None)),
+            types::ARROW
+        );
+        let spectral = ProjectileKind::SpectralArrow {
+            base_damage: 2.0,
+            critical: false,
+        };
+        assert_eq!(
+            ServerEntity::type_key(&Projectile::new(spectral, at, None)),
+            types::SPECTRAL_ARROW
+        );
+        assert_eq!(
+            ServerEntity::type_key(&ThrownTrident::remote(4, at, 0.0, 0.0)),
+            types::TRIDENT
+        );
+        assert_eq!(
+            ServerEntity::type_key(&Rocket::remote(7, at, Vec3::ZERO)),
+            types::FIREWORK_ROCKET
+        );
+        assert_eq!(
+            ServerEntity::type_key(&ExperienceOrb::new(5, at, Vec3::ZERO, 1)),
+            types::EXPERIENCE_ORB
+        );
+        assert_eq!(
+            ServerEntity::type_key(&ArmorStand::new(6, at, 0.0)),
+            types::ARMOR_STAND
+        );
+    }
+}
+
+#[cfg(test)]
 pub(in crate::game) mod set_rotation_tests {
     use super::Entity as _;
     use sunrise_sim::entities::ExperienceOrb;
@@ -3181,6 +3297,7 @@ pub(in crate::game) mod set_rotation_tests {
             attachment_lifetime: Default::default(),
             fall_distance: 0.0,
             core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::EXPERIENCE_ORB,
                 0,
                 sunrise_core::geometry::Vec3::ZERO,
                 sunrise_core::geometry::Vec3::ZERO,

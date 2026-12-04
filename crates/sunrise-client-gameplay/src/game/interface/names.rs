@@ -1306,7 +1306,7 @@ pub(in crate::game) mod tests {
     /// resources, without them: its box only needs the id and the pointer.
     fn player_mob() -> Mob {
         let kind = MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::PLAYER,
             id: "minecraft:player".into(),
             species: Species::Zombie,
             width: 0.6,

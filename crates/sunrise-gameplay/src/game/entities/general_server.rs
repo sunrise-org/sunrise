@@ -598,6 +598,7 @@ impl crate::game::ServerGame<'_> {
         let position = Vec3::new(record.position[0], record.position[1], record.position[2]);
         let mut row = GeneralRow {
             core: sunrise_sim::entity_core::EntityCore::new(
+                general_type_catalog().type_key(slot),
                 id,
                 position,
                 Vec3::new(record.velocity[0], record.velocity[1], record.velocity[2]),
@@ -664,6 +665,11 @@ fn general_tree_uuid_admission_refused(
 
 impl ServerEntity for GeneralRow {
     const SERIALIZES_ATTACHMENTS: bool = true;
+
+    #[inline(always)]
+    fn type_key(&self) -> mod_api::EntityTypeKey {
+        self.core.kind
+    }
 
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,

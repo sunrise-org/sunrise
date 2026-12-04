@@ -1372,7 +1372,12 @@ pub(in crate::game) mod pickup_xp_tests {
             size_answer: None,
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(40, p, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::EXPERIENCE_ORB,
+                40,
+                p,
+                Vec3::ZERO,
+            ),
             previous: p,
             value,
             age: 0,

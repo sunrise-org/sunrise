@@ -72,7 +72,12 @@ pub fn item_entity_from_nbt(tag: &Tag, id: u32, bob_offset: f32) -> Option<ItemE
         no_gravity: flag(tag, "NoGravity"),
         health: i32::from(short("Health", 5)),
         fire_ticks: i32::from(short("Fire", 0)),
-        core: crate::entity_core::EntityCore::new(id, position, motion(tag)),
+        core: crate::entity_core::EntityCore::new(
+            mod_api::__private::entity_types::ITEM,
+            id,
+            position,
+            motion(tag),
+        ),
         stack,
         thrower: item_uuid_from_tag(tag.get("Thrower")),
         target: item_uuid_from_tag(tag.get("Owner")),

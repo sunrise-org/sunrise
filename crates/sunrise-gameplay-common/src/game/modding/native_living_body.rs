@@ -184,7 +184,7 @@ pub(in crate::game) fn body_kind(
     keys: sunrise_sim::health::LivingTypeKeys,
 ) -> Option<mod_api::EntityTypeKey> {
     match body {
-        LivingBody::Mob(m) => m.kind.type_key,
+        LivingBody::Mob(m) => Some(m.kind.type_key),
         LivingBody::Player(_) => keys.player,
         LivingBody::Stand(_) => keys.armor_stand,
         LivingBody::Dragon(_) => keys.ender_dragon,

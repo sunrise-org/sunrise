@@ -3276,15 +3276,17 @@ fn projectile_body_uses_its_own_shader_entity_id() {
                 ("minecraft:arrow", 43),
                 ("minecraft:spectral_arrow", 44),
             ]));
-            let arrow = |effect| ProjectileKind::Arrow {
-                base_damage: 2.0,
-                critical: false,
-                effect,
-            };
             for kind in [
                 ProjectileKind::Snowball,
-                arrow(None),
-                arrow(Some(("minecraft:glowing", 200))),
+                ProjectileKind::Arrow {
+                    base_damage: 2.0,
+                    critical: false,
+                    effect: None,
+                },
+                ProjectileKind::SpectralArrow {
+                    base_damage: 2.0,
+                    critical: false,
+                },
             ] {
                 lp.common.lv.entities.projectiles.push(Projectile::new(
                     kind,

@@ -537,7 +537,8 @@ impl crate::game::ServerGame<'_> {
     ) -> f64 {
         let trident = matches!(shot.kind, ProjectileKind::Trident);
         let base_f64 = match shot.kind {
-            ProjectileKind::Arrow { base_damage, .. } => base_damage,
+            ProjectileKind::Arrow { base_damage, .. }
+            | ProjectileKind::SpectralArrow { base_damage, .. } => base_damage,
             _ => 8.0,
         };
         let weapon = shot.arrow.as_ref().and_then(|a| {

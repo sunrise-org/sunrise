@@ -582,6 +582,7 @@ mod tests {
                         attachment_lifetime: Default::default(),
                         rotation: [0.0; 2],
                         core: sunrise_sim::entity_core::EntityCore::new(
+                            mod_api::__private::entity_types::FALLING_BLOCK,
                             falling_id,
                             pos,
                             Vec3::ZERO,

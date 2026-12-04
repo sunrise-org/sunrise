@@ -3748,7 +3748,12 @@ mod tests {
             size_answer: None,
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
-            core: crate::entity_core::EntityCore::new(0, Vec3::new(1.0, 2.0, 3.0), Vec3::ZERO),
+            core: crate::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::EXPERIENCE_ORB,
+                0,
+                Vec3::new(1.0, 2.0, 3.0),
+                Vec3::ZERO,
+            ),
             no_gravity: false,
             previous: Vec3::ZERO,
             value: 7,

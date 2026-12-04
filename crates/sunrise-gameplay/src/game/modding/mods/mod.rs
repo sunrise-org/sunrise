@@ -20,20 +20,29 @@ pub mod tests {
         mod_platform::__private::part_tests::install_parts_fixture(&[]).unwrap();
         let first = tempfile::tempdir().unwrap();
         let next = tempfile::tempdir().unwrap();
-        for (root, entity) in [
-            (first.path(), "minecraft:arrow"),
-            (next.path(), "minecraft:egg"),
-        ] {
+        let vanilla = mod_api::__private::entity_types::VANILLA_NAMES;
+        for (root, extra) in [(first.path(), None), (next.path(), Some("test:late"))] {
+            let names: Vec<&str> = vanilla.iter().copied().chain(extra).collect();
+            let entries: Vec<_> = names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| format!(r#""{name}":{{"protocol_id":{index}}}"#))
+                .collect();
+            let rows: Vec<_> = names
+                .iter()
+                .map(|name| format!(r#""{name}":{{"category":"misc","width":0.25,"height":0.25}}"#))
+                .collect();
             fs::write(
                 root.join("registries.json"),
                 format!(
-                    r#"{{"minecraft:entity_type":{{"entries":{{"{entity}":{{"protocol_id":0}}}}}}}}"#
+                    r#"{{"minecraft:entity_type":{{"entries":{{{}}}}}}}"#,
+                    entries.join(",")
                 ),
             )
             .unwrap();
             fs::write(
                 root.join("entity-types.json"),
-                format!(r#"{{"{entity}":{{"category":"misc","width":0.25,"height":0.25}}}}"#),
+                format!("{{{}}}", rows.join(",")),
             )
             .unwrap();
         }
@@ -51,7 +60,7 @@ pub mod tests {
             mod_api::__private::resolved_entity_type_key("minecraft:arrow"),
             Some(arrow)
         );
-        assert!(mod_api::__private::resolved_entity_type_key("minecraft:egg").is_none());
+        assert!(mod_api::__private::resolved_entity_type_key("test:late").is_none());
     }
 
     /// A mod's live-switch verdict is read once per version of the mod: a later look finds

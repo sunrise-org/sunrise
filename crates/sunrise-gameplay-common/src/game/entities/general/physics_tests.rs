@@ -8,7 +8,12 @@ use sunrise_sim::mobs::living::Fluids;
 
 fn row() -> GeneralRow {
     GeneralRow {
-        core: sunrise_sim::entity_core::EntityCore::new(1, Vec3::new(0.5, 64.0, 0.5), Vec3::ZERO),
+        core: sunrise_sim::entity_core::EntityCore::new(
+            mod_api::__private::entity_types::MARKER,
+            1,
+            Vec3::new(0.5, 64.0, 0.5),
+            Vec3::ZERO,
+        ),
         uuid: [1, 2, 3, 4],
         type_slot: 0,
         previous: Vec3::new(0.5, 64.0, 0.5),

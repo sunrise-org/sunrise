@@ -82,13 +82,13 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         mob: u32,
         weapon: &ItemStack,
-        arrow: &mut Projectile,
-    ) {
+        arrow: Projectile,
+    ) -> Projectile {
         if !mod_api::__private::listened(mod_api::HookId::LivingGetProjectile) {
-            return;
+            return arrow;
         }
         let Some(shooter) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == mob) else {
-            return;
+            return arrow;
         };
         let kind = shooter.kind.id.clone();
         let vanilla = Self::mob_vanilla_ammo(&shooter.extra, weapon, world_items!(self));
@@ -97,9 +97,9 @@ impl crate::game::ServerGame<'_> {
         let Some(ammo) =
             projectile.filter(|ammo| *ammo != vanilla && is_arrow(world_items!(self), ammo))
         else {
-            return;
+            return arrow;
         };
-        Self::arrow_from_ammo(&ammo, arrow);
+        Self::arrow_from_ammo(&ammo, arrow)
     }
     /// `Monster.getProjectile`: the projectile `weapon` supports in the off
     /// hand, then the main hand (`getHeldProjectile`), else a new arrow.
@@ -120,20 +120,22 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or_else(|| ItemStack::new(ARROW, 1))
     }
     /// `ProjectileUtil.getMobArrow`: `arrow` carries `ammo`'s item and effect.
-    pub(in crate::game::server_side) fn arrow_from_ammo(ammo: &ItemStack, arrow: &mut Projectile) {
-        if let ProjectileKind::Arrow { effect, .. } = &mut arrow.kind {
-            if &*ammo.item == "minecraft:spectral_arrow" {
-                *effect = Some(("minecraft:glowing", 200));
-            } else if effect.is_none()
-                && let Some(tipped) = super::dispenser::tipped_effect(ammo)
-            {
-                // Stray.getArrow and Bogged.getArrow add their effect to the tipped arrow.
-                *effect = Some(tipped);
-            }
+    pub(in crate::game::server_side) fn arrow_from_ammo(
+        ammo: &ItemStack,
+        arrow: Projectile,
+    ) -> Projectile {
+        let mut arrow = arrow.into_ammo_class(&ammo.item);
+        if let ProjectileKind::Arrow { effect, .. } = &mut arrow.kind
+            && effect.is_none()
+            && let Some(tipped) = super::dispenser::tipped_effect(ammo)
+        {
+            // Stray.getArrow and Bogged.getArrow add their effect to the tipped arrow.
+            *effect = Some(tipped);
         }
         if let Some(a) = arrow.arrow.as_mut() {
             a.set_item(&sunrise_sim::entities::arrows::drawn_ammo(ammo, false));
         }
+        arrow
     }
     /// `CrossbowItem.onUseTick`'s `getProjectile` for a mob that finished
     /// charging `weapon` (pillagers and piglins: `Monster.getProjectile`). The
@@ -354,15 +356,12 @@ impl crate::game::ServerGame<'_> {
                 });
             }
             if !rocket {
-                let effect = super::dispenser::tipped_effect(ammo).or_else(|| {
-                    (&*ammo.item == "minecraft:spectral_arrow")
-                        .then_some(("minecraft:glowing", 200))
-                });
-                let kind = ProjectileKind::Arrow {
-                    base_damage: 2.0,
-                    critical: true,
-                    effect,
-                };
+                let kind = ProjectileKind::for_ammo(
+                    &ammo.item,
+                    2.0,
+                    true,
+                    super::dispenser::tipped_effect(ammo),
+                );
                 let mut arrow = Projectile::new(
                     kind,
                     Vec3::new(eye[0], eye[1] - 0.1, eye[2]),
@@ -514,5 +513,35 @@ pub(in crate::game) mod tests {
         );
         inventory[7] = None;
         assert_eq!(slot("minecraft:bow", &None, &inventory), None);
+    }
+
+    #[test]
+    fn mob_spectral_ammo_makes_a_spectral_arrow() {
+        let arrow = Projectile::new(
+            ProjectileKind::Arrow {
+                base_damage: 2.0,
+                critical: true,
+                effect: Some(("minecraft:slowness", 600)),
+            },
+            Vec3::ZERO,
+            None,
+        );
+        let ammo = ItemStack::new("minecraft:spectral_arrow", 1);
+        let arrow = crate::game::ServerGame::arrow_from_ammo(&ammo, arrow);
+        assert!(matches!(
+            arrow.kind,
+            ProjectileKind::SpectralArrow {
+                base_damage: 2.0,
+                critical: true
+            }
+        ));
+        assert_eq!(
+            arrow.core.kind,
+            mod_api::__private::entity_types::SPECTRAL_ARROW
+        );
+        assert_eq!(
+            &*arrow.arrow.as_ref().unwrap().pickup_item.item,
+            "minecraft:spectral_arrow"
+        );
     }
 }

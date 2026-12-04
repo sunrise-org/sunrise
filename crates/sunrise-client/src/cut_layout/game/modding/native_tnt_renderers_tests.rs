@@ -225,7 +225,12 @@ fn primed(id: u32, fuse: i32) -> sunrise_gameplay_common::game::tnt_common::Prim
         size_answer: None,
         attachment_lifetime: Default::default(),
         rotation: [90.0, -10.0],
-        core: sunrise_sim::entity_core::EntityCore::new(id, at, Vec3::ZERO),
+        core: sunrise_sim::entity_core::EntityCore::new(
+            mod_api::__private::entity_types::TNT,
+            id,
+            at,
+            Vec3::ZERO,
+        ),
         previous: at,
         fuse,
         ticks: 0,

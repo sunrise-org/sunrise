@@ -165,7 +165,12 @@ impl ThrownTrident {
         Self {
             size_answer: None,
             attachment_lifetime: Default::default(),
-            core: crate::entity_core::EntityCore::new(id, position, Vec3::ZERO),
+            core: crate::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::TRIDENT,
+                id,
+                position,
+                Vec3::ZERO,
+            ),
             stack: ItemStack::new("minecraft:trident", 1),
             previous: position,
             needs_sync: false,

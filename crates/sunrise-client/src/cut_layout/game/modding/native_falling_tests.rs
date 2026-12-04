@@ -32,7 +32,12 @@ fn seed(game: &CommonGame, lp: &mut CommonTurn, entries: &[(u32, [f64; 3])]) {
             sync_velocity: false,
             attachment_lifetime: Default::default(),
             rotation: [0.0; 2],
-            core: sunrise_sim::entity_core::EntityCore::new(id, pos, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::FALLING_BLOCK,
+                id,
+                pos,
+                Vec3::ZERO,
+            ),
             state,
             blocks_building: true,
             start_pos: BlockPos::new(

@@ -12,7 +12,7 @@ use sunrise_core::geometry::Vec3;
 
 fn kind() -> Arc<MobType> {
     Arc::new(MobType {
-        type_key: Default::default(),
+        type_key: mod_api::__private::entity_types::ALLAY,
         id: "minecraft:allay".into(),
         species: Species::Allay,
         width: 0.6,

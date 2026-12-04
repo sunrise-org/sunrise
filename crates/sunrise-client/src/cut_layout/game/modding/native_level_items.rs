@@ -206,7 +206,12 @@ mod tests {
                             attachment_lifetime: Default::default(),
                             fall_distance: 0.0,
                             rotation: [0.0, 0.0],
-                            core: sunrise_sim::entity_core::EntityCore::new(id, p, Vec3::ZERO),
+                            core: sunrise_sim::entity_core::EntityCore::new(
+                                mod_api::__private::entity_types::EXPERIENCE_ORB,
+                                id,
+                                p,
+                                Vec3::ZERO,
+                            ),
                             previous: p,
                             value,
                             age: 0,

@@ -83,10 +83,14 @@ pub fn cloud_client_tick(
 /// The projectile a type id names, as Sunrise models it.
 pub fn projectile_kind(kind: &str) -> Option<ProjectileKind> {
     Some(match kind {
-        "minecraft:arrow" | "minecraft:spectral_arrow" => ProjectileKind::Arrow {
+        "minecraft:arrow" => ProjectileKind::Arrow {
             base_damage: 2.0,
             critical: false,
             effect: None,
+        },
+        "minecraft:spectral_arrow" => ProjectileKind::SpectralArrow {
+            base_damage: 2.0,
+            critical: false,
         },
         "minecraft:snowball" => ProjectileKind::Snowball,
         "minecraft:egg" => ProjectileKind::Egg,
@@ -138,7 +142,7 @@ pub fn remote_projectile_step(
     arrow_events: &mut Vec<(Vec3, ArrowEvent)>,
 ) {
     match p.kind {
-        ProjectileKind::Arrow { .. } => {
+        ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. } => {
             let _ = tick_client(p, arrow_scene);
             if let Some(a) = p.arrow.as_mut() {
                 arrow_events.extend(

@@ -217,7 +217,8 @@ mod tests {
 
     fn kind(id: &str, species: Species) -> Arc<MobType> {
         Arc::new(MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::vanilla_key(id)
+                .unwrap_or(mod_api::__private::entity_types::MARKER),
             id: id.into(),
             species,
             width: 0.6,
@@ -268,7 +269,12 @@ mod tests {
             attachment_lifetime: Default::default(),
             fall_distance: 0.0,
             rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(5, at, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::ITEM,
+                5,
+                at,
+                Vec3::ZERO,
+            ),
             no_gravity: false,
             thrower: None,
             target: None,

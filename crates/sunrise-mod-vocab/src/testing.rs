@@ -288,18 +288,21 @@ impl FakeHost {
     /// Freeze the current load's entity-type table after declaring the fake world's entities.
     /// Includes requested mod keys, the player type and every kind in this host's level.
     /// Repeated setup may use already resolved kinds, but cannot extend the frozen table.
+    /// The fake table always starts with vanilla's types.
     pub fn resolve_entity_types(&mut self) -> Result<(), Vec<String>> {
         if crate::parts::installed().is_none() {
             crate::parts::install_input(
                 crate::__private::parts_installation::InstalledInput::default(),
             );
         }
-        let mut ids: Vec<_> = crate::parts::requested_keys()
-            .entity_types
-            .entries
-            .iter()
-            .map(|entry| entry.id.as_str())
-            .collect();
+        let mut ids: Vec<_> = crate::entity::vanilla_types::VANILLA_NAMES.to_vec();
+        ids.extend(
+            crate::parts::requested_keys()
+                .entity_types
+                .entries
+                .iter()
+                .map(|entry| entry.id.as_str()),
+        );
         ids.push("minecraft:player");
         ids.extend(
             self.level

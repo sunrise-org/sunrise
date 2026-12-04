@@ -360,7 +360,7 @@ mod tests {
         }
 
         let mob_type = std::sync::Arc::new(crate::mobs::MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::ILLUSIONER,
             id: "minecraft:illusioner".into(),
             species: crate::mobs::Species::Illusioner,
             width: 0.6,

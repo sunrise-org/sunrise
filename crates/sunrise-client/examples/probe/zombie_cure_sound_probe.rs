@@ -13,7 +13,7 @@ use sunrise_core::{geometry::Vec3, random::RandomSource};
 
 fn kind(eye_height: f64) -> Arc<MobType> {
     Arc::new(MobType {
-        type_key: Default::default(),
+        type_key: mod_api::__private::entity_types::ZOMBIE_VILLAGER,
         id: "minecraft:zombie_villager".into(),
         species: Species::ZombieVillager,
         width: 0.6,

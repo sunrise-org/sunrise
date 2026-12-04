@@ -100,12 +100,16 @@ fn a_merge_reloads_an_arrows_own_save_data() {
                 base_damage: 5.0,
                 critical: true,
                 ..
+            } | ProjectileKind::SpectralArrow {
+                base_damage: 5.0,
+                critical: true,
+                ..
             }
         ));
         // ...and the rest of the save comes back as it was.
         assert!(a.in_ground && p.stuck);
         assert_eq!(a.shake, 7);
-        assert!(!a.spectral);
+        assert!(!matches!(p.kind, ProjectileKind::SpectralArrow { .. }));
         assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
 
         // A spectral arrow stays one: `/data`'s compound has no `id` to read it from.
@@ -123,18 +127,10 @@ fn a_merge_reloads_an_arrows_own_save_data() {
             Target::Projectile(id),
             Tag::compound([("life", Tag::Short(5))]),
         );
-        let a = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .last()
-            .unwrap()
-            .arrow
-            .as_ref()
-            .unwrap();
+        let p = lp.common.lv.entities.projectiles.last().unwrap();
+        let a = p.arrow.as_ref().unwrap();
         assert_eq!(a.life, 5);
-        assert!(a.spectral);
+        assert!(matches!(p.kind, ProjectileKind::SpectralArrow { .. }));
         assert_eq!(a.spectral_duration, 50);
         assert_eq!(&*a.pickup_item.item, "minecraft:spectral_arrow");
 

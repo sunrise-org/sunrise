@@ -1412,6 +1412,8 @@ pub fn register_iterated_registries(
             .or_else(|| general.slot(id).map(|_| false))
     })
     .map_err(|errors| errors.join("\n"))?;
+    sunrise_sim::projectiles::bind_thrown_type_keys(mod_api::__private::resolved_entity_type_key)
+        .map_err(|errors| errors.join("\n"))?;
     if let Some(ids) = builtin.get("minecraft:game_event") {
         mod_api::__private::resolve_game_events(ids.names.iter().map(String::as_str))
             .map_err(|errors| errors.join("\n"))?;
@@ -1702,11 +1704,8 @@ pub(in crate::game) fn register_entity_types(mods: &[sunrise_sim::mod_content::C
             .iter()
             .filter_map(|t| Some((t.id.clone(), t.item.clone()?, t.damage))),
     );
-    let thrown_changed = !set
-        && projectiles::thrown_types()
-            .iter()
-            .map(|t| t.id)
-            .ne(types.iter().map(|t| t.id.as_str()));
+    let thrown_changed =
+        !set && projectiles::declared_thrown_ids().ne(types.iter().map(|t| t.id.as_str()));
     if templates_changed || thrown_changed {
         log::warn!("Sunrise: the mods' entity types changed; restart the game to use them");
     }

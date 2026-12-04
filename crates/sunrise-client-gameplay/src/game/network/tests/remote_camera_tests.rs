@@ -44,7 +44,12 @@ fn tnt(id: u32) -> PrimedTnt {
         size_answer: None,
         rotation: [135.0, 0.0],
         attachment_lifetime: Default::default(),
-        core: sunrise_sim::entity_core::EntityCore::new(id, at, Vec3::ZERO),
+        core: sunrise_sim::entity_core::EntityCore::new(
+            mod_api::__private::entity_types::TNT,
+            id,
+            at,
+            Vec3::ZERO,
+        ),
         used_portal: false,
         previous: at,
         fuse: 80,

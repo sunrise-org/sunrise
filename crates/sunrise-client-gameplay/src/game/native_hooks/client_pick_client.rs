@@ -303,16 +303,14 @@ impl crate::game::ClientGame<'_> {
         let keys = self.common.res.living_type_keys();
         match target {
             Target::Player | Target::Guest(_) => keys.player,
-            Target::Mob(id) => {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?
-                    .kind
-                    .type_key
-            }
+            Target::Mob(id) => lp
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .map(|m| m.kind.type_key),
             Target::Stand(_) => keys.armor_stand,
             Target::Dragon(_) | Target::DragonPart(_) => keys.ender_dragon,
             target => mod_api::__private::resolved_entity_type_key(

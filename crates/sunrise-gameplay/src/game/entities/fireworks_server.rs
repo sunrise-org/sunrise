@@ -141,7 +141,12 @@ impl crate::game::ServerGame<'_> {
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
             previous_rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(id, at, velocity),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::FIREWORK_ROCKET,
+                id,
+                at,
+                velocity,
+            ),
             previous: at,
             life: 0,
             lifetime,

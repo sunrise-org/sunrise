@@ -656,7 +656,7 @@ mod tests {
 
     fn camel() -> Mob {
         let kind = Arc::new(MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::CAMEL,
             id: "minecraft:camel".into(),
             species: Species::Camel,
             width: 1.7,

@@ -90,12 +90,14 @@ static TYPES: [ThrownType; 2] = [
         item: "minecraft:snowball",
         damage: 0.0,
         slot: 0,
+        key: mod_api::__private::entity_types::MARKER,
     },
     ThrownType {
         id: "ruby:dart",
         item: "minecraft:snowball",
         damage: 0.0,
         slot: 1,
+        key: mod_api::__private::entity_types::MARKER,
     },
 ];
 
@@ -213,6 +215,10 @@ fn in_scene(
         ("ruby:dart".into(), "minecraft:snowball".into(), 0.0),
         ("ruby:spike".into(), "minecraft:snowball".into(), 0.0),
     ]));
+    sunrise_sim::projectiles::bind_thrown_type_keys(|_| {
+        Some(mod_api::__private::entity_types::MARKER)
+    })
+    .unwrap();
     let scene = Scene {
         first: Raised::new(100.0),
         second: Raised::new(200.0),

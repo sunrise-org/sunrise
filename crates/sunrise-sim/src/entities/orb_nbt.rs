@@ -52,7 +52,12 @@ pub fn orbs_from_nbt(tag: &Tag) -> Vec<ExperienceOrb> {
         fall_distance: float(tag.get("fall_distance")).unwrap_or(0.0),
         rotation: rotation(tag),
         no_gravity: flag(tag, "NoGravity"),
-        core: crate::entity_core::EntityCore::new(0, position, motion(tag)),
+        core: crate::entity_core::EntityCore::new(
+            mod_api::__private::entity_types::EXPERIENCE_ORB,
+            0,
+            position,
+            motion(tag),
+        ),
         previous: position,
         // `getShortOr("Value", 0)`, unclamped.
         value: number(tag.get("Value")).unwrap_or(0) as i16 as i32,

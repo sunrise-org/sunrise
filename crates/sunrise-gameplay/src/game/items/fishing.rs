@@ -2297,6 +2297,7 @@ pub(in crate::game) mod tests {
             fall_distance: 0.0,
             rotation: [0.0, 0.0],
             core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::ITEM,
                 1,
                 Vec3::ZERO,
                 Vec3::new(0.2, 0.0, -0.1),

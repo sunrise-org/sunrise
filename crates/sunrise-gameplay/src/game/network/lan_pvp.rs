@@ -27,6 +27,7 @@ pub(in crate::game) fn meets_players(kind: &ProjectileKind) -> bool {
     matches!(
         kind,
         ProjectileKind::Arrow { .. }
+            | ProjectileKind::SpectralArrow { .. }
             | ProjectileKind::Snowball
             | ProjectileKind::Egg
             | ProjectileKind::Thrown(_)

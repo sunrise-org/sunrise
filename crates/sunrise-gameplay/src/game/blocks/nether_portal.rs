@@ -186,6 +186,7 @@ pub(in crate::game::server_side) fn is_arrow(p: &sunrise_sim::projectiles::Proje
     matches!(
         p.kind,
         sunrise_sim::projectiles::ProjectileKind::Arrow { .. }
+            | sunrise_sim::projectiles::ProjectileKind::SpectralArrow { .. }
     )
 }
 /// The projectiles besides arrows that a portal sends on: the thrown items

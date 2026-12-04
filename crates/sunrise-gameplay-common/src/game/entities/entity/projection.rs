@@ -565,7 +565,12 @@ mod tests {
             fall_distance: 0.0,
             random: LegacyRandom::new(0),
             rotation: [45.0, -10.0],
-            core: sunrise_sim::entity_core::EntityCore::new(101, p, Vec3::new(0.1, 0.2, -0.3)),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::ITEM,
+                101,
+                p,
+                Vec3::new(0.1, 0.2, -0.3),
+            ),
             health: 5,
             fire_ticks: 17,
             synced_fire: false,
@@ -647,7 +652,12 @@ mod tests {
         let tnt = PrimedTnt {
             attachment_lifetime: Default::default(),
             rotation: [30.0, 5.0],
-            core: sunrise_sim::entity_core::EntityCore::new(106, pos, Vec3::new(0.02, 0.2, -0.02)),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::TNT,
+                106,
+                pos,
+                Vec3::new(0.02, 0.2, -0.02),
+            ),
             previous: pos,
             fuse: 80,
             ticks: 1,
@@ -678,7 +688,12 @@ mod tests {
         let falling = FallingBlock {
             attachment_lifetime: Default::default(),
             rotation: [15.0, -20.0],
-            core: sunrise_sim::entity_core::EntityCore::new(107, pos, Vec3::new(0.0, -0.04, 0.0)),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::FALLING_BLOCK,
+                107,
+                pos,
+                Vec3::new(0.0, -0.04, 0.0),
+            ),
             state: sunrise_world::registry::BlockStateId(0),
             blocks_building: true,
             start_pos: BlockPos::new(6, 70, 7),
@@ -748,6 +763,7 @@ mod tests {
             mod_platform::__private::part_tests::install_parts_fixture(&entries()).unwrap();
             let row = GeneralRow {
                 core: sunrise_sim::entity_core::EntityCore::new(
+                    mod_api::__private::entity_types::MARKER,
                     111,
                     Vec3::new(1.0, 64.0, 2.0),
                     Vec3::new(0.1, 0.0, -0.1),

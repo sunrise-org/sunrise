@@ -6,7 +6,8 @@ use sunrise_sim::mobs::{Anim, Brain, Mob, MobType, Species};
 /// prepared resources a test machine may not have.
 pub fn mob(id: u32, entity: &str, species: Species, width: f64, height: f64) -> Mob {
     let kind = MobType {
-        type_key: Default::default(),
+        type_key: mod_api::__private::entity_types::vanilla_key(entity)
+            .unwrap_or(mod_api::__private::entity_types::MARKER),
         id: entity.into(),
         species,
         width,

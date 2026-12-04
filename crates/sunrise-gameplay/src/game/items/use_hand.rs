@@ -928,14 +928,12 @@ impl crate::game::ServerGame<'_> {
         let offset = (count.saturating_sub(1) % 2) as f32 * step / 2.0;
         let mut direction = 1.0f32;
         for (index, ammo) in drawn.iter().enumerate() {
-            let effect = dispenser::tipped_effect(ammo).or_else(|| {
-                (&*ammo.item == "minecraft:spectral_arrow").then_some(("minecraft:glowing", 200))
-            });
-            let kind = sunrise_sim::projectiles::ProjectileKind::Arrow {
-                base_damage: 2.0,
-                critical: power >= 1.0,
-                effect,
-            };
+            let kind = sunrise_sim::projectiles::ProjectileKind::for_ammo(
+                &ammo.item,
+                2.0,
+                power >= 1.0,
+                dispenser::tipped_effect(ammo),
+            );
             let angle = offset + direction * index.div_ceil(2) as f32 * step;
             direction = -direction;
             let mut arrow = sunrise_sim::projectiles::Projectile::new(

@@ -321,6 +321,7 @@ impl crate::game::ServerGame<'_> {
                 // Entity.load's rotation, which nothing turns afterwards.
                 rotation: entity_nbt::loaded_rotation(&tag),
                 core: sunrise_sim::entity_core::EntityCore::new(
+                    mod_api::__private::entity_types::FALLING_BLOCK,
                     self.server.next_entity,
                     position,
                     velocity,
@@ -458,6 +459,7 @@ impl crate::game::ServerGame<'_> {
                     rotation: [0.0, 0.0],
                     no_gravity: entity_nbt::flag(&tag, "NoGravity"),
                     core: sunrise_sim::entity_core::EntityCore::new(
+                        mod_api::__private::entity_types::TNT,
                         id,
                         position,
                         entity_nbt::motion(&tag),

@@ -502,7 +502,7 @@ mod tests {
 
     fn rabbit() -> Mob {
         let kind = Arc::new(MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::RABBIT,
             id: "minecraft:rabbit".into(),
             species: Species::Rabbit,
             width: 0.4,

@@ -218,7 +218,12 @@ mod tests {
             fall_distance: 0.0,
             random: sunrise_core::random::LegacyRandom::new(0),
             rotation: [0.0, 0.0],
-            core: crate::entity_core::EntityCore::new(id, p, Vec3::ZERO),
+            core: crate::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::ITEM,
+                id,
+                p,
+                Vec3::ZERO,
+            ),
             health: 5,
             fire_ticks: 0,
             stack: ItemStack::new("minecraft:cobblestone", count),

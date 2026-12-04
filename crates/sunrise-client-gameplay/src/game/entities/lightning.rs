@@ -134,7 +134,7 @@ pub(in crate::game) mod tests {
     fn a_baby_pig_hit_by_lightning_becomes_a_baby_zombified_piglin() {
         let make_pig = |baby: bool| {
             let kind = Arc::new(MobType {
-                type_key: Default::default(),
+                type_key: mod_api::__private::entity_types::PIG,
                 id: "minecraft:pig".into(),
                 species: Species::Pig,
                 width: 0.9,

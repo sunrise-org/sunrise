@@ -135,6 +135,7 @@ fn every_ordinary_resident_family_binds_its_actual_owned_slot() {
             lp.common.lv.entities.general.rows.push(
                 sunrise_gameplay_common::game::general::GeneralRow {
                     core: sunrise_sim::entity_core::EntityCore::new(
+                        mod_api::__private::entity_types::MARKER,
                         4242,
                         sunrise_core::geometry::Vec3::ZERO,
                         sunrise_core::geometry::Vec3::ZERO,

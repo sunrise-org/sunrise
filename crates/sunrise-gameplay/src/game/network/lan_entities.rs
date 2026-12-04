@@ -1120,7 +1120,6 @@ impl ServerGame<'_> {
             .filter(|p| p.core.id > after)
         {
             use sunrise_sim::projectiles::ProjectileKind as K;
-            // A spectral arrow is its own entity type.
             let kind = p.entity_type();
             let data = match p.guest.and_then(|conn| hub.guest(conn)) {
                 Some(g) => g.entity_id,
@@ -1152,7 +1151,7 @@ impl ServerGame<'_> {
                 e.meta.push((1, serializer::INT, Value::Int(p.air_supply)));
             }
             match &p.kind {
-                K::Arrow { critical, .. } => {
+                K::Arrow { critical, .. } | K::SpectralArrow { critical, .. } => {
                     let a = p.arrow.as_deref();
                     push_arrow_meta(
                         &mut e.meta,
@@ -1461,7 +1460,7 @@ fn fresh_projectile_pairing_state(
         joined.meta.push((0, serializer::BYTE, Value::Byte(1)));
     }
     match &p.kind {
-        K::Arrow { critical, .. } => {
+        K::Arrow { critical, .. } | K::SpectralArrow { critical, .. } => {
             push_arrow_meta(&mut joined.meta, *critical, a.no_physics, a.pierce, false);
             let color = p.arrow_effect_color();
             if color != -1 {
@@ -1600,13 +1599,18 @@ mod tests {
         assert!(joined.meta.iter().all(|(id, _, _)| *id != 10));
         assert!(joined.meta.iter().any(|(id, _, _)| *id == 11));
 
-        p.kind = ProjectileKind::Trident;
-        p.arrow
-            .as_deref_mut()
-            .unwrap()
-            .pickup_item
-            .enchant("minecraft:loyalty", 1);
-        let joined = fresh_projectile_pairing_state(&p, "minecraft:trident", 42, 43).unwrap();
+        let mut trident = Projectile::new(ProjectileKind::Trident, Vec3::new(8.0, 9.0, 10.0), None);
+        trident.core.id = 41;
+        trident.stuck = true;
+        trident.needs_sync = true;
+        let a = trident.arrow.as_deref_mut().unwrap();
+        a.in_ground = true;
+        a.fire_ticks = 10;
+        a.spawn_pos = Some(Vec3::new(1.0, 2.0, 3.0));
+        a.spawn_velocity = Some(Vec3::new(4.0, 5.0, 6.0));
+        a.spawn_rot = Some((30.0, 60.0));
+        a.pickup_item.enchant("minecraft:loyalty", 1);
+        let joined = fresh_projectile_pairing_state(&trident, "minecraft:trident", 42, 43).unwrap();
         assert!(
             joined
                 .meta
@@ -1695,7 +1699,12 @@ mod tests {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0; 2],
-                    core: sunrise_sim::entity_core::EntityCore::new(0, Vec3::ZERO, Vec3::ZERO),
+                    core: sunrise_sim::entity_core::EntityCore::new(
+                        mod_api::__private::entity_types::TNT,
+                        0,
+                        Vec3::ZERO,
+                        Vec3::ZERO,
+                    ),
                     no_gravity: false,
                     previous: Vec3::ZERO,
                     fuse: 80,
@@ -1714,7 +1723,12 @@ mod tests {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0; 2],
-                    core: sunrise_sim::entity_core::EntityCore::new(0, Vec3::ZERO, Vec3::ZERO),
+                    core: sunrise_sim::entity_core::EntityCore::new(
+                        mod_api::__private::entity_types::FALLING_BLOCK,
+                        0,
+                        Vec3::ZERO,
+                        Vec3::ZERO,
+                    ),
                     state: lp.common.lv.world.air,
                     blocks_building: false,
                     start_pos: Default::default(),

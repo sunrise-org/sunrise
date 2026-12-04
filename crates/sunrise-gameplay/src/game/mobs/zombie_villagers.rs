@@ -531,7 +531,8 @@ mod tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::mobs::{Anim, Brain, MobType};
         let kind = MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::vanilla_key(name)
+                .unwrap_or(mod_api::__private::entity_types::MARKER),
             id: name.into(),
             species,
             width: 0.6,

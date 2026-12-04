@@ -1036,7 +1036,12 @@ impl crate::game::ServerGame<'_> {
             attachment_lifetime: Default::default(),
             fall_distance: 0.0,
             rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(self.server.next_entity, p, velocity),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::EXPERIENCE_ORB,
+                self.server.next_entity,
+                p,
+                velocity,
+            ),
             no_gravity: false,
             previous: p,
             // `getExperienceValue` sizes: 1 to 2477.

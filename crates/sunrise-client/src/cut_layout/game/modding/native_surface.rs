@@ -28,7 +28,12 @@ mod tests {
             size_answer: None,
             attachment_lifetime: Default::default(),
             rotation: [0.0; 2],
-            core: sunrise_sim::entity_core::EntityCore::new(8, at, Vec3::new(0.2, -0.04, 0.0)),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::ITEM,
+                8,
+                at,
+                Vec3::new(0.2, -0.04, 0.0),
+            ),
             health: 5,
             fire_ticks: 0,
             stack: sunrise_items::items::ItemStack {

@@ -485,7 +485,12 @@ fn a_falling_block_keeps_its_model_offset() {
         sync_velocity: false,
         attachment_lifetime: Default::default(),
         rotation: [0.0, 0.0],
-        core: sunrise_sim::entity_core::EntityCore::new(0, at, Vec3::ZERO),
+        core: sunrise_sim::entity_core::EntityCore::new(
+            mod_api::__private::entity_types::FALLING_BLOCK,
+            0,
+            at,
+            Vec3::ZERO,
+        ),
         state: BlockStateId(7),
         blocks_building: true,
         start_pos: BlockPos::new(3, 72, -2),

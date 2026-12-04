@@ -620,11 +620,13 @@ impl crate::game::ServerGame<'_> {
                     .iter()
                     .position(|p| p.core.id == id)
                     .ok_or_else(stale)?;
-                if let Some(spectral) = lp.common.lv.entities.projectiles[index]
-                    .arrow
-                    .as_ref()
-                    .map(|a| a.spectral)
-                {
+                let shot = &lp.common.lv.entities.projectiles[index];
+                if let Some(spectral) = shot.arrow.as_ref().map(|_| {
+                    matches!(
+                        shot.kind,
+                        sunrise_sim::projectiles::ProjectileKind::SpectralArrow { .. }
+                    )
+                }) {
                     self.load_resident_arrow(lp, index, spectral, &tag)
                         .ok_or_else(stale)?;
                     lp.common.lv.entities.projectiles.update(index, |p| {

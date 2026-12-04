@@ -633,7 +633,8 @@ fn fixture_mob_impl(kind: &str) -> Mob {
     // Metadata needs no AI or model. Avoid the resource loader, which also
     // initializes process-wide item tags used by unrelated mob tests.
     let kind = Arc::new(MobType {
-        type_key: Default::default(),
+        type_key: mod_api::__private::entity_types::vanilla_key(kind)
+            .unwrap_or(mod_api::__private::entity_types::MARKER),
         id: kind.into(),
         species,
         width: 0.6,

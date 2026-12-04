@@ -2744,19 +2744,15 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 MobEvent::Projectile(p) => self.launch_mob_projectile(lp, p),
-                MobEvent::BowShot {
-                    mob,
-                    weapon,
-                    mut arrow,
-                } => {
-                    self.mob_bow_ammo(lp, mob, &weapon, &mut arrow);
+                MobEvent::BowShot { mob, weapon, arrow } => {
+                    let mut arrow = self.mob_bow_ammo(lp, mob, &weapon, arrow);
                     if let Some(state) = arrow.arrow.as_mut() {
                         state.fired_from_weapon = Some(weapon);
                         arrow.bonus.damage = 0.0;
                     }
                     self.launch_mob_projectile(lp, arrow);
                 }
-                MobEvent::CrossbowShot { ammo, mut arrow } => {
+                MobEvent::CrossbowShot { ammo, arrow } => {
                     if &*ammo.item == "minecraft:firework_rocket" {
                         // `CrossbowItem.createProjectile`: a rocket, from 0.15 under the eyes.
                         let mut at = arrow.core.position;
@@ -2765,7 +2761,7 @@ impl crate::game::ServerGame<'_> {
                             arrow.core.velocity
                         });
                     } else {
-                        Self::arrow_from_ammo(&ammo, &mut arrow);
+                        let arrow = Self::arrow_from_ammo(&ammo, arrow);
                         self.launch_mob_projectile(lp, arrow);
                     }
                 }
@@ -5692,7 +5688,11 @@ impl crate::game::ServerGame<'_> {
         {
             self.target_block_hit(lp, &ProjectileHitter::of(p), pos, at, face);
         }
-        if let (ProjectileKind::Arrow { .. }, Hit::Entity { who, at }) = (&p.kind, hit) {
+        if let (
+            ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. },
+            Hit::Entity { who, at },
+        ) = (&p.kind, hit)
+        {
             return self.finish_arrow_step(lp, p.clone(), who, at, deferred);
         }
         let wind = matches!(
@@ -5936,7 +5936,12 @@ impl crate::game::ServerGame<'_> {
                 self.settle_hurt_teleports(lp)?;
                 self.projectile_hit_landed_event(lp, p.core.id, p.owner, hit);
             }
-            (ProjectileKind::Trident | ProjectileKind::Arrow { .. }, Hit::Block { pos, .. }) => {
+            (
+                ProjectileKind::Trident
+                | ProjectileKind::Arrow { .. }
+                | ProjectileKind::SpectralArrow { .. },
+                Hit::Block { pos, .. },
+            ) => {
                 let weapon = p.arrow.as_ref().and_then(|arrow| {
                     if matches!(p.kind, ProjectileKind::Trident) {
                         Some(&arrow.pickup_item)
@@ -9766,7 +9771,11 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         // Arrows dispatch each entity in `finish_arrow_step` directly so mixed mob/player batches
         // preserve shooter context and exact pierced entity ids.
-        if matches!(p.kind, ProjectileKind::Arrow { .. }) && matches!(hit, Hit::Entity { .. }) {
+        if matches!(
+            p.kind,
+            ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. }
+        ) && matches!(hit, Hit::Entity { .. })
+        {
             return self.projectile_hit(lp, p, hit);
         }
         // A player's snowball/egg/thrown on another player lands as the victim's hurt.
@@ -9972,6 +9981,7 @@ impl crate::game::ServerGame<'_> {
         let impact = matches!(
             p.kind,
             ProjectileKind::Arrow { .. }
+                | ProjectileKind::SpectralArrow { .. }
                 | ProjectileKind::Trident
                 | ProjectileKind::Snowball
                 | ProjectileKind::Thrown(_)
@@ -9986,12 +9996,14 @@ impl crate::game::ServerGame<'_> {
         let shooter_may_break = match p.owner {
             Some(Who::Player) => lp.common.pl.mode != GameMode::Adventure,
             Some(Who::Mob(_)) => {
-                matches!(p.kind, ProjectileKind::Arrow { .. })
-                    && self
-                        .common
-                        .ui
-                        .rules
-                        .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING)
+                matches!(
+                    p.kind,
+                    ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. }
+                ) && self
+                    .common
+                    .ui
+                    .rules
+                    .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING)
                     && p.arrow
                         .as_ref()
                         .and_then(|a| a.can_break.as_ref())
@@ -10025,7 +10037,9 @@ impl crate::game::ServerGame<'_> {
             "minecraft:chorus_flower"
                 if matches!(
                     p.kind,
-                    ProjectileKind::Arrow { .. } | ProjectileKind::Snowball
+                    ProjectileKind::Arrow { .. }
+                        | ProjectileKind::SpectralArrow { .. }
+                        | ProjectileKind::Snowball
                 ) =>
             {
                 // `ChorusFlowerBlock.onProjectileHit` supplies the projectile,

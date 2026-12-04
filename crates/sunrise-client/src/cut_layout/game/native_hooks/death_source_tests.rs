@@ -1047,8 +1047,11 @@ fn mob_death_and_handle_preserve_namespaced_types() {
                             .clone()
                     }));
                     mod_api::__private::resolve_entity_types(
-                        ["vulture:vulture", "minecraft:sheep"],
-                        |_| Some(true),
+                        mod_api::__private::entity_types::VANILLA_NAMES
+                            .iter()
+                            .copied()
+                            .chain(["vulture:vulture"]),
+                        |id| (id == "vulture:vulture" || id == "minecraft:sheep").then_some(true),
                     )
                     .unwrap();
                     let sheep = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
@@ -1060,7 +1063,7 @@ fn mob_death_and_handle_preserve_namespaced_types() {
                         kind.id = id.to_owned();
                         // A type row keeps the key of its own name, as accepting the type table
                         // gives it (world_rest.rs); this fixture builds its rows after that.
-                        kind.type_key = mod_api::__private::resolved_entity_type_key(id);
+                        kind.type_key = mod_api::__private::resolved_entity_type_key(id).unwrap();
                         let mut mob = Mob::new(
                             201 + index as u32,
                             Arc::new(kind),

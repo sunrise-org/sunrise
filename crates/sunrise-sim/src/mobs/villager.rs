@@ -1536,7 +1536,7 @@ mod tests {
         use crate::mobs::{Anim, Brain, Flags, MobType, Species};
         use std::sync::Arc;
         let kind = Arc::new(MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::VILLAGER,
             id: "minecraft:villager".into(),
             species: Species::Villager,
             width: 0.6,

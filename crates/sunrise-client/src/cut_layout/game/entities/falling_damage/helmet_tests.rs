@@ -61,7 +61,12 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
                 .unwrap(),
             blocks_building: true,
             start_pos: BlockPos::new(4, 100, 4),
-            core: sunrise_sim::entity_core::EntityCore::new(71, position, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::FALLING_BLOCK,
+                71,
+                position,
+                Vec3::ZERO,
+            ),
             previous: position,
             ground: Default::default(),
             fire_ticks: 0,

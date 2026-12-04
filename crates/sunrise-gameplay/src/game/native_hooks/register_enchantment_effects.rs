@@ -647,8 +647,11 @@ mod tests {
                                 ),
                                 30.0
                             );
-                            if let sunrise_sim::projectiles::ProjectileKind::Arrow { critical, .. } =
-                                &mut arrow.kind
+                            if let sunrise_sim::projectiles::ProjectileKind::Arrow { critical, .. }
+                            | sunrise_sim::projectiles::ProjectileKind::SpectralArrow {
+                                critical,
+                                ..
+                            } = &mut arrow.kind
                             {
                                 *critical = true;
                             }

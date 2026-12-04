@@ -677,16 +677,14 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         let keys = self.res.living_type_keys();
         match target {
             Target::Player | Target::Guest(_) => keys.player,
-            Target::Mob(id) => {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|mob| mob.core.id == id)?
-                    .kind
-                    .type_key
-            }
+            Target::Mob(id) => lp
+                .common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .find(|mob| mob.core.id == id)
+                .map(|mob| mob.kind.type_key),
             Target::Stand(_) => keys.armor_stand,
             Target::Dragon(_) | Target::DragonPart(_) => keys.ender_dragon,
             target => mod_api::__private::resolved_entity_type_key(

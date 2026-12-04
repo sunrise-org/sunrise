@@ -5,7 +5,9 @@ impl crate::game::CommonGame<'_> {
     /// `DamageSources.arrow` / `trident`: type and tags follow the actual projectile.
     pub fn projectile_damage_kind(&self, shot: &Projectile) -> DamageKind {
         match shot.kind {
-            ProjectileKind::Arrow { .. } => DamageKind::Arrow,
+            ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. } => {
+                DamageKind::Arrow
+            }
             ProjectileKind::Trident => DamageKind::Named(
                 sunrise_sim::mobs::NamedDamage::registered(
                     &self.health_resources.damage,
@@ -32,9 +34,9 @@ impl crate::game::CommonGame<'_> {
     /// Classify a projectile's vanilla `DamageSource.getDirectEntity()` family.
     pub fn projectile_direct_entity(kind: &ProjectileKind) -> sunrise_sim::health::DirectEntity {
         match kind {
-            ProjectileKind::Arrow { .. } | ProjectileKind::Trident => {
-                sunrise_sim::health::DirectEntity::Arrow
-            }
+            ProjectileKind::Arrow { .. }
+            | ProjectileKind::SpectralArrow { .. }
+            | ProjectileKind::Trident => sunrise_sim::health::DirectEntity::Arrow,
             ProjectileKind::LargeFireball { .. } => {
                 sunrise_sim::health::DirectEntity::LargeFireball
             }

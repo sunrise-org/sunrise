@@ -405,7 +405,8 @@ impl crate::game::ServerGame<'_> {
         projectile: ProjectileRef,
     ) -> Option<f64> {
         match self.native_projectile(lp, projectile)?.kind {
-            ProjectileKind::Arrow { base_damage, .. } => Some(base_damage),
+            ProjectileKind::Arrow { base_damage, .. }
+            | ProjectileKind::SpectralArrow { base_damage, .. } => Some(base_damage),
             _ => None,
         }
     }
@@ -422,7 +423,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         lp.common.lv.entities.projectiles.update(index, |p| {
-            let ProjectileKind::Arrow { base_damage, .. } = &mut p.kind else {
+            let (ProjectileKind::Arrow { base_damage, .. }
+            | ProjectileKind::SpectralArrow { base_damage, .. }) = &mut p.kind
+            else {
                 return false;
             };
             *base_damage = damage;
@@ -437,7 +440,11 @@ impl crate::game::ServerGame<'_> {
         projectile: ProjectileRef,
     ) -> Option<bool> {
         let p = self.native_projectile(lp, projectile)?;
-        matches!(p.kind, ProjectileKind::Arrow { .. }).then(|| p.critical())
+        matches!(
+            p.kind,
+            ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. }
+        )
+        .then(|| p.critical())
     }
 
     /// `AbstractArrow.setCritArrow`; clients see the flag at once through the
@@ -452,7 +459,10 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         lp.common.lv.entities.projectiles.update(index, |p| {
-            if !matches!(p.kind, ProjectileKind::Arrow { .. }) {
+            if !matches!(
+                p.kind,
+                ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. }
+            ) {
                 return false;
             }
             p.set_critical(critical);

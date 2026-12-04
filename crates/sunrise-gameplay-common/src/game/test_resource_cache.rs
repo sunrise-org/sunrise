@@ -337,13 +337,11 @@ pub fn hydrate_common_hit(
     }
     replay_iterated_registries(&cached.iterated)?;
     // Mods that requested custom entity-type keys change `type_key` slots inside `Resources`.
-    let entity_keys_match = sunrise_sim::health::LivingTypeKeys::resolve()
-        == cached.resources.living_type_keys()
-        && cached
-            .resources
-            .mob_types()
-            .values()
-            .all(|mob| mob.type_key == mod_api::__private::resolved_entity_type_key(&mob.id));
+    let entity_keys_match =
+        sunrise_sim::health::LivingTypeKeys::resolve() == cached.resources.living_type_keys()
+            && cached.resources.mob_types().values().all(|mob| {
+                Some(mob.type_key) == mod_api::__private::resolved_entity_type_key(&mob.id)
+            });
     if !entity_keys_match {
         return Ok(None);
     }

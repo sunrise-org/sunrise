@@ -75,7 +75,12 @@ pub fn main() -> sunrise_client::Result<()> {
             stack: sunrise_client::item_data::parse_stack(f[1])?.ok_or("empty fixture stack")?,
             thrower: None,
             target: None,
-            core: sunrise_sim::entity_core::EntityCore::new(1, position, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::ITEM,
+                1,
+                position,
+                Vec3::ZERO,
+            ),
             previous: position,
             ground: Default::default(),
             age: 0,

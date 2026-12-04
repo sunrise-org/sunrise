@@ -49,6 +49,7 @@ pub(crate) mod tests {
                         let epoch = game.native_lifecycle.epoch().unwrap();
                         lp.common.lv.entities.general.rows.push(GeneralRow {
                             core: sunrise_sim::entity_core::EntityCore::new(
+                                mod_api::__private::entity_types::MARKER,
                                 id,
                                 Vec3::ZERO,
                                 Vec3::new(1.0, 2.0, 3.0),

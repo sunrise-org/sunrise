@@ -93,6 +93,19 @@ impl CartKind {
         }
     }
 }
+/// `EntityType.MINECART` and its variants: the registry key of a cart kind.
+pub fn cart_key(kind: CartKind) -> mod_api::EntityTypeKey {
+    use mod_api::__private::entity_types as types;
+    match kind {
+        CartKind::Rideable => types::MINECART,
+        CartKind::Chest => types::CHEST_MINECART,
+        CartKind::Hopper => types::HOPPER_MINECART,
+        CartKind::Furnace => types::FURNACE_MINECART,
+        CartKind::Tnt => types::TNT_MINECART,
+        CartKind::CommandBlock => types::COMMAND_BLOCK_MINECART,
+        CartKind::Spawner => types::SPAWNER_MINECART,
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Minecart {
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
@@ -403,7 +416,12 @@ impl Minecart {
     pub fn new(id: u32, kind: CartKind, position: Vec3) -> Self {
         Self {
             size_answer: None,
-            core: sunrise_sim::entity_core::EntityCore::new(id, position, Vec3::ZERO),
+            core: sunrise_sim::entity_core::EntityCore::new(
+                cart_key(kind),
+                id,
+                position,
+                Vec3::ZERO,
+            ),
             attachment_lifetime: Default::default(),
             kind,
             previous: position,
@@ -884,6 +902,30 @@ pub(in crate::game) mod tnt_cart_power_tests {
             restored.explosion_speed_factor,
             DEFAULT_EXPLOSION_SPEED_FACTOR
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cart_key_exhaustive() {
+        let kinds = [
+            CartKind::Rideable,
+            CartKind::Chest,
+            CartKind::Hopper,
+            CartKind::Furnace,
+            CartKind::Tnt,
+            CartKind::CommandBlock,
+            CartKind::Spawner,
+        ];
+        let keys: std::collections::HashSet<_> = kinds.into_iter().map(cart_key).collect();
+        assert_eq!(keys.len(), kinds.len());
+        for kind in kinds {
+            let expected = mod_api::__private::entity_types::vanilla_key(kind.id());
+            assert_eq!(Some(cart_key(kind)), expected);
+        }
     }
 }
 

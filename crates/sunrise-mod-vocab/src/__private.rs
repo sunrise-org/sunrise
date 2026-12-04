@@ -182,6 +182,8 @@ pub fn hook_table_key() -> HookTableKey {
     }
 }
 
+/// Compile-time keys for vanilla's entity types, in registration order.
+pub use crate::entity::vanilla_types as entity_types;
 pub use crate::parts::item_key_listens;
 
 /// Whether an installed mod subscribes to `hook`.

@@ -90,7 +90,12 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
             lp.common.lv.entities.tnts.push(PrimedTnt {
                 attachment_lifetime: Default::default(),
                 rotation: [0.0; 2],
-                core: sunrise_sim::entity_core::EntityCore::new(54, tnt_pos, Vec3::ZERO),
+                core: sunrise_sim::entity_core::EntityCore::new(
+                    mod_api::__private::entity_types::TNT,
+                    54,
+                    tnt_pos,
+                    Vec3::ZERO,
+                ),
                 previous: tnt_pos,
                 fuse: 80,
                 ticks: 0,

@@ -3895,7 +3895,7 @@ mod tests {
         use sunrise_core::geometry::Vec3;
 
         let kind = Arc::new(MobType {
-            type_key: Default::default(),
+            type_key: mod_api::__private::entity_types::PLAYER,
             id: "minecraft:player".into(),
             species: Species::Zombie,
             width: 0.6,

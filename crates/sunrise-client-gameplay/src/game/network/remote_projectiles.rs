@@ -9,7 +9,6 @@ use super::{
 use sunrise_client_render::particles::ParticleLevel;
 use sunrise_core::{geometry::Vec3, position::BlockPos, random::RandomSource};
 use sunrise_gameplay_common::game::native_ticks::{TickRound, places_of, slot_place};
-use sunrise_items::items::ItemStack;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_protocol::entity_data::Value;
 use sunrise_sim::join_seq::{JoinList, RestoreOrder};
@@ -355,7 +354,12 @@ impl crate::game::ClientGame<'_> {
                         }
                         (_, 1, Value::Int(air_supply)) => p.air_supply = *air_supply,
                         // AbstractArrow.ID_FLAGS (critical) and IN_GROUND.
-                        (ProjectileKind::Arrow { critical, .. }, 8, Value::Byte(flags)) => {
+                        (
+                            ProjectileKind::Arrow { critical, .. }
+                            | ProjectileKind::SpectralArrow { critical, .. },
+                            8,
+                            Value::Byte(flags),
+                        ) => {
                             *critical = flags & 1 != 0;
                             if let Some(a) = p.arrow.as_mut() {
                                 a.no_physics = flags & 2 != 0;
@@ -364,7 +368,11 @@ impl crate::game::ClientGame<'_> {
                         (_, 5, Value::Bool(no_gravity)) => {
                             p.no_gravity = *no_gravity;
                         }
-                        (ProjectileKind::Arrow { .. }, 10, Value::Bool(in_ground)) => {
+                        (
+                            ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. },
+                            10,
+                            Value::Bool(in_ground),
+                        ) => {
                             // AbstractArrow.onSyncedDataUpdated: IN_GROUND turning true after
                             // the first tick starts the shake.
                             if *in_ground
@@ -381,7 +389,11 @@ impl crate::game::ClientGame<'_> {
                             }
                         }
                         // Arrow.ID_EFFECT_COLOR.
-                        (ProjectileKind::Arrow { .. }, 11, Value::Int(color)) => {
+                        (
+                            ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. },
+                            11,
+                            Value::Int(color),
+                        ) => {
                             if let Some(a) = p.arrow.as_mut() {
                                 a.effect_color = *color;
                             }
@@ -1139,7 +1151,12 @@ impl crate::game::ClientGame<'_> {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
                     rotation: [0.0, 0.0],
-                    core: sunrise_sim::entity_core::EntityCore::new(id, at, velocity),
+                    core: sunrise_sim::entity_core::EntityCore::new(
+                        mod_api::__private::entity_types::TNT,
+                        id,
+                        at,
+                        velocity,
+                    ),
                     no_gravity: false,
                     previous: at,
                     fuse: 80,
@@ -1160,7 +1177,12 @@ impl crate::game::ClientGame<'_> {
                 size_answer: None,
                 attachment_lifetime: Default::default(),
                 rotation: [0.0, 0.0],
-                core: sunrise_sim::entity_core::EntityCore::new(id, at, velocity),
+                core: sunrise_sim::entity_core::EntityCore::new(
+                    mod_api::__private::entity_types::FALLING_BLOCK,
+                    id,
+                    at,
+                    velocity,
+                ),
                 state: BlockStateId(data.max(0) as u32),
                 blocks_building: true,
                 start_pos: BlockPos::default(),
@@ -1252,12 +1274,6 @@ impl crate::game::ClientGame<'_> {
                         .llama_spit_burst(position, [velocity.x, velocity.y, velocity.z]);
                 }
                 let mut p = Projectile::new(k, at, None);
-                // SpectralArrow: its own type; its pickup item says so.
-                if kind == "minecraft:spectral_arrow"
-                    && let Some(a) = p.arrow.as_mut()
-                {
-                    a.pickup_item = ItemStack::new("minecraft:spectral_arrow", 1);
-                }
                 p.core.id = id;
                 p.core.velocity = velocity;
                 p.yaw = yaw;
@@ -1314,7 +1330,9 @@ impl crate::game::ClientGame<'_> {
 pub(in crate::game) mod tests {
     use super::*;
     use sunrise_core::geometry::Aabb;
-    use sunrise_sim::mobs::Who;
+    #[cfg(test)]
+use sunrise_items::items::ItemStack;
+use sunrise_sim::mobs::Who;
     use sunrise_sim::projectiles::ProjectileWorld;
 
     /// A world with nothing in it: the client tick of a projectile only

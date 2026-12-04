@@ -21,6 +21,7 @@ pub(crate) mod general_handle_tests {
     fn row(id: u32, uuid: [i32; 4], fall: f64) -> GeneralRow {
         GeneralRow {
             core: sunrise_sim::entity_core::EntityCore::new(
+                mod_api::__private::entity_types::MARKER,
                 id,
                 Vec3::new(0.5, 64.0, 0.5),
                 Vec3::ZERO,

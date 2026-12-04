@@ -15,7 +15,12 @@ fn orb(id: u32, value: i32, count: u32) -> ExperienceOrb {
         attachment_lifetime: Default::default(),
         fall_distance: 0.0,
         rotation: [0.0, 0.0],
-        core: sunrise_sim::entity_core::EntityCore::new(id, at, Vec3::ZERO),
+        core: sunrise_sim::entity_core::EntityCore::new(
+            mod_api::__private::entity_types::EXPERIENCE_ORB,
+            id,
+            at,
+            Vec3::ZERO,
+        ),
         previous: at,
         value,
         age: 0,

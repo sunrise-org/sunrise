@@ -10,7 +10,7 @@ use sunrise_core::nbt::Tag;
 
 fn kind() -> Arc<MobType> {
     Arc::new(MobType {
-        type_key: Default::default(),
+        type_key: mod_api::__private::entity_types::SHEEP,
         id: "minecraft:sheep".into(),
         species: Species::Sheep,
         width: 0.6,

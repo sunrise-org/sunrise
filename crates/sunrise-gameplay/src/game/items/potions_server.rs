@@ -1011,15 +1011,14 @@ impl crate::game::ServerGame<'_> {
         p: &Projectile,
         who: Who,
     ) {
-        let from_item = p.arrow.as_ref().map(|a| &a.pickup_item);
-        let mut effects: Vec<(&'static str, i32, i32)> = match from_item {
+        let mut effects: Vec<(&'static str, i32, i32)> = match (&p.kind, p.arrow.as_deref()) {
             // SpectralArrow.doPostHurtEffects: Glowing for the arrow's own
             // (saved) Duration.
-            Some(s) if &*s.item == "minecraft:spectral_arrow" => {
-                let ticks = p.arrow.as_ref().map_or(200, |a| a.spectral_duration);
-                vec![("glowing", ticks, 0)]
+            (ProjectileKind::SpectralArrow { .. }, Some(a)) => {
+                vec![("glowing", a.spectral_duration, 0)]
             }
-            Some(s) => {
+            (_, Some(a)) => {
+                let s = &a.pickup_item;
                 let scale = s.potion_duration_scale();
                 brewing::contents_effects(s)
                     .into_iter()
@@ -1028,7 +1027,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .collect()
             }
-            None => Vec::new(),
+            (_, None) => Vec::new(),
         };
         if effects.is_empty()
             && let ProjectileKind::Arrow {

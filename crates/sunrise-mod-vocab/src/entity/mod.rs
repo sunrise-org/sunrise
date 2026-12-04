@@ -38,3 +38,5 @@ pub(crate) mod pending_children;
 pub(crate) mod player_bots;
 pub(crate) mod types;
 pub(crate) mod unspawned_mob;
+#[doc(hidden)]
+pub mod vanilla_types;
