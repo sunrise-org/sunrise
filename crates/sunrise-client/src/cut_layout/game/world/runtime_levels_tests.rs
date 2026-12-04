@@ -392,7 +392,7 @@ fn a_runtime_checkerboard_resolves_tags_before_admission_and_uses_their_biomes()
         assert!(!game.runtime_level_is_open("checker:level"));
         game.apply_runtime_levels(lp);
         assert!(game.runtime_level_is_open("checker:level"));
-        game.enter_level(lp, Dim::extra("checker:level").unwrap())
+        game.set_root_dim(lp, Dim::extra("checker:level").unwrap())
             .unwrap();
         for (cx, name) in [(0, "minecraft:forest"), (1, "minecraft:flower_forest")] {
             assert!(lp.lv.streaming.set_forced_loaded(
@@ -407,7 +407,7 @@ fn a_runtime_checkerboard_resolves_tags_before_admission_and_uses_their_biomes()
                 name
             );
         }
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         game.runtime_level_unload(lp, "checker:level").unwrap();
         game.apply_runtime_levels(lp);
     });
@@ -643,7 +643,7 @@ fn place_block(
 ) {
     let state = game.pack.assets.registry.default_state(block).unwrap();
     let dim = Dim::extra(id).unwrap();
-    game.enter_level(lp, dim).unwrap();
+    game.set_root_dim(lp, dim).unwrap();
     lp.lv.streaming.forced.insert((0, 0));
     for _ in 0..2000 {
         game.side_update_world(lp);
@@ -657,7 +657,7 @@ fn place_block(
         "the chunk generated"
     );
     lp.common.lv.world.set(1, -50, 1, state).unwrap();
-    game.enter_level(lp, Dim::Overworld).unwrap();
+    game.set_root_dim(lp, Dim::Overworld).unwrap();
 }
 
 /// The block at (1, -50, 1) of the open level `id`, loading it as `place_block` does.
@@ -667,7 +667,7 @@ fn block_at(
     id: &str,
 ) -> sunrise_world::registry::BlockStateId {
     let dim = Dim::extra(id).unwrap();
-    game.enter_level(lp, dim).unwrap();
+    game.set_root_dim(lp, dim).unwrap();
     lp.lv.streaming.forced.insert((0, 0));
     for _ in 0..2000 {
         game.side_update_world(lp);
@@ -681,7 +681,7 @@ fn block_at(
         "the chunk loaded"
     );
     let block = lp.common.lv.world.block(1, -50, 1);
-    game.enter_level(lp, Dim::Overworld).unwrap();
+    game.set_root_dim(lp, Dim::Overworld).unwrap();
     block
 }
 
@@ -788,7 +788,7 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
             game.apply_runtime_levels(lp);
             let handle = seen.answers.lock().unwrap()[0].unwrap();
             let dim = Dim::extra("idle:a").unwrap();
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             lp.common
                 .lv
                 .world
@@ -807,16 +807,16 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
                 lp.common.lv.world.shape,
                 None,
             ));
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let error = game.evict_idle_level_chunks(lp, dim).unwrap_err();
             assert!(error.to_string().contains("without a loaded item catalog"));
             assert_eq!(lp.common.lv.dim(), Dim::Overworld);
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             assert_eq!(lp.common.lv.world.block(1, 64, 1), stone);
             assert!(lp.common.lv.world.modified.contains(&(0, 0)));
             assert_eq!(lp.common.lv.entities.mobs.len(), 1);
             lp.lv.save.0 = save.clone();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
 
             // After a successful submission, only the chunks and entities leave.
             game.evict_idle_level_chunks(lp, dim).unwrap();
@@ -849,9 +849,9 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
             assert!(game.runtime_level_is_open("idle:a"));
             assert!(game.level_handle_current(lp, handle));
             assert!(game.server.levels.0.is_home(dim));
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             assert_eq!(*seen.loads.lock().unwrap(), ["idle:a"]);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(unload_as(game, lp, "idle", "idle:a"), Ok(()));
             game.apply_runtime_levels(lp);
             assert!(!game.runtime_level_is_open("idle:a"));
@@ -870,13 +870,13 @@ fn an_idle_close_with_outstanding_light_saves_the_column_unlit() {
             game.apply_runtime_levels(lp);
             place_block(game, lp, "lit:a", "minecraft:stone");
             let dim = Dim::extra("lit:a").unwrap();
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             Arc::make_mut(lp.common.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
             lp.common.lv.world.dirty_light.insert((0, 0));
             lp.common.lv.world.modified.insert((0, 0));
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             game.close_parked_level(lp, dim).unwrap();
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             lp.lv.streaming.forced.insert((0, 0));
             for _ in 0..2000 {
                 game.server_update_world(lp);
@@ -893,7 +893,7 @@ fn an_idle_close_with_outstanding_light_saves_the_column_unlit() {
                 .get(&(0, 0))
                 .expect("the chunk reopened");
             assert!(!reopened.lit, "the saved column was marked lit");
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
         });
     });
 }
@@ -970,7 +970,7 @@ fn an_idle_level_aborts_an_abandoned_chunk_unload_transaction_before_it_closes()
                             ),
                             Ok(true)
                         );
-                        game.enter_level(lp, dim).unwrap();
+                        game.set_root_dim(lp, dim).unwrap();
                         assert_eq!(
                             custom.set_connection_group(
                                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -989,7 +989,7 @@ fn an_idle_level_aborts_an_abandoned_chunk_unload_transaction_before_it_closes()
                             ),
                             Ok(true)
                         );
-                        game.enter_level(lp, Dim::Overworld).unwrap();
+                        game.set_root_dim(lp, Dim::Overworld).unwrap();
                         assert!(storage_transaction_open(game, lp));
 
                         assert!(matches!(
@@ -1037,18 +1037,18 @@ fn a_ticket_a_chunk_unload_listener_adds_keeps_an_idle_custom_level_open() {
     with_opener("rescue", "rescue:a", flat(), |game, seen| {
         game.with_turn(|game, lp| {
             game.native_level_opened(lp, Dim::Overworld);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             lp.common.lv.world.chunks.insert(
                 (0, 0),
                 Arc::new(Chunk::with_layout(0, 0, lp.common.lv.world.layout())),
             );
             let nether = ChunkRef::new(game.level(lp, "minecraft:the_nether").unwrap(), [0, 0]);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
 
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
             let dim = Dim::extra("rescue:a").unwrap();
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             // Record a forced ticket without unrelated generation. The distant column would
             // leave if a stale eviction plan swept the reactivated level anyway.
             lp.lv.streaming.paused = true;
@@ -1059,7 +1059,7 @@ fn a_ticket_a_chunk_unload_listener_adds_keeps_an_idle_custom_level_open() {
             let level = game.level(lp, "rescue:a").unwrap();
             let forced = ChunkRef::new(level, [0, 0]);
             let distant = ChunkRef::new(level, [16, 0]);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
 
             seen.mode.store(RESCUE, Ordering::SeqCst);
             game.evict_idle_levels(lp).unwrap();
@@ -1184,12 +1184,12 @@ fn a_live_loading_ticket_keeps_an_idle_custom_level_open_until_it_expires() {
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             assert_eq!(level.load_chunk(host, [5, 5]), Ok(()));
 
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             lp.common.lv.world.chunks.insert(
                 (16, 0),
                 Arc::new(Chunk::with_layout(16, 0, lp.common.lv.world.layout())),
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let distant = ChunkRef::new(level, [16, 0]);
             game.tick_server(lp, false).unwrap();
             assert!(game.chunk_loaded(lp, chunk));
@@ -1221,15 +1221,29 @@ fn a_failed_unload_leaves_the_level_open_for_a_retry() {
             game.apply_runtime_levels(lp);
             let dim = Dim::extra("stuck:a").unwrap();
             // A broken carrier transfer refuses every save of the level (`admit_level_save`).
-            game.enter_level(lp, dim).unwrap();
-            lp.common.lv.world.carrier_fences.mark_broken();
+            game.server
+                .levels
+                .0
+                .home_mut(dim)
+                .unwrap()
+                .common
+                .world
+                .carrier_fences
+                .mark_broken();
             assert_eq!(unload_as(game, lp, "stuck", "stuck:a"), Ok(()));
             game.apply_runtime_levels(lp);
             assert!(game.runtime_level_is_open("stuck:a"));
             assert!(Dim::extra("stuck:a").is_some());
-            assert_eq!(lp.common.lv.dim(), dim);
+            assert!(game.server.levels.0.home(dim).is_some());
             // The save can be written again: the same unload, asked again, goes through.
-            lp.common.lv.world.carrier_fences = Default::default();
+            game.server
+                .levels
+                .0
+                .home_mut(dim)
+                .unwrap()
+                .common
+                .world
+                .carrier_fences = Default::default();
             assert_eq!(unload_as(game, lp, "stuck", "stuck:a"), Ok(()));
             game.apply_runtime_levels(lp);
             assert!(!game.runtime_level_is_open("stuck:a"));
@@ -1248,8 +1262,8 @@ fn an_unload_whose_save_fails_to_retire_still_closes_the_level() {
             game.apply_runtime_levels(lp);
             let first = seen.answers.lock().unwrap()[0].unwrap();
             let dim = Dim::extra("retire1:a").unwrap();
-            game.enter_level(lp, dim).unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let save = game
                 .server
                 .levels
@@ -1280,8 +1294,8 @@ fn a_delete_whose_save_fails_to_retire_still_removes_the_closed_level() {
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
             let dim = Dim::extra("retire2:a").unwrap();
-            game.enter_level(lp, dim).unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let folder = game.server.world_root.join("dimensions/retire2/a");
             write_file(&folder.join("data/marker.dat"));
             let save = game
@@ -1333,7 +1347,7 @@ fn a_level_with_a_player_in_it_is_not_unloaded() {
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
             let dim = Dim::extra("crowd:a").unwrap();
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             // The player stands in the level in place.
             lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
@@ -1343,7 +1357,7 @@ fn a_level_with_a_player_in_it_is_not_unloaded() {
                 unload_as(game, lp, "crowd", "crowd:a"),
                 Err(RuntimeLevelError::PlayersInside)
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(unload_as(game, lp, "crowd", "crowd:a"), Ok(()));
             game.apply_runtime_levels(lp);
             assert!(!game.runtime_level_is_open("crowd:a"));
@@ -1366,7 +1380,7 @@ fn a_reopened_level_comes_back_from_its_folder_with_its_block() {
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
             let dim = Dim::extra("keep:a").unwrap();
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             lp.lv.streaming.forced.insert((0, 0));
             for _ in 0..2000 {
                 game.side_update_world(lp);
@@ -1380,7 +1394,7 @@ fn a_reopened_level_comes_back_from_its_folder_with_its_block() {
                 "the chunk generated"
             );
             lp.common.lv.world.set(1, -50, 1, stone).unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             unload_as(game, lp, "keep", "keep:a").unwrap();
             game.apply_runtime_levels(lp);
             assert!(
@@ -1392,7 +1406,7 @@ fn a_reopened_level_comes_back_from_its_folder_with_its_block() {
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
             let dim = Dim::extra("keep:a").unwrap();
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             lp.lv.streaming.forced.insert((0, 0));
             for _ in 0..2000 {
                 game.side_update_world(lp);
@@ -1402,7 +1416,7 @@ fn a_reopened_level_comes_back_from_its_folder_with_its_block() {
                 lp.lv.streaming.wait(std::time::Duration::from_millis(5));
             }
             assert_eq!(lp.common.lv.world.block(1, -50, 1), stone);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             unload_as(game, lp, "keep", "keep:a").unwrap();
             game.apply_runtime_levels(lp);
         });
@@ -1631,7 +1645,7 @@ fn a_level_with_a_player_in_it_is_not_deleted() {
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
             let dim = Dim::extra("guest:a").unwrap();
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
@@ -1645,7 +1659,7 @@ fn a_level_with_a_player_in_it_is_not_deleted() {
             game.apply_runtime_levels(lp);
             assert!(game.runtime_level_is_open("guest:a"));
             assert!(marker.is_file());
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(delete_as(game, lp, "guest", "guest:a"), Ok(()));
             game.apply_runtime_levels(lp);
             assert!(!marker.exists());

@@ -58,7 +58,7 @@ fn an_item_teleported_into_another_level_arrives_there_still() {
                 "execute in minecraft:the_nether run tp @e[type=minecraft:item] 1.5 70 1.5"
             ));
             assert!(lp.common.lv.entities.dropped.is_empty());
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             assert_eq!(lp.common.lv.entities.dropped.len(), 1);
             let item = &lp.common.lv.entities.dropped[0];
@@ -92,7 +92,7 @@ pub(crate) fn run_portal_arrival_effects_command_items_merge_immediately() {
             lp.common.lv.entities.dropped[0].age = 7;
             lp.common.lv.entities.dropped[0].pickup_delay = 30;
             let incoming_uuid = game.uuid_for(lp, lp.common.lv.entities.dropped[0].core.id);
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
             game.spawn_item_own(
@@ -102,14 +102,14 @@ pub(crate) fn run_portal_arrival_effects_command_items_merge_immediately() {
                 10,
             );
             lp.common.lv.entities.dropped[0].age = 41;
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap();
             assert!(game.run_command(
                 lp,
                 "execute in minecraft:the_nether run tp @e[type=minecraft:item] 1.5 70 1.5"
             ));
             assert!(lp.common.lv.entities.dropped.is_empty());
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             assert_eq!(lp.common.lv.entities.dropped.len(), 1);
             let item = &lp.common.lv.entities.dropped[0];

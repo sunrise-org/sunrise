@@ -1880,13 +1880,14 @@ impl crate::game::ServerGame<'_> {
     /// `MinecraftServer.createCommandSourceStack`: the console's source is
     /// bound to the world spawn's level (`findRespawnDimension`), whichever
     /// level the last server tick left in place (the last one ticked, often
-    /// the nether). Its commands run there and the level in place is put back
-    /// afterwards.
+    /// the nether). Its commands run in a scope of that level; one not open uses the Overworld, and refusing that fails the line.
     pub fn as_console_in_spawn_level<T>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
-    ) -> T {
+    ) -> std::result::Result<T, crate::game::server_side::levels::NotEntered> {
+        use super::Dim;
+        use crate::game::server_side::levels::{LevelId, NotEntered};
         let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             let source = super::commands::execute::Source {
                 silent: false,
@@ -1897,10 +1898,23 @@ impl crate::game::ServerGame<'_> {
             g.server.command_source = outer;
             out
         };
-        match console_level(lp.common.lv.dim(), self.world_spawn_level()) {
-            Some(dim) => self.in_dim_or_here(lp, dim, body),
-            None => body(self, lp),
+        let Some(spawn) = console_level(lp.common.lv.dim(), self.world_spawn_level()) else {
+            return Ok(body(self, lp));
+        };
+        if let Some(id) = LevelId::loaded(lp, self, spawn) {
+            return self.run_in_level(lp, id, body);
         }
+        log::warn!(
+            "the spawn level {} is not open, the console runs in the Overworld",
+            spawn.id()
+        );
+        let refused = |why: NotEntered| {
+            log::error!("the console cannot enter the Overworld: {why}");
+            why
+        };
+        let id =
+            LevelId::loaded(lp, self, Dim::Overworld).ok_or_else(|| refused(NotEntered::Stale))?;
+        self.run_in_level(lp, id, body).map_err(refused)
     }
 
     /// DedicatedServer.handleConsoleInputs: one console line, run as the
@@ -1922,7 +1936,8 @@ impl crate::game::ServerGame<'_> {
         #[cfg(feature = "state-digest")]
         if command == "digest-sync" {
             match self.as_console_in_spawn_level(lp, |g, lp| g.state_digest_sync(lp, &rest)) {
-                Ok(()) => log("INFO", "digest-sync done"),
+                Ok(Ok(())) => log("INFO", "digest-sync done"),
+                Ok(Err(e)) => log("WARN", &format!("digest-sync: {e}")),
                 Err(e) => log("WARN", &format!("digest-sync: {e}")),
             }
             return;
@@ -2292,8 +2307,10 @@ impl crate::game::ServerGame<'_> {
         self.server.chat_capture = Some(Vec::new());
         // A command a native mod registered goes to the mods first,
         // looked up by the same first word the match above read.
-        if !self.perform_native_console_command(lp, line.trim()) {
-            self.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, line));
+        if !self.perform_native_console_command(lp, line.trim())
+            && let Err(e) = self.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, line))
+        {
+            log("WARN", &format!("console line refused: {e}"));
         }
         for text in self.server.chat_capture.take().unwrap_or_default() {
             log("INFO", &format!("System chat: {}", text.plain()));

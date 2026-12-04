@@ -2920,7 +2920,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             let mut scratch = MembershipScratch::default();
             (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
             assert!(
                 walk_all(game, lp, Dim::Overworld, &mut scratch)
@@ -2940,7 +2940,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
             (lp.common.lv.dim() != Dim::Overworld
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+            .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok())
             .expect("entered Overworld");
             let host = game.server.lan.as_mut().unwrap();
             let index = host.hub.guests.connection_index(17).unwrap();
@@ -3509,7 +3509,7 @@ fn exceptional_owners_and_passenger_tree_match_oracle() {
         // 3. Gateway arrival in End: owned pearl (`Transferred`) vs `Arriving::Live` reference (one resident row).
         (lp.common.lv.dim() != Dim::End && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::End).is_ok())
+            .filter(|_| game.set_root_dim(lp, Dim::End).is_ok())
             .expect("entered End");
         let end_mob_id = game.take_entity_id();
         lp.common
@@ -3632,7 +3632,7 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         // Park Overworld by entering Nether; populate Nether with distinct entities.
         (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+            .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
             .expect("entered Nether");
         assert_eq!(lp.common.lv.dim(), Dim::Nether);
         let n_stand_id = game.take_entity_id();
@@ -3679,7 +3679,7 @@ fn parked_level_oracle_matches_without_swapping_and_isolates_dimensions() {
         // Open End as a loaded empty dimension and confirm it returns Ok(&[]), not AbsentDimension.
         (lp.common.lv.dim() != Dim::End && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::End).is_ok())
+            .filter(|_| game.set_root_dim(lp, Dim::End).is_ok())
             .expect("entered End");
         assert!(
             walk_all(game, lp, Dim::End, &mut scratch)

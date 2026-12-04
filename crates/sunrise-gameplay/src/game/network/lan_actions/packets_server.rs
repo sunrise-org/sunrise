@@ -1,6 +1,6 @@
 use super::*;
 use crate::game::server_side::lan_crafting::NO_RECORD;
-use crate::game::server_side::levels::{LevelId, Switch};
+use crate::game::server_side::levels::LevelId;
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_bound;
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_exceeds;
@@ -166,15 +166,10 @@ impl crate::game::ServerGame<'_> {
         let Some(level_id) = LevelId::loaded(lp, self, dim) else {
             return;
         };
-        let (at, [yaw, pitch]) = match self.in_level(lp, level_id, |g, lp| {
+        let Ok((at, [yaw, pitch])) = self.run_in_level(lp, level_id, |g, lp| {
             (g.target_position(lp, target), g.target_rotation(lp, target))
-        }) {
-            Switch::Here(pose) | Switch::Back(pose) => pose,
-            Switch::NotEntered(Some(e)) => {
-                log::error!("could not open {}: {e}", dim.id());
-                return;
-            }
-            Switch::NotEntered(None) | Switch::Gone(_) => return,
+        }) else {
+            return;
         };
         let Some(at) = at else {
             return;

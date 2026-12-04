@@ -1276,7 +1276,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 // The hook's writes need the fight's level in place.
                 if let Some(id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, id, |game, lp| {
+                    let _ = self.run_in_level(lp, id, |game, lp| {
                         game.native_dragon_fight_tick(lp, handle, &mut canceled)
                     });
                 }

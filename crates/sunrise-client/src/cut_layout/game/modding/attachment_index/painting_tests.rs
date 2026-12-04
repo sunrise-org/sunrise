@@ -234,7 +234,7 @@ fn saved_paintings_stay_in_their_dimension_and_empty_reads_do_not_bind() {
             let index = game.attachment_indexes[&Dim::Overworld].clone();
             let key = ("test".into(), "mana".into());
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let nether_uuid = [25, 26, 27, 28];
             game.load_painting(
                 lp,
@@ -245,7 +245,7 @@ fn saved_paintings_stay_in_their_dimension_and_empty_reads_do_not_bind() {
             let nether = game.attachment_indexes[&Dim::Nether].clone();
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
             assert_eq!(nether.lock().unwrap().snapshot(&key).len(), 1);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             lp.common.lv.entities.paintings.clear();
             assert!(index.lock().unwrap().snapshot(&key).is_empty());
             assert_eq!(nether.lock().unwrap().snapshot(&key).len(), 1);

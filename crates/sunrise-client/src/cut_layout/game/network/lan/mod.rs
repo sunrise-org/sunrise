@@ -271,9 +271,9 @@ pub(crate) mod world_spawn_join_tests {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
                 game.server.world_root = lp.lv.save.0.root.clone();
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
                 game.level.world_spawn_dimension = Some("minecraft:the_nether".into());
                 let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;

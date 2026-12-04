@@ -1426,10 +1426,10 @@ pub(crate) mod own_block_entity_tests {
                 }
                 assert!(game.world.block_entities.put(lease, taken));
             }
-            game.enter_level(sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             assert_eq!(listed(game), expected, "parked");
-            game.enter_level(sunrise_gameplay_common::game::Dim::Overworld)
+            game.set_root_dim(sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap();
             let stale = LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
             assert_eq!(stale.block_entities(game, min, max), None);

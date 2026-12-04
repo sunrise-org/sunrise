@@ -80,12 +80,12 @@ pub(crate) fn load_chunk_in(
 ) {
     let _ = (lp.common.lv.dim() != dim && !game.common.options.execution_role.is_client())
         .then_some(lp.common.lv.dim())
-        .filter(|_| game.enter_level(lp, dim).is_ok());
+        .filter(|_| game.set_root_dim(lp, dim).is_ok());
     assert_eq!(lp.common.lv.dim(), dim, "the level is in place");
     load_chunk(game, lp, 0, 0);
     let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
         .then_some(lp.common.lv.dim())
-        .filter(|_| game.enter_level(lp, back).is_ok());
+        .filter(|_| game.set_root_dim(lp, back).is_ok());
     assert_eq!(lp.common.lv.dim(), back, "back in the first level");
 }
 

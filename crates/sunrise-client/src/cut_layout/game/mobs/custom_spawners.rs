@@ -231,16 +231,16 @@ mod tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.native_level_opened(lp, Dim::Overworld);
-                    game.enter_level(lp, Dim::Nether).unwrap();
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     // Re-opening an already open level must not fire again.
                     game.native_level_opened(lp, Dim::Overworld);
 
                     game.tick_custom_spawners(lp);
                     game.tick_custom_spawners(lp);
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     game.tick_custom_spawners(lp);
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
 
                     // Closing the Nether drops its spawner immediately without touching Overworld.
                     game.native_level_closed(lp, Dim::Nether);

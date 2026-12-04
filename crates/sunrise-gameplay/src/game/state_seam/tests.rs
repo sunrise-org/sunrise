@@ -437,7 +437,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             );
             assert!(!before.iter().any(|p| matches!(p, C::PlayerPosition(_))));
 
-            game.enter_level(lp, Dim::End).unwrap();
+            game.set_root_dim(lp, Dim::End).unwrap();
             if mode == Travel::ReopenDestination {
                 let index = game.guest_index(A).unwrap();
                 let player =
@@ -463,7 +463,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
                 .unwrap();
             game.set_state_named(lp, [x, y - 1, z], "minecraft:dirt", &[])
                 .unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert!(game.levels_to_tick(lp).contains(&Dim::End));
             RESUMES.with_borrow_mut(Vec::clear);
             let recording = TicketRecording::start();
@@ -487,7 +487,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             });
             let ticket_expected = mode != Travel::ReopenDestination;
             assert_eq!(tickets, [(false, false), (true, ticket_expected)]);
-            game.enter_level(lp, Dim::End).unwrap();
+            game.set_root_dim(lp, Dim::End).unwrap();
             let expected: &[_] = if mode == Travel::ReopenDestination {
                 &["travel", "load", "load", "platform", "changed"]
             } else {
@@ -538,7 +538,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             if mode == Travel::Allow {
                 let destination = LevelId::loaded(lp, game, Dim::End).unwrap();
                 lp.lv.chunk_ticking.tickets.tick_portal(|_| true);
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 let chunk = (cx, cz);
                 let active = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
                 game.place_portal_ticket(lp, active, chunk);
@@ -740,11 +740,11 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                 game.register_native_commands(lp);
                 let out = add_player(game, A);
                 let watcher = add_player(game, B);
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
                 game.set_state_named(lp, HIT, "minecraft:gold_block", &[])
                     .unwrap();
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
                 game.set_state_named(lp, HIT, "minecraft:stone", &[]).unwrap();
                 let key = game.server.lan.as_ref().unwrap().hub.guest(A).unwrap().player;
@@ -803,7 +803,8 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                         game.native_command_origin(lp, 0).unwrap(),
                         CommandSource::Console { .. }
                     ));
-                });
+                })
+                .unwrap();
                 assert!(game.server.command_source.is_none());
                 assert!(game.server.players.actor_conn().is_none());
                 assert_eq!(
@@ -952,7 +953,7 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
                 .unwrap();
             let join = lp.common.lv.entities.falling[0].core.join;
             let outcome = game.with_extracted_falling(lp, 0, id, join, |game, lp, owner| {
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 if level_closes {
                     game.native_level_closed(lp, Dim::Overworld);
                     game.native_level_opened(lp, Dim::Overworld);
@@ -1022,7 +1023,7 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                 ),
             );
             let departure = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.native_joins_flush(lp, false, 0);
             let arrival = LevelId::loaded(lp, game, Dim::Nether).unwrap();
             if stale_source {
@@ -1033,7 +1034,7 @@ fn mounted_vehicle_arrival(stale_source: bool) {
             if !stale_source {
                 crate::game::native_entity_refs::tests::with_game(|other| {
                     other.with_turn(|other, other_lp| {
-                        other.enter_level(other_lp, Dim::Nether).unwrap();
+                        other.set_root_dim(other_lp, Dim::Nether).unwrap();
                         assert!(LevelId::loaded(other_lp, game, Dim::Nether).is_none());
                         game.arrive_vehicle(other_lp, departure, arrival, id, at, 0.0);
                         assert!(other_lp.common.lv.entities.carts.is_empty());

@@ -495,7 +495,7 @@ mod tests {
                 Some(game.common.res.shared_items()),
             ));
             let back = lp.common.lv.dim();
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             lp.lv.save.0 = save.clone();
 
             let netherrack_key = mod_api::__private::block_key("minecraft:netherrack").unwrap();
@@ -611,7 +611,7 @@ mod tests {
             assert_eq!(safe_snap.section_count(), 16);
 
             game.close_saved_chunk_readers_for_dim(Dim::Nether);
-            game.enter_level(lp, back).unwrap();
+            game.set_root_dim(lp, back).unwrap();
             drop(save);
             let _ = std::fs::remove_dir_all(&world_root);
           });

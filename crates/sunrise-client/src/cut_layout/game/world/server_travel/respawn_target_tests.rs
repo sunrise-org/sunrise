@@ -39,7 +39,7 @@ fn light_the_world_spawn(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    game.enter_level(lp, Dim::Overworld).unwrap();
+    game.set_root_dim(lp, Dim::Overworld).unwrap();
     light_spawn_chunks(game, lp);
 }
 
@@ -54,7 +54,7 @@ fn a_charged_anchor_gives_its_position_and_keeps_the_charge() {
         let (_scratch, mut fixture, _rx) = server_with_a_nether_anchor(&mut resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             light_spawn_chunks(game, lp);
             let charged = charge_anchor(game, lp);
             light_the_world_spawn(game, lp);
@@ -63,7 +63,7 @@ fn a_charged_anchor_gives_its_position_and_keeps_the_charge() {
             assert_eq!(target.position, [10.5, 101.0, 10.5]);
             assert_eq!((target.yaw, target.pitch), (-90.0, 0.0));
             assert!(!target.missing_respawn_block);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(
                 lp.common.lv.world.block(ANCHOR[0], ANCHOR[1], ANCHOR[2]),
                 charged,

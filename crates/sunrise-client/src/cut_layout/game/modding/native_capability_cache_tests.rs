@@ -201,20 +201,20 @@ fn a_cache_survives_a_level_switch_and_a_write_to_its_parked_level_invalidates_i
             game.with_turn(|game, lp| {
                 let mut cache = cache(level);
                 let start = ask(game, lp, &mut cache).1;
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(lp.common.lv.dim(), Dim::Nether, "the overworld is parked");
                 assert_eq!(
                     ask(game, lp, &mut cache),
                     (true, start),
                     "parked: still a hit, no host call"
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(
                     ask(game, lp, &mut cache),
                     (true, start),
                     "in place again: the same kept answer"
                 );
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let granite = game
                     .pack
                     .assets
@@ -249,13 +249,13 @@ fn a_cache_first_asked_while_its_level_is_parked_asks_again_once_in_place() {
             game.with_turn(|game, lp| {
                 let mut cache = cache(level);
                 let start = ASKED.load(Ordering::Relaxed);
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(
                     ask(game, lp, &mut cache),
                     (true, start + 1),
                     "parked: the provider is asked"
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(
                     ask(game, lp, &mut cache),
                     (true, start + 1),

@@ -69,7 +69,7 @@ fn a_mod_sends_an_item_and_an_arrow_to_another_level_with_their_motion() {
         );
         assert!(!game.entity_teleport_to_level(lp, item, nether, [0.5, 70.0, 0.5], None));
 
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         let e = lp.common.lv
             .entities
             .dropped
@@ -118,7 +118,7 @@ fn a_mod_sends_a_minecart_to_another_level_with_its_known_movement() {
                 None
             ));
             assert!(lp.common.lv.entities.carts.is_empty());
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(lp.common.lv.entities.carts.len(), 1);
             assert_eq!(
                 lp.common.lv.entities.carts[0].core.velocity,
@@ -152,7 +152,7 @@ fn sent_to_the_nether(
         None
     ));
     assert!(id(lp).is_none(), "the Overworld still holds it");
-    game.enter_level(lp, Dim::Nether).unwrap();
+    game.set_root_dim(lp, Dim::Nether).unwrap();
 }
 
 /// A primed TNT is recreated in the other level with its fuse and motion
@@ -267,7 +267,7 @@ fn a_mod_sends_an_armor_stand_to_another_level() {
                 None
             ));
             assert!(lp.common.lv.entities.armor_stands.is_empty());
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(lp.common.lv.entities.armor_stands.len(), 1);
             assert_eq!(
                 lp.common.lv.entities.armor_stands[0].core.position,
@@ -298,7 +298,7 @@ pub(crate) fn run_portal_arrival_effects_mod_items_merge_immediately() {
             let item = game
                 .entity(lp, lp.common.lv.entities.dropped[0].core.id)
                 .unwrap();
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, -1));
             game.spawn_item_own(
                 lp,
@@ -308,7 +308,7 @@ pub(crate) fn run_portal_arrival_effects_mod_items_merge_immediately() {
             );
             lp.common.lv.entities.dropped[0].age = 41;
             let waiting = lp.common.lv.entities.dropped[0].core.id;
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert!(game.entity_teleport_to_level(
                 lp,
                 item,
@@ -317,7 +317,7 @@ pub(crate) fn run_portal_arrival_effects_mod_items_merge_immediately() {
                 None
             ));
             assert!(lp.common.lv.entities.dropped.is_empty());
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(lp.common.lv.entities.dropped.len(), 1);
             let survivor = &lp.common.lv.entities.dropped[0];
             assert_eq!(survivor.core.id, waiting);
@@ -342,9 +342,9 @@ pub(crate) fn run_portal_arrival_effects_explicit_tnt_teleports_protect_portals(
                 game.build_registries();
                 game.set_allow_commands(true);
                 game.native_lifecycle.world_open_ready().unwrap();
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 game.summon_with_nbt(
                     lp,
                     "minecraft:tnt",
@@ -370,7 +370,7 @@ pub(crate) fn run_portal_arrival_effects_explicit_tnt_teleports_protect_portals(
                     ));
                 }
                 assert!(lp.common.lv.entities.tnts.is_empty());
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(lp.common.lv.entities.tnts.len(), 1);
                 assert_ne!(lp.common.lv.entities.tnts[0].core.id, old);
                 assert!(lp.common.lv.entities.tnts[0].used_portal);

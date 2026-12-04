@@ -734,7 +734,7 @@ pub(crate) mod tests {
 
                 // The same position in another level has none of these viewers.
                 let nether = LevelRef::new(epoch, mod_api::DimensionKey::NETHER);
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 lp.common
                     .lv
                     .world
@@ -756,7 +756,7 @@ pub(crate) mod tests {
                     Some(vec![guest12]),
                     "parked level"
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
 
                 // A stale handle reads None.
                 lp.common.lv.world.block_entities.remove(&(7, 64, 0));

@@ -209,7 +209,7 @@ fn enter_nether(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    game.enter_level(lp, Dim::Nether).unwrap();
+    game.set_root_dim(lp, Dim::Nether).unwrap();
     if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
         lp.common
             .lv
@@ -536,7 +536,7 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
                 ),
                 Ok(())
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(
                 a.residency(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -846,7 +846,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 !game.entity_attachments.contains_key(&cow.id()),
                 "no map on the old handle"
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
 
             // A general row: bound at its first store, then moved with its binding.
             let next = game.server.next_entity;
@@ -899,7 +899,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 [(moved.id(), 7), (arrived.id(), 9)],
                 "bound on transfer adopt"
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(
                 charge.state(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -1013,7 +1013,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
             );
             assert_eq!(stored(charge, game, lp, pig), Some(6));
             assert!(indexed(game, Dim::Nether).contains(&(pig.id(), 6)));
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(
                 charge.state(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -1074,7 +1074,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     ),
                     Ok(())
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 (moved, false)
             });
 
@@ -1096,7 +1096,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
 
             // Two transfers in one action, A to B and B to C: the second take keeps B's map as it
             // is then (9), but the abort restores what the action first found (7), at C.
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let a = mob(game, lp, "minecraft:cow", 52);
             assert_eq!(
                 charge.edit_state(
@@ -1127,7 +1127,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                 let state = game.take_transferred_entity_state(lp, b.id());
                 lp.common.lv.entities.mobs.retain(|m| m.core.id != b.id());
                 game.detach_entity(lp, b.id());
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 let c = game
                     .load_mob_transferred(lp, mob_tag("minecraft:cow", 52), None, Some(state))
                     .unwrap();
@@ -1166,7 +1166,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
 
             // Taken inside an action that is rolled back before the arrival is adopted, as a portal
             // arrival waits for a later pass: the arrival carries what the action first found.
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let late = mob(game, lp, "minecraft:cow", 53);
             assert_eq!(
                 charge.edit_state(
@@ -1218,7 +1218,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
 
             // Both at once: A to B adopted inside the action, then B taken again and the action
             // rolled back before C arrives. The arrival carries what the action first found at A.
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let first = mob(game, lp, "minecraft:cow", 54);
             assert_eq!(
                 charge.edit_state(
@@ -1257,7 +1257,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     .mobs
                     .retain(|m| m.core.id != second.id());
                 game.detach_entity(lp, second.id());
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 ((state, second), false)
             });
             assert!(game.transactions.is_empty());

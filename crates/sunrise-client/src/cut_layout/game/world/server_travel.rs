@@ -343,7 +343,7 @@ pub(crate) mod tests {
                         .cooldown = 3;
                     game.server.portals.carried_cooldown.insert(base + 1, 7);
                     let source = lp.common.lv.dim();
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     lp.common.lv.entities.carts.push(minecarts::Minecart::new(
                         base + 2,
                         minecarts::CartKind::Rideable,
@@ -461,7 +461,7 @@ pub(crate) mod tests {
                         .or_default()
                         .cooldown = 19;
                     let source = lp.common.lv.dim();
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                     fixture_resident_column(&mut lp.common.lv.world, (2, 3));
                     let owner = conflict.then(|| {
@@ -539,14 +539,14 @@ pub(crate) mod tests {
                             .count(),
                         4
                     );
-                    game.enter_level(lp, source).unwrap();
+                    game.set_root_dim(lp, source).unwrap();
                     for id in ids {
                         assert!(game.mob_object(&lp.common, id).is_none());
                         assert!(!lp.common.lv.persist.uuids.contains_key(&id));
                         assert!(!lp.common.lv.persist.raw.contains_key(&id));
                         assert!(!lp.common.lv.persist.forced_meta.contains_key(&id));
                     }
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     assert_eq!(state.get(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, Holder::Entity(leaf), Clone::clone), Ok(77));
                     game.native_joins_flush(lp, false, 0);
                     assert_eq!(*calls.lock().unwrap(), before);
@@ -582,7 +582,7 @@ pub(crate) mod tests {
                 let chicken = game.mob_passenger_ids(lp, pig)[0];
                 assert!(lp.common.lv.persist.off_level.contains_key(&pig));
                 let source = lp.common.lv.dim();
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 fixture_resident_column(&mut lp.common.lv.world, (2, 3));
                 let departure =
                     sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
@@ -611,7 +611,7 @@ pub(crate) mod tests {
                 assert_eq!(game.mob_object(&lp.common, chicken).unwrap().extra.mount, Some(pig));
                 assert!(game.mobs_below_off_level(lp).contains(&pig));
                 assert!(game.mobs_below_off_level(lp).contains(&chicken));
-                game.enter_level(lp, source).unwrap();
+                game.set_root_dim(lp, source).unwrap();
                 for id in [root, pig, chicken] {
                     assert!(!lp.common.lv.persist.off_level.contains_key(&id));
                     assert!(game.mob_object(&lp.common, id).is_none());
@@ -682,7 +682,7 @@ pub(crate) mod tests {
                     "keep the direct mount in the ticket"
                 );
                 assert_eq!(lp.common.lv.dim(), source);
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let departure =
                     sunrise_gameplay::game::server_side::levels::LevelId::loaded(lp, game, source)
                         .unwrap();
@@ -789,7 +789,7 @@ pub(crate) mod transfer_lifetime_tests {
                     let retained = source_index.lock().unwrap().snapshot(&key);
                     let mut stale_map = map.clone();
                     game.entity_attachments.insert(id, map);
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(
                         &mut lp.common.lv.world,
                         (0, 0),
@@ -1133,7 +1133,7 @@ pub(crate) mod credits_respawn_tests {
             );
 
             // The Nether loads around the anchor, which holds one charge.
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             light_spawn_chunks(game, lp);
             let charged = charge_anchor(game, lp);
             game.tick_server_travel(lp);
@@ -1193,7 +1193,7 @@ pub(crate) mod credits_respawn_tests {
                 .server
                 .data
                 .seen_credits = true;
-            game.enter_level(lp, Dim::End).unwrap();
+            game.set_root_dim(lp, Dim::End).unwrap();
             lp.lv
                 .streaming
                 .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
@@ -1212,7 +1212,7 @@ pub(crate) mod credits_respawn_tests {
                 "the spectator stays active in the End"
             );
             assert_eq!(game.command_guest(2).unwrap().dimension, Dim::End.id());
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             light_spawn_chunks(game, lp);
             charge_anchor(game, lp);
             game.tick_server_travel(lp);

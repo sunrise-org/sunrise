@@ -76,7 +76,7 @@ fn host_pickup_tells_whole_and_partial_pickups_and_keeps_listener_changes() {
                 )
                 .join(format!("pickup-post-{}", std::process::id()));
                 game.server.world_root = scratch.clone();
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
                 sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(
                     &mut lp.common.lv.world,

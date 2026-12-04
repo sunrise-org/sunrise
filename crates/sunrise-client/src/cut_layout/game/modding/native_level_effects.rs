@@ -208,8 +208,8 @@ mod tests {
                 assert!(packets(&far).is_empty());
 
                 // Both guests are now in range, but only one is in the requested dimension.
-                game.enter_level(lp, Dim::Nether).unwrap();
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 let far_key = game
                     .server
                     .lan

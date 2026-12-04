@@ -1165,6 +1165,7 @@ impl crate::game::ServerGame<'_> {
             .with_source(lp, sources[0].clone(), |g, lp| {
                 g.prepare_function_call(lp, ctx)
             })
+            .ok()?
             .ok()??;
         let call = std::sync::Arc::new(call);
         let tasks: Vec<_> = sources
@@ -1176,7 +1177,7 @@ impl crate::game::ServerGame<'_> {
             })
             .collect();
         for task in &tasks {
-            self.with_source(lp, task.source.clone(), |g, lp| {
+            let _ = self.with_source(lp, task.source.clone(), |g, lp| {
                 g.start_function_call(lp, &task.call.functions)
             });
         }
@@ -1776,7 +1777,7 @@ mod tests {
                         use sunrise_gameplay_common::game::Dim;
                         game.server.world_root = game.options.game_dir.clone().unwrap();
                         game.build_registries();
-                        game.enter_level(lp, Dim::Nether).unwrap();
+                        game.set_root_dim(lp, Dim::Nether).unwrap();
                         lp.lv.streaming.forced.insert((0, 0));
                         assert_eq!(game.levels_to_tick(lp), [Dim::Nether]);
                         assert_eq!(
@@ -2315,9 +2316,11 @@ mod tests {
                         silent: true,
                         ..game.player_source(lp)
                     };
-                    let (keys, callbacks) = game.with_source(lp, source, |g, lp| {
-                        capture(g, lp, &format!("{prefix}function h155c:zero"))
-                    });
+                    let (keys, callbacks) = game
+                        .with_source(lp, source, |g, lp| {
+                            capture(g, lp, &format!("{prefix}function h155c:zero"))
+                        })
+                        .unwrap();
                     assert!(keys.is_empty());
                     assert_eq!(callbacks, vec![(true, 0); 2]);
                     assert_eq!(score(game, "#trace"), 12);

@@ -153,7 +153,7 @@ fn with_operators(
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| {
-                        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                             .is_ok()
                     });
                     assert_eq!(
@@ -170,7 +170,7 @@ fn with_operators(
                         let _ = (lp.common.lv.dim() != back
                             && !game.common.options.execution_role.is_client())
                         .then_some(lp.common.lv.dim())
-                        .filter(|_| game.enter_level(lp, back).is_ok());
+                        .filter(|_| game.set_root_dim(lp, back).is_ok());
                     }
                     // A dedicated server's log (`dedicated::log`), which the tests read.
                     game.options.execution_role =

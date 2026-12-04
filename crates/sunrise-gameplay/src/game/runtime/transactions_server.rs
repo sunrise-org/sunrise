@@ -1,6 +1,6 @@
 //! Server-side transaction close: nested merge, commit in place, physical restore, and journal handlers.
 use super::{BlockEntity, lan_menu_data::MountClickWindow};
-use crate::game::server_side::levels::{LevelGone, LevelId, PhysicalLevel, Switch};
+use crate::game::server_side::levels::{LevelId, PhysicalLevel};
 use crate::game::server_side::players::{PlayerRecord, ServerPlayers, turn_view};
 use mod_api::TransactionLifecycle;
 use std::collections::{HashMap, HashSet};
@@ -247,26 +247,7 @@ impl crate::game::ServerGame<'_> {
             return Some(f(self, lp));
         }
         let id = LevelId::loaded(lp, self, key.dim)?;
-        match self.in_level(lp, id, f) {
-            Switch::Here(value) | Switch::Back(value) => Some(value),
-            Switch::Gone(LevelGone { value, .. }) => Some(value),
-            Switch::NotEntered(_) => None,
-        }
-    }
-
-    /// `in_level_key`, except that `f` runs in the caller's level when `key` cannot be entered.
-    pub(in crate::game) fn in_level_or_here<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        key: LevelKey,
-        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
-    ) -> R {
-        let mut f = Some(f);
-        let ran = self.in_level_key(lp, key, |game, lp| (f.take().expect("runs once"))(game, lp));
-        match ran {
-            Some(value) => value,
-            None => (f.take().expect("a level not entered ran nothing"))(self, lp),
-        }
+        self.run_in_level(lp, id, f).ok()
     }
 
     /// Closes the innermost transaction: commit merges outward or settles at the root, abort restores every storage.
@@ -1084,8 +1065,8 @@ impl crate::game::ServerGame<'_> {
         notices: Vec<QuickMoveNotice>,
     ) {
         for QuickMoveNotice { dim, holder } in notices {
-            if let Switch::NotEntered(Some(e)) =
-                self.in_dim_opening(lp, dim, |g, lp| g.publish_holder_changed(lp, holder, false))
+            if let Err(e) = self
+                .run_in_level_opening(lp, dim, |g, lp| g.publish_holder_changed(lp, holder, false))
             {
                 log::error!("could not open {}: {e}", dim.id());
             }
@@ -2601,16 +2582,24 @@ impl crate::game::ServerGame<'_> {
             } => {
                 let mut rest = Some(rest);
                 self.native_as_player(lp, uuid, |g, lp| {
-                    g.in_level_or_here(lp, level, |g, lp| {
+                    g.in_level_key(lp, level, |g, lp| {
                         if let Some(rest) = rest.take() {
                             g.give_remainder(lp, rest, owner);
                         }
                     });
                 });
                 if let Some(rest) = rest {
-                    self.in_level_or_here(lp, level, |g, lp| {
+                    let count = rest.count;
+                    let item = rest.item.clone();
+                    let given = self.in_level_key(lp, level, |g, lp| {
                         g.give_remainder_unheld(lp, rest, owner, eye);
                     });
+                    if given.is_none() {
+                        log::warn!(
+                            "discarding {count} x {item}: {} cannot be entered",
+                            level.dim.id()
+                        );
+                    }
                 }
             }
             After::PlayerEquip(uuid, slot, stack) => {

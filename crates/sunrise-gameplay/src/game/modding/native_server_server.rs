@@ -405,6 +405,7 @@ impl crate::game::ServerGame<'_> {
                         },
                         |game, lp| game.entity(lp, id),
                     )
+                    .map_err(|refused| refused.command_error())?
                     .ok_or_else(|| err("argument.entity.notfound.entity", &[]))?;
                 CommandSource::CommandBlockMinecart { entity, permission }
             }
@@ -434,7 +435,7 @@ impl crate::game::ServerGame<'_> {
             .command_source
             .clone()
             .unwrap_or_else(|| self.player_source(lp));
-        self.with_source(
+        let _ = self.with_source(
             lp,
             super::commands::execute::Source {
                 dimension: source.origin_dimension,
@@ -459,7 +460,7 @@ impl crate::game::ServerGame<'_> {
             .command_source
             .clone()
             .unwrap_or_else(|| self.player_source(lp));
-        self.with_source(lp, source, |game, lp| {
+        let _ = self.with_source(lp, source, |game, lp| {
             game.send_success(lp, line, broadcast_to_admins)
         });
     }
@@ -690,7 +691,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.lan.is_none() || self.server.native_commands.0.level(line).is_none() {
             return false;
         }
-        self.as_console_in_spawn_level(lp, |game, lp| {
+        let ran = self.as_console_in_spawn_level(lp, |game, lp| {
             let previous = game
                 .server
                 .command_source
@@ -701,6 +702,9 @@ impl crate::game::ServerGame<'_> {
             game.run_command(lp, line);
             game.server.command_source = previous;
         });
+        if let Err(why) = ran {
+            log::warn!("console line refused: {why}");
+        }
         true
     }
     pub(in crate::game) fn server_player(

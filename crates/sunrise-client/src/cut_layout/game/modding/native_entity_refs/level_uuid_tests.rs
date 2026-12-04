@@ -112,7 +112,7 @@ fn a_parked_levels_uuid_lookup_finds_its_entity_until_removed_or_unloaded() {
             let home = game.level(lp, "minecraft:overworld").unwrap();
             let nether = game.level(lp, "minecraft:the_nether").unwrap();
             // The zombies' ids, read from the Nether's own memory while it is in place.
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let id = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, last: i32| {
                 let (&id, _) = lp.common.lv
                     .persist
@@ -123,16 +123,16 @@ fn a_parked_levels_uuid_lookup_finds_its_entity_until_removed_or_unloaded() {
                 EntityRef::new(nether.epoch(), id)
             };
             let (first, second) = (id(game, lp, 1), id(game, lp, 2));
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
 
             game.native_level_tick_pre(lp, home);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.native_level_tick_pre(lp, nether);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             game.native_level_tick_pre(lp, home);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), true);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             game.native_level_tick_pre(lp, home);
 
             assert_eq!(

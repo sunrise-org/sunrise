@@ -109,7 +109,7 @@ fn item_fall_on_returns_progressed_level_loan_after_part_panic() {
             super::super::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.server.world_root = scratch.clone();
-                    game.enter_level(lp, dimension).unwrap();
+                    game.set_root_dim(lp, dimension).unwrap();
                     loaded += 1;
                     let stone = game
                         .pack

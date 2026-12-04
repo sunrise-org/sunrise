@@ -2059,7 +2059,7 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
                 pos,
                 BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:apple", 1)); 27]),
             );
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             lp.common
                 .lv
                 .world
@@ -2130,7 +2130,7 @@ fn late_container_sync_invalidation_closes_in_its_original_level() {
                 }),
                 Some(window)
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             RECORD_CLOSE.set(true);
             let host = game.server.lan.take().unwrap();
             game.server.lan = game.lan_process_events(lp, host, events, &[], [0.5, 64.0, 0.5]);
@@ -2618,7 +2618,7 @@ fn reentrant_open_during_travel_close_opens_after_change_level() {
                 }),
                 None
             );
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let player = game.player(lp, 123).unwrap();
             let replacement = player
                 .container_menu(&sunrise_gameplay::game::server_side::ServerAtRef {

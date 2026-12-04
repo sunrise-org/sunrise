@@ -1076,7 +1076,7 @@ pub(in crate::game) mod tests {
                     body.body.set_position([0.9, 65.0, 0.5])
                 });
                 lp.common.lv.world.set(1, 64, 0, stone).unwrap();
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 // This level has no support at the guest's coordinates. The parked
                 // Overworld under their footprint does.
                 lp.common
@@ -1087,7 +1087,7 @@ pub(in crate::game) mod tests {
                 assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
                 assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));
                 assert_eq!(entity.on_block(&game.at_ref(lp)), Some([1, 64, 0]));
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 let hook = game
                     .as_player(lp, 12, |game, lp| {
                         assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));

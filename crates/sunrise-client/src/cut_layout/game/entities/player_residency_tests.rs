@@ -538,7 +538,7 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
                 )
                 .unwrap();
             let home = lp.common.lv.dim();
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             game.prune_entity_attachments(lp);
             game.prune_entity_memory(lp);
@@ -554,7 +554,7 @@ fn actual_dragon_admits_exactly_eight_checked_parts_with_independent_uuids() {
                 );
             }
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 8);
-            game.enter_level(lp, home).unwrap();
+            game.set_root_dim(lp, home).unwrap();
             for offset in 0..8u8 {
                 assert_eq!(
                     VALUE.get_existing(
@@ -730,12 +730,12 @@ fn parked_mob_attachment_values_survive_other_level_cleanup() {
                     73,
                 )
                 .unwrap();
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             game.prune_entity_attachments(lp);
             game.prune_entity_memory(lp);
             assert!(game.entity_attachments.contains_key(&id));
-            game.enter_level(lp, home).unwrap();
+            game.set_root_dim(lp, home).unwrap();
             assert_eq!(
                 VALUE.get_existing(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

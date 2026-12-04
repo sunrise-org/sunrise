@@ -846,10 +846,10 @@ mod tests {
                 // 2. Open and park the Nether, then request a chunk on the parked dimension without
                 // switching active levels.
                 let back = lp.common.lv.dim();
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 lp.lv.streaming.paused = false;
                 lp.lv.streaming.radius = 0;
-                game.enter_level(lp, back).unwrap();
+                game.set_root_dim(lp, back).unwrap();
 
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 let nether_target = [4, 4];
@@ -884,7 +884,7 @@ mod tests {
                 if let Some(parked) = game.server.levels.0.home(Dim::Nether) {
                     assert!(!parked.server.streaming.has_async_requests());
                 }
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert!(
                     !lp.lv
                         .chunk_ticking
@@ -893,7 +893,7 @@ mod tests {
                         .loaded_full(nether_target[0], nether_target[1]),
                     "parked dimension cleared released level-33 ticket"
                 );
-                game.enter_level(lp, back).unwrap();
+                game.set_root_dim(lp, back).unwrap();
 
                 // 3. Paused level refuses even an already-resident lit chunk; aborted workers fail any
                 // in-flight pending request with `ChunkLoadError::Unloaded` and release its ticket.

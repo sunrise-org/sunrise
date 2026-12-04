@@ -481,7 +481,7 @@ fn dispenser_writes_follow_the_parked_level_handle() {
             );
             (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
             assert_eq!(
                 level.dispense_default(
@@ -548,7 +548,7 @@ fn dispenser_writes_follow_the_parked_level_handle() {
             (lp.common.lv.dim() != Dim::Overworld
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+            .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok())
             .expect("entered Overworld");
             assert_eq!(lp.common.lv.entities.dropped.len(), 1);
             assert_eq!(
@@ -918,7 +918,8 @@ fn nested_dispense_settles_in_the_command_source_level() {
                 for slot in &mut slots[1..] {
                     *slot = Some(ItemStack::new("minecraft:stone", 64));
                 }
-            });
+            })
+            .unwrap();
 
             let dispense =
                 |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -988,7 +989,8 @@ fn nested_dispense_settles_in_the_command_source_level() {
                     None
                 );
                 assert!(lp.common.lv.entities.dropped.is_empty());
-            });
+            })
+            .unwrap();
             assert!(dispense_fixture::stop_recording().is_empty());
 
             // No open source-level transaction: its child settles even though the command's
@@ -1004,7 +1006,7 @@ fn nested_dispense_settles_in_the_command_source_level() {
                     .unwrap()
                     .slots_mut()[0] = None;
                 game.after_commit(lp, After::Changed(SLOT_POS));
-                game.with_source(lp, source.clone(), dispense);
+                game.with_source(lp, source.clone(), dispense).unwrap();
                 assert_eq!(*notices.lock().unwrap(), [DimensionKey::NETHER]);
                 Err::<(), _>(())
             });
@@ -1050,7 +1052,8 @@ fn nested_dispense_settles_in_the_command_source_level() {
                         ItemStack::new("minecraft:bucket", 1)
                     ]
                 );
-            });
+            })
+            .unwrap();
         });
     });
 }
@@ -1092,7 +1095,8 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                     .unwrap();
                 set_front(game, lp, "minecraft:netherrack");
                 lp.common.lv.world.block_log = Some(Vec::new());
-            });
+            })
+            .unwrap();
             let slab = state(game, "minecraft:stone_slab");
             let waterlogged = game.with_props(slab, &[("waterlogged", "true")]).unwrap();
             for (input, before, after, output, drop, event, schedules_tick) in [
@@ -1170,7 +1174,8 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                                     commit.then_some(()).ok_or(())
                                 });
                                 assert_eq!(source, commit.then_some(()).ok_or(()));
-                            });
+                            })
+                            .unwrap();
                             assert_eq!(lp.common.lv.dim(), Dim::Nether);
                             assert_eq!(notices.fluids.lock().unwrap().len(), usize::from(commit));
                             Err::<(), _>(())
@@ -1208,9 +1213,11 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                                 .map(|item| &*item.stack.item)
                                 .collect();
                             assert_eq!(drops, if commit { drop.as_slice() } else { &[] });
-                        });
+                        })
+                        .unwrap();
                     }
-                });
+                })
+                .unwrap();
                 let _ = lp.common.lv.block_ticks.remove_chunk(pos.chunk());
             }
         })
@@ -1267,12 +1274,14 @@ fn a_transaction_in_the_fluid_pickup_listener_does_not_delay_later_attachment_re
                             left,
                             Some(test_snapshot(&ItemStack::new("minecraft:water_bucket", 1)))
                         );
-                    });
+                    })
+                    .unwrap();
                     Ok::<_, ()>(())
                 })
                 .unwrap();
                 assert_eq!(lp.common.lv.dim(), Dim::Nether);
-            });
+            })
+            .unwrap();
             assert_eq!(
                 *notices.fluids.lock().unwrap(),
                 [(

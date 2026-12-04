@@ -158,7 +158,7 @@ mod tests {
 
                     // Both height and column streaming work on parked open levels too.
                     let here = lp.common.lv.dim();
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .unwrap();
                     let mut parked_heights = Vec::new();
                     assert_eq!(
@@ -192,7 +192,7 @@ mod tests {
                         Ok(ControlFlow::Continue(()))
                     );
                     assert_eq!(parked_bases, vec![Some((65, 0x3F_76E4)), None]);
-                    game.enter_level(lp, here).unwrap();
+                    game.set_root_dim(lp, here).unwrap();
                 });
             },
         );

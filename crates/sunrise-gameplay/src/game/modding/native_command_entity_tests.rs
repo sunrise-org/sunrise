@@ -59,7 +59,7 @@ fn with_where(test: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn, &Heard)) {
                     let back = (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
+                    .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok());
                     assert_eq!(lp.common.lv.dim(), Dim::Nether, "the fixture has a Nether");
                     lp.common
                         .lv
@@ -70,7 +70,7 @@ fn with_where(test: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn, &Heard)) {
                         let _ = (lp.common.lv.dim() != back
                             && !game.common.options.execution_role.is_client())
                         .then_some(lp.common.lv.dim())
-                        .filter(|_| game.enter_level(lp, back).is_ok());
+                        .filter(|_| game.set_root_dim(lp, back).is_ok());
                     }
                     test(game, lp, &heard);
                 });
@@ -92,7 +92,7 @@ fn last(heard: &Heard) -> (CommandSource, CommandInvocation) {
 fn only_mob(game: &mut ServerGame<'_>, lp: &mut ServerTurn, dim: Dim) -> EntityRef {
     let back = (lp.common.lv.dim() != dim && !game.common.options.execution_role.is_client())
         .then_some(lp.common.lv.dim())
-        .filter(|_| game.enter_level(lp, dim).is_ok());
+        .filter(|_| game.set_root_dim(lp, dim).is_ok());
     let id = lp
         .common
         .lv
@@ -107,7 +107,7 @@ fn only_mob(game: &mut ServerGame<'_>, lp: &mut ServerTurn, dim: Dim) -> EntityR
     if let Some(back) = back {
         let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, back).is_ok());
+            .filter(|_| game.set_root_dim(lp, back).is_ok());
     }
     entity
 }

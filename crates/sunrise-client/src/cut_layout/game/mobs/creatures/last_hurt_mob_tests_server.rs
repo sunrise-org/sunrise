@@ -44,7 +44,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
     }
     with_game(|game| {
         game.with_turn(|game, lp| {
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             game.options.dedicated = Some(Vec::new());
             lp.common
                 .lv
@@ -300,14 +300,14 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         }),
                         Some((pig, PLAYER_AGE))
                     );
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     game.tick_mob_effects(lp);
                     assert_eq!(
                         lp.common.pl.player.as_ref().unwrap().health.last_hurt_mob,
                         Some((PIG, PLAYER_AGE)),
                         "the pig is alive in the level the player left"
                     );
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     assert_eq!(
                         player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,

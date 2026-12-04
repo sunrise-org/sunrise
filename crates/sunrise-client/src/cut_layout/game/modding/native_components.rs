@@ -1118,7 +1118,7 @@ pub(crate) mod combat_query_tests {
                             (lp.common.lv.dim() != nether
                                 && !game.common.options.execution_role.is_client())
                             .then_some(lp.common.lv.dim())
-                            .filter(|_| game.enter_level(lp, nether).is_ok())
+                            .filter(|_| game.set_root_dim(lp, nether).is_ok())
                             .is_some()
                         );
                         let here = knockback_zombie(game, lp, 5003);

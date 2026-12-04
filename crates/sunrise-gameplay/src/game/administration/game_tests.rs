@@ -18,7 +18,6 @@ use super::{
     test_environments::Activation,
     test_instances::TestDef,
 };
-use crate::game::server_side::levels::{EntryLeg, LevelGone, Return, Switch};
 use std::time::Instant;
 use sunrise_core::bounding_box::BoundingBox;
 use sunrise_game_data::text::{self, Text};
@@ -889,9 +888,7 @@ impl crate::game::ServerGame<'_> {
         prepared
     }
 
-    /// Run `f` with `dim`'s level in place (`enter_level`, as a command
-    /// whose source is there), then put the level back. None when the level
-    /// cannot be entered.
+    /// Run `f` in a scope of `dim`'s level; None when it cannot be entered.
     pub(in crate::game::server_side) fn in_test_level<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -901,29 +898,13 @@ impl crate::game::ServerGame<'_> {
         if dim == lp.common.lv.dim() {
             return Some(f(self, lp));
         }
-        let origin = self.origin(lp);
-        let entered = self.enter_returning_to(
-            lp,
-            origin,
-            Return::Always,
-            |g, lp| {
-                if g.common.options.execution_role.is_client() {
-                    Err(None)
-                } else {
-                    g.enter_level(lp, dim)
-                        .map(|()| EntryLeg::Scoped(()))
-                        .map_err(Some)
-                }
-            },
-            |g, lp, ()| f(g, lp),
-        );
-        match entered {
-            Err(Some(e)) => {
+        match self.run_in_level_opening(lp, dim, f) {
+            Ok(result) => Some(result),
+            Err(crate::game::server_side::levels::EnterFailure::Open(e)) => {
                 log::error!("could not open {}: {e}", dim.id());
                 None
             }
-            Err(None) => None,
-            Ok(Ok(result) | Err(LevelGone { value: result, .. })) => Some(result),
+            Err(crate::game::server_side::levels::EnterFailure::Refused(_)) => None,
         }
     }
 
@@ -1694,9 +1675,11 @@ impl crate::game::ServerGame<'_> {
                     {
                         continue;
                     }
-                    self.with_source(lp, context.source.clone(), |g, lp| {
+                    if let Err(refused) = self.with_source(lp, context.source.clone(), |g, lp| {
                         g.output_test_summary_coordinates(lp, &context, &dimensions)
-                    });
+                    }) {
+                        self.test_source_failed(lp, refused.command_error().message);
+                    }
                 }
                 Out::Players(text) => {
                     if let Some(host) = self.server.lan.as_ref() {
@@ -1740,18 +1723,24 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(recipient) = context.recipient {
             let delivered = self.for_player(lp, recipient, |g, lp| {
-                g.with_source(lp, context.source.clone(), |g, lp| match kind {
-                    SummaryKind::Success { broadcast: true } => g.feedback(lp, text),
-                    SummaryKind::Success { broadcast: false } => g.feedback_unbroadcast(lp, text),
-                    SummaryKind::Failure => g.command_failure(lp, text),
-                    SummaryKind::System => g.command_system_message(lp, text),
-                });
+                if let Err(refused) =
+                    g.with_source(lp, context.source.clone(), |g, lp| match kind {
+                        SummaryKind::Success { broadcast: true } => g.feedback(lp, text),
+                        SummaryKind::Success { broadcast: false } => {
+                            g.feedback_unbroadcast(lp, text)
+                        }
+                        SummaryKind::Failure => g.command_failure(lp, text),
+                        SummaryKind::System => g.command_system_message(lp, text),
+                    })
+                {
+                    g.test_source_failed(lp, refused.command_error().message);
+                }
             });
             if delivered.is_some() {
                 self.send_admin_feedback();
             }
         } else if context.source.native_output.is_some() {
-            self.with_source(lp, context.source.clone(), |g, lp| match kind {
+            if let Err(refused) = self.with_source(lp, context.source.clone(), |g, lp| match kind {
                 SummaryKind::Success { broadcast: true } => {
                     g.feedback(lp, text);
                     g.send_admin_feedback();
@@ -1759,9 +1748,11 @@ impl crate::game::ServerGame<'_> {
                 SummaryKind::Success { broadcast: false } => g.feedback_unbroadcast(lp, text),
                 SummaryKind::Failure => g.command_failure(lp, text),
                 SummaryKind::System => g.command_system_message(lp, text),
-            });
-        } else if !context.source.silent {
-            self.with_source(lp, context.source.clone(), |g, lp| {
+            }) {
+                self.test_source_failed(lp, refused.command_error().message);
+            }
+        } else if !context.source.silent
+            && let Err(refused) = self.with_source(lp, context.source.clone(), |g, lp| {
                 let previous = g.server.console_broadcast;
                 let broadcast = matches!(kind, SummaryKind::Success { broadcast: true });
                 let text = match kind {
@@ -1770,8 +1761,16 @@ impl crate::game::ServerGame<'_> {
                 };
                 g.test_console_output(lp, text, broadcast);
                 g.server.console_broadcast = previous;
-            });
+            })
+        {
+            self.test_source_failed(lp, refused.command_error().message);
         }
+    }
+
+    /// A summary whose source level cannot be entered: its failure text goes to the console instead.
+    fn test_source_failed(&mut self, lp: &mut crate::game::server_side::ServerTurn, text: Text) {
+        let text = Text::empty().append(text).with_color(text::RED);
+        self.test_console_output(lp, text, false);
     }
 
     /// `TestCommand.outputPlayerCoordinates` / `outputTestCoordinates` after
@@ -1826,15 +1825,10 @@ impl crate::game::ServerGame<'_> {
             .map_or(context.source.pos, |(pos, _, _)| pos)
             .map(|v| v.floor() as i32);
         for &dim in dimensions {
-            let y = match self.in_dim_opening(lp, dim, |g, lp| {
+            let Some(y) = self.in_test_level(lp, dim, |g, lp| {
                 g.test_position_in_level(lp, (pos[0], pos[2])).1
-            }) {
-                Switch::NotEntered(Some(e)) => {
-                    log::error!("could not open {}: {e}", dim.id());
-                    continue;
-                }
-                Switch::NotEntered(None) => continue,
-                Switch::Here(y) | Switch::Back(y) | Switch::Gone(LevelGone { value: y, .. }) => y,
+            }) else {
+                continue;
             };
             self.test_source_output(
                 lp,
@@ -1930,8 +1924,8 @@ pub mod tests {
                     crate::game::native_entity_refs::tests::with_game(|game| {
                         game.with_turn(|game, lp| {
                             game.server.world_root = game.options.game_dir.clone().unwrap();
-                            game.enter_level(lp, Dim::Nether).unwrap();
-                            game.enter_level(lp, Dim::Overworld).unwrap();
+                            game.set_root_dim(lp, Dim::Nether).unwrap();
+                            game.set_root_dim(lp, Dim::Overworld).unwrap();
                             let pack = game.server.world_root.join("datapacks/fixture");
                             let environments = pack.join("data/example/test_environment");
                             std::fs::create_dir_all(&environments).unwrap();
@@ -1995,7 +1989,7 @@ pub mod tests {
                             // Neither the shared flags nor the Nether's raw strengths make it wet.
                             assert_eq!(parameters(game), (100_000, 0, 0, false, false));
 
-                            game.enter_level(lp, Dim::Nether).unwrap();
+                            game.set_root_dim(lp, Dim::Nether).unwrap();
                             // The Overworld is still locally thundering despite the now-clear flags.
                             run_batch(game, lp, Dim::Overworld, "rain");
                             assert_eq!(parameters(game), (0, 100_000, 100_000, true, false));

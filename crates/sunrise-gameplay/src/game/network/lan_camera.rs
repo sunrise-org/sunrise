@@ -4,7 +4,6 @@
 //! spectator mode.
 use super::commands::Target;
 use super::lan_crafting::NO_RECORD;
-use crate::game::server_side::levels::{EntryLeg, Return};
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use sunrise_core::geometry::{Aabb, Vec3};
 pub(in crate::game) use sunrise_gameplay::lan::guest_rules::{
@@ -240,8 +239,6 @@ impl crate::game::ServerGame<'_> {
                 .body
                 .position(),
         };
-        let back = lp.common.lv.dim();
-        let origin = self.origin(lp);
         let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             match camera {
                 Some(id) => {
@@ -295,18 +292,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         };
-        if level == back {
-            body(self, lp);
-            return;
-        }
-        let entered = self.enter_returning_to(
-            lp,
-            origin,
-            Return::Always,
-            |g, lp| g.enter_level(lp, level).map(|()| EntryLeg::Scoped(())),
-            |g, lp, ()| body(g, lp),
-        );
-        if let Err(error) = entered {
+        if let Err(error) = self.run_in_level_opening(lp, level, body) {
             log::error!("could not reopen {}: {error}", level.id());
         }
     }

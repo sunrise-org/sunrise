@@ -242,7 +242,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                 let state = game.take_transferred_entity_state(lp, id);
                 lp.common.lv.entities.mobs.retain(|mob| mob.core.id != id);
                 game.detach_entity(lp, id);
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let moved = game
                     .load_mob_transferred(lp, saved, None, Some(state))
@@ -328,7 +328,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                     } else {
                         Dim::Nether
                     };
-                    game.enter_level(lp, destination).unwrap();
+                    game.set_root_dim(lp, destination).unwrap();
                     game.load_listed_transferred(lp, kind, Some(uuid), None, data, state)
                         .unwrap();
                     let arrived = *lp
@@ -901,7 +901,7 @@ fn player_construction_precedes_disk_load_and_clone() {
                         .unwrap();
 
                     let source = if death { Dim::Overworld } else { Dim::End };
-                    game.enter_level(lp, source).unwrap();
+                    game.set_root_dim(lp, source).unwrap();
                     let host = game.server.lan.as_mut().unwrap();
                     let key = host
                         .hub
@@ -1147,7 +1147,7 @@ fn a_loaded_entity_reads_its_saved_attachments_over_the_listeners_and_is_named_b
                 lp.common.lv.entities.mobs.retain(|mob| mob.core.id != id);
                 game.detach_entity(lp, ghost);
                 game.detach_entity(lp, id);
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 // Passenger-first destination admission reverses which equal-UUID object is resident.
                 let arrived = game
                     .load_mob_transferred(lp, child, None, Some(child_state))

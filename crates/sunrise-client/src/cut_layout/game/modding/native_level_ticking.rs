@@ -95,7 +95,7 @@ mod tests {
                 assert_reads(game, lp, stale, [0, 64, 0], None);
                 let unopened = LevelRef::new(level.epoch(), DimensionKey::NETHER);
                 assert_reads(game, lp, unopened, [0, 64, 0], None);
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 assert_reads(game, lp, level, [0, 64, 0], None);
             });

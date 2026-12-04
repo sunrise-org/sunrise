@@ -3,7 +3,7 @@
 //! `FallingBlockEntity` construction and admission shared with `LevelEvent::FallingBlock`.
 #[cfg(test)]
 use super::FallingBlock;
-use crate::game::server_side::levels::{LevelGone, LevelId, Switch};
+use crate::game::server_side::levels::LevelId;
 use sunrise_core::geometry::Vec3;
 #[cfg(test)]
 use sunrise_core::position::BlockPos;
@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
         let Some(level_id) = LevelId::loaded(lp, self, dim) else {
             return Err(mod_api::LevelWriteError::Stale);
         };
-        let spawned = self.in_level(lp, level_id, |game, lp| {
+        let spawned = self.run_in_level(lp, level_id, |game, lp| {
             let mut damage = sunrise_sim::falling_block::Damage::falling(
                 &game.common.res.facts().get(state).name,
             );
@@ -52,10 +52,7 @@ impl crate::game::ServerGame<'_> {
             )
             .map(|id| mod_api::EntityRef::new(level.epoch(), id))
         });
-        match spawned {
-            Switch::Here(r) | Switch::Back(r) | Switch::Gone(LevelGone { value: r, .. }) => Ok(r),
-            Switch::NotEntered(_) => Err(mod_api::LevelWriteError::Stale),
-        }
+        spawned.map_err(|_| mod_api::LevelWriteError::Stale)
     }
 }
 
@@ -186,7 +183,7 @@ mod tests {
             let home = lp.common.lv.dim();
             game.tick_one_falling(lp, 0, &[]).unwrap();
             let position = lp.common.lv.entities.falling[0].core.position;
-            game.enter_level(lp, super::super::Dim::Nether).unwrap();
+            game.set_root_dim(lp, super::super::Dim::Nether).unwrap();
             assert!(lp.common.lv.entities.falling.is_empty());
             assert_eq!(
                 index
@@ -196,7 +193,7 @@ mod tests {
                     .len(),
                 1
             );
-            game.enter_level(lp, home).unwrap();
+            game.set_root_dim(lp, home).unwrap();
             assert_eq!(lp.common.lv.entities.falling.len(), 1);
             assert_eq!(lp.common.lv.entities.falling[0].core.id, 71);
             assert_eq!(lp.common.lv.entities.falling[0].age, 1);
@@ -597,7 +594,7 @@ mod tests {
                 super::super::native_guest_turn_tests::with_guests(|game| {
                     game.with_turn(|game, lp| {
                         game.server.world_root = lp.lv.save.0.root.clone();
-                        game.enter_level(lp, Dim::Nether).unwrap();
+                        game.set_root_dim(lp, Dim::Nether).unwrap();
                         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
                             .block_state_id("minecraft:sand")
@@ -1105,7 +1102,7 @@ mod tests {
                                 .unwrap();
                             let at = [1.5, 70.0, 1.5];
                             game.storage_scope(lp, |game, lp, _| {
-                                game.enter_level(lp, Dim::Nether).unwrap();
+                                game.set_root_dim(lp, Dim::Nether).unwrap();
                                 let pending = level
                                     .spawn_falling_block(
                                         &mut game.at(lp),
@@ -1119,13 +1116,13 @@ mod tests {
                                 assert_eq!(lp.common.lv.dim(), Dim::Nether);
                                 assert!(lp.common.lv.entities.falling.is_empty());
                                 assert!(heard.lock().unwrap().is_empty());
-                                game.enter_level(lp, home).unwrap();
+                                game.set_root_dim(lp, home).unwrap();
                                 assert_eq!(game.entity_position(lp, pending), Some(at));
                                 ((), false)
                             });
                             assert!(lp.common.lv.entities.falling.is_empty());
 
-                            game.enter_level(lp, Dim::Nether).unwrap();
+                            game.set_root_dim(lp, Dim::Nether).unwrap();
                             let joined = game.storage_scope(lp, |game, lp, _| {
                                 let joined = level
                                     .spawn_falling_block(
@@ -1142,7 +1139,7 @@ mod tests {
                                 assert_eq!(*heard.lock().unwrap(), [home.id()]);
                                 (joined, false)
                             });
-                            game.enter_level(lp, home).unwrap();
+                            game.set_root_dim(lp, home).unwrap();
                             assert_eq!(game.entity_position(lp, joined), Some(at));
                             assert_eq!(lp.common.lv.entities.falling.len(), 1);
                         });

@@ -592,7 +592,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
 
             // A block entity of the same place in another level has its own value, and a
             // handle answers only in its own level.
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(
                 press_part.state(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -623,7 +623,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
                 ),
                 Ok(())
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(stored(press_part, game, lp, a), Some(10));
 
             // A replacement at the same place is a new block entity with no value.
@@ -833,7 +833,7 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
         game.with_turn(|game, lp| {
             let chunk = (0, 0);
             let pos = (1, 64, 1);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             lp.common
                 .lv
                 .world
@@ -842,12 +842,12 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
             let entity = press_with_item_slot(game, lp, pos);
             game.save_level(lp, true).unwrap();
             assert!(!lp.common.lv.world.modified.contains(&chunk));
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert!(!lp.common.lv.world.modified.contains(&chunk));
 
             game.storage_scope(lp, |game, lp, _| {
                 // Like `execute in`: the Nether has no open journal to join.
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let stone = mod_api::ItemStack::new(
                     mod_api::__private::item_key("minecraft:stone").unwrap(),
                     1,
@@ -866,7 +866,7 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
                     !lp.common.lv.world.modified.contains(&chunk),
                     "nested commit waits for the outer transaction"
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 ((), false)
             });
             assert!(game.transactions.is_empty());
@@ -884,7 +884,7 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
             );
 
             game.storage_scope(lp, |game, lp, _| {
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let stone = mod_api::ItemStack::new(
                     mod_api::__private::item_key("minecraft:stone").unwrap(),
                     1,
@@ -899,7 +899,7 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
                     )),
                     Ok(true)
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 ((), true)
             });
             assert!(game.transactions.is_empty());
@@ -915,7 +915,7 @@ fn an_item_write_commits_in_its_own_level_despite_an_unrelated_transaction() {
             );
 
             game.save_all_levels(lp, true).unwrap();
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let reloaded = lp
                 .lv
                 .save
@@ -958,7 +958,7 @@ fn a_parked_levels_part_state_edit_leaves_the_installed_levels_same_position_hol
                 ),
                 Ok(())
             );
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             lp.common
                 .lv
                 .world
@@ -975,7 +975,7 @@ fn a_parked_levels_part_state_edit_leaves_the_installed_levels_same_position_hol
                 Ok(())
             );
             lp.common.lv.world.modified.clear();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             lp.common.lv.world.modified.clear();
             assert_eq!(stored(press_part, game, lp, nether), Some(20));
 

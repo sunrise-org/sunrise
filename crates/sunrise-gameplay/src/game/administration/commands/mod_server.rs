@@ -11,6 +11,7 @@ use crate::game::commands::texts;
 use crate::game::commands::without_knots;
 use crate::game::commands::wrap_degrees;
 use crate::game::server_side::lan_entities::{advance_entity_id_counter, commit_next_entity_id};
+use crate::game::server_side::levels::{LevelId, NotEntered};
 use mod_api::CommandFeedback;
 use sunrise_command::{
     Arg, CommandError, Context,
@@ -117,7 +118,12 @@ impl crate::game::ServerGame<'_> {
         };
         match entity {
             Some(_) if !own_cart => self.source_display_name(lp),
-            _ => self.in_origin_level(lp, |g, lp| g.source_display_name(lp)),
+            _ => self
+                .in_origin_level(lp, |g, lp| g.source_display_name(lp))
+                .unwrap_or_else(|why| {
+                    log::debug!("origin name dropped, the origin level cannot be entered: {why}");
+                    self.server_name()
+                }),
         }
     }
     /// `CommandSourceStack.broadcastToAdmins` when the origin informs the
@@ -211,75 +217,78 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         let masked = ctx.has("masked");
-        self.clone_enter(lp, from_dim)?;
-        let mut copies = Vec::new();
-        for y in min[1]..=max[1] {
-            for z in min[2]..=max[2] {
-                for x in min[0]..=max[0] {
-                    let s = lp.common.lv.world.block(x, y, z);
-                    if masked && self.common.res.facts().is_air(s) {
-                        continue;
+        let copies = self.in_clone_level(lp, from_dim, |g, lp| -> R<Vec<_>> {
+            let mut copies = Vec::new();
+            for y in min[1]..=max[1] {
+                for z in min[2]..=max[2] {
+                    for x in min[0]..=max[0] {
+                        let s = lp.common.lv.world.block(x, y, z);
+                        if masked && g.common.res.facts().is_air(s) {
+                            continue;
+                        }
+                        if let Some(f) = &filter
+                            && !g.block_matches(lp, f, [x, y, z])
+                        {
+                            continue;
+                        }
+                        copies.push((
+                            [x, y, z],
+                            [
+                                dest[0] + x - min[0],
+                                dest[1] + y - min[1],
+                                dest[2] + z - min[2],
+                            ],
+                            s,
+                            g.clone_block_payload(lp, (x, y, z)),
+                        ));
                     }
-                    if let Some(f) = &filter
-                        && !self.block_matches(lp, f, [x, y, z])
-                    {
-                        continue;
-                    }
-                    copies.push((
-                        [x, y, z],
-                        [
-                            dest[0] + x - min[0],
-                            dest[1] + y - min[1],
-                            dest[2] + z - min[2],
-                        ],
-                        s,
-                        self.clone_block_payload(lp, (x, y, z)),
-                    ));
                 }
             }
-        }
-        if moving {
-            for (from, ..) in &copies {
-                self.place_state(lp, *from, lp.common.lv.world.air, true, false)?;
+            if moving {
+                for (from, ..) in &copies {
+                    g.place_state(lp, *from, lp.common.lv.world.air, true, false)?;
+                }
             }
-        }
-        self.clone_enter(lp, to_dim)?;
-        let strict = ctx.has("strict");
-        // CloneCommands.clone sets every destination to a barrier first, so
-        // each copied state but a barrier counts as placed.
-        let barrier = self
-            .common
-            .pack
-            .assets
-            .registry
-            .default_state("minecraft:barrier");
-        let mut count = 0;
-        for (_, to, s, payload) in copies {
-            self.discard_clone_loot(lp, to);
-            self.place_state(lp, to, s, strict, false)?;
-            // CloneCommands.clone counts a block only when Level.setBlock returned true.
-            if self.clone_writable(lp, to) && Some(s) != barrier {
-                count += 1;
+            Ok(copies)
+        })?;
+        self.in_clone_level(lp, to_dim, |g, lp| {
+            let strict = ctx.has("strict");
+            // CloneCommands.clone sets every destination to a barrier first, so
+            // each copied state but a barrier counts as placed.
+            let barrier = g
+                .common
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:barrier");
+            let mut count = 0;
+            for (_, to, s, payload) in copies {
+                g.discard_clone_loot(lp, to);
+                g.place_state(lp, to, s, strict, false)?;
+                // CloneCommands.clone counts a block only when Level.setBlock returned true.
+                if g.clone_writable(lp, to) && Some(s) != barrier {
+                    count += 1;
+                }
+                g.apply_clone_payload(lp, to, payload);
             }
-            self.apply_clone_payload(lp, to, payload);
-        }
-        // LevelTicks.copyAreaFrom: the block ticks pending anywhere in the
-        // source box go to the same offset in the destination, before the
-        // command can fail on an empty count.
-        {
-            use sunrise_core::position::BlockPos;
-            lp.common.lv.block_ticks.blocks.copy_area(
-                sunrise_core::ticks::TickArea::new(
-                    BlockPos::new(min[0], min[1], min[2]),
-                    BlockPos::new(max[0], max[1], max[2]),
-                ),
-                BlockPos::new(dest[0] - min[0], dest[1] - min[1], dest[2] - min[2]),
-            );
-        }
-        if count == 0 {
-            return Err(err("commands.clone.failed", &[]));
-        }
-        Ok(count)
+            // LevelTicks.copyAreaFrom: the block ticks pending anywhere in the
+            // source box go to the same offset in the destination, before the
+            // command can fail on an empty count.
+            {
+                use sunrise_core::position::BlockPos;
+                lp.common.lv.block_ticks.blocks.copy_area(
+                    sunrise_core::ticks::TickArea::new(
+                        BlockPos::new(min[0], min[1], min[2]),
+                        BlockPos::new(max[0], max[1], max[2]),
+                    ),
+                    BlockPos::new(dest[0] - min[0], dest[1] - min[1], dest[2] - min[2]),
+                );
+            }
+            if count == 0 {
+                return Err(err("commands.clone.failed", &[]));
+            }
+            Ok(count)
+        })
     }
     pub(in crate::game) fn clone_levels(
         &mut self,
@@ -547,6 +556,8 @@ impl crate::game::ServerGame<'_> {
         }
         // An air stack is empty: nothing is given (but the message still is).
         let empty = id == "minecraft:air";
+        // Every target's level must be enterable before anything is given.
+        let mut plan = Vec::new();
         for &t in targets.iter().filter(|_| !empty) {
             // The player's UUID, which an item they could not hold is set to.
             let conn = match t {
@@ -559,12 +570,26 @@ impl crate::game::ServerGame<'_> {
                     .map(|g| sunrise_sim::lan::playerdata::uuid_ints(g.uuid)),
                 None => Some(self.common.level.ensure_player_uuid()),
             };
+            // An acting player in another level than the command's (`execute in`) gets
+            // what does not fit dropped, and the trigger's rewards, in their own.
+            let theirs = conn
+                .and_then(|conn| self.command_guest(conn))
+                .map(|guest| Dim::from_id(&guest.dimension));
+            if let Some(dim) = theirs
+                && LevelId::loaded(lp, self, dim).is_none()
+            {
+                return Err(err("command.failed", &[]));
+            }
+            plan.push((t, uuid));
+        }
+        for (t, uuid) in plan {
             self.for_player(lp, t, |g, lp| {
-                // An acting player in another level than the command's (`execute in`) gets
-                // what does not fit dropped, and the trigger's rewards, in their own.
-                let theirs = conn
-                    .and_then(|conn| g.command_guest(conn))
-                    .map(|guest| Dim::from_id(&guest.dimension));
+                let theirs = match t {
+                    Target::Guest(conn) => Some(conn),
+                    _ => g.server.players.actor_conn(),
+                }
+                .and_then(|conn| g.command_guest(conn))
+                .map(|guest| Dim::from_id(&guest.dimension));
                 let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                     let mut remaining = count;
                     while remaining > 0 {
@@ -586,9 +611,14 @@ impl crate::game::ServerGame<'_> {
                         g.check_inventory_trigger(lp);
                     }
                 };
-                match theirs {
-                    Some(dim) => g.in_dim_or_here(lp, dim, body),
-                    None => body(g, lp),
+                let Some(dim) = theirs else {
+                    return body(g, lp);
+                };
+                let ran = LevelId::loaded(lp, g, dim)
+                    .ok_or(NotEntered::Stale)
+                    .and_then(|id| g.run_in_level(lp, id, body));
+                if let Err(why) = ran {
+                    log::error!("/give skipped a target, its level cannot be entered: {why}");
                 }
             });
         }
@@ -1381,22 +1411,23 @@ impl crate::game::ServerGame<'_> {
             _ => Err(err("command.failed", &[])),
         }
     }
-    /// `f` with the command's origin level in place (`source.origin_dimension`):
+    /// `f` in a scope of the command's origin level (`source.origin_dimension`):
     /// where its command block or minecart is, whatever level `execute in` named.
     pub(in crate::game::server_side) fn in_origin_level<T>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
-    ) -> T {
+    ) -> std::result::Result<T, NotEntered> {
         let origin = self
             .server
             .command_source
             .as_ref()
             .map(|s| s.origin_dimension);
-        match origin {
-            Some(dim) => self.in_dim_or_here(lp, dim, f),
-            None => f(self, lp),
-        }
+        let Some(dim) = origin.filter(|dim| *dim != lp.common.lv.dim()) else {
+            return Ok(f(self, lp));
+        };
+        let id = LevelId::loaded(lp, self, dim).ok_or(NotEntered::Stale)?;
+        self.run_in_level(lp, id, f)
     }
     pub(in crate::game) fn can_kill_target_in_level(
         &self,
@@ -2113,12 +2144,19 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let admins = broadcast.then(|| message.clone());
-        if let Some(block) = self.server.command_source.as_ref().and_then(|s| s.block) {
-            self.in_origin_level(lp, |g, lp| g.command_block_success(lp, block, message));
+        let dropped = if let Some(block) = self.server.command_source.as_ref().and_then(|s| s.block)
+        {
+            self.in_origin_level(lp, |g, lp| g.command_block_success(lp, block, message))
         } else if let Some(cart) = self.server.command_source.as_ref().and_then(|s| s.cart) {
-            self.in_origin_level(lp, |g, lp| g.cart_command_success(lp, cart, message));
-        } else if self.accepts_success() {
-            self.send_command_output(lp, CommandFeedback::Success, message);
+            self.in_origin_level(lp, |g, lp| g.cart_command_success(lp, cart, message))
+        } else {
+            if self.accepts_success() {
+                self.send_command_output(lp, CommandFeedback::Success, message);
+            }
+            Ok(())
+        };
+        if let Err(why) = dropped {
+            log::debug!("origin feedback dropped, the origin level cannot be entered: {why}");
         }
         if let Some(message) = admins {
             self.broadcast_to_admins(lp, message);
@@ -2170,16 +2208,21 @@ impl crate::game::ServerGame<'_> {
         let Some(origin) = origin else {
             return self.server.console_broadcast.unwrap_or(true);
         };
-        let tracks = self.in_origin_level(lp, |g, lp| match origin {
-            Ok(pos) => g
-                .command_block(&lp.common, pos)
-                .is_some_and(|c| c.track_output),
-            Err(id) => lp.common.lv.entities.carts.iter().any(|c| {
-                c.core.id == id
-                    && c.kind == super::minecarts::CartKind::CommandBlock
-                    && c.command.track_output
-            }),
-        });
+        let tracks = self
+            .in_origin_level(lp, |g, lp| match origin {
+                Ok(pos) => g
+                    .command_block(&lp.common, pos)
+                    .is_some_and(|c| c.track_output),
+                Err(id) => lp.common.lv.entities.carts.iter().any(|c| {
+                    c.core.id == id
+                        && c.kind == super::minecarts::CartKind::CommandBlock
+                        && c.command.track_output
+                }),
+            })
+            .unwrap_or_else(|why| {
+                log::debug!("output tracking unread, the origin level cannot be entered: {why}");
+                false
+            });
         tracks
             && self
                 .common

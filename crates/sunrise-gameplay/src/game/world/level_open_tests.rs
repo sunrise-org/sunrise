@@ -44,8 +44,8 @@ fn a_parked_level_binds_its_own_world_under_its_own_dimension() {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, Dim::Overworld);
-                game.enter_level(lp, Dim::Nether).unwrap();
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 game.native_level_closed(lp, Dim::Nether);
                 game.server
                     .levels
@@ -132,8 +132,8 @@ fn every_adopted_world_lifetime_gets_a_fresh_identity_even_in_the_same_dimension
 fn adopting_a_dimension_that_is_already_open_is_refused_before_anything_changes() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            game.enter_level(lp, Dim::Nether).unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let (dim, before) = (lp.common.lv.dim(), lp.common.lv.instance_id());
 
             assert!(game.adopt_level_dim(lp, Dim::Nether).is_err());
@@ -150,7 +150,7 @@ fn adopting_a_dimension_that_is_already_open_is_refused_before_anything_changes(
 fn adopting_a_parked_dimension_is_refused_even_without_a_held_slot() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let (dim, before) = (lp.common.lv.dim(), lp.common.lv.instance_id());
             assert_eq!(dim, Dim::Nether);
             assert!(game.server.levels.0.home_mut(Dim::Overworld).is_some());
@@ -170,7 +170,7 @@ fn a_world_whose_dimension_is_already_parked_is_refused_before_startup_changes_a
     let dir = tempfile::tempdir().unwrap();
     with_game(|game| {
         game.with_turn(|game, lp| {
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert!(game.server.levels.0.home_mut(Dim::Overworld).is_some());
             let (root, locked, before) = (
                 game.server.world_root.clone(),
@@ -211,8 +211,8 @@ fn a_world_whose_spawn_dimension_is_parked_is_refused_before_startup_publishes_a
     let sentinel = sunrise_core::LevelKey::parse("test:sentinel").unwrap();
     with_game(|game| {
         game.with_turn(|game, lp| {
-            game.enter_level(lp, Dim::End).unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::End).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert!(game.server.levels.0.home_mut(Dim::End).is_some());
             Dim::set_extra(["test:sentinel"].into_iter());
             sunrise_world::level::set_sea_levels(vec![(sentinel, 77)]);

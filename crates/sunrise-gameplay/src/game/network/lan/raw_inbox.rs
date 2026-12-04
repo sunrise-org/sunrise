@@ -44,74 +44,103 @@ impl crate::game::ServerGame<'_> {
 }
 
 impl crate::game::ServerGame<'_> {
+    /// Runs raw turns until the hub pauses; the turn is at the level it started in when this returns.
     pub(in crate::game::server_side) fn drain_raw_turns(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mut host: LanHost,
-        mut events: Vec<HostEvent>,
+        host: LanHost,
+        events: Vec<HostEvent>,
         entities: &[sunrise_sim::lan::entity::EntityState],
         spawn: [f64; 3],
     ) -> Option<LanHost> {
         let source = lp.common.lv.dim();
-        let mut other_entities = States::default();
-        let mut active_spawn = spawn;
+        let (mut back, mut moved) =
+            self.raw_turns_in_level(lp, host, Some(events), entities, spawn, source);
         loop {
-            let active_entities = if lp.common.lv.dim() == source {
-                entities
-            } else {
-                other_entities.as_slice()
+            let host = back?;
+            let Some(next) = moved else {
+                return Some(host);
             };
-            let back = sunrise_level::spans::time("lan_events", || {
-                self.lan_process_events(lp, host, events, active_entities, active_spawn)
-            });
-            let Some(back) = back else {
-                if lp.common.lv.dim() != source {
-                    lp.lv.lan_states = std::mem::take(&mut other_entities);
-                    if let Err(error) = self.enter_level(lp, source) {
-                        log::error!("could not reopen {}: {error}", source.id());
-                    }
-                }
+            if next == source {
+                (back, moved) = self.raw_turns_in_level(lp, host, None, entities, spawn, source);
+                continue;
+            }
+            // The teleport has already opened its destination.
+            let Some(id) = crate::game::server_side::levels::LevelId::loaded(lp, self, next) else {
+                log::error!("could not reopen {}", next.id());
+                self.server.lan = Some(host);
                 return None;
             };
-            host = back;
+            // The hub stays in `server.lan` across the scope so its entry and exit name the level.
+            self.server.lan = Some(host);
+            let scoped = self.run_in_level(lp, id, |g, lp| {
+                let host = g
+                    .server
+                    .lan
+                    .take()
+                    .expect("the hub was placed for the scope");
+                let other = std::mem::take(&mut lp.lv.lan_states);
+                let other_spawn = g.world_spawn_position();
+                let (host, moved) =
+                    g.raw_turns_in_level(lp, host, None, other.as_slice(), other_spawn, source);
+                lp.lv.lan_states = other;
+                g.server.lan = host;
+                moved
+            });
+            match scoped {
+                Ok(next_move) => {
+                    back = self.server.lan.take();
+                    moved = next_move;
+                }
+                Err(error) => {
+                    log::error!("could not reopen {}: {error}", next.id());
+                    return None;
+                }
+            }
+        }
+    }
 
+    /// One level's raw turns: the hub back, and the level to resume in when the packets moved it.
+    fn raw_turns_in_level(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut host: LanHost,
+        mut events: Option<Vec<HostEvent>>,
+        entities: &[sunrise_sim::lan::entity::EntityState],
+        spawn: [f64; 3],
+        source: Dim,
+    ) -> (Option<LanHost>, Option<Dim>) {
+        if events.is_none() {
+            let mut solids = std::mem::take(&mut host.hub.move_solids);
+            self.fill_move_solids(lp, &mut solids, !host.hub.guests.is_empty());
+            host.hub.move_solids = solids;
+        }
+        loop {
+            let events = match events.take() {
+                Some(events) => events,
+                None => {
+                    if !host.hub.packets_paused() {
+                        return (Some(host), None);
+                    }
+                    sunrise_level::spans::time("lan_drain", || {
+                        self.resume_raw_inbox(lp, &mut host.hub, entities, spawn)
+                    })
+                }
+            };
+            let back = sunrise_level::spans::time("lan_events", || {
+                self.lan_process_events(lp, host, events, entities, spawn)
+            });
+            let Some(back) = back else {
+                return (None, None);
+            };
+            host = back;
             let next = host
                 .hub
                 .packet_resume_dimension()
                 .map_or(source, Dim::from_id);
             if next != lp.common.lv.dim() {
-                if lp.common.lv.dim() != source {
-                    lp.lv.lan_states = std::mem::take(&mut other_entities);
-                }
-                // The teleport has already opened its destination. Resume only the
-                // travelling connection there, with that level's world and solids.
-                self.server.lan = Some(host);
-                if let Err(error) = self.enter_level(lp, next) {
-                    log::error!("could not reopen {}: {error}", next.id());
-                    return None;
-                }
-                host = self.server.lan.take()?;
-                active_spawn = if next == source {
-                    spawn
-                } else {
-                    other_entities = std::mem::take(&mut lp.lv.lan_states);
-                    self.world_spawn_position()
-                };
-                let mut solids = std::mem::take(&mut host.hub.move_solids);
-                self.fill_move_solids(lp, &mut solids, !host.hub.guests.is_empty());
-                host.hub.move_solids = solids;
+                return (Some(host), Some(next));
             }
-            if !host.hub.packets_paused() {
-                return Some(host);
-            }
-            let active_entities = if lp.common.lv.dim() == source {
-                entities
-            } else {
-                other_entities.as_slice()
-            };
-            events = sunrise_level::spans::time("lan_drain", || {
-                self.resume_raw_inbox(lp, &mut host.hub, active_entities, active_spawn)
-            });
         }
     }
 }

@@ -21,7 +21,7 @@ fn with_stab_world(test: impl FnOnce(&mut ServerGame<'_>)) {
     with_game(|game| {
         game.with_turn(|game, lp| {
             game.server.world_root = root.clone();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             game.options.dedicated = Some(Vec::new());
             lp.common
                 .lv

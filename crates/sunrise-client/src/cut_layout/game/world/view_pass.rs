@@ -282,7 +282,7 @@ pub(crate) mod tests {
             // It may walk off once it landed.
             assert_eq!(last[1], 128.0, "on the bedrock roof: {:?}", t.moves);
             assert!(!t.removed);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert!(game.run_command(lp, "kill @e[type=minecraft:pig]"));
             for _ in 0..40 {
                 game.tick_server(lp, false).unwrap();
@@ -484,7 +484,7 @@ pub(crate) mod tests {
 
                 // The viewer already has this column. A committed round trip to
                 // the same block state still sends its changed group with that state.
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 let level = game.level(lp, Dim::Nether.id()).unwrap();
                 let host: &dyn mod_api::Host = &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -503,7 +503,7 @@ pub(crate) mod tests {
                     ((), true)
                 });
                 let expected = lp.common.lv.world.block(AT[0], AT[1], AT[2]).0 as i32;
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 game.tick_server(lp, false).unwrap();
                 let packets = decode_ordered(out());
                 let updated = packets.windows(4).find_map(|packets| match packets {
@@ -531,7 +531,7 @@ pub(crate) mod tests {
                 // that holds it (a bulk change, as `World::edit_runs` logs one). The whole
                 // column carries the group the block entity's load publishes from its data
                 // (the 729 merged before the save).
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 game.storage_scope(lp, |game, lp, _| {
                     assert_eq!(
                         level.set_block(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, AT, air, BlockUpdateFlags::NONE),
@@ -545,7 +545,7 @@ pub(crate) mod tests {
                     ((), true)
                 });
                 lp.common.lv.world.bulk_log.insert(COLUMN);
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 game.tick_server(lp, false).unwrap();
                 let packets = decode_ordered(out());
                 let replaced = packets.windows(4).find_map(|packets| match packets {
@@ -570,7 +570,7 @@ pub(crate) mod tests {
                     "the replaced column was not sent with the group its block entity's load published"
                 );
             } else {
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 let level = game.level(lp, Dim::Nether.id()).unwrap();
                 let state = game.pack.assets.registry.default_state(BLOCK).unwrap();
@@ -586,7 +586,7 @@ pub(crate) mod tests {
                     ),
                     Ok(true)
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 game.save_game(lp).unwrap();
             }})
         }
@@ -803,7 +803,7 @@ pub(crate) mod tests {
                 view.tracker.is_tracking(pig)
             };
             assert!(tracks(game), "the view tracks the pig");
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.native_lifecycle
                 .begin_open(Some(mod_api::Authority::IntegratedServer));
             let emitter = game.entity(lp, pig as u32).unwrap();

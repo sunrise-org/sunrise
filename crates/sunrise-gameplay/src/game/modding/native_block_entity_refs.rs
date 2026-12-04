@@ -1234,7 +1234,7 @@ mod tests {
                 (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
                 lp.common.lv.world.block_log = Some(Vec::new());
                 assert_eq!(holder.sync(&mut game.at(lp)), Ok(()));
@@ -1701,7 +1701,7 @@ mod tests {
                 (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
                 assert_eq!(
                     refuse_ref.remove(&mut game.at(lp)),
@@ -1710,7 +1710,7 @@ mod tests {
                 (lp.common.lv.dim() != Dim::Overworld
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok())
                 .expect("entered Overworld");
 
                 // Unloaded chunk -> Stale.
@@ -1818,7 +1818,7 @@ mod tests {
                             .unwrap();
                         let cases = [([4, 64, 4], Ok(())), ([8, 64, 4], Err(()))];
                         for dim in [Dim::Nether, Dim::Overworld] {
-                            game.enter_level(lp, dim).unwrap();
+                            game.set_root_dim(lp, dim).unwrap();
                             let chunk = Chunk::with_layout(0, 0, lp.common.lv.world.layout());
                             lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                             for ([x, y, z], _) in cases {
@@ -1846,13 +1846,13 @@ mod tests {
                                     Dim::Nether,
                                 )
                                 .and_then(|id| {
-                                    game.in_level(lp, id, |game, lp| {
+                                    game.run_in_level(lp, id, |game, lp| {
                                         game.storage_transaction_settled(lp, |game, lp, _| {
                                             nether_ref.remove(&mut game.at(lp))
                                         })
                                         .unwrap();
                                     })
-                                    .ran()
+                                    .ok()
                                 })
                                 .unwrap();
                                 outer_outcome
@@ -1871,10 +1871,10 @@ mod tests {
                                     Dim::Nether,
                                 )
                                 .and_then(|id| {
-                                    game.in_level(lp, id, |game, lp| {
+                                    game.run_in_level(lp, id, |game, lp| {
                                         !game.gateway_available(lp, pos)
                                     })
-                                    .ran()
+                                    .ok()
                                 })
                                 .unwrap(),
                             )

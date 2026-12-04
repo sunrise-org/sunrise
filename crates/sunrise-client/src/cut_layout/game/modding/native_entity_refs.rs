@@ -289,7 +289,7 @@ pub(crate) mod tests {
             (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether).is_ok())
+            .filter(|_| game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether).is_ok())
             .expect("entered Nether");
             lp.common.lv.world.chunks.insert(
                 (0, 0),
@@ -312,19 +312,19 @@ pub(crate) mod tests {
             assert!(!nbt.contains_key(&"id".into()));
             (lp.common.lv.dim() != original && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, original).is_ok())
+                .filter(|_| game.set_root_dim(lp, original).is_ok())
                 .expect("entered original");
             assert_eq!(game.entity_nbt(lp, entity), None);
             (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::Nether
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether).is_ok())
+            .filter(|_| game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether).is_ok())
             .expect("entered Nether");
             assert_eq!(game.entity_uuid(lp, entity), Some(uuid));
             assert_eq!(game.entity_nbt(lp, entity), Some(nbt));
             (lp.common.lv.dim() != original && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, original).is_ok())
+                .filter(|_| game.set_root_dim(lp, original).is_ok())
                 .expect("entered original");
             assert_eq!(lp.common.lv.dim(), original);
         });
@@ -1733,7 +1733,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
                     .is_some()
                 );
@@ -1750,7 +1750,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
                     .is_some()
                 );
@@ -2946,7 +2946,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
                     .is_some()
                 );
@@ -3069,7 +3069,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
                     .is_some()
                 );
@@ -3106,7 +3106,7 @@ pub(crate) mod tests {
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
                 .filter(|_| {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok()
                 })
                 .expect("entered Nether");
@@ -3129,7 +3129,7 @@ pub(crate) mod tests {
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
                 .filter(|_| {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok()
                 })
                 .expect("entered Overworld");
@@ -3437,7 +3437,7 @@ pub(crate) mod tests {
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
                 .filter(|_| {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok()
                 })
                 .expect("entered Nether");
@@ -3447,7 +3447,7 @@ pub(crate) mod tests {
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
                 .filter(|_| {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok()
                 })
                 .expect("entered Overworld");
@@ -3745,7 +3745,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
                     .is_some()
                 );
@@ -3762,7 +3762,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
                     .is_some()
                 );
@@ -4089,7 +4089,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
                     .is_some()
                 );
@@ -4107,7 +4107,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
                     .is_some()
                 );
@@ -4158,7 +4158,7 @@ pub(crate) mod tests {
                                     && !game.common.options.execution_role.is_client())
                                 .then_some(lp.common.lv.dim())
                                 .filter(|_| game
-                                    .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                                    .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                                     .is_ok())
                                 .is_some()
                             );
@@ -4195,7 +4195,7 @@ pub(crate) mod tests {
                             && !game.common.options.execution_role.is_client())
                         .then_some(lp.common.lv.dim())
                         .filter(|_| game
-                            .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                            .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                             .is_ok())
                         .is_some()
                     );
@@ -4265,7 +4265,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
                     .is_some()
                 );
@@ -4283,7 +4283,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
                     .is_some()
                 );
@@ -4419,7 +4419,7 @@ pub(crate) mod tests {
                 let nether = sunrise_gameplay_common::game::Dim::Nether;
                 (lp.common.lv.dim() != nether && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, nether).is_ok())
+                    .filter(|_| game.set_root_dim(lp, nether).is_ok())
                     .expect("entered nether");
                 lp.common
                     .lv
@@ -5451,7 +5451,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
                     .is_some()
                 );
@@ -5610,7 +5610,7 @@ pub(crate) mod tests {
                 (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                 .is_some()
             );
             lp.common
@@ -5654,7 +5654,7 @@ pub(crate) mod tests {
                 (lp.common.lv.dim() != Dim::Overworld
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok())
                 .is_some()
             );
             let cube = vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
@@ -6415,7 +6415,7 @@ pub(crate) mod tests {
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
                 .filter(|_| game
-                    .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .is_ok())
                 .is_some()
             );
@@ -6464,7 +6464,7 @@ pub(crate) mod tests {
                 let overworld = game.level(lp, "minecraft:overworld").unwrap();
                 let [stone, dirt, air] = ["minecraft:stone", "minecraft:dirt", "minecraft:air"]
                     .map(|name| game.pack.assets.registry.default_state(name).unwrap());
-                assert!(game.enter_level(lp, Dim::Nether).is_ok());
+                assert!(game.set_root_dim(lp, Dim::Nether).is_ok());
                 lp.common
                     .lv
                     .world

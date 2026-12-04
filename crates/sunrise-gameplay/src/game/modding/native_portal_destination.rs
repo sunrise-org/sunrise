@@ -4,7 +4,6 @@
 //! is `ChunksNotLoaded` (vanilla loads them), and nothing is read from the save. The search is
 //! the one dimension travel runs, over a side of it (`PortalSide`).
 use crate::game::ServerGame;
-use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use mod_api::{LevelRef, PortalAngle, PortalError, PortalExit, PortalRotation, PortalShape};
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_level::containers::BlockEntity;
@@ -274,20 +273,12 @@ impl ServerGame<'_> {
             Probe::Nether(plan, None) => plan,
             _ => return self.level_portal_destination(lp, level, portal_pos, size),
         };
-        // Building works on the level in place: the destination goes in place for it, and the
-        // level that was in place comes back.
-        let origin = self.origin(lp);
-        let (Ok(answer) | Err(LevelGone { value: answer, .. })) = self
-            .enter_returning_to(
-                lp,
-                origin,
-                Return::Always,
-                |g, lp| g.enter_level(lp, plan.dim).map(|()| EntryLeg::Scoped(())),
-                |g, lp, ()| {
-                    g.create_exit_portal(lp, &plan)
-                        .map(|exit| g.nether_exit(lp, level, &plan, exit))
-                },
-            )
+        // Building works on the level in place, so the destination runs as the turn's level.
+        let answer = self
+            .run_in_level_opening(lp, plan.dim, |g, lp| {
+                g.create_exit_portal(lp, &plan)
+                    .map(|exit| g.nether_exit(lp, level, &plan, exit))
+            })
             .map_err(|_| PortalError::LevelMissing)?;
         answer.unwrap_or(Err(PortalError::NoExit))
     }

@@ -91,7 +91,7 @@ pub(crate) mod tests {
                 0.9,
             );
             assert_eq!(lp.common.lv.dim(), Dim::Overworld);
-            game.enter_level(lp, Dim::End).unwrap();
+            game.set_root_dim(lp, Dim::End).unwrap();
             assert_eq!(lp.common.lv.dim(), Dim::End);
             let target = game.server.portals.arrivals[0].plan.approximate;
             for z in (target.z >> 4) - 1..=(target.z >> 4) + 1 {

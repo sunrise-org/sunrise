@@ -169,7 +169,7 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                     game.server.lan.as_mut().unwrap().hub.ticks = start;
                     game.native_level_opened(lp, Dim::Overworld);
                     for (dim, conns) in [(Dim::Overworld, [1, 3]), (Dim::Nether, [2, 4])] {
-                        game.enter_level(lp, dim).unwrap();
+                        game.set_root_dim(lp, dim).unwrap();
                         lp.common
                             .lv
                             .world
@@ -226,7 +226,7 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
                             .unwrap();
                         }
                     }
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     game.tick_server(lp, false).unwrap();
 
                     let host = game.server.lan.as_ref().unwrap();

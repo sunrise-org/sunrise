@@ -3,6 +3,19 @@ use sunrise_command::args::Sort;
 use sunrise_core::random::RandomSource;
 
 impl crate::game::ServerGame<'_> {
+    /// `f` in a scope of `dim`'s level when it is open and enterable; a level that is not contributes nothing and is never opened.
+    pub(in crate::game) fn in_open_level<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: super::Dim,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
+    ) -> Option<T> {
+        if dim == lp.common.lv.dim() {
+            return Some(f(self, lp));
+        }
+        let id = crate::game::server_side::levels::LevelId::loaded(lp, self, dim)?;
+        self.run_in_level(lp, id, f).ok()
+    }
     /// EntitySelector.findEntities.
     pub fn select(
         &mut self,
@@ -60,7 +73,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut out: Vec<(Target, f64)> = Vec::new();
         for dim in dims {
-            out.extend(self.in_dim_or_here(lp, dim, |g, lp| {
+            let kept = self.in_open_level(lp, dim, |g, lp| {
                 let mut candidates = Vec::new();
                 if dim == source_dim {
                     candidates.append(&mut source_candidates);
@@ -73,7 +86,8 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 g.native_selector_kept(lp, s, candidates, origin)
-            }));
+            });
+            out.extend(kept.into_iter().flatten());
         }
         match s.sort {
             Sort::Nearest => out.sort_by(|a, b| a.1.total_cmp(&b.1)),

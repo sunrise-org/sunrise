@@ -963,9 +963,9 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let (pig, zombie) = hurt_pig(game, lp);
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 summon_mob(game, lp, "minecraft:zombie", ZOMBIE_NBT);
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 send_to_the_nether(game, lp, zombie);
                 let living = game.living(lp, game.entity(lp, pig).unwrap()).unwrap();
                 assert_eq!(

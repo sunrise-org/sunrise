@@ -156,7 +156,7 @@ fn a_vehicle_in_another_level_is_refused_as_no_entity() {
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
             game.native_joins_skip(lp);
             let vehicle = add_mob(game, lp, 60, "minecraft:pig");
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
             let rider = add_mob(game, lp, 61, "minecraft:zombie");
             for force in [false, true] {
@@ -165,7 +165,7 @@ fn a_vehicle_in_another_level_is_refused_as_no_entity() {
                     Err(StartRidingRefusal::NoEntity)
                 );
             }
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
         });
     });
 }

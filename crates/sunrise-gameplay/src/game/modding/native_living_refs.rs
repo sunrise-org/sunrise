@@ -1618,7 +1618,7 @@ pub mod tests {
         use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
         use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
         game.server.world_root = lp.lv.save.0.root.clone();
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         lp.common
             .lv
             .world
@@ -1631,7 +1631,7 @@ pub mod tests {
             .unwrap();
         game.build_registries();
         assert!(game.as_console(lp, |game, lp| game.run_command(lp, "forceload add 0 0")));
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         fixture_resident_column(&mut lp.common.lv.world, (0, 0));
         let pig = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b}");
         let zombie = summon_mob(game, lp, "minecraft:zombie", ZOMBIE_NBT);

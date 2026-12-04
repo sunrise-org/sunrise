@@ -384,7 +384,7 @@ fn light_query_reads_live_answers_in_the_named_level_without_publication() {
                             (lp.common.lv.dim() != Dim::Nether
                                 && !game.common.options.execution_role.is_client())
                             .then_some(lp.common.lv.dim())
-                            .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
+                            .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok()),
                             Some(Dim::Overworld)
                         );
                     },
@@ -393,7 +393,7 @@ fn light_query_reads_live_answers_in_the_named_level_without_publication() {
                             (lp.common.lv.dim() != Dim::Overworld
                                 && !game.common.options.execution_role.is_client())
                             .then_some(lp.common.lv.dim())
-                            .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
+                            .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok()),
                             Some(Dim::Nether)
                         );
                     },
@@ -564,7 +564,7 @@ fn an_edit_pending_when_its_level_parks_uses_that_levels_dynamic_emission() {
                     .set_with_notification(1, 70, 2, lamp, false)
                     .unwrap();
                 assert!(depth.take().is_empty());
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 game.server
                     .levels
                     .0

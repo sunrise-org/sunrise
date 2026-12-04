@@ -12,7 +12,6 @@
 //! through the nether portal it stands in; `falling` counts physical falling
 //! blocks by dimension, block and gravity.
 use crate::game::ServerGame;
-use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use serde_json::{Value, json};
 use std::{
     path::Path,
@@ -75,34 +74,32 @@ impl ServerGame<'_> {
             super::Dim::from_id(&guest.dimension),
             lp.common.lv.dim(),
         );
-        let origin = self.origin(lp);
-        let held = self.enter_returning_to(
-            lp,
-            origin,
-            Return::Always,
-            |g, lp| g.enter_level(lp, dim).map(|()| EntryLeg::Scoped(())),
-            |g, lp, ()| -> Result<T> {
-                let Some(result) = g.with_player_swap(lp, conn, back, f) else {
-                    return Err("command harness: owner is already acting".into());
-                };
-                if let Some(host) = g.server.lan.as_mut() {
-                    let players = crate::game::server_side::players::ServerPlayersRef::new(
-                        &g.server.players,
-                        &lp.common.pl,
-                        &lp.pl,
-                    );
-                    host.hub.sync_all_effects(&players);
-                }
-                g.run_level_teleports(lp);
-                result
-            },
-        )?;
-        match held {
-            Ok(result) => result,
-            Err(LevelGone { .. }) => {
-                Err(format!("command harness: could not return to {}", back.id()).into())
+        self.run_in_level_opening(lp, dim, |g, lp| -> Result<T> {
+            let Some(result) = g.with_player_swap(lp, conn, back, f) else {
+                return Err("command harness: owner is already acting".into());
+            };
+            if let Some(host) = g.server.lan.as_mut() {
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &g.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                host.hub.sync_all_effects(&players);
             }
-        }
+            g.run_level_teleports(lp);
+            result
+        })
+        .map_err(|e| format!("command harness: could not enter {}: {e}", dim.id()))?
+    }
+
+    /// `in_owner_level` for a harness op: a level that cannot be entered is the op's error.
+    fn harness_in_owner_level<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Result<T>,
+    ) -> Result<T> {
+        self.in_owner_level(lp, f)
+            .map_err(|e| format!("command harness: owner level not entered: {e}"))?
     }
 
     /// The connected owner's authoritative block/crafting menu, without
@@ -117,7 +114,7 @@ impl ServerGame<'_> {
             .as_ref()
             .ok_or("menu state: no server")?
             .owner;
-        self.in_owner_level(lp, |g, _lp| {
+        self.harness_in_owner_level(lp, |g, _lp| {
             let host = g.server.lan.as_ref().ok_or("menu state: no hub")?;
             let guest = host
                 .hub
@@ -175,7 +172,7 @@ impl ServerGame<'_> {
         })?;
         // Start travel after the turn restores the owner's body to the hub.
         // Otherwise the turn would overwrite the hub record updated by change_level.
-        self.in_owner_level(lp, |g, lp| {
+        self.harness_in_owner_level(lp, |g, lp| {
             if g.server.lan.is_none() {
                 return Err("command harness: no hub".into());
             }
@@ -856,7 +853,7 @@ impl ServerGame<'_> {
                         .as_ref()
                         .ok_or("command harness: no server")?
                         .owner;
-                    self.in_owner_level(lp, |g, lp| -> Result<()> {
+                    self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
                         let conn = g
                             .server
                             .lan
@@ -902,7 +899,7 @@ impl ServerGame<'_> {
                             .replace('-', ""),
                         16,
                     )?;
-                    self.in_owner_level(lp, |g, lp| -> Result<()> {
+                    self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
                         let id = g
                             .boat_by_uuid(lp, sunrise_sim::lan::playerdata::uuid_ints(uuid))
                             .ok_or("boat click: missing live boat")?;
@@ -948,7 +945,7 @@ impl ServerGame<'_> {
                             .replace('-', ""),
                         16,
                     )?;
-                    self.in_owner_level(lp, |g, lp| -> Result<()> {
+                    self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
                         let id = g
                             .mob_by_uuid(lp, sunrise_sim::lan::playerdata::uuid_ints(uuid))
                             .filter(|id| {
@@ -1008,7 +1005,7 @@ impl ServerGame<'_> {
                         .as_ref()
                         .ok_or("command harness: no server")?
                         .owner;
-                    self.in_owner_level(lp, |g, lp| -> Result<()> {
+                    self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
                         let (conn, id) = g
                             .server
                             .lan
@@ -1039,7 +1036,7 @@ impl ServerGame<'_> {
                         .as_ref()
                         .ok_or("command harness: no server")?
                         .owner;
-                    self.in_owner_level(lp, |g, lp| -> Result<()> {
+                    self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
                         let conn = g
                             .server
                             .lan
@@ -1126,7 +1123,7 @@ impl ServerGame<'_> {
                 }
                 "craft_menu_click" | "craft_menu_state" | "craft_menu_close" => {
                     let owner = self.server.serving.as_ref().ok_or("no server")?.owner;
-                    let state = self.in_owner_level(lp, |g, lp| -> Result<Value> {
+                    let state = self.harness_in_owner_level(lp, |g, lp| -> Result<Value> {
                         let conn = g.server.lan.as_ref().and_then(|h| h.hub.guests.iter()
                             .find(|p| p.uuid == owner && p.placed).map(|p| p.conn))
                             .ok_or("craft fixture: no connected owner")?;
@@ -1293,7 +1290,7 @@ impl ServerGame<'_> {
                 }
                 "merchant_action" | "merchant_state" => {
                     let observe = op["op"] == "merchant_state";
-                    let state = self.in_owner_level(lp, |g, lp| -> Result<Value> {
+                    let state = self.harness_in_owner_level(lp, |g, lp| -> Result<Value> {
                         let host = g.server.lan.as_ref().ok_or("merchant oracle: no hub")?;
                         let owner = g
                             .server.serving
@@ -1389,7 +1386,7 @@ impl ServerGame<'_> {
                 }
                 "close_menu" => {
                     let (conn, _, window) = self.harness_owner_menu(lp)?;
-                    self.in_owner_level(lp, |g, lp| -> Result<()> {
+                    self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
                         g.lan_guest_packet(
                             lp,
                             conn,
@@ -1413,7 +1410,7 @@ impl ServerGame<'_> {
                         .as_ref()
                         .ok_or("command harness: no server")?
                         .owner;
-                    self.in_owner_level(lp, |g, lp| -> Result<()> {
+                    self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
                         let conn = g
                             .server
                             .lan
@@ -1557,45 +1554,28 @@ impl ServerGame<'_> {
                     let dimension = op["dimension"].as_str().unwrap_or("minecraft:overworld");
                     let block = op["block"].as_str().unwrap_or("minecraft:sand");
                     let no_gravity = op["no_gravity"].as_bool().unwrap_or(false);
-                    let back = lp.common.lv.dim();
-                    let origin = self.origin(lp);
-                    let counted = self.enter_returning_to(
-                        lp,
-                        origin,
-                        Return::Always,
-                        |g, lp| {
-                            g.enter_level(lp, super::Dim::from_id(dimension))
-                                .map(|()| EntryLeg::Scoped(()))
-                        },
-                        |g, lp, ()| {
-                            let facts = g.common.res.facts();
-                            let matches = |f: &super::FallingBlock| {
-                                &*facts.get(f.state).name == block && f.no_gravity == no_gravity
-                            };
-                            let count = lp
-                                .common
-                                .lv
-                                .entities
-                                .falling
-                                .iter()
-                                .filter(|f| matches(f))
-                                .count();
-                            if op["discard"].as_bool() == Some(true) {
-                                lp.common.lv.entities.falling.retain(|f| !matches(f));
-                            }
-                            count
-                        },
-                    )?;
-                    let count = match counted {
-                        Ok(count) => count,
-                        Err(LevelGone { .. }) => {
-                            return Err(format!(
-                                "command harness: could not return to {}",
-                                back.id()
-                            )
-                            .into());
-                        }
+                    let dim = super::Dim::from_id(dimension);
+                    self.ensure_level_open(lp, dim)?;
+                    let facts = self.common.res.facts();
+                    let matches = |f: &super::FallingBlock| {
+                        &*facts.get(f.state).name == block && f.no_gravity == no_gravity
                     };
+                    let parts = self
+                        .server
+                        .levels
+                        .0
+                        .parts_mut(lp, dim)
+                        .ok_or("command harness: the level is not open")?;
+                    let count = parts
+                        .common
+                        .entities
+                        .falling
+                        .iter()
+                        .filter(|f| matches(f))
+                        .count();
+                    if op["discard"].as_bool() == Some(true) {
+                        parts.common.entities.falling.retain(|f| !matches(f));
+                    }
                     let record = json!({
                         "cmd": format!("#falling {dimension} {block} {no_gravity}"),
                         "messages": [],

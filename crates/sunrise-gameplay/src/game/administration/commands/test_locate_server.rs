@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
         let mut found: Vec<(Pos, String, Rotation)> = Vec::new();
         if !selected.is_empty() {
             for dim in self.loaded_level_order(lp) {
-                self.in_dim_or_here(lp, dim, |g, lp| {
+                self.in_open_level(lp, dim, |g, lp| {
                     for pos in g.find_test_instance_blocks(lp, center, 250) {
                         let key = g
                             .test_instance_at(lp, pos)

@@ -247,7 +247,9 @@ mod console_source_tests {
         command: &str,
     ) -> (bool, String) {
         game.server.chat_capture = Some(Vec::new());
-        let ok = game.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, command));
+        let ok = game
+            .as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, command))
+            .unwrap();
         let said = game.server.chat_capture.take().unwrap_or_default();
         let said = said
             .iter()
@@ -282,6 +284,7 @@ mod console_source_tests {
                     game.server.rcon_source = rcon;
                     assert!(
                         game.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, "me waves"))
+                            .unwrap()
                     );
                     let message = rx
                         .try_iter()

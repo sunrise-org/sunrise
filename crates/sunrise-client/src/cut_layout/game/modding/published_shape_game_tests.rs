@@ -143,7 +143,7 @@ fn each_level_answers_with_its_own_published_shape() {
                 (lp.common.lv.dim() != crate::game::Dim::Nether
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, crate::game::Dim::Nether).is_ok())
+                .filter(|_| game.set_root_dim(lp, crate::game::Dim::Nether).is_ok())
                 .is_some()
             );
             lp.common
@@ -173,7 +173,7 @@ fn each_level_answers_with_its_own_published_shape() {
                 (lp.common.lv.dim() != crate::game::Dim::Overworld
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, crate::game::Dim::Overworld).is_ok())
+                .filter(|_| game.set_root_dim(lp, crate::game::Dim::Overworld).is_ok())
                 .is_some()
             );
             // Back in the overworld, the nether is the parked level.

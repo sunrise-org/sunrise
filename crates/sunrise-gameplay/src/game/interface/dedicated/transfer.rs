@@ -9,7 +9,6 @@
 //! between two ticks, on the server thread, so the player is never caught half-way through a
 //! tick. The rules are `lan/arrivals.rs`'s. All of them are refused while `server.toml`'s
 //! `[transfer]` is off, and those that bring a player in once the server has begun to stop.
-use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use serde_json::{Value, json};
 use std::time::Instant;
 use sunrise_gameplay_common::game::Dim;
@@ -498,16 +497,10 @@ impl crate::game::ServerGame<'_> {
         // The menu closes in the player's own level, as when it leaves (`game/network/lan/mod.rs`'s close of
         // every guest): a chest's lid, a villager's trade and a dropped cursor stack belong there.
         let level = Dim::from_id(&host.hub.guests[i].dimension);
-        let origin = self.origin(lp);
-        let held = self.enter_returning_to(
-            lp,
-            origin,
-            Return::Always,
-            |g, lp| g.enter_level(lp, level).map(|()| EntryLeg::Scoped(())),
-            |g, lp, ()| g.guest_close_menus_for_save(lp, conn),
-        );
-        let (Ok(hold) | Err(LevelGone { value: hold, .. })) = match held {
-            Ok(held) => held,
+        let hold = match self
+            .run_in_level_opening(lp, level, |g, lp| g.guest_close_menus_for_save(lp, conn))
+        {
+            Ok(hold) => hold,
             Err(e) => {
                 return json!({ "error": format!("the player's level could not be opened: {e}") });
             }
@@ -672,8 +665,8 @@ mod tests {
         crate::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
                 // The Nether parked, the Overworld in place.
-                game.enter_level(lp, Dim::Nether).unwrap();
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 assert_eq!(hub.config.dimension, "minecraft:overworld");

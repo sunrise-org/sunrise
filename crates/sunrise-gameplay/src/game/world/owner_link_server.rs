@@ -6,6 +6,8 @@ use sunrise_gameplay_common::game::{
     owner_link::{ControlRequest, OwnerRequest, Snapshot},
 };
 
+const OWNER_LEVEL_REFUSED: &str = "the owner's level cannot be entered";
+
 #[cfg(feature = "test-support")]
 pub type ClientHandoff<'a> =
     dyn FnMut(&mut crate::game::ServerGame<'_>, &mut crate::game::server_side::ServerTurn) + 'a;
@@ -113,13 +115,18 @@ impl crate::game::ServerGame<'_> {
     ) {
         match request {
             ControlRequest::Blocks { lo, hi, reply } => {
-                let _ =
-                    reply.send(self.in_owner_level(lp, |g, lp| g.blocks_json(&lp.common, lo, hi)));
+                let out = self
+                    .in_owner_level(lp, |g, lp| g.blocks_json(&lp.common, lo, hi))
+                    .unwrap_or_else(|_| json!({ "error": OWNER_LEVEL_REFUSED }));
+                let _ = reply.send(out);
             }
             ControlRequest::Simulation(reply) => {
-                let _ = reply.send(self.in_owner_level(lp, |g, lp| {
-                    json!({ "game_time": g.level_data.game_time, "projectiles": g.projectiles_status(&lp.common) })
-                }));
+                let out = self
+                    .in_owner_level(lp, |g, lp| {
+                        json!({ "game_time": g.level_data.game_time, "projectiles": g.projectiles_status(&lp.common) })
+                    })
+                    .unwrap_or_else(|_| json!({ "error": OWNER_LEVEL_REFUSED }));
+                let _ = reply.send(out);
             }
             ControlRequest::HoldServer { held, done } => {
                 self.server.hold_server = held;
@@ -139,10 +146,13 @@ impl crate::game::ServerGame<'_> {
                 baby,
                 reply,
             } => {
-                let id = self.in_owner_level(lp, |g, lp| {
-                    g.summon_command_mob(lp, &kind, Some(at), baby)
-                        .map_err(|e| e.to_string())
-                });
+                let id = self
+                    .in_owner_level(lp, |g, lp| {
+                        g.summon_command_mob(lp, &kind, Some(at), baby)
+                            .map_err(|e| e.to_string())
+                    })
+                    .map_err(|_| OWNER_LEVEL_REFUSED.to_owned())
+                    .and_then(|id| id);
                 let _ = reply.send(id);
             }
             ControlRequest::MobsAt {
@@ -150,9 +160,10 @@ impl crate::game::ServerGame<'_> {
                 center,
                 reply,
             } => {
-                let _ = reply.send(
-                    self.in_owner_level(lp, |g, lp| g.control_mobs_at(&lp.common, radius, center)),
-                );
+                let out = self
+                    .in_owner_level(lp, |g, lp| g.control_mobs_at(&lp.common, radius, center))
+                    .unwrap_or_else(|_| json!({ "error": OWNER_LEVEL_REFUSED }));
+                let _ = reply.send(out);
             }
             ControlRequest::HurtLog(reply) => {
                 let _ = reply.send(self.control_hurt_log(lp));
@@ -162,9 +173,12 @@ impl crate::game::ServerGame<'_> {
             }
             ControlRequest::BlockCommand { words, reply } => {
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                let out = self.in_owner_level(lp, |g, lp| {
-                    g.block_command_local(lp, &words).map_err(|e| e.to_string())
-                });
+                let out = self
+                    .in_owner_level(lp, |g, lp| {
+                        g.block_command_local(lp, &words).map_err(|e| e.to_string())
+                    })
+                    .map_err(|_| OWNER_LEVEL_REFUSED.to_owned())
+                    .and_then(|out| out);
                 let _ = reply.send(out);
             }
             ControlRequest::ServerSide(reply) => {

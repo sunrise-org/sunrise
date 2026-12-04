@@ -26,9 +26,9 @@ pub(crate) fn dropped(
 ) -> [usize; 2] {
     let here = lp.common.lv.dim();
     let overworld = lp.common.lv.entities.dropped.len();
-    game.enter_level(lp, Dim::Nether).unwrap();
+    game.set_root_dim(lp, Dim::Nether).unwrap();
     let nether = lp.common.lv.entities.dropped.len();
-    game.enter_level(lp, here).unwrap();
+    game.set_root_dim(lp, here).unwrap();
     [overworld, nether]
 }
 
@@ -40,8 +40,8 @@ pub(crate) fn in_the_nether(
 ) -> mod_api::ItemStack {
     game.level.player_uuid = Some(playerdata::uuid_ints(12));
     // A level is open while a player is in it.
-    game.enter_level(lp, Dim::Nether).unwrap();
-    game.enter_level(lp, Dim::Overworld).unwrap();
+    game.set_root_dim(lp, Dim::Nether).unwrap();
+    game.set_root_dim(lp, Dim::Overworld).unwrap();
     for conn in [12, 13] {
         game.server
             .lan
@@ -172,7 +172,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
             })
             .unwrap();
             assert_eq!(dropped(game, lp), [0, 1]);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let fake = lp.common.lv.entities.dropped.last().unwrap();
             assert_eq!(
                 (&*fake.stack.item, fake.stack.count),
@@ -290,7 +290,7 @@ fn a_give_to_a_player_in_another_level_drops_overflow_there() {
                     );
                 }
                 assert_eq!(dropped(game, lp), [before[0], before[1] + 5], "{case}");
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 for (item, count) in lp
                     .common
                     .lv
@@ -314,7 +314,7 @@ fn a_give_to_a_player_in_another_level_drops_overflow_there() {
                         "{case}"
                     );
                 }
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
             }
         })
     });
@@ -366,10 +366,10 @@ fn a_give_to_a_borrowed_player_drops_in_their_level() {
             record_of(game, 13).common.inventory[8] = Some(ItemStack::new("minecraft:stone", 64));
             let player = game.player(lp, 13).unwrap();
             let overworld_before = lp.common.lv.entities.dropped.len();
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
             let nether_before = lp.common.lv.entities.dropped.len();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let joined = GiveJoin::default();
             let mods = vec![mod_api::ModEntry::new(
                 "give_join",
@@ -390,7 +390,7 @@ fn a_give_to_a_borrowed_player_drops_in_their_level() {
                 assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 assert_eq!(dropped(game, lp), [overworld_before, nether_before + 1]);
             });
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let item = lp.common.lv.entities.dropped.last().unwrap();
             assert_eq!(
                 (&*item.stack.item, item.stack.count),
@@ -454,7 +454,7 @@ fn a_give_command_in_a_transaction_for_a_borrowed_player_lands_in_their_level() 
                 assert_eq!(diamonds(game, 13), 0, "{case}: the inventory is full");
                 if commit {
                     assert_eq!(dropped(game, lp), [before[0], before[1] + 1], "{case}");
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     let lying = lp.common.lv.entities.dropped.iter().next().unwrap();
                     assert_eq!(&*lying.stack.item, "minecraft:diamond", "{case}");
                     assert_eq!(
@@ -463,7 +463,7 @@ fn a_give_command_in_a_transaction_for_a_borrowed_player_lands_in_their_level() 
                         "{case}"
                     );
                     lp.common.lv.entities.dropped.clear();
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                 } else {
                     assert_eq!(dropped(game, lp), before, "{case}");
                     assert!(
@@ -502,7 +502,7 @@ fn a_throw_or_break_for_a_player_in_another_level_changes_nothing() {
                 .default_state("minecraft:netherrack")
                 .unwrap();
             for (dim, state) in [(Dim::Nether, netherrack), (Dim::Overworld, stone)] {
-                game.enter_level(lp, dim).unwrap();
+                game.set_root_dim(lp, dim).unwrap();
                 lp.common.lv.world.chunks.insert(
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
@@ -524,7 +524,7 @@ fn a_throw_or_break_for_a_player_in_another_level_changes_nothing() {
             assert!(!player.destroy_block(host, pos, false));
             assert_eq!(dropped(game, lp), before);
             assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), stone);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), netherrack);
         });
     });
@@ -638,10 +638,10 @@ fn an_inventory_reward_for_a_player_in_another_level_waits_for_their_own_tick() 
             assert!(!done(game, conn), "{case}: not judged by another command");
             assert_eq!(dropped(game, lp), fake_only, "{case}: nothing dropped by it");
 
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.as_player(lp, conn, |game, lp| game.tick_advancements(lp))
                 .unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert!(done(game, conn), "{case}: done on their own tick");
             // Their inventory is full: the reward lies in the Nether, where they are.
             assert_eq!(
@@ -649,11 +649,11 @@ fn an_inventory_reward_for_a_player_in_another_level_waits_for_their_own_tick() 
                 [before[0], before[1] + 2],
                 "{case}: the reward drops in their level"
             );
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let reward = lp.common.lv.entities.dropped.last().unwrap();
             assert_eq!(&*reward.stack.item, "minecraft:emerald");
             lp.common.lv.entities.dropped.clear();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
         }
     })
     });
@@ -670,8 +670,8 @@ fn give_to_oneself_under_execute_in_another_level_drops_in_the_players_level() {
         game.with_turn(|game, lp| {
             game.build_registries();
             game.level.player_uuid = Some(playerdata::uuid_ints(12));
-            game.enter_level(lp, Dim::Nether).unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             record_of(game, 13)
                 .common
                 .inventory

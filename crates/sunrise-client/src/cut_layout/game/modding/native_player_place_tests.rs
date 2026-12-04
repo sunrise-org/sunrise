@@ -1288,7 +1288,7 @@ fn a_level_not_in_place_is_other_level() {
                 .registry
                 .default_state("minecraft:stone")
                 .unwrap();
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             lp.common.lv.world.chunks.insert(
                 (0, 0),

@@ -1,5 +1,4 @@
 use super::Target;
-use crate::game::server_side::levels::{LevelGone, Switch};
 use sunrise_command::args::Selector;
 use sunrise_game_data::text::Text;
 
@@ -22,12 +21,12 @@ impl crate::game::ServerGame<'_> {
                 let theirs = super::super::Dim::from_id(
                     &self.server.lan.as_ref()?.hub.guest(conn)?.dimension,
                 );
-                return match self.in_dim_opening(lp, theirs, f) {
-                    Switch::NotEntered(Some(e)) => {
+                return match self.run_in_level_opening(lp, theirs, f) {
+                    Ok(out) => Some(out),
+                    Err(e) => {
                         log::error!("could not open {}: {e}", theirs.id());
                         None
                     }
-                    other => other.ran(),
                 };
             }
             Target::Guest(conn) => conn,
@@ -36,16 +35,10 @@ impl crate::game::ServerGame<'_> {
         let back = lp.common.lv.dim();
         let theirs =
             super::super::Dim::from_id(&self.server.lan.as_ref()?.hub.guest(conn)?.dimension);
-        // One return scope around entry, swap and messages so the caller's level restores if still open.
-        let turn = self.returning(lp, |game, lp| -> Option<T> {
+        // One scope around the swap and messages: the caller's level comes back when it ends.
+        let turn = self.run_in_level_opening(lp, theirs, |game, lp| -> Option<T> {
             let mut messages = Vec::new();
             let swapped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if theirs != back
-                    && let Err(e) = game.enter_level(lp, theirs)
-                {
-                    log::error!("could not open {}: {e}", theirs.id());
-                    return None;
-                }
                 game.with_player_swap(lp, conn, back, |game, lp| {
                     let (result, told) = game.capture_guest_messages(lp, f);
                     messages = told;
@@ -64,8 +57,13 @@ impl crate::game::ServerGame<'_> {
                 Ok(Some(Err(payload))) | Err(payload) => std::panic::resume_unwind(payload),
             }
         });
-        let (Ok(out) | Err(LevelGone { value: out, .. })) = turn;
-        out
+        match turn {
+            Ok(out) => out,
+            Err(e) => {
+                log::error!("could not open {}: {e}", theirs.id());
+                None
+            }
+        }
     }
     /// The guests a selector looks at, in join order (`PlayerList.getPlayers`),
     /// the one in place as `Target::Player`: all of them, or those in the

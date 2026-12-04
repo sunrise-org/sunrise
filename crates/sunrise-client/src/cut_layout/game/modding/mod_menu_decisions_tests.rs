@@ -2759,7 +2759,7 @@ fn a_click_replaces_another_players_container_in_its_own_level() {
                 chest(game, lp, mod_api::DimensionKey::OVERWORLD);
                 // An opener at the same coordinates in the caller's level must not be closed.
                 assert!(game.container_openers_changed(lp, POS, true));
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let other_chest = chest(game, lp, mod_api::DimensionKey::NETHER);
                 let other = game.player(lp, 13).unwrap();
                 assert_eq!(
@@ -2770,7 +2770,7 @@ fn a_click_replaces_another_players_container_in_its_own_level() {
                     Ok(true)
                 );
                 assert_eq!(lp.lv.lid_openers.get(&POS), Some(&1));
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
 
                 script(Script {
                     replace_other: true,
@@ -2785,7 +2785,7 @@ fn a_click_replaces_another_players_container_in_its_own_level() {
                     hub.guest(13).unwrap().menu.as_ref().unwrap().slots,
                     Slots::Native
                 );
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert!(!lp.lv.lid_openers.contains_key(&POS));
             });
         });

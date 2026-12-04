@@ -37,9 +37,9 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                         g.dimension = "minecraft:the_nether".to_owned();
                     });
                     // Load Nether once so it sits in `levels.parked` when Overworld is active.
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     let mut expected_nether_random = lp.common.lv.world.random.clone();
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     let mut expected_overworld_random = lp.common.lv.world.random.clone();
 
                     let player13 = game.player(lp, 13).unwrap();
@@ -74,7 +74,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                     // transaction to issue Nether effects across all effect kinds, commit the Nether
                     // transaction, and switch back to Overworld before closing the outer transaction.
                     let committed = game.storage_transaction(lp, |game, lp, _| {
-                        game.enter_level(lp, Dim::Nether).unwrap();
+                        game.set_root_dim(lp, Dim::Nether).unwrap();
                         let nether = game.level(lp, "minecraft:the_nether").unwrap();
                         let nether_committed = game.storage_transaction(lp, |game, lp, _| {
                             assert!(game.level_global_level_event(lp, nether, 1038, pos, 0));
@@ -110,7 +110,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                             Ok::<(), ()>(())
                         });
                         assert!(nether_committed.is_ok());
-                        game.enter_level(lp, Dim::Overworld).unwrap();
+                        game.set_root_dim(lp, Dim::Overworld).unwrap();
                         Ok::<(), ()>(())
                     });
                     assert!(committed.is_ok());
@@ -243,7 +243,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
 
                     // Packet order also holds inside an `as_player` turn in BOTH directions
                     // (`GlobalEvent(1038)` -> `StopSound` and `StopSound` -> `GlobalEvent(1038)`).
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     let nether = game.level(lp, "minecraft:the_nether").unwrap();
                     decode_packets(&rx13);
                     game.as_player(lp, 13, |game, lp| {

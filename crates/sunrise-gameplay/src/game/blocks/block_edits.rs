@@ -605,7 +605,7 @@ mod tests {
                 let back = (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
                 lp.common
                     .lv
@@ -628,7 +628,7 @@ mod tests {
                 lp.common.lv.world.bulk_log.clear();
                 (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, back).is_ok())
+                    .filter(|_| game.set_root_dim(lp, back).is_ok())
                     .expect("entered back");
                 lp.common.lv.world.modified.clear();
                 lp.common.lv.world.dirty_light.clear();
@@ -654,7 +654,7 @@ mod tests {
                     let back = (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                    .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                     .expect("entered Nether");
                     assert_eq!(lp.common.lv.world.block(1, 64, 0), cobblestone);
                     assert!(lp.common.lv.world.modified.contains(&(0, 0)));
@@ -683,7 +683,7 @@ mod tests {
                     });
                     (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
                         .then_some(lp.common.lv.dim())
-                        .filter(|_| game.enter_level(lp, back).is_ok())
+                        .filter(|_| game.set_root_dim(lp, back).is_ok())
                         .expect("entered back");
                     ((), false)
                 });

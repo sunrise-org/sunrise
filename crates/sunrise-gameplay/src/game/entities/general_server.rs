@@ -277,46 +277,48 @@ impl crate::game::ServerGame<'_> {
         // returns to the source, at its place and with its join identity.
         #[cfg(feature = "state-digest")]
         let source_dim = lp.common.lv.dim();
-        if let Err(error) = self.enter_level(lp, destination) {
+        let mut pending = Some(extracted);
+        let placed = self.run_in_level_opening(lp, destination, |g, lp| {
+            let extracted = pending.take().expect("the tree is placed once");
+            #[cfg(feature = "state-digest")]
+            if crate::game::state_transcript::is_recording() {
+                for (_, row, _, _) in &extracted {
+                    crate::game::state_transcript::record_departure(
+                        source_dim,
+                        row.core.id,
+                        sunrise_gameplay_common::game::entity::Entity::native_type(row).as_ref(),
+                        Some("changed_dimension"),
+                    );
+                }
+            }
+            // The tree joins the destination: identities unchanged, join
+            // identity new (a fresh admission — no source handle reaches it).
+            let (mut arrivals, transients): (Vec<_>, Vec<_>) = extracted
+                .into_iter()
+                .map(|(_, row, transient, membership)| (row, (transient, membership)))
+                .unzip();
+            super::vehicle_teleport::transfer_general_tree(
+                &mut arrivals,
+                root_id,
+                super::vehicle_teleport::Transition::to_level(
+                    Vec3::new(at[0], at[1], at[2]),
+                    motion,
+                    rotation,
+                ),
+                turn_riders,
+            );
+            for (row, (transient, membership)) in arrivals.into_iter().zip(transients) {
+                if transient {
+                    lp.common.lv.persist.transient.insert(row.core.id);
+                }
+                drop(membership);
+                g.join_general_row_in_destination(lp, row);
+            }
+        });
+        if let Err(error) = placed {
+            let extracted = pending.take().expect("the scope never ran");
             self.restore_general_tree_after_failed_transfer(lp, extracted);
             return Err(format!("{error}"));
-        }
-        #[cfg(feature = "state-digest")]
-        if crate::game::state_transcript::is_recording() {
-            for (_, row, _, _) in &extracted {
-                crate::game::state_transcript::record_departure(
-                    source_dim,
-                    row.core.id,
-                    sunrise_gameplay_common::game::entity::Entity::native_type(row).as_ref(),
-                    Some("changed_dimension"),
-                );
-            }
-        }
-        // The tree joins the destination: identities unchanged, join
-        // identity new (a fresh admission — no source handle reaches it).
-        let (mut arrivals, transients): (Vec<_>, Vec<_>) = extracted
-            .into_iter()
-            .map(|(_, row, transient, membership)| (row, (transient, membership)))
-            .unzip();
-        super::vehicle_teleport::transfer_general_tree(
-            &mut arrivals,
-            root_id,
-            super::vehicle_teleport::Transition::to_level(
-                Vec3::new(at[0], at[1], at[2]),
-                motion,
-                rotation,
-            ),
-            turn_riders,
-        );
-        for (row, (transient, membership)) in arrivals.into_iter().zip(transients) {
-            if transient {
-                lp.common.lv.persist.transient.insert(row.core.id);
-            }
-            drop(membership);
-            self.join_general_row_in_destination(lp, row);
-        }
-        if let Err(error) = self.enter_level(lp, source) {
-            log::error!("could not reopen {}: {error}", source.id());
         }
         Ok(true)
     }

@@ -345,7 +345,7 @@ impl crate::game::ServerGame<'_> {
         window: MountClickWindow,
     ) {
         if let Some(level_id) = LevelId::loaded(lp, self, window.dim) {
-            let _ = self.in_level(lp, level_id, |game, lp| {
+            let _ = self.run_in_level(lp, level_id, |game, lp| {
                 if game
                     .server
                     .lan

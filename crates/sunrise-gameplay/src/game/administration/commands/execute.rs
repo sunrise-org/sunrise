@@ -211,7 +211,7 @@ impl crate::game::ServerGame<'_> {
         let (ctx, _) = parse.executable()?;
         let ctx = ctx.clone();
         let root = parse.context.clone();
-        self.with_source(lp, source, |g, lp| g.run_chain(lp, &root, &ctx))
+        self.with_source_step(lp, source, |g, lp| g.run_chain(lp, &root, &ctx))
     }
     pub(in crate::game::server_side) fn store_value(
         &mut self,

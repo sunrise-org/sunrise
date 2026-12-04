@@ -1,6 +1,5 @@
 use super::*;
 use crate::game::server_side::lan_crafting::NO_RECORD;
-use crate::game::server_side::levels::{LevelGone, Return};
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use crate::game::{commands::Target, server_travel::SpawnAction};
 use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerProgress as _, PlayerRecords as _};
@@ -887,34 +886,26 @@ impl crate::game::ServerGame<'_> {
             }) {
                 // PlayerList.respawn uses Level.getBlockState, which loads the saved point's
                 // column to FULL (unless it is outside the level's addressable bounds).
-                let origin = self.origin(lp);
-                let anchor = match self.returning_to(lp, origin, Return::Always, |g, lp| {
-                    match g.enter_level(lp, config.dim) {
-                        Ok(()) => {
-                            let [x, y, z] = config.pos;
-                            let chunk = (x >> 4, z >> 4);
-                            if !lp.common.lv.world.shape.contains_y(y) {
-                                false
-                            } else if g.load_full_chunk(lp, None, chunk).is_ok() {
-                                g.common.is_anchor(lp.common.lv.world.block(x, y, z))
-                            } else {
-                                log::error!(
-                                    "could not load the respawn sound's saved point at {config:?}"
-                                );
-                                false
-                            }
-                        }
-                        Err(e) => {
-                            log::error!(
-                                "could not open {} for the respawn sound: {e}",
-                                config.dim.id()
-                            );
-                            false
-                        }
+                let anchor = match self.run_in_level_opening(lp, config.dim, |g, lp| {
+                    let [x, y, z] = config.pos;
+                    let chunk = (x >> 4, z >> 4);
+                    if !lp.common.lv.world.shape.contains_y(y) {
+                        false
+                    } else if g.load_full_chunk(lp, None, chunk).is_ok() {
+                        g.common.is_anchor(lp.common.lv.world.block(x, y, z))
+                    } else {
+                        log::error!("could not load the respawn sound's saved point at {config:?}");
+                        false
                     }
                 }) {
                     Ok(anchor) => anchor,
-                    Err(LevelGone { .. }) => return,
+                    Err(e) => {
+                        log::error!(
+                            "could not open {} for the respawn sound: {e}",
+                            config.dim.id()
+                        );
+                        false
+                    }
                 };
                 // Send only to this connection, using the placement level's RNG.
                 if anchor {

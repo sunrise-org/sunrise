@@ -953,7 +953,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
             assert!(!game.command_guest(12).unwrap().sync_velocity);
             assert!(!game.command_guest(13).unwrap().needs_sync);
             // The player's own level can be parked while the mod runs in another one.
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             let living = NativeEntityRefsCommonGameExt1::living(game, lp, b).unwrap();
             assert!(living.knockback(
@@ -2987,7 +2987,8 @@ fn run_command_runs_from_the_players_own_place_inside_an_outer_command() {
                     ));
                 })
                 .unwrap();
-            });
+            })
+            .unwrap();
             for conn in [12, 13] {
                 assert_eq!(
                     place(game, conn),

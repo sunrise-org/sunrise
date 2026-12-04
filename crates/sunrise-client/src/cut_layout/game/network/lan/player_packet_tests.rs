@@ -105,7 +105,7 @@ fn packet_tick(
 ) {
     let back = lp.common.lv.dim();
     let level = Dim::from_id(&guest(game, conn).dimension);
-    game.enter_level(lp, level).unwrap();
+    game.set_root_dim(lp, level).unwrap();
     game.server
         .lan
         .as_mut()
@@ -127,7 +127,7 @@ fn packet_tick(
         "packet pass did not restore its source level"
     );
     guest(game, conn).sender.flush();
-    game.enter_level(lp, back).unwrap();
+    game.set_root_dim(lp, back).unwrap();
 }
 
 fn guest<'a>(game: &'a sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> &'a Guest {
@@ -190,7 +190,7 @@ fn credits(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     rows: &mut Map<String, Value>,
 ) {
-    game.enter_level(lp, Dim::End).unwrap();
+    game.set_root_dim(lp, Dim::End).unwrap();
     lp.lv
         .streaming
         .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
@@ -267,7 +267,7 @@ fn credits(
         "141/invalid_rotation".into(),
         json!(rx.try_iter().any(|p| matches!(p, Out::Disconnect(_)))),
     );
-    game.enter_level(lp, Dim::Overworld).unwrap();
+    game.set_root_dim(lp, Dim::Overworld).unwrap();
     let _rx = join(game, lp, 9, true);
     packet_tick(
         game,
@@ -511,12 +511,12 @@ fn spectate(
         (10, Dim::Nether, "the_nether", 8.25),
     ] {
         let from = lp.common.lv.dim();
-        game.enter_level(lp, dim).unwrap();
+        game.set_root_dim(lp, dim).unwrap();
         assert!(game.as_console(lp, |g, lp| g.run_command(
             lp,
             &format!("summon armor_stand {x} 101 2.75 {{UUID:[I;0,0,0,{word}],Rotation:[63f,0f]}}")
         )));
-        game.enter_level(lp, from).unwrap();
+        game.set_root_dim(lp, from).unwrap();
         packet_tick(game, lp, VIEWER, [shoot(word)]);
         let viewer = read(game, VIEWER);
         rows.insert(format!("144/stand_{name}"), pose(viewer));
@@ -540,9 +540,9 @@ fn spectate(
         ),
     ] {
         let from = lp.common.lv.dim();
-        game.enter_level(lp, dim).unwrap();
+        game.set_root_dim(lp, dim).unwrap();
         assert!(game.as_console(lp, |g, lp| g.run_command(lp, command)));
-        game.enter_level(lp, from).unwrap();
+        game.set_root_dim(lp, from).unwrap();
         packet_tick(game, lp, VIEWER, [shoot(word)]);
         rows.insert(format!("144/{name}"), pose(read(game, VIEWER)));
     }

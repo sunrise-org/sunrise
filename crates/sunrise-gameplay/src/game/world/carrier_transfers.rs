@@ -19,7 +19,6 @@
 //! one load of an empty set.
 
 use crate::game::ServerGame;
-use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
 use sunrise_core::position::BlockPos;
 use sunrise_sim::save::block_entity_encode;
 use sunrise_sim::save::carrier::{MAX_CARRIERS, Store};
@@ -1000,7 +999,7 @@ impl ServerGame<'_> {
         // Recovery enters the operation's own dimension and no other: a
         // transfer in the Nether recovers in the Nether even when the
         // world opens in the Overworld with the Nether not parked -
-        // enter_level opens an unheld level on demand. A dimension id
+        // the scope opens an unheld level on demand. A dimension id
         // the world cannot hold at all refuses the load.
         let target = match dimension.as_str() {
             "minecraft:overworld" => sunrise_gameplay_common::game::Dim::Overworld,
@@ -1020,27 +1019,14 @@ impl ServerGame<'_> {
         let recovered = if target == lp.common.lv.dim() {
             self.carrier_recover_current(lp)
         } else {
-            let origin = self.origin(lp);
-            match self.enter_returning_to(
-                lp,
-                origin,
-                Return::Always,
-                |g, lp| g.enter_level(lp, target).map(|()| EntryLeg::Scoped(())),
-                |g, lp, ()| g.carrier_recover_current(lp),
-            ) {
+            match self.run_in_level_opening(lp, target, |g, lp| g.carrier_recover_current(lp)) {
                 Err(e) => {
                     return Err(format!(
                         "world load refused: carrier recovery could not enter {dimension}: {e}"
                     )
                     .into());
                 }
-                Ok(Ok(recovered)) => recovered,
-                Ok(Err(LevelGone { .. })) => {
-                    return Err(format!(
-                        "world load refused: recovery could not return from {dimension}: the level closed"
-                    )
-                    .into());
-                }
+                Ok(recovered) => recovered,
             }
         };
         recovered.map_err(|e| format!("world load refused: {e}"))?;

@@ -51,7 +51,7 @@ fn runtime_id_allocator_remains_unique_across_loaded_levels_and_real_transfer() 
             let mut spawned = Vec::new();
             for _ in 0..3 {
                 for dimension in [Dim::Overworld, Dim::Nether, Dim::End] {
-                    game.enter_level(lp, dimension).unwrap();
+                    game.set_root_dim(lp, dimension).unwrap();
                     fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                     let id = game
                         .spawn_mob(
@@ -70,7 +70,7 @@ fn runtime_id_allocator_remains_unique_across_loaded_levels_and_real_transfer() 
                     live_mob_ids(game, lp, spawned.len());
                 }
             }
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let entity = game.entity(lp, spawned[0]).unwrap();
             assert!(game.entity_teleport_to_level(
                 lp,
@@ -81,7 +81,7 @@ fn runtime_id_allocator_remains_unique_across_loaded_levels_and_real_transfer() 
             ));
             let live = live_mob_ids(game, lp, spawned.len());
             for dimension in [Dim::Overworld, Dim::Nether, Dim::End] {
-                game.enter_level(lp, dimension).unwrap();
+                game.set_root_dim(lp, dimension).unwrap();
                 let id = game
                     .spawn_mob(
                         lp,
@@ -116,17 +116,17 @@ fn cushion_get_entity_matches_vanilla_membership_oracle() {
         );
         assert!(game.level_entity(lp, 0).is_none());
         assert!(game.level_entity(lp, i32::MAX).is_none());
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         assert!(game.level_entity(lp, id as i32).is_none());
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         let cushion = lp.common.lv.entities.cushions.remove(0);
         assert!(game.level_entity(lp, id as i32).is_none());
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         lp.common.lv.entities.cushions.push(cushion);
         assert!(
             matches!(game.level_entity(lp, id as i32), Some(Target::Cushion(found)) if found == id)
         );
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         assert!(game.level_entity(lp, id as i32).is_none());
     });
     });

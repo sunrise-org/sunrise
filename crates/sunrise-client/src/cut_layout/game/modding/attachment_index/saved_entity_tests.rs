@@ -295,13 +295,13 @@ fn saved_entity_loaders_publish_and_retire_the_authoritative_owner() {
                         Ok(19),
                         "{kind}"
                     );
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     assert_eq!(
                         index.lock().unwrap().snapshot(&key).len(),
                         1,
                         "{kind} parked"
                     );
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     assert!(game.entity_discard(lp, entity), "{kind}");
                     game.native_removals_flush(lp);
                     assert!(

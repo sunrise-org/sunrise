@@ -71,7 +71,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                     (lp.common.lv.dim() != Dim::End
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, Dim::End).is_ok()),
+                    .filter(|_| game.set_root_dim(lp, Dim::End).is_ok()),
                     Some(Dim::Overworld)
                 );
                 let level = game.level(lp, "minecraft:the_end").unwrap();
@@ -206,7 +206,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                     let _ = (lp.common.lv.dim() != Dim::Overworld
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok());
+                    .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok());
                     assert!(
                         !level.dragon_fight_reset_spike_crystals(&mut game.at(lp)),
                         "the End is parked"

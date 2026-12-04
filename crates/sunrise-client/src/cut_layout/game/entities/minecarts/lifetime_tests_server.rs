@@ -17,7 +17,7 @@ use sunrise_sim::sprint::Keys;
 #[ignore = "daily"]
 fn a_bound_cart_survives_the_parked_level_swap() {
     bound_cart_case(CartKind::Rideable, |game, lp| {
-        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
             .unwrap();
         assert!(lp.common.lv.entities.carts.is_empty());
         assert_eq!(
@@ -33,7 +33,7 @@ fn a_bound_cart_survives_the_parked_level_swap() {
                 .id,
             71
         );
-        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
             .unwrap();
         assert_eq!(lp.common.lv.entities.carts[0].core.id, 71);
     });

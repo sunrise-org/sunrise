@@ -17,8 +17,8 @@ mod tests {
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ) {
-        game.enter_level(lp, Dim::Nether).unwrap();
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
     }
 
     fn uuids<E>(

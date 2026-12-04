@@ -672,9 +672,9 @@ mod tests {
                     .expect("nether terrain"),
                 );
                 let back = lp.common.lv.dim();
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 lp.common.lv.end.set_locator(Some(nether_terrain));
-                game.enter_level(lp, back).unwrap();
+                game.set_root_dim(lp, back).unwrap();
                 assert_eq!(lp.common.lv.dim(), Dim::Overworld);
 
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();

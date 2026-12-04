@@ -209,7 +209,7 @@ fn travel_moves_rows_before_guest_callbacks_and_keeps_captured_values() {
                 panic!("not a player")
             };
             assert_eq!(player, game.player(lp, 12).unwrap());
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             let host: &mut dyn ServerHost =
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             VALUE.set(host, Holder::Player(12), 18).unwrap();

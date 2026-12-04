@@ -136,7 +136,7 @@ mod tests {
                     ),
                     None
                 );
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 game.level.seed = 0;

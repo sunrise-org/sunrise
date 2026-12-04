@@ -308,7 +308,7 @@ pub(crate) fn prepare_work(
     use sunrise_sim::mobs::villager_brain;
 
     game.server.world_root = save.to_path_buf();
-    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
         .unwrap();
     game.options.dedicated = Some(Vec::new());
     lp.lv.streaming.insert_remote(

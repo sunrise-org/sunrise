@@ -3,7 +3,7 @@
 //! reach any loaded level; both-side reads also reach the client's current level.
 //! A handle of an earlier open or an unloaded block reads `None` (or `false`).
 use crate::game::ServerGame;
-use crate::game::server_side::levels::{LevelGone, LevelId, Switch};
+use crate::game::server_side::levels::LevelId;
 use core::ops::ControlFlow;
 use mod_api::world::mod_chunk_tickets::ModTicket;
 use mod_api::{
@@ -142,9 +142,9 @@ impl<'g> ServerGame<'g> {
         let Some(level_id) = LevelId::loaded(lp, self, dim) else {
             return Err(unavailable);
         };
-        match self.in_level(lp, level_id, f) {
-            Switch::Here(r) | Switch::Back(r) | Switch::Gone(LevelGone { value: r, .. }) => r,
-            Switch::NotEntered(_) => Err(unavailable),
+        match self.run_in_level(lp, level_id, f) {
+            Ok(r) => r,
+            Err(_) => Err(unavailable),
         }
     }
 

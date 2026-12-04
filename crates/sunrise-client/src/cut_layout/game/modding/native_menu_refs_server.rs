@@ -616,7 +616,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok())
                     .is_some()
                 );
@@ -673,7 +673,7 @@ pub(crate) mod tests {
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
                     .filter(|_| game
-                        .enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        .set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok())
                     .is_some()
                 );

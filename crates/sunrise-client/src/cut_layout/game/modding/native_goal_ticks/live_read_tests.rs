@@ -851,7 +851,7 @@ fn a_players_last_hurt_mob_resolves_the_mob_lent_to_its_tick() {
     }
     with_game(|game| {
         game.with_turn(|game, lp| {
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap();
             game.options.dedicated = Some(Vec::new());
             lp.common

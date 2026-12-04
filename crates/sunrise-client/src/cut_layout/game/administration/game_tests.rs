@@ -241,7 +241,7 @@ mod completed_test_coordinate_feedback_tests {
             let _ = (lp.common.lv.dim() != dimension
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, dimension).is_ok());
+            .filter(|_| game.set_root_dim(lp, dimension).is_ok());
             lp.common.lv
                 .world
                 .chunks
@@ -286,7 +286,7 @@ mod completed_test_coordinate_feedback_tests {
             let _ = (lp.common.lv.dim() != Dim::Overworld
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok());
+            .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok());
             game.tick_game_tests(lp);
             for out in &game.server.game_tests.0.outbox {
                 if let Out::Console { text, .. } = out {
@@ -296,7 +296,7 @@ mod completed_test_coordinate_feedback_tests {
             let _ = (lp.common.lv.dim() != Dim::Nether
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
+            .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok());
         }
         let runner = game.server.game_tests.0.runner.as_ref().unwrap();
         assert_eq!(runner.tracked.len(), 1);

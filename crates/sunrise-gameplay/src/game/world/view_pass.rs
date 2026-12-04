@@ -8,7 +8,7 @@
 //! then runs only the hub's viewed-level sending, with the level's entities as they stand for its
 //! viewers to track. Nothing ticks there: no block, fluid, scheduled or random ticks, no
 //! entities, no weather cycle, no level tick hooks and no player work. Its time is the server's,
-//! as in 26.3, where no level but the Overworld runs a clock of its own: `enter_level` gives it
+//! as in 26.3, where no level but the Overworld runs a clock of its own: `run_in_level_opening` gives it
 //! the clocks as they are, and its viewers get its game time every 20 ticks. A level whose last
 //! area was withdrawn keeps its passes, with no ticket, until its chunks were forgotten and it was
 //! closed on the clients.
@@ -53,32 +53,28 @@ impl crate::game::ServerGame<'_> {
             .collect();
         for dim in viewed {
             let _span = sunrise_level::spans::guard("view_pass");
-            self.enter_level(lp, dim)?;
-            self.update_dedicated_streaming(lp);
-            self.lan_update_streaming(lp);
-            // This is not a level tick: rebuilding its loading levels tells no listeners.
-            self.tick_spawn_tickets(lp, running, false);
-            self.server_update_world(lp);
-            // `LevelChunk.postProcessGeneration` comes before a chunk is sent
-            // (`ChunkMap.prepareTickingChunk`, then `onChunkReadyToSend`), ticked or not.
-            self.postprocess_chunks(lp)?;
-            // The level's incremental changes go first, as `ServerChunkCache.tick` broadcasts
-            // them before the level's block entities tick: a block placed this tick goes with
-            // the group it was given, before its new block entity's load can change it (#6142).
-            // Whole columns wait for `view_pass_send`, after the loads, so they carry the
-            // groups the loads publish.
-            if self.needs_view_pass(dim)
-                && let Some(host) = self.server.lan.as_mut()
-            {
-                host.hub
-                    .viewed_broadcast_incremental(&mut lp.common.lv.world);
-            }
-            // Like LevelChunk.registerAllBlockEntitiesAfterLevelLoad, attaching a loaded
-            // entity publishes it even when this level has no entity ticks.
-            self.fire_pending_block_entity_loads(lp);
-            if self.needs_view_pass(dim) {
-                self.view_pass_send(lp);
-            }
+            self.run_in_level_opening(lp, dim, |g, lp| -> Result<()> {
+                g.update_dedicated_streaming(lp);
+                g.lan_update_streaming(lp);
+                // This is not a level tick: rebuilding its loading levels tells no listeners.
+                g.tick_spawn_tickets(lp, running, false);
+                g.server_update_world(lp);
+                // `LevelChunk.postProcessGeneration` runs before a chunk is sent, ticked or not.
+                g.postprocess_chunks(lp)?;
+                // Incremental changes broadcast before block entity loads; whole columns wait for `view_pass_send` (#6142).
+                if g.needs_view_pass(dim)
+                    && let Some(host) = g.server.lan.as_mut()
+                {
+                    host.hub
+                        .viewed_broadcast_incremental(&mut lp.common.lv.world);
+                }
+                // Attaching a loaded block entity publishes it even when this level has no entity ticks.
+                g.fire_pending_block_entity_loads(lp);
+                if g.needs_view_pass(dim) {
+                    g.view_pass_send(lp);
+                }
+                Ok(())
+            })??;
         }
         Ok(())
     }
@@ -270,7 +266,7 @@ pub mod tests {
         lp: &mut crate::game::server_side::ServerTurn,
         entity: &str,
     ) -> i32 {
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         game.set_allow_commands(true);
         assert!(game.run_command(lp, &format!("summon {entity} 648.5 130 648.5")));
         let summoned = lp
@@ -319,7 +315,7 @@ pub mod tests {
         rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>,
         command: &str,
     ) -> Vec<Vec<(i64, f32)>> {
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         assert!(game.run_command(lp, command), "{command}");
         game.tick_server(lp, false).unwrap();
         (sent(rx).others.into_iter())

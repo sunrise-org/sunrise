@@ -21,7 +21,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
         game.with_turn(|game, lp| {
             game.server.world_root = scratch.path().into();
             let overworld = place_subject(game, lp, KIND);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let nether = place_subject(game, lp, KIND);
             let original = lp.common.lv.world.block(POS.0, POS.1, POS.2);
             let replacement = game
@@ -33,7 +33,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
             let state = replacement.try_into_api().unwrap();
             // Keep distinct edited rows and stacks at exactly the same coordinates.
             for dim in [Dim::Nether, Dim::Overworld] {
-                game.enter_level(lp, dim).unwrap();
+                game.set_root_dim(lp, dim).unwrap();
                 lp.common.lv.world.block_entities.set_mod_containers(
                     [(
                         original.0,
@@ -89,7 +89,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
             };
             game.storage_scope(lp, |game, lp, _| {
                 replace(game, lp, overworld);
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 game.storage_scope(lp, |game, lp, _| {
                     replace(game, lp, nether);
                     ((), false)
@@ -103,7 +103,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
                     replace(game, lp, nether);
                     ((), true)
                 });
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 ((), false)
             });
             let level = game.level(lp, "minecraft:overworld").unwrap();
@@ -111,7 +111,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
             assert_eq!(lp.common.lv.world.block(POS.0, POS.1, POS.2), original);
             assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 8);
             assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(lp.common.lv.world.block(POS.0, POS.1, POS.2), replacement);
             assert_eq!(
                 game.block_entity(lp, game.level(lp, "minecraft:the_nether").unwrap(), AT),
@@ -123,7 +123,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
                 ItemStack::new("minecraft:gold_ingot", 1)
             );
             assert_eq!(lp.common.lv.entities.dropped.len(), 2);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
         });
     });
 }

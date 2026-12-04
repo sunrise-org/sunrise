@@ -396,7 +396,7 @@ mod tests {
                 game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
                     let dimension = if death { Dim::Nether } else { Dim::End };
-                    game.enter_level(lp, dimension).unwrap();
+                    game.set_root_dim(lp, dimension).unwrap();
                     game.ui.rules.set(
                         "keep_inventory",
                         sunrise_game_data::gamerules::Value::Bool(keep),
@@ -701,7 +701,7 @@ mod tests {
                         game.with_turn(|game, lp| {
                         game.options.dedicated = Some(Vec::new());
                         let dim = if death { Dim::Overworld } else { Dim::End };
-                        game.enter_level(lp, dim).unwrap();
+                        game.set_root_dim(lp, dim).unwrap();
                         lp.lv.streaming.insert_remote(
                             &mut lp.common.lv.world,
                             sunrise_level::chunk::Chunk::empty(0, 0),
@@ -919,7 +919,7 @@ mod tests {
                             record.server.respawn.saved = missing.then(|| {
                                 (Dim::Nether.id().to_owned(), [0, 100, 0], 0.0, 0.0, false)
                             });
-                            game.enter_level(lp, Dim::End).unwrap();
+                            game.set_root_dim(lp, Dim::End).unwrap();
                             let player = game.player(lp, 12).unwrap();
                             player
                                 .respawn(&mut sunrise_gameplay::game::server_side::ServerAt {
@@ -937,7 +937,7 @@ mod tests {
                                     heard.lock().unwrap().is_empty(),
                                     "do not clone before checking the Nether point"
                                 );
-                                game.enter_level(lp, Dim::Nether).unwrap();
+                                game.set_root_dim(lp, Dim::Nether).unwrap();
                                 for x in -2..=2 {
                                     for z in -2..=2 {
                                         lp.lv.streaming.insert_remote(
@@ -992,7 +992,7 @@ mod tests {
                 with_guests(|game| {
                     game.with_turn(|game, lp| {
                         game.options.dedicated = Some(Vec::new());
-                        game.enter_level(lp, Dim::End).unwrap();
+                        game.set_root_dim(lp, Dim::End).unwrap();
                         let spawn_key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                         game.server.players.get_mut(spawn_key).unwrap().common.spawn =
                             Some(sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5));

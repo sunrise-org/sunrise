@@ -92,13 +92,13 @@ mod tests {
                 // The Nether is not open.
                 assert_eq!(ask(game, lp), Err(PortalError::ChunksNotLoaded));
                 // Open with none of the chunks the search reads.
-                game.enter_level(lp, Dim::Nether).unwrap();
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(ask(game, lp), Err(PortalError::ChunksNotLoaded));
                 // Its chunks loaded, nothing stands there: the read finds none and builds none.
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 load_around(game, lp, None);
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(ask(game, lp), Err(PortalError::NoExit));
                 assert_eq!(nether_portal_blocks(game, lp), 0);
                 // A block that is no portal; sizes no float placement can use.
@@ -163,14 +163,14 @@ mod tests {
                 for y in 70..73 {
                     set(game, lp, "minecraft:nether_portal", [15, y, 8]);
                 }
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 load_around(game, lp, None);
                 for x in 0..2 {
                     for y in 70..73 {
                         set(game, lp, "minecraft:nether_portal", [x, y, 1]);
                     }
                 }
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(
                     game.level_portal_destination(lp, overworld, entry, SIZE),
                     Err(PortalError::ChunksNotLoaded)
@@ -215,10 +215,10 @@ mod tests {
                 load_around(game, lp, None);
                 set(game, lp, "minecraft:stone", [4, 63, 4]);
                 set(game, lp, "minecraft:end_portal", [8, 70, 8]);
-                game.enter_level(lp, Dim::End).unwrap();
+                game.set_root_dim(lp, Dim::End).unwrap();
                 load_around(game, lp, None);
                 set(game, lp, "minecraft:end_portal", [0, 60, 0]);
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 let overworld = game.level(lp, "minecraft:overworld").unwrap();
                 let end = game.level(lp, "minecraft:the_end").unwrap();
                 // Into the End: the End's spawn point, facing west.

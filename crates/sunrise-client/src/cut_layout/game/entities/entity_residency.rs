@@ -116,7 +116,7 @@ mod tests {
                         .is_bound()),
                     SlotAccess::Done(false)
                 );
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(
                     game.with_resident_slot(lp, &DimensionKey::OVERWORLD, tnt, |slot| slot
                         .is_bound()),
@@ -127,7 +127,7 @@ mod tests {
                     SlotAccess::Done(11)
                 );
                 assert_eq!(lp.common.lv.dim(), Dim::Nether);
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 lp.common.lv.entities.mobs.remove(0);
                 assert_eq!(
                     game.with_resident_slot(lp, &DimensionKey::OVERWORLD, id(410), |_| panic!(
@@ -193,7 +193,7 @@ mod tests {
                 )
             });
             assert!(game.resident_entities.table.try_borrow_mut().is_ok());
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             assert!(matches!(
                 game.with_resident_slot(lp, &DimensionKey::OVERWORLD, id, |slot| slot.is_bound()),
@@ -317,7 +317,7 @@ mod tests {
                     Err(error)
                 );
             };
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_refused_visits(game, lp, EntityReadError::Unavailable);
             lp.common.lv
                 .entities

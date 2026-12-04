@@ -332,9 +332,9 @@ fn nether_portal_stops_use_in_target_level() {
                     game.native_lifecycle
                         .begin_open(Some(mod_api::Authority::IntegratedServer));
                     open_to_lan(game, lp);
-                    // Reuse enter_level's normal second-level preparation before the trip.
-                    game.enter_level(lp, Dim::Nether).unwrap();
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    // Reuse normal second-level preparation before the trip.
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     let mut chunk = Chunk::empty(0, 0);
                     chunk.lit = true;
                     lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
@@ -377,10 +377,10 @@ fn nether_portal_stops_use_in_target_level() {
                         .body
                         .position();
                     assert_eq!(at, [1.5, 70.0, 1.5]);
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     game.as_player(lp, 1, |_g, lp| assert!(lp.common.pl.using.is_none()))
                         .unwrap();
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                 });
             })
             .unwrap();

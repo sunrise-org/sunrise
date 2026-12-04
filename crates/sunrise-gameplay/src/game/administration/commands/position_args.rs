@@ -13,19 +13,22 @@ impl crate::game::ServerGame<'_> {
         boxes: [(Dim, [i32; 3], [i32; 3]); 2],
     ) -> R<()> {
         for (dim, a, b) in boxes {
-            self.clone_enter(lp, dim)?;
-            let (min_y, max_y) = (
-                lp.common.lv.world.shape.min_y,
-                lp.common.lv.world.shape.max_y(),
-            );
-            if !(b[1] >= min_y
-                && a[1] < max_y
-                && (a[0] >> 4..=b[0] >> 4).all(|x| {
-                    (a[2] >> 4..=b[2] >> 4).all(|z| lp.common.lv.world.chunks.contains_key(&(x, z)))
-                }))
-            {
-                return Err(err("argument.pos.unloaded", &[]));
-            }
+            self.in_clone_level(lp, dim, |_, lp| {
+                let (min_y, max_y) = (
+                    lp.common.lv.world.shape.min_y,
+                    lp.common.lv.world.shape.max_y(),
+                );
+                if !(b[1] >= min_y
+                    && a[1] < max_y
+                    && (a[0] >> 4..=b[0] >> 4).all(|x| {
+                        (a[2] >> 4..=b[2] >> 4)
+                            .all(|z| lp.common.lv.world.chunks.contains_key(&(x, z)))
+                    }))
+                {
+                    return Err(err("argument.pos.unloaded", &[]));
+                }
+                Ok(())
+            })?;
         }
         Ok(())
     }

@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 
 use super::{lan::LanHost, lan_crafting::GuestCrafting, native_menus::PendingMenuOpen};
-use crate::game::server_side::levels::Switch;
+use crate::game::server_side::levels::EnterFailure;
 use crate::game::server_side::players::ServerPlayers;
 use sunrise_sim::lan::PlayerRecords as _;
 
@@ -71,12 +71,13 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
         let dim = super::Dim::from_id(&guest.dimension);
-        match self.in_dim_opening(lp, dim, run) {
-            Switch::NotEntered(Some(e)) => {
+        match self.run_in_level_opening(lp, dim, run) {
+            Ok(value) => Some(value),
+            Err(EnterFailure::Open(e)) => {
                 log::error!("could not open {}: {e}", dim.id());
                 None
             }
-            other => other.ran(),
+            Err(EnterFailure::Refused(_)) => None,
         }
     }
 

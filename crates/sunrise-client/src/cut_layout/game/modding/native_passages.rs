@@ -171,7 +171,7 @@ pub(crate) mod tests {
                     "its own level"
                 );
                 assert!(game.passages.index.is_empty());
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(
                     game.level_register_passage(lp, level, to(DimensionKey::NETHER)),
                     Ok(PassageId::from_raw(1))
@@ -186,8 +186,8 @@ pub(crate) mod tests {
     fn a_passage_into_another_level_is_not_sent_to_the_clients() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.enter_level(lp, Dim::Nether).unwrap();
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 game.native_lifecycle.world_open_ready().unwrap();
                 let receivers = listen(game, ["sunrise", "vanilla"]);
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
@@ -1116,8 +1116,8 @@ mod cross_tests {
     fn a_crossing_into_another_level_is_refused_far_level() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.enter_level(lp, Dim::Nether).unwrap();
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 let rx = scene(game, lp, [0.5, 65.0, 8.25]);
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let far = Passage {

@@ -50,7 +50,7 @@ fn depart(
         let saved = arrival_tag(&game.server.portals.arrivals[0]);
         game.server.portals.arrivals[0] = arrival_from_tag(&saved).unwrap();
     }
-    game.enter_level(lp, Dim::Nether).unwrap();
+    game.set_root_dim(lp, Dim::Nether).unwrap();
     let plan = game.server.portals.arrivals[0].plan;
     assert_eq!(plan.dim, Dim::Nether);
     let (cx, cz) = (plan.approximate.x >> 4, plan.approximate.z >> 4);
@@ -288,7 +288,7 @@ fn callback_destination(
     if portal {
         depart(game, lp, id, restart)
     } else {
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         lp.common
             .lv
             .world
@@ -309,7 +309,7 @@ fn complete_callback_arrival(
         game.resolve_arrivals(lp);
         assert!(game.server.portals.arrivals.is_empty());
     } else {
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         let entity = game.entity(lp, id).unwrap();
         assert!(game.entity_teleport_to_level(
             lp,
@@ -318,7 +318,7 @@ fn complete_callback_arrival(
             [at.x, at.y, at.z],
             None,
         ));
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
     }
 }
 

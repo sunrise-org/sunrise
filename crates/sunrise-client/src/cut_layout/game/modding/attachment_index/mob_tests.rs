@@ -176,9 +176,9 @@ fn saved_mob_binding_tracks_serialized_transfer_and_parked_levels() {
                 .query_mut(value_key)
                 .unwrap();
             let row = batch.iter().try_next().unwrap().unwrap();
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(source.lock().unwrap().snapshot(&key).len(), 1);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(
                 value_key.get(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -192,7 +192,7 @@ fn saved_mob_binding_tracks_serialized_transfer_and_parked_levels() {
             lp.common.lv.entities.mobs.retain(|m| m.core.id != id);
             game.detach_entity(lp, id);
             assert!(source.lock().unwrap().snapshot(&key).is_empty());
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let moved = game
                 .load_mob_transferred(lp, mob(uuid), None, Some(state))
                 .unwrap();
@@ -267,7 +267,7 @@ fn saved_mob_binding_rebinds_retained_id_with_a_new_generation() {
             let mut owner = lp.common.lv.entities.mobs.remove(0);
             owner.attachment_lifetime.retire();
             assert!(source.lock().unwrap().snapshot(&key).is_empty());
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.rebind_transferred_entity(lp, id, &mut owner);
             lp.common.lv.entities.mobs.push(owner);
             let current = game.attachment_indexes[&Dim::Nether]

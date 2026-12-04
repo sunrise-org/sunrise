@@ -2064,7 +2064,7 @@ pub(crate) mod tick_effects_tests {
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .unwrap();
                     game.options.dedicated = Some(Vec::new());
                     for cx in -1..=1 {

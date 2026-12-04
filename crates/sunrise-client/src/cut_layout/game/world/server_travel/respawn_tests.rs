@@ -49,7 +49,7 @@ fn put_guest_in_end_exit(
         .server
         .data
         .seen_credits = true;
-    game.enter_level(lp, Dim::End).unwrap();
+    game.set_root_dim(lp, Dim::End).unwrap();
     lp.lv
         .streaming
         .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
@@ -182,7 +182,7 @@ fn with_end_travel(
 fn credits_respawn_is_not_subject_to_the_end_travel_veto() {
     with_end_travel(Some(Dim::Nether), |game, rx, heard| {
         game.with_turn(|game, lp| {
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             light_spawn_chunks(game, lp);
             charge_anchor(game, lp);
             put_guest_in_end_exit(game, lp);
@@ -283,7 +283,7 @@ fn ordinary_end_exit(available: bool, veto: Option<Dim>, spectator: bool) {
             assert!(heard.lock().unwrap().is_empty());
             assert!(!received_packets(rx).any(|packet| matches!(packet, C::Respawn(_))));
 
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             light_spawn_chunks(game, lp);
             let charged = available.then(|| charge_anchor(game, lp));
             game.tick_server_travel(lp);
@@ -375,7 +375,7 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
         game.with_turn(|game, lp| {
             // The saved Nether point is missing, and the fallback Overworld column is cold.
             assert!(!lp.lv.streaming.is_lit(0, 0));
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             light_spawn_chunks(game, lp);
             put_guest_in_end_exit(game, lp);
             let slot = game
@@ -409,7 +409,7 @@ fn a_cold_end_exit_keeps_ticking_the_source_player_before_the_fallback_veto() {
                 Some((11, 1, Some((slot, 1)), false))
             );
 
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             light_spawn_chunks(game, lp);
             assert!(game.ui.rules.set_string("respawn_radius", "0"));
             assert!(
@@ -470,7 +470,7 @@ fn cold_legacy_end_exit(point: [f64; 3], floor: [i32; 3], landing: [f64; 3]) {
                     .any(|packet| matches!(packet, C::Respawn(_) | C::PlayerPosition(_)))
             );
 
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             light_spawn_chunks(game, lp);
             assert!(game.ui.rules.set_string("respawn_radius", "1"));
             assert!(
@@ -533,7 +533,7 @@ fn an_end_exit_to_a_point_in_the_end_sends_no_respawn_packet() {
     with_end_travel(None, |game, rx, heard| {
         game.with_turn(|game, lp| {
             game.resolve_parts(lp).unwrap();
-            game.enter_level(lp, Dim::End).unwrap();
+            game.set_root_dim(lp, Dim::End).unwrap();
             light_spawn_chunks(game, lp);
             put_guest_in_end_exit(game, lp);
             assert!(
@@ -674,7 +674,7 @@ fn with_anchor_death(
                 light_spawn_chunks(game, lp);
                 *lp.common.lv.world.random = LegacyRandom::new(12345);
                 if matches!(rules, AnchorRules::SetInCompletion) {
-                    game.enter_level(lp, Dim::End).unwrap();
+                    game.set_root_dim(lp, Dim::End).unwrap();
                     let [x, y, z] = LATE_ANCHOR;
                     let registry = game.pack.assets.registry;
                     let anchor = registry.default_state("minecraft:respawn_anchor").unwrap();
@@ -690,7 +690,7 @@ fn with_anchor_death(
                         "writing the fixture does not load its chunk"
                     );
                 }
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 light_spawn_chunks(game, lp);
                 charge_anchor(game, lp);
                 let (mut bystander, other) = placed_guest(3, Dim::Nether, [11.5, 101.0, 10.5]);
@@ -719,7 +719,7 @@ fn with_anchor_death(
                     .hub
                     .guests
                     .push(bystander, &mut server.players);
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 let host = game.server.lan.as_ref().unwrap();
                 let mut body = game
                     .server
@@ -781,7 +781,7 @@ fn a_forced_spawnpoint_on_a_respawn_anchor_still_depletes_with_its_sound() {
         let (_scratch, mut fixture, rx) = server_with_a_nether_anchor(&mut resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             light_spawn_chunks(game, lp);
             let charged = charge_anchor(game, lp);
             game.build_registries();

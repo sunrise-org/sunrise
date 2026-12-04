@@ -130,7 +130,7 @@ mod tests {
                         .unwrap()
                         .unwrap()
                 ));
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let nether_level = game.level(lp, Dim::Nether.id()).unwrap();
                 let nether = game.attachment_indexes[&Dim::Nether].clone();
                 lp.common.lv.world.chunks.insert((2, 3), chunk());
@@ -138,7 +138,7 @@ mod tests {
                     nether.lock().unwrap().snapshot(&key)[0].holder,
                     AttachmentHolder::Chunk(ChunkRef::new(nether_level, [2, 3]))
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 lp.common.lv.world.chunks.remove(&(2, 3));
                 assert!(overworld.lock().unwrap().snapshot(&key).is_empty());
                 assert_eq!(nether.lock().unwrap().snapshot(&key).len(), 1);
@@ -161,7 +161,7 @@ mod tests {
                 let old_level = game.level(lp, Dim::Overworld.id()).unwrap();
                 assert_eq!(old[0].holder, AttachmentHolder::Level(old_level));
 
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 lp.common.lv.world.attachments = saved();
                 let nether_level = game.level(lp, Dim::Nether.id()).unwrap();
                 sunrise_gameplay::game::attachment_index::bind_level_attachments(
@@ -171,7 +171,7 @@ mod tests {
                 );
                 let nether = game.attachment_indexes[&Dim::Nether].clone();
                 assert_eq!(nether.lock().unwrap().snapshot(&key).len(), 1);
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert!(Arc::ptr_eq(
                     &overworld,
                     &game.attachment_indexes[&Dim::Overworld]

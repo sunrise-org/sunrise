@@ -30,9 +30,15 @@ impl crate::game::ServerGame<'_> {
         // performPrefixedCommand: a leading slash is allowed.
         let line = command.strip_prefix('/').unwrap_or(command).to_owned();
         let outer = self.server.cmds.0.results.replace(Vec::new());
-        self.with_source_permission(2, |g| {
+        let origin = source.clone();
+        let ran = self.with_source_permission(2, |g| {
             g.with_source(lp, source, |g, lp| g.run_command(lp, &line))
         });
+        if let Err(refused) = ran {
+            let previous = self.server.command_source.replace(origin);
+            self.command_failure(lp, refused.command_error().message);
+            self.server.command_source = previous;
+        }
         let results = std::mem::replace(&mut self.server.cmds.0.results, outer).unwrap_or_default();
         results.iter().filter(|(success, _)| *success).count() as i32
     }

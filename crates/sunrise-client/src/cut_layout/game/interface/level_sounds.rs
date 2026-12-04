@@ -98,8 +98,8 @@ pub(crate) mod tests {
                 host(game, lp);
                 let overworld = lp.common.lv.dim();
                 let nether = sunrise_gameplay_common::game::Dim::Nether;
-                game.enter_level(lp, nether).unwrap();
-                game.enter_level(lp, overworld).unwrap();
+                game.set_root_dim(lp, nether).unwrap();
+                game.set_root_dim(lp, overworld).unwrap();
 
                 let at = [1.0, 64.0, 2.0];
                 let (mut target, rx_target) = guest(21, 21, at);

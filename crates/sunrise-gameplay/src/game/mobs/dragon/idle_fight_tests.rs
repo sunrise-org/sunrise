@@ -253,13 +253,13 @@ fn open_end(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server
     assert_eq!(
         (lp.common.lv.dim() != Dim::End && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::End).is_ok()),
+            .filter(|_| game.set_root_dim(lp, Dim::End).is_ok()),
         Some(Dim::Overworld)
     );
     assert_eq!(
         (lp.common.lv.dim() != Dim::Overworld && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
+            .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok()),
         Some(Dim::End)
     );
 }

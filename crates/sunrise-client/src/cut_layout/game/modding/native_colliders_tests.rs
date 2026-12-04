@@ -324,7 +324,7 @@ fn each_level_collides_with_its_own_colliders() {
                     Some(deck()),
                 )
                 .unwrap();
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.native_level_opened(lp, Dim::Nether);
             lp.common
                 .lv
@@ -344,7 +344,7 @@ fn each_level_collides_with_its_own_colliders() {
             for _ in 0..60 {
                 tick_level(game, lp);
             }
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             // The overworld's: one over its own collider, one over the nether's place.
             let (o_own, o_foreign) = (drop_item(game, lp, spot), drop_item(game, lp, other));
             for _ in 0..60 {
@@ -361,7 +361,7 @@ fn each_level_collides_with_its_own_colliders() {
                 "the nether's collider holds no overworld item: {:?}",
                 item_y(game, lp, o_foreign)
             );
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert!(
                 rests(item_y(game, lp, n_own)),
                 "{:?}",
@@ -372,7 +372,7 @@ fn each_level_collides_with_its_own_colliders() {
                 "the overworld's collider holds no nether item: {:?}",
                 item_y(game, lp, n_foreign)
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
         });
     });
 }
@@ -394,7 +394,7 @@ fn a_call_into_another_level_reads_that_levels_colliders_and_restores_the_caller
                     Some(deck()),
                 )
                 .unwrap();
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.native_level_opened(lp, Dim::Nether);
             lp.common
                 .lv
@@ -410,7 +410,7 @@ fn a_call_into_another_level_reads_that_levels_colliders_and_restores_the_caller
                 .unwrap();
             // Each level ticks once, so each has recorded its colliders.
             tick_level(game, lp);
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             tick_level(game, lp);
             let meets = |at: [f64; 3]| {
                 let mut found = Vec::new();
@@ -428,7 +428,7 @@ fn a_call_into_another_level_reads_that_levels_colliders_and_restores_the_caller
                 placed,
             );
             assert_eq!((meets(spot), meets(other)), (1, 0));
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.in_this_levels_colliders(lp, |_, _lp| {
                 assert_eq!(
                     (meets(spot), meets(other)),
@@ -441,7 +441,7 @@ fn a_call_into_another_level_reads_that_levels_colliders_and_restores_the_caller
                 (1, 0),
                 "the caller's colliders are back"
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
         });
     });
 }
@@ -508,7 +508,7 @@ fn a_collider_travels_with_its_entity() {
                 .unwrap();
             let want = entity
                 .collider(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp });
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.native_level_opened(lp, Dim::Nether);
             lp.common
                 .lv

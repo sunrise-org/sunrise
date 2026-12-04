@@ -1,6 +1,5 @@
 sunrise-client cut_layout::game::server_side::dedicated::tests::dedicated_checkpoints_continue_only_after_record_refusals lib daily child-process
 sunrise-gameplay game::server_side::levels::tests::an_idle_level_closes_after_reporting_a_record_failure lib daily child-process
-sunrise-gameplay game::server_side::levels::tests::a_switch_whose_level_closed_returns_level_gone_and_does_not_reopen_it lib daily child-process
 sunrise-gameplay game::server_side::levels::tests::save_all_succeeds_after_reported_failures_in_multiple_levels lib daily resources
 sunrise-client cut_layout::game::server_side::native_chunk_save::tests::eager_ticks_do_not_retry_a_refused_snapshot_without_an_edit lib daily resources
 sunrise-client cut_layout::game::server_side::saving_server::tests::both_successful_save_paths_resolve_the_banner_in_the_active_language lib daily resources

@@ -667,23 +667,23 @@ impl ServerGame<'_> {
         let game_time = self.common.level_data.game_time;
         match write {
             PendingWrite::BlockTick(level, pos, block, delay, priority) => {
-                if let Some(level_id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, level_id, |_game, lp| {
-                        lp.common
-                            .lv
-                            .block_ticks
-                            .schedule_block(game_time, pos, block, delay, priority);
-                    });
+                if LevelId::loaded(lp, self, level).is_some()
+                    && let Some(parts) = self.server.levels.0.parts_mut(lp, level)
+                {
+                    parts
+                        .common
+                        .block_ticks
+                        .schedule_block(game_time, pos, block, delay, priority);
                 }
             }
             PendingWrite::FluidTick(level, pos, fluid, delay, priority) => {
-                if let Some(level_id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, level_id, |_game, lp| {
-                        lp.common
-                            .lv
-                            .block_ticks
-                            .schedule_fluid_with_priority(game_time, pos, fluid, delay, priority);
-                    });
+                if LevelId::loaded(lp, self, level).is_some()
+                    && let Some(parts) = self.server.levels.0.parts_mut(lp, level)
+                {
+                    parts
+                        .common
+                        .block_ticks
+                        .schedule_fluid_with_priority(game_time, pos, fluid, delay, priority);
                 }
             }
             PendingWrite::Sound { mut sound, seed } => {
@@ -716,7 +716,7 @@ impl ServerGame<'_> {
                 data,
             } => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, level_id, |game, lp| {
+                    let _ = self.run_in_level(lp, level_id, |game, lp| {
                         if deliver_now {
                             game.deliver_level_event(lp, id, pos, data);
                         } else {
@@ -732,7 +732,7 @@ impl ServerGame<'_> {
                 data,
             } => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, level_id, |game, lp| {
+                    let _ = self.run_in_level(lp, level_id, |game, lp| {
                         if deliver_now {
                             game.deliver_global_level_event(lp, id, pos, data);
                         } else {
@@ -743,7 +743,7 @@ impl ServerGame<'_> {
             }
             PendingWrite::BlockEvent { level, event } => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, level_id, |_game, lp| {
+                    let _ = self.run_in_level(lp, level_id, |_game, lp| {
                         lp.common.lv.block_ticks.queue_block_event(event);
                     });
                 }
@@ -757,7 +757,7 @@ impl ServerGame<'_> {
                 player,
             } => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, level_id, |game, lp| {
+                    let _ = self.run_in_level(lp, level_id, |game, lp| {
                         game.post_deferred_game_event(lp, event, at, context, cause, player);
                     });
                 }
@@ -769,7 +769,7 @@ impl ServerGame<'_> {
                 at,
             } => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, level_id, |game, lp| {
+                    let _ = self.run_in_level(lp, level_id, |game, lp| {
                         if deliver_now {
                             game.deliver_entity_event(lp, entity_id, event, at);
                         } else {
@@ -788,7 +788,7 @@ impl ServerGame<'_> {
                 pitch,
             } => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, level_id, |game, lp| {
+                    let _ = self.run_in_level(lp, level_id, |game, lp| {
                         let Some(target) = game.native_player_sound_target(lp, player) else {
                             return;
                         };
@@ -806,7 +806,7 @@ impl ServerGame<'_> {
                 source,
             } => {
                 if let Some(level_id) = LevelId::loaded(lp, self, level) {
-                    let _ = self.in_level(lp, level_id, |game, lp| {
+                    let _ = self.run_in_level(lp, level_id, |game, lp| {
                         let Some(target) = game.native_player_sound_target(lp, player) else {
                             return;
                         };

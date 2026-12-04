@@ -109,7 +109,7 @@ fn abort_restores_fake_players_with_the_same_uuid_in_different_levels() {
                 (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                 .is_some()
             );
             let nether = game.level(lp, "minecraft:the_nether").unwrap();

@@ -2100,10 +2100,10 @@ pub(crate) mod nested_vehicle_discard_tests {
                                 .size(),
                             38.0
                         );
-                        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                             .unwrap();
                         assert!(lp.common.lv.persist.mount_notifications.is_empty());
-                        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                             .unwrap();
                         assert!(lp.common.lv.persist.mount_notifications.is_empty());
                     }

@@ -20,9 +20,12 @@ dimensions at the same time.
 
 The game's tick code reads one level: the one a turn holds (the world, its streaming
 and save, block ticks, entities, block entities and their per-level queues). `game/world/levels.rs` keeps
-every open level in `Levels`, one slot per dimension, and the one a turn holds is in that turn. A switch
-(`enter_level`) takes another level out of its slot and puts the one it leaves back. The swap is
-`mem::swap` of each per-level field, so the tick code runs unchanged, one level at a time.
+every open level in `Levels`, one slot per dimension, with the Overworld installed as the root level at
+depth 0. Entering another level happens only inside a scope (`run_in_level`, or `run_in_level_opening`
+when the level may still be closed): it swaps that level out of its slot into the turn, pins the
+caller's slot, and swaps the caller's level back on exit and unwind. Each level pass of `tick_server`
+runs inside a `run_in_level` scope, so the tick code runs unchanged, one level at a time, and
+between-pass work sees the root level.
 
 | Vanilla | Sunrise |
 | --- | --- |

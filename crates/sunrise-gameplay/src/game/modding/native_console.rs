@@ -116,15 +116,20 @@ impl ServerGame<'_> {
         let outer_exec = std::mem::take(&mut self.server.exec.0);
         let outer_results = self.server.cmds.0.results.take();
         let outer_chat = self.server.chat_capture.take();
-        let success = self.as_console_in_spawn_level(lp, |g, lp| {
-            let source = Source {
-                silent,
-                native_output: Some(sink),
-                ..g.server_source(lp)
-            };
-            g.server.command_source = Some(source);
-            g.run_command(lp, line)
-        });
+        let success = self
+            .as_console_in_spawn_level(lp, |g, lp| {
+                let source = Source {
+                    silent,
+                    native_output: Some(sink),
+                    ..g.server_source(lp)
+                };
+                g.server.command_source = Some(source);
+                g.run_command(lp, line)
+            })
+            .unwrap_or_else(|why| {
+                log::warn!("console line refused: {why}");
+                false
+            });
         self.server.chat_capture = outer_chat;
         self.server.exec.0 = outer_exec;
         self.server.cmds.0.results = outer_results;

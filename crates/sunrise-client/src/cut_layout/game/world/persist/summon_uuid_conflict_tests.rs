@@ -834,7 +834,7 @@ fn dimension_travel_admits_the_duplicate_child_before_the_copied_root() {
             game.options.execution_role =
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::IntegratedServer;
             game.server.world_root = lp.lv.save.0.root.clone();
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             assert_eq!(
                 lp.common.lv.dim(),
@@ -851,7 +851,7 @@ fn dimension_travel_admits_the_duplicate_child_before_the_copied_root() {
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
             assert!(game.run_command(lp, "forceload add 0 0"));
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap();
             assert_eq!(
                 lp.common.lv.dim(),
@@ -884,7 +884,7 @@ fn dimension_travel_admits_the_duplicate_child_before_the_copied_root() {
             assert!(mob_tagged(game, lp, "h160_travel_root").is_empty());
             assert!(mob_tagged(game, lp, "h160_travel_rejected").is_empty());
             assert!(mob_tagged(game, lp, "h160_travel_grandchild").is_empty());
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             assert!(mob_tagged(game, lp, "h160_travel_root").is_empty());
             let child = mob_tagged(game, lp, "h160_travel_rejected");
@@ -1083,11 +1083,11 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
         let ticking =
             sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood;
         ticking(game, lp, ChunkPos::new(0, 0));
-        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
             .unwrap();
         ticking(game, lp, ChunkPos::new(0, 0));
         assert!(game.run_command(lp, "forceload add 0 0"));
-        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
             .unwrap();
         let baby = |tag: &str, n: i32, passengers: &str| {
             pig(tag, n, passengers).replace("NoAI:1b", "Age:-1000,NoAI:1b")
@@ -1130,7 +1130,7 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
         assert!(mob_tagged(game, lp, "root_travel_grandchild").is_empty());
         assert!(lp.common.lv.persist.off_level.is_empty());
 
-        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
             .unwrap();
         assert!(!game.run_command(lp, "data get entity @e[tag=root_travel_root,limit=1]"));
         let rejected = mob_tagged(game, lp, "root_travel_rejected");

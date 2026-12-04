@@ -685,7 +685,7 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
     with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
         game.with_turn(|game, lp| {
             let mut setup = |dim, item| {
-                game.enter_level(lp, dim).unwrap();
+                game.set_root_dim(lp, dim).unwrap();
                 lp.common
                     .lv
                     .world
@@ -726,7 +726,7 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
             );
 
             let aborted: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let pot = level
                     .capability(
@@ -749,7 +749,7 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
                     );
                     Ok(())
                 })?;
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 Err(())
             });
             assert_eq!(aborted, Err(()));
@@ -757,7 +757,7 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
                 spill::saved_entity(&lp.common.lv.world, pos),
                 Some(overworld_pot)
             );
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let tag = spill::saved_entity(&lp.common.lv.world, pos).unwrap();
             assert_eq!(
                 sunrise_sim::save::item_from_nbt(tag.get("item").unwrap()),

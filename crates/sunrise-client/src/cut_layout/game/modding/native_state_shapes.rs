@@ -245,7 +245,7 @@ pub(crate) mod tests {
                         Vec3::new(0.5, 64.6, 0.5),
                         0.0,
                     ));
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 assert_eq!(
                     level.is_unobstructed(

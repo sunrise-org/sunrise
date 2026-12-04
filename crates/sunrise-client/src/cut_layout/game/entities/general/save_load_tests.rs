@@ -1987,7 +1987,7 @@ fn general_tree_travels_to_another_dimension_with_its_riders() {
                 ));
             }
             // The destination holds the same tree, freshly admitted.
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             let rows = &lp.common.lv.entities.general.rows;
             assert_eq!(rows.len(), 4);
@@ -2052,7 +2052,7 @@ fn a_cross_level_general_tree_applies_each_riders_transition_on_arrival() {
                 )
                 .unwrap()
             );
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             let rider = lp.common.lv.entities.general.row(ids[1]).unwrap();
             assert_eq!(rider.core.position, Vec3::new(9.5, 101.25, 7.5));
@@ -2094,7 +2094,7 @@ fn a_general_rider_targeted_across_levels_leaves_its_vehicle_first() {
             assert_eq!(moved, Some(true));
             assert_eq!(lp.common.lv.entities.general.rows.len(), 1);
             assert_eq!(lp.common.lv.entities.general.rows[0].core.id, ids[0]);
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             let rows = &lp.common.lv.entities.general.rows;
             assert_eq!(rows.len(), 1);
@@ -2114,7 +2114,7 @@ fn refused_dimension_transfer_returns_the_whole_tree() {
     with_types(|game| {
         game.with_turn(|game, lp| {
             // Seed the destination with a row of the travelling UUID.
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             game.load_listed(
                 lp,
@@ -2124,7 +2124,7 @@ fn refused_dimension_transfer_returns_the_whole_tree() {
                 record_tag("mymod:robot", [1, 2, 3, 4], b"", Vec::new()),
             )
             .unwrap();
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap();
             let grandchild = record_tag("mymod:robot", [8, 8, 8, 8], b"", Vec::new());
             let rider = record_tag("mymod:robot", [9, 9, 9, 9], b"", vec![grandchild]);

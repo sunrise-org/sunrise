@@ -1,4 +1,4 @@
-use super::{Arg, Context, R, Target, err};
+use super::{Arg, Context, Dim, R, Target, err};
 pub(in crate::game::server_side) use crate::game::commands::execute::Source;
 use crate::game::commands::execute::StoreEntry;
 use crate::game::commands::execute::StoreTarget;
@@ -471,7 +471,7 @@ impl crate::game::ServerGame<'_> {
         for s in sources {
             self.server.exec.0.callback = None;
             let (keep, count) =
-                match self.with_source(lp, s.clone(), |g, lp| g.condition(lp, c, want)) {
+                match self.with_source_step(lp, s.clone(), |g, lp| g.condition(lp, c, want)) {
                     Ok(v) => v,
                     Err(e) => {
                         self.deliver(lp, s.store, false, 0);
@@ -496,7 +496,7 @@ impl crate::game::ServerGame<'_> {
                     Text::translate("commands.execute.conditional.pass", &[])
                 };
                 let store = s.store;
-                self.with_source(lp, s, |g, lp| g.feedback(lp, message));
+                let _ = self.with_source(lp, s, |g, lp| g.feedback(lp, message));
                 self.deliver(lp, store, true, n);
                 total += n;
             } else {
@@ -578,14 +578,14 @@ impl crate::game::ServerGame<'_> {
                     for s in sources {
                         let result = if let Some(tasks) = prepared.as_mut() {
                             self.server.exec.0.prepared_function = tasks.next();
-                            let result =
-                                self.with_source(lp, s, |g, lp| g.run_chain(lp, command, last));
+                            let result = self
+                                .with_source_step(lp, s, |g, lp| g.run_chain(lp, command, last));
                             // Includes a command-cost rejection before the leaf and
                             // a return/error after the slot was consumed.
                             self.server.exec.0.prepared_function = None;
                             result
                         } else {
-                            self.with_source(lp, s, |g, lp| g.run_chain(lp, command, last))
+                            self.with_source_step(lp, s, |g, lp| g.run_chain(lp, command, last))
                         };
                         match result {
                             Ok(n) => total += n,
@@ -626,7 +626,7 @@ impl crate::game::ServerGame<'_> {
                         // `forked`); one that is not a `CommandSyntaxException`
                         // still reaches `Commands.performCommand`.
                         let (keep, _) = match self
-                            .with_source(lp, s.clone(), |g, lp| g.condition(lp, c, want))
+                            .with_source_step(lp, s.clone(), |g, lp| g.condition(lp, c, want))
                         {
                             Ok(v) => v,
                             Err(e) if !e.unexpected => continue,
@@ -657,7 +657,7 @@ impl crate::game::ServerGame<'_> {
                     let mut next = Vec::new();
                     for s in sources {
                         let new =
-                            self.with_source(lp, s.clone(), |g, lp| g.modify(lp, word, c, s))?;
+                            self.with_source_step(lp, s.clone(), |g, lp| g.modify(lp, word, c, s))?;
                         if next.len() + new.len() >= fork_limit {
                             return fork_limit_reached(forked, fork_limit);
                         }
@@ -779,22 +779,53 @@ impl crate::game::ServerGame<'_> {
             ..s
         })
     }
-    /// Evaluate `f` with `source` as the command source, in the source's
-    /// level (`CommandSourceStack.getLevel`): a server puts that level in
-    /// place for it.
+    /// Evaluate `f` with `source` as the command source, in a scope of its level (`CommandSourceStack.getLevel`).
     pub fn with_source<T>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         source: Source,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
-    ) -> T {
-        let dim = source.dimension;
+    ) -> std::result::Result<T, SourceRefused> {
+        let dimension = source.dimension;
         let previous = self.server.command_source.replace(source);
-        let out = self.in_dim_or_here(lp, dim, f);
+        let out = self.run_in_level_opening(lp, dimension, f);
         self.server.command_source = previous;
-        out
+        out.map_err(|e| {
+            log::error!("could not open {}: {e}", dimension.id());
+            SourceRefused { dimension }
+        })
+    }
+    /// `with_source` for a command step: a refused level fails the step.
+    pub(in crate::game) fn with_source_step<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        source: Source,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R<T>,
+    ) -> R<T> {
+        self.with_source(lp, source, f)
+            .unwrap_or_else(|refused| Err(refused.command_error()))
     }
 }
+
+/// A command source whose level cannot be entered (`argument.dimension.invalid`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourceRefused {
+    pub dimension: Dim,
+}
+
+impl SourceRefused {
+    pub(in crate::game) fn command_error(self) -> CommandError {
+        err("argument.dimension.invalid", &[&self.dimension.id()])
+    }
+}
+
+impl std::fmt::Display for SourceRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} cannot be entered", self.dimension.id())
+    }
+}
+
+impl std::error::Error for SourceRefused {}
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod terminal_fork_tests {

@@ -567,7 +567,7 @@ fn can_survive_uses_the_parked_level_for_vanilla_and_part_reads() {
                     .world
                     .set(POS.x + 1, POS.y, POS.z, stone)
                     .unwrap();
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 lp.common
                     .lv
@@ -602,7 +602,7 @@ fn can_survive_uses_the_parked_level_for_vanilla_and_part_reads() {
                     .world
                     .block_entities
                     .insert(chest_pos, BlockEntity::Chest(chest_slots));
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
 
                 assert_eq!(
                     nether.can_survive(
@@ -919,7 +919,7 @@ fn another_blocks_state_is_returned_only_from_the_level_in_play() {
                     (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                    .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                     .is_some()
                 );
                 assert_eq!(

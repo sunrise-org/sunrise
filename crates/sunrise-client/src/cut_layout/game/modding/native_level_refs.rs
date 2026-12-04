@@ -75,7 +75,7 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.set_day_time(&lp.common.lv, 100);
-                game.enter_level(lp, Dim::End).unwrap();
+                game.set_root_dim(lp, Dim::End).unwrap();
                 assert_eq!(
                     lp.common.lv.clock(),
                     sunrise_gameplay_common::game::clocks::ClockId::END
@@ -92,7 +92,7 @@ mod tests {
                         .total(sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD),
                     100
                 );
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(
                     game.day_time(&lp.common.lv),
                     100,
@@ -104,7 +104,7 @@ mod tests {
                         .total(sunrise_gameplay_common::game::clocks::ClockId::END),
                     50
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(game.day_time(&lp.common.lv), 100);
             });
         });
@@ -412,9 +412,9 @@ mod tests {
                 );
                 // SetWorldSpawnCommand in another level: the world spawn moves there, and every
                 // level's handle reads it with that level.
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
                 assert!(nether.set_respawn_data(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -843,7 +843,7 @@ mod tests {
                     None,
                     "not opened yet"
                 );
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(
                     nether.height(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -859,7 +859,7 @@ mod tests {
                     Some((-64, 384)),
                     "parked level"
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
             });
         });
         with_client_game(|game| {
@@ -1570,8 +1570,8 @@ mod tests {
                 assert!(!game.chunk_set_forced(lp, chunk, true));
                 // Opened, then parked.
                 let back = lp.common.lv.dim();
-                game.enter_level(lp, other).unwrap();
-                game.enter_level(lp, back).unwrap();
+                game.set_root_dim(lp, other).unwrap();
+                game.set_root_dim(lp, back).unwrap();
                 assert_eq!(game.chunk_forced(lp, chunk), Some(false));
                 assert!(!game.chunk_loaded(lp, chunk));
                 assert!(game.chunk_set_forced(lp, chunk, true));
@@ -1644,8 +1644,8 @@ mod tests {
                     "not open yet"
                 );
                 let back = lp.common.lv.dim();
-                game.enter_level(lp, other).unwrap();
-                game.enter_level(lp, back).unwrap();
+                game.set_root_dim(lp, other).unwrap();
+                game.set_root_dim(lp, back).unwrap();
                 let mut expected = game
                     .server
                     .levels
@@ -1708,9 +1708,9 @@ mod tests {
                 } else {
                     Dim::Nether
                 };
-                game.enter_level(lp, other).unwrap();
+                game.set_root_dim(lp, other).unwrap();
                 let parked = game.level(lp, other.id()).unwrap();
-                game.enter_level(lp, here).unwrap();
+                game.set_root_dim(lp, here).unwrap();
                 let active = game.level(lp, here.id()).unwrap();
 
                 let mut expected_active = LegacyRandom::new(31);
@@ -2194,7 +2194,7 @@ mod tests {
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
                     [0, 64, 0]
                 ));
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let nether = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(!nether.has_water_ticket(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -2817,8 +2817,8 @@ mod tests {
                     Dim::Nether
                 };
                 let back = lp.common.lv.dim();
-                game.enter_level(lp, other).unwrap();
-                game.enter_level(lp, back).unwrap();
+                game.set_root_dim(lp, other).unwrap();
+                game.set_root_dim(lp, back).unwrap();
                 let parked = mod_api::LevelRef::new(level.epoch(), other.key());
                 let chunk = ChunkRef::new(parked, [2, 2]);
                 let owner = mod_api::TicketOwner::Block([32, 64, 32]);
@@ -2986,8 +2986,8 @@ mod tests {
                         Err(ChunkLoadError::Unloaded)
                     );
                     let back = lp.common.lv.dim();
-                    game.enter_level(lp, other).unwrap();
-                    game.enter_level(lp, back).unwrap();
+                    game.set_root_dim(lp, other).unwrap();
+                    game.set_root_dim(lp, back).unwrap();
                     HEARD.with_borrow_mut(Vec::clear);
                     let host: &mut dyn ServerHost =
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
@@ -3377,7 +3377,7 @@ mod tests {
                         mod_api::__private::game::ticket_controller_id,
                     )
                     .unwrap();
-                    game.enter_level(lp, second).unwrap();
+                    game.set_root_dim(lp, second).unwrap();
                     assert_eq!(calls.panicking.load(Ordering::Relaxed), 1);
                     assert_eq!(calls.healthy.load(Ordering::Relaxed), 2);
                     assert_eq!(
@@ -3416,8 +3416,8 @@ mod tests {
                     save.save_mod_tickets(&tickets, mod_api::__private::game::ticket_controller_id)
                         .unwrap();
                     let back = lp.common.lv.dim();
-                    game.enter_level(lp, other).unwrap();
-                    game.enter_level(lp, back).unwrap();
+                    game.set_root_dim(lp, other).unwrap();
+                    game.set_root_dim(lp, back).unwrap();
                     let parked = game
                         .server
                         .levels
@@ -3741,7 +3741,7 @@ pub(crate) mod environment_read_tests {
                         .as_deref(),
                     Some("minecraft:desert")
                 );
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(
                     overworld
                         .biome_at(
@@ -3752,7 +3752,7 @@ pub(crate) mod environment_read_tests {
                     Some("minecraft:desert"),
                     "parked level's cells"
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 let stale = LevelRef::new(
                     WorldEpoch::new(overworld.epoch().get() + 1),
                     overworld.dimension(),
@@ -3919,7 +3919,7 @@ pub(crate) mod environment_read_tests {
                     before,
                     (lp.common.lv.world.chunks.len(), lp.lv.streaming.pending())
                 );
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(
                     level.block_floor_height(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -3975,7 +3975,7 @@ pub(crate) mod environment_read_tests {
                 game.set_day_time(&lp.common.lv, 6000);
                 lp.common.lv.world.weather.rain_level = (0.0, 0.0);
                 lp.common.lv.world.weather.thunder_level = (0.0, 0.0);
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 assert_eq!(
                     nether.logical_height(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -4049,7 +4049,7 @@ pub(crate) mod environment_read_tests {
                     (0.0, 0.0),
                     "the parked snapshot is not rewritten"
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 game.set_day_time(&lp.common.lv, 6000);
                 assert_eq!(
                     nether.logical_height(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -4152,7 +4152,7 @@ pub(crate) mod environment_read_tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 let directory = game.options.resources.join("worldgen");
                 let terrain = VanillaTerrain::for_dimension(
                     TerrainResources {
@@ -4259,7 +4259,7 @@ pub(crate) mod environment_read_tests {
                     before,
                     (lp.common.lv.world.chunks.len(), lp.lv.streaming.pending())
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 let parked = nether
                     .find_closest_biome(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -4630,7 +4630,7 @@ pub(crate) mod environment_read_tests {
                 let dimension = input["dimension"].as_str().unwrap_or("minecraft:overworld");
                 let dim = Dim::from_id(dimension);
                 if lp.common.lv.dim() != dim {
-                    game.enter_level(lp, dim).unwrap();
+                    game.set_root_dim(lp, dim).unwrap();
                 }
                 let kind = input["kind"].as_str().unwrap();
                 match kind {

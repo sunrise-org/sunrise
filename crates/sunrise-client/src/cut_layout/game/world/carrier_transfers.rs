@@ -1169,7 +1169,7 @@ pub(crate) mod tests {
                 let chest = registry.default_state("minecraft:chest").unwrap();
 
                 // The transfer happens in the Nether, opened on demand.
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 assert_eq!(lp.common.lv.dim(), crate::game::Dim::Nether);
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
@@ -1195,7 +1195,7 @@ pub(crate) mod tests {
                 // The world reopens in the Overworld: recovery enters the
                 // Nether itself, replays there and returns.
                 lp.common.lv.world.carrier_fences.fail_flush = false;
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
                 assert_eq!(lp.common.lv.dim(), crate::game::Dim::Overworld);
                 // A fresh open holds no parked level: drop the Nether so

@@ -84,14 +84,14 @@ mod tests {
                     game.native_level_tick_pre(lp, home);
                     assert_eq!(*lp.common.lv.persist.uuids, uuids_before);
 
-                    game.enter_level(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
                     let nether = game.level(lp, "minecraft:the_nether").unwrap();
                     let uuids_before = lp.common.lv.persist.uuids.clone();
                     game.native_level_tick_pre(lp, nether);
                     assert_eq!(lp.common.lv.dim(), Dim::Nether);
                     assert_eq!(*lp.common.lv.persist.uuids, uuids_before);
 
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     use sunrise_sim::join_seq::Joined;
                     let join = lp.common.lv.entities.mobs[0].join_seq();
                     let taken = lp.common.lv.entities.mobs.extract(join).unwrap();

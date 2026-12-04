@@ -93,7 +93,7 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         let back = (lp.common.lv.dim() != Dim::Nether
             && !game.common.options.execution_role.is_client())
         .then_some(lp.common.lv.dim())
-        .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
+        .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok());
         assert_eq!(lp.common.lv.dim(), Dim::Nether);
         lp.common
             .lv
@@ -108,7 +108,7 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         if let Some(back) = back {
             let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, back).is_ok());
+                .filter(|_| game.set_root_dim(lp, back).is_ok());
         }
         for command in [
             "summon minecraft:armor_stand 0.5 2 0.5",
@@ -153,7 +153,7 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         let back = (lp.common.lv.dim() != Dim::Nether
             && !game.common.options.execution_role.is_client())
         .then_some(lp.common.lv.dim())
-        .filter(|_| game.enter_level(lp, Dim::Nether).is_ok());
+        .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok());
         assert_eq!(lp.common.lv.dim(), Dim::Nether);
         let stand = lp
             .common
@@ -225,7 +225,7 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         if let Some(back) = back {
             let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, back).is_ok());
+                .filter(|_| game.set_root_dim(lp, back).is_ok());
         }
     })
 }

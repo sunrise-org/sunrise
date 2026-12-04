@@ -23,7 +23,7 @@ mod nested_spawn_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 if park {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .unwrap();
                 }
                 let journal = Journal::default();
@@ -65,7 +65,7 @@ mod nested_spawn_tests {
                     .projectiles
                     .restore(pass, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
                 if park {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .unwrap();
                 }
                 let mut events = Vec::new();
@@ -81,7 +81,7 @@ mod nested_spawn_tests {
                     .sum();
                 assert_eq!(balance, 0, "impact exposure left an unmatched lifted pass");
                 if park {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .unwrap();
                 }
                 assert_eq!(

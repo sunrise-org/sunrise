@@ -39,7 +39,7 @@ fn natural_knot_owner_survives_active_parked_reset_and_retires_at_last_holder() 
         assert_eq!(game.natural_knot(lp, knot), Some(fence));
         assert_eq!(lp.common.lv.entities.knots[0].join, join);
 
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         let (nether_mob, nether_knot) = tie_player_mob(game, lp, fence);
         assert_ne!(
             knot, nether_knot,
@@ -55,7 +55,7 @@ fn natural_knot_owner_survives_active_parked_reset_and_retires_at_last_holder() 
                 );
             }
         }
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         assert_eq!(game.natural_knot(lp, knot), Some(fence));
         assert_eq!(lp.common.lv.entities.knots[0].join, join);
         assert!(game.detach_leash(lp, Target::Mob(second), false));
@@ -69,7 +69,7 @@ fn natural_knot_owner_survives_active_parked_reset_and_retires_at_last_holder() 
                 ..
             }
         ));
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         // The other canonical mutation is retargeting, not dropping the lead.
         assert!(game.set_leash(lp, Target::Mob(nether_mob), Holder::Player, None));
         assert_eq!(

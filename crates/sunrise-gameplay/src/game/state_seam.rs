@@ -51,20 +51,6 @@ impl LevelId {
     }
 
     #[inline(always)]
-    pub(super) fn restore_dimension(
-        self,
-        lp: &crate::game::server_side::ServerTurn,
-        game: &ServerGame<'_>,
-        legacy: Dim,
-    ) -> Dim {
-        if self.current(lp, game) {
-            self.dim
-        } else {
-            legacy
-        }
-    }
-
-    #[inline(always)]
     pub(super) fn view<'a>(
         self,
         lp: &'a crate::game::server_side::ServerTurn,

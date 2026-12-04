@@ -82,7 +82,7 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.server.world_root = root.path().to_owned();
-                game.enter_level(lp, dimension).unwrap();
+                game.set_root_dim(lp, dimension).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 lp.common
                     .lv

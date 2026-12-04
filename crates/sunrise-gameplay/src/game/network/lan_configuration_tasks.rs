@@ -1,6 +1,5 @@
 //! Dispatch each configuring connection on the server's ordinary tick.
 use super::Dim;
-use crate::game::server_side::levels::{EntryLeg, Return};
 use mod_api::{
     __private::{
         ConfigurationTaskOutcome, ConfigurationTaskRegistration, configuration_task_context,
@@ -283,26 +282,19 @@ impl crate::game::ServerGame<'_> {
                         position,
                         rotation,
                     };
-                    let origin = self.origin(lp);
-                    self.enter_returning_to(
-                        lp,
-                        origin,
-                        Return::Always,
-                        |g, lp| {
-                            g.enter_level(lp, Dim::from_id(dimension))
-                                .map(|()| EntryLeg::Scoped(()))
-                                .map_err(|e| e.to_string())
-                        },
-                        |_, lp, ()| {
-                            lp.lv
-                                .chunk_ticking
-                                .tickets
-                                .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
-                        },
-                    )?
-                    .map_err(|gone| {
-                        format!("could not return to {}: the level closed", gone.back.id())
-                    })?;
+                    let dim = Dim::from_id(dimension);
+                    self.ensure_level_open(lp, dim).map_err(|e| e.to_string())?;
+                    let parts = self
+                        .server
+                        .levels
+                        .0
+                        .parts_mut(lp, dim)
+                        .ok_or_else(|| format!("{} is not open", dim.id()))?;
+                    parts
+                        .server
+                        .chunk_ticking
+                        .tickets
+                        .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
                     return Ok(SpawnTask::Load(prepared));
                 }
                 SpawnTask::Find {
@@ -324,76 +316,61 @@ impl crate::game::ServerGame<'_> {
         if !self.spawn_level_current(level) {
             return Ok(self.prepare_overworld_spawn(level, rotation));
         }
-        let origin = self.origin(lp);
         let task = self
-            .enter_returning_to(
-                lp,
-                origin,
-                Return::Always,
-                |g, lp| {
-                    g.enter_level(lp, Dim::from_id(level.id))
-                        .map(|()| EntryLeg::Scoped(()))
-                        .map_err(|e| e.to_string())
-                },
-                |g, lp, ()| match task {
-                    SpawnTask::Find {
-                        level,
-                        suggestion,
-                        rotation,
-                        mut finder,
-                    } => match g.search_spawn(lp, suggestion, &mut finder) {
-                        Ok(feet) => {
-                            let prepared = PreparedSpawn {
-                                level,
-                                position: [feet.x, feet.y, feet.z],
-                                rotation,
-                            };
-                            lp.lv
-                                .chunk_ticking
-                                .tickets
-                                .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
-                            SpawnTask::Load(prepared)
-                        }
-                        Err(chunk) => {
-                            lp.lv
-                                .chunk_ticking
-                                .tickets
-                                .add_spawn(chunk, SpawnTicketKind::Search);
-                            SpawnTask::Find {
-                                level,
-                                suggestion,
-                                rotation,
-                                finder,
-                            }
-                        }
-                    },
-                    SpawnTask::Load(prepared) => {
-                        if spawn_area_full(
-                            &lp.common.lv.world,
-                            prepared.chunk(),
-                            PLAYER_SPAWN_RADIUS,
-                        ) {
-                            // Hand off the pending load range to a fresh Ready ticket.
-                            lp.lv
-                                .chunk_ticking
-                                .tickets
-                                .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
-                            SpawnTask::Ready(prepared)
-                        } else {
-                            SpawnTask::Load(prepared)
+            .run_in_level_opening(lp, Dim::from_id(level.id), |g, lp| match task {
+                SpawnTask::Find {
+                    level,
+                    suggestion,
+                    rotation,
+                    mut finder,
+                } => match g.search_spawn(lp, suggestion, &mut finder) {
+                    Ok(feet) => {
+                        let prepared = PreparedSpawn {
+                            level,
+                            position: [feet.x, feet.y, feet.z],
+                            rotation,
+                        };
+                        lp.lv
+                            .chunk_ticking
+                            .tickets
+                            .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
+                        SpawnTask::Load(prepared)
+                    }
+                    Err(chunk) => {
+                        lp.lv
+                            .chunk_ticking
+                            .tickets
+                            .add_spawn(chunk, SpawnTicketKind::Search);
+                        SpawnTask::Find {
+                            level,
+                            suggestion,
+                            rotation,
+                            finder,
                         }
                     }
-                    SpawnTask::Ready(prepared) => {
+                },
+                SpawnTask::Load(prepared) => {
+                    if spawn_area_full(&lp.common.lv.world, prepared.chunk(), PLAYER_SPAWN_RADIUS) {
+                        // Hand off the pending load range to a fresh Ready ticket.
                         lp.lv
                             .chunk_ticking
                             .tickets
                             .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
                         SpawnTask::Ready(prepared)
+                    } else {
+                        SpawnTask::Load(prepared)
                     }
-                    SpawnTask::Start(_) => unreachable!(),
-                },
-            )?
-            .map_err(|gone| format!("could not return to {}: the level closed", gone.back.id()))?;
+                }
+                SpawnTask::Ready(prepared) => {
+                    lp.lv
+                        .chunk_ticking
+                        .tickets
+                        .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
+                    SpawnTask::Ready(prepared)
+                }
+                SpawnTask::Start(_) => unreachable!(),
+            })
+            .map_err(|e| e.to_string())?;
         Ok(task)
     }
 

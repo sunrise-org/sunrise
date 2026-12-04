@@ -1431,7 +1431,7 @@ pub(in crate::game) mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.enter_level(lp, Dim::End).unwrap();
+                game.set_root_dim(lp, Dim::End).unwrap();
                 let platform = [END_SPAWN[0], END_SPAWN[1] - 2, END_SPAWN[2]];
                 let chunk = (platform[0] >> 4, platform[2] >> 4);
                 lp.common.lv.world.chunks.insert(

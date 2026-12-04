@@ -1291,7 +1291,7 @@ fn an_entity_moved_into_another_level_is_told_once_at_its_next_crossing() {
                     calls.lock().unwrap().is_empty(),
                     "the change of level is not told"
                 );
-                game.enter_level(lp, Nether).unwrap();
+                game.set_root_dim(lp, Nether).unwrap();
                 let moved = lp.common.lv.entities.dropped[0].core.id;
                 game.teleport_to(lp, Target::Item(moved), [24.5, 80.0, 8.5], None, true);
                 assert_eq!(

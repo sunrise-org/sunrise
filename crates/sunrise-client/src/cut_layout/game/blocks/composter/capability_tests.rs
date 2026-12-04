@@ -855,9 +855,9 @@ fn sided_composter_transactions_preserve_literal_chance_and_defer_all_effects() 
                     // after a first aborted insertion and a different seed in the level stream.
                     lp.common.lv.world.random.set_seed(0);
                     unrelated_world.set_seed(0);
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .unwrap();
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .unwrap();
                     assert!(game.level(lp, "minecraft:the_nether").is_some());
                     game.native_chunk_unload(lp, "minecraft:the_nether", [0, 0]);

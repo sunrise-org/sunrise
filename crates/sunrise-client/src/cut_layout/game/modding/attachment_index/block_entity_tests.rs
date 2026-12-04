@@ -104,7 +104,7 @@ fn block_entity_rows_follow_load_restore_replacement_and_chunk_unload_in_their_d
             assert!(aborted.is_err());
             let restored = index.lock().unwrap().snapshot(&key);
             assert_eq!(restored[0].entry.read(&VALUE), Ok(&7));
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let nether = game.attachment_indexes[&Dim::Nether].clone();
             let nether_level = game.level(lp, Dim::Nether.id()).unwrap();
             lp.common
@@ -129,7 +129,7 @@ fn block_entity_rows_follow_load_restore_replacement_and_chunk_unload_in_their_d
                     game.block_entity(lp, nether_level, [1, 64, 1]).unwrap()
                 )
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 2);
             // A replacement column omits q and installs a fresh instance at p.
             let (stale, removed) = lp.common.lv.world.block_entities.take(&p).unwrap();

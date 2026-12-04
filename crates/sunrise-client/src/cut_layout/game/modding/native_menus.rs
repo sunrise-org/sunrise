@@ -2613,7 +2613,7 @@ pub(crate) mod tests {
                                 .world
                                 .set(POS[0], POS[1], POS[2], stone)
                                 .unwrap();
-                            game.enter_level(lp, Dim::Nether).unwrap();
+                            game.set_root_dim(lp, Dim::Nether).unwrap();
                             lp.common
                                 .lv
                                 .world
@@ -2624,7 +2624,7 @@ pub(crate) mod tests {
                                 .world
                                 .set(POS[0], POS[1], POS[2], netherrack)
                                 .unwrap();
-                            game.enter_level(lp, Dim::Overworld).unwrap();
+                            game.set_root_dim(lp, Dim::Overworld).unwrap();
 
                             let player = game.player(lp, 123).unwrap();
                             let aborted: Result<(), mod_api::TransactionError<()>> =
@@ -2677,12 +2677,12 @@ pub(crate) mod tests {
                                     .menu
                                     .is_none()
                             );
-                            game.enter_level(lp, Dim::Nether).unwrap();
+                            game.set_root_dim(lp, Dim::Nether).unwrap();
                             assert_eq!(
                                 lp.common.lv.world.block(POS[0], POS[1], POS[2]),
                                 netherrack
                             );
-                            game.enter_level(lp, Dim::Overworld).unwrap();
+                            game.set_root_dim(lp, Dim::Overworld).unwrap();
 
                             let committed: Result<(), mod_api::TransactionError<()>> =
                                 (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
@@ -2739,12 +2739,12 @@ pub(crate) mod tests {
                                 .expect("committed cross-level open installed the menu")
                                 .window;
                             assert!((1..=100).contains(&live));
-                            game.enter_level(lp, Dim::Nether).unwrap();
+                            game.set_root_dim(lp, Dim::Nether).unwrap();
                             assert_eq!(
                                 lp.common.lv.world.block(POS[0], POS[1], POS[2]),
                                 gold_block
                             );
-                            game.enter_level(lp, Dim::Overworld).unwrap();
+                            game.set_root_dim(lp, Dim::Overworld).unwrap();
                         });
                     });
                 },

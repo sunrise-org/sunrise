@@ -456,8 +456,7 @@ impl ServerGame<'_> {
                 return Ok(Some(true));
             }
             // Open the destination before removing the entity.
-            game.enter_level(lp, destination)?;
-            game.enter_level(lp, source)?;
+            game.ensure_level_open(lp, destination)?;
             let cooldown = lp
                 .lv
                 .portal_states
@@ -498,9 +497,9 @@ impl ServerGame<'_> {
             }
             // ServerLevel.addDuringTeleport: a fresh add, not loaded from disk.
             super::persist::mark_fresh(&mut tag);
-            game.enter_level(lp, destination)?;
-            game.spawn_teleported_entity(lp, Self::chunk_of(to), tag.into(), Some(state));
-            game.enter_level(lp, source)?;
+            game.run_in_level_opening(lp, destination, |g, lp| {
+                g.spawn_teleported_entity(lp, Self::chunk_of(to), tag.into(), Some(state));
+            })?;
             Ok(Some(true))
         })
         .unwrap_or(Ok(Some(false)))
@@ -532,8 +531,7 @@ impl ServerGame<'_> {
                 return Ok(true);
             }
             // Open the destination before changing or removing any entity.
-            game.enter_level(lp, destination)?;
-            game.enter_level(lp, source)?;
+            game.ensure_level_open(lp, destination)?;
             if game.general_transfer_conflicts(lp, root, destination) {
                 return Err(
                     "a travelling general entity UUID is already in the destination".into(),
@@ -656,51 +654,56 @@ impl ServerGame<'_> {
             }
             game.extract_vehicle_rows_for_reconstruction(lp, tree);
             game.native_leaves_flush(lp);
-            game.enter_level(lp, destination)?;
-            // restoreFrom reloads saved state into fresh entities, rather than
-            // retaining navigation paths or goals from the old level.
-            let restored_objects = game
-                .restore_vehicle_tree_state(lp, tag, state)
-                .ok_or("could not restore vehicle tree")?;
-            // AbstractHorse.addPassenger snaps a reattached passenger to the
-            // new horse's getViewYRot(0) / getViewXRot(0). A fresh living
-            // entity's previous head yaw is still zero, before its first tick.
-            let new_root = restored_objects.root;
-            let mounts: Vec<_> = game
-                .mob_objects(lp)
-                .map(|m| (m.core.id, m.extra.mount))
-                .collect();
-            let restored = super::persist::vehicle_tree(new_root, &mounts);
-            let horses: Vec<_> = game
-                .mob_objects(lp)
-                .filter(|m| restored.contains(&m.core.id) && is_horse(m.species()))
-                .map(|m| (m.core.id, m.head_pitch))
-                .collect();
-            for (horse, pitch) in horses {
-                for id in game.mob_passenger_ids(lp, horse) {
-                    let Some(rider) = game.mob_object_mut(lp, id) else {
-                        continue;
-                    };
-                    rider.yaw = 0.0;
-                    rider.previous_yaw = 0.0;
-                    rider.head_pitch = pitch;
-                    rider.previous_head_pitch = pitch;
-                }
-            }
-            for (conn, at, rotation, mount) in players {
-                game.server
-                    .level_teleports
-                    .push(super::server_travel::LevelTeleport {
-                        conn,
-                        dim: destination,
-                        at,
-                        rotation: Some(rotation),
-                        motion,
-                        vehicle: restored_objects.by_source.get(&mount).copied(),
-                    });
-            }
-            game.native_joins_flush(lp, false, 0);
-            game.enter_level(lp, source)?;
+            game.run_in_level_opening(
+                lp,
+                destination,
+                |g, lp| -> sunrise_game_data::Result<()> {
+                    // restoreFrom reloads saved state into fresh entities, rather than
+                    // retaining navigation paths or goals from the old level.
+                    let restored_objects = g
+                        .restore_vehicle_tree_state(lp, tag, state)
+                        .ok_or("could not restore vehicle tree")?;
+                    // AbstractHorse.addPassenger snaps a reattached passenger to the
+                    // new horse's getViewYRot(0) / getViewXRot(0). A fresh living
+                    // entity's previous head yaw is still zero, before its first tick.
+                    let new_root = restored_objects.root;
+                    let mounts: Vec<_> = g
+                        .mob_objects(lp)
+                        .map(|m| (m.core.id, m.extra.mount))
+                        .collect();
+                    let restored = super::persist::vehicle_tree(new_root, &mounts);
+                    let horses: Vec<_> = g
+                        .mob_objects(lp)
+                        .filter(|m| restored.contains(&m.core.id) && is_horse(m.species()))
+                        .map(|m| (m.core.id, m.head_pitch))
+                        .collect();
+                    for (horse, pitch) in horses {
+                        for id in g.mob_passenger_ids(lp, horse) {
+                            let Some(rider) = g.mob_object_mut(lp, id) else {
+                                continue;
+                            };
+                            rider.yaw = 0.0;
+                            rider.previous_yaw = 0.0;
+                            rider.head_pitch = pitch;
+                            rider.previous_head_pitch = pitch;
+                        }
+                    }
+                    for (conn, at, rotation, mount) in players {
+                        g.server
+                            .level_teleports
+                            .push(super::server_travel::LevelTeleport {
+                                conn,
+                                dim: destination,
+                                at,
+                                rotation: Some(rotation),
+                                motion,
+                                vehicle: restored_objects.by_source.get(&mount).copied(),
+                            });
+                    }
+                    g.native_joins_flush(lp, false, 0);
+                    Ok(())
+                },
+            )??;
             Ok(true)
         })
         .unwrap_or(Ok(false))

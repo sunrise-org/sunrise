@@ -265,10 +265,10 @@ mod attachment_membership_tests {
                     .mobs
                     .update(0, |mob| mob.removed = true);
                 check(game, lp);
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 check(game, lp);
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
                 let holder = mod_api::Holder::Entity(999);
                 game.entity_initialization.active = Some(

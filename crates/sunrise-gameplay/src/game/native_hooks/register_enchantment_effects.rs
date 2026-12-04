@@ -223,7 +223,7 @@ mod tests {
                     game.with_turn(|game, lp| {
                         let root = tempfile::tempdir().unwrap();
                         game.server.world_root = root.path().to_owned();
-                        game.enter_level(lp, Dim::Overworld).unwrap();
+                        game.set_root_dim(lp, Dim::Overworld).unwrap();
                         // A mod reaches an entity only in an accessible section.
                         lp.common
                             .lv

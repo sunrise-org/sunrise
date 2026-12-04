@@ -18,7 +18,7 @@ use super::{
 };
 #[cfg(any())]
 use crate::game::client_side::integrated_client::Integrated;
-use crate::game::server_side::levels::{EntryLeg, LevelGone, Return};
+use crate::game::server_side::levels::{LevelId, NotEntered};
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::mpsc::channel;
 #[cfg(test)]
@@ -620,29 +620,24 @@ impl crate::game::ServerGame<'_> {
             let conn = g.conn;
             // Commands.performCommand runs in the player's level.
             let (back, theirs) = (lp.common.lv.dim(), super::Dim::from_id(&g.dimension));
-            let origin = self.origin(lp);
-            let mut run = |game: &mut Self,
-                           lp: &mut crate::game::server_side::ServerTurn,
-                           entered: bool| {
-                if entered
-                    && let Some((lines, ran)) = game.with_player_swap(lp, conn, back, |game, lp| {
-                        let command = command.strip_prefix('/').unwrap_or(command).to_owned();
-                        game.recording_command_outcome(lp, |game, lp| {
-                            game.as_console(lp, |g, lp| {
-                                g.server.chat_capture = Some(Vec::new());
-                                // A command a native mod registered goes to the mods
-                                // first, as the owner's own chat does (the console is
-                                // level 4, so every registered usage is allowed).
-                                if g.perform_native_command(lp, conn, 4, command.trim(), false)
-                                    .is_none()
-                                {
-                                    g.run_command(lp, &command);
-                                }
-                                g.server.chat_capture.take().unwrap_or_default()
-                            })
+            let mut run = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+                if let Some((lines, ran)) = game.with_player_swap(lp, conn, back, |game, lp| {
+                    let command = command.strip_prefix('/').unwrap_or(command).to_owned();
+                    game.recording_command_outcome(lp, |game, lp| {
+                        game.as_console(lp, |g, lp| {
+                            g.server.chat_capture = Some(Vec::new());
+                            // A command a native mod registered goes to the mods
+                            // first, as the owner's own chat does (the console is
+                            // level 4, so every registered usage is allowed).
+                            if g.perform_native_command(lp, conn, 4, command.trim(), false)
+                                .is_none()
+                            {
+                                g.run_command(lp, &command);
+                            }
+                            g.server.chat_capture.take().unwrap_or_default()
                         })
                     })
-                {
+                }) {
                     outcome = ran;
                     if let Some(host) = game.server.lan.as_mut() {
                         host.hub.sync_all_effects(
@@ -677,12 +672,9 @@ impl crate::game::ServerGame<'_> {
                 }
             };
             if theirs == back {
-                run(self, lp, true);
-            } else {
-                let _ = self.returning_to(lp, origin, Return::Always, |g, lp| {
-                    let entered = g.enter_level(lp, theirs).is_ok();
-                    run(g, lp, entered);
-                });
+                run(self, lp);
+            } else if let Err(e) = self.run_in_level_opening(lp, theirs, |g, lp| run(g, lp)) {
+                log::error!("could not open {}: {e}", theirs.id());
             }
         }
         (out, outcome)
@@ -713,42 +705,32 @@ impl crate::game::ServerGame<'_> {
             .ok_or_else(|| "owner player is not present in the world".to_owned())?;
         let conn = guest.conn;
         let (back, theirs) = (lp.common.lv.dim(), super::Dim::from_id(&guest.dimension));
-        let origin = self.origin(lp);
         if theirs == back {
             return self
                 .with_player_swap(lp, conn, back, f)
                 .ok_or_else(|| "owner player guest turn unavailable".to_owned());
         }
-        let (Ok(out) | Err(LevelGone { value: out, .. })) = self.enter_returning_to(
-            lp,
-            origin,
-            Return::Always,
-            |g, lp| {
-                g.enter_level(lp, theirs)
-                    .map(|()| EntryLeg::Scoped(()))
-                    .map_err(|e| e.to_string())
-            },
-            |g, lp, ()| g.with_player_swap(lp, conn, back, f),
-        )?;
-        out.ok_or_else(|| "owner player guest turn unavailable".to_owned())
+        self.run_in_level_opening(lp, theirs, |g, lp| g.with_player_swap(lp, conn, back, f))
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "owner player guest turn unavailable".to_owned())
     }
 
-    /// Run `f` with the owner's level in place (the server holds one per
-    /// dimension), then put back the level that was.
+    /// Run `f` in a scope of the owner's level, which is never opened; one that cannot be entered refuses.
     pub(in crate::game::server_side) fn in_owner_level<T>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
-    ) -> T {
+    ) -> std::result::Result<T, NotEntered> {
         let owner = self.server.serving.as_ref().map(|s| s.owner);
         let dim = self.server.lan.as_ref().and_then(|h| {
             let g = h.hub.guests.iter().find(|g| Some(g.uuid) == owner)?;
             Some(super::Dim::from_id(&g.dimension))
         });
-        match dim {
-            Some(d) => self.in_dim_or_here(lp, d, f),
-            None => f(self, lp),
-        }
+        let Some(dim) = dim.filter(|dim| *dim != lp.common.lv.dim()) else {
+            return Ok(f(self, lp));
+        };
+        let id = LevelId::loaded(lp, self, dim).ok_or(NotEntered::Stale)?;
+        self.run_in_level(lp, id, f)
     }
 
     /// The window's requests, between two ticks.

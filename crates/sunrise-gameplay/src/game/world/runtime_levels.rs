@@ -1077,10 +1077,8 @@ impl crate::game::ServerGame<'_> {
         if self.level_has_players(lp, dim) {
             return Err("a player came in".into());
         }
-        // The level in place is parked by leaving it; the Overworld is always there to enter.
-        let back = lp.common.lv.dim();
         if lp.common.lv.dim() == dim {
-            self.enter_level(lp, Dim::Overworld)?;
+            return Err(CloseFailure::Busy);
         }
         let mut retired = Ok(());
         let mut unpublished = false;
@@ -1092,13 +1090,7 @@ impl crate::game::ServerGame<'_> {
             match closed {
                 Ok(()) => {}
                 Err(why @ CloseFailure::Closed(_)) => retired = Err(why),
-                Err(why @ (CloseFailure::Open(_) | CloseFailure::Busy)) => {
-                    // The level stays as it was, and in place if it was.
-                    if lp.common.lv.dim() != back {
-                        self.enter_level(lp, back)?;
-                    }
-                    return Err(why);
-                }
+                Err(why @ (CloseFailure::Open(_) | CloseFailure::Busy)) => return Err(why),
             }
         }
         // Closed either way: the level leaves every table, and a save that did not retire is reported.

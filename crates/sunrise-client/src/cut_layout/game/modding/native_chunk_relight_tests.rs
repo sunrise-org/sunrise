@@ -153,7 +153,7 @@ fn parked_level_relights_on_the_owning_dimension() {
         roofed(game, lp);
         let overworld = game.level(lp, "minecraft:overworld").unwrap();
         lp.common.lv.world.dirty_light.clear();
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         lp.common.lv.world.dirty_light.clear();
 
         assert_eq!(overworld.relight_chunks(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, &[[100, 100]]), Ok(9));
@@ -236,7 +236,7 @@ fn parked_chunk_resend_checks_sent_watchers_on_owning_dimension() {
                 g.center = Some((100, 100));
                 g.set_address(sunrise_sim::lan::conn::MEMORY_ADDRESS);
             });
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
 
             let chunk = mod_api::__private::game::chunk_ref(overworld, [100, 100]);
             assert_eq!(

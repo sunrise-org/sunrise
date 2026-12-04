@@ -580,82 +580,115 @@ impl crate::game::ServerGame<'_> {
             })
             .map(|g| g.conn)
             .collect();
-        let mut active_level = None;
-        let mut collision = None;
-        for conn in conns {
-            let Some(dim) = self
-                .server
-                .lan
-                .as_ref()
-                .and_then(|host| host.hub.guest(conn))
-                .map(|g| Dim::from_id(&g.dimension))
-            else {
-                continue;
-            };
-            if !across_levels && dim != lp.common.lv.dim() {
-                continue;
-            }
-            if active_level != Some(dim) {
-                if across_levels {
-                    if active_level.is_some() {
-                        let sample = sunrise_level::spans::SpanTotal::start_wall();
-                        self.finish_guest_connection_level(lp);
-                        spans.sync.add_wall_sample(sample);
-                        drop(collision.take());
+        if !across_levels {
+            let mut active = false;
+            for conn in conns {
+                let Some(dim) = self
+                    .server
+                    .lan
+                    .as_ref()
+                    .and_then(|host| host.hub.guest(conn))
+                    .map(|g| Dim::from_id(&g.dimension))
+                else {
+                    continue;
+                };
+                if dim != lp.common.lv.dim() {
+                    continue;
+                }
+                if !active {
+                    active = true;
+                    // Most players aren't in any of the columns items reach.
+                    self.server.pickup_columns = Some(Default::default());
+                    if self.server.lan.as_ref().is_some_and(|h| {
+                        h.hub.guests.iter().any(|g| {
+                            self.server
+                                .players
+                                .get(g.player)
+                                .is_some_and(|p| p.common.hook.is_some())
+                        })
+                    }) {
+                        self.refresh_hook_targets();
                     }
-                    if lp.common.lv.dim() != dim {
-                        self.enter_level(lp, dim)?;
-                    }
-                    collision = Some((
-                        self.placed_moving_colliders(lp),
-                        self.common.collision_parts(&lp.common),
-                    ));
                 }
-                active_level = Some(dim);
-                // Most players aren't in any of the columns items reach.
-                self.server.pickup_columns = Some(Default::default());
-                if self.server.lan.as_ref().is_some_and(|h| {
-                    h.hub.guests.iter().any(|g| {
-                        self.server
-                            .players
-                            .get(g.player)
-                            .is_some_and(|p| p.common.hook.is_some())
-                    })
-                }) {
-                    self.refresh_hook_targets();
-                }
-            }
-            if let Some((colliders, _parts)) = &collision {
-                let sample = sunrise_level::spans::SpanTotal::start_wall();
-                sunrise_world::moving_colliders::in_level(colliders.clone(), || {
-                    sunrise_sim::block_contact::in_level(self.common.tick, Some(dim.id()), || {
-                        self.tick_guest_connection(lp, conn);
-                    });
-                });
-                self.drain_entity_inside(lp);
-                spans.sim.add_wall_sample(sample);
-                if let Some(host) = self.server.lan.as_mut() {
-                    let sample = sunrise_level::spans::SpanTotal::start_wall();
-                    host.hub.sync_guest_after_tick(
-                        conn,
-                        &mut ServerPlayers::new(
-                            &mut self.server.players,
-                            &mut lp.common.pl,
-                            &mut lp.pl,
-                        ),
-                    );
-                    spans.sync.add_wall_sample(sample);
-                }
-            } else {
                 let sample = sunrise_level::spans::SpanTotal::start_wall();
                 self.tick_guest_connection(lp, conn);
                 spans.sim.add_wall_sample(sample);
             }
+            return Ok(());
         }
-        if across_levels && active_level.is_some() {
-            let sample = sunrise_level::spans::SpanTotal::start_wall();
-            self.finish_guest_connection_level(lp);
-            spans.sync.add_wall_sample(sample);
+        let mut i = 0;
+        while i < conns.len() {
+            let Some(dim) = self
+                .server
+                .lan
+                .as_ref()
+                .and_then(|host| host.hub.guest(conns[i]))
+                .map(|g| Dim::from_id(&g.dimension))
+            else {
+                i += 1;
+                continue;
+            };
+            let id = crate::game::server_side::levels::LevelId::loaded(lp, self, dim)
+                .ok_or(crate::game::server_side::levels::NotEntered::Stale)?;
+            self.run_in_level(lp, id, |g, lp| {
+                let collision = (
+                    g.placed_moving_colliders(lp),
+                    g.common.collision_parts(&lp.common),
+                );
+                // Most players aren't in any of the columns items reach.
+                g.server.pickup_columns = Some(Default::default());
+                if g.server.lan.as_ref().is_some_and(|h| {
+                    h.hub.guests.iter().any(|guest| {
+                        g.server
+                            .players
+                            .get(guest.player)
+                            .is_some_and(|p| p.common.hook.is_some())
+                    })
+                }) {
+                    g.refresh_hook_targets();
+                }
+                while i < conns.len() {
+                    let conn = conns[i];
+                    let Some(guest_dim) = g
+                        .server
+                        .lan
+                        .as_ref()
+                        .and_then(|host| host.hub.guest(conn))
+                        .map(|guest| Dim::from_id(&guest.dimension))
+                    else {
+                        i += 1;
+                        continue;
+                    };
+                    if guest_dim != dim {
+                        break;
+                    }
+                    i += 1;
+                    let sample = sunrise_level::spans::SpanTotal::start_wall();
+                    sunrise_world::moving_colliders::in_level(collision.0.clone(), || {
+                        sunrise_sim::block_contact::in_level(g.common.tick, Some(dim.id()), || {
+                            g.tick_guest_connection(lp, conn);
+                        });
+                    });
+                    g.drain_entity_inside(lp);
+                    spans.sim.add_wall_sample(sample);
+                    if let Some(host) = g.server.lan.as_mut() {
+                        let sample = sunrise_level::spans::SpanTotal::start_wall();
+                        host.hub.sync_guest_after_tick(
+                            conn,
+                            &mut ServerPlayers::new(
+                                &mut g.server.players,
+                                &mut lp.common.pl,
+                                &mut lp.pl,
+                            ),
+                        );
+                        spans.sync.add_wall_sample(sample);
+                    }
+                }
+                let sample = sunrise_level::spans::SpanTotal::start_wall();
+                g.finish_guest_connection_level(lp);
+                spans.sync.add_wall_sample(sample);
+                drop(collision);
+            })?;
         }
         Ok(())
     }

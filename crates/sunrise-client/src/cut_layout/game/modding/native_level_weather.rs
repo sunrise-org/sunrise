@@ -70,8 +70,8 @@ mod tests {
                             (-9, -37, -37, true, true)
                         );
 
-                        game.enter_level(lp, Dim::Nether).unwrap();
-                        game.enter_level(lp, Dim::Overworld).unwrap();
+                        game.set_root_dim(lp, Dim::Nether).unwrap();
+                        game.set_root_dim(lp, Dim::Overworld).unwrap();
                         assert_eq!(
                             parameters(&game.level_data.weather),
                             (-9, -37, -37, true, true)
@@ -177,7 +177,7 @@ mod tests {
                         );
 
                         let wet_dim = Dim::extra(wet_id).unwrap();
-                        game.enter_level(lp, wet_dim).unwrap();
+                        game.set_root_dim(lp, wet_dim).unwrap();
                         assert!(game.can_have_weather(lp));
                         let w = &lp.common.lv.world.weather;
                         assert_eq!(
@@ -201,7 +201,7 @@ mod tests {
                             Some((0.75, 0.1875))
                         );
 
-                        game.enter_level(lp, Dim::Overworld).unwrap();
+                        game.set_root_dim(lp, Dim::Overworld).unwrap();
                         let w = &lp.common.lv.world.weather;
                         assert_eq!((w.rain_level, w.thunder_level), ((0.25, 0.25), (0.5, 0.5)));
                         assert_eq!(
@@ -288,8 +288,8 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.enter_level(lp, Dim::Nether).unwrap();
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     let nether = game.level(lp, "minecraft:the_nether").unwrap();
                     let weather = &mut game.level_data.weather;
                     weather.clear_time = 7;

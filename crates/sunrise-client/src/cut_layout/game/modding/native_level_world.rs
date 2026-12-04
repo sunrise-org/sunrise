@@ -76,7 +76,7 @@ mod tests {
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(overworld.dimension_shape(host), Some(expected));
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 lp.common.lv.world.shape = LevelShape::new(0, 256, 128, false, true).unwrap();
                 let nether = game.level(lp, "minecraft:the_nether").unwrap();
                 let host: &dyn Host =
@@ -560,8 +560,8 @@ mod tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let back = lp.common.lv.dim();
-                    game.enter_level(lp, super::Dim::End).unwrap();
-                    game.enter_level(lp, back).unwrap();
+                    game.set_root_dim(lp, super::Dim::End).unwrap();
+                    game.set_root_dim(lp, back).unwrap();
                     let overworld = game.level(lp, super::Dim::Overworld.id()).unwrap();
                     let end = game.level(lp, super::Dim::End.id()).unwrap();
                     let host: &mut dyn ServerHost =

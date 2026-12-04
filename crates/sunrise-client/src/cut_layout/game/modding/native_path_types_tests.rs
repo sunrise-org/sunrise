@@ -205,7 +205,7 @@ fn a_block_part_reads_a_block_entity_through_its_owning_level() {
             // the level host answers from that level's block entity, not a fixed one.
             let scratch = tempfile::tempdir().unwrap();
             game.server.world_root = scratch.path().to_path_buf();
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             lp.common.lv.world.chunks.insert(
                 (0, 0),

@@ -21,9 +21,9 @@ pub(crate) fn in_two_levels(lines: &[(&str, &str, &[u32])]) {
         || {
             super::super::native_guest_turn_tests::with_resident_guests(|game| {
                 game.with_turn(|game, lp| {
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 game.build_registries();
                 game.register_native_commands(lp);
                 game.ui.registries.permission = 4;

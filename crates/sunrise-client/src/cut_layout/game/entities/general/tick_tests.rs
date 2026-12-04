@@ -788,7 +788,7 @@ fn a_parked_level_holds_the_counter_until_it_returns() {
     with_counter(|game, l| {
         game.with_turn(|game, lp| {
             let id = seeded_row(game, lp, [1, 2, 3, 4], 41);
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             for _ in 0..10 {
                 tick(game, lp);
@@ -797,7 +797,7 @@ fn a_parked_level_holds_the_counter_until_it_returns() {
             // The row's counter reads through its own level's routing, so read it
             // once its level is back in place: ten parked ticks left it, and the
             // first tick after the return takes it.
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                 .unwrap();
             assert_eq!(
                 counter(game, lp, id),

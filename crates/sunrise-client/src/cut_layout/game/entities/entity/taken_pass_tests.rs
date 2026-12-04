@@ -145,7 +145,7 @@ impl LifecycleFixture {
                         "selected versus unselected chunk unload"
                     );
                 }
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 assert!(
                     ids(game, lp).is_empty(),
@@ -156,13 +156,13 @@ impl LifecycleFixture {
                 let parked_ids = if singleton { vec![201] } else { vec![201, 202] };
                 (self.seed)(game, lp, parked);
                 assert_eq!(ids(game, lp), parked_ids);
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
                 assert_eq!(ids(game, lp), active, "active owner restore");
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 assert_eq!(ids(game, lp), parked_ids, "parked owner restore");
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
                 assert_eq!(ids(game, lp), active, "second active restore");
                 if let Some(_remote) = self.remote {

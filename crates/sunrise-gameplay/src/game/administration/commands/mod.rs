@@ -313,7 +313,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         let dim = self.resident_target_dimension(lp, t)?;
         let id = LevelId::loaded(lp, self, dim)?;
-        self.in_level(lp, id, f).ran()
+        self.run_in_level(lp, id, f).ok()
     }
     /// EntityArgument.getEntities / getPlayers / getEntity / getPlayer.
     pub(in crate::game) fn entities(
@@ -1580,15 +1580,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
     ) -> R<i32> {
-        let here = lp.common.lv.dim();
-        let result = match self.returning(lp, |g, lp| g.clone_levels(lp, ctx)) {
-            Ok(result) => result,
-            Err(_) => {
-                log::error!("/clone could not return to {}", here.id());
-                return Err(err("commands.clone.failed", &[]));
-            }
-        };
-        let count = result?;
+        let count = self.clone_levels(lp, ctx)?;
         self.feedback(lp, Text::tr("commands.clone.success", &[&count]));
         Ok(count)
     }
@@ -1602,28 +1594,26 @@ impl crate::game::ServerGame<'_> {
         source_level: Dim,
         p: [i32; 3],
     ) -> R<()> {
-        match dim {
-            Some(dim) => self.clone_enter(lp, dim)?,
-            None => {
-                self.clone_enter(lp, here)?;
-                if source_level != lp.common.lv.dim() {
-                    return Err(err("argument.pos.unloaded", &[]));
-                }
+        let dim = match dim {
+            Some(dim) => dim,
+            None if source_level == here => here,
+            None => return Err(err("argument.pos.unloaded", &[])),
+        };
+        self.in_clone_level(lp, dim, |_, lp| {
+            if !lp
+                .common
+                .lv
+                .world
+                .chunks
+                .contains_key(&(p[0] >> 4, p[2] >> 4))
+            {
+                return Err(err("argument.pos.unloaded", &[]));
             }
-        }
-        if !lp
-            .common
-            .lv
-            .world
-            .chunks
-            .contains_key(&(p[0] >> 4, p[2] >> 4))
-        {
-            return Err(err("argument.pos.unloaded", &[]));
-        }
-        if p[1] < lp.common.lv.world.shape.min_y || p[1] >= lp.common.lv.world.shape.max_y() {
-            return Err(err("argument.pos.outofworld", &[]));
-        }
-        Ok(())
+            if p[1] < lp.common.lv.world.shape.min_y || p[1] >= lp.common.lv.world.shape.max_y() {
+                return Err(err("argument.pos.outofworld", &[]));
+            }
+            Ok(())
+        })
     }
     /// `DimensionArgument.getDimension`: a built-in dimension, or
     /// `argument.dimension.invalid`; None when the argument is absent.
@@ -1643,22 +1633,20 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(Some(Dim::from_id(id)))
     }
-    /// Put `dim`'s level in place for the clone, or fail it when it cannot be.
-    pub(in crate::game) fn clone_enter(
+    /// Run `f` in a scope of `dim`'s level, opening it when closed; a level that cannot be entered fails the clone.
+    pub(in crate::game) fn in_clone_level<T>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
-    ) -> R<()> {
-        if lp.common.lv.dim() != dim
-            && !self.common.options.execution_role.is_client()
-            && let Err(e) = self.enter_level(lp, dim)
-        {
-            log::error!("could not open {}: {e}", dim.id());
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R<T>,
+    ) -> R<T> {
+        match self.run_in_level_opening(lp, dim, f) {
+            Ok(result) => result,
+            Err(e) => {
+                log::error!("could not open {}: {e}", dim.id());
+                Err(err("commands.clone.failed", &[]))
+            }
         }
-        if lp.common.lv.dim() != dim {
-            return Err(err("commands.clone.failed", &[]));
-        }
-        Ok(())
     }
     /// AdvancementCommands.perform / performCriterion.
     pub(in crate::game::server_side) fn cmd_advancement(

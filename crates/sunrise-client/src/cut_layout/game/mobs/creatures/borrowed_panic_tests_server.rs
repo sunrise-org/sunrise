@@ -68,7 +68,7 @@ pub(crate) fn breathing_tick(meddle: bool) -> (Vec<i32>, i32, i32) {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.server.world_root = scratch.0.clone();
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     game.options.dedicated = Some(Vec::new());
                     lp.common
                         .lv
@@ -128,7 +128,7 @@ fn retained_breathing_tail() {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.server.world_root = scratch.0.clone();
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     game.options.dedicated = Some(Vec::new());
                     lp.common
                         .lv
@@ -277,7 +277,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
         fixture_game(output, |game| {
             game.with_turn(|game, lp| {
             game.server.world_root = scratch.path().to_path_buf();
-            game.enter_level(lp, dim).unwrap();
+            game.set_root_dim(lp, dim).unwrap();
             game.options.dedicated = Some(Vec::new());
             if output != Output::Quiet {
                 game.load_server_loot();
@@ -713,7 +713,7 @@ pub(crate) fn with_consumer_game(
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.server.world_root = scratch.path().to_path_buf();
-                game.enter_level(lp, dim).unwrap();
+                game.set_root_dim(lp, dim).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 game.load_server_loot();
                 lp.common

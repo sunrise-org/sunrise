@@ -107,9 +107,9 @@ mod tests {
                         .unwrap();
                         assert_eq!(visits, 1);
                         // Open and park the Nether; parked loaded server dimensions share registryAccess.
-                        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                             .unwrap();
-                        game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                        game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                             .unwrap();
                         let parked = LevelRef::new(level.epoch(), DimensionKey::NETHER);
                         assert_eq!(

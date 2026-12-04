@@ -197,7 +197,7 @@ fn enchant_power_query_reads_the_named_server_level_and_refuses_cycles() {
                     (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
+                    .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok()),
                     Some(Dim::Overworld)
                 );
                 lp.common

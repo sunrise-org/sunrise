@@ -255,7 +255,7 @@ fn finish_trip(
             .as_ref()
             .and_then(|search| search.waiting_for);
         if lp.common.lv.dim() != target_dim {
-            game.enter_level(lp, target_dim).unwrap();
+            game.set_root_dim(lp, target_dim).unwrap();
         }
         light(
             game,
@@ -283,7 +283,7 @@ fn finish_trip(
             ))
             .collect::<Vec<_>>()
     );
-    game.enter_level(lp, home).unwrap();
+    game.set_root_dim(lp, home).unwrap();
 }
 
 #[test]
@@ -391,7 +391,7 @@ fn prepare_end_exit(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     credits: bool,
 ) {
-    game.enter_level(lp, Dim::End).unwrap();
+    game.set_root_dim(lp, Dim::End).unwrap();
     lp.lv
         .streaming
         .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
@@ -708,11 +708,27 @@ fn a_failed_cross_level_trip_closes_the_retired_client_window() {
                 if via_portal {
                     game.start_server_trip(lp, CONN, Dim::Nether, None);
                 } else {
-                    run_as_player(
-                        game,
-                        lp, ExecutionRole::DedicatedServer,
-                        "execute in minecraft:the_nether run tp @s 8.5 70 8.5",
+                    assert!(!game.run_guest_command(
+                        lp,
+                        GuestCommand {
+                            conn: CONN,
+                            command: "execute in minecraft:the_nether run tp @s 8.5 70 8.5".into(),
+                            permission: 4,
+                            integrated: false,
+                            quiet: false,
+                        }
+                    ));
+                    game.server.level_teleports.push(
+                        sunrise_gameplay::game::server_side::server_travel::LevelTeleport {
+                            conn: CONN,
+                            dim: Dim::Nether,
+                            at: [8.5, 70.0, 8.5],
+                            rotation: None,
+                            motion: sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
+                            vehicle: None,
+                        },
                     );
+                    game.run_level_teleports(lp);
                 }
                 let mut windows = Vec::new();
                 for packet in rx.try_iter() {
@@ -922,7 +938,7 @@ fn player_tick_count_survives_teleports_and_deferred_arrivals() {
                 Some(17)
             );
 
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             game.as_player(lp, CONN, |_game, lp| {
                 lp.common.pl.player.as_mut().unwrap().health.tick_count = 29;
             })
@@ -970,7 +986,7 @@ fn ordinary_end_exit_with_configured_respawn_keeps_player_tick_count() {
             .unwrap();
             prepare_end_exit(game, lp, true);
             game.handle_server_portal(lp, CONN);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             place_anchor(game, lp, [8, 70, 8]);
             finish_trip(game, lp, Dim::Nether);
             assert_eq!(
@@ -1244,7 +1260,7 @@ fn credits_configured_respawn_keeps_permanent_player_attributes() {
             prepare_end_exit(game, lp, false);
             game.handle_server_portal(lp, CONN);
             game.guest_respawn(lp, CONN);
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             place_anchor(game, lp, [8, 70, 8]);
             finish_trip(game, lp, Dim::Nether);
             let step_height = game

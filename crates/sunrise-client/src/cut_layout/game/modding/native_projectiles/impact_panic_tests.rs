@@ -85,7 +85,7 @@ fn shoot_listener_panic_after_admission_preserves_owned_rows() {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.enter_level(lp, dimension).unwrap();
+                    game.set_root_dim(lp, dimension).unwrap();
                     game.options.dedicated = Some(Vec::new());
                     lp.common
                         .lv
@@ -215,7 +215,7 @@ fn normal_dispatch_returns_the_owned_pass_for_explicit_restore() {
     ] {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                game.enter_level(lp, dimension).unwrap();
+                game.set_root_dim(lp, dimension).unwrap();
                 let journal = Journal::default();
                 let owner = Owner {
                     dimension: lp.common.lv.dim().key(),

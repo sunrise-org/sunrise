@@ -167,7 +167,7 @@ fn stale_and_other_levels_are_refused_by_name() {
                 ),
                 Err(PlaceFeatureRefusal::Stale)
             );
-            game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             assert_eq!(
                 overworld.place_feature(

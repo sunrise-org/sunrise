@@ -155,7 +155,7 @@ fn query_snapshot_dimension_and_stale_writes() {
                 ),
                 [11]
             );
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert!(
                 values(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -188,7 +188,7 @@ fn query_snapshot_dimension_and_stale_writes() {
                 ),
                 [20]
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(
                 values(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

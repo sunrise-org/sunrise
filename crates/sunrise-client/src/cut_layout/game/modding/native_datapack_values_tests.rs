@@ -667,7 +667,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 lp.common.pl.player = saved_player;
                 // Parked server dimension entities are checked lazily too.
                 let back = lp.common.lv.dim();
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 lp.common.lv
                     .entities
                     .armor_stands
@@ -676,7 +676,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                         Vec3::new(16.5, 65.0, 16.5),
                         0.0,
                     ));
-                game.enter_level(lp, back).unwrap();
+                game.set_root_dim(lp, back).unwrap();
                 let parked_nether = LevelRef::new(level.epoch(), Dim::Nether.key());
                 assert_eq!(
                     unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, parked_nether, [16, 65, 16]),

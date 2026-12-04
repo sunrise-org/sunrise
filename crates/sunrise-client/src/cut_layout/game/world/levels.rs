@@ -541,8 +541,9 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             let mut resources = None;
             let mut game = open_game(&mut resources, &root, home.path(), &world);
-            game.with_turn(|_game, lp| {
-                assert_eq!(lp.common.lv.dim(), Dim::Nether);
+            game.with_turn(|game, lp| {
+                assert_eq!(lp.common.lv.dim(), Dim::Overworld);
+                assert!(game.server.levels.0.home(Dim::Nether).is_some());
             });
         });
         let seen = seen.lock().unwrap();

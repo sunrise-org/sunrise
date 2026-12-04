@@ -203,7 +203,7 @@ pub(crate) mod expire_tests {
         game: &mut ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ) {
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         game.options.dedicated = Some(Vec::new());
         lp.common
             .lv

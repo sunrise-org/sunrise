@@ -413,7 +413,7 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
                             game.prepare_levels(lp).unwrap();
                             assert_eq!(game.level.world_spawn, Some([32, 73, 16]));
 
-                            game.enter_level(lp, Dim::Nether).unwrap();
+                            game.set_root_dim(lp, Dim::Nether).unwrap();
                             let mut visited = Vec::new();
                             let _ = game.native_visit_levels(lp, &mut |level| {
                                 visited.push(level.dimension_id());
@@ -430,7 +430,7 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
                             }
 
                             for id in order {
-                                game.enter_level(lp, Dim::from_id(id)).unwrap();
+                                game.set_root_dim(lp, Dim::from_id(id)).unwrap();
                                 lp.lv.streaming.forced.insert((0, 0));
                             }
                             assert_eq!(
@@ -440,7 +440,7 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
                                     .collect::<Vec<_>>(),
                                 order
                             );
-                            game.enter_level(lp, Dim::Nether).unwrap();
+                            game.set_root_dim(lp, Dim::Nether).unwrap();
                             game.save_game(lp).unwrap();
                             assert_eq!(lp.common.lv.dim(), Dim::Nether);
                             game.close_loaded_levels_for_stop(lp);

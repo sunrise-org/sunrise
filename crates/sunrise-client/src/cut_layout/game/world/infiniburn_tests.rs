@@ -41,8 +41,8 @@ fn infiniburn_refresh_updates_active_and_parked_worlds() {
                 (LevelKey::OVERWORLD, active),
                 (LevelKey::NETHER, parked),
             ]);
-            game.enter_level(lp, Dim::Nether).unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(game.dimension_type(lp).id, "mymod:active_type");
             assert_eq!(game.dimension_type_of(Dim::Nether).id, "mymod:parked_type");
 

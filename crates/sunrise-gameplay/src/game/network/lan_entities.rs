@@ -2185,7 +2185,9 @@ mod tests {
                        lp: &mut crate::game::server_side::ServerTurn,
                        command| {
                 game.server.chat_capture = Some(Vec::new());
-                let ok = game.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, command));
+                let ok = game
+                    .as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, command))
+                    .unwrap();
                 let feedback = game.server.chat_capture.take().unwrap();
                 assert!(
                     ok,
@@ -2455,7 +2457,9 @@ mod tests {
                        lp: &mut crate::game::server_side::ServerTurn,
                        command: &str| {
                 game.server.chat_capture = Some(Vec::new());
-                let ok = game.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, command));
+                let ok = game
+                    .as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, command))
+                    .unwrap();
                 let feedback = game.server.chat_capture.take().unwrap();
                 assert!(
                     ok,

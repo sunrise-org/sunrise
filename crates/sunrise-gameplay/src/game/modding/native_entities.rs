@@ -978,7 +978,7 @@ mod tests {
                 let nether = Dim::Nether;
                 (lp.common.lv.dim() != nether && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, nether).is_ok())
+                    .filter(|_| game.set_root_dim(lp, nether).is_ok())
                     .expect("entered nether");
                 lp.common
                     .lv
@@ -1045,7 +1045,7 @@ mod tests {
                 (lp.common.lv.dim() != Dim::Overworld
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
-                .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok())
+                .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok())
                 .expect("entered Overworld");
                 assert_eq!(game.entity(lp, pig.id()), Some(pig));
             })

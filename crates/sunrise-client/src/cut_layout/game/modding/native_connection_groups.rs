@@ -516,7 +516,7 @@ mod tests {
                     (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
                     .then_some(lp.common.lv.dim())
-                    .filter(|_| game.enter_level(lp, Dim::Nether).is_ok())
+                    .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                     .is_some()
                 );
                 assert_eq!(
@@ -1569,7 +1569,7 @@ mod tests {
                         (lp.common.lv.dim() != Dim::Nether
                             && !game.common.options.execution_role.is_client())
                         .then_some(lp.common.lv.dim())
-                        .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
+                        .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok()),
                         Some(Dim::Overworld)
                     );
                     lp.common
@@ -1608,7 +1608,7 @@ mod tests {
                         (lp.common.lv.dim() != Dim::Overworld
                             && !game.common.options.execution_role.is_client())
                         .then_some(lp.common.lv.dim())
-                        .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
+                        .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok()),
                         Some(Dim::Nether)
                     );
                     (nether, false)
@@ -1643,7 +1643,7 @@ mod tests {
                         (lp.common.lv.dim() != Dim::Nether
                             && !game.common.options.execution_role.is_client())
                         .then_some(lp.common.lv.dim())
-                        .filter(|_| game.enter_level(lp, Dim::Nether).is_ok()),
+                        .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok()),
                         Some(Dim::Overworld)
                     );
                     game.storage_scope(lp, |game, lp, _| {
@@ -1670,7 +1670,7 @@ mod tests {
                         (lp.common.lv.dim() != Dim::Overworld
                             && !game.common.options.execution_role.is_client())
                         .then_some(lp.common.lv.dim())
-                        .filter(|_| game.enter_level(lp, Dim::Overworld).is_ok()),
+                        .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok()),
                         Some(Dim::Nether)
                     );
                     ((), false)

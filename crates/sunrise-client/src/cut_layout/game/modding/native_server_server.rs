@@ -694,7 +694,8 @@ pub(crate) mod tests {
                     }
                     game.with_source(lp, source.clone(), |game, lp| {
                         game.native_feedback(lp, Text::literal("answer"), false)
-                    });
+                    })
+                    .unwrap();
                     let Some(BlockEntity::CommandBlock(block)) =
                         lp.common.lv.world.block_entities.get(&(1, 64, 1))
                     else {
@@ -711,7 +712,8 @@ pub(crate) mod tests {
                         ..source
                     },
                     |game, lp| game.native_feedback(lp, Text::literal("silent"), false),
-                );
+                )
+                .unwrap();
                 assert!(game.server.chat_capture.take().unwrap().is_empty());
                 assert!(game.server.command_source.is_none());
                 game.as_player(lp, 12, |game, lp| {
@@ -721,7 +723,8 @@ pub(crate) mod tests {
                             game.native_command_origin(lp, 4),
                             Ok(mod_api::CommandSource::Console { .. })
                         ));
-                    });
+                    })
+                    .unwrap();
                 })
                 .unwrap();
                 game.server.exec.0.functions.push("test:outer".into());

@@ -61,7 +61,7 @@ pub fn in_both_dimensions(
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.server.world_root = root.0.clone();
-                game.enter_level(lp, dimension).unwrap();
+                game.set_root_dim(lp, dimension).unwrap();
                 use sunrise_sim::join_seq::residency::{Kind, Owner};
                 let balance = PassBalance {
                     journal: game
@@ -126,9 +126,9 @@ impl PassBalance {
             }
             _ => sunrise_gameplay_common::game::Dim::Overworld,
         };
-        game.enter_level(lp, away).unwrap();
+        game.set_root_dim(lp, away).unwrap();
         self.drain_balanced();
-        game.enter_level(lp, home).unwrap();
+        game.set_root_dim(lp, home).unwrap();
     }
 }
 

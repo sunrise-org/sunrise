@@ -508,10 +508,10 @@ impl crate::game::ServerGame<'_> {
         let dim = super::Dim::from_id(sound.dimension);
         let level_id = LevelId::loaded(lp, self, dim)?;
         let heard = self
-            .in_level(lp, level_id, |game, lp| {
+            .run_in_level(lp, level_id, |game, lp| {
                 game.ask_level_sound(lp, sound.dimension, asked)
             })
-            .ran()??;
+            .ok()??;
         let (edited_name, source, volume, pitch) = (
             match heard.name {
                 std::borrow::Cow::Borrowed(_) => None,

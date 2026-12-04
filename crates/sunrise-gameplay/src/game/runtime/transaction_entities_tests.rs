@@ -712,7 +712,7 @@ fn late_id_kinds_spawned_then_aborted_are_removed() {
 fn a_traveller_arriving_inside_an_aborted_action_stays() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_traveller_arriving_inside_an_aborted_action_stays";
     with_observer(NAME, |game, lp| {
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         lp.common
             .lv
             .world
@@ -724,7 +724,7 @@ fn a_traveller_arriving_inside_an_aborted_action_stays() {
             "minecraft:item",
             "{Item:{id:\"minecraft:diamond\",count:3}}",
         );
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         let diamonds = |lp: &ServerTurn| {
             (lp.common.lv.entities.dropped.iter())
                 .filter(|d| &*d.stack.item == "minecraft:diamond")
@@ -732,7 +732,7 @@ fn a_traveller_arriving_inside_an_aborted_action_stays() {
         };
         game.storage_scope(lp, |game, lp, _| {
             // As `/execute in the_nether run tp …` does from inside the action.
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert!(game.teleport_to_level(
                 lp,
                 Target::Item(item.unwrap()),
@@ -740,7 +740,7 @@ fn a_traveller_arriving_inside_an_aborted_action_stays() {
                 [1.5, 70.0, 1.5],
                 None
             ));
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(diamonds(lp), 1, "arrived in the action's level");
             ((), false)
         });
@@ -1096,16 +1096,16 @@ fn a_spawn_a_join_listener_makes_during_the_commit_joins_once_after_it() {
 fn a_transaction_covers_another_levels_spawns_and_undoes_them_on_abort() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_transaction_covers_another_levels_spawns_and_undoes_them_on_abort";
     with_observer(NAME, |game, lp| {
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         lp.common
             .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         let rolled_back = game.storage_scope(lp, |game, lp, _| {
             // As `/execute in the_nether run summon …` does from inside the action.
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let pig = summon(game, lp, "minecraft:pig", "{}").unwrap();
             assert!(
                 heard().joined.is_empty(),
@@ -1120,11 +1120,11 @@ fn a_transaction_covers_another_levels_spawns_and_undoes_them_on_abort() {
                 "a spawn discarded inside the transaction never leaves"
             );
             let cow = summon(game, lp, "minecraft:cow", "{}").unwrap();
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             (cow, false)
         });
 
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         assert_eq!(
             game.entity(lp, rolled_back),
             None,
@@ -1132,7 +1132,7 @@ fn a_transaction_covers_another_levels_spawns_and_undoes_them_on_abort() {
         );
         let told = heard();
         assert!(told.joined.is_empty() && told.left.is_empty());
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
     });
 }
 
@@ -1143,9 +1143,9 @@ fn a_level_holds_its_spawns_for_its_own_transaction_under_another_levels() {
     with_observer(NAME, |game, lp| {
         let pig = game.storage_scope(lp, |game, lp, _| {
             // As a command run `in` the nether that opens a transaction of its own does.
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             let pig = game.storage_scope(lp, |game, lp, _| {
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 // The nether's transaction is the innermost; the overworld's still holds this spawn.
                 let pig = summon(game, lp, "minecraft:pig", "{}").unwrap();
                 assert!(game.entity(lp, pig).is_some());
@@ -1153,10 +1153,10 @@ fn a_level_holds_its_spawns_for_its_own_transaction_under_another_levels() {
                     heard().joined.is_empty(),
                     "held for the overworld's transaction"
                 );
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 (pig, true)
             });
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert!(heard().joined.is_empty(), "still held");
             (pig, false)
         });
@@ -1220,13 +1220,13 @@ fn a_level_commit_told_inside_another_levels_commit_keeps_its_own_batch() {
         let _rx = crate::game::server_side::lan::world_spawn_sync_tests::host_for(game, lp);
         game.server.lan.as_mut().unwrap().hub.guests.clear();
         heard();
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         lp.common
             .lv
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         let (a, b) = game.storage_scope(lp, |game, lp, _| {
             let a = summon(game, lp, "minecraft:pig", "{}").unwrap();
             let b = summon(game, lp, "minecraft:pig", "{}").unwrap();
@@ -1330,8 +1330,8 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
     use sunrise_sim::join_seq::residency::table::EntityLookup;
     const NAME: &str = "game::server_side::transaction_entities_tests::a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts";
     with_observer(NAME, |game, lp| {
-        game.enter_level(lp, Dim::Nether).unwrap();
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         let boat = summon(game, lp, "minecraft:oak_boat", "{}").unwrap();
         let target = super::commands::Target::Boat(boat);
         mark_key()
@@ -1339,7 +1339,7 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
             .unwrap();
         // Parked, nothing pending: the boat is found and visible (else the checks below prove
         // nothing).
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         assert!(
             matches!(
                 game.server_resident_entity(lp, boat),
@@ -1356,11 +1356,11 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
                 .get(&mut at(game, lp), Holder::Entity(boat), Clone::clone)
                 .is_err()
         );
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         game.storage_scope(lp, |game, lp, _| {
             let entity = game.entity(lp, boat).unwrap();
             assert!(game.entity_discard(lp, entity));
-            game.enter_level(lp, Dim::Nether).unwrap();
+            game.set_root_dim(lp, Dim::Nether).unwrap();
             assert!(
                 matches!(game.server_resident_entity(lp, boat), EntityLookup::Missing),
                 "the parked level's boat reads as gone while its removal is pending"
@@ -1375,10 +1375,10 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
                     .get(&mut at(game, lp), Holder::Entity(boat), Clone::clone)
                     .is_err()
             );
-            game.enter_level(lp, Dim::Overworld).unwrap();
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
             ((), false)
         });
-        game.enter_level(lp, Dim::Nether).unwrap();
+        game.set_root_dim(lp, Dim::Nether).unwrap();
         assert!(
             matches!(
                 game.server_resident_entity(lp, boat),
@@ -1392,7 +1392,7 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
                 .get(&mut at(game, lp), Holder::Entity(boat), Clone::clone)
                 .is_err()
         );
-        game.enter_level(lp, Dim::Overworld).unwrap();
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
         assert_eq!(
             mark_key().get(&mut at(game, lp), Holder::Entity(boat), Clone::clone),
             Ok(7),

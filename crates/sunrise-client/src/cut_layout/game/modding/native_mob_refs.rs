@@ -529,7 +529,7 @@ pub(crate) mod tests {
                     }),
                     None
                 );
-                game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 assert_eq!(
                     cow.entity()
@@ -584,7 +584,7 @@ pub(crate) mod tests {
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
                 .filter(|_| {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Nether)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                         .is_ok()
                 })
                 .expect("entered Nether");
@@ -595,7 +595,7 @@ pub(crate) mod tests {
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
                 .filter(|_| {
-                    game.enter_level(lp, sunrise_gameplay_common::game::Dim::Overworld)
+                    game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                         .is_ok()
                 })
                 .expect("entered Overworld");

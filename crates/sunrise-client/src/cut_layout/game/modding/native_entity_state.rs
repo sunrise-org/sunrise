@@ -510,7 +510,7 @@ pub(crate) mod tests {
                     }),
                     None
                 );
-                game.enter_level(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(
                     mob.portal_cooldown(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -518,7 +518,7 @@ pub(crate) mod tests {
                     }),
                     None
                 );
-                game.enter_level(lp, Dim::Overworld).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(
                     mob.portal_cooldown(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,

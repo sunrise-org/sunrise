@@ -52,7 +52,7 @@ fn end_game<'a>(
             (lp.common.lv.dim() != crate::game::Dim::End
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, crate::game::Dim::End).is_ok()),
+            .filter(|_| game.set_root_dim(lp, crate::game::Dim::End).is_ok()),
             Some(crate::game::Dim::Overworld)
         );
         assert!(game.dimension_type(lp).has_ender_dragon_fight, "the End");
@@ -136,7 +136,7 @@ fn the_dragons_fireball_first_world_tick() {
     let _ = (lp.common.lv.dim() != sunrise_gameplay_common::game::Dim::End
         && !game.common.options.execution_role.is_client())
     .then_some(lp.common.lv.dim())
-    .filter(|_| game.enter_level(lp, sunrise_gameplay_common::game::Dim::End).is_ok());
+    .filter(|_| game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::End).is_ok());
     let after: Vec<(Vec3, Vec3)> = dragon_fireballs(game, lp)
         .iter()
         .map(|b| (b.core.position, b.core.velocity))

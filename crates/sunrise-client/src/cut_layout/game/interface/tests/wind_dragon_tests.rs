@@ -16,7 +16,7 @@ fn end_game<'a>(
             (lp.common.lv.dim() != crate::game::Dim::End
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
-            .filter(|_| game.enter_level(lp, crate::game::Dim::End).is_ok()),
+            .filter(|_| game.set_root_dim(lp, crate::game::Dim::End).is_ok()),
             Some(crate::game::Dim::Overworld)
         );
         assert!(game.dimension_type(lp).has_ender_dragon_fight, "the End");

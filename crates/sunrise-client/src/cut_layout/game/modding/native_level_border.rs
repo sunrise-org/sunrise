@@ -112,8 +112,8 @@ mod tests {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
                     game.server.world_root = game.options.game_dir.clone().unwrap();
-                    game.enter_level(lp, Dim::Nether).unwrap();
-                    game.enter_level(lp, Dim::Overworld).unwrap();
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
                     let overworld = game.level(lp, Dim::Overworld.id()).unwrap();
                     let nether = game.level(lp, Dim::Nether.id()).unwrap();
                     let stale = LevelRef::new(
