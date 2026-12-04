@@ -729,6 +729,7 @@ pub(in crate::game) struct Occupied(pub LevelRecord);
 pub struct Levels {
     slots: Vec<LevelSlot>,
     free: Option<u32>,
+    base_generation: u32,
     slot_of: sunrise_core::fast_hash::FxHashMap<Dim, LevelSlotId>,
     builtin_slots: [Option<LevelSlotId>; 3],
     /// Occupied slot indices in `order` rank, unannounced ones after in insertion order; `reorder` rebuilds it, records never move.
@@ -906,6 +907,10 @@ impl Levels {
 
     /// Clear every resting level and announced order, preserving an active turn's slot if one is running.
     pub fn clear(&mut self) {
+        assert_eq!(
+            self.depth, 0,
+            "Levels::clear called inside an open level scope"
+        );
         debug_assert!(
             self.turn.is_some() || self.root.is_none(),
             "Levels::clear at rest would leave root naming a dropped level"
@@ -920,10 +925,23 @@ impl Levels {
                 unreachable!("turn slot is not InTurn");
             };
             debug_assert_eq!(generation, turn_id.generation);
-            (slot.dim, generation, instance)
+            (slot.dim, instance)
         });
+        let max_gen = self
+            .slots
+            .iter()
+            .map(|slot| match slot.state {
+                SlotState::Vacant { generation, .. }
+                | SlotState::Home { generation, .. }
+                | SlotState::InTurn { generation, .. } => generation,
+            })
+            .fold(self.base_generation, u32::max);
+        let next_base = max_gen
+            .checked_add(1)
+            .expect("level slot generations exhausted");
         let detached = std::mem::take(&mut self.slots);
         self.free = None;
+        self.base_generation = next_base;
         self.slot_of.clear();
         self.builtin_slots = [None; 3];
         self.ranked.clear();
@@ -940,10 +958,8 @@ impl Levels {
         self.closed_shell = None;
         self.requested_saves.clear();
         self.runtime.clear();
-        if let Some((dim, old_gen, instance)) = active_turn {
-            let generation = old_gen
-                .checked_add(1)
-                .expect("level slot generations exhausted");
+        if let Some((dim, instance)) = active_turn {
+            let generation = self.base_generation;
             let id = LevelSlotId {
                 index: 0,
                 generation,
@@ -1037,7 +1053,7 @@ impl Levels {
             LevelSlotId { index, generation }
         } else {
             let index = u32::try_from(self.slots.len()).expect("level slab capacity exhausted");
-            let generation = 0;
+            let generation = self.base_generation;
             self.slots.push(LevelSlot {
                 dim,
                 state: make_state(generation),
@@ -1062,6 +1078,26 @@ impl Levels {
             }
             SlotState::Vacant { .. } => false,
         }
+    }
+
+    #[inline(always)]
+    fn is_live_shell_id(&self, id: LevelId) -> bool {
+        self.closed_shell == Some(id.dim)
+            && id.scope == self.scope
+            && id.opened.0 == self.reset_generation
+            && self.slot(id.dim) == Some(id.slot)
+            && self.slot_is_live(id.slot)
+    }
+
+    /// Returns the slot id if `dim` currently occupies an unpinned `Home` slot.
+    fn closable_home_slot(&self, dim: Dim) -> Option<LevelSlotId> {
+        if self.is_pinned(dim) {
+            return None;
+        }
+        let id = self.slot(dim)?;
+        let slot = self.slots.get(id.index as usize)?;
+        matches!(slot.state, SlotState::Home { generation, .. } if generation == id.generation)
+            .then_some(id)
     }
 
     /// Inserts a resting level into a free or new slab slot; refuses an already occupied `Dim`.
@@ -1656,8 +1692,8 @@ impl Levels {
         let evicted = self
             .closed_shell
             .filter(|&previous| previous != dim)
-            .and_then(|previous| self.slot(previous))
-            .and_then(|id| self.close(id).ok());
+            .and_then(|previous| self.closable_home_slot(previous))
+            .map(|id| self.close(id).expect("verified unpinned home shell closes"));
         self.closed_shell = Some(dim);
         self.shell_generation = self
             .shell_generation
@@ -2552,9 +2588,7 @@ impl crate::game::ServerGame<'_> {
         match id.residence(lp, self) {
             Some(LevelResidence::Home(_)) => {}
             _ => {
-                return if self.server.levels.0.closed_shell == Some(id.dim)
-                    && self.server.levels.0.slot_is_live(id.slot)
-                {
+                return if self.server.levels.0.is_live_shell_id(id) {
                     Err(NotEntered::ShellLevel)
                 } else {
                     Err(NotEntered::Stale)
@@ -2606,9 +2640,7 @@ impl crate::game::ServerGame<'_> {
                 Ok(())
             }
             None => {
-                if self.server.levels.0.closed_shell == Some(id.dim)
-                    && self.server.levels.0.slot_is_live(id.slot)
-                {
+                if self.server.levels.0.is_live_shell_id(id) {
                     Err(NotEntered::ShellLevel)
                 } else {
                     Err(NotEntered::Stale)
@@ -3658,19 +3690,25 @@ impl crate::game::ServerGame<'_> {
             !dim.is_builtin(),
             "built-in levels stay open until server shutdown"
         );
-        debug_assert!(
-            dim != lp.common.lv.dim() && self.server.levels.0.is_home(dim),
-            "close_parked_level closes a resting level"
-        );
-        if self.server.players.in_player_action() || self.server.levels.0.is_pinned(dim) {
+        if self.server.players.in_player_action() {
             return Err(CloseFailure::Busy);
         }
+        if self.server.levels.0.slot(dim).is_none()
+            || self.server.levels.0.closed_shell() == Some(dim)
+        {
+            return Err("the level is not open".into());
+        }
+        let Some(slot_id) = self.server.levels.0.closable_home_slot(dim) else {
+            return Err(CloseFailure::Busy);
+        };
         let instance = self
             .server
             .levels
             .0
-            .level_instance(&lp.common.lv, dim)
-            .ok_or("the level is not open")?;
+            .get(slot_id)
+            .ok_or("the level is not open")?
+            .common
+            .instance_id();
         if !self.common.transactions.releases(instance) {
             return Err(CloseFailure::Busy);
         }
@@ -3711,20 +3749,20 @@ impl crate::game::ServerGame<'_> {
         )?;
         match closed {
             Ok(Ok(())) => {
+                if self.server.levels.0.closable_home_slot(dim) != Some(slot_id) {
+                    return Err(CloseFailure::Busy);
+                }
                 self.native_level_closed(lp, dim);
                 debug_assert!(self.common.transactions.releases(instance));
                 let save = self
                     .server
                     .levels
                     .0
-                    .home(dim)
+                    .get(slot_id)
                     .map(|level| level.server.save.0.clone());
-                let removed = self
-                    .server
-                    .levels
-                    .0
-                    .slot(dim)
-                    .and_then(|id| self.server.levels.0.close(id).ok());
+                let Ok(removed) = self.server.levels.0.close(slot_id) else {
+                    return Err(CloseFailure::Busy);
+                };
                 // The streamer's drop drains in-flight saves first; a panicking destructor must not skip the retire.
                 let unwound =
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(removed))).err();
@@ -3848,6 +3886,10 @@ impl crate::game::ServerGame<'_> {
             !self.server.players.in_player_action(),
             "the server stops between player actions"
         );
+        assert_eq!(
+            self.server.levels.0.depth, 0,
+            "the server stops outside level scopes"
+        );
         let dims = self.loaded_level_order(lp);
         for dim in dims {
             // Already closed this stop, wherever the shell now sits.
@@ -3874,14 +3916,38 @@ impl crate::game::ServerGame<'_> {
                         log::error!("Exception closing the level {}: {error}", dim.id());
                     }
                 }
-            } else if let Some(home) = self.server.levels.0.home_mut(dim) {
-                match home.server.save.0.flush() {
+            } else {
+                let Some(slot_id) = self.server.levels.0.closable_home_slot(dim) else {
+                    log::error!(
+                        "Exception closing the level {}: {}",
+                        dim.id(),
+                        CloseFailure::Busy
+                    );
+                    continue;
+                };
+                let flush = self
+                    .server
+                    .levels
+                    .0
+                    .get_mut(slot_id)
+                    .expect("verified unpinned home slot is present")
+                    .server
+                    .save
+                    .0
+                    .flush();
+                match flush {
                     Ok(()) => {
-                        home.server.streaming.abort_generation();
+                        if let Some(home) = self.server.levels.0.get_mut(slot_id) {
+                            home.server.streaming.abort_generation();
+                        }
                         self.native_level_closed(lp, dim);
                         debug_assert!(self.common.transactions.releases(instance));
-                        if let Some(id) = self.server.levels.0.slot(dim) {
-                            let _ = self.server.levels.0.close(id);
+                        if self.server.levels.0.close(slot_id).is_err() {
+                            log::error!(
+                                "Exception closing the level {}: {}",
+                                dim.id(),
+                                CloseFailure::Busy
+                            );
                         }
                     }
                     Err(error) => {
@@ -4950,6 +5016,48 @@ mod tests {
                 game.native_level_closed(lp, Dim::Nether);
                 assert!(game.server.levels.0.close(nether_slot).is_ok());
                 assert!(game.server.levels.0.slot(Dim::Nether).is_none());
+
+                // Wrapper-level Busy: active or pinned custom level runs no save/unload and skips `then`.
+                let root = tempfile::tempdir().unwrap();
+                game.server.world_root = root.path().to_path_buf();
+                let custom_name = "test_busy:close";
+                let flat = mod_api::RuntimeLevel::new(
+                    "minecraft:overworld",
+                    mod_api::RuntimeGenerator::Flat,
+                    1,
+                );
+                game.runtime_level_open(custom_name, flat).unwrap();
+                game.apply_runtime_levels(lp);
+                let custom = Dim::extra(custom_name).unwrap();
+                let custom_id = LevelId::loaded(lp, game, custom).unwrap();
+                let ow_id = LevelId::loaded(lp, game, Dim::Overworld).unwrap();
+                let mut then_calls = 0usize;
+                game.run_in_level(lp, custom_id, |g, lp| {
+                    let active_close = g.close_parked_level_then(lp, custom, |_| {
+                        then_calls += 1;
+                    });
+                    assert!(matches!(active_close, Err(CloseFailure::Busy)));
+                    assert_eq!(then_calls, 0);
+                    assert!(g.server.levels.0.slot(custom).is_some());
+                    assert!(g.server.levels.0.order.contains(&custom));
+                    g.run_in_level(lp, ow_id, |g, lp| {
+                        let pinned_close = g.close_parked_level_then(lp, custom, |_| {
+                            then_calls += 1;
+                        });
+                        assert!(matches!(pinned_close, Err(CloseFailure::Busy)));
+                        assert_eq!(then_calls, 0);
+                        assert!(g.server.levels.0.slot(custom).is_some());
+                        assert!(g.server.levels.0.order.contains(&custom));
+                    })
+                    .unwrap();
+                })
+                .unwrap();
+                let resting_close = game.close_parked_level_then(lp, custom, |_| {
+                    then_calls += 1;
+                });
+                assert!(resting_close.is_ok());
+                assert_eq!(then_calls, 1);
+                assert!(game.server.levels.0.slot(custom).is_none());
             });
             #[cfg(debug_assertions)]
             game.server.levels.0.assert_at_rest();
@@ -4982,6 +5090,21 @@ mod tests {
                     Err(NotEntered::Stale)
                 );
                 assert!(game.server.levels.0.get(reused_slot).is_some());
+
+                // A whole-registry clear at depth 0 also invalidates every pre-clear LevelSlotId.
+                game.server.levels.0.clear();
+                let fresh = game.open_level(lp, Dim::Nether).unwrap();
+                let post_clear = game.server.levels.0.insert(fresh).ok().expect("insert");
+                assert_eq!(post_clear.index, reused_slot.index);
+                assert_ne!(post_clear.generation, reused_slot.generation);
+                assert!(game.server.levels.0.get(reused_slot).is_none());
+                assert!(game.server.levels.0.get_mut(reused_slot).is_none());
+                assert_eq!(
+                    game.server.levels.0.begin(reused_slot).err(),
+                    Some(NotEntered::Stale)
+                );
+                assert!(matches!(game.server.levels.0.close(reused_slot), Err(Busy)));
+                assert!(game.server.levels.0.get(post_clear).is_some());
             });
             #[cfg(debug_assertions)]
             game.server.levels.0.assert_at_rest();
@@ -5002,6 +5125,14 @@ mod tests {
                 let end = LevelId::loaded(lp, game, Dim::End).unwrap();
                 let outcome = game
                     .run_in_level(lp, nether, |g, lp| {
+                        let clear_outcome =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                g.server.levels.0.clear()
+                            }));
+                        assert!(
+                            clear_outcome.is_err(),
+                            "Levels::clear inside a scope must panic before detaching records"
+                        );
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             g.set_root_level(lp, end)
                         }))
