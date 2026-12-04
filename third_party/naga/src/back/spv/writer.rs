@@ -2971,9 +2971,7 @@ impl Writer {
                             rows: crate::VectorSize::Bi,
                             ..
                         } => needs_std140_type = true,
-                        // If an array or struct member needs a std140 type, because it
-                        // contains `matCx2`s, then the enclosing struct also needs a
-                        // std140 type which uses the std140 type for this member.
+                        // If an array or struct member needs a std140 type, the enclosing struct needs one too.
                         crate::TypeInner::Array { .. } | crate::TypeInner::Struct { .. }
                             if self
                                 .write_std140_compat_type_declaration(module, member.ty)?

@@ -363,8 +363,7 @@ fn switch_empty_fallthrough_before_nonempty_fallthrough_has_no_back_edge() {
         Span::UNDEFINED,
     );
 
-    // Two empty fall-through cases (0, 1), then a non-empty fall-through case (2),
-    // then another non-empty fall-through case (3), then default.
+    // Two empty fall-through cases (0, 1), then two non-empty fall-through cases (2, 3), then default.
     let mut body2 = IrBlock::new();
     body2.push(
         Statement::Store {
@@ -797,8 +796,7 @@ fn std140_compat_nested_struct_matcx2() {
     let words = compile_spv(&module, (1, 6));
     assert_no_explicit_layout_on_non_buffer_vars(&words);
 
-    // Every struct reachable from the Uniform OpVariable must have decomposed
-    // all 2-row matrices (no OpTypeMatrix with 2-component column vector).
+    // Every struct reachable from the Uniform OpVariable must decompose all 2-row matrices.
     let insts = parse_spv(&words);
     let mut ptr_to_pointee: FastHashMap<u32, u32> = FastHashMap::default();
     let mut composite_children: FastHashMap<u32, Vec<u32>> = FastHashMap::default();
