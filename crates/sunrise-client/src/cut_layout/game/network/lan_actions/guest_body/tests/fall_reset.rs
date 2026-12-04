@@ -82,7 +82,7 @@ pub(crate) fn fall(
             .players
             .by_conn(host, 1)
             .unwrap()
-            .common
+            .server
             .adv_marks
             .fall,
         done,

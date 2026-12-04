@@ -522,6 +522,7 @@ impl crate::game::ServerGame<'_> {
         self.common.score = Default::default();
         reset_world_progress(&mut self.common.adv, &mut lp.common.pl.stats);
         lp.common.pl.reset_advancements();
+        lp.pl.reset_advancements();
     }
     pub fn finish_open_world(
         &mut self,

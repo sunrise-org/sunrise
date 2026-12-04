@@ -444,7 +444,7 @@ impl ServerGame<'_> {
             .filter_map(move |g| GuestRead::of(g, records))
     }
 
-    /// The parent behind a boarded seat. A displaced player's handle can be hidden during a
+    /// The parent behind a boarded seat. A suspended player's handle can be hidden during a
     /// nested guest turn, but the player's seat still has a parent in the hub.
     pub(super) fn seated_passenger_vehicle(
         &self,

@@ -925,7 +925,7 @@ fn raw_storage_census(
         ));
     }
 
-    // Local player actor and displaced stack.
+    // Local player actor and suspended stack.
     if let Some(loc) = game.common.resident_entities.local_player.location()
         && loc.owner.dimension == key
         && let Some(identity) = game.common.resident_entities.local_player.identity()
@@ -2815,7 +2815,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
                 .is_none()
         );
 
-        // Probe inside a guest swap: local player becomes DisplacedPlayer, guest becomes InPlacePlayer, no alias duplication.
+        // Probe inside a guest swap: local player is a suspended body, guest an in-place one, no alias duplication.
         game.with_player_swap(lp, 10, Dim::Overworld, |game, lp| {
             let expected_swapped = raw_storage_census(game, lp, Dim::Overworld, &[]);
             assert_oracle_matches(game, lp, Dim::Overworld, &expected_swapped, "inside_guest_swap");

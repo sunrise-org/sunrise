@@ -450,28 +450,30 @@ impl crate::game::ServerGame<'_> {
         let mut mob_cause = false;
         let mut fields = (None, None, None);
         match self.combat_player(lp, id) {
-            Some(CombatPlayer::InPlace) => {
+            Some(CombatPlayer::Actor) => {
                 fields = (
                     Some(Who::Player),
                     self.player_uuid_of(lp, self.server.players.actor_conn()),
                     self.server.players.actor_conn(),
                 );
             }
-            Some(CombatPlayer::Parked(g)) => match self.server.players.suspension_of_conn(g.conn) {
-                // A suspended player is named by the guest whose turn put it aside.
-                Some(suspension) => {
-                    let conn = Some(suspension.by_conn);
-                    fields = (Some(Who::Player), self.player_uuid_of(lp, conn), conn);
+            Some(CombatPlayer::Home { row: Some(g), .. }) => {
+                match self.server.players.suspension_of_conn(g.conn) {
+                    // A suspended player is named by the guest whose turn put it aside.
+                    Some(suspension) => {
+                        let conn = Some(suspension.by_conn);
+                        fields = (Some(Who::Player), self.player_uuid_of(lp, conn), conn);
+                    }
+                    None => {
+                        fields = (
+                            Some(Who::Player),
+                            Some(sunrise_sim::lan::playerdata::uuid_ints(g.uuid)),
+                            Some(g.conn),
+                        );
+                    }
                 }
-                None => {
-                    fields = (
-                        Some(Who::Player),
-                        Some(sunrise_sim::lan::playerdata::uuid_ints(g.uuid)),
-                        Some(g.conn),
-                    );
-                }
-            },
-            Some(CombatPlayer::Spare(_)) => {
+            }
+            Some(CombatPlayer::Home { row: None, .. }) => {
                 let conn = self
                     .server
                     .players
@@ -841,7 +843,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         // ServerPlayer.onExplosionHit: the blast that hit the player is theirs.
-        lp.common.pl.adv_marks.blast = Some((feet, cause.cloned()));
+        lp.pl.adv_marks.blast = Some((feet, cause.cloned()));
         let w = f64::from(p.dimensions.width) / 2.0;
         let h = f64::from(p.dimensions.height);
         let eye = [

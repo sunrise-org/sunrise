@@ -2223,7 +2223,7 @@ pub trait LevelRandomHost: LevelHost {
 /// fangs, a wither skull, a thrown trident or a wind charge, the igniter or owner of an
 /// explosion, and a pufferfish stinging a mob inside its own tick. A guest that is not in place
 /// is lent from its hub record, for its reads only (no random, no sound); the integrated owner
-/// displaced by another player's turn is not lent. Other damage lends none: damage with no
+/// suspended by another player's turn is not lent. Other damage lends none: damage with no
 /// causing entity (environment, fall, fire, drowning) and the sites that do not lend theirs (a
 /// thrown potion's or an effect cloud's owner, among others). When the victim caused its own
 /// hit (a player's own TNT hurting that player), the source names the victim and nothing else is

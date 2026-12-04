@@ -600,7 +600,7 @@ impl crate::game::ServerGame<'_> {
             return Vec::new();
         };
         // Construct from the online records, not the live-body resolver: outer
-        // players remain connected while their bodies are displaced by a turn.
+        // players remain connected while their bodies are suspended by a turn.
         host.hub
             .online_players()
             .map(|g| {
@@ -1035,7 +1035,7 @@ impl crate::game::ServerGame<'_> {
     /// Stores a server player's `Abilities` and tells their client
     /// (`ServerPlayer.onUpdateAbilities`). They stay as written until the
     /// player's game mode changes (`GameType.updatePlayerAbilities`), and are
-    /// saved with the player. Both speeds are stored as supplied. False for stale, unavailable or displaced outer players.
+    /// saved with the player. Both speeds are stored as supplied. False for stale, unavailable or suspended players.
     pub fn player_set_abilities(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2622,8 +2622,8 @@ fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {
     std::mem::swap(&mut a.common.experience, &mut b.common.experience);
     std::mem::swap(&mut a.common.player_score, &mut b.common.player_score);
     std::mem::swap(&mut a.common.adv_progress, &mut b.common.adv_progress);
-    std::mem::swap(&mut a.common.adv_changed, &mut b.common.adv_changed);
-    std::mem::swap(&mut a.common.adv_unlocked, &mut b.common.adv_unlocked);
+    std::mem::swap(&mut a.server.adv_changed, &mut b.server.adv_changed);
+    std::mem::swap(&mut a.server.adv_unlocked, &mut b.server.adv_unlocked);
     std::mem::swap(&mut a.server.data, &mut b.server.data);
     std::mem::swap(&mut a.server.ender_items, &mut b.server.ender_items);
     std::mem::swap(&mut a.server.presence, &mut b.server.presence);
@@ -2680,6 +2680,42 @@ pub(in crate::game) mod fake_action_tests {
         assert_eq!(play.server.presence.collision_exclusions.boxes().len(), 1);
         assert_eq!(play.common.riding, Some(9));
         assert!(!fake.server.death.dead);
+    }
+
+    /// The fake keeps its changed advancements and unlocked recipes; levitation, travel marks and enchant modifiers stay on each record.
+    #[test]
+    fn swap_kept_moves_server_progress() {
+        use crate::game::server_side::PlayerRecord;
+        let mut a = PlayerRecord::for_guest();
+        let mut b = PlayerRecord::for_guest();
+        a.server.adv_changed.insert(1);
+        a.server.adv_unlocked.push("a".to_owned());
+        a.server.adv_levitation = Some(([1.0; 3], 1));
+        a.server.adv_marks.fall = Some([1.0; 3]);
+        a.server
+            .potion_enchant_modifiers
+            .push(("x".into(), "y".into(), 1.0, "add".into()));
+        b.server.adv_changed.insert(2);
+        b.server.adv_unlocked.push("b".to_owned());
+        b.server.adv_levitation = Some(([2.0; 3], 2));
+        b.server.adv_marks.fall = Some([2.0; 3]);
+        super::swap_kept(&mut a, &mut b);
+        assert_eq!(
+            a.server.adv_changed.iter().copied().collect::<Vec<_>>(),
+            [2]
+        );
+        assert_eq!(
+            b.server.adv_changed.iter().copied().collect::<Vec<_>>(),
+            [1]
+        );
+        assert_eq!(a.server.adv_unlocked, ["b"]);
+        assert_eq!(b.server.adv_unlocked, ["a"]);
+        assert_eq!(a.server.adv_levitation, Some(([1.0; 3], 1)));
+        assert_eq!(b.server.adv_levitation, Some(([2.0; 3], 2)));
+        assert_eq!(a.server.adv_marks.fall, Some([1.0; 3]));
+        assert_eq!(b.server.adv_marks.fall, Some([2.0; 3]));
+        assert_eq!(a.server.potion_enchant_modifiers.len(), 1);
+        assert!(b.server.potion_enchant_modifiers.is_empty());
     }
 
     /// `attack_entity` runs at `Player.attack`'s start, before the blow and the

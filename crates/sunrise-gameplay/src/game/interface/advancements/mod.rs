@@ -1084,8 +1084,8 @@ impl crate::game::ServerGame<'_> {
                 actor,
                 AdvancementState {
                     progress: &mut lp.common.pl.adv_progress,
-                    changed: &mut lp.common.pl.adv_changed,
-                    unlocked: &mut lp.common.pl.adv_unlocked,
+                    changed: &mut lp.pl.adv_changed,
+                    unlocked: &mut lp.pl.adv_unlocked,
                     book: &mut lp.pl.data.recipe_book,
                     disk_loaded: lp.pl.data.disk_loaded,
                 },
@@ -1190,7 +1190,7 @@ impl crate::game::ServerGame<'_> {
         index: usize,
     ) {
         if self.server.players.actor_conn().is_some() {
-            lp.common.pl.adv_changed.insert(index);
+            lp.pl.adv_changed.insert(index);
         }
     }
     /// After `ServerRecipeBook.addRecipes`: the toast and the
@@ -1235,7 +1235,7 @@ impl crate::game::ServerGame<'_> {
             allowed.extend_from_slice(unlocked);
         }
         // Server records unlocked recipes without showing a client toast (clients get ClientboundRecipeBookAddPacket).
-        lp.common.pl.adv_unlocked.extend_from_slice(&allowed);
+        lp.pl.adv_unlocked.extend_from_slice(&allowed);
         if !allowed.is_empty() {
             self.invalidate_mod_book_placement_knowledge(lp);
         }
@@ -1648,7 +1648,7 @@ impl crate::game::ServerGame<'_> {
             .list
             .iter()
             .any(|e| e.id == "levitation");
-        match (levitating, lp.common.pl.adv_levitation) {
+        match (levitating, lp.pl.adv_levitation) {
             (true, None) => {
                 let at = lp
                     .common
@@ -1656,12 +1656,12 @@ impl crate::game::ServerGame<'_> {
                     .player
                     .as_ref()
                     .map(|p| [p.position.x, p.position.y, p.position.z]);
-                lp.common.pl.adv_levitation = at.map(|at| (at, self.common.ticks));
+                lp.pl.adv_levitation = at.map(|at| (at, self.common.ticks));
             }
-            (false, Some(_)) => lp.common.pl.adv_levitation = None,
+            (false, Some(_)) => lp.pl.adv_levitation = None,
             _ => {}
         }
-        if let Some((start, since)) = lp.common.pl.adv_levitation {
+        if let Some((start, since)) = lp.pl.adv_levitation {
             self.trigger_levitation(lp, start, (self.common.ticks - since) as i64);
         }
         self.tick_marks(lp);
@@ -1800,13 +1800,13 @@ impl crate::game::ServerGame<'_> {
             .riding
             .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id))
             .is_some_and(|m| m.fluids.in_lava);
-        match (falling, lp.common.pl.adv_marks.fall) {
+        match (falling, lp.pl.adv_marks.fall) {
             (true, None) => {
-                lp.common.pl.adv_marks.fall = Some(at);
+                lp.pl.adv_marks.fall = Some(at);
                 // `trackStartFallingPosition`: the last blast is spent by the
                 // fall (whatever made it), and counts only if the player was
                 // above where it hit.
-                if let Some((impact, cause)) = lp.common.pl.adv_marks.blast.take()
+                if let Some((impact, cause)) = lp.pl.adv_marks.blast.take()
                     && impact[1] <= at[1]
                 {
                     self.trigger_fall_after_explosion(lp, impact, cause);
@@ -1814,37 +1814,35 @@ impl crate::game::ServerGame<'_> {
             }
             // `resetFallDistance`: a fall ends by landing, climbing or water.
             (false, Some(start)) => {
-                lp.common.pl.adv_marks.fall = None;
+                lp.pl.adv_marks.fall = None;
                 if !dead {
                     self.trigger_distance(lp, "minecraft:fall_from_height", start);
                 }
             }
             _ => {}
         }
-        match (lava, lp.common.pl.adv_marks.lava_ride) {
-            (true, None) => lp.common.pl.adv_marks.lava_ride = Some(at),
+        match (lava, lp.pl.adv_marks.lava_ride) {
+            (true, None) => lp.pl.adv_marks.lava_ride = Some(at),
             (true, Some(start)) => {
                 self.trigger_distance(lp, "minecraft:ride_entity_in_lava", start)
             }
-            (false, Some(_)) => lp.common.pl.adv_marks.lava_ride = None,
+            (false, Some(_)) => lp.pl.adv_marks.lava_ride = None,
             (false, None) => {}
         }
         // Back in the Overworld from the Nether: measured from where it was entered.
-        if let Some(start) = lp.common.pl.adv_marks.nether
+        if let Some(start) = lp.pl.adv_marks.nether
             && lp.common.lv.dim() == Dim::Overworld
         {
-            lp.common.pl.adv_marks.nether = None;
+            lp.pl.adv_marks.nether = None;
             self.trigger_distance(lp, "minecraft:nether_travel", start);
         }
         let effects = self.effects_seen(lp);
         // `onEffectAdded`, `onEffectUpdated` (an `update` that changed the
         // duration, amplifier or flags too) and `onEffectsRemoved`.
         let changes = lp.common.pl.potion_effects.changes;
-        if effects != lp.common.pl.adv_marks.effects
-            || changes != lp.common.pl.adv_marks.effect_changes
-        {
-            lp.common.pl.adv_marks.effects = effects;
-            lp.common.pl.adv_marks.effect_changes = changes;
+        if effects != lp.pl.adv_marks.effects || changes != lp.pl.adv_marks.effect_changes {
+            lp.pl.adv_marks.effects = effects;
+            lp.pl.adv_marks.effect_changes = changes;
             self.trigger_effects_changed(lp, None);
         }
     }
@@ -1868,8 +1866,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         source: Option<EntityView>,
     ) {
-        lp.common.pl.adv_marks.effects = self.effects_seen(lp);
-        lp.common.pl.adv_marks.effect_changes = lp.common.pl.potion_effects.changes;
+        lp.pl.adv_marks.effects = self.effects_seen(lp);
+        lp.pl.adv_marks.effect_changes = lp.common.pl.potion_effects.changes;
         self.trigger_effects_changed(lp, source);
     }
     /// `DistanceTrigger`: the player's `player` condition, `start_position`
@@ -2887,9 +2885,9 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.trigger_changed_dimension(lp, from, to);
         if from == Dim::Overworld && to == Dim::Nether {
-            lp.common.pl.adv_marks.nether = Some(at);
+            lp.pl.adv_marks.nether = Some(at);
         } else if !(from == Dim::Nether && to == Dim::Overworld) {
-            lp.common.pl.adv_marks.nether = None;
+            lp.pl.adv_marks.nether = None;
         }
     }
     /// `CriteriaTriggers.CHANGED_DIMENSION` alone, without the

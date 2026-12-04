@@ -586,19 +586,21 @@ impl crate::game::ServerGame<'_> {
         match self.combat_player(lp, id) {
             // `player_entity_for` takes `&mut self` (the compound for `nbt`);
             // this view of the killer has the player's records without it.
-            Some(CombatPlayer::InPlace) => Some(self.player_entity_for_any(lp, &[trigger])),
-            Some(CombatPlayer::Spare(_)) => {
+            Some(CombatPlayer::Actor) => Some(self.player_entity_for_any(lp, &[trigger])),
+            Some(CombatPlayer::Home { row: None, .. }) => {
                 let suspension = self
                     .server
                     .players
                     .suspension(crate::game::server_side::players::Member::Console)?;
                 self.displaced_player_entity_for(lp, suspension, trigger)
             }
-            Some(CombatPlayer::Parked(g)) if self.server.players.conn_suspended(g.conn) => {
+            Some(CombatPlayer::Home { row: Some(g), .. })
+                if self.server.players.conn_suspended(g.conn) =>
+            {
                 let suspension = self.server.players.suspension_of_conn(g.conn)?;
                 self.displaced_player_entity_for(lp, suspension, trigger)
             }
-            Some(CombatPlayer::Parked(g)) => Some(EntityView {
+            Some(CombatPlayer::Home { row: Some(g), .. }) => Some(EntityView {
                 kind: "minecraft:player".into(),
                 position: g.body.body.position(),
                 sneaking: g.body.presence.sneaking,

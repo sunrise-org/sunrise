@@ -55,7 +55,7 @@ pub enum TriggerCriterionError {
     BuiltinTrigger,
     /// This game is a remote client's copy, not the authoritative server.
     NotServer,
-    /// The player handle is stale, offline, displaced by a nested turn, or their level could not be entered.
+    /// The player handle is stale, offline, suspended by a nested turn, or their level could not be entered.
     PlayerUnavailable,
     /// The target level could not provide the event's block state for a block-use trigger.
     BlockUnavailable,

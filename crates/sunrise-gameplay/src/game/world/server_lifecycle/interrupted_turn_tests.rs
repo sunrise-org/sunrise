@@ -1414,7 +1414,7 @@ mod exit_contract {
         )];
         lp.common.pl.potion_protection_for = Some((n as u64, vec![diamond(n as u32)]));
         lp.common.pl.adv_last_inventory = n as u64 + 11;
-        lp.common.pl.adv_levitation = Some(([f64::from(n), 64.0, 5.0], n as u64));
+        lp.pl.adv_levitation = Some(([f64::from(n), 64.0, 5.0], n as u64));
     }
 
     fn assert_scratch(lp: &ServerTurn, n: i32) {
@@ -1478,7 +1478,7 @@ mod exit_contract {
         );
         assert_eq!(lp.common.pl.adv_last_inventory, n as u64 + 11);
         assert_eq!(
-            lp.common.pl.adv_levitation,
+            lp.pl.adv_levitation,
             Some(([f64::from(n), 64.0, 5.0], n as u64))
         );
     }

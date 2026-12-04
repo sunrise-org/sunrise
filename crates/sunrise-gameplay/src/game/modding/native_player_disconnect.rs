@@ -18,7 +18,7 @@ impl ServerGame<'_> {
         self.kick_conn(conn, component_nbt(&reason.component()))
     }
 
-    /// The guest record of a network or fake player, including an acting or displaced one.
+    /// The guest record of a network or fake player, including an acting or suspended one.
     fn disconnect_target(&self, player: PlayerRef) -> Option<u32> {
         (self.common.native_lifecycle.epoch()? == player.entity().epoch()).then_some(())?;
         let hub = &self.server.lan.as_ref()?.hub;

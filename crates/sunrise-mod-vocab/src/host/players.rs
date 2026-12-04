@@ -11,8 +11,8 @@ pub trait PlayersHost {
     fn item_cooldown_group(&self, stack: &ItemStack) -> String;
     /// Side: both.
     /// Resolve a real online player by UUID, never a fake. A fake is reached
-    /// through the handle returned by its factory. During a nested player swap,
-    /// outer players whose records are displaced return None.
+    /// through the handle returned by its factory. During a nested player turn,
+    /// suspended players return None.
     fn player(&self, uuid: u128) -> Option<PlayerRef>;
 }
 /// The server host's methods of the `players` area, implemented by the game and reached through [`ServerHost`].

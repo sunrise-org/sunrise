@@ -95,7 +95,7 @@ pub trait LevelEntitiesBackend {
     /// In the active level, the local or acting player comes first, then the placed
     /// guests in server order. A parked level has only its placed guests. Each
     /// resolvable player is visited once under their own UUID. Fake players and
-    /// players displaced by a nested guest turn are skipped.
+    /// players suspended by a nested guest turn are skipped.
     ///
     /// The visitor can make shared reads on the same host. Return `ControlFlow::Continue(())`
     /// to keep visiting or `ControlFlow::Break(())` to stop. The visit returns

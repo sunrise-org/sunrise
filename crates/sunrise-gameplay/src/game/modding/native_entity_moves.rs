@@ -762,7 +762,7 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
     /// Update the resolved player's body, in place for its own turn or in its guest record.
-    /// The resolver already excludes displaced outer players. Send to the owning client only.
+    /// The resolver already excludes suspended players. Send to the owning client only.
     pub(in crate::game::server_side) fn write_player_velocity(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

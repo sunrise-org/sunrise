@@ -535,7 +535,7 @@ fn a_displaced_archer_receives_resistance_credit() {
         g.as_player(lp, CONN, |g, lp| {
             assert!(matches!(
                 g.combat_player(lp, KILLER_ID),
-                Some(sunrise_gameplay::game::server_side::lan_actions_server::turn_state::CombatPlayer::Parked(guest))
+                Some(sunrise_gameplay::game::server_side::lan_actions_server::turn_state::CombatPlayer::Home { row: Some(guest), .. })
                     if g.test_lan_guest_swaps().contains(&guest.conn)
             ));
             assert!(g.damage_projectile_with_weapon(lp, &arrow, pig, 5.25, source, None));

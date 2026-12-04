@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         let play = self.server.players.by_conn_mut(host, conn)?;
         play.server.last_equipment = None;
         play.common.potion_protection_for = Default::default();
-        play.common.potion_enchant_modifiers = Default::default();
+        play.server.potion_enchant_modifiers = Default::default();
         play.server.sculk_steps = Default::default();
         play.server.sculk_last_health = Default::default();
         play.server.sculk_mount = Default::default();
@@ -158,7 +158,7 @@ impl crate::game::ServerGame<'_> {
             player.fluids.boat = boat;
             player.leather_boots = leather_boots;
             player.shift_key_down = accepted.sneaking;
-            player.record_fall_reset = lp.common.pl.adv_marks.fall.is_some();
+            player.record_fall_reset = lp.pl.adv_marks.fall.is_some();
             let mut side = server_game_side!(lp; game);
             let mut w = motion_world!(lp; game, side, player);
             let [x, y, z] = accepted.delta;
@@ -266,10 +266,10 @@ impl crate::game::ServerGame<'_> {
                 .lan
                 .as_ref()
                 .and_then(|host| self.server.players.by_conn(host, conn))
-                .is_some_and(|play| play.common.adv_marks.fall.is_some())
+                .is_some_and(|play| play.server.adv_marks.fall.is_some())
         {
             self.as_player(lp, conn, |game, lp| {
-                if let Some(start) = lp.common.pl.adv_marks.fall.take()
+                if let Some(start) = lp.pl.adv_marks.fall.take()
                     && lp
                         .common
                         .pl

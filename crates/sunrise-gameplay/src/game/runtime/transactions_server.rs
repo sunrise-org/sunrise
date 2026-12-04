@@ -748,7 +748,7 @@ impl crate::game::ServerGame<'_> {
         Some((&mut *record.common, &mut *record.server))
     }
 
-    /// Save the guest's inventory and current cursor wherever their turn lent them.
+    /// Save the guest's inventory and current cursor wherever their turn holds them.
     pub(in crate::game::server_side) fn journal_guest_inventory(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

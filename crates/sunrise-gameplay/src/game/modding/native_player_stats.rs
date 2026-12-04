@@ -15,7 +15,7 @@ use sunrise_sim::advancements::Progress;
 use super::native_namespaced_id::namespaced;
 
 impl crate::game::ServerGame<'_> {
-    /// The player's statistics, including the counter lent to a nested turn.
+    /// The player's statistics, including the counter held by a nested turn.
     fn native_player_stats<'a>(
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
@@ -34,7 +34,10 @@ impl crate::game::ServerGame<'_> {
                 if self.common.native_lifecycle.epoch()? != entity.epoch() {
                     return None;
                 }
-                let CombatPlayer::Parked(guest) = self.combat_player(lp, entity.id())? else {
+                let CombatPlayer::Home {
+                    row: Some(guest), ..
+                } = self.combat_player(lp, entity.id())?
+                else {
                     return None;
                 };
                 self.server
@@ -77,7 +80,7 @@ impl crate::game::ServerGame<'_> {
         Some(json.to_string())
     }
 
-    /// The player's live advancement progress, including one lent to a nested turn.
+    /// The player's live advancement progress, including progress held by a nested turn.
     /// `None` while the engine has not loaded that player's advancements.
     fn native_player_advancements<'a>(
         &'a self,
@@ -100,7 +103,10 @@ impl crate::game::ServerGame<'_> {
                 if self.common.native_lifecycle.epoch()? != entity.epoch() {
                     return None;
                 }
-                let CombatPlayer::Parked(guest) = self.combat_player(lp, entity.id())? else {
+                let CombatPlayer::Home {
+                    row: Some(guest), ..
+                } = self.combat_player(lp, entity.id())?
+                else {
                     return None;
                 };
                 self.server

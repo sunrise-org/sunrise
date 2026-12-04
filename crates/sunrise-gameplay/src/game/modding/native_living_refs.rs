@@ -871,7 +871,7 @@ impl ServerGame<'_> {
                     // record names the player (`last_hurt_by_player`), the
                     // hub the guest's entity. The acting guest is resolved
                     // without the hub, which their turn takes out; the
-                    // host's own record is displaced for that turn — the
+                    // host's own record is suspended for that turn — the
                     // guest's body stands in as `player`, so the host's id
                     // is out of reach (the same None the other players'
                     // handles read while the hub is out).

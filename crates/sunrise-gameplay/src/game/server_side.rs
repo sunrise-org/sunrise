@@ -1522,6 +1522,31 @@ pub struct ServerPlayer {
     pub(in crate::game) sculk_mount: Option<(u32, [f64; 3])>,
     /// The pose the mods last heard for the player (`lan_guest_poses`).
     pub(in crate::game) pose_heard: sunrise_sim::pose::Pose,
+    /// `ServerPlayer.levitationStartPos` and `levitationStartTime`.
+    pub adv_levitation: Option<([f64; 3], u64)>,
+    /// The fall, lava ride, Nether trip, blast and effects `tick_marks` follows.
+    pub adv_marks: sunrise_gameplay_common::game::advancements_common::TravelMarks,
+    /// While acting for a network player: advancements whose progress changed (`progressChanged`).
+    pub adv_changed: std::collections::BTreeSet<usize>,
+    /// While acting for a network player: recipes unlocked this turn.
+    pub adv_unlocked: Vec<String>,
+    /// Enchantment attribute modifiers on the player: (attribute, id, amount, operation).
+    pub potion_enchant_modifiers: Vec<(String, String, f64, String)>,
+}
+
+impl ServerPlayer {
+    /// The server half of `CommonPlayer::reset_advancements`.
+    pub fn reset_advancements(&mut self) {
+        self.adv_levitation = None;
+        self.adv_marks = Default::default();
+        self.adv_changed.clear();
+        self.adv_unlocked.clear();
+    }
+
+    /// The server half of `CommonPlayer::reset_potions`.
+    pub fn reset_potions(&mut self) {
+        self.potion_enchant_modifiers.clear();
+    }
 }
 
 impl ServerState {
@@ -1683,6 +1708,11 @@ impl ServerState {
             score_recorded: Default::default(),
             sculk_mount: Default::default(),
             pose_heard: Default::default(),
+            adv_levitation: Default::default(),
+            adv_marks: Default::default(),
+            adv_changed: Default::default(),
+            adv_unlocked: Default::default(),
+            potion_enchant_modifiers: Default::default(),
         });
         let server = Box::new(Self {
             wind_bursts,
@@ -2309,5 +2339,34 @@ mod construct_settings_tests {
                 assert_eq!(guard.value("cli", cli_spec), SettingValue::Toggle(true));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod server_player_reset_tests {
+    use super::ServerPlayer;
+
+    #[test]
+    fn server_player_resets_clear_moved_fields() {
+        let mut player = ServerPlayer {
+            adv_levitation: Some(([1.0, 2.0, 3.0], 7)),
+            ..ServerPlayer::default()
+        };
+        player.adv_marks.fall = Some([4.0, 5.0, 6.0]);
+        player.adv_marks.effect_changes = 3;
+        player.adv_changed.insert(2);
+        player.adv_unlocked.push("minecraft:stick".to_owned());
+        player
+            .potion_enchant_modifiers
+            .push(("a".into(), "b".into(), 1.0, "add".into()));
+        player.reset_advancements();
+        player.reset_potions();
+        let marks = &player.adv_marks;
+        assert!(player.adv_levitation.is_none());
+        assert!(marks.fall.is_none() && marks.blast.is_none() && marks.lava_ride.is_none());
+        assert!(marks.nether.is_none() && marks.effects.is_empty() && marks.effect_changes == 0);
+        assert!(player.adv_changed.is_empty());
+        assert!(player.adv_unlocked.is_empty());
+        assert!(player.potion_enchant_modifiers.is_empty());
     }
 }

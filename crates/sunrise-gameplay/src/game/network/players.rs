@@ -137,8 +137,8 @@ pub fn turn_progress_parts<'a>(
         score: &mut common.player_score,
         effects: &mut common.potion_effects,
         advancements: &mut common.adv_progress,
-        advancements_changed: &mut common.adv_changed,
-        recipes_unlocked: &mut common.adv_unlocked,
+        advancements_changed: &mut server.adv_changed,
+        recipes_unlocked: &mut server.adv_unlocked,
         data: &mut server.data,
     }
 }
@@ -152,8 +152,8 @@ pub fn turn_progress_view<'a>(
         score: common.player_score,
         effects: &common.potion_effects,
         advancements: &common.adv_progress,
-        advancements_changed: &common.adv_changed,
-        recipes_unlocked: &common.adv_unlocked,
+        advancements_changed: &server.adv_changed,
+        recipes_unlocked: &server.adv_unlocked,
         data: &server.data,
     }
 }
@@ -201,8 +201,8 @@ pub fn turn_all<'a>(
         score: &mut common.player_score,
         effects: &mut common.potion_effects,
         advancements: &mut common.adv_progress,
-        advancements_changed: &mut common.adv_changed,
-        recipes_unlocked: &mut common.adv_unlocked,
+        advancements_changed: &mut server.adv_changed,
+        recipes_unlocked: &mut server.adv_unlocked,
         data: &mut server.data,
     };
     let mode = ModeParts::new(

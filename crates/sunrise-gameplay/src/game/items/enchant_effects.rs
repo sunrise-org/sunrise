@@ -383,9 +383,15 @@ impl ServerGame<'_> {
         }
         if let Some(player) = self.combat_player(lp, id as u32) {
             let motion = match player {
-                CombatPlayer::InPlace => lp.common.pl.player.as_deref(),
-                CombatPlayer::Spare(spare) => spare.common.player.as_deref(),
-                CombatPlayer::Parked(guest) => guest.body.body.motion(),
+                CombatPlayer::Actor => lp.common.pl.player.as_deref(),
+                CombatPlayer::Home {
+                    row: None,
+                    record: spare,
+                    ..
+                } => spare.common.player.as_deref(),
+                CombatPlayer::Home {
+                    row: Some(guest), ..
+                } => guest.body.body.motion(),
             };
             return Some(EnchantmentActor {
                 id,
@@ -423,10 +429,10 @@ impl ServerGame<'_> {
         effect: impl FnOnce(&mut LegacyRandom) -> R,
     ) -> Option<R> {
         match self.combat_player(lp, id) {
-            Some(CombatPlayer::InPlace) => {
+            Some(CombatPlayer::Actor) => {
                 return lp.common.pl.player.as_mut().map(|p| effect(&mut p.random));
             }
-            Some(CombatPlayer::Spare(_)) => {
+            Some(CombatPlayer::Home { row: None, .. }) => {
                 return self
                     .server
                     .players
@@ -436,7 +442,9 @@ impl ServerGame<'_> {
                     .as_mut()
                     .map(|p| effect(&mut p.random));
             }
-            Some(CombatPlayer::Parked(guest)) => {
+            Some(CombatPlayer::Home {
+                row: Some(guest), ..
+            }) => {
                 let conn = guest.conn;
                 return self
                     .server
@@ -520,13 +528,19 @@ impl ServerGame<'_> {
             random.clone()
         }
         match self.combat_player(lp, id) {
-            Some(CombatPlayer::InPlace) => {
+            Some(CombatPlayer::Actor) => {
                 return lp.common.pl.player.as_ref().map(|p| copy(&p.random));
             }
-            Some(CombatPlayer::Spare(spare)) => {
+            Some(CombatPlayer::Home {
+                row: None,
+                record: spare,
+                ..
+            }) => {
                 return spare.common.player.as_deref().map(|p| copy(&p.random));
             }
-            Some(CombatPlayer::Parked(guest)) => {
+            Some(CombatPlayer::Home {
+                row: Some(guest), ..
+            }) => {
                 return guest.body.body.motion().map(|p| copy(&p.random));
             }
             None => {}
@@ -727,12 +741,14 @@ impl ServerGame<'_> {
             return None;
         }
         match self.combat_player(lp, id) {
-            Some(CombatPlayer::InPlace) => Some(Target::Player),
-            Some(CombatPlayer::Parked(guest)) if self.server.players.conn_suspended(guest.conn) => {
-                None
-            }
-            Some(CombatPlayer::Parked(guest)) => Some(Target::Guest(guest.conn)),
-            Some(CombatPlayer::Spare(_)) => None,
+            Some(CombatPlayer::Actor) => Some(Target::Player),
+            Some(CombatPlayer::Home {
+                row: Some(guest), ..
+            }) if self.server.players.conn_suspended(guest.conn) => None,
+            Some(CombatPlayer::Home {
+                row: Some(guest), ..
+            }) => Some(Target::Guest(guest.conn)),
+            Some(CombatPlayer::Home { row: None, .. }) => None,
             None => self.level_entity(lp, id as i32),
         }
     }
@@ -1211,13 +1227,17 @@ impl ServerGame<'_> {
             return;
         }
         let player = holder.and_then(|id| match self.combat_player(lp, id)? {
-            CombatPlayer::InPlace => Some((
+            CombatPlayer::Actor => Some((
                 self.server.players.actor_conn(),
                 sunrise_sim::lan::playerdata::ints_uuid(self.acting_player_uuid(lp)),
             )),
-            CombatPlayer::Parked(guest) if self.server.players.conn_suspended(guest.conn) => None,
-            CombatPlayer::Parked(guest) => Some((Some(guest.conn), guest.uuid)),
-            CombatPlayer::Spare(_) => None,
+            CombatPlayer::Home {
+                row: Some(guest), ..
+            } if self.server.players.conn_suspended(guest.conn) => None,
+            CombatPlayer::Home {
+                row: Some(guest), ..
+            } => Some((Some(guest.conn), guest.uuid)),
+            CombatPlayer::Home { row: None, .. } => None,
         });
         if self.lightning_strike_allowed(
             lp,
@@ -2333,14 +2353,14 @@ impl ServerGame<'_> {
         let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };
-        for (attr, id, _, op) in std::mem::take(&mut lp.common.pl.potion_enchant_modifiers) {
+        for (attr, id, _, op) in std::mem::take(&mut lp.pl.potion_enchant_modifiers) {
             let _ = p.set_modifier_unclamped(&attr, &id, 0.0, &op, false);
         }
         for (attr, id, amount, op) in &wanted {
             let _ = p.set_modifier_unclamped(attr, id, *amount, op, true);
         }
         let _ = p.clamp_health_to_max();
-        lp.common.pl.potion_enchant_modifiers = wanted;
+        lp.pl.potion_enchant_modifiers = wanted;
     }
 }
 

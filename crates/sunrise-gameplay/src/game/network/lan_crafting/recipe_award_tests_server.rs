@@ -70,7 +70,7 @@ fn a_guest_crafting_take_teaches_the_recipe_and_counts_what_it_asked_for() {
             "the new recipe is highlighted"
         );
         assert!(
-            record.common.adv_unlocked.iter().any(|r| r == PLANKS),
+            record.server.adv_unlocked.iter().any(|r| r == PLANKS),
             "the client hears of it (the toast)"
         );
         let stats = &game

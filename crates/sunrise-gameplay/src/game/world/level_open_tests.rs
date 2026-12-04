@@ -216,7 +216,7 @@ fn a_world_whose_spawn_dimension_is_parked_is_refused_before_startup_publishes_a
             assert!(game.server.levels.0.home_mut(Dim::End).is_some());
             Dim::set_extra(["test:sentinel"].into_iter());
             sunrise_world::level::set_sea_levels(vec![(sentinel, 77)]);
-            lp.common.pl.adv_unlocked.push("test:marker".into());
+            lp.pl.adv_unlocked.push("test:marker".into());
             lp.common.pl.stats.loaded = true;
             let (root, locked, before, levels) = (
                 game.server.world_root.clone(),
@@ -251,7 +251,7 @@ fn a_world_whose_spawn_dimension_is_parked_is_refused_before_startup_publishes_a
             assert!(error.to_string().contains("already open"), "{error}");
             assert_eq!(published, (levels, 77));
             assert_eq!(game.server.world_root, root);
-            assert_eq!(lp.common.pl.adv_unlocked, ["test:marker"]);
+            assert_eq!(lp.pl.adv_unlocked, ["test:marker"]);
             assert!(lp.common.pl.stats.loaded);
             assert_eq!(game.server.session.0.locked(), locked);
             assert_eq!(lp.common.lv.instance_id(), before);

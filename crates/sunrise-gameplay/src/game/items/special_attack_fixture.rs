@@ -59,6 +59,7 @@ impl crate::game::ServerGame<'_> {
             // actor's applied-effect cache must not suppress this actor's modifiers.
             game.common.potions = Default::default();
             lp.common.pl.reset_potions();
+            lp.pl.reset_potions();
             if op["weakness"].as_bool().unwrap_or(false) {
                 game.add_player_effect(
                     lp,

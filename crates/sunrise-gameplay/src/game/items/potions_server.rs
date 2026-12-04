@@ -1610,6 +1610,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.common.potions = PotionState::default();
         lp.common.pl.reset_potions();
+        lp.pl.reset_potions();
         lp.common.pl.potion_effects = PlayerEffects::from_saved(&self.common.level.active_effects);
     }
     /// `WeavingMobEffect.spawnCobwebsRandomlyAround`: two or three cobwebs in

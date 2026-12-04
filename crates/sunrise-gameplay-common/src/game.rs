@@ -1805,20 +1805,9 @@ pub struct CommonPlayer {
     pub adv_loaded: bool,
     /// The inventory last seen by `inventory_changed`.
     pub adv_last_inventory: u64,
-    /// `ServerPlayer.levitationStartPos` and `levitationStartTime`.
-    pub adv_levitation: Option<([f64; 3], u64)>,
-    /// The fall, lava ride, Nether trip, blast and effects `tick_marks` follows.
-    pub adv_marks: advancements_common::TravelMarks,
-    /// While the game acts for a network player (`as_player`): the
-    /// advancements whose progress changed (`progressChanged`), the recipes
-    /// unlocked and the announcements, for their client and everyone's.
-    pub adv_changed: std::collections::BTreeSet<usize>,
-    pub adv_unlocked: Vec<String>,
     pub potion_effects: sunrise_level::effects::PlayerEffects,
     /// Armor the protection table was computed for.
     pub potion_protection_for: Option<(u64, Vec<Option<ItemStack>>)>,
-    /// Enchantment attribute modifiers on the player: (attribute, id, amount, operation).
-    pub potion_enchant_modifiers: Vec<(String, String, f64, String)>,
     pub player_attachments: sunrise_mod_runtime::attachments::ResidentAttachments,
     /// Death message key set by the cause of death (e.g. /kill).
     pub death_cause: Option<String>,
@@ -1870,13 +1859,8 @@ impl Default for CommonPlayer {
             adv_progress: Default::default(),
             adv_loaded: Default::default(),
             adv_last_inventory: Default::default(),
-            adv_levitation: Default::default(),
-            adv_marks: Default::default(),
-            adv_changed: Default::default(),
-            adv_unlocked: Default::default(),
             potion_effects: Default::default(),
             potion_protection_for: Default::default(),
-            potion_enchant_modifiers: Default::default(),
             player_attachments: Default::default(),
             death_cause: Default::default(),
         }
@@ -1889,16 +1873,11 @@ impl CommonPlayer {
         self.adv_progress = Default::default();
         self.adv_loaded = Default::default();
         self.adv_last_inventory = Default::default();
-        self.adv_levitation = Default::default();
-        self.adv_marks = Default::default();
-        self.adv_changed = Default::default();
-        self.adv_unlocked = Default::default();
     }
     /// What `PotionState::default()` used to reset beside the thrown potions.
     pub fn reset_potions(&mut self) {
         self.potion_effects = Default::default();
         self.potion_protection_for = Default::default();
-        self.potion_enchant_modifiers = Default::default();
     }
 }
 
@@ -3919,13 +3898,8 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             adv_progress: Default::default(),
             adv_loaded: Default::default(),
             adv_last_inventory: Default::default(),
-            adv_levitation: Default::default(),
-            adv_marks: Default::default(),
-            adv_changed: Default::default(),
-            adv_unlocked: Default::default(),
             potion_effects: Default::default(),
             potion_protection_for: Default::default(),
-            potion_enchant_modifiers: Default::default(),
             player_attachments: Default::default(),
             death_cause: Default::default(),
         });

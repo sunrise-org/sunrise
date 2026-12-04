@@ -219,16 +219,18 @@ impl crate::game::ServerGame<'_> {
         use crate::game::server_side::lan_actions_server::CombatPlayer;
         use crate::game::server_side::players::Member;
         match self.combat_player(lp, player) {
-            Some(CombatPlayer::InPlace) => self.award_custom_stat(lp, key, n),
-            Some(CombatPlayer::Spare(_)) => self.award_displaced_stat(lp, Member::Console, key, n),
-            Some(CombatPlayer::Parked(guest)) => {
-                match self.server.players.suspension_of_conn(guest.conn) {
-                    Some(suspended) => self.award_displaced_stat(lp, suspended.member, key, n),
-                    None => {
-                        self.as_player(lp, guest.conn, |g, lp| g.award_custom_stat(lp, key, n));
-                    }
-                }
+            Some(CombatPlayer::Actor) => self.award_custom_stat(lp, key, n),
+            Some(CombatPlayer::Home { row: None, .. }) => {
+                self.award_displaced_stat(lp, Member::Console, key, n)
             }
+            Some(CombatPlayer::Home {
+                row: Some(guest), ..
+            }) => match self.server.players.suspension_of_conn(guest.conn) {
+                Some(suspended) => self.award_displaced_stat(lp, suspended.member, key, n),
+                None => {
+                    self.as_player(lp, guest.conn, |g, lp| g.award_custom_stat(lp, key, n));
+                }
+            },
             None => {}
         }
     }

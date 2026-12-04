@@ -19,7 +19,7 @@ use sunrise_world::climbing;
 
 impl crate::game::ServerGame<'_> {
     /// Run a player sleep write in the authoritative body. An acting player's
-    /// hub record is displaced until its turn ends; only inactive guests enter
+    /// hub record is acting until its turn ends; only inactive guests enter
     /// another turn, in the level already in place. Fake players never sleep.
     pub(in crate::game) fn native_player_sleep_write(
         &mut self,

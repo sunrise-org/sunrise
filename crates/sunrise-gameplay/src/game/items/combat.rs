@@ -1178,25 +1178,31 @@ impl crate::game::ServerGame<'_> {
         use crate::game::server_side::lan_actions_server::CombatPlayer;
         if let Some(player) = self.combat_player(lp, id) {
             return match player {
-                CombatPlayer::InPlace => lp
+                CombatPlayer::Actor => lp
                     .common
                     .pl
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.health() > 0.0),
-                CombatPlayer::Spare(spare) => spare
+                CombatPlayer::Home {
+                    row: None,
+                    record: spare,
+                    ..
+                } => spare
                     .common
                     .player
                     .as_ref()
                     .is_some_and(|body| body.health.health() > 0.0),
-                CombatPlayer::Parked(guest) if self.server.players.conn_suspended(guest.conn) => {
-                    guest
-                        .body
-                        .body
-                        .motion()
-                        .is_some_and(|body| body.health.health() > 0.0)
-                }
-                CombatPlayer::Parked(guest) => {
+                CombatPlayer::Home {
+                    row: Some(guest), ..
+                } if self.server.players.conn_suspended(guest.conn) => guest
+                    .body
+                    .body
+                    .motion()
+                    .is_some_and(|body| body.health.health() > 0.0),
+                CombatPlayer::Home {
+                    row: Some(guest), ..
+                } => {
                     guest.body.body.health() > 0.0 && !guest.body.death.dead && guest.body_present()
                 }
             };

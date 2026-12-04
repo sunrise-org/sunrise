@@ -210,7 +210,7 @@ pub enum AdvancementFrame {
 pub enum AdvancementError {
     /// This game is a remote client's copy, not the authoritative server.
     NotServer,
-    /// The player handle is stale, offline, displaced by a nested turn, or their level could not be entered.
+    /// The player handle is stale, offline, suspended by a nested turn, or their level could not be entered.
     PlayerUnavailable,
     /// No loaded advancement has this identifier.
     UnknownAdvancement,

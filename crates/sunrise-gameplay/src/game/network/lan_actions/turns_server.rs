@@ -10,7 +10,7 @@ use crate::game::server_side::{Players, ServerPlayers, ServerTurn};
 use sunrise_sim::lan::guest::Guest;
 use sunrise_sim::lan::{GuestRead, HealthApply, PlayerBodies as _, PlayerProgress as _};
 
-/// Restores the suspended outer player's ender chest block entity and open state.
+/// Restores the suspended player's ender chest block entity and open state.
 fn restore_outer_ender(
     players: &mut Players,
     outer: Member,
@@ -209,24 +209,29 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|p| p.entity_id as u32 == id)
         {
-            return Some(CombatPlayer::InPlace);
+            return Some(CombatPlayer::Actor);
         }
         let host = self.server.lan.as_ref()?;
-        if let Some(spare) = self.server.players.console().filter(|spare| {
-            spare
+        let players = &self.server.players;
+        if let Some(record) = players.console().filter(|record| {
+            record
                 .common
                 .player
                 .as_ref()
                 .is_some_and(|p| p.entity_id as u32 == id)
         }) {
-            return Some(CombatPlayer::Spare(spare));
+            return Some(CombatPlayer::Home {
+                member: Member::Console,
+                record,
+                row: None,
+            });
         }
-        host.hub
-            .guests
-            .iter()
-            .find(|g| g.entity_id as u32 == id)
-            .and_then(|g| GuestRead::of(g, &self.server.players))
-            .map(CombatPlayer::Parked)
+        let g = host.hub.guests.iter().find(|g| g.entity_id as u32 == id)?;
+        Some(CombatPlayer::Home {
+            member: Member::Player(g.player),
+            record: players.get(g.player)?,
+            row: Some(GuestRead::of(g, players)?),
+        })
     }
 
     /// A parked guest's boxes in the host, unless an open turn has suspended the guest.
@@ -240,12 +245,8 @@ impl crate::game::ServerGame<'_> {
     /// Suspension metadata for a player resolved by [`Self::combat_player`], if suspended.
     pub(in crate::game) fn suspension_of(&self, player: &CombatPlayer<'_>) -> Option<Suspension> {
         match player {
-            CombatPlayer::InPlace => None,
-            CombatPlayer::Spare(_) => self.server.players.suspension(Member::Console),
-            CombatPlayer::Parked(guest) => self
-                .server
-                .players
-                .suspension(Member::Player(guest.row.player)),
+            CombatPlayer::Actor => None,
+            CombatPlayer::Home { member, .. } => self.server.players.suspension(*member),
         }
     }
 
@@ -278,7 +279,7 @@ impl crate::game::ServerGame<'_> {
             self.as_player(lp, conn, &mut f);
         }
     }
-    /// A guest's turn, type-erased so every caller shares it: its state in place, the outer player's back on every exit.
+    /// A guest's turn, type-erased so every caller shares it: its state in place, the prior actor's back on every exit.
     pub(in crate::game) fn guest_turn(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -361,7 +362,7 @@ impl crate::game::ServerGame<'_> {
         };
         // `ServerPlayer.permissions()`: the guest's own command level for its turn.
         let guest_permission = lp.pl.permission;
-        // The guest's boxes are in the game's place and the outer player's in its slot.
+        // The guest's state is in place and the prior actor's is suspended in its slot.
         let (outer_reach, swings, host_ender) = {
             let outer = self
                 .server
@@ -405,7 +406,7 @@ impl crate::game::ServerGame<'_> {
                     // A new body starts without prior equipment, effect, sculk, or score state.
                     lp.pl.last_equipment = None;
                     lp.common.pl.potion_protection_for = Default::default();
-                    lp.common.pl.potion_enchant_modifiers = Default::default();
+                    lp.pl.potion_enchant_modifiers = Default::default();
                     lp.pl.sculk_steps = Default::default();
                     lp.pl.sculk_last_health = Default::default();
                     lp.pl.sculk_mount = Default::default();
@@ -469,7 +470,7 @@ impl crate::game::ServerGame<'_> {
                     turn_mode_view(&lp.common.pl, &lp.pl),
                 );
                 lp.common.pl.eye = eye as f32;
-                // Until the reach is worked out below, the turn sees the outer player's.
+                // Until the reach is worked out below, the turn sees the prior actor's.
                 (lp.common.pl.entity_reach, lp.common.pl.block_reach) = outer_reach;
                 sg.common.sync_main_hand(&mut lp.common);
                 let sneaking = lp.pl.presence.sneaking;
@@ -520,7 +521,7 @@ impl crate::game::ServerGame<'_> {
                 reach(&mut stage, Setup::OuterLoaned);
                 lp.common.pl.adv_loaded = true;
                 lp.pl.action.spawn_protection = spawn_protection;
-                // The guest's swings are counted from the outer player's count.
+                // The guest's swings are counted from the prior actor's count.
                 lp.common.pl.swings_started = swings;
                 g.residency.put_back();
                 lp.common.pl.hook.finish_loan();
@@ -628,7 +629,7 @@ impl crate::game::ServerGame<'_> {
             std::panic::resume_unwind(payload);
         }
 
-        // Commit the guest's changes and put the outer player back.
+        // Commit the guest's changes and restore the suspended actor.
         let Some(host) = self.server.lan.as_ref() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
@@ -706,7 +707,7 @@ impl crate::game::ServerGame<'_> {
         }
         lp.pl.out.player_sounds.clear();
         lp.pl.out.block_sounds.clear();
-        // The guest's swings are theirs: the outer player's own count stays theirs.
+        // The guest's swings are theirs: the prior actor's own count stays theirs.
         lp.pl.swings += lp.common.pl.swings_started.wrapping_sub(swings);
         let Some(host) = self.server.lan.as_mut() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
@@ -874,7 +875,7 @@ impl crate::game::ServerGame<'_> {
             indexed_return_probe();
             (stat_events, teleport)
         });
-        // The outer player's ender chest comes back, then its boxes into the game's place.
+        // The suspended actor's ender chest comes back, then its state returns to place.
         restore_outer_ender(
             &mut self.server.players,
             outer_member,
@@ -885,7 +886,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.digging.is_some() || lp.pl.delayed.is_some() || lp.pl.destroy_pos.is_some();
         #[cfg(test)]
         turn_probe(self, lp, TurnCut::BeforePop);
-        // The outer player's boxes back in the game's place, the guest's in its slot.
+        // The suspended actor's state returns to place, the guest's to its slot.
         self.server.players.exit(ticket, lp);
         // The guest has left the stack: a fault closing its loans still has to mark it.
         let loans = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1055,8 +1056,8 @@ impl crate::game::ServerGame<'_> {
         target: Option<u32>,
     ) {
         match self.combat_player(lp, shooter) {
-            Some(CombatPlayer::InPlace) => self.remember_player_target(lp, target),
-            Some(CombatPlayer::Spare(_)) => {
+            Some(CombatPlayer::Actor) => self.remember_player_target(lp, target),
+            Some(CombatPlayer::Home { row: None, .. }) => {
                 if let Some(body) = self
                     .server
                     .players
@@ -1066,7 +1067,9 @@ impl crate::game::ServerGame<'_> {
                     body.health.last_hurt_mob = target.map(|id| (id, body.health.tick_count));
                 }
             }
-            Some(CombatPlayer::Parked(guest)) => {
+            Some(CombatPlayer::Home {
+                row: Some(guest), ..
+            }) => {
                 let key = guest.row.player;
                 if let Some(mut parts) = self.server.players.body_parts(key) {
                     if let Some(body) = parts.body.motion_mut() {
@@ -1156,7 +1159,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 result
             })?;
-        // The guest's progress and the outer player were restored before propagating a panic.
+        // The guest's progress and the suspended actor were restored before propagating a panic.
         // When the body and the turn's exit work both unwound, the body's fault is the one
         // that propagates, as it would without the exit work.
         match (result, exit_fault) {
@@ -1401,7 +1404,86 @@ mod tests {
         );
     }
 
-    /// A setup that faults at any stage of a nested turn leaves the outer player's turn as it was.
+    /// The acting player resolves to `Actor`; the console, a resting guest and a suspended guest to `Home`.
+    #[test]
+    #[ignore = "daily"]
+    fn combat_player_variants() {
+        with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let mut host_body = sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
+                );
+                host_body.entity_id = 1;
+                lp.common.pl.player = Some(Box::new(host_body));
+                game.as_player(lp, 13, |_, _| ())
+                    .expect("guest 13 takes a turn");
+                let (id12, key12, id13, key13) = {
+                    let host = game.server.lan.as_ref().unwrap();
+                    let (g12, g13) = (host.hub.guest(12).unwrap(), host.hub.guest(13).unwrap());
+                    (
+                        g12.entity_id as u32,
+                        g12.player,
+                        g13.entity_id as u32,
+                        g13.player,
+                    )
+                };
+                let console_id = |game: &crate::game::ServerGame<'_>| {
+                    game.server
+                        .players
+                        .console()
+                        .and_then(|record| record.common.player.as_ref())
+                        .map(|p| p.entity_id as u32)
+                };
+                game.as_player(lp, 12, |game, lp| {
+                    let actor = lp.common.pl.player.as_ref().unwrap().entity_id as u32;
+                    assert_eq!(actor, id12);
+                    let found = game.combat_player(lp, actor).expect("the actor resolves");
+                    assert!(matches!(found, CombatPlayer::Actor));
+                    assert!(game.suspension_of(&found).is_none());
+
+                    let console = console_id(game).expect("the console has a body");
+                    let found = game
+                        .combat_player(lp, console)
+                        .expect("the console resolves");
+                    assert!(matches!(
+                        found,
+                        CombatPlayer::Home {
+                            member: Member::Console,
+                            row: None,
+                            ..
+                        }
+                    ));
+
+                    let found = game
+                        .combat_player(lp, id13)
+                        .expect("a resting guest resolves");
+                    assert!(matches!(
+                        found,
+                        CombatPlayer::Home { member: Member::Player(key), row: Some(_), .. }
+                            if key == key13
+                    ));
+                    assert!(game.suspension_of(&found).is_none());
+
+                    game.as_player(lp, 13, |game, lp| {
+                        let found = game
+                            .combat_player(lp, id12)
+                            .expect("a suspended guest resolves");
+                        assert!(matches!(
+                            found,
+                            CombatPlayer::Home { member: Member::Player(key), row: Some(_), .. }
+                                if key == key12
+                        ));
+                        assert!(game.suspension_of(&found).is_some());
+                    })
+                    .expect("guest 13 takes a nested turn");
+                })
+                .expect("guest 12 takes a turn");
+            });
+        });
+    }
+
+    /// A setup that faults at any stage of a nested turn leaves the enclosing turn as it was.
     #[test]
     #[ignore = "daily"]
     fn a_setup_fault_in_a_nested_turn_leaves_the_outer_turn_whole() {

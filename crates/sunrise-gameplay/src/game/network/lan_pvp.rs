@@ -638,22 +638,24 @@ impl crate::game::ServerGame<'_> {
                 .map(|g| g.name.clone())
         {
             match killer {
-                CombatPlayer::InPlace => {
+                CombatPlayer::Actor => {
                     self.award_custom_stat(lp, "player_kills", 1);
                     self.score_player_killed_named(lp, Some(name), true);
                 }
-                CombatPlayer::Spare(_) => self.score_displaced_kill(lp, Member::Console, &name),
-                CombatPlayer::Parked(guest) => {
-                    match self.server.players.suspension_of_conn(guest.conn) {
-                        Some(s) => self.score_displaced_kill(lp, s.member, &name),
-                        None => {
-                            self.as_player(lp, guest.conn, |g, lp| {
-                                g.award_custom_stat(lp, "player_kills", 1);
-                                g.score_player_killed_named(lp, Some(name), true);
-                            });
-                        }
-                    }
+                CombatPlayer::Home { row: None, .. } => {
+                    self.score_displaced_kill(lp, Member::Console, &name)
                 }
+                CombatPlayer::Home {
+                    row: Some(guest), ..
+                } => match self.server.players.suspension_of_conn(guest.conn) {
+                    Some(s) => self.score_displaced_kill(lp, s.member, &name),
+                    None => {
+                        self.as_player(lp, guest.conn, |g, lp| {
+                            g.award_custom_stat(lp, "player_kills", 1);
+                            g.score_player_killed_named(lp, Some(name), true);
+                        });
+                    }
+                },
             }
         }
         self.create_wither_rose_by(lp, at, Some(id));

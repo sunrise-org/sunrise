@@ -321,7 +321,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
     fn assert_fresh_twins(lp: &crate::game::server_side::ServerTurn) {
         let (c, s) = (&lp.common.pl, &lp.pl);
         assert!(c.mining.is_none() && c.using.is_none() && c.death_cause.is_none());
-        assert!(c.adv_levitation.is_none() && s.attack_item.is_none() && s.digging.is_none());
+        assert!(s.adv_levitation.is_none() && s.attack_item.is_none() && s.digging.is_none());
         assert!(s.suggestion.is_none() && s.destroy_pos.is_none() && s.delayed.is_none());
         assert!(s.mount_window.is_none() && s.lectern.is_none() && s.inventory_heard.is_none());
         assert_eq!([c.use_duration, s.attack_ticks, s.last_progress], [0, 0, 0]);
@@ -348,7 +348,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
         s: &crate::game::server_side::ServerPlayer,
     ) {
         assert!(s.last_equipment.is_none() && c.potion_protection_for.is_none());
-        assert!(c.potion_enchant_modifiers.is_empty());
+        assert!(s.potion_enchant_modifiers.is_empty());
         assert!(
             s.sculk_steps.is_none() && s.sculk_last_health.is_none() && s.sculk_mount.is_none()
         );
@@ -370,7 +370,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
                 c.adv_last_inventory = 77;
                 c.death_cause = Some("kill".into());
                 c.potion_protection_for = Some((1, Vec::new()));
-                c.potion_enchant_modifiers.push(Default::default());
+                s.potion_enchant_modifiers.push(Default::default());
                 s.destroy_delay = 9;
                 s.chat_spam = 2;
                 s.suggestion_budget = true;

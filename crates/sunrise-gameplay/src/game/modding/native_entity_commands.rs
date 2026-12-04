@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
     /// fails to parse or to run, and, with nothing run, for a stale or removed
     /// entity, an entity outside the level in place (a player in another level
     /// included: that level is parked while the hook runs), and on a client.
-    /// During a guest's turn, displaced outer players are excluded, as in
+    /// During a guest's turn, suspended players are excluded, as in
     /// `native_run_command`.
     pub(in crate::game) fn entity_run_command(
         &mut self,

@@ -107,7 +107,7 @@ pub enum ProjectionMode {
     Recorder,
 }
 
-/// Body references passed only to a projection visitor, including player bodies displaced by a guest turn.
+/// Body references passed only to a projection visitor, including player bodies suspended by a guest turn.
 pub enum MembershipBody<'body> {
     Mob(&'body Mob),
     Item(&'body ItemEntity),

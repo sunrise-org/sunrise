@@ -118,14 +118,14 @@ impl crate::game::ServerGame<'_> {
             return amount;
         }
         let (target, displaced) = match self.combat_player(lp, killer) {
-            Some(CombatPlayer::InPlace) => (Some(Target::Player), None),
-            Some(CombatPlayer::Spare(_)) => (None, Some(Member::Console)),
-            Some(CombatPlayer::Parked(guest)) => {
-                match self.server.players.suspension_of_conn(guest.conn) {
-                    Some(suspension) => (None, Some(suspension.member)),
-                    None => (Some(Target::Guest(guest.conn)), None),
-                }
-            }
+            Some(CombatPlayer::Actor) => (Some(Target::Player), None),
+            Some(CombatPlayer::Home { row: None, .. }) => (None, Some(Member::Console)),
+            Some(CombatPlayer::Home {
+                row: Some(guest), ..
+            }) => match self.server.players.suspension_of_conn(guest.conn) {
+                Some(suspension) => (None, Some(suspension.member)),
+                None => (Some(Target::Guest(guest.conn)), None),
+            },
             None => (self.level_entity(lp, killer as i32), None),
         };
         if target.is_none() && displaced.is_none() {
