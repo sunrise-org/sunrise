@@ -24,7 +24,7 @@ impl ServerGame<'_> {
             Some(PlayerRead::Guest(g)) => g.mode.permission,
             // The command being executed keeps its source snapshot in `ui.registries`.
             // A live handle instead sees the same permission as the outgoing tree.
-            Some(PlayerRead::Acting { .. }) => match lp.pl.lan_acting {
+            Some(PlayerRead::Acting { .. }) => match self.server.players.actor_conn() {
                 Some(_) => lp.pl.permission,
                 None if self.common.allow_commands() => 4,
                 None => 0,

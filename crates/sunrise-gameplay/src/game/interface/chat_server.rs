@@ -76,9 +76,10 @@ impl ServerGame<'_> {
             capture.push(text);
             return;
         }
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             lp.pl
-                .guest_packets
+                .out
+                .packets
                 .push(sunrise_protocol::packets::play::Clientbound::SystemChat(
                     sunrise_protocol::packets::play::SystemChat {
                         content: sunrise_sim::lan::data::component_nbt(&text.component()),

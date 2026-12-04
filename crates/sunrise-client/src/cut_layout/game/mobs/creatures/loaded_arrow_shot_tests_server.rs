@@ -78,13 +78,13 @@ fn finish_hit_uses_registered_guest_context_and_restores_the_host() {
         server.lan.as_mut().unwrap().hub.guests.push(guest, &mut server.players);
         let host_uuid = game.acting_player_uuid(lp);
         game.as_player(lp, 2,|g, lp| {
-            assert_eq!(lp.pl.lan_acting,Some(2));
+            assert_eq!(g.server.players.actor_conn(), Some(2));
             assert_eq!(g.acting_player_uuid(lp),[0,0,0,114]);
             assert!(g.run_command(lp, "item replace entity @s weapon.mainhand with crossbow[charged_projectiles=[{id:\"minecraft:arrow\",count:1}]]"));
             let bow=g.held(&lp.common).unwrap().clone();assert!(g.use_crossbow(lp, &bow));
         }).unwrap();
         assert_eq!(game.acting_player_uuid(lp), host_uuid);
-        assert_eq!(lp.pl.lan_acting, None);
+        assert_eq!(game.server.players.actor_conn(), None);
         let arrow = lp.common.lv.entities.projectiles.pop().unwrap();
         assert_eq!(arrow.guest, Some(2));
         assert_eq!(arrow.owner, Some(Who::Player));
@@ -100,7 +100,7 @@ fn finish_hit_uses_registered_guest_context_and_restores_the_host() {
         game.finish_arrow_hit(lp, arrow, sunrise_sim::entities::arrows::EntityHit::Deflected);
         let first = take_shots();
         assert_eq!(game.acting_player_uuid(lp), host_uuid);
-        assert_eq!(lp.pl.lan_acting, None);
+        assert_eq!(game.server.players.actor_conn(), None);
         assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].uuid, 114);
         assert!(
             lp.common.lv

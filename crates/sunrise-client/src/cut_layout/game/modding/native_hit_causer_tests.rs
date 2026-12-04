@@ -479,7 +479,7 @@ fn guest(
     mark: &AttachmentKey<i32>,
 ) {
     let pig = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b}");
-    assert!(lp.pl.lan_acting != Some(12));
+    assert!(game.server.players.actor_conn() != Some(12));
     mark.set(
         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
         Holder::Player(12),

@@ -63,7 +63,7 @@ impl crate::game::ServerGame<'_> {
         let permission = level.level();
         match target {
             // The acting player, in place for this turn.
-            Target::Player => match lp.pl.lan_acting_uuid {
+            Target::Player => match self.server.players.actor_uuid() {
                 Some(uuid) => {
                     self.run_command_as_player(lp, uuid, line, permission, suppress_output)
                 }

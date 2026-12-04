@@ -129,19 +129,18 @@ impl ServerGame<'_> {
     /// a new player file, keeping a legacy `Data.Player`.
     pub fn exclude_interrupted_players(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        _lp: &mut crate::game::server_side::ServerTurn,
         crashed: bool,
         warn: impl Fn(&str),
     ) {
         let mut conns: Vec<u32> = self.server.players.faulted_conns().collect();
         conns.extend(self.server.players.stack_conns());
-        conns.extend(self.server.lan_guest_swaps.iter().copied());
-        conns.extend(lp.pl.lan_acting);
+        conns.extend(self.server.players.actor_conn());
         conns.sort_unstable();
         conns.dedup();
         self.server
             .crash_save
-            .note_acting(lp.pl.lan_acting.is_some());
+            .note_acting(self.server.players.actor_conn().is_some());
         let Some(host) = self.server.lan.as_mut() else {
             if (crashed || !conns.is_empty()) && self.server.crash_save.lose_hub() {
                 warn(

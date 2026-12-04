@@ -536,7 +536,11 @@ fn passive_passengers(
 ) -> Vec<u32> {
     let mut seats: Vec<(i64, u32)> = Vec::new();
     let dim_id = lp.common.lv.dim().id();
-    let acting = lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some());
+    let acting = game
+        .server
+        .players
+        .actor_conn()
+        .filter(|_| lp.common.pl.player.is_some());
     let mut acting_listed = false;
     if let Some(host) = game.server.lan.as_ref() {
         let players = ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl);
@@ -559,8 +563,11 @@ fn passive_passengers(
         }
     }
     if !acting_listed && lp.common.pl.player.is_some() && lp.common.pl.riding == Some(vehicle) {
-        let riding_player = match (lp.pl.lan_acting_entity, lp.pl.lan_acting) {
-            (Some(id), _) if lp.pl.lan_acting_uuid.is_some() => Some((id, i64::MIN)),
+        let riding_player = match (
+            game.server.players.actor_entity(),
+            game.server.players.actor_conn(),
+        ) {
+            (Some(id), _) if game.server.players.actor_uuid().is_some() => Some((id, i64::MIN)),
             (_, None) => lp
                 .common
                 .pl
@@ -601,10 +608,11 @@ fn passive_passengers(
 
 fn passive_player_uuid(
     game: &ServerGame<'_>,
-    lp: &crate::game::server_side::ServerTurn,
+    _lp: &crate::game::server_side::ServerTurn,
 ) -> Option<u128> {
-    lp.pl
-        .lan_acting_uuid
+    game.server
+        .players
+        .actor_uuid()
         .map(uuid_ints)
         .or(game.common.level.player_uuid)
         .map(ints_uuid)
@@ -1449,8 +1457,8 @@ fn collect_members(
             .filter(|g| {
                 g.placed
                     && g.dimension == dim_id
-                    && lp.pl.lan_acting != Some(g.conn)
-                    && !game.server.lan_guest_swaps.contains(&g.conn)
+                    && game.server.players.actor_conn() != Some(g.conn)
+                    && !game.server.players.conn_in_action(g.conn)
             })
             .filter_map(|g| game.server.players.get(g.player)?.common.hook.as_ref())
     });

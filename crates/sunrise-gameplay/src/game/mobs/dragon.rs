@@ -1103,8 +1103,11 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The player acting now: the guest whose turn it is, else the host.
-    pub fn acting_player(&self, lp: &crate::game::server_side::ServerTurn) -> FightWho {
-        lp.pl.lan_acting.map_or(FightWho::Host, FightWho::Guest)
+    pub fn acting_player(&self, _lp: &crate::game::server_side::ServerTurn) -> FightWho {
+        self.server
+            .players
+            .actor_conn()
+            .map_or(FightWho::Host, FightWho::Guest)
     }
     /// The causing player shared by the crystal/deflected-fireball blast.
     pub(in crate::game::server_side) fn crystal_blast_player(
@@ -1634,7 +1637,7 @@ impl crate::game::ServerGame<'_> {
         direct: Option<&Projectile>,
     ) -> Hurt {
         let owner = by_player.then_some(Who::Player);
-        let guest = lp.pl.lan_acting.filter(|_| by_player);
+        let guest = self.server.players.actor_conn().filter(|_| by_player);
         let hit = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             game.hit_special_full(
                 lp,
@@ -1685,7 +1688,9 @@ impl crate::game::ServerGame<'_> {
             let by_player = owner == Some(Who::Player);
             let creative = match owner {
                 Some(Who::Player) => match guest {
-                    Some(conn) if lp.pl.lan_acting == Some(conn) => lp.common.pl.creative,
+                    Some(conn) if self.server.players.actor_conn() == Some(conn) => {
+                        lp.common.pl.creative
+                    }
                     Some(conn) => self
                         .command_guest_read(lp, conn)
                         .is_some_and(|g| g.creative()),
@@ -2395,19 +2400,29 @@ impl crate::game::ServerGame<'_> {
         let blow = self.server.fight.last_blow.take();
         let guest = match who {
             // Another guest than the one acting: their state, as for a mob's kill.
-            FightWho::Guest(conn) if lp.pl.lan_acting != Some(conn) => Some(conn),
+            FightWho::Guest(conn) if self.server.players.actor_conn() != Some(conn) => Some(conn),
             _ => None,
         };
         if let Some(conn) = guest
             && let Some(uuid) = self.as_player(lp, conn, |g, lp| {
                 g.award_dragon_kill(lp, id, &view, blow);
-                resolve_uuid.then(|| lp.pl.lan_acting_uuid.unwrap_or_else(|| g.own_uuid(lp)))
+                resolve_uuid.then(|| {
+                    g.server
+                        .players
+                        .actor_uuid()
+                        .unwrap_or_else(|| g.own_uuid(lp))
+                })
             })
         {
             return uuid;
         }
         self.award_dragon_kill(lp, id, &view, blow);
-        resolve_uuid.then(|| lp.pl.lan_acting_uuid.unwrap_or_else(|| self.own_uuid(lp)))
+        resolve_uuid.then(|| {
+            self.server
+                .players
+                .actor_uuid()
+                .unwrap_or_else(|| self.own_uuid(lp))
+        })
     }
     /// `ServerPlayer.awardKillScore` for the dragon, on the killer's state.
     pub(in crate::game::server_side) fn award_dragon_kill(

@@ -102,7 +102,7 @@ impl ServerGame<'_> {
             .and_then(|host| host.hub.guests.get(opening.gi))
             .ok_or(R::Unavailable)?;
         let recipe = display.recipe.as_str();
-        let knows = if lp.pl.lan_acting == Some(conn) {
+        let knows = if self.server.players.actor_conn() == Some(conn) {
             lp.pl.data.recipe_book.knows(recipe)
         } else {
             use sunrise_sim::lan::PlayerProgress as _;

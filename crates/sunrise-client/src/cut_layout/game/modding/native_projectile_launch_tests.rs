@@ -192,14 +192,14 @@ fn owner_launch_reports_explicit_guest_to_join_listeners() {
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let source = game.entity(lp, 12).unwrap();
                 let owner = game.living(lp, source).unwrap();
-                let previous_actor = lp.pl.lan_acting;
+                let previous_actor = game.server.players.actor_conn();
                 let stack = ItemStack::new("minecraft:snowball", 1);
                 let kind = Identifier::parse("minecraft:snowball").unwrap();
                 let shot = game
                     .spawn_projectile_from_rotation(lp, owner, &kind, &stack, 0.0, 1.5, 1.0)
                     .unwrap();
                 assert_eq!(game.projectile_owner(lp, shot), Some(source));
-                assert_eq!(lp.pl.lan_acting, previous_actor);
+                assert_eq!(game.server.players.actor_conn(), previous_actor);
                 assert_eq!(*observed.lock().unwrap(), [Some(12)]);
                 game.server
                     .lan

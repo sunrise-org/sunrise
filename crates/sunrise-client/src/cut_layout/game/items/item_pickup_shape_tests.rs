@@ -103,9 +103,9 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:apple", 62));
                 let uuid = sunrise_sim::lan::playerdata::uuid_ints(7);
                 game.level.player_uuid = Some(uuid);
-                lp.pl.lan_acting_uuid = Some(7);
-                lp.pl.lan_acting_name = Some("pickup_test".into());
-                lp.pl.lan_acting_entity = Some(42);
+                game.server.players.forged_actor().uuid = Some(7);
+                game.server.players.forged_actor().name = Some("pickup_test".into());
+                game.server.players.forged_actor().entity = Some(42);
                 let data = scratch.join("data/pickup_test/advancement");
                 std::fs::create_dir_all(&data).unwrap();
                 std::fs::write(data.join("pickup.json"), br#"{"criteria":{"take":{"trigger":"minecraft:thrown_item_picked_up_by_player"}}}"#).unwrap();

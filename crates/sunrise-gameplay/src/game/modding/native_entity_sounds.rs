@@ -103,7 +103,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let except = match target {
-            Target::Player => lp.pl.lan_acting,
+            Target::Player => self.server.players.actor_conn(),
             Target::Guest(conn) => Some(conn),
             _ => {
                 if self.entity_is_silent(lp, entity) == Some(true) {

@@ -46,7 +46,7 @@ impl ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         row: &'a Guest,
     ) -> GuestView<'a> {
-        let player = if lp.pl.lan_acting == Some(row.conn) {
+        let player = if self.server.players.actor_conn() == Some(row.conn) {
             crate::game::server_side::players::turn_view(&lp.common.pl, &lp.pl)
         } else {
             self.server
@@ -114,7 +114,7 @@ impl ServerGame<'_> {
         let selected = Self::held_by(guest, Hand::Main).0;
         let conn = guest.conn;
         let size = open.size;
-        let acting = lp.pl.lan_acting == Some(conn);
+        let acting = self.server.players.actor_conn() == Some(conn);
         if places.len() > size {
             return Err(MenuSlotBackRefusal::TooManyPlaces);
         }

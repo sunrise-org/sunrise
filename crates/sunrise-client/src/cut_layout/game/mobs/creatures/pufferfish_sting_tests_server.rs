@@ -9,7 +9,8 @@ pub(crate) fn stings(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<(u8, f32)> {
     lp.pl
-        .guest_packets
+        .out
+        .packets
         .iter()
         .filter_map(|packet| match packet {
             Clientbound::GameEvent(e) => Some((e.event, e.param)),
@@ -19,8 +20,8 @@ pub(crate) fn stings(
 }
 
 /// A game whose window player touches one puffed (state 2) pufferfish. The
-/// server acts for the guest `lan_acting`: `playerTouch` runs there, and the
-/// event it sends reaches that player's own client.
+/// server acts for a guest: `playerTouch` runs there, and the event it sends
+/// reaches that player's own client.
 pub(crate) fn with_fish(
     silent: bool,
     test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
@@ -32,10 +33,10 @@ pub(crate) fn with_fish(
             let mut body = PlayerMotion::new(game.motion, Vec3::new(8.5, 66.0, 8.5));
             body.entity_id = 1;
             lp.common.pl.player = Some(Box::new(body));
-            lp.pl.lan_acting_entity = Some(1);
-            lp.pl.lan_acting_uuid = Some(1);
-            lp.pl.lan_acting = Some(7);
-            lp.pl.lan_acting_name = Some("PufferfishTest".into());
+            game.server.players.forged_actor().entity = Some(1);
+            game.server.players.forged_actor().uuid = Some(1);
+            game.server.players.forged_actor().conn = Some(7);
+            game.server.players.forged_actor().name = Some("PufferfishTest".into());
             sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game, lp);
             let kind = game
                 .res

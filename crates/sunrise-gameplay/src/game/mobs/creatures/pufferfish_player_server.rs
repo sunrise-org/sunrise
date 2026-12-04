@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        lp.pl.guest_packets.push(Clientbound::GameEvent(GameEvent {
+        lp.pl.out.packets.push(Clientbound::GameEvent(GameEvent {
             event: PUFFER_FISH_STING,
             param: 0.0,
         }));

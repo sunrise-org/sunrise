@@ -77,7 +77,7 @@ impl crate::game::ServerGame<'_> {
             self.resolve_player_credit(lp, credit)
         } else {
             combat.and_then(|c| c.kill_credit(now)).and_then(|id| {
-                if lp.pl.lan_acting.is_none()
+                if self.server.players.actor_conn().is_none()
                     && lp
                         .common
                         .pl
@@ -123,7 +123,7 @@ impl crate::game::ServerGame<'_> {
         // The damage's causing entity: the player in place, another guest, or
         // a mob (`DamageSource.getEntity`).
         let source = attacker.and_then(|id| {
-            if lp.pl.lan_acting.is_none()
+            if self.server.players.actor_conn().is_none()
                 && lp
                     .common
                     .pl
@@ -206,7 +206,7 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> Option<&'a crate::game::combat::CombatTracker> {
-        if lp.pl.lan_acting == Some(conn) {
+        if self.server.players.actor_conn() == Some(conn) {
             Some(&lp.pl.combat.0)
         } else {
             self.resting_boxes(conn)
@@ -220,7 +220,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> (String, u32) {
-        let cause = if lp.pl.lan_acting == Some(conn) {
+        let cause = if self.server.players.actor_conn() == Some(conn) {
             lp.common.pl.death_cause.as_deref()
         } else {
             self.server
@@ -246,10 +246,10 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         me: sunrise_game_data::text::Text,
     ) -> sunrise_game_data::text::Text {
-        if lp.pl.lan_acting == Some(conn) {
+        if self.server.players.actor_conn() == Some(conn) {
             return self.combat_death_message_for(lp, me);
         }
-        let suspended = self.outer_depth(conn).is_some();
+        let suspended = self.server.players.conn_suspended(conn);
         let mut tracker = match self
             .server
             .lan
@@ -317,7 +317,7 @@ impl crate::game::ServerGame<'_> {
         };
         let guest = &host.hub.guests[gi];
         let id = guest.entity_id;
-        let acting = lp.pl.lan_acting == Some(conn);
+        let acting = self.server.players.actor_conn() == Some(conn);
         if !self.guest_dying(lp, guest) {
             return;
         }
@@ -507,7 +507,7 @@ impl crate::game::ServerGame<'_> {
             let orbs = drops.is_some().then(|| {
                 // LivingEntity.dropExperience: Player.isAlwaysExperienceDropper.
                 let now = self.level_data.game_time;
-                let suspended = self.outer_depth(conn).is_some();
+                let suspended = self.server.players.conn_suspended(conn);
                 let attacker = if mod_api::__private::mods().is_empty() {
                     None
                 } else {
@@ -588,9 +588,16 @@ impl crate::game::ServerGame<'_> {
             // `player_entity_for` takes `&mut self` (the compound for `nbt`);
             // this view of the killer has the player's records without it.
             Some(CombatPlayer::InPlace) => Some(self.player_entity_for_any(lp, &[trigger])),
-            Some(CombatPlayer::Spare(_)) => self.displaced_player_entity_for(lp, 0, trigger),
-            Some(CombatPlayer::Parked(g)) if self.outer_depth(g.conn).is_some() => {
-                self.displaced_player_entity_for(lp, self.outer_depth(g.conn)?, trigger)
+            Some(CombatPlayer::Spare(_)) => {
+                let suspension = self
+                    .server
+                    .players
+                    .suspension(crate::game::server_side::players::Member::Console)?;
+                self.displaced_player_entity_for(lp, suspension, trigger)
+            }
+            Some(CombatPlayer::Parked(g)) if self.server.players.conn_suspended(g.conn) => {
+                let suspension = self.server.players.suspension_of_conn(g.conn)?;
+                self.displaced_player_entity_for(lp, suspension, trigger)
             }
             Some(CombatPlayer::Parked(g)) => Some(EntityView {
                 kind: "minecraft:player".into(),
@@ -1012,7 +1019,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
-        if lp.pl.lan_acting == Some(conn) {
+        if self.server.players.actor_conn() == Some(conn) {
             f(self, lp);
         } else {
             self.as_player(lp, conn, f);

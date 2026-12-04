@@ -72,7 +72,7 @@ impl ServerGame<'_> {
                         lp,
                         lp.common.lv.entities.mobs[index].core.id,
                         None,
-                        lp.pl.lan_acting,
+                        self.server.players.actor_conn(),
                     );
                 }
                 let sound = nautilus::eat_sound(&lp.common.lv.entities.mobs[index]);
@@ -172,9 +172,11 @@ impl ServerGame<'_> {
             m.extra.love_player = true;
             let sound = nautilus::eat_sound(m);
             let id = m.core.id;
-            self.server.love_cause.insert(id, lp.pl.lan_acting);
+            self.server
+                .love_cause
+                .insert(id, self.server.players.actor_conn());
             let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
-            self.native_entity_enter_love_mode(lp, id, &kind, lp.pl.lan_acting_uuid);
+            self.native_entity_enter_love_mode(lp, id, &kind, self.server.players.actor_uuid());
             self.use_nautilus_food(lp, item);
             self.nautilus_sound(lp, index, sound);
             // Animal.setInLove: entity event 18.

@@ -192,14 +192,17 @@ impl crate::game::ServerGame<'_> {
             .map_or(Vec3::ZERO, |p| p.position);
         let mut rocket = self.new_rocket(lp, at, stack, true, &mut random_source::entity());
         rocket.owner = Some(Who::Player);
-        rocket.guest = lp.pl.lan_acting;
+        rocket.guest = self.server.players.actor_conn();
         lp.common.lv.entities.rockets.push(rocket);
         if !lp.common.pl.creative {
             self.consume_held(lp);
         }
         self.award_stat(lp, "used", "minecraft:firework_rocket", 1);
         self.swing_arm(lp);
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             self.native_player_elytra_boost(lp, player, &name);
         }
         true
@@ -464,7 +467,11 @@ impl crate::game::ServerGame<'_> {
         rocket.turn_to_shot();
         rocket.angled = true;
         rocket.owner = owner;
-        rocket.guest = lp.pl.lan_acting.filter(|_| owner == Some(Who::Player));
+        rocket.guest = self
+            .server
+            .players
+            .actor_conn()
+            .filter(|_| owner == Some(Who::Player));
         lp.common.lv.entities.rockets.push(rocket);
     }
     /// `FireworkRocketItem.useOn`: launch from the clicked point.
@@ -486,7 +493,7 @@ impl crate::game::ServerGame<'_> {
         );
         let mut rocket = self.new_rocket(lp, at, stack, false, &mut random_source::entity());
         rocket.owner = Some(Who::Player);
-        rocket.guest = lp.pl.lan_acting;
+        rocket.guest = self.server.players.actor_conn();
         lp.common.lv.entities.rockets.push(rocket);
         if !lp.common.pl.creative {
             self.consume_held(lp);
@@ -543,7 +550,7 @@ impl crate::game::ServerGame<'_> {
         guest: Option<u32>,
         at: [f64; 3],
     ) {
-        if let Some(conn) = guest.filter(|conn| lp.pl.lan_acting != Some(*conn)) {
+        if let Some(conn) = guest.filter(|conn| self.server.players.actor_conn() != Some(*conn)) {
             let posted = self
                 .as_player(lp, conn, |g, lp| {
                     let ctx = g.who_context(lp, owner, None);

@@ -432,12 +432,12 @@ pub(crate) mod tests {
                     lp.common.pl.using = None;
                     // Its swing is queued for it when asked: not in the first half.
                     lp.common.pl.swing.ticks = 0;
-                    lp.pl.guest_packets.clear();
+                    lp.pl.out.packets.clear();
                     assert!(game.living_swing(lp, player, Hand::Main, true));
-                    assert_eq!(lp.pl.guest_packets.len(), 1);
+                    assert_eq!(lp.pl.out.packets.len(), 1);
                     lp.common.pl.swing.ticks = 1;
                     assert!(!game.living_swing(lp, player, Hand::Main, true));
-                    assert_eq!(lp.pl.guest_packets.len(), 1);
+                    assert_eq!(lp.pl.out.packets.len(), 1);
                 })
                 .unwrap();
             });

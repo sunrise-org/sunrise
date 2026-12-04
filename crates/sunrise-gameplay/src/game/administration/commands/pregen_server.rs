@@ -52,7 +52,7 @@ impl crate::game::ServerGame<'_> {
                     resumed: now,
                     reported: now,
                     moved: now,
-                    owner: lp.pl.lan_acting,
+                    owner: self.server.players.actor_conn(),
                 });
                 Ok(total as i32)
             }

@@ -656,9 +656,10 @@ impl crate::game::ServerGame<'_> {
         let Some(frame) = self.common.transactions.player_write() else {
             return;
         };
-        let owner = lp
-            .pl
-            .lan_acting
+        let owner = self
+            .server
+            .players
+            .actor_conn()
             .map_or(JournaledPlayer::Local(uuid), JournaledPlayer::Guest);
         frame.keep_player(
             owner,
@@ -696,7 +697,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let guest = &self.server.lan.as_ref().expect("resolved guest").hub.guests[index];
         let (conn, uuid) = (guest.conn, guest.uuid);
-        if lp.pl.lan_acting == Some(conn) {
+        if self.server.players.actor_conn() == Some(conn) {
             self.server_tx_journal_player(lp, uuid);
         } else {
             self.journal_parked_player(index);
@@ -770,7 +771,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         owner: JournaledPlayer,
     ) -> Option<PlayerStorageHome> {
-        let parked_in = match owner {
+        let holder = match owner {
             JournaledPlayer::Local(uuid) => {
                 let local = self
                     .common
@@ -780,13 +781,13 @@ impl crate::game::ServerGame<'_> {
                 if local != Some(uuid) {
                     return None;
                 }
-                self.server.lan_guest_swaps.last().copied()
+                self.server.players.actor_conn()
             }
             JournaledPlayer::Guest(conn) => {
-                (self.server.lan_guest_swaps.last() != Some(&conn)).then_some(conn)
+                (self.server.players.actor_conn() != Some(conn)).then_some(conn)
             }
         };
-        match parked_in {
+        match holder {
             Some(conn) => self.guest_index(conn).map(PlayerStorageHome::Guest),
             None => Some(PlayerStorageHome::Game),
         }
@@ -801,9 +802,10 @@ impl crate::game::ServerGame<'_> {
         let Some(frame) = self.common.transactions.player_write() else {
             return;
         };
-        let owner = lp
-            .pl
-            .lan_acting
+        let owner = self
+            .server
+            .players
+            .actor_conn()
             .map_or(JournaledPlayer::Local(uuid), JournaledPlayer::Guest);
         frame
             .player_extra
@@ -837,7 +839,7 @@ impl crate::game::ServerGame<'_> {
         let Some(frame) = self.common.transactions.player_write() else {
             return false;
         };
-        let owner = lp.pl.lan_acting.map_or(
+        let owner = self.server.players.actor_conn().map_or(
             JournaledPlayer::Local(player.uuid()),
             JournaledPlayer::Guest,
         );
@@ -865,7 +867,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let death = lp.pl.death;
-        let guest = lp.pl.lan_acting.and_then(|conn| {
+        let guest = self.server.players.actor_conn().and_then(|conn| {
             self.server.lan.as_ref()?.hub.guest(conn)?;
             Some((conn, death.death_canceled, death.death_time))
         });
@@ -2230,7 +2232,7 @@ impl crate::game::ServerGame<'_> {
                         player.health.dead = kept.dead;
                     }
                     if let Some((conn, canceled, time)) = kept.guest
-                        && lp.pl.lan_acting == Some(conn)
+                        && g.server.players.actor_conn() == Some(conn)
                         && g.server
                             .lan
                             .as_ref()
@@ -2318,10 +2320,10 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> PlayerBodyKey {
-        if let Some(conn) = lp.pl.lan_acting {
+        if let Some(conn) = self.server.players.actor_conn() {
             return PlayerBodyKey::Guest(conn);
         }
-        if let Some(uuid) = lp.pl.lan_acting_uuid
+        if let Some(uuid) = self.server.players.actor_uuid()
             && let Some(conn) = self
                 .server
                 .lan
@@ -2340,7 +2342,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         uuid: u128,
     ) -> Option<PlayerBodyKey> {
-        if lp.pl.lan_acting_uuid == Some(uuid) {
+        if self.server.players.actor_uuid() == Some(uuid) {
             return Some(self.acting_player_body(lp));
         }
         self.attachment_player_connection(lp, uuid)
@@ -2357,7 +2359,7 @@ impl crate::game::ServerGame<'_> {
         let map = if self.acting_player_body(lp) == body {
             Some(&mut lp.common.pl.player_attachments)
         } else if let PlayerBodyKey::Guest(conn) = body
-            && !self.server.lan_guest_swaps.contains(&conn)
+            && !self.server.players.conn_in_action(conn)
         {
             self.server
                 .lan
@@ -2844,8 +2846,10 @@ impl crate::game::ServerGame<'_> {
     ) -> &'a [Option<sunrise_items::items::ItemStack>] {
         &lp.pl.ender_items
     }
-    pub fn test_lan_guest_swaps(&self) -> &[u32] {
-        &self.server.lan_guest_swaps
+    pub fn test_lan_guest_swaps(&self) -> Vec<u32> {
+        let mut conns: Vec<u32> = self.server.players.stack_conns().collect();
+        conns.reverse();
+        conns
     }
     pub fn test_clear_hopper(
         &mut self,

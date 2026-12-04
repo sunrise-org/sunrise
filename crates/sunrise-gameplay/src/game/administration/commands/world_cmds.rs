@@ -395,7 +395,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.send_player_sound(lp, t, sound, at, volume, pitch, source, seed, false);
     }
-    /// Direct packet delivery for a committed `PlayerRef::play_sound`, bypassing `guest_packets`
+    /// Direct packet delivery for a committed `PlayerRef::play_sound`, bypassing the outbox
     /// during a guest turn so packet order matches commit order across all effect kinds.
     pub(in crate::game::server_side) fn deliver_player_sound(
         &mut self,
@@ -422,7 +422,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.send_player_stop_sound(lp, targets, sound, source, false);
     }
-    /// Direct packet delivery for a committed `PlayerRef::stop_sound`, bypassing `guest_packets`
+    /// Direct packet delivery for a committed `PlayerRef::stop_sound`, bypassing the outbox
     /// during a guest turn so packet order matches commit order across all effect kinds.
     pub(in crate::game::server_side) fn deliver_player_stop_sound(
         &mut self,

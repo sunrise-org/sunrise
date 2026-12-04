@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<mod_api::MainHand> {
         let (target, location) = self.native_entity_target_with_location(lp, entity)?;
         let left = match target {
-            Target::Player => return self.guest_main_arm(lp.pl.lan_acting?),
+            Target::Player => return self.guest_main_arm(self.server.players.actor_conn()?),
             Target::Guest(conn) => return self.guest_main_arm(conn),
             Target::Mob(_) => lp.common.lv.entities.mobs
                 [lp.common.lv.entities.mobs.locate(location?.join)?]

@@ -300,7 +300,7 @@ pub fn summon_stand(
 /// Whether anything the server sent the acting player since `before` is a chat line.
 pub fn told_since(lp: &crate::game::server_side::ServerTurn, before: usize) -> bool {
     use sunrise_protocol::packets::play::Clientbound as C;
-    lp.pl.guest_packets[before..]
+    lp.pl.out.packets[before..]
         .iter()
         .any(|p| matches!(p, C::SystemChat(_)))
 }
@@ -502,7 +502,7 @@ fn a_nested_turn_puts_the_outer_player_in_its_own_place() {
                     .clone()
             };
             let host_items = |game: &crate::game::ServerGame<'_>| {
-                game.outer_boxes(0).unwrap().common.inventory[0].clone()
+                game.server.players.console().unwrap().common.inventory[0].clone()
             };
             game.as_player(lp, 12, |game, lp| {
                 assert_eq!(lp.common.pl.inventory[0], stack("minecraft:dirt"));

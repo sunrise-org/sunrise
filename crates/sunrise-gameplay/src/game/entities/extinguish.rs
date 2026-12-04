@@ -20,7 +20,7 @@ impl ServerGame<'_> {
             .border
             .geometry()
             .is_within_bounds(f64::from(pos.x), f64::from(pos.z), 0.0)
-            && !lp.pl.lan_acting_spawn_protection.is_some_and(|radius| {
+            && !lp.pl.action.spawn_protection.is_some_and(|radius| {
                 self.common
                     .spawn_protects(radius, lp.common.lv.dim().id(), [pos.x, pos.y, pos.z])
             })

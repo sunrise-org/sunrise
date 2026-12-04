@@ -742,7 +742,7 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
         let mut f = Some(f);
-        if lp.pl.lan_acting != Some(conn) {
+        if self.server.players.actor_conn() != Some(conn) {
             self.as_player(lp, conn, |g, lp| {
                 if let Some(f) = f.take() {
                     f(g, lp);

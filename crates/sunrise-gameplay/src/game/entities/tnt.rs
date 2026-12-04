@@ -28,7 +28,7 @@ impl ServerGame<'_> {
         let mut cancel = false;
         self.native_tnt_primed(
             lp,
-            lp.pl.lan_acting_uuid,
+            self.server.players.actor_uuid(),
             [pos.x, pos.y, pos.z],
             &mut cancel,
         );
@@ -563,7 +563,7 @@ impl ServerGame<'_> {
         if !self.tnt_prime_allowed(lp, pos) {
             return Ok(true);
         }
-        let guest = lp.pl.lan_acting;
+        let guest = self.server.players.actor_conn();
         self.spawn_primed_tnt(lp, pos, false, Some(Who::Player), guest);
         let air = lp.common.lv.world.air;
         self.with_level(lp, |b, level, ticks| {

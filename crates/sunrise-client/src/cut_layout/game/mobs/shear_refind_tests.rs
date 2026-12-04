@@ -24,8 +24,8 @@ fn a_mob_the_listener_removed_is_not_sheared() {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 assert!(game.run_command(lp, "summon sheep 8.5 100 8.5 {NoAI:1b,Silent:1b}"));
                 sheep.store(lp.common.lv.entities.mobs[0].core.id, Ordering::SeqCst);
-                lp.pl.lan_acting_uuid = Some(7);
-                lp.pl.lan_acting_name = Some("Alex".into());
+                game.server.players.forged_actor().uuid = Some(7);
+                game.server.players.forged_actor().name = Some("Alex".into());
                 let selected = lp.common.pl.selected;
                 lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:shears", 1));
                 gate.arm();

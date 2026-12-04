@@ -126,8 +126,8 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         uuid: u128,
     ) -> Option<(PlayerMotion, Option<u32>)> {
-        if lp.pl.lan_acting_uuid == Some(uuid) {
-            lp.pl.lan_acting?;
+        if self.server.players.actor_uuid() == Some(uuid) {
+            self.server.players.actor_conn()?;
             let p = lp.common.pl.player.as_ref()?;
             let mut body =
                 (p.health.health() > 0.0 && !p.spectator && lp.common.pl.riding.is_none())
@@ -142,7 +142,7 @@ impl crate::game::ServerGame<'_> {
             self.set_bot_item_use(&mut body, using);
             return Some((*body, None));
         }
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             return None;
         }
         let host = self.server.lan.as_ref()?;
@@ -433,7 +433,7 @@ mod tests {
                             .unwrap()
                             .common
                             .armor[3] = Some(boots);
-                        assert_eq!(lp.pl.lan_acting, None);
+                        assert_eq!(game.server.players.actor_conn(), None);
                         assert_eq!(
                             preview(game, lp),
                             0,

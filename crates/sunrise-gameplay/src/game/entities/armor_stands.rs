@@ -304,9 +304,11 @@ impl crate::game::ServerGame<'_> {
             if alive {
                 // `Player.interactOn` gives a creative player the count back.
                 self.consume_held(lp);
-                if let (Some(player), Some(player_name), Some(name)) =
-                    (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone(), name)
-                {
+                if let (Some(player), Some(player_name), Some(name)) = (
+                    self.server.players.actor_uuid(),
+                    self.server.players.actor_name().map(str::to_owned),
+                    name,
+                ) {
                     self.native_player_name_entity(lp, player, &player_name, id, &name);
                 }
             }
@@ -375,8 +377,10 @@ impl crate::game::ServerGame<'_> {
             .is_none_or(|h| h.count <= 1 || current.is_none());
         if moves
             && target.is_some()
-            && let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            && let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            )
         {
             let stand = lp.common.lv.entities.armor_stands[i].core.id as i32;
             let slot_name = ["mainhand", "offhand", "feet", "legs", "chest", "head"][slot];

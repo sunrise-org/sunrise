@@ -173,7 +173,9 @@ impl crate::game::ServerGame<'_> {
         self.entity_killed_event_by(lp, at, source);
         let creative = match source {
             Some(super::commands::Target::Player) => lp.common.pl.creative,
-            Some(super::commands::Target::Guest(conn)) if lp.pl.lan_acting == Some(conn) => {
+            Some(super::commands::Target::Guest(conn))
+                if self.server.players.actor_conn() == Some(conn) =>
+            {
                 lp.common.pl.creative
             }
             Some(super::commands::Target::Guest(conn)) => self

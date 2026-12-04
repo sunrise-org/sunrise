@@ -183,7 +183,7 @@ fn a_creative_blast_leaves_no_cushion_item() {
             });
             lp.pl.combat.0.blast_owner_player = owner_player;
             lp.pl.combat.0.blast_guest = guest;
-            lp.pl.lan_acting = guest;
+            game.server.players.forged_actor().conn = guest;
             game.server_explode(
                 lp,
                 [4.5, 200.5, 4.5],
@@ -192,7 +192,7 @@ fn a_creative_blast_leaves_no_cushion_item() {
                 false,
             )
             .unwrap();
-            lp.pl.lan_acting = None;
+            game.server.players.forged_actor().conn = None;
             assert!(
                 lp.common.lv.entities.cushions.is_empty(),
                 "the blast breaks the cushion"

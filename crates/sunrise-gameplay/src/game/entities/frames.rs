@@ -89,8 +89,10 @@ impl crate::game::ServerGame<'_> {
         kind: &str,
         pos: [i32; 3],
     ) -> bool {
-        let (Some(uuid), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-        else {
+        let (Some(uuid), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) else {
             return false;
         };
         let mut cancel = false;
@@ -109,7 +111,7 @@ impl crate::game::ServerGame<'_> {
         by_player: bool,
     ) -> bool {
         let player = if by_player {
-            let Some(uuid) = lp.pl.lan_acting_uuid else {
+            let Some(uuid) = self.server.players.actor_uuid() else {
                 return false;
             };
             Some(uuid)
@@ -273,7 +275,10 @@ impl crate::game::ServerGame<'_> {
         if action == "put" && !lp.common.pl.creative {
             self.consume_held(lp);
         }
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             let frame = lp
                 .common
                 .lv
@@ -489,8 +494,10 @@ impl crate::game::ServerGame<'_> {
             .modified
             .insert((f.pos[0] >> 4, f.pos[2] >> 4));
         if by_player
-            && let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            && let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            )
         {
             self.native_player_item_frame_change(
                 lp,

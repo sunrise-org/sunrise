@@ -741,7 +741,12 @@ impl crate::game::ServerGame<'_> {
         ];
         if from_command {
             let block = at.map(|v| v.floor() as i32);
-            if !self.lightning_strike_allowed(lp, lp.pl.lan_acting_uuid, block, "command") {
+            if !self.lightning_strike_allowed(
+                lp,
+                self.server.players.actor_uuid(),
+                block,
+                "command",
+            ) {
                 return None;
             }
         }

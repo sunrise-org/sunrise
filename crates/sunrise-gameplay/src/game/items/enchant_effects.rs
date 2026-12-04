@@ -428,7 +428,9 @@ impl ServerGame<'_> {
             }
             Some(CombatPlayer::Spare(_)) => {
                 return self
-                    .outer_boxes_mut(0)?
+                    .server
+                    .players
+                    .console_mut()?
                     .common
                     .player
                     .as_mut()
@@ -726,7 +728,9 @@ impl ServerGame<'_> {
         }
         match self.combat_player(lp, id) {
             Some(CombatPlayer::InPlace) => Some(Target::Player),
-            Some(CombatPlayer::Parked(guest)) if self.outer_depth(guest.conn).is_some() => None,
+            Some(CombatPlayer::Parked(guest)) if self.server.players.conn_suspended(guest.conn) => {
+                None
+            }
             Some(CombatPlayer::Parked(guest)) => Some(Target::Guest(guest.conn)),
             Some(CombatPlayer::Spare(_)) => None,
             None => self.level_entity(lp, id as i32),
@@ -1208,10 +1212,10 @@ impl ServerGame<'_> {
         }
         let player = holder.and_then(|id| match self.combat_player(lp, id)? {
             CombatPlayer::InPlace => Some((
-                lp.pl.lan_acting,
+                self.server.players.actor_conn(),
                 sunrise_sim::lan::playerdata::ints_uuid(self.acting_player_uuid(lp)),
             )),
-            CombatPlayer::Parked(guest) if self.outer_depth(guest.conn).is_some() => None,
+            CombatPlayer::Parked(guest) if self.server.players.conn_suspended(guest.conn) => None,
             CombatPlayer::Parked(guest) => Some((Some(guest.conn), guest.uuid)),
             CombatPlayer::Spare(_) => None,
         });

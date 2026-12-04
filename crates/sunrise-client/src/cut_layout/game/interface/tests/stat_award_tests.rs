@@ -74,8 +74,8 @@ fn rewritten_awards_update_counts_criteria_and_dirty_values_atomically() {
                         .iter()
                         .any(|id| id == "rewrite:steps")
                 );
-                lp.pl.lan_acting_uuid = Some(12);
-                lp.pl.lan_acting_name = Some("player".into());
+                game.server.players.forged_actor().uuid = Some(12);
+                game.server.players.forged_actor().name = Some("player".into());
                 game.award_stat(lp, "mined", "minecraft:stone", 1);
                 assert_eq!(lp.common.pl.stats.get("mined", "minecraft:stone"), 2);
                 assert_eq!(
@@ -343,9 +343,9 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                 game.build_registries();
                 game.set_allow_commands(true);
                 prepare_breaker(game, lp2);
-                lp2.pl.lan_acting_uuid = Some(123);
-                lp2.pl.lan_acting_entity = Some(20);
-                lp2.pl.lan_acting_name = Some("Breaker".into());
+                game.server.players.forged_actor().uuid = Some(123);
+                game.server.players.forged_actor().entity = Some(20);
+                game.server.players.forged_actor().name = Some("Breaker".into());
                 assert!(game.run_command(
                     lp2,
                     "scoreboard objectives add mined minecraft.mined:minecraft.stone"
@@ -388,7 +388,7 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                     });
                     let side = sunrise_gameplay_common::game_side!(lp2.common;
                         common,
-                        (state.lan_acting_uuid(lp2), level, state.session_lock_active()),
+                        (state.actor_uuid(), level, state.session_lock_active()),
                         state.side_level_features(common.level.enabled_features.as_arc()),
                         state.side_game_tag_items(&common.res)
                     );

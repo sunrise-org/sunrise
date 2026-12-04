@@ -158,8 +158,8 @@ fn handle_read(
     let living = game.living(lp, game.entity(lp, id).unwrap()).unwrap();
     let stick = mod_api::__private::item_key("minecraft:stick");
     let mob = game.mob(lp, living.entity());
-    let holder = if Some(id) == lp.pl.lan_acting_entity {
-        lp.pl.lan_acting_uuid.map(Holder::Player)
+    let holder = if Some(id) == game.server.players.actor_entity() {
+        game.server.players.actor_uuid().map(Holder::Player)
     } else {
         Some(Holder::Entity(id))
     };

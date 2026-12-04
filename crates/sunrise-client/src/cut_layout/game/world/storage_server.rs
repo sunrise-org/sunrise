@@ -125,7 +125,8 @@ pub(crate) mod lock_tests {
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> bool {
         lp.pl
-            .guest_packets
+            .out
+            .packets
             .iter()
             .any(|packet| matches!(packet, Clientbound::SystemChat(chat) if chat.overlay))
     }
@@ -162,7 +163,7 @@ pub(crate) mod lock_tests {
             lp.common.lv.world.set_block_lock(key, &lock);
 
             // An empty hand does not match `lock:{items:"minecraft:gold_ingot"}`.
-            lp.pl.guest_packets.clear();
+            lp.pl.out.packets.clear();
             game.open_block_effect_menu(lp, [8, 64, 8]);
             assert_eq!(lp.common.pl.container, None, "a locked chest opened");
             assert!(
@@ -174,7 +175,7 @@ pub(crate) mod lock_tests {
             // does not open it.
             lp.common.pl.inventory[0] = None;
             lp.common.pl.offhand = Some(ItemStack::new("minecraft:gold_ingot", 1));
-            lp.pl.guest_packets.clear();
+            lp.pl.out.packets.clear();
             game.open_block_effect_menu(lp, [8, 64, 8]);
             assert_eq!(
                 lp.common.pl.container, None,
@@ -185,7 +186,7 @@ pub(crate) mod lock_tests {
             lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:gold_ingot", 1));
             lp.common.pl.offhand = None;
             lp.common.pl.selected = 0;
-            lp.pl.guest_packets.clear();
+            lp.pl.out.packets.clear();
             game.open_block_effect_menu(lp, [8, 64, 8]);
             assert_eq!(
                 lp.common.pl.container,
@@ -243,7 +244,7 @@ pub(crate) mod lock_tests {
             )]);
             lp.common.lv.world.set_block_lock(right_key, &lock);
 
-            lp.pl.guest_packets.clear();
+            lp.pl.out.packets.clear();
             game.open_block_effect_menu(lp, [8, 64, 8]);
             assert_eq!(
                 lp.common.pl.container, None,

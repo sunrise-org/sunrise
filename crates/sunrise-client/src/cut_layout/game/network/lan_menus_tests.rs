@@ -145,7 +145,7 @@ fn a_panicking_turn_leaves_play_state_and_menus_restored() {
                     .chat_spam,
                 5
             );
-            assert!(game.server.lan_guest_swaps.is_empty());
+            assert!(!game.server.players.in_player_action());
             assert_eq!(carried(game, 12), None);
             let after = ServerDecisionTarget::admit(game, 12).unwrap();
             assert_eq!(after.owner_id(), before.owner_id());

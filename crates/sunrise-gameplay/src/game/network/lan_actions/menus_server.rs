@@ -10,7 +10,7 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         g: &'a Guest,
     ) -> LiveGuestView<'a> {
-        if lp.pl.lan_acting != Some(g.conn) {
+        if self.server.players.actor_conn() != Some(g.conn) {
             let read = GuestRead::of(g, &self.server.players)
                 .expect("a guest that is not acting has its record in its slot");
             return LiveGuestView::from_guest(read);
@@ -112,7 +112,7 @@ impl crate::game::ServerGame<'_> {
         partner: Option<(i32, i32, i32)>,
         open: bool,
     ) {
-        let acting = lp.pl.lan_acting == Some(conn);
+        let acting = self.server.players.actor_conn() == Some(conn);
         let spectator = if acting {
             self.common.spectator(&lp.common)
         } else {
@@ -190,7 +190,7 @@ impl crate::game::ServerGame<'_> {
             !cancel
         };
         // The guest whose turn it is is in place already.
-        if lp.pl.lan_acting == Some(conn) {
+        if self.server.players.actor_conn() == Some(conn) {
             Some(hook(self, lp))
         } else {
             self.as_player(lp, conn, hook)

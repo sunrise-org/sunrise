@@ -562,7 +562,7 @@ impl crate::game::ServerGame<'_> {
                 // A server's player teleported within their level is placed
                 // there at once: the arrival they were waiting for elsewhere
                 // in it (whose chunks lose their tickets) is abandoned.
-                if let Some(conn) = lp.pl.lan_acting {
+                if let Some(conn) = self.server.players.actor_conn() {
                     self.hold_for_chunks(lp, conn, v);
                 }
                 // TeleportCommand.performTeleport grounds a player unless they're gliding.
@@ -574,9 +574,9 @@ impl crate::game::ServerGame<'_> {
                 // A server player's teleport is told to the mods once their
                 // move is in the hub (the put-back at the end of `guest_turn`).
                 if let (Some(conn), Some(uuid), Some(name), Some(from)) = (
-                    lp.pl.lan_acting,
-                    lp.pl.lan_acting_uuid,
-                    lp.pl.lan_acting_name.clone(),
+                    self.server.players.actor_conn(),
+                    self.server.players.actor_uuid(),
+                    self.server.players.actor_name().map(str::to_owned),
                     from,
                 ) {
                     self.server

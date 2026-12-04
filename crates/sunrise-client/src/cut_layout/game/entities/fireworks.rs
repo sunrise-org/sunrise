@@ -118,8 +118,8 @@ pub(crate) mod tests {
                 .expect("cow")
                 .clone();
             // A server action keeps the guest identity while its hub is swapped out.
-            lp.pl.lan_acting = Some(11);
-            lp.pl.lan_acting_entity = Some(37);
+            game.server.players.forged_actor().conn = Some(11);
+            game.server.players.forged_actor().entity = Some(37);
             let me = game.acting_uuid(lp);
             let someone_else = [me[0].wrapping_add(1), me[1], me[2], me[3]];
             let mut leashed = |id, at: Vec3, owner: [i32; 4]| {

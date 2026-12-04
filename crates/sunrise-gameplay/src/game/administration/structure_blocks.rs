@@ -54,11 +54,11 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         pos: Pos,
     ) {
-        let author = lp
-            .pl
-            .lan_acting_name
-            .clone()
-            .unwrap_or_else(|| self.common.options.player_name());
+        let author = self
+            .server
+            .players
+            .actor_name()
+            .map_or_else(|| self.common.options.player_name(), str::to_owned);
         if let Some(b) = self.structure_block_mut(lp, pos) {
             b.author = author;
         }

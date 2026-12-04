@@ -92,7 +92,7 @@ impl PlayerId {
         lp: &crate::game::server_side::ServerTurn,
         game: &ServerGame<'_>,
     ) -> Option<Self> {
-        if let Some(conn) = lp.pl.lan_acting {
+        if let Some(conn) = game.server.players.actor_conn() {
             return game.server.lan.as_ref()?.hub.guest(conn).map(Self::guest);
         }
         lp.common.pl.player.as_ref()?;

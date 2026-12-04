@@ -295,9 +295,10 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .any(|m| m.core.id == cause.entity.0 && !m.removed);
         }
-        let acting = lp
-            .pl
-            .lan_acting_entity
+        let acting = self
+            .server
+            .players
+            .actor_entity()
             .or_else(|| lp.common.pl.player.as_ref().map(|p| p.entity_id as u32));
         acting == Some(cause.entity.0)
             || self.server.lan.as_ref().is_some_and(|host| {
@@ -452,14 +453,14 @@ impl crate::game::ServerGame<'_> {
             Some(CombatPlayer::InPlace) => {
                 fields = (
                     Some(Who::Player),
-                    self.player_uuid_of(lp, lp.pl.lan_acting),
-                    lp.pl.lan_acting,
+                    self.player_uuid_of(lp, self.server.players.actor_conn()),
+                    self.server.players.actor_conn(),
                 );
             }
-            Some(CombatPlayer::Parked(g)) => match self.outer_depth(g.conn) {
+            Some(CombatPlayer::Parked(g)) => match self.server.players.suspension_of_conn(g.conn) {
                 // A suspended player is named by the guest whose turn put it aside.
-                Some(depth) => {
-                    let conn = self.borrower_at(depth);
+                Some(suspension) => {
+                    let conn = Some(suspension.by_conn);
                     fields = (Some(Who::Player), self.player_uuid_of(lp, conn), conn);
                 }
                 None => {
@@ -471,7 +472,11 @@ impl crate::game::ServerGame<'_> {
                 }
             },
             Some(CombatPlayer::Spare(_)) => {
-                let conn = self.borrower_at(0);
+                let conn = self
+                    .server
+                    .players
+                    .suspension(crate::game::server_side::players::Member::Console)
+                    .map(|s| s.by_conn);
                 fields = (Some(Who::Player), self.player_uuid_of(lp, conn), conn);
             }
             None => {
@@ -827,7 +832,11 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         // `getEntities(this.source, ...)`: a player that is the blast's source is spared.
-        let acting = lp.pl.lan_acting_entity.or(Some(p.entity_id as u32));
+        let acting = self
+            .server
+            .players
+            .actor_entity()
+            .or(Some(p.entity_id as u32));
         if lp.pl.combat.0.explosion_source_named && exploding == acting {
             return None;
         }
@@ -1028,7 +1037,13 @@ impl crate::game::ServerGame<'_> {
                 blast_source,
             )
         };
-        let mut pushed: Vec<_> = lp.pl.lan_acting.zip(own).into_iter().collect();
+        let mut pushed: Vec<_> = self
+            .server
+            .players
+            .actor_conn()
+            .zip(own)
+            .into_iter()
+            .collect();
         if let Some(host) = self.server.lan.as_ref() {
             let combat = &lp.pl.combat.0;
             let guests: Vec<u32> = host

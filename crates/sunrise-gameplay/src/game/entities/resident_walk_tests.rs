@@ -931,7 +931,7 @@ fn raw_storage_census(
         && let Some(identity) = game.common.resident_entities.local_player.identity()
     {
         let id = identity.id.get();
-        let (availability, body) = if lp.pl.lan_acting.is_none() {
+        let (availability, body) = if game.server.players.actor_conn().is_none() {
             match lp.common.pl.player.as_ref() {
                 Some(player) if player.entity_id as u32 == id => (
                     MembershipAvailability::Present,
@@ -940,7 +940,10 @@ fn raw_storage_census(
                 _ => (MembershipAvailability::Taken, None),
             }
         } else if let Some(displaced) = game
-            .outer_body(0)
+            .server
+            .players
+            .console()
+            .and_then(|record| record.common.player.as_deref())
             .filter(|body| body.entity_id as u32 == id)
         {
             (
@@ -1001,7 +1004,7 @@ fn raw_storage_census(
                 continue;
             };
             let id = identity.id.get();
-            let (availability, body) = if lp.pl.lan_acting == Some(guest.conn) {
+            let (availability, body) = if game.server.players.actor_conn() == Some(guest.conn) {
                 match lp.common.pl.player.as_ref() {
                     Some(player) if player.entity_id as u32 == id => (
                         MembershipAvailability::Present,
@@ -1009,10 +1012,13 @@ fn raw_storage_census(
                     ),
                     _ => (MembershipAvailability::Taken, None),
                 }
-            } else if game.server.lan_guest_swaps.contains(&guest.conn) {
+            } else if game.server.players.conn_in_action(guest.conn) {
                 match game
-                    .outer_depth(guest.conn)
-                    .and_then(|depth| game.outer_body(depth))
+                    .server
+                    .players
+                    .suspension_of_conn(guest.conn)
+                    .and_then(|s| game.server.players.record(s.member))
+                    .and_then(|record| record.common.player.as_deref())
                     .filter(|body| body.entity_id as u32 == id)
                 {
                     Some(displaced) => (
@@ -1113,7 +1119,7 @@ fn raw_storage_census(
         let Some(conn) = game.server.players.identity(player).map(|id| id.conn) else {
             continue;
         };
-        if lp.pl.lan_acting == Some(conn) || game.server.lan_guest_swaps.contains(&conn) {
+        if game.server.players.conn_in_action(conn) {
             continue;
         }
         if let Some(hook) = play.common.hook.as_ref()
@@ -2800,14 +2806,25 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
         game.with_player_swap(lp, 10, Dim::Overworld, |game, lp| {
             let expected_swapped = raw_storage_census(game, lp, Dim::Overworld, &[]);
             assert_oracle_matches(game, lp, Dim::Overworld, &expected_swapped, "inside_guest_swap");
-            let spare = game.outer_boxes_mut(0).unwrap();
-            let original_dim = spare.server.parked_in.replace(Dim::Nether);
+            let console = crate::game::server_side::players::Member::Console;
+            fn body<'a>(
+                game: &'a mut ServerGame<'_>,
+                console: crate::game::server_side::players::Member,
+            ) -> &'a mut sunrise_sim::motion::PlayerMotion {
+                game.server
+                    .players
+                    .record_mut(console)
+                    .and_then(|record| record.common.player.as_deref_mut())
+                    .unwrap()
+            }
+            let original_id = body(game, console).entity_id;
+            body(game, console).entity_id = original_id + 1;
             let mut scratch = MembershipScratch::default();
             assert!(matches!(
                 walk_all(game, lp, Dim::Overworld, &mut scratch),
                 Err(WalkError::Source { error: sunrise_sim::join_seq::residency::table::MembershipSourceError::Mismatch { .. }, .. })
             ));
-            game.outer_boxes_mut(0).unwrap().server.parked_in = original_dim;
+            body(game, console).entity_id = original_id;
         })
         .unwrap();
 

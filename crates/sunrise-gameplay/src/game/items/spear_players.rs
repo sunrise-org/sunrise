@@ -208,13 +208,18 @@ impl crate::game::ServerGame<'_> {
     /// once the guest's turn ends and the hub is back (`land_player_stabs`).
     pub(in crate::game::server_side) fn keep_player_stabs(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        _lp: &mut crate::game::server_side::ServerTurn,
         kinetic: Kinetic,
         charge: bool,
         last_mob: Option<usize>,
         stabs: Vec<PlayerStab>,
     ) {
-        let Some(attacker) = lp.pl.lan_acting.filter(|_| !stabs.is_empty()) else {
+        let Some(attacker) = self
+            .server
+            .players
+            .actor_conn()
+            .filter(|_| !stabs.is_empty())
+        else {
             return;
         };
         self.server.player_stabs.push(StabBatch {
@@ -368,7 +373,15 @@ impl crate::game::ServerGame<'_> {
             affected = true;
             // attackVisualEffects: no attack sound, the enchantments' magic crit.
             if l.magic {
-                self.critical_hit(lp, lp.pl.lan_acting, l.id, l.feet, l.width, l.height, true);
+                self.critical_hit(
+                    lp,
+                    self.server.players.actor_conn(),
+                    l.id,
+                    l.feet,
+                    l.width,
+                    l.height,
+                    true,
+                );
             }
             // setLastHurtMob at this stab's own tail: a mob contact that came later
             // in the same use already wrote the record during the turn.

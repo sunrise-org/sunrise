@@ -68,7 +68,7 @@ mod tests {
                         let source = game.entity(lp, id).unwrap();
                         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         heard.lock().unwrap().clear();
-                        assert!(lp.pl.lan_acting_entity.is_none());
+                        assert!(game.server.players.actor_entity().is_none());
                         assert!(game.level_game_event(
                             lp,
                             level,
@@ -80,7 +80,7 @@ mod tests {
                             }
                         ));
                         assert!(
-                            lp.pl.lan_acting_entity.is_none(),
+                            game.server.players.actor_entity().is_none(),
                             "guest scope must be restored"
                         );
                         assert_eq!(*heard.lock().unwrap(), [Some(id)]);

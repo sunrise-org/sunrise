@@ -9,7 +9,7 @@ use super::{
     lan_mobs::guest_bounds, mace::Spared,
 };
 
-use crate::game::server_side::players::ServerPlayersRef;
+use crate::game::server_side::players::{Member, ServerPlayersRef};
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_game_data::{Result, text::Text};
 use sunrise_sim::{
@@ -223,7 +223,7 @@ impl crate::game::ServerGame<'_> {
             .map_or((0.0, false), |p| (p.fall_distance, p.fall_flying));
         let damage_type = self.stack_melee_damage_type(weapon.as_ref(), motion, true);
         Some(Strike {
-            attacker: lp.pl.lan_acting,
+            attacker: self.server.players.actor_conn(),
             creative: lp.common.pl.creative,
             amount,
             scale,
@@ -369,7 +369,7 @@ impl crate::game::ServerGame<'_> {
             );
             let displaced = effect_attacker.is_some_and(|id| {
                 g.combat_player(lp, id as u32)
-                    .is_some_and(|player| g.displaced_depth(&player).is_some())
+                    .is_some_and(|player| g.suspension_of(&player).is_some())
             });
             let result = g.projectile_hit_deferring_player_arrow(
                 lp,
@@ -399,7 +399,7 @@ impl crate::game::ServerGame<'_> {
         let (Some(host), Some(shooter)) = (self.server.lan.as_ref(), p.guest) else {
             return;
         };
-        if lp.pl.lan_acting == Some(shooter) || self.entity_silent(lp, p.core.id) {
+        if self.server.players.actor_conn() == Some(shooter) || self.entity_silent(lp, p.core.id) {
             return;
         }
         host.hub.send_to(
@@ -590,15 +590,16 @@ impl crate::game::ServerGame<'_> {
     fn score_displaced_kill(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        depth: usize,
+        member: Member,
         victim: &str,
     ) {
-        let killer = self
-            .outer_boxes(depth)
-            .and_then(|boxes| boxes.server.lan_acting_name.as_deref())
-            .unwrap_or(PLAYER_NAME)
-            .to_owned();
-        self.award_displaced_stat(lp, depth, "player_kills", 1);
+        let killer = match member {
+            Member::Player(key) => self.server.players.identity(key).map(|id| &*id.name),
+            Member::Console => None,
+        }
+        .unwrap_or(PLAYER_NAME)
+        .to_owned();
+        self.award_displaced_stat(lp, member, "player_kills", 1);
         self.score_player_kill_for(&killer, Some(victim), true);
     }
 
@@ -634,16 +635,18 @@ impl crate::game::ServerGame<'_> {
                     self.award_custom_stat(lp, "player_kills", 1);
                     self.score_player_killed_named(lp, Some(name), true);
                 }
-                CombatPlayer::Spare(_) => self.score_displaced_kill(lp, 0, &name),
-                CombatPlayer::Parked(guest) => match self.outer_depth(guest.conn) {
-                    Some(depth) => self.score_displaced_kill(lp, depth, &name),
-                    None => {
-                        self.as_player(lp, guest.conn, |g, lp| {
-                            g.award_custom_stat(lp, "player_kills", 1);
-                            g.score_player_killed_named(lp, Some(name), true);
-                        });
+                CombatPlayer::Spare(_) => self.score_displaced_kill(lp, Member::Console, &name),
+                CombatPlayer::Parked(guest) => {
+                    match self.server.players.suspension_of_conn(guest.conn) {
+                        Some(s) => self.score_displaced_kill(lp, s.member, &name),
+                        None => {
+                            self.as_player(lp, guest.conn, |g, lp| {
+                                g.award_custom_stat(lp, "player_kills", 1);
+                                g.score_player_killed_named(lp, Some(name), true);
+                            });
+                        }
                     }
-                },
+                }
             }
         }
         self.create_wither_rose_by(lp, at, Some(id));
@@ -690,7 +693,7 @@ impl crate::game::ServerGame<'_> {
             base * scale
         };
         Sweep {
-            attacker: lp.pl.lan_acting,
+            attacker: self.server.players.actor_conn(),
             creative: lp.common.pl.creative,
             from,
             damage,
@@ -712,7 +715,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(collect) = lp.pl.combat.0.sweeps.as_mut() {
             collect.push(sweep);
-        } else if lp.pl.lan_acting.is_some() {
+        } else if self.server.players.actor_conn().is_some() {
             self.server.sweeps.push(sweep);
         } else {
             self.sweep_players(lp, &sweep);

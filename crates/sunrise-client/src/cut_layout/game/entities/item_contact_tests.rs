@@ -859,7 +859,7 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                     });
                     let side = sunrise_gameplay_common::game_side!(lp.common;
                         common,
-                        (sunrise_gameplay_common::game::Side::lan_acting_uuid(state, lp), level, false),
+                        (sunrise_gameplay_common::game::Side::actor_uuid(state), level, false),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(state, common.level.enabled_features.as_arc()),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(state, &common.res)
                     );
@@ -936,10 +936,10 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                         lp.common.lv.world.set(8, 63, 4, stone).unwrap();
                         lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, seat)));
                         bind_local_player(game, lp, 80, 1);
-                        lp.pl.lan_acting = Some(2);
-                        lp.pl.lan_acting_name = Some("boat_step".into());
+                        game.server.players.forged_actor().conn = Some(2);
+                        game.server.players.forged_actor().name = Some("boat_step".into());
                         bind_acting_guest(game, lp);
-                        lp.pl.lan_acting = None;
+                        game.server.players.forged_actor().conn = None;
                         let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                         *game
                             .server
@@ -1707,7 +1707,7 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                     });
                     let side = sunrise_gameplay_common::game_side!(lp2.common;
                         common,
-                        (sunrise_gameplay_common::game::Side::lan_acting_uuid(state, lp2), level, false),
+                        (sunrise_gameplay_common::game::Side::actor_uuid(state), level, false),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(state, common.level.enabled_features.as_arc()),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(state, &common.res)
                     );

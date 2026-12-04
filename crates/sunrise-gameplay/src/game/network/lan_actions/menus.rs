@@ -283,7 +283,7 @@ impl crate::game::ServerGame<'_> {
                             player,
                         );
                     };
-                    if lp.pl.lan_acting == Some(conn) {
+                    if game.server.players.actor_conn() == Some(conn) {
                         roll(game, lp);
                     } else if game.as_player(lp, conn, roll).is_none() {
                         return Err(MenuOpen::Refused);

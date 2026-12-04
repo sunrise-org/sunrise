@@ -118,8 +118,8 @@ pub fn bind_local_player(
         .entity_id = i32::try_from(id).expect("fixture entity ID fits the protocol");
     game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(uuid));
     game.bind_local_player_residency(lp);
-    lp.pl.lan_acting_entity = Some(id);
-    lp.pl.lan_acting_uuid = Some(uuid);
+    game.server.players.forged_actor().entity = Some(id);
+    game.server.players.forged_actor().uuid = Some(uuid);
 }
 
 /// Install the server record backing a fixture's already configured acting body.
@@ -133,10 +133,10 @@ pub fn bind_acting_guest(
     };
     use sunrise_protocol::packets::configuration::ClientInformation;
     use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
-    let conn = lp.pl.lan_acting.unwrap();
-    let id = lp.pl.lan_acting_entity.unwrap();
-    let uuid = lp.pl.lan_acting_uuid.unwrap();
-    let name = lp.pl.lan_acting_name.clone().unwrap();
+    let conn = game.server.players.actor_conn().unwrap();
+    let id = game.server.players.actor_entity().unwrap();
+    let uuid = game.server.players.actor_uuid().unwrap();
+    let name = game.server.players.actor_name().map(str::to_owned).unwrap();
     let at = lp.common.pl.player.as_ref().unwrap().position;
     let dimension = lp.common.lv.dim().id().to_owned();
     game.server.next_entity = game.server.next_entity.max(id);

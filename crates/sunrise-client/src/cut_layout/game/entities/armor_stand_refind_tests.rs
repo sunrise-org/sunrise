@@ -10,14 +10,14 @@ const STAND: i32 = 21;
 
 /// A stand with arms at the origin and a guest acting on it, holding an iron helmet.
 fn set_up(
-    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
     let mut stand = ArmorStand::new(STAND as u32, Vec3::new(0.5, 64.0, 0.5), 0.0);
     stand.show_arms = true;
     lp.common.lv.entities.armor_stands.push(stand);
-    lp.pl.lan_acting_uuid = Some(7);
-    lp.pl.lan_acting_name = Some("Alex".into());
+    game.server.players.forged_actor().uuid = Some(7);
+    game.server.players.forged_actor().name = Some("Alex".into());
     let selected = lp.common.pl.selected;
     lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:iron_helmet", 1));
 }

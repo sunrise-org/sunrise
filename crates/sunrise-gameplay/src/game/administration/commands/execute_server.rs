@@ -163,7 +163,7 @@ impl crate::game::ServerGame<'_> {
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
                 .filter(move |g| {
                     g.placed
-                        && Some(g.conn) != lp.pl.lan_acting
+                        && Some(g.conn) != self.server.players.actor_conn()
                         && host.hub.here(g)
                         && g.body.vehicle == Some(id)
                 })
@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
                         match (owner, p.guest) {
                             // A guest's shot: `Who::Player` is them.
                             (sunrise_sim::mobs::Who::Player, Some(conn))
-                                if lp.pl.lan_acting == Some(conn) =>
+                                if self.server.players.actor_conn() == Some(conn) =>
                             {
                                 Some(Target::Player)
                             }
@@ -398,8 +398,10 @@ impl crate::game::ServerGame<'_> {
                                         None
                                     };
                                     Some(
-                                        conn.filter(|&conn| lp.pl.lan_acting != Some(conn))
-                                            .map_or(Target::Player, Target::Guest),
+                                        conn.filter(|&conn| {
+                                            self.server.players.actor_conn() != Some(conn)
+                                        })
+                                        .map_or(Target::Player, Target::Guest),
                                     )
                                 }
                                 Who::Mob(i) if attacker => Some(Target::Mob(i)),

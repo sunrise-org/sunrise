@@ -67,7 +67,7 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
                             Vec3::new(12.5, 64.0, 12.5),
                         )));
                         bind_local_player(game, lp, 20, 123);
-                        lp.pl.lan_acting_name = Some("Placer".into());
+                        game.server.players.forged_actor().name = Some("Placer".into());
                         lp.pl.permission = 0;
                         game.set_mode_id(lp, 0);
 
@@ -84,9 +84,9 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
                                 inside: false,
                             };
                             // Mark the swapped-in body as a server guest's active turn for the click.
-                            lp.pl.lan_acting = Some(1);
+                            game.server.players.forged_actor().conn = Some(1);
                             assert!(game.use_hand(lp, Some(&hit)).unwrap());
-                            lp.pl.lan_acting = None;
+                            game.server.players.forged_actor().conn = None;
                             let left = game
                                 .dispense_item(
                                     lp,
@@ -217,7 +217,7 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
                             Vec3::new(12.5, 64.0, 12.5),
                         )));
                         bind_local_player(game, lp, 20, 123);
-                        lp.pl.lan_acting_name = Some("Placer".into());
+                        game.server.players.forged_actor().name = Some("Placer".into());
                         lp.pl.permission = 0;
                         game.set_mode_id(lp, 0);
 
@@ -233,9 +233,9 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
                             point: [4.5, 64.0, 4.5],
                             inside: false,
                         };
-                        lp.pl.lan_acting = Some(1);
+                        game.server.players.forged_actor().conn = Some(1);
                         assert!(game.use_hand(lp, Some(&hit)).unwrap());
-                        lp.pl.lan_acting = None;
+                        game.server.players.forged_actor().conn = None;
 
                         // Dispenser shulker-box placement facing south and up must report `Directional`.
                         let left = game
@@ -376,7 +376,7 @@ fn substituted_placement_uses_the_held_item_preclear_and_selected_placed_by() {
                     Vec3::new(12.5, 64.0, 12.5),
                 )));
                 bind_local_player(game, lp, 20, 123);
-                lp.pl.lan_acting_name = Some("Placer".into());
+                game.server.players.forged_actor().name = Some("Placer".into());
                 lp.pl.permission = 0;
                 game.set_mode_id(lp, 0);
 

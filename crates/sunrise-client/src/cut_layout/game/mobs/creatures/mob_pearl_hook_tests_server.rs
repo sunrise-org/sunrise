@@ -25,14 +25,14 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
             game.with_turn(|game, lp| {
                 let from = Vec3::new(0.0, 65.0, 0.0);
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, from)));
-                lp.pl.lan_acting = Some(12);
-                lp.pl.lan_acting_uuid = Some(7);
+                game.server.players.forged_actor().conn = Some(12);
+                game.server.players.forged_actor().uuid = Some(7);
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 2, 7,
                 );
-                lp.pl.lan_acting_name = Some("PearlTest".into());
+                game.server.players.forged_actor().name = Some("PearlTest".into());
                 lp.pl.permission = 4;
-                lp.pl.lan_acting_entity = Some(2);
+                game.server.players.forged_actor().entity = Some(2);
                 sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game, lp);
                 game.ui.difficulty = 0;
                 let pearl = Projectile::new(

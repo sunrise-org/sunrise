@@ -334,8 +334,8 @@ fn the_hosts_kill_hands_the_host_as_the_attacker() {
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 9000, 99,
                 );
-                lp.pl.lan_acting_uuid = Some(99);
-                lp.pl.lan_acting_entity = Some(9000);
+                game.server.players.forged_actor().uuid = Some(99);
+                game.server.players.forged_actor().entity = Some(9000);
                 let by_player = Damage {
                     kind: DamageKind::PlayerAttack,
                     attacker: Some(Who::Player),

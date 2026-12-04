@@ -49,7 +49,7 @@ impl ServerGame<'_> {
             &lp.common.pl,
             &lp.pl,
         );
-        let custom = if lp.pl.lan_acting == Some(guest.conn) {
+        let custom = if self.server.players.actor_conn() == Some(guest.conn) {
             &lp.pl.data.recipe_book.custom
         } else {
             let Some(progress) = players.progress_view(guest.player) else {
@@ -160,7 +160,7 @@ impl ServerGame<'_> {
         let Some(key) = host.hub.guest(conn).map(|guest| guest.player) else {
             return;
         };
-        let acting = lp.pl.lan_acting == Some(conn);
+        let acting = self.server.players.actor_conn() == Some(conn);
         let mut players = None;
         let custom = if acting {
             &mut lp.pl.data.recipe_book.custom

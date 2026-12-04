@@ -1648,7 +1648,7 @@ pub(crate) mod mod_capability_tests {
                     assert_eq!(energy(host, fresh), None);
 
                     game.storage_scope(lp, |game, lp, _| {
-                        lp.pl.lan_acting_uuid = Some(guest);
+                        game.server.players.forged_actor().uuid = Some(guest);
                         std::mem::swap(
                             &mut lp.common.pl.player_attachments,
                             game.server
@@ -1673,7 +1673,7 @@ pub(crate) mod mod_capability_tests {
                                 .attachments_mut(conn)
                                 .unwrap(),
                         );
-                        lp.pl.lan_acting_uuid = None;
+                        game.server.players.forged_actor().uuid = None;
                         ((), false)
                     });
                     let host: &mut dyn ServerHost =

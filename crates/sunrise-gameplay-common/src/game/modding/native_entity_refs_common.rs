@@ -918,9 +918,9 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
                 .find(|player| player.entity == Some(entity.id()))
                 .ok_or(EntityReadError::Stale)?
                 .conn;
-            return if crate::game::Side::lan_acting(self.side_state(), lp) == Some(conn) {
+            return if crate::game::Side::actor_conn(self.side_state()) == Some(conn) {
                 Ok((Target::Player, None))
-            } else if crate::game::Side::lan_guest_swaps(self.side_state()).contains(&conn) {
+            } else if crate::game::Side::conn_in_action(self.side_state(), conn) {
                 Err(EntityReadError::Unavailable)
             } else {
                 Ok((Target::Guest(conn), None))

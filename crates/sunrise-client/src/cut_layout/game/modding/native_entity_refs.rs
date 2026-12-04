@@ -2414,7 +2414,7 @@ pub(crate) mod tests {
                         }),
                         Some(GameMode::Creative)
                     );
-                    assert_eq!(lp.pl.lan_acting, Some(12));
+                    assert_eq!(game.server.players.actor_conn(), Some(12));
                     let acting = game.player(lp, 12).unwrap();
                     assert!(game.player_set_game_mode(lp, acting, GameMode::Adventure));
                     assert_eq!(game.player_game_mode(lp, acting), Some(GameMode::Adventure));
@@ -2425,7 +2425,7 @@ pub(crate) mod tests {
                             ))
                             .is_none()
                         );
-                        assert_eq!(lp.pl.lan_acting, Some(13));
+                        assert_eq!(game.server.players.actor_conn(), Some(13));
                         assert!(game.entity(lp, 12).is_none());
                         assert!(game.player(lp, 12).is_none());
                         assert!(
@@ -2435,10 +2435,10 @@ pub(crate) mod tests {
                         assert!(game.entity(lp, 13).is_some());
                     })
                     .unwrap();
-                    assert_eq!(lp.pl.lan_acting, Some(12));
+                    assert_eq!(game.server.players.actor_conn(), Some(12));
                 })
                 .unwrap();
-                assert!(game.server.lan_guest_swaps.is_empty());
+                assert!(!game.server.players.in_player_action());
                 // A player saved in creative (game mode 1, mayfly and instabuild)
                 // joins again: without force they stay creative; forced into the
                 // default mode (survival) they get its abilities.
@@ -3174,7 +3174,7 @@ pub(crate) mod tests {
                         .guests
                         .update(0, |guest| guest.dimension = value);
                 }
-                lp.pl.lan_acting = Some(real_id);
+                game.server.players.forged_actor().conn = Some(real_id);
                 let selector = sunrise_command::args::Selector {
                     kind: 'a',
                     limit: usize::MAX,
@@ -3188,7 +3188,7 @@ pub(crate) mod tests {
                 assert!(game.select(lp, &named).is_empty());
                 assert!(game.run_command_quietly(lp, "list"));
                 assert!(!game.run_command_quietly(lp, "tp fake 0 64 0"));
-                lp.pl.lan_acting = None;
+                game.server.players.forged_actor().conn = None;
                 for (conn, learns) in [(fake_id, false), (real_id, true)] {
                     game.as_player(lp, conn, |game, lp| {
                         let mut book =
@@ -3208,10 +3208,11 @@ pub(crate) mod tests {
                     .unwrap();
                 }
                 lp.pl
-                    .guest_packets
+                    .out
+                    .packets
                     .push(Clientbound::SetSimulationDistance(Distance { distance: 4 }));
                 game.as_player(lp, fake_id, |game, lp| {
-                    assert!(lp.pl.lan_acting_fake);
+                    assert!(game.server.players.actor_fake());
                     assert!(
                         lp.common
                             .pl
@@ -3250,16 +3251,17 @@ pub(crate) mod tests {
                     };
                     assert!(game.select(lp, &uuid).is_empty());
                     lp.pl
-                        .guest_packets
+                        .out
+                        .packets
                         .push(Clientbound::SetSimulationDistance(Distance {
                             distance: 12,
                         }));
-                    lp.pl.guest_entity_events.push(3);
-                    lp.pl.guest_cooldowns.push(("minecraft:test".into(), 20));
+                    lp.pl.out.entity_events.push(3);
+                    lp.pl.out.cooldowns.push(("minecraft:test".into(), 20));
                 })
                 .unwrap();
-                assert_eq!(lp.pl.guest_packets.len(), 1);
-                assert!(lp.pl.guest_entity_events.is_empty() && lp.pl.guest_cooldowns.is_empty());
+                assert_eq!(lp.pl.out.packets.len(), 1);
+                assert!(lp.pl.out.entity_events.is_empty() && lp.pl.out.cooldowns.is_empty());
                 assert_eq!(
                     game.server.lan.as_ref().unwrap().hub.guests[1]
                         .sender
@@ -3269,21 +3271,22 @@ pub(crate) mod tests {
                 );
                 assert!(rx.try_recv().is_err());
                 game.with_player_swap(lp, real_id, lp.common.lv.dim(), |game, lp| {
-                    assert!(!lp.pl.lan_acting_fake);
-                    lp.pl.guest_cooldowns.push(("minecraft:real".into(), 7));
+                    assert!(!game.server.players.actor_fake());
+                    lp.pl.out.cooldowns.push(("minecraft:real".into(), 7));
                     lp.pl
-                        .guest_player_sounds
+                        .out
+                        .player_sounds
                         .push(("outer".into(), [0.0; 3], 1.0, 1.0));
-                    game.as_player(lp, fake_id, |_game, lp| {
-                        assert!(lp.pl.lan_acting_fake);
-                        lp.pl.guest_cooldowns.push(("minecraft:fake".into(), 20));
+                    game.as_player(lp, fake_id, |game, lp| {
+                        assert!(game.server.players.actor_fake());
+                        lp.pl.out.cooldowns.push(("minecraft:fake".into(), 20));
                     })
                     .unwrap();
-                    assert!(!lp.pl.lan_acting_fake);
-                    assert_eq!(lp.pl.guest_cooldowns.len(), 1);
-                    assert_eq!(&*lp.pl.guest_cooldowns[0].0, "minecraft:real");
-                    assert_eq!(lp.pl.guest_player_sounds[0].0, "outer");
-                    lp.pl.guest_player_sounds.clear();
+                    assert!(!game.server.players.actor_fake());
+                    assert_eq!(lp.pl.out.cooldowns.len(), 1);
+                    assert_eq!(&*lp.pl.out.cooldowns[0].0, "minecraft:real");
+                    assert_eq!(lp.pl.out.player_sounds[0].0, "outer");
+                    lp.pl.out.player_sounds.clear();
                 })
                 .unwrap();
                 let out = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
@@ -3302,30 +3305,27 @@ pub(crate) mod tests {
 
                 // A real turn nested in a fake must not receive the fake's cooldown.
                 game.with_player_swap(lp, fake_id, lp.common.lv.dim(), |game, lp| {
-                    assert!(lp.pl.lan_acting_fake);
+                    assert!(game.server.players.actor_fake());
+                    lp.pl.out.cooldowns.push(("minecraft:fake_outer".into(), 8));
                     lp.pl
-                        .guest_cooldowns
-                        .push(("minecraft:fake_outer".into(), 8));
-                    lp.pl
-                        .guest_player_sounds
+                        .out
+                        .player_sounds
                         .push(("fake_outer".into(), [0.0; 3], 1.0, 1.0));
                     game.as_player(lp, real_id, |game, lp| {
-                        assert!(!lp.pl.lan_acting_fake);
+                        assert!(!game.server.players.actor_fake());
                         let before = lp.common.pl.stats.get("custom", "minecraft:jump");
                         game.award_stat(lp, "custom", "minecraft:jump", 1);
                         assert_eq!(
                             lp.common.pl.stats.get("custom", "minecraft:jump"),
                             before + 1
                         );
-                        lp.pl
-                            .guest_cooldowns
-                            .push(("minecraft:real_inner".into(), 9));
+                        lp.pl.out.cooldowns.push(("minecraft:real_inner".into(), 9));
                     })
                     .unwrap();
-                    assert!(lp.pl.lan_acting_fake);
-                    assert_eq!(&*lp.pl.guest_cooldowns[0].0, "minecraft:fake_outer");
-                    assert_eq!(lp.pl.guest_player_sounds[0].0, "fake_outer");
-                    lp.pl.guest_player_sounds.clear();
+                    assert!(game.server.players.actor_fake());
+                    assert_eq!(&*lp.pl.out.cooldowns[0].0, "minecraft:fake_outer");
+                    assert_eq!(lp.pl.out.player_sounds[0].0, "fake_outer");
+                    lp.pl.out.player_sounds.clear();
                 })
                 .unwrap();
                 let sunrise_sim::lan::Out::Packet(body) =
@@ -3387,26 +3387,29 @@ pub(crate) mod tests {
                     .push(second, &mut game.server.players);
                 game.with_player_swap(lp, real_id, lp.common.lv.dim(), |game, lp| {
                     lp.pl
-                        .guest_cooldowns
+                        .out
+                        .cooldowns
                         .push(("minecraft:real_outer".into(), 10));
                     lp.pl
-                        .guest_player_sounds
+                        .out
+                        .player_sounds
                         .push(("real_outer".into(), [0.0; 3], 1.0, 1.0));
                     game.as_player(lp, 3, |game, lp| {
-                        assert_eq!(lp.pl.lan_acting, Some(3));
+                        assert_eq!(game.server.players.actor_conn(), Some(3));
                         assert!(
                             game.as_player(lp, real_id, |_, _lp| panic!("active guest re-entered"))
                                 .is_none()
                         );
-                        assert_eq!(lp.pl.lan_acting, Some(3));
+                        assert_eq!(game.server.players.actor_conn(), Some(3));
                         lp.pl
-                            .guest_cooldowns
+                            .out
+                            .cooldowns
                             .push(("minecraft:real_second".into(), 11))
                     })
                     .unwrap();
-                    assert_eq!(&*lp.pl.guest_cooldowns[0].0, "minecraft:real_outer");
-                    assert_eq!(lp.pl.guest_player_sounds[0].0, "real_outer");
-                    lp.pl.guest_player_sounds.clear();
+                    assert_eq!(&*lp.pl.out.cooldowns[0].0, "minecraft:real_outer");
+                    assert_eq!(lp.pl.out.player_sounds[0].0, "real_outer");
+                    lp.pl.out.player_sounds.clear();
                 })
                 .unwrap();
                 for (receiver, expected) in [

@@ -156,13 +156,10 @@ macro_rules! game_side {
                 living_types: $s.res.living_type_keys(),
                 attributes: $s.motion.attributes(),
                 player_effects: &$lp.pl.potion_effects,
-                player_uuid: $crate::game::Side::lan_acting_uuid(
-                    {
-                        use $crate::game::SideGame as _;
-                        ($s).side_state()
-                    },
-                    $lp,
-                ),
+                player_uuid: $crate::game::Side::actor_uuid({
+                    use $crate::game::SideGame as _;
+                    ($s).side_state()
+                }),
                 player_attachments: &$lp.pl.player_attachments,
                 entity_attachments: &*$s.entity_attachments,
             },
@@ -1554,7 +1551,7 @@ pub trait Side:
     fn world_tables(&self) -> Option<&WorldTables> {
         None
     }
-    fn lan_acting_uuid(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> Option<u128> {
+    fn actor_uuid(&self) -> Option<u128> {
         None
     }
     fn levels_generation(&self, _id: &str) -> u32 {
@@ -1573,17 +1570,17 @@ pub trait Side:
     fn held_out(&self) -> &[u32] {
         &[]
     }
-    fn lan_acting(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> Option<u32> {
+    fn actor_conn(&self) -> Option<u32> {
         None
     }
-    fn lan_acting_entity(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> Option<u32> {
+    fn actor_entity(&self) -> Option<u32> {
         None
     }
-    fn lan_acting_fake(&self, _lp: &crate::game::Turn<Self::TurnSide>) -> bool {
+    fn actor_fake(&self) -> bool {
         false
     }
-    fn lan_guest_swaps(&self) -> &[u32] {
-        &[]
+    fn conn_in_action(&self, _conn: u32) -> bool {
+        false
     }
     fn native_command_filter(&self) -> bool {
         false
@@ -1591,7 +1588,7 @@ pub trait Side:
     fn riding_order(&self) -> i64 {
         0
     }
-    fn lan_acting_name<'a>(&self, _lp: &'a crate::game::Turn<Self::TurnSide>) -> Option<&'a str> {
+    fn actor_name(&self) -> Option<&str> {
         None
     }
     fn server_tick_deadline(&self) -> Option<Instant> {
@@ -4498,7 +4495,7 @@ pub trait GameGameExt3<'__sg>: crate::game::SideGame<'__sg> {
     ) -> bool {
         let player = match target {
             commands_common::Target::Guest(conn) => Some(conn),
-            commands_common::Target::Player => crate::game::Side::lan_acting(self.side_state(), lp),
+            commands_common::Target::Player => crate::game::Side::actor_conn(self.side_state()),
             _ => None,
         };
         if player

@@ -263,8 +263,8 @@ pub(crate) mod tests {
                 armor[2] = Some(leggings);
                 for guest in [false, true] {
                     lp.common.pl.armor = armor.clone();
-                    lp.pl.lan_acting = guest.then_some(1);
-                    lp.pl.guest_equipment_breaks.clear();
+                    game.server.players.forged_actor().conn = guest.then_some(1);
+                    lp.pl.out.equipment_breaks.clear();
                     let random = lp.common.lv.world.random.clone();
                     // Player.hurtArmor supplies FEET, LEGS, CHEST, HEAD;
                     // LivingEntity.doHurtEquipment finishes hurtAndBreak (including
@@ -293,7 +293,7 @@ pub(crate) mod tests {
                         }
                     }
                     let expected_armor = lp.common.pl.armor.clone();
-                    let expected_events = lp.pl.guest_equipment_breaks.clone();
+                    let expected_events = lp.pl.out.equipment_breaks.clone();
                     let expected_random = lp.common.lv.world.random.next_float();
                     assert_eq!(broken, [1, 0]);
                     if guest {
@@ -302,11 +302,11 @@ pub(crate) mod tests {
                         assert!(expected_events.is_empty());
                     }
                     lp.common.pl.armor = armor.clone();
-                    lp.pl.guest_equipment_breaks.clear();
+                    lp.pl.out.equipment_breaks.clear();
                     lp.common.lv.world.random = random;
                     game.hurt_armor(lp, &source, 4.0);
                     assert_eq!(lp.common.pl.armor, expected_armor);
-                    assert_eq!(lp.pl.guest_equipment_breaks, expected_events);
+                    assert_eq!(lp.pl.out.equipment_breaks, expected_events);
                     assert_eq!(lp.common.lv.world.random.next_float(), expected_random);
                 }
             })
@@ -728,8 +728,8 @@ pub(crate) mod tests {
                 );
                 // The entities gone: every read answers None.
                 lp.common.pl.player = None;
-                lp.pl.lan_acting_uuid = None;
-                lp.pl.lan_acting_entity = None;
+                game.server.players.forged_actor().uuid = None;
+                game.server.players.forged_actor().entity = None;
                 lp.common.lv.entities.mobs[0].removed = true;
                 lp.common.lv.entities.armor_stands.clear();
                 lp.common.lv.entities.dragon.discard();
@@ -1150,8 +1150,8 @@ pub(crate) mod tests {
                 );
                 // The same record inside a guest's turn: the host's displaced
                 // body is out of reach, so the attacker reads None.
-                lp.pl.lan_acting = Some(7);
-                lp.pl.lan_acting_uuid = Some(456);
+                game.server.players.forged_actor().conn = Some(7);
+                game.server.players.forged_actor().uuid = Some(456);
                 assert_eq!(
                     pig_living.last_attacker(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,

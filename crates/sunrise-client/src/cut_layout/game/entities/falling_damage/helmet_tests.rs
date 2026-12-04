@@ -48,7 +48,7 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
         game.server.world_root = scratch.clone();
         lp.common.pl.creative = false;
         // Equipment breaks are server notifications, with no local visual RNG.
-        lp.pl.lan_acting = Some(1);
+        game.server.players.forged_actor().conn = Some(1);
         let position = Vec3::new(4.5, 100.0, 4.5);
         lp.common.lv.entities.falling.push(FallingBlock {
             size_answer: None,

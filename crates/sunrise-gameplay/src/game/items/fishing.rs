@@ -454,7 +454,10 @@ impl crate::game::ServerGame<'_> {
         }
         // The mods hear a server player's cast or reel-in first.
         if lp.common.pl.player.is_some()
-            && let (Some(uuid), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            && let (Some(uuid), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            )
         {
             let state = match lp.common.pl.hook.as_ref() {
                 None => 0,
@@ -820,7 +823,7 @@ impl crate::game::ServerGame<'_> {
                 .collect();
             // ItemFishedEvent may change the catch, rod damage, or cancel rewards.
             let mut rod_damage = if hook.ground.on_ground { 2 } else { 1 };
-            if let Some(player) = lp.pl.lan_acting_uuid
+            if let Some(player) = self.server.players.actor_uuid()
                 && mod_api::__private::listened(mod_api::HookId::ItemFished)
             {
                 let fished = mod_api::ItemFished::from(mod_api::__private::built::ItemFished {
@@ -1003,9 +1006,10 @@ impl crate::game::ServerGame<'_> {
             } else {
                 // The mods hear a server player's fish bite, and may call it
                 // off: the wait starts over.
-                if let (Some(uuid), Some(name)) =
-                    (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-                {
+                if let (Some(uuid), Some(name)) = (
+                    self.server.players.actor_uuid(),
+                    self.server.players.actor_name().map(str::to_owned),
+                ) {
                     let mut cancel = false;
                     self.native_player_fish(lp, uuid, &name, 1, &mut cancel);
                     if cancel {
@@ -1141,7 +1145,9 @@ impl crate::game::ServerGame<'_> {
         }
         // The players it can catch, as they stand now (the host's own hook;
         // guests' hooks use the ones taken as their turns start).
-        if lp.pl.lan_acting.is_none() && matches!(h.state, State::Flying | State::Hooked(_)) {
+        if self.server.players.actor_conn().is_none()
+            && matches!(h.state, State::Flying | State::Hooked(_))
+        {
             self.refresh_hook_targets();
         }
         h.previous = h.position;
@@ -1284,7 +1290,7 @@ impl crate::game::ServerGame<'_> {
                                 id,
                                 Some(sunrise_sim::mobs::Who::Player),
                                 self.common.level.player_uuid,
-                                lp.pl.lan_acting,
+                                self.server.players.actor_conn(),
                                 None,
                             );
                         }
@@ -1315,7 +1321,7 @@ impl crate::game::ServerGame<'_> {
                 } else if let Some(hit) = block_hit.filter(|_| !canceled && hit.is_none()) {
                     let projectile = ProjectileHitter {
                         owner: Some(sunrise_sim::mobs::Who::Player),
-                        guest: lp.pl.lan_acting,
+                        guest: self.server.players.actor_conn(),
                         arrow: false,
                         kind: "minecraft:fishing_bobber",
                         position: h.position,
@@ -1739,8 +1745,8 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .filter(|g| {
                     host.hub.here(g)
-                        && lp.pl.lan_acting != Some(g.conn)
-                        && !self.server.lan_guest_swaps.contains(&g.conn)
+                        && self.server.players.actor_conn() != Some(g.conn)
+                        && !self.server.players.conn_in_action(g.conn)
                 })
                 .filter_map(|g| {
                     Some((
@@ -1760,7 +1766,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<&'a mut Hook> {
         use sunrise_gameplay_common::game::commands_common::Target;
         match caster {
-            Target::Guest(conn) if Some(conn) != lp.pl.lan_acting => {
+            Target::Guest(conn) if Some(conn) != self.server.players.actor_conn() => {
                 let host = self.server.lan.as_ref()?;
                 self.server
                     .players
@@ -1823,7 +1829,7 @@ impl crate::game::ServerGame<'_> {
         let Source::Hook { caster } = location.source else {
             return;
         };
-        if caster == lp.pl.lan_acting {
+        if caster == self.server.players.actor_conn() {
             lp.common.pl.hook.discard();
         } else if let Some(play) = caster.and_then(|conn| {
             let host = self.server.lan.as_ref()?;

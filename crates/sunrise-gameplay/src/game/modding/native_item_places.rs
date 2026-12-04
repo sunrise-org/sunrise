@@ -639,7 +639,7 @@ impl ServerGame<'_> {
                     .filter(|guest| !Self::menu_cursor_retired(guest))
                     .ok_or(ItemPlaceEditError::NotHeld)?;
                 let player = guest.uuid;
-                let parked = if lp.pl.lan_acting == Some(guest.conn) {
+                let parked = if self.server.players.actor_conn() == Some(guest.conn) {
                     None
                 } else {
                     Some((

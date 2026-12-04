@@ -929,7 +929,7 @@ impl ServerGame<'_> {
             .filter(|(host, g)| {
                 // The acting guest's mode is live in `Game` during its turn; the hub
                 // hears of a change only in the put-back at the end of `guest_turn`.
-                let spectator = if lp.pl.lan_acting_uuid == Some(g.uuid) {
+                let spectator = if self.server.players.actor_uuid() == Some(g.uuid) {
                     self.common.spectator(&lp.common)
                 } else {
                     sunrise_sim::lan::GuestRead::of(g, &players).is_some_and(|g| g.spectator())
@@ -948,7 +948,7 @@ impl ServerGame<'_> {
             })
             .collect();
         if self.handle_is_installed(lp, level)
-            && !lp.pl.lan_acting_fake
+            && !self.server.players.actor_fake()
             && !self.common.spectator(&lp.common)
             && lp.common.pl.container.is_some_and(|open| {
                 open == key || self.common.chest_other_half(&lp.common, open) == Some(key)

@@ -159,7 +159,10 @@ impl crate::game::ServerGame<'_> {
                 _ => false,
             };
         if shearable
-            && let (Some(uuid), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            && let (Some(uuid), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            )
         {
             let mut cancel = false;
             let off_hand = self.common.hand == Hand::Off;

@@ -405,7 +405,7 @@ impl crate::game::ServerGame<'_> {
             self.transform_player_bad_omen(lp);
             return;
         }
-        let acting = lp.pl.lan_acting;
+        let acting = self.server.players.actor_conn();
         let conn = self.server.lan.as_ref().and_then(|host| {
             host.hub.guests.iter().find_map(|g| {
                 (sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == uuid && Some(g.conn) != acting)

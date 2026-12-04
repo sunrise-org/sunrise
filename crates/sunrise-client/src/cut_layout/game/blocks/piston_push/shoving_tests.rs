@@ -645,14 +645,14 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
                     empty_chunk(&mut lp.common.lv.world);
                     holder(game, lp, 4.75);
                     lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, from)));
-                    lp.pl.lan_acting = Some(CONN);
-                    lp.pl.lan_acting_entity = Some(PLAYER);
-                    lp.pl.lan_acting_uuid = Some(11);
-                    lp.pl.lan_acting_name = Some("pushed-player".into());
+                    game.server.players.forged_actor().conn = Some(CONN);
+                    game.server.players.forged_actor().entity = Some(PLAYER);
+                    game.server.players.forged_actor().uuid = Some(11);
+                    game.server.players.forged_actor().name = Some("pushed-player".into());
                     bind_acting_guest(game, lp);
                     // The packet belongs to the hub guest, not a second local body.
                     game.side_remove_local_player_body(lp);
-                    lp.pl.lan_acting = None;
+                    game.server.players.forged_actor().conn = None;
                     let hub = &mut game.server.lan.as_mut().unwrap().hub;
                     hub.update_guest(CONN, |g| {
                         g.loaded = true;

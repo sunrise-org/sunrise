@@ -165,15 +165,19 @@ fn displaced_player_seats<'a>(
     game: &'a ServerGame<'_>,
     vehicle: u32,
 ) -> impl Iterator<Item = (i64, u32)> + 'a {
-    game.outer_boxes(0).into_iter().filter_map(move |spare| {
-        if spare.common.riding == Some(vehicle)
-            && let Some(body) = &spare.common.player
-        {
-            Some((game.server.riding_order, body.entity_id as u32))
-        } else {
-            None
-        }
-    })
+    game.server
+        .players
+        .console()
+        .into_iter()
+        .filter_map(move |spare| {
+            if spare.common.riding == Some(vehicle)
+                && let Some(body) = &spare.common.player
+            {
+                Some((game.server.riding_order, body.entity_id as u32))
+            } else {
+                None
+            }
+        })
 }
 
 #[inline(always)]
@@ -192,7 +196,11 @@ fn visit_game_passenger_seats(
     visit_seat_sources_lazy(
         vehicle,
         LazySeatSources {
-            acting: lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some()),
+            acting: game
+                .server
+                .players
+                .actor_conn()
+                .filter(|_| lp.common.pl.player.is_some()),
             riding: lp.common.pl.riding,
             has_player: lp.common.pl.player.is_some(),
             placed_guests: || game.placed_seat_guests(lp, &records),
@@ -409,7 +417,10 @@ impl ServerGame<'_> {
         );
         visit_player_seat_sources(
             vehicle,
-            lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some()),
+            self.server
+                .players
+                .actor_conn()
+                .filter(|_| lp.common.pl.player.is_some()),
             lp.common.pl.riding,
             lp.common.pl.player.is_some(),
             (self.placed_seat_guests(lp, &records), || {
@@ -456,7 +467,7 @@ impl ServerGame<'_> {
         {
             return guest.body.vehicle;
         }
-        if let Some(spare) = self.outer_boxes(0).filter(|spare| {
+        if let Some(spare) = self.server.players.console().filter(|spare| {
             spare
                 .common
                 .player
@@ -499,7 +510,7 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         vehicle: u32,
     ) {
-        let Some(conn) = lp.pl.lan_acting else {
+        let Some(conn) = self.server.players.actor_conn() else {
             return;
         };
         let Some(p) = lp.common.pl.player.as_ref() else {
@@ -670,7 +681,10 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         vehicle: u32,
     ) {
-        match (lp.pl.lan_acting, lp.pl.lan_acting_entity) {
+        match (
+            self.server.players.actor_conn(),
+            self.server.players.actor_entity(),
+        ) {
             (Some(conn), Some(me)) => {
                 let order = self.boarding_order(lp, vehicle, me, true);
                 let key = self
@@ -709,7 +723,7 @@ impl ServerGame<'_> {
         vehicle: u32,
     ) {
         self.server.started_riding.push(vehicle);
-        if self.server.lan.is_some() && lp.pl.lan_acting.is_none() {
+        if self.server.lan.is_some() && self.server.players.actor_conn().is_none() {
             self.flush_started_riding(lp);
         }
     }
@@ -1143,9 +1157,10 @@ mod tests {
                 player.entity_id = 511;
                 let console_body = Box::new(player);
                 game.with_console_body(lp, console_body, |game, lp| {
-                    lp.pl.lan_acting = None;
-                    lp.pl.lan_acting_entity = None;
-                    lp.pl.lan_acting_uuid = None;
+                    let forged = game.server.players.forged_actor();
+                    forged.conn = None;
+                    forged.entity = None;
+                    forged.uuid = None;
                     lp.common.pl.riding = Some(vehicle);
                     game.server.riding_order = 0;
 
@@ -1381,9 +1396,10 @@ mod tests {
                 ));
                 game.with_console_body(lp, console_body, |game, lp| {
                     crate::game::native_entity_refs::tests::bind_local_player(game, lp, 810, 0x810);
-                    lp.pl.lan_acting = None;
-                    lp.pl.lan_acting_entity = None;
-                    lp.pl.lan_acting_uuid = None;
+                    let forged = game.server.players.forged_actor();
+                    forged.conn = None;
+                    forged.entity = None;
+                    forged.uuid = None;
                     lp.common.pl.riding = Some(vehicle);
                     game.server.riding_order = 0;
 
@@ -1512,15 +1528,17 @@ mod tests {
 
                     // Acting guest with distinct live/hub links: riding_player match uses live link;
                     // unmatched riding_player falls back to stored hub link.
-                    lp.pl.lan_acting = Some(3);
-                    lp.pl.lan_acting_entity = Some(813);
-                    lp.pl.lan_acting_uuid = Some(0x813);
+                    let forged = game.server.players.forged_actor();
+                    forged.conn = Some(3);
+                    forged.entity = Some(813);
+                    forged.uuid = Some(0x813);
                     lp.common.pl.riding = Some(vehicle);
                     assert_eq!(game.seated_passenger_vehicle(lp, 813), Some(vehicle));
-                    lp.pl.lan_acting_uuid = None;
+                    game.server.players.forged_actor().uuid = None;
                     assert_eq!(game.seated_passenger_vehicle(lp, 813), Some(hub_vehicle));
-                    lp.pl.lan_acting = None;
-                    lp.pl.lan_acting_entity = None;
+                    let forged = game.server.players.forged_actor();
+                    forged.conn = None;
+                    forged.entity = None;
 
                     // Held-out local player: ordinary lookup returns None; seated lookup still sees riding.
                     assert_eq!(game.vehicle_of_any(lp, 810), Some(vehicle));

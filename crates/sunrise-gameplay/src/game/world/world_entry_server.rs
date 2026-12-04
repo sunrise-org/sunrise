@@ -406,9 +406,9 @@ impl crate::game::ServerGame<'_> {
     #[inline(always)]
     pub(in crate::game) fn server_acting_player_uuid(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
     ) -> Option<u128> {
-        lp.pl.lan_acting_uuid
+        self.server.players.actor_uuid()
     }
     #[inline(always)]
     pub(in crate::game) fn server_clear_random_tick_sections(

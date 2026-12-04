@@ -491,8 +491,8 @@ mod tests {
                 assert_eq!(recipes, ["minecraft:stick"]);
                 // In the guest's turn their state is in the game, not merged with the resting book.
                 lp.pl.data.recipe_book.recipes.clear();
-                lp.pl.lan_acting_uuid = Some(123);
-                lp.pl.lan_acting_entity = Some(20);
+                game.server.players.forged_actor().uuid = Some(123);
+                game.server.players.forged_actor().entity = Some(20);
                 assert_eq!(jump(game, lp), Some(3));
                 assert_eq!(
                     player.visit_discovered_recipes(
@@ -516,8 +516,8 @@ mod tests {
                     Ok(ControlFlow::Break(()))
                 );
                 assert_eq!(first, ["minecraft:oak_planks"]);
-                lp.pl.lan_acting_uuid = None;
-                lp.pl.lan_acting_entity = None;
+                game.server.players.forged_actor().uuid = None;
+                game.server.players.forged_actor().entity = None;
                 // A guest without play state yet has counted nothing.
                 *game.server.players.get_mut(key).unwrap() = Default::default();
                 assert_eq!(jump(game, lp), Some(0));

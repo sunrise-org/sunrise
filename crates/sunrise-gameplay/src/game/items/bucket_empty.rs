@@ -63,7 +63,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         sound: &str,
     ) {
-        if lp.pl.lan_acting.is_none() {
+        if self.server.players.actor_conn().is_none() {
             return;
         }
         if !self.server.audio_capture_active {
@@ -74,7 +74,7 @@ impl crate::game::ServerGame<'_> {
         for entry in std::mem::take(&mut self.server.pending_sounds) {
             let name = entry.event.trim_start_matches("minecraft:");
             if name == want || name == "block.fire.extinguish" {
-                lp.pl.guest_player_sounds.push((
+                lp.pl.out.player_sounds.push((
                     entry.event,
                     entry.position,
                     entry.volume,

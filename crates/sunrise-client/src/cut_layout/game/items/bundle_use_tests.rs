@@ -45,14 +45,14 @@ fn bundle_completes_on_tick_200() {
                     ItemStack::new("minecraft:stick", 1),
                 ];
                 game.server_set_acting_use(lp, true);
-                lp.pl.lan_acting = Some(1);
+                game.server.players.forged_actor().conn = Some(1);
                 EVENTS.with(|events| events.borrow_mut().clear());
                 assert!(game.start_using_item(lp));
                 for _ in 0..199 {
                     game.tick_using_server(lp);
                 }
                 assert_eq!(lp.common.pl.using, Some((lp.common.pl.selected, 199)));
-                assert!(lp.pl.guest_entity_events.is_empty());
+                assert!(lp.pl.out.entity_events.is_empty());
                 assert_eq!(calls.load(Ordering::Relaxed), 0);
                 EVENTS.with(|events| {
                     assert!(
@@ -64,7 +64,7 @@ fn bundle_completes_on_tick_200() {
                 });
                 game.tick_using_server(lp);
                 assert_eq!(lp.common.pl.using, None);
-                assert_eq!(lp.pl.guest_entity_events, vec![9]);
+                assert_eq!(lp.pl.out.entity_events, vec![9]);
                 assert_eq!(calls.load(Ordering::Relaxed), 1);
                 EVENTS.with(|events| {
                     assert_eq!(
@@ -82,7 +82,7 @@ fn bundle_completes_on_tick_200() {
                     )
                 });
                 game.tick_using_server(lp);
-                assert_eq!(lp.pl.guest_entity_events, vec![9]);
+                assert_eq!(lp.pl.out.entity_events, vec![9]);
                 assert_eq!(calls.load(Ordering::Relaxed), 1);
             });
         })

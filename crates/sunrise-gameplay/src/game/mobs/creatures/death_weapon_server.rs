@@ -110,6 +110,7 @@ impl crate::game::ServerGame<'_> {
         killed_random: &mut sunrise_core::random::LegacyRandom,
         amount: i32,
     ) -> i32 {
+        use crate::game::server_side::players::Member;
         use crate::game::{commands::Target, server_side::lan_actions_server::CombatPlayer};
         use sunrise_sim::mobs::finalize::EquipmentRead;
 
@@ -118,11 +119,13 @@ impl crate::game::ServerGame<'_> {
         }
         let (target, displaced) = match self.combat_player(lp, killer) {
             Some(CombatPlayer::InPlace) => (Some(Target::Player), None),
-            Some(CombatPlayer::Spare(_)) => (None, Some(0)),
-            Some(CombatPlayer::Parked(guest)) => match self.outer_depth(guest.conn) {
-                Some(depth) => (None, Some(depth)),
-                None => (Some(Target::Guest(guest.conn)), None),
-            },
+            Some(CombatPlayer::Spare(_)) => (None, Some(Member::Console)),
+            Some(CombatPlayer::Parked(guest)) => {
+                match self.server.players.suspension_of_conn(guest.conn) {
+                    Some(suspension) => (None, Some(suspension.member)),
+                    None => (Some(Target::Guest(guest.conn)), None),
+                }
+            }
             None => (self.level_entity(lp, killer as i32), None),
         };
         if target.is_none() && displaced.is_none() {
@@ -132,8 +135,8 @@ impl crate::game::ServerGame<'_> {
         let enchantments = self.stations().enchantments.clone();
         let mut value = amount as f32;
         for slot in mod_api::EquipmentSlot::ALL {
-            let stack = if let Some(depth) = displaced {
-                self.outer_boxes(depth).and_then(|boxes| {
+            let stack = if let Some(member) = displaced {
+                self.server.players.record(member).and_then(|boxes| {
                     crate::game::native_living_refs::player_slot(
                         &boxes.common.inventory,
                         boxes.common.selected,

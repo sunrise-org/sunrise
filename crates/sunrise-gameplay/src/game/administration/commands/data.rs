@@ -198,7 +198,7 @@ impl crate::game::ServerGame<'_> {
         match t {
             Target::Player => Some(lp.pl.data.persistent.get_or_insert_with(empty)),
             Target::Guest(conn) => {
-                if lp.pl.lan_acting == Some(conn) {
+                if self.server.players.actor_conn() == Some(conn) {
                     Some(lp.pl.data.persistent.get_or_insert_with(empty))
                 } else {
                     let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;

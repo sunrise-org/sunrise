@@ -558,13 +558,15 @@ impl ServerGame<'_> {
     /// The UUID of a player by connection (None for the host).
     pub fn player_uuid_of(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
         who: Option<u32>,
     ) -> Option<[i32; 4]> {
         let uuid = match who {
             None => return self.common.level.player_uuid,
-            // While that guest acts its own UUID is swapped in.
-            Some(conn) if lp.pl.lan_acting == Some(conn) => lp.pl.lan_acting_uuid?,
+            // While that guest acts, its UUID is the actor's.
+            Some(conn) if self.server.players.actor_conn() == Some(conn) => {
+                self.server.players.actor_uuid()?
+            }
             Some(conn) => self.server.lan.as_ref()?.hub.guest(conn)?.uuid,
         };
         Some(sunrise_sim::lan::playerdata::uuid_ints(uuid))
@@ -680,7 +682,7 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) {
-        let Some(player) = self.player_uuid_of(lp, lp.pl.lan_acting) else {
+        let Some(player) = self.player_uuid_of(lp, self.server.players.actor_conn()) else {
             return;
         };
         let Some(i) = self.villager_index(lp, id) else {

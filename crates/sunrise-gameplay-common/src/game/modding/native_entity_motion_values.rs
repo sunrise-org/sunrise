@@ -47,9 +47,13 @@ impl crate::game::CommonGame<'_> {
 
 pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The connection of the guest a target names: the acting guest for the player in place.
-    fn native_target_conn(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> Option<u32> {
+    fn native_target_conn(
+        &self,
+        _lp: &crate::game::Turn<Self::TurnSide>,
+        t: Target,
+    ) -> Option<u32> {
         match t {
-            Target::Player => crate::game::Side::lan_acting(self.side_state(), lp),
+            Target::Player => crate::game::Side::actor_conn(self.side_state()),
             Target::Guest(conn) => Some(conn),
             _ => None,
         }

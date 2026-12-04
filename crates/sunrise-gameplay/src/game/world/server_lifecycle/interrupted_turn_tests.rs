@@ -172,7 +172,7 @@ fn scenario(interruption: Interruption) {
                 crate::game::dedicated::panic_message(panic.as_ref()),
                 "engine panic in a turn"
             );
-            assert!(game.server.lan_guest_swaps.is_empty() && lp.pl.lan_acting.is_none());
+            assert!(!game.server.players.in_player_action());
 
             let initially_interrupted: &[u32] = match interruption {
                 Interruption::Nested => &[12, 13],
@@ -225,7 +225,7 @@ fn scenario(interruption: Interruption) {
                     .expect_err("the later turn must also unwind");
                 let message = crate::game::dedicated::panic_message(panic.as_ref());
                 assert_eq!(message, "engine panic in a turn");
-                assert!(game.server.lan_guest_swaps.is_empty() && lp.pl.lan_acting.is_none());
+                assert!(!game.server.players.in_player_action());
                 assert_eq!(interrupted(game), [12, 13]);
                 game.finish_server_save(lp, true, false).unwrap();
                 after(lp);

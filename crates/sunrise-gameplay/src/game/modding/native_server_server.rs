@@ -78,7 +78,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> bool {
-        let Some(conn) = lp.pl.lan_acting else {
+        let Some(conn) = self.server.players.actor_conn() else {
             return true;
         };
         self.server
@@ -113,14 +113,13 @@ impl crate::game::ServerGame<'_> {
         if self.common.native_lifecycle.epoch() != Some(player.fields().entity.epoch()) {
             return Err(ActionRefused::Stale);
         }
-        let found = self.server.lan.as_ref().and_then(|host| {
-            let index = host
-                .hub
-                .guests
-                .identity_index(player.fields().uuid, player.fields().entity.id())?;
-            let guest = host.hub.guests.get(index)?;
-            guest.placed.then_some((index, guest))
-        });
+        let found = match self.resolve_player(Who::Placed {
+            uuid: player.fields().uuid,
+            entity: player.fields().entity.id(),
+        }) {
+            Some(Resolved::Guest(guest, Some(index))) => Some((index, guest)),
+            _ => None,
+        };
         let (gi, conn) = match found {
             Some((gi, g)) if g.is_fake() => (gi, g.conn),
             Some(_) => return Err(ActionRefused::NotFake),
@@ -133,7 +132,7 @@ impl crate::game::ServerGame<'_> {
                 });
             }
         };
-        if !self.server.lan_guest_swaps.is_empty()
+        if self.server.players.in_player_action()
             || !(self.common.transactions.is_empty() || self.in_level_tick_boundary_alone())
             || self.server.fake_action.0.acting()
         {
@@ -163,10 +162,10 @@ impl crate::game::ServerGame<'_> {
     /// effect a fake can't take part in makes where it starts.
     pub fn fake_blocks(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
         effect: FakeEffect,
     ) -> bool {
-        if !lp.pl.lan_acting_fake {
+        if !self.server.players.actor_fake() {
             return false;
         }
         self.server.fake_action.0.block(effect);
@@ -181,7 +180,7 @@ impl crate::game::ServerGame<'_> {
         name: &str,
     ) -> Option<PlayerRef> {
         if self.handle_dim(lp, level) != Ok(lp.common.lv.dim())
-            || !self.server.lan_guest_swaps.is_empty()
+            || self.server.players.in_player_action()
             || !sunrise_sim::offline_name::valid_name(name)
         {
             return None;
@@ -263,13 +262,13 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<PlayerRef> {
         lp.common.pl.player.as_ref()?;
-        lp.pl.lan_acting_name.as_ref()?;
+        self.server.players.actor_name()?;
         Some(mod_api::__private::game::player_ref(
             mod_api::EntityRef::new(
                 self.common.native_lifecycle.epoch()?,
                 self.native_acting_entity(lp),
             ),
-            lp.pl.lan_acting_uuid?,
+            self.server.players.actor_uuid()?,
         ))
     }
     /// Runs `f` with the player `uuid`'s state in place, against the level in place: theirs
@@ -284,7 +283,7 @@ impl crate::game::ServerGame<'_> {
         uuid: u128,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
-        if lp.pl.lan_acting_uuid == Some(uuid) {
+        if self.server.players.actor_uuid() == Some(uuid) {
             return self.native_as_acting(lp, f);
         }
         // With no guest's turn running, `native_acting_id` is the world's owner: on a server
@@ -526,7 +525,7 @@ impl crate::game::ServerGame<'_> {
                     },
                 );
             };
-            if !guest.placed && lp.pl.lan_acting != Some(conn) {
+            if !guest.placed && self.server.players.actor_conn() != Some(conn) {
                 // The joining body exists but is not in the online player list yet.
                 if let Err(error) = self.as_player_at(lp, i, conn, |game, lp| dispatch(game, lp)) {
                     log::error!(
@@ -552,14 +551,13 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         uuid: u128,
     ) -> Option<PlayerRead<'a>> {
-        if lp.pl.lan_acting_uuid != Some(uuid) {
+        if self.server.players.actor_uuid() != Some(uuid) {
             if let Some(guest) = self.native_player_holder(lp, uuid) {
                 let read = self.parked_guest_read(guest);
-                return (!read.body.death.dead
-                    && !self.server.lan_guest_swaps.contains(&guest.conn))
-                .then_some(PlayerRead::Guest(read));
+                return (!read.body.death.dead && !self.server.players.conn_in_action(guest.conn))
+                    .then_some(PlayerRead::Guest(read));
             }
-            if lp.pl.lan_acting_uuid.is_some()
+            if self.server.players.actor_uuid().is_some()
                 || self
                     .common
                     .level
@@ -573,7 +571,12 @@ impl crate::game::ServerGame<'_> {
         Some(PlayerRead::Acting {
             mode: Some(self.common.mode_id(&lp.common)),
             body: Some(self.native_live_acting_body(lp)?),
-            abilities: lp.pl.lan_acting.is_some().then_some(lp.common.pl.abilities),
+            abilities: self
+                .server
+                .players
+                .actor_conn()
+                .is_some()
+                .then_some(lp.common.pl.abilities),
             last_death: lp.pl.data.last_death.as_ref(),
         })
     }
@@ -743,7 +746,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 return None;
             };
-            if lp.pl.lan_acting.is_some() {
+            if self.server.players.actor_conn().is_some() {
                 return None;
             }
             let flags = body.collision;
@@ -772,7 +775,7 @@ impl crate::game::ServerGame<'_> {
         Some(match self.player_handle_read(lp, player)? {
             // The player in place: the host's own, or a guest in their turn.
             PlayerRead::Acting { .. } => {
-                !lp.pl.lan_acting_fake
+                !self.server.players.actor_fake()
                     && !self.common.spectator(&lp.common)
                     && (lp.common.pl.sleeping.is_some() || !ignored(self))
             }
@@ -790,7 +793,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         if self.native_acting_player(lp) == Some(player) {
-            let dim = match lp.pl.lan_acting {
+            let dim = match self.server.players.actor_conn() {
                 Some(conn) => {
                     let g = self.command_guest(conn)?;
                     Dim::from_id(&g.dimension).key()
@@ -822,7 +825,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<bool> {
         match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => Some(lp.pl.lan_acting_fake),
+            PlayerRead::Acting { .. } => Some(self.server.players.actor_fake()),
             PlayerRead::Guest(guest) => Some(guest.is_fake()),
         }
     }
@@ -834,7 +837,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<&'a str> {
         if self.native_acting_player(lp) == Some(player) {
-            return lp.pl.lan_acting_name.as_deref();
+            return self.server.players.actor_name();
         }
         Some(&self.online_player_record(lp, player)?.name)
     }
@@ -1056,8 +1059,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let mut stored_here = false;
-        self.native_as_player_handle(lp, player, |_game, lp| {
-            if lp.pl.lan_acting.is_none() {
+        self.native_as_player_handle(lp, player, |game, lp| {
+            if game.server.players.actor_conn().is_none() {
                 return;
             }
             lp.common.pl.abilities = stored;
@@ -1087,7 +1090,7 @@ impl crate::game::ServerGame<'_> {
         // connection after the turn, whether the player was parked or already acting.
         let mut conn = None;
         if !self.native_as_resident_player(lp, player, |game, lp| {
-            conn = lp.pl.lan_acting;
+            conn = game.server.players.actor_conn();
             if lp.common.pl.selected != slot
                 && lp
                     .common
@@ -1335,14 +1338,15 @@ impl crate::game::ServerGame<'_> {
 
     fn player_connection_record(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<&Guest> {
         (self.common.native_lifecycle.epoch()? == player.entity().epoch()).then_some(())?;
         let guests = &self.server.lan.as_ref()?.hub.guests;
         let guest = guests.get(guests.identity_index(player.uuid(), player.entity().id())?)?;
-        (guest.participates_online() && (guest.joined() || lp.pl.lan_acting == Some(guest.conn)))
-            .then_some(guest)
+        (guest.participates_online()
+            && (guest.joined() || self.server.players.actor_conn() == Some(guest.conn)))
+        .then_some(guest)
     }
 
     /// The online guest of `player` with its body, read through the turn when it acts.
@@ -1453,8 +1457,8 @@ impl crate::game::ServerGame<'_> {
         uuid: u128,
         packet: C,
     ) -> bool {
-        if lp.pl.lan_acting_uuid == Some(uuid) && !lp.pl.lan_acting_fake {
-            lp.pl.guest_packets.push(packet);
+        if self.server.players.actor_uuid() == Some(uuid) && !self.server.players.actor_fake() {
+            lp.pl.out.packets.push(packet);
             return true;
         }
         let Some(host) = &self.server.lan else {
@@ -2125,7 +2129,9 @@ impl crate::game::ServerGame<'_> {
         use super::commands::Target;
         match target {
             Target::Player => self.native_acting_player(lp),
-            Target::Guest(conn) if lp.pl.lan_acting == Some(conn) => self.native_acting_player(lp),
+            Target::Guest(conn) if self.server.players.actor_conn() == Some(conn) => {
+                self.native_acting_player(lp)
+            }
             // The selected guest's own identity, a fake player's too (`execute on origin` of
             // its projectile). `player_handle_read` keeps the checks: a real guest must be
             // online, not displaced (or the one being cloned) and still that entity; a fake
@@ -2414,20 +2420,149 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
+/// What a player query asks `resolve_player` to find.
+enum Who {
+    Cloning(u128),
+    Lookup {
+        uuid: u128,
+        owner: Option<u32>,
+    },
+    Handle {
+        player: PlayerRef,
+        owner: Option<u32>,
+    },
+    Placed {
+        uuid: u128,
+        entity: u32,
+    },
+}
+
+/// Where a queried player lives right now.
+enum Resolved<'a> {
+    Acting { entity: u32 },
+    Guest(&'a Guest, Option<usize>),
+    Owner { entity: u32 },
+}
+
+impl Resolved<'_> {
+    fn entity(&self) -> u32 {
+        match self {
+            Self::Acting { entity } | Self::Owner { entity } => *entity,
+            Self::Guest(guest, _) => guest.entity_id as u32,
+        }
+    }
+}
+
 impl crate::game::ServerGame<'_> {
+    /// The one resolver behind the player queries: epoch, identity index, placed, clone phase and stack gates.
+    fn resolve_player(&self, who: Who) -> Option<Resolved<'_>> {
+        let players = &self.server.players;
+        match who {
+            Who::Cloning(uuid) => {
+                let pending = self
+                    .common
+                    .player_state
+                    .cloning_players
+                    .iter()
+                    .rev()
+                    .find(|player| player.uuid == uuid)
+                    .filter(|player| player.entity.is_some())?;
+                let guest = self
+                    .command_guest(pending.conn)
+                    .filter(|_| !players.conn_in_action(pending.conn))?;
+                Some(Resolved::Guest(guest, None))
+            }
+            Who::Lookup { uuid, owner } => {
+                if players.actor_uuid() == Some(uuid) && !players.actor_fake() {
+                    return Some(Resolved::Acting {
+                        entity: players.actor_entity()?,
+                    });
+                }
+                let guest = match self.resolve_player(Who::Cloning(uuid)) {
+                    Some(Resolved::Guest(guest, _)) => Some(guest),
+                    _ => self.server.lan.as_ref().and_then(|host| {
+                        host.hub.guests.simulation_iter().find(|guest| {
+                            host.hub.online(guest)
+                                && guest.uuid == uuid
+                                && !players.conn_in_action(guest.conn)
+                        })
+                    }),
+                };
+                if let Some(guest) = guest {
+                    return Some(Resolved::Guest(guest, None));
+                }
+                if players.actor_uuid().is_none()
+                    && self.server.serving.is_some()
+                    && self
+                        .common
+                        .level
+                        .player_uuid
+                        .map(sunrise_sim::lan::playerdata::ints_uuid)
+                        == Some(uuid)
+                {
+                    return Some(Resolved::Owner { entity: owner? });
+                }
+                None
+            }
+            Who::Handle { player, owner } => {
+                (self.common.native_lifecycle.epoch()? == player.fields().entity.epoch())
+                    .then_some(())?;
+                let uuid = player.fields().uuid;
+                let entity = player.fields().entity.id();
+                if players.actor_fake()
+                    && players.actor_uuid() == Some(uuid)
+                    && players.actor_entity() == Some(entity)
+                {
+                    return Some(Resolved::Acting { entity });
+                }
+                if let Some(found) = self.resolve_player(Who::Lookup { uuid, owner })
+                    && found.entity() == entity
+                {
+                    return Some(found);
+                }
+                let guests = &self.server.lan.as_ref()?.hub.guests;
+                let guest = guests.get(guests.identity_index(uuid, entity)?)?;
+                if !guest.placed || !guest.is_fake() || players.conn_in_action(guest.conn) {
+                    return None;
+                }
+                Some(Resolved::Guest(guest, None))
+            }
+            Who::Placed { uuid, entity } => {
+                let guests = &self.server.lan.as_ref()?.hub.guests;
+                let index = guests.identity_index(uuid, entity)?;
+                let guest = guests.get(index)?;
+                guest.placed.then_some(Resolved::Guest(guest, Some(index)))
+            }
+        }
+    }
+
+    fn resolved_read<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        found: Resolved<'a>,
+    ) -> PlayerRead<'a> {
+        match found {
+            Resolved::Guest(guest, _) => PlayerRead::Guest(self.parked_guest_read(guest)),
+            Resolved::Acting { .. } => PlayerRead::Acting {
+                mode: Some(self.common.mode_id(&lp.common)),
+                body: lp.common.pl.player.as_deref(),
+                abilities: Some(lp.common.pl.abilities),
+                last_death: lp.pl.data.last_death.as_ref(),
+            },
+            Resolved::Owner { .. } => PlayerRead::Acting {
+                mode: Some(self.common.mode_id(&lp.common)),
+                body: lp.common.pl.player.as_deref(),
+                abilities: None,
+                last_death: lp.pl.data.last_death.as_ref(),
+            },
+        }
+    }
+
     pub(in crate::game) fn cloning_guest(&self, uuid: u128) -> Option<&Guest> {
-        let pending = self
-            .common
-            .player_state
-            .cloning_players
-            .iter()
-            .rev()
-            .find(|player| player.uuid == uuid)
-            .filter(|player| player.entity.is_some())?;
-        self.command_guest(pending.conn).filter(|_| {
-            !sunrise_gameplay_common::game::Side::lan_guest_swaps(&self.server)
-                .contains(&pending.conn)
-        })
+        let Some(Resolved::Guest(guest, _)) = self.resolve_player(Who::Cloning(uuid)) else {
+            return None;
+        };
+        Some(guest)
     }
 
     pub(in crate::game) fn player_handle_read<'a>(
@@ -2435,36 +2570,14 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<PlayerRead<'a>> {
-        (self.common.native_lifecycle.epoch()? == player.fields().entity.epoch()).then_some(())?;
-        if sunrise_gameplay_common::game::Side::lan_acting_fake(&self.server, lp)
-            && sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp)
-                == Some(player.fields().uuid)
-            && sunrise_gameplay_common::game::Side::lan_acting_entity(&self.server, lp)
-                == Some(player.fields().entity.id())
-        {
-            return Some(PlayerRead::Acting {
-                mode: Some(self.common.mode_id(&lp.common)),
-                body: lp.common.pl.player.as_deref(),
-                abilities: Some(lp.common.pl.abilities),
-                last_death: lp.pl.data.last_death.as_ref(),
-            });
-        }
-        if let Some((read, id)) = self.player_lookup(lp, player.fields().uuid)
-            && id == player.fields().entity.id()
-        {
-            return Some(read);
-        }
-        let guests = &self.server.lan.as_ref()?.hub.guests;
-        let guest = guests
-            .get(guests.identity_index(player.fields().uuid, player.fields().entity.id())?)?;
-        if !guest.placed
-            || !guest.is_fake()
-            || sunrise_gameplay_common::game::Side::lan_guest_swaps(&self.server)
-                .contains(&guest.conn)
-        {
-            return None;
-        }
-        Some(PlayerRead::Guest(self.parked_guest_read(guest)))
+        let owner = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .map(|body| body.entity_id as u32);
+        let found = self.resolve_player(Who::Handle { player, owner })?;
+        Some(self.resolved_read(lp, found))
     }
 
     pub(in crate::game) fn player_lookup<'a>(
@@ -2472,55 +2585,15 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         uuid: u128,
     ) -> Option<(PlayerRead<'a>, u32)> {
-        if sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp) == Some(uuid)
-            && !sunrise_gameplay_common::game::Side::lan_acting_fake(&self.server, lp)
-        {
-            return Some((
-                PlayerRead::Acting {
-                    mode: Some(self.common.mode_id(&lp.common)),
-                    body: lp.common.pl.player.as_deref(),
-                    abilities: Some(lp.common.pl.abilities),
-                    last_death: lp.pl.data.last_death.as_ref(),
-                },
-                sunrise_gameplay_common::game::Side::lan_acting_entity(&self.server, lp)?,
-            ));
-        }
-        if let Some(guest) = self.cloning_guest(uuid).or_else(|| {
-            self.server.lan.as_ref().and_then(|host| {
-                host.hub.guests.simulation_iter().find(|guest| {
-                    host.hub.online(guest)
-                        && guest.uuid == uuid
-                        && !sunrise_gameplay_common::game::Side::lan_guest_swaps(&self.server)
-                            .contains(&guest.conn)
-                })
-            })
-        }) {
-            return Some((
-                PlayerRead::Guest(self.parked_guest_read(guest)),
-                guest.entity_id as u32,
-            ));
-        }
-        if sunrise_gameplay_common::game::Side::lan_acting_uuid(&self.server, lp).is_none()
-            && self.server.serving.is_some()
-            && self
-                .common
-                .level
-                .player_uuid
-                .map(sunrise_sim::lan::playerdata::ints_uuid)
-                == Some(uuid)
-        {
-            let body = lp.common.pl.player.as_ref()?;
-            return Some((
-                PlayerRead::Acting {
-                    mode: Some(self.common.mode_id(&lp.common)),
-                    body: Some(body),
-                    abilities: None,
-                    last_death: lp.pl.data.last_death.as_ref(),
-                },
-                body.entity_id as u32,
-            ));
-        }
-        None
+        let owner = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .map(|body| body.entity_id as u32);
+        let found = self.resolve_player(Who::Lookup { uuid, owner })?;
+        let entity = found.entity();
+        Some((self.resolved_read(lp, found), entity))
     }
 }
 

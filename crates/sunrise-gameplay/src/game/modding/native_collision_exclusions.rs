@@ -22,7 +22,11 @@ impl crate::game::ServerGame<'_> {
             .ok_or(CollisionExclusionsError::Stale)?
         {
             Target::Guest(conn) => conn,
-            Target::Player => lp.pl.lan_acting.ok_or(CollisionExclusionsError::Stale)?,
+            Target::Player => self
+                .server
+                .players
+                .actor_conn()
+                .ok_or(CollisionExclusionsError::Stale)?,
             _ => return Err(CollisionExclusionsError::NotAPlayer),
         };
         let key = self

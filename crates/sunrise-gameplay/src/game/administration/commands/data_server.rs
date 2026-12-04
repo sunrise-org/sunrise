@@ -1431,10 +1431,11 @@ impl crate::game::ServerGame<'_> {
     /// the server thread) keeps the world owner's in `level`.
     pub(in crate::game::server_side) fn saved_player_uuid(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
     ) -> Option<[i32; 4]> {
-        lp.pl
-            .lan_acting_uuid
+        self.server
+            .players
+            .actor_uuid()
             .map(sunrise_sim::lan::playerdata::uuid_ints)
             .or(self.common.level.player_uuid)
     }

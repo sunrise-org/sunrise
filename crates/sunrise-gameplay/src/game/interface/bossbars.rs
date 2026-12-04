@@ -530,7 +530,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> Vec<([i32; 4], Text)> {
         let mut out = Vec::new();
-        if lp.common.pl.player.is_some() && !lp.pl.lan_acting_fake {
+        if lp.common.pl.player.is_some() && !self.server.players.actor_fake() {
             out.push((self.acting_uuid(lp), self.target_name(lp, Target::Player)));
         }
         if let Some(host) = &self.server.lan {

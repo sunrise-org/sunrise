@@ -26,14 +26,15 @@ pub(crate) mod allay_owner_damage_tests {
                 lp.common.pl.player = Some(Box::new(player));
                 game.level.player_uuid = Some(actual);
                 assert_eq!(game.attack_of(lp, 7).player_uuid, Some(actual));
-                lp.pl.lan_acting = Some(12);
-                lp.pl.lan_acting_uuid = Some(sunrise_sim::lan::playerdata::ints_uuid(other));
+                game.server.players.forged_actor().conn = Some(12);
+                game.server.players.forged_actor().uuid =
+                    Some(sunrise_sim::lan::playerdata::ints_uuid(other));
                 assert_eq!(
                     game.attack_of(lp, 7).player_uuid,
                     Some(other),
                     "the acting guest is the causing player"
                 );
-                lp.pl.lan_acting_uuid = None;
+                game.server.players.forged_actor().uuid = None;
                 game.level.player_uuid = None;
                 assert_eq!(
                     game.attack_of(lp, 7).player_uuid,
@@ -41,7 +42,7 @@ pub(crate) mod allay_owner_damage_tests {
                     "no invented UUID for an unknown source"
                 );
                 game.level.player_uuid = Some(actual);
-                lp.pl.lan_acting = None;
+                game.server.players.forged_actor().conn = None;
                 let kind = game.res.mob_types().get("minecraft:allay").unwrap().clone();
                 let before = game.level_data.game_time;
                 for melee in [true, false] {
@@ -438,7 +439,7 @@ pub(crate) mod vehicle_damage_command_tests {
                     Some(0.0)
                 );
                 assert_eq!(game.acting_uuid(lp), host_uuid);
-                assert_eq!(lp.pl.lan_acting, None);
+                assert_eq!(game.server.players.actor_conn(), None);
                 assert_eq!(lp.common.lv.dim(), dimension);
                 assert_eq!(game.level_data.game_time, clock);
                 assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 20.0);

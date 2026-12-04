@@ -167,9 +167,9 @@ pub(crate) mod tests {
     ) -> Option<Box<sunrise_gameplay::game::ServerGame<'_>>> {
         let mut game = server_game(resources)?;
         // Observe the server's real sound, level-event, and explosion broadcasts without a client.
-        game.with_turn(|game, lp| {
+        game.with_turn(|game, _lp| {
             game.start_audio_capture();
-            lp.pl.lan_acting = Some(0);
+            game.server.players.forged_actor().conn = Some(0);
         });
         Some(game)
     }

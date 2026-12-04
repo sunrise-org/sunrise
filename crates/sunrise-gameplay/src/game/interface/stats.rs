@@ -112,7 +112,10 @@ impl crate::game::ServerGame<'_> {
     pub fn save_stats(&self, lp: &crate::game::server_side::ServerTurn) {
         if !lp.common.pl.stats.loaded
             || self.no_player_here(lp)
-            || self.server.crash_save.holds_interrupted(lp.pl.lan_acting)
+            || self
+                .server
+                .crash_save
+                .holds_interrupted(self.server.players.actor_conn())
         {
             return;
         }
@@ -129,11 +132,16 @@ impl crate::game::ServerGame<'_> {
         key: &str,
         n: i32,
     ) {
-        if lp.pl.lan_acting_fake {
+        if self.server.players.actor_fake() {
             return;
         }
         let who = mod_api::__private::listened(mod_api::HookId::PlayerStatAward)
-            .then(|| lp.pl.lan_acting_uuid.zip(lp.pl.lan_acting_name.clone()))
+            .then(|| {
+                let players = &self.server.players;
+                players
+                    .actor_uuid()
+                    .zip(players.actor_name().map(str::to_owned))
+            })
             .flatten();
         self.award_stat_to(
             lp,
@@ -209,15 +217,18 @@ impl crate::game::ServerGame<'_> {
         n: i32,
     ) {
         use crate::game::server_side::lan_actions_server::CombatPlayer;
+        use crate::game::server_side::players::Member;
         match self.combat_player(lp, player) {
             Some(CombatPlayer::InPlace) => self.award_custom_stat(lp, key, n),
-            Some(CombatPlayer::Spare(_)) => self.award_displaced_stat(lp, 0, key, n),
-            Some(CombatPlayer::Parked(guest)) => match self.outer_depth(guest.conn) {
-                Some(depth) => self.award_displaced_stat(lp, depth, key, n),
-                None => {
-                    self.as_player(lp, guest.conn, |g, lp| g.award_custom_stat(lp, key, n));
+            Some(CombatPlayer::Spare(_)) => self.award_displaced_stat(lp, Member::Console, key, n),
+            Some(CombatPlayer::Parked(guest)) => {
+                match self.server.players.suspension_of_conn(guest.conn) {
+                    Some(suspended) => self.award_displaced_stat(lp, suspended.member, key, n),
+                    None => {
+                        self.as_player(lp, guest.conn, |g, lp| g.award_custom_stat(lp, key, n));
+                    }
                 }
-            },
+            }
             None => {}
         }
     }
@@ -225,14 +236,20 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn award_displaced_stat(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        depth: usize,
+        member: crate::game::server_side::players::Member,
         key: &str,
         n: i32,
     ) {
-        if self
-            .outer_boxes(depth)
-            .is_none_or(|boxes| boxes.server.lan_acting_fake)
-        {
+        use crate::game::server_side::players::Member;
+        let fake = match member {
+            Member::Console => false,
+            Member::Player(key) => self
+                .server
+                .players
+                .identity(key)
+                .is_some_and(|identity| identity.fake),
+        };
+        if fake || self.server.players.record(member).is_none() {
             return;
         }
         namespaced(key, |key| {
@@ -241,22 +258,19 @@ impl crate::game::ServerGame<'_> {
                 "custom",
                 key,
                 n,
-                |game| {
-                    let boxes = game.outer_boxes(depth)?;
-                    boxes.server.lan_acting_uuid.map(|uuid| {
-                        (
-                            uuid,
-                            boxes
-                                .server
-                                .lan_acting_name
-                                .clone()
-                                .unwrap_or_else(|| super::chat_common::PLAYER_NAME.to_owned()),
-                        )
-                    })
+                |game| match member {
+                    Member::Console => None,
+                    Member::Player(key) => game
+                        .server
+                        .players
+                        .identity(key)
+                        .map(|identity| (identity.uuid, identity.name.to_string())),
                 },
                 |game, _lp| {
                     &mut game
-                        .outer_boxes_mut(depth)
+                        .server
+                        .players
+                        .record_mut(member)
                         .expect("a suspended turn keeps its outer player's boxes")
                         .common
                         .stats

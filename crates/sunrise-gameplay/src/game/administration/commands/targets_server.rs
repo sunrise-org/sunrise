@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
     /// level in place.
     pub fn target_level(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Dim {
         let conn = match t {
-            Target::Player => lp.pl.lan_acting,
+            Target::Player => self.server.players.actor_conn(),
             Target::Guest(conn) => Some(conn),
             _ => None,
         };

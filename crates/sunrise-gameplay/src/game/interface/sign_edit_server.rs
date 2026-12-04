@@ -493,7 +493,10 @@ impl crate::game::ServerGame<'_> {
         pos: (i32, i32, i32),
         front: bool,
     ) {
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             self.native_player_open_sign(lp, player, &name, [pos.0, pos.1, pos.2], front);
         }
     }

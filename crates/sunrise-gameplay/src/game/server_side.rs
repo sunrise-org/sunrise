@@ -1186,9 +1186,6 @@ pub struct ServerState {
     /// Vehicles that gained a rider this tick whose `START_RIDING_TRIGGER` was
     /// not fired yet (`game/entities/boarding.rs`), for a guest's turn.
     pub(in crate::game::server_side) started_riding: Vec<u32>,
-    /// A rotation-only write (`/rotate`, `Entity.forceSetRotation`) to the player of this
-    /// turn: the put-back at the end of `guest_turn` sends it as `ClientboundPlayerRotationPacket`, not a teleport.
-    pub(in crate::game::server_side) rotation_forced: bool,
     /// The vehicle the player's file names, waiting for it to be in the world
     /// (`ServerPlayer.loadAndSpawnParentVehicle`).
     pub(in crate::game::server_side) pending_vehicle: Option<[i32; 4]>,
@@ -1278,8 +1275,6 @@ pub struct ServerState {
     pub(in crate::game::server_side) save_after_guest_turn: bool,
     /// Guards `begin_world_save` against re-entry while `world_save_start` runs.
     pub(in crate::game::server_side) world_save_starting: bool,
-    /// The guests whose turns are open, outer first: all but the last are suspended in their own place.
-    pub lan_guest_swaps: Vec<u32>,
     /// What teardown decided about the interrupted turns, for the writes after it.
     pub crash_save: server_lifecycle::CrashSave,
     /// Ender chests a mod opened for a guest inside that guest's turn
@@ -1362,6 +1357,27 @@ pub struct ServerState {
         Box<dyn sunrise_level::profile_lookup::ProfileResolver>,
 }
 
+/// Per-action outbox queued during a turn and drained in place on exit.
+#[derive(Default)]
+pub struct ActionOutbox {
+    pub packets: Vec<sunrise_protocol::packets::play::Clientbound>,
+    pub cooldowns: Vec<(Arc<str>, i32)>,
+    pub entity_events: Vec<i8>,
+    pub equipment_breaks: Vec<i8>,
+    pub(in crate::game::server_side) block_sounds: Vec<(String, [f64; 3], f32, f32)>,
+    pub player_sounds: Vec<(String, [f64; 3], f32, f32)>,
+    pub(in crate::game::server_side) pending_ui: acting_state::ServerPendingGuestUi,
+    pub(in crate::game) rotation_forced: bool,
+    pub(in crate::game) silent_position: Option<[f64; 3]>,
+}
+
+/// Per-action input and protection scope for the active server actor.
+#[derive(Default)]
+pub struct ActionScope {
+    pub(in crate::game::server_side) input: acting_state::ServerActingInput,
+    pub spawn_protection: Option<i32>,
+}
+
 /// The server's half of the acting player: what a player's turn exchanges as a whole.
 #[derive(Default)]
 pub struct ServerPlayer {
@@ -1402,45 +1418,12 @@ pub struct ServerPlayer {
     pub carry: sunrise_sim::lan::BodyCarry,
     pub death: sunrise_sim::lan::DeathState,
     pub data: sunrise_sim::lan::PlayerData,
-    pub lan_acting: Option<u32>,
     /// Their persistent permission level: an op's above 0 (`PlayerList.isOp`).
     pub permission: u8,
     /// The bed they last woke from, until they sleep again.
     pub woke_from: Option<[i32; 3]>,
-    /// The name of the guest `lan_acting` acts for (`Player.getName`).
-    pub lan_acting_name: Option<String>,
-    /// Their UUID (`Player.getUUID`).
-    pub lan_acting_uuid: Option<u128>,
-    /// The spawn protection radius that holds the acting guest back
-    /// (`DedicatedServer.isUnderSpawnProtection` before the position test):
-    /// None for an operator, without operators, or off a dedicated server.
-    pub lan_acting_spawn_protection: Option<i32>,
-    /// Their entity id, which the hub (often taken out of `lan` while they
-    /// act) would otherwise have to be asked for.
-    pub lan_acting_entity: Option<u32>,
-    /// Whether the player currently swapped into the game is connectionless.
-    pub lan_acting_fake: bool,
-    /// Packets for the guest acting now, sent once its action returns.
-    pub guest_packets: Vec<sunrise_protocol::packets::play::Clientbound>,
-    /// The acting guest's cooldowns, as (item, ticks): their packet needs the
-    /// hub's item registry, which the guest's turn does not hold.
-    pub guest_cooldowns: Vec<(Arc<str>, i32)>,
-    /// The acting guest's own entity events (`ServerPlayer.connection.send`),
-    /// sent with their entity id, which the guest's turn does not hold.
-    pub guest_entity_events: Vec<i8>,
-    /// The acting guest's equipment breaks (`onEquippedItemBroken`'s entity
-    /// events), broadcast with their entity id once their turn ends.
-    pub guest_equipment_breaks: Vec<i8>,
-    /// Block sounds queued by the acting guest, excluding that guest.
-    pub(in crate::game::server_side) guest_block_sounds: Vec<(String, [f64; 3], f32, f32)>,
-    /// `Player.playSound` of the acting guest (event, position, volume,
-    /// pitch): `level.playSound(player, ...)` leaves the guest out, whose
-    /// own client plays it.
-    pub guest_player_sounds: Vec<(String, [f64; 3], f32, f32)>,
-    pub(in crate::game::server_side) acting_input: acting_state::ServerActingInput,
-    pub(in crate::game::server_side) pending_guest_ui: acting_state::ServerPendingGuestUi,
-    /// Other players in the current guest turn, including borrowed ancestor bodies.
-    pub lan_building_boxes: ServerOnly<building_players::BuildingPlayers>,
+    pub out: ActionOutbox,
+    pub action: ActionScope,
     pub combat: ServerOnly<combat::PlayerCombat>,
     /// The active player's movement-emission state (mobs keep their own).
     pub(in crate::game) sculk_steps: Option<sunrise_sim::mobs::MovementEmission>,
@@ -1499,10 +1482,6 @@ pub struct ServerPlayer {
     pub(in crate::game) sculk_mount: Option<(u32, [f64; 3])>,
     /// The pose the mods last heard for the player (`lan_guest_poses`).
     pub(in crate::game) pose_heard: sunrise_sim::pose::Pose,
-    /// Resting position updated in place without sending a teleport packet during the turn.
-    pub(in crate::game) silent_position: Option<[f64; 3]>,
-    /// The level the player's body was in when a nested turn put it aside.
-    pub(in crate::game) parked_in: Option<sunrise_gameplay_common::game::Dim>,
 }
 
 impl ServerState {
@@ -1577,8 +1556,6 @@ impl ServerState {
         let bosses = Default::default();
         let rand_sequences = Default::default();
         let brushing = Default::default();
-        let acting_input = acting_state::ServerActingInput::default();
-        let pending_guest_ui = acting_state::ServerPendingGuestUi::default();
         #[cfg(any(test, feature = "test-support"))]
         let test_positional_sound_counts = Default::default();
         let effect_rng = sunrise_core::random::LegacyRandom::new(0);
@@ -1637,23 +1614,10 @@ impl ServerState {
             carry: Default::default(),
             death: Default::default(),
             data: Default::default(),
-            lan_acting: None,
             permission: 0,
             woke_from: None,
-            lan_acting_name: None,
-            lan_acting_uuid: None,
-            lan_acting_spawn_protection: None,
-            lan_acting_entity: None,
-            lan_acting_fake: false,
-            guest_packets: Vec::new(),
-            guest_cooldowns: Vec::new(),
-            guest_entity_events: Vec::new(),
-            guest_equipment_breaks: Vec::new(),
-            guest_block_sounds: Vec::new(),
-            guest_player_sounds: Vec::new(),
-            acting_input,
-            pending_guest_ui,
-            lan_building_boxes: ws.lan_building_boxes,
+            out: ActionOutbox::default(),
+            action: ActionScope::default(),
             combat: ws.combat,
             sculk_steps: Default::default(),
             sculk_last_health: Default::default(),
@@ -1677,8 +1641,6 @@ impl ServerState {
             score_recorded: Default::default(),
             sculk_mount: Default::default(),
             pose_heard: Default::default(),
-            silent_position: None,
-            parked_in: None,
         });
         let server = Box::new(Self {
             wind_bursts,
@@ -1750,7 +1712,6 @@ impl ServerState {
             fight,
             riding_order: 0,
             started_riding: Vec::new(),
-            rotation_forced: false,
             pending_vehicle: None,
             creaking,
             dispense_source: None,
@@ -1786,7 +1747,6 @@ impl ServerState {
             lan_global_events: Vec::new(),
             save_after_guest_turn: false,
             world_save_starting: false,
-            lan_guest_swaps: Vec::new(),
             crash_save,
             lan_ender_menus: Vec::new(),
             bound_sounds: Vec::new(),
@@ -1908,8 +1868,8 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     fn world_tables(&self) -> Option<&sunrise_gameplay_common::game::WorldTables> {
         self.world_tables.0.as_ref()
     }
-    fn lan_acting_uuid(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u128> {
-        lp.pl.lan_acting_uuid
+    fn actor_uuid(&self) -> Option<u128> {
+        self.players.actor_uuid()
     }
     fn levels_generation(&self, id: &str) -> u32 {
         self.levels.0.runtime.generation_of(id)
@@ -1935,17 +1895,17 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     fn held_out(&self) -> &[u32] {
         &self.held_out
     }
-    fn lan_acting(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u32> {
-        lp.pl.lan_acting
+    fn actor_conn(&self) -> Option<u32> {
+        self.players.actor_conn()
     }
-    fn lan_acting_entity(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u32> {
-        lp.pl.lan_acting_entity
+    fn actor_entity(&self) -> Option<u32> {
+        self.players.actor_entity()
     }
-    fn lan_acting_fake(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
-        lp.pl.lan_acting_fake
+    fn actor_fake(&self) -> bool {
+        self.players.actor_fake()
     }
-    fn lan_guest_swaps(&self) -> &[u32] {
-        &self.lan_guest_swaps
+    fn conn_in_action(&self, conn: u32) -> bool {
+        self.players.conn_in_action(conn)
     }
     fn native_command_filter(&self) -> bool {
         self.native_command_filter
@@ -1953,8 +1913,8 @@ impl sunrise_gameplay_common::game::Side for ServerState {
     fn riding_order(&self) -> i64 {
         self.riding_order
     }
-    fn lan_acting_name<'a>(&self, lp: &'a crate::game::server_side::ServerTurn) -> Option<&'a str> {
-        lp.pl.lan_acting_name.as_deref()
+    fn actor_name(&self) -> Option<&str> {
+        self.players.actor_name()
     }
     fn server_tick_deadline(&self) -> Option<std::time::Instant> {
         self.server_tick_deadline

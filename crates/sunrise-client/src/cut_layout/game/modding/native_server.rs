@@ -1981,9 +1981,9 @@ pub(crate) mod player_rule_tests {
                     }),
                     None
                 );
-                lp.pl.lan_acting_uuid = Some(99);
-                lp.pl.lan_acting_entity = Some(20);
-                lp.pl.lan_acting_name = Some("Acting".into());
+                game.server.players.forged_actor().uuid = Some(99);
+                game.server.players.forged_actor().entity = Some(20);
+                game.server.players.forged_actor().name = Some("Acting".into());
                 lp.pl.permission = 0;
                 let acting = game.native_acting_player(lp).unwrap();
                 assert_eq!(

@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
             game.native_creative_slot(lp, uuid, &name, slot, item, count, &mut cancel)
         };
         // The guest whose turn it is is in place already.
-        if lp.pl.lan_acting == Some(conn) {
+        if self.server.players.actor_conn() == Some(conn) {
             hook(self, lp);
         } else {
             self.as_player(lp, conn, hook);
@@ -1683,7 +1683,12 @@ impl crate::game::ServerGame<'_> {
                         5.0,
                     ) + 1.0;
                     let within = sunrise_sim::lan::guest::within_block_range(eye, range, p.pos);
-                    if !g.within_interaction_range_of(lp.pl.lan_acting_uuid, p.pos, 1.0, within) {
+                    if !g.within_interaction_range_of(
+                        g.server.players.actor_uuid(),
+                        p.pos,
+                        1.0,
+                        within,
+                    ) {
                         return None;
                     }
                     // The block's item, a part's in its place, then the block

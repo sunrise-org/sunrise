@@ -28,7 +28,7 @@ impl ServerGame<'_> {
         {
             return Err(AttackRefused::Stale);
         }
-        if !self.server.lan_guest_swaps.is_empty()
+        if self.server.players.in_player_action()
             || !(self.common.transactions.is_empty() || self.in_level_tick_boundary_alone())
             || self.server.fake_action.0.acting()
             || self.server.held_out.contains(&entity.id())

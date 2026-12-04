@@ -1236,19 +1236,8 @@ fn check_parked_guest_view(
         "quiet collection packets"
     );
 
-    use crate::game::server_side::lan_actions_server::building_cache;
     let capture = crate::tick_profile::capture_guest_views();
-    let nested =
-        sunrise_perf_format::counter("mob_guest_views", &[("path", "nested_building_cache")]);
     let attachments = sunrise_perf_format::counter("mob_guest_views", &[("path", "attachments")]);
-    building_cache(game.server.lan.as_ref(), &game.server.players);
-    let n = GUEST_VIEW_LOANS.get();
-    let cached = nested.get();
-    assert_eq!(game.resume_guest_views(lp).len(), 1);
-    assert_eq!(GUEST_VIEW_LOANS.get(), n + 1);
-    assert_eq!(nested.get(), cached + 1);
-    building_cache(None, &game.server.players);
-
     game.bind_player_attachments(lp, 1, true);
     let host = game.server.lan.as_ref().unwrap();
     assert!(host.hub.guests[0].attachments.registration().is_some());
@@ -3240,8 +3229,8 @@ fn parked_guest_fallback_edits_match_full_turns() {
             }
             type GameEdit = fn(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn);
             let edits: &[(&str, GameEdit)] = &[
-                ("rotation", |g, _| {
-                    crate::game::server_side::lan_mobs::set_pending_guest_view_rotation(g)
+                ("rotation", |_, lp| {
+                    crate::game::server_side::lan_mobs::set_pending_guest_view_rotation(lp)
                 }),
                 ("menu publication", |g, _| {
                     g.server.menu_publications.insert(1, Default::default());
@@ -3333,13 +3322,15 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     let at = g.at_ref(lp);
                     let host: &dyn mod_api::Host = &at;
                     let player = host.player(uuid).unwrap();
-                    g.server.lan_guest_swaps.push(1);
-                    let opened = g.player_open_ender_chest(
-                        lp,
-                        player,
-                        sunrise_game_data::text::Text::literal("guest ender chest"),
-                    );
-                    assert_eq!(g.server.lan_guest_swaps.pop(), Some(1));
+                    let opened = g
+                        .as_player(lp, 1, |g, lp| {
+                            g.player_open_ender_chest(
+                                lp,
+                                player,
+                                sunrise_game_data::text::Text::literal("guest ender chest"),
+                            )
+                        })
+                        .expect("the guest's turn opens");
                     assert!(opened.unwrap());
                     assert!(g.server.lan.as_ref().unwrap().hub.guests[0].menu.is_none());
                 }),

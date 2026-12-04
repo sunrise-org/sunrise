@@ -125,10 +125,10 @@ impl crate::game::ServerGame<'_> {
     /// action, as the hub is often out of `lan` then), else none (0).
     pub(in crate::game) fn native_acting_entity(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
     ) -> u32 {
-        match lp.pl.lan_acting {
-            Some(conn) => lp.pl.lan_acting_entity.unwrap_or_else(|| {
+        match self.server.players.actor_conn() {
+            Some(conn) => self.server.players.actor_entity().unwrap_or_else(|| {
                 let guests = self.lan_guest_entities();
                 guests.iter().find(|g| g.0 == conn).map_or(0, |g| g.1)
             }),

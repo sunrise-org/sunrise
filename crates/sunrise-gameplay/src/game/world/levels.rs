@@ -461,7 +461,7 @@ impl crate::game::ServerGame<'_> {
             .local_player
             .location()
             .is_none()
-            && lp.pl.lan_acting.is_none()
+            && self.server.players.actor_conn().is_none()
             && lp.common.pl.player.is_some()
             && self.common.level.player_uuid == Some(uuid)
         {

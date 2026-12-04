@@ -179,14 +179,18 @@ impl crate::game::ServerGame<'_> {
         let v = Vec3::new(pos[0], pos[1], pos[2]);
         match t {
             Target::Player => {
-                let conn = lp.pl.lan_acting.ok_or(MoveWriteError::Unavailable)?;
+                let conn = self
+                    .server
+                    .players
+                    .actor_conn()
+                    .ok_or(MoveWriteError::Unavailable)?;
                 lp.common
                     .pl
                     .player
                     .as_mut()
                     .ok_or(MoveWriteError::Unavailable)?
                     .position = v;
-                lp.pl.silent_position = Some(pos);
+                lp.pl.out.silent_position = Some(pos);
                 self.server
                     .lan
                     .as_ref()
@@ -365,7 +369,11 @@ impl crate::game::ServerGame<'_> {
         }
         if matches!(t, Target::Player | Target::Guest(_)) {
             let conn = match t {
-                Target::Player => lp.pl.lan_acting.ok_or(MoveWriteError::Unavailable)?,
+                Target::Player => self
+                    .server
+                    .players
+                    .actor_conn()
+                    .ok_or(MoveWriteError::Unavailable)?,
                 Target::Guest(conn) => conn,
                 _ => return Err(MoveWriteError::Unavailable),
             };
@@ -611,7 +619,7 @@ impl crate::game::ServerGame<'_> {
             }
             Some(t @ (Target::Player | Target::Guest(_))) => {
                 let conn = match t {
-                    Target::Player => lp.pl.lan_acting,
+                    Target::Player => self.server.players.actor_conn(),
                     Target::Guest(conn) => Some(conn),
                     _ => None,
                 };
@@ -770,7 +778,7 @@ impl crate::game::ServerGame<'_> {
         target: Target,
     ) -> Option<(u32, &'a mut sunrise_sim::motion::PlayerMotion)> {
         let conn = match target {
-            Target::Player => lp.pl.lan_acting,
+            Target::Player => self.server.players.actor_conn(),
             Target::Guest(conn) => Some(conn),
             _ => None,
         }?;
@@ -904,7 +912,7 @@ impl crate::game::ServerGame<'_> {
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?
                 .position = target;
-            lp.pl.silent_position = Some(reached);
+            lp.pl.out.silent_position = Some(reached);
         } else {
             let mut players = crate::game::server_side::players::ServerPlayers::new(
                 &mut self.server.players,

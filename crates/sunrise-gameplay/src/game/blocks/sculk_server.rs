@@ -273,7 +273,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         use super::commands::Target;
         if let Some(Target::Guest(conn)) = source {
-            if lp.pl.lan_acting == Some(conn) {
+            if self.server.players.actor_conn() == Some(conn) {
                 let ctx = self.player_context(lp, None);
                 self.post_game_event(lp, event, at, ctx);
                 return;
@@ -383,7 +383,9 @@ impl crate::game::ServerGame<'_> {
         };
         let posted = match player {
             DeferredGameEventPlayer::Local => {
-                if lp.pl.lan_acting.is_none() && self.native_live_acting_body(lp).is_some() {
+                if self.server.players.actor_conn().is_none()
+                    && self.native_live_acting_body(lp).is_some()
+                {
                     self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
                     true
                 } else {
@@ -398,7 +400,7 @@ impl crate::game::ServerGame<'_> {
                         .guests
                         .iter()
                         .find(|g| g.player == key && g.placed && g.dimension == dim)?;
-                    if lp.pl.lan_acting == Some(g.conn) {
+                    if self.server.players.actor_conn() == Some(g.conn) {
                         self.native_live_acting_body(lp).map(|_| (g.conn, true))
                     } else {
                         (!self.parked_guest_read(g).body.death.dead).then_some((g.conn, false))
@@ -428,10 +430,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// The hook cause of `ctx` as it stands now: a `Player` source is the acting player.
     pub(in crate::game) fn game_event_cause(
-        lp: &crate::game::server_side::ServerTurn,
+        actor_entity: Option<u32>,
         ctx: &Context,
     ) -> Option<u32> {
-        event_cause(ctx.source, lp.pl.lan_acting_entity)
+        event_cause(ctx.source, actor_entity)
     }
     fn post_recorded_game_event(
         &mut self,
@@ -506,7 +508,8 @@ impl crate::game::ServerGame<'_> {
         );
         let ctx = if mod_api::__private::listened(mod_api::HookId::VanillaGameEvent) {
             let ctx = make_ctx(self, lp);
-            let cause = frozen_cause.unwrap_or_else(|| Self::game_event_cause(lp, &ctx));
+            let actor_entity = self.server.players.actor_entity();
+            let cause = frozen_cause.unwrap_or_else(|| Self::game_event_cause(actor_entity, &ctx));
             let mut cancel = false;
             self.native_vanilla_game_event(
                 lp,
@@ -592,7 +595,8 @@ impl crate::game::ServerGame<'_> {
         at: [f64; 3],
         state: Option<BlockStateId>,
     ) {
-        if let Some(conn) = guest.filter(|conn| owner.is_some() && lp.pl.lan_acting != Some(*conn))
+        if let Some(conn) =
+            guest.filter(|conn| owner.is_some() && self.server.players.actor_conn() != Some(*conn))
         {
             let posted = self
                 .as_player(lp, conn, |g, lp| {
@@ -3186,7 +3190,7 @@ pub(in crate::game) mod tests {
                 game.with_turn(|game, lp| {
                     let at = [0.5, 64.0, 0.5];
                     let sourced = game.player_context(lp, None);
-                    lp.pl.lan_acting_entity = Some(7);
+                    game.server.players.forged_actor().entity = Some(7);
                     game.post_game_event(lp, "minecraft:step", at, sourced);
                     game.post_deferred_game_event(
                         lp,
@@ -3209,7 +3213,7 @@ pub(in crate::game) mod tests {
                                 player: None,
                             })),
                         );
-                        lp.pl.lan_acting_entity = Some(8);
+                        game.server.players.forged_actor().entity = Some(8);
                         Ok::<(), ()>(())
                     });
                     assert!(committed.is_ok());

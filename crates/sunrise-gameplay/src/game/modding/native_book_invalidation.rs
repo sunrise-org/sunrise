@@ -33,9 +33,9 @@ impl crate::game::ServerGame<'_> {
     }
     pub(in crate::game::server_side) fn invalidate_mod_book_placement_knowledge(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        _lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let Some(uuid) = lp.pl.lan_acting_uuid else {
+        let Some(uuid) = self.server.players.actor_uuid() else {
             return;
         };
         let connection = self

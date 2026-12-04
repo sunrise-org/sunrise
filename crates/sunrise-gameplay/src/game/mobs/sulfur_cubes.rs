@@ -163,7 +163,10 @@ impl ServerGame<'_> {
         self.remove_mob_now(lp, id, false);
         // ItemUtils.createFilledResult.
         self.filled_result(lp, filled);
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             self.native_player_bucket_entity(lp, player, &name, id as i32, "minecraft:sulfur_cube");
         }
     }

@@ -618,7 +618,10 @@ impl ServerGame<'_> {
             let mut players = Vec::new();
             // A command runs with its source player swapped out of the hub.
             if lp.common.pl.riding.is_some_and(|id| tree.contains(&id))
-                && let (Some(conn), Some(player)) = (lp.pl.lan_acting, lp.common.pl.player.as_ref())
+                && let (Some(conn), Some(player)) = (
+                    game.server.players.actor_conn(),
+                    lp.common.pl.player.as_ref(),
+                )
             {
                 players.push((
                     conn,
@@ -639,7 +642,7 @@ impl ServerGame<'_> {
                     .iter()
                     .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
                 {
-                    if Some(guest.conn) != lp.pl.lan_acting
+                    if Some(guest.conn) != game.server.players.actor_conn()
                         && guest.body.vehicle.is_some_and(|id| tree.contains(&id))
                     {
                         players.push((
@@ -901,7 +904,11 @@ impl ServerGame<'_> {
         transition: Transition,
         riding: &mut Vec<u32>,
     ) {
-        let acting = lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some());
+        let acting = self
+            .server
+            .players
+            .actor_conn()
+            .filter(|_| lp.common.pl.player.is_some());
         let seated = lp.common.pl.riding;
         if seated == Some(vehicle)
             && let Some(p) = lp.common.pl.player.as_mut()
@@ -1064,7 +1071,7 @@ impl ServerGame<'_> {
                     lp.common.pl.pitch = pitch;
                 }
                 // A server's player hears the turn alone when its turn ends.
-                self.server.rotation_forced = lp.pl.lan_acting.is_some();
+                lp.pl.out.rotation_forced = self.server.players.actor_conn().is_some();
             }
             Target::Mob(id) => {
                 if let Some(m) = lp

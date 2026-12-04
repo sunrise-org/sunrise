@@ -33,8 +33,8 @@ impl crate::game::ServerGame<'_> {
             EntityRef::new(epoch, guest.entity_id as u32),
             uuid,
         ));
-        let acting = lp.pl.lan_acting_uuid == Some(uuid);
-        if !acting && self.server.lan_guest_swaps.contains(&conn) {
+        let acting = self.server.players.actor_uuid() == Some(uuid);
+        if !acting && self.server.players.conn_in_action(conn) {
             return;
         }
         let map = if acting {

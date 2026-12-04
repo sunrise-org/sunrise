@@ -143,7 +143,8 @@ fn a_mod_names_the_guest_whose_visibility_it_is_asked() {
                     };
                 assert_eq!(host(game, lp), Some(123), "the acting host player");
                 // In place, the host is found as `host.player` finds it: while the world is served.
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_entity) = (None, None);
+                game.server.players.forged_actor().uuid = None;
+                game.server.players.forged_actor().entity = None;
                 game.server.serving =
                     Some(sunrise_gameplay::game::server_side::integrated::Serving::fixture(0));
                 assert_eq!(host(game, lp), Some(123), "the host player in place");

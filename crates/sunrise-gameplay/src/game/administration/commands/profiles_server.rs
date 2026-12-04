@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
         self.feedback(lp, Text::translate("commands.save.saving", &[]));
         sunrise_gameplay_common::game::CommonGame::admit_entity_save()
             .map_err(|_| err("commands.save.failed", &[]))?;
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             // The acting guest's record holds the game's state until their
             // turn ends: saving now would write it to their file.
             // shortcut: the other operators aren't told of a guest's save, add it if anyone asks.
@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
         };
         let targets = if ctx.get("players").is_some() {
             self.entities(lp, ctx, "players", true)?
-        } else if lp.pl.lan_acting.is_none() {
+        } else if self.server.players.actor_conn().is_none() {
             // CommandSourceStack.getPlayerOrException: a console or a command
             // block has no player to send.
             return Err(err("permissions.requires.player", &[]));
@@ -58,7 +58,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .filter_map(|target| {
                 let conn = match *target {
-                    Target::Player => lp.pl.lan_acting?,
+                    Target::Player => self.server.players.actor_conn()?,
                     Target::Guest(conn) => conn,
                     _ => return None,
                 };
@@ -118,7 +118,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<NameAndId> {
         match t {
             Target::Player => Some(NameAndId {
-                id: lp.pl.lan_acting_uuid?,
+                id: self.server.players.actor_uuid()?,
                 name: self.acting_player_name(lp).to_owned(),
             }),
             Target::Guest(conn) => self.command_guest(conn).map(|g| NameAndId {

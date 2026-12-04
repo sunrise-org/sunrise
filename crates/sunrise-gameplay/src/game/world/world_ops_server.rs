@@ -22,7 +22,11 @@ impl crate::game::ServerGame<'_> {
                 self.server.levels.0.runtime.generation_of(id),
             ))
         });
-        (lp.pl.lan_acting_uuid, level, self.server.session.0.locked())
+        (
+            self.server.players.actor_uuid(),
+            level,
+            self.server.session.0.locked(),
+        )
     }
 
     pub(in crate::game) fn server_with_level_access<R>(
@@ -665,7 +669,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(p) = lp.common.pl.player.as_mut() {
             players.push(drain("host", &mut p.hurt_log, &mut p.attack_log));
         }
-        let acting = lp.pl.lan_acting;
+        let acting = self.server.players.actor_conn();
         if let Some(host) = self.server.lan.as_ref() {
             let mut records =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);

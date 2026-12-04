@@ -229,7 +229,9 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Player) => lp.common.pl.creative,
             // The guest whose turn it is is in place already (the hub is out of
             // `self.lan` while it acts), as `sculk::entity_event_by` reads it.
-            Some(Target::Guest(conn)) if lp.pl.lan_acting == Some(*conn) => lp.common.pl.creative,
+            Some(Target::Guest(conn)) if self.server.players.actor_conn() == Some(*conn) => {
+                lp.common.pl.creative
+            }
             Some(Target::Guest(conn)) => self
                 .command_guest_read(lp, *conn)
                 .is_some_and(|g| g.creative()),

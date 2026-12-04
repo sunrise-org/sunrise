@@ -155,7 +155,7 @@ mod tests {
                                 )
                                 .unwrap(),
                         ));
-                        let before = lp.pl.guest_packets.len();
+                        let before = lp.pl.out.packets.len();
                         // A surrounding command's output must stay separate from this run.
                         game.server.chat_capture = Some(vec![Text::literal("outer command")]);
                         let result = player.entity().run_command_with_output(
@@ -194,7 +194,7 @@ mod tests {
                                 Some(GameMode::Creative)
                             );
                         }
-                        let chat: Vec<_> = lp.pl.guest_packets[before..]
+                        let chat: Vec<_> = lp.pl.out.packets[before..]
                             .iter()
                             .filter_map(|packet| match packet {
                                 C::SystemChat(chat) if !chat.overlay => Some(
@@ -281,7 +281,7 @@ mod tests {
                         "the operator hears unsuppressed feedback"
                     );
 
-                    let before = lp.pl.guest_packets.len();
+                    let before = lp.pl.out.packets.len();
                     let quiet = entity.run_command_with_output(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         "gamemode survival",
@@ -304,7 +304,7 @@ mod tests {
                         true
                     ));
                     assert!(
-                        !lp.pl.guest_packets[before..]
+                        !lp.pl.out.packets[before..]
                             .iter()
                             .any(|p| matches!(p, C::SystemChat(_)))
                     );

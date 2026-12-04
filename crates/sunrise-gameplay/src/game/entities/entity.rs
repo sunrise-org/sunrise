@@ -1172,7 +1172,11 @@ impl crate::game::ServerGame<'_> {
                 self.server.levels.0.runtime.generation_of(id),
             ))
         });
-        (lp.pl.lan_acting_uuid, level, self.server.session.0.locked())
+        (
+            self.server.players.actor_uuid(),
+            level,
+            self.server.session.0.locked(),
+        )
     }
 
     pub(in crate::game) fn server_finish_body_restitution(
@@ -2026,7 +2030,7 @@ macro_rules! hit_reads_of {
                 attributes: $game.common.motion.attributes(),
                 player_effects: Some(&$lp.common.pl.potion_effects),
                 player_equipment: acting_equipment!($lp.common.pl),
-                player_uuid: $lp.pl.lan_acting_uuid,
+                player_uuid: $game.server.players.actor_uuid(),
                 player_attachments: Some(&$lp.common.pl.player_attachments),
                 entity_attachments: Some(&*$game.common.entity_attachments),
             })
@@ -2212,8 +2216,10 @@ macro_rules! player_resolver {
     ($lp:expr; $game:ident) => {
         sunrise_sim::health::PlayerResolver {
             in_place: $lp.common.pl.player.is_some().then(|| {
-                $lp.pl
-                    .lan_acting_uuid
+                $game
+                    .server
+                    .players
+                    .actor_uuid()
                     .map(sunrise_sim::lan::playerdata::uuid_ints)
                     .or($game.common.level.player_uuid)
                     .unwrap_or_default()

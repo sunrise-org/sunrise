@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
         if lp.common.pl.player.is_none() {
             return;
         }
-        let actor = lp.pl.lan_acting;
+        let actor = self.server.players.actor_conn();
         if self.server.audio_capture_active {
             self.server.lan_kinetic_hits.push(actor);
         }
@@ -185,7 +185,7 @@ impl crate::game::ServerGame<'_> {
         let movement = self.known_player_movement(lp);
         let attacker_speed = look.dot(movement.scale(20.0));
         let now = self.level_data.game_time;
-        let actor = lp.pl.lan_acting;
+        let actor = self.server.players.actor_conn();
         let mut affected = false;
         let mut last_mob = None;
         let mut on_players = Vec::new();
@@ -373,7 +373,15 @@ impl crate::game::ServerGame<'_> {
         );
         // attackVisualEffects: no attack sound, the enchantments' magic crit.
         if magic_boost > 0.0 {
-            self.critical_hit(lp, lp.pl.lan_acting, id as i32, feet, width, height, true);
+            self.critical_hit(
+                lp,
+                self.server.players.actor_conn(),
+                id as i32,
+                feet,
+                width,
+                height,
+                true,
+            );
         }
         self.remember_player_target(lp, Some(id));
         // itemAttackInteraction: hurtEnemy (statistic, wear), and the
@@ -438,7 +446,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if self.start_using_item(lp) {
-            let actor = lp.pl.lan_acting;
+            let actor = self.server.players.actor_conn();
             self.server.stabbed.retain(|(who, _), _| *who != actor);
             if let Some(p) = &lp.common.pl.player {
                 let at = [p.position.x, p.position.y, p.position.z];

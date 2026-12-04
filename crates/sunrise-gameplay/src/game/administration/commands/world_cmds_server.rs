@@ -39,8 +39,8 @@ impl crate::game::ServerGame<'_> {
             self.invalidate_mod_book_placement_knowledge(lp);
         }
         // A network player's client drops them from its book.
-        if lp.pl.lan_acting.is_some() && !removed.is_empty() {
-            lp.pl.guest_packets.push(C::RecipeBookRemove(
+        if self.server.players.actor_conn().is_some() && !removed.is_empty() {
+            lp.pl.out.packets.push(C::RecipeBookRemove(
                 sunrise_protocol::packets::recipes::RecipeBookRemove { ids: removed },
             ));
         }
@@ -188,13 +188,13 @@ impl crate::game::ServerGame<'_> {
         let viewers = if ctx.get("viewers").is_some() {
             self.entities(lp, ctx, "viewers", true)?
         } else {
-            let acting = lp.pl.lan_acting;
+            let acting = self.server.players.actor_conn();
             let guests = self.server.lan.iter().flat_map(|h| h.hub.online_players());
             lp.common
                 .pl
                 .player
                 .as_ref()
-                .filter(|_| !lp.pl.lan_acting_fake)
+                .filter(|_| !self.server.players.actor_fake())
                 .map(|_| Target::Player)
                 .into_iter()
                 .chain(
@@ -211,7 +211,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|&t| {
                 if particle.as_ref().is_some_and(ServerParticle::is_mod) {
                     let conn = match t {
-                        Target::Player => lp.pl.lan_acting,
+                        Target::Player => self.server.players.actor_conn(),
                         Target::Guest(conn) => Some(conn),
                         _ => None,
                     };
@@ -270,8 +270,8 @@ impl crate::game::ServerGame<'_> {
                         sent += 1;
                     }
                 }
-                (Target::Player, Some(p)) if lp.pl.lan_acting.is_some() => {
-                    lp.pl.guest_packets.push(p.clone());
+                (Target::Player, Some(p)) if self.server.players.actor_conn().is_some() => {
+                    lp.pl.out.packets.push(p.clone());
                     sent += 1;
                 }
                 (Target::Guest(conn), Some(p)) => {
@@ -536,7 +536,7 @@ impl crate::game::ServerGame<'_> {
             {
                 let mut moved = to;
                 let uuid = match t {
-                    Target::Player => lp.pl.lan_acting_uuid,
+                    Target::Player => self.server.players.actor_uuid(),
                     Target::Guest(conn) => self.command_guest(conn).map(|g| g.uuid),
                     _ => None,
                 };
@@ -687,7 +687,7 @@ impl crate::game::ServerGame<'_> {
             if damage.attacker == Some(Who::Player) {
                 self.remember_mob_player_credit(lp, id);
                 if let Some(host) = self.server.lan.as_mut() {
-                    match lp.pl.lan_acting {
+                    match self.server.players.actor_conn() {
                         Some(conn) => {
                             host.mob_players.insert(id, conn);
                         }
@@ -869,7 +869,7 @@ impl crate::game::ServerGame<'_> {
                 let creative_source = self.creative_source_of(lp, cause);
                 // resolvePlayerResponsibleForDamage: remember the causing player's UUID.
                 let by_player = match cause {
-                    Some(Target::Player) => lp.pl.lan_acting,
+                    Some(Target::Player) => self.server.players.actor_conn(),
                     Some(Target::Guest(conn)) => Some(conn),
                     _ => None,
                 }
@@ -920,7 +920,9 @@ impl crate::game::ServerGame<'_> {
                 // DamageSource.getEntity is the causing player, even when
                 // another client issued the command or supplied the direct entity.
                 let guest = match cause {
-                    Some(Target::Guest(conn)) if lp.pl.lan_acting != Some(conn) => Some(conn),
+                    Some(Target::Guest(conn)) if self.server.players.actor_conn() != Some(conn) => {
+                        Some(conn)
+                    }
                     _ => None,
                 };
                 if let Some(conn) = guest {
@@ -1047,7 +1049,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let guest = match t {
             Target::Guest(conn) => Some(conn),
-            Target::Player => lp.pl.lan_acting,
+            Target::Player => self.server.players.actor_conn(),
             _ => return,
         };
         match guest.and_then(|conn| Some((conn, self.server.lan.as_ref()?))) {
@@ -1056,7 +1058,7 @@ impl crate::game::ServerGame<'_> {
                     .hub
                     .sound_packet(sound, at, volume, pitch, source as i32, seed);
                 if t == Target::Player && !committing {
-                    lp.pl.guest_packets.push(packet);
+                    lp.pl.out.packets.push(packet);
                 } else {
                     host.hub.send_to(conn, &packet);
                 }
@@ -1085,12 +1087,12 @@ impl crate::game::ServerGame<'_> {
         for &t in targets {
             let guest = match t {
                 Target::Guest(conn) => Some(conn),
-                Target::Player => lp.pl.lan_acting,
+                Target::Player => self.server.players.actor_conn(),
                 _ => continue,
             };
             match guest {
                 Some(_) if t == Target::Player && !committing => {
-                    lp.pl.guest_packets.push(packet.clone());
+                    lp.pl.out.packets.push(packet.clone());
                 }
                 Some(conn) => {
                     if let Some(host) = self.server.lan.as_ref() {

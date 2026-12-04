@@ -32,7 +32,7 @@ impl ServerGame<'_> {
             sunrise_gameplay_common::game::entity_ids::entity_id_bits(id),
         ));
         match self.native_living_target(lp, living)? {
-            Target::Guest(conn) if lp.pl.lan_acting != Some(conn) => Some(conn),
+            Target::Guest(conn) if self.server.players.actor_conn() != Some(conn) => Some(conn),
             _ => None,
         }
     }

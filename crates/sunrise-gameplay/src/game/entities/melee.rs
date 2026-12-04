@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
         let (feet, size) = (area.bottom_center(), area.size());
         self.critical_hit(
             lp,
-            lp.pl.lan_acting,
+            self.server.players.actor_conn(),
             id,
             [feet.x, feet.y, feet.z],
             size.x,
@@ -364,7 +364,7 @@ impl crate::game::ServerGame<'_> {
             if crit {
                 self.critical_hit(
                     lp,
-                    lp.pl.lan_acting,
+                    self.server.players.actor_conn(),
                     lp.common.lv.entities.mobs[index].core.id as i32,
                     feet,
                     width,
@@ -376,7 +376,7 @@ impl crate::game::ServerGame<'_> {
             if magic {
                 self.critical_hit(
                     lp,
-                    lp.pl.lan_acting,
+                    self.server.players.actor_conn(),
                     lp.common.lv.entities.mobs[index].core.id as i32,
                     feet,
                     width,

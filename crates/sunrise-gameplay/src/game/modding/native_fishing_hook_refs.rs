@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
         let (_, owner) = self.fishing_hook_by_id(lp, hook.entity().id())?;
         let id = match owner {
             // The one whose turn it is: their handle is the acting entity.
-            Target::Player => lp.pl.lan_acting_entity?,
+            Target::Player => self.server.players.actor_entity()?,
             guest => sunrise_gameplay_common::game::entity_ids::entity_id_bits(
                 self.network_entity_id(lp, guest)?,
             ),

@@ -7,7 +7,7 @@ use crate::game::{
     lan_crafting::NO_RECORD,
     server_side::{
         nether_portal::{Plan, TransferredArrivalState},
-        players::ServerPlayersRef,
+        players::{Member, ServerPlayersRef},
     },
 };
 use std::hash::{DefaultHasher, Hash};
@@ -405,22 +405,26 @@ fn player_transit(
         optional_tag(h, progress.data.persistent.as_ref());
         hash_guest(game, lp, h, guest, items, None);
     }
-    let open_turns = game.server.lan_guest_swaps.len();
-    open_turns.hash(&mut group.hash);
-    for depth in 0..open_turns {
-        let (Some(boxes), Some(borrower)) = (game.outer_boxes(depth), game.borrower_at(depth))
-        else {
+    let mut suspended: Vec<_> = game.server.players.suspensions().collect();
+    suspended.reverse();
+    suspended.len().hash(&mut group.hash);
+    for suspension in suspended {
+        let Some(boxes) = game.server.players.record(suspension.member) else {
             continue;
         };
-        let body = game.outer_body(depth);
-        let h = group.row(borrower, JoinSeq::UNJOINED);
+        let identity = match suspension.member {
+            Member::Console => None,
+            Member::Player(key) => game.server.players.identity(key),
+        };
+        let body = boxes.common.player.as_deref();
+        let h = group.row(suspension.by_conn, JoinSeq::UNJOINED);
         (
-            &boxes.server.lan_acting_name,
-            boxes.server.lan_acting_uuid,
-            boxes.server.lan_acting_fake,
+            identity.map(|identity| &*identity.name),
+            identity.map(|identity| identity.uuid),
+            identity.is_some_and(|identity| identity.fake),
             std::mem::discriminant(&boxes.common.mode),
-            boxes.server.parked_in.map_or("", |dim| dim.id()),
-            boxes.server.acting_input.sneak,
+            suspension.level.id(),
+            boxes.server.action.input.sneak,
             boxes.common.selected,
             boxes.common.riding,
             rotation([boxes.common.yaw, boxes.common.pitch]),

@@ -276,7 +276,7 @@ impl crate::game::ServerGame<'_> {
         mut projectile: Projectile,
     ) -> Option<u32> {
         if projectile.owner == Some(Who::Player) && projectile.guest.is_none() {
-            projectile.guest = lp.pl.lan_acting;
+            projectile.guest = self.server.players.actor_conn();
         }
         let id = self.add_projectile(lp, projectile);
         let row = sunrise_gameplay_common::game::entity::EntityHandle::Projectile(
@@ -966,13 +966,15 @@ impl crate::game::ServerGame<'_> {
                 .into_iter()
                 .flatten()
                 .find_map(|conn| match conn {
-                    Some(conn) if lp.pl.lan_acting != Some(conn) => {
+                    Some(conn) if self.server.players.actor_conn() != Some(conn) => {
                         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
                         guest
                             .placed_in(lp.common.lv.dim().id())
                             .then_some((guest.uuid, guest.entity_id))
                     }
-                    conn if conn == lp.pl.lan_acting && lp.common.pl.player.is_some() => {
+                    conn if conn == self.server.players.actor_conn()
+                        && lp.common.pl.player.is_some() =>
+                    {
                         Some((self.native_acting_id(lp), self.own_entity_id(lp)))
                     }
                     _ => None,
@@ -1460,7 +1462,7 @@ impl crate::game::ServerGame<'_> {
         let mut cursed = Vec::new();
         self.for_each_player(lp, |g, lp| {
             if g.elder_curse_player(lp, at, silent) {
-                cursed.push(lp.pl.lan_acting);
+                cursed.push(g.server.players.actor_conn());
             }
         });
         // A guest's client shows the apparition and plays the curse itself
@@ -1607,8 +1609,9 @@ impl crate::game::ServerGame<'_> {
                     self.arrow_hit_guest_victim(lp, &mut arrow, victim_conn, amount)?
                 } else if hit_who == Who::Player {
                     self.arrow_hit_host_victim(lp, &mut arrow, amount, deferred.as_deref_mut())?
-                } else if let Some(shooter_conn) =
-                    arrow.guest.filter(|&c| lp.pl.lan_acting != Some(c))
+                } else if let Some(shooter_conn) = arrow
+                    .guest
+                    .filter(|&c| self.server.players.actor_conn() != Some(c))
                 {
                     let res = self.as_player(lp, shooter_conn, |g, lp| {
                         g.arrow_hit_one_entity(lp, &mut arrow, hit_who, amount, None)
@@ -2708,7 +2711,7 @@ impl crate::game::ServerGame<'_> {
                         .lan
                         .as_ref()
                         .and_then(|host| host.mob_players.get(&mob).copied())
-                        .or(lp.pl.lan_acting);
+                        .or(self.server.players.actor_conn());
                     self.set_event_ai_target(lp, mob, Some(target), player);
                 }
                 MobEvent::PiglinAlertTarget(alert) => self.piglin_alert_target(lp, alert),
@@ -2736,7 +2739,7 @@ impl crate::game::ServerGame<'_> {
                             .lan
                             .as_ref()
                             .and_then(|host| host.mob_players.get(&mob).copied())
-                            .or(lp.pl.lan_acting);
+                            .or(self.server.players.actor_conn());
                         self.set_event_ai_target(lp, mob, Some(Who::Mob(target)), player);
                     }
                 }
@@ -3522,7 +3525,7 @@ impl crate::game::ServerGame<'_> {
                         .lan
                         .as_ref()
                         .and_then(|host| host.mob_players.get(&mob).copied())
-                        .or(lp.pl.lan_acting);
+                        .or(self.server.players.actor_conn());
                     self.set_event_ai_target(lp, mob, Some(target), player);
                     if let Some(m) = lp
                         .common
@@ -3967,9 +3970,10 @@ impl crate::game::ServerGame<'_> {
             } else {
                 *self.common.held_mut(&mut lp.common) = Some(filled);
             }
-            if let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-            {
+            if let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            ) {
                 self.native_player_bucket_entity(lp, player, &name, id, &species);
             }
             self.swing_arm(lp);
@@ -3982,9 +3986,10 @@ impl crate::game::ServerGame<'_> {
         {
             let entity_id = lp.common.lv.entities.mobs[index].core.id;
             self.set_age_locked(lp, index);
-            if let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-            {
+            if let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            ) {
                 self.native_player_toggle_entity_age_lock(
                     lp,
                     player,
@@ -4153,7 +4158,7 @@ impl crate::game::ServerGame<'_> {
         let held_damage = held.as_ref().map_or(0, |h| h.damage as i32);
         let held_extra = held.as_ref().and_then(|h| h.extra.clone());
         let feeder = sunrise_sim::health::Attack {
-            player_uuid: self.player_uuid_of(lp, lp.pl.lan_acting),
+            player_uuid: self.player_uuid_of(lp, self.server.players.actor_conn()),
             ..Default::default()
         };
         let credit_plan = self.prepare_knockback_credit(
@@ -4724,13 +4729,15 @@ impl crate::game::ServerGame<'_> {
                         // only grew is not in love).
                         if lp.common.lv.entities.mobs[index].extra.in_love > 0 {
                             let id = lp.common.lv.entities.mobs[index].core.id;
-                            self.server.love_cause.insert(id, lp.pl.lan_acting);
+                            self.server
+                                .love_cause
+                                .insert(id, self.server.players.actor_conn());
                             let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
                             self.native_entity_enter_love_mode(
                                 lp,
                                 id,
                                 &kind,
-                                lp.pl.lan_acting_uuid,
+                                self.server.players.actor_uuid(),
                             );
                             self.mob_event_particles(lp, id, 18);
                         }
@@ -4746,7 +4753,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(false);
         }
         if clear_wolf_target {
-            self.set_event_ai_target(lp, mob.0, None, lp.pl.lan_acting);
+            self.set_event_ai_target(lp, mob.0, None, self.server.players.actor_conn());
         }
         if ignited_creeper {
             self.native_creeper_ignite(
@@ -4950,11 +4957,11 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<u128> {
         match conn {
             // During that guest's own turn, the player in place has their UUID.
-            Some(conn) if lp.pl.lan_acting != Some(conn) => {
+            Some(conn) if self.server.players.actor_conn() != Some(conn) => {
                 Some(self.server.lan.as_ref()?.hub.guest(conn)?.uuid)
             }
             Some(_) => Some(self.native_acting_id(lp)),
-            None if lp.pl.lan_acting.is_none() && lp.common.pl.player.is_some() => {
+            None if self.server.players.actor_conn().is_none() && lp.common.pl.player.is_some() => {
                 Some(self.native_acting_id(lp))
             }
             None => None,
@@ -5020,11 +5027,13 @@ impl crate::game::ServerGame<'_> {
         // the mob gets KILL_MOB_NEAR_SCULK_CATALYST.
         if consumed && catalyst_xp > 0 {
             let who = match killer {
-                Some(Some(conn)) if lp.pl.lan_acting == Some(conn) => {
+                Some(Some(conn)) if self.server.players.actor_conn() == Some(conn) => {
                     Some(super::commands::Target::Player)
                 }
                 Some(Some(conn)) => Some(super::commands::Target::Guest(conn)),
-                Some(None) if lp.pl.lan_acting.is_none() => Some(super::commands::Target::Player),
+                Some(None) if self.server.players.actor_conn().is_none() => {
+                    Some(super::commands::Target::Player)
+                }
                 _ => None,
             };
             if let Some(who) = who {
@@ -5044,7 +5053,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(killer) = killer {
             // Only the resolved player receives statistics and advancements.
             match killer {
-                Some(conn) if lp.pl.lan_acting != Some(conn) => {
+                Some(conn) if self.server.players.actor_conn() != Some(conn) => {
                     self.as_player(lp, conn, |g, lp| g.credit_kill(lp, m));
                 }
                 _ => self.credit_kill(lp, m),
@@ -5510,11 +5519,11 @@ impl crate::game::ServerGame<'_> {
         conn: Option<u32>,
     ) -> Option<i32> {
         match conn {
-            Some(conn) if lp.pl.lan_acting != Some(conn) => {
+            Some(conn) if self.server.players.actor_conn() != Some(conn) => {
                 Some(self.server.lan.as_ref()?.hub.guest(conn)?.entity_id)
             }
             Some(_) => Some(self.own_entity_id(lp)),
-            None if lp.pl.lan_acting.is_none() && lp.common.pl.player.is_some() => {
+            None if self.server.players.actor_conn().is_none() && lp.common.pl.player.is_some() => {
                 Some(self.own_entity_id(lp))
             }
             None => None,
@@ -5528,7 +5537,9 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<([i32; 4], u32)> {
-        if lp.pl.lan_acting_fake || lp.pl.lan_acting_uuid.is_some() || lp.common.pl.player.is_none()
+        if self.server.players.actor_fake()
+            || self.server.players.actor_uuid().is_some()
+            || lp.common.pl.player.is_none()
         {
             return None;
         }
@@ -5549,7 +5560,7 @@ impl crate::game::ServerGame<'_> {
         self: &Self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<PlayerView> {
-        if lp.pl.lan_acting_fake {
+        if self.server.players.actor_fake() {
             return None;
         }
         let p = lp.common.pl.player.as_ref()?;
@@ -6607,7 +6618,7 @@ impl crate::game::ServerGame<'_> {
         guest: Option<u32>,
         at: [f64; 3],
     ) {
-        if let Some(conn) = guest.filter(|conn| lp.pl.lan_acting != Some(*conn)) {
+        if let Some(conn) = guest.filter(|conn| self.server.players.actor_conn() != Some(*conn)) {
             let dispatched = self
                 .as_player(lp, conn, |g, lp| {
                     g.projectile_event(lp, "minecraft:projectile_shoot", owner, at);
@@ -6628,7 +6639,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         victim: u32,
     ) {
-        if let Some(uuid) = self.player_uuid_of(lp, lp.pl.lan_acting) {
+        if let Some(uuid) = self.player_uuid_of(lp, self.server.players.actor_conn()) {
             self.server.last_hurt_by_player.insert(
                 victim,
                 PlayerCredit(sunrise_sim::lan::playerdata::ints_uuid(uuid)),
@@ -6644,7 +6655,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Option<u32>> {
         crate::game::server_side::entity_server::player_resolver!(lp; self)
             .resolve(credit.0)
-            .map(|guest| guest.or(lp.pl.lan_acting))
+            .map(|guest| guest.or(self.server.players.actor_conn()))
     }
     /// `LivingEntity.resolvePlayerResponsibleForDamage` after `source` hurt a mob, through the
     /// hit's credit loan (a tame wolf's hit is its owner's; an ownerless tame wolf clears it):
@@ -6779,8 +6790,10 @@ impl crate::game::ServerGame<'_> {
         self.swing_arm(lp);
         self.consume_held(lp);
         if kind == ProjectileKind::Egg
-            && let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            && let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            )
         {
             self.native_player_egg_throw(lp, player, &name);
         }

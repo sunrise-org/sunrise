@@ -95,10 +95,10 @@ impl ServerGame<'_> {
         group: &str,
     ) -> bool {
         let group: Arc<str> = group.into();
-        self.native_as_resident_player(lp, player, |_game, lp| {
+        self.native_as_resident_player(lp, player, |game, lp| {
             lp.common.pl.cooldowns.remove(&group);
-            if lp.pl.lan_acting.is_some() {
-                lp.pl.guest_cooldowns.push((group, 0));
+            if game.server.players.actor_conn().is_some() {
+                lp.pl.out.cooldowns.push((group, 0));
             }
         })
     }
@@ -151,9 +151,10 @@ impl ServerGame<'_> {
             .and_then(|host| host.owner.as_ref())
             .map(|owner| owner.uuid);
         if owner != Some(player.uuid())
-            || lp
-                .pl
-                .lan_acting_uuid
+            || self
+                .server
+                .players
+                .actor_uuid()
                 .is_some_and(|acting| Some(acting) != owner)
         {
             return false;

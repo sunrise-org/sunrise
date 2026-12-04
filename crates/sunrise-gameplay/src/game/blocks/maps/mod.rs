@@ -405,7 +405,10 @@ impl ServerGame<'_> {
         }
         // EmptyMapItem.use: consumed, then counted.
         self.award_stat(lp, "used", "minecraft:map", 1);
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             self.native_player_map_filled(lp, player, &name, id);
         }
         self.server_play_player_bound_sound(
@@ -565,7 +568,7 @@ impl ServerGame<'_> {
         let game_time = self.level_data.game_time;
         let invisible = self.map_invisibility_worn(&lp.common.pl.armor);
         // The guest whose turn it is, else the host.
-        let me = lp.pl.lan_acting.unwrap_or(HOST);
+        let me = self.server.players.actor_conn().unwrap_or(HOST);
         for (id, targets) in carried {
             let Some(m) = self.map(id) else { continue };
             let h = m.holder(me);
@@ -727,6 +730,7 @@ impl ServerGame<'_> {
             return;
         };
         let has_ceiling = lp.common.lv.world.shape.has_ceiling;
+        let actor_conn = self.server.players.actor_conn();
         let Some(m) = self.common.maps.data.get_mut(&id) else {
             return;
         };
@@ -741,7 +745,7 @@ impl ServerGame<'_> {
         if has_ceiling {
             radius /= 2;
         }
-        let h = m.holder(lp.pl.lan_acting.unwrap_or(HOST));
+        let h = m.holder(actor_conn.unwrap_or(HOST));
         h.step += 1;
         let step = h.step;
         let mut changes: Vec<(i32, i32, u8)> = Vec::new();

@@ -63,9 +63,11 @@ impl ServerGame<'_> {
         // Animal.setInLove: entity event 18.
         if loved {
             let id = lp.common.lv.entities.mobs[index].core.id;
-            self.server.love_cause.insert(id, lp.pl.lan_acting);
+            self.server
+                .love_cause
+                .insert(id, self.server.players.actor_conn());
             let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
-            self.native_entity_enter_love_mode(lp, id, &kind, lp.pl.lan_acting_uuid);
+            self.native_entity_enter_love_mode(lp, id, &kind, self.server.players.actor_uuid());
             self.mob_event_particles(lp, id, 18);
         }
         self.llama_sound(lp, index, "entity.llama.eat", 1.0);

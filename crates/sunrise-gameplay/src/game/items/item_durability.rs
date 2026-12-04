@@ -206,7 +206,10 @@ impl crate::game::ServerGame<'_> {
         // ArmorHurtEvent: once for the pieces that would wear, a server player's only.
         let mut amounts = [amount; 4];
         if mod_api::__private::listened(mod_api::HookId::ArmorHurt)
-            && let (Some(uuid), Some(player)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_entity)
+            && let (Some(uuid), Some(player)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_entity(),
+            )
         {
             let mut entries: Vec<mod_api::ArmorHurt> = eligible
                 .iter()

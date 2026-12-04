@@ -17,7 +17,9 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(RespawnRefusal::Client);
         }
-        if lp.pl.lan_acting.is_some() || !self.common.player_state.cloning_players.is_empty() {
+        if self.server.players.actor_conn().is_some()
+            || !self.common.player_state.cloning_players.is_empty()
+        {
             return Err(RespawnRefusal::InPlayerHook);
         }
         let (conn, has_health, won_game) = match self.player_handle_read(lp, player) {
@@ -103,7 +105,8 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Result<T, RespawnTargetUnavailable>> {
         let dim = dim?;
         if dim != lp.common.lv.dim()
-            && (lp.pl.lan_acting.is_some() || !self.common.player_state.cloning_players.is_empty())
+            && (self.server.players.actor_conn().is_some()
+                || !self.common.player_state.cloning_players.is_empty())
         {
             return Some(Err(RespawnTargetUnavailable::InPlayerHook));
         }

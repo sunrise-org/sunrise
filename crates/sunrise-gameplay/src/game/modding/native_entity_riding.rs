@@ -823,7 +823,7 @@ impl crate::game::ServerGame<'_> {
             .pl
             .player
             .as_ref()
-            .filter(|_| lp.pl.lan_acting.is_none())
+            .filter(|_| self.server.players.actor_conn().is_none())
             .map(|player| player.entity_id as u32);
         // An own-player edge that has no seat entry still needs to dismount.
         if let Some(own) = own

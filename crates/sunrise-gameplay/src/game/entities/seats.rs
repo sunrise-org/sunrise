@@ -108,7 +108,7 @@ impl crate::game::ServerGame<'_> {
         seat: Seat,
     ) {
         let at = seat.player_seat();
-        let guest = lp.pl.lan_acting.is_some();
+        let guest = self.server.players.actor_conn().is_some();
         if let Some(player) = lp.common.pl.player.as_mut() {
             // A guest keeps the origin until the hub samples its ticket chunk and teleports it to the seat.
             if !guest {

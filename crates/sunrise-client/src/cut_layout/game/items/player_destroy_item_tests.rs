@@ -422,15 +422,16 @@ fn run_isolated() {
                 continuations_preserve_listener_hand_writes(game, lp, &observer);
 
                 // The same notice identifies a swapped-in guest rather than the local host.
-                lp.pl.lan_acting_uuid = Some(0x1111_2222_3333_4444_5555_6666_7777_8888);
-                lp.pl.lan_acting_entity = Some(123);
+                game.server.players.forged_actor().uuid =
+                    Some(0x1111_2222_3333_4444_5555_6666_7777_8888);
+                game.server.players.forged_actor().entity = Some(123);
                 lp.common.pl.offhand = Some(named_stack("minecraft:apple", 1));
                 game.with_hand(lp, Hand::Off, |game, lp| game.consume_held(lp));
                 let guest = take_notice(&observer, Some(Hand::Off), "minecraft:apple", 0);
                 assert_eq!(guest.player, 0x1111_2222_3333_4444_5555_6666_7777_8888);
                 assert_eq!(guest.entity, 123);
-                lp.pl.lan_acting_uuid = None;
-                lp.pl.lan_acting_entity = None;
+                game.server.players.forged_actor().uuid = None;
+                game.server.players.forged_actor().entity = None;
 
                 // Native entity interaction: the last wheat is eaten by an adult cow.
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();

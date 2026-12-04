@@ -398,7 +398,7 @@ impl<'r> crate::game::ServerGame<'r> {
         };
         let attacker = match owner {
             Who::Player => match owner_guest {
-                Some(conn) if lp.pl.lan_acting != Some(conn) => guest(conn),
+                Some(conn) if self.server.players.actor_conn() != Some(conn) => guest(conn),
                 _ => Some((self.own_entity_id(lp), self.player_team(lp))),
             },
             Who::Mob(oid) => guest_by_id(oid),
@@ -735,7 +735,7 @@ impl<'r> crate::game::ServerGame<'r> {
         {
             let (may_build, may_interact) = match causing_target {
                 Some(Target::Player) => (self.may_build(lp), self.may_interact_at(lp, pos)),
-                Some(Target::Guest(conn)) if lp.pl.lan_acting == Some(conn) => {
+                Some(Target::Guest(conn)) if self.server.players.actor_conn() == Some(conn) => {
                     (self.may_build(lp), self.may_interact_at(lp, pos))
                 }
                 Some(Target::Guest(conn)) => (
@@ -988,7 +988,9 @@ impl<'r> crate::game::ServerGame<'r> {
         let by_player = resolved == Some(Who::Player);
         let creative = match resolved {
             Some(Who::Player) => match info.guest {
-                Some(conn) if lp.pl.lan_acting == Some(conn) => lp.common.pl.creative,
+                Some(conn) if self.server.players.actor_conn() == Some(conn) => {
+                    lp.common.pl.creative
+                }
                 Some(conn) => self
                     .command_guest_read(lp, conn)
                     .is_some_and(|g| g.creative()),
@@ -1015,7 +1017,7 @@ impl<'r> crate::game::ServerGame<'r> {
     ) -> Option<Who> {
         match owner? {
             Who::Player => match guest {
-                Some(conn) if lp.pl.lan_acting != Some(conn) => {
+                Some(conn) if self.server.players.actor_conn() != Some(conn) => {
                     self.command_guest(conn).map(|_| Who::Player)
                 }
                 _ => lp.common.pl.player.as_ref().map(|_| Who::Player),

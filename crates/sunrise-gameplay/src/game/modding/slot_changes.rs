@@ -407,7 +407,7 @@ impl crate::game::ServerGame<'_> {
             env.player = Some(guest.uuid);
             env.player_entity_id = Some(guest.entity_id);
             env.limited_crafting = host.hub.limited_crafting;
-            env.known_recipes = if lp.pl.lan_acting == Some(guest.conn) {
+            env.known_recipes = if self.server.players.actor_conn() == Some(guest.conn) {
                 Some(&lp.pl.data.recipe_book as &dyn sunrise_sim::menu::KnownRecipes)
             } else {
                 records.progress_view(guest.player).map(|progress| {
@@ -443,7 +443,7 @@ impl crate::game::ServerGame<'_> {
         context: &SlotChangedSnapshot,
     ) -> Option<Vec<(usize, Option<ItemStack>)>> {
         let conn = menu.conn;
-        if lp.pl.lan_acting == Some(conn) || self.server.lan_guest_swaps.contains(&conn) {
+        if self.server.players.conn_in_action(conn) {
             self.fire_validated_slot_changed(lp, menu, changed, context)
         } else {
             self.as_player(lp, conn, |game, lp| {
@@ -754,7 +754,7 @@ impl crate::game::ServerGame<'_> {
         });
         let Some(rep) = viewers
             .iter()
-            .find(|v| Some(v.conn) == lp.pl.lan_acting)
+            .find(|v| Some(v.conn) == self.server.players.actor_conn())
             .or(viewers.first())
         else {
             return;

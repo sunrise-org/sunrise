@@ -219,11 +219,11 @@ mod tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let player = acting_player(game, lp);
-                    lp.pl.lan_acting_name = Some("LevelProbe".into());
+                    game.server.players.forged_actor().name = Some("LevelProbe".into());
                     lp.pl.permission = 0;
                     // A player's turn on the server thread: `acting_player` names the
                     // body `bind_local_player` gave the turn.
-                    lp.pl.lan_acting = Some(1);
+                    game.server.players.forged_actor().conn = Some(1);
                     assert!(player.set_experience_levels(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         5
@@ -298,7 +298,7 @@ mod tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let player = acting_player(game, lp);
-                    lp.pl.lan_acting_name = Some("ScoreProbe".into());
+                    game.server.players.forged_actor().name = Some("ScoreProbe".into());
                     assert!(player.give_experience_points(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         1
@@ -337,7 +337,7 @@ mod tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let player = acting_player(game, lp);
-                    lp.pl.lan_acting_name = Some("ScoreProbe".into());
+                    game.server.players.forged_actor().name = Some("ScoreProbe".into());
                     lp.common.pl.player_score = 0;
                     assert!(player.give_experience_points(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

@@ -47,7 +47,7 @@ fn held_durability_retains_the_stack_hand_and_explicit_break_slot() {
         )));
         game.set_mode_id(lp, 0);
         // Stage an acting guest: break events are queued instead of rendering local crumbs.
-        lp.pl.lan_acting = Some(1);
+        game.server.players.forged_actor().conn = Some(1);
         game.hand = Hand::Off;
         let main = ItemStack::new("minecraft:stick", 3);
         lp.common.pl.inventory[lp.common.pl.selected] = Some(main.clone());
@@ -59,7 +59,7 @@ fn held_durability_retains_the_stack_hand_and_explicit_break_slot() {
         lp.common.pl.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));
         game.damage_held_in_slot(lp, 1, EquipmentSlot::OffHand);
         assert_eq!(lp.common.pl.offhand.as_ref().unwrap().damage, 1);
-        assert!(lp.pl.guest_equipment_breaks.is_empty());
+        assert!(lp.pl.out.equipment_breaks.is_empty());
         for (explicit, event) in [(true, 48), (false, 47)] {
             let mut tool = ItemStack::new("minecraft:flint_and_steel", 1);
             tool.damage = max - 1;
@@ -74,7 +74,7 @@ fn held_durability_retains_the_stack_hand_and_explicit_break_slot() {
                 lp.common.pl.inventory[lp.common.pl.selected],
                 Some(main.clone())
             );
-            assert_eq!(lp.pl.guest_equipment_breaks.last().unwrap(), &event);
+            assert_eq!(lp.pl.out.equipment_breaks.last().unwrap(), &event);
         }
         game.set_mode_id(lp, 1);
         lp.common.pl.offhand = Some(ItemStack::new("minecraft:flint_and_steel", 1));

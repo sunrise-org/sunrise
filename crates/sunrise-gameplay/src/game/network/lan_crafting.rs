@@ -249,7 +249,7 @@ impl<'g> crate::game::ServerGame<'g> {
             player_entity_id: Some(guest.entity_id),
             limited_crafting: self.server.lan.as_ref().unwrap().hub.limited_crafting,
             can_equip: Some(parts),
-            known_recipes: Some(if lp.pl.lan_acting == Some(guest.conn) {
+            known_recipes: Some(if self.server.players.actor_conn() == Some(guest.conn) {
                 &lp.pl.data.recipe_book
             } else {
                 &self

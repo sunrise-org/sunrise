@@ -192,7 +192,7 @@ impl ServerGame<'_> {
         let hub = &self.server.lan.as_ref()?.hub;
         let player = match target {
             Target::Player => {
-                hub.guest(lp.pl.lan_acting?)?;
+                hub.guest(self.server.players.actor_conn()?)?;
                 lp.common.pl.player.as_ref()?
             }
             Target::Guest(conn) => self
@@ -712,7 +712,10 @@ impl ServerGame<'_> {
                         .as_mut()?
                         .set_health(health, false)
                         .ok()?;
-                    if revived && lp.pl.lan_acting.is_some() && lp.pl.death.death_canceled {
+                    if revived
+                        && g.server.players.actor_conn().is_some()
+                        && lp.pl.death.death_canceled
+                    {
                         lp.pl.death.death_canceled = false;
                         lp.pl.death.death_time = 0;
                         lp.common.pl.player.as_mut()?.health.dead = false;
@@ -807,7 +810,7 @@ impl ServerGame<'_> {
                 .server
                 .lan
                 .as_ref()
-                .filter(|_| self.outer_depth(conn).is_none())
+                .filter(|_| !self.server.players.conn_suspended(conn))
                 .and_then(|host| self.server.players.by_conn(host, conn))
                 .and_then(|p| p.server.combat.0.record())
                 .and_then(|combat| combat.player_credit(self.level_data.game_time)),
@@ -878,10 +881,10 @@ impl ServerGame<'_> {
                             *self.server.last_hurt_by_player.get(&id)?,
                         )?;
                         match conn {
-                            None if lp.pl.lan_acting.is_some() => None,
+                            None if self.server.players.actor_conn().is_some() => None,
                             None => Some(lp.common.pl.player.as_ref()?.entity_id as u32),
-                            Some(conn) if lp.pl.lan_acting == Some(conn) => {
-                                Some(lp.pl.lan_acting_entity?)
+                            Some(conn) if self.server.players.actor_conn() == Some(conn) => {
+                                Some(self.server.players.actor_entity()?)
                             }
                             Some(conn) => Some(
                                 self.server
@@ -1488,7 +1491,7 @@ impl ServerGame<'_> {
             return None;
         }
         let uuid = match self.native_living_target(lp, living)? {
-            Target::Player => lp.pl.lan_acting_uuid.or_else(|| {
+            Target::Player => self.server.players.actor_uuid().or_else(|| {
                 self.common
                     .level
                     .player_uuid

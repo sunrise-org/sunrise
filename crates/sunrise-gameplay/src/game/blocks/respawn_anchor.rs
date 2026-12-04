@@ -194,8 +194,10 @@ impl crate::game::ServerGame<'_> {
         pos: Option<[i32; 3]>,
         forced: bool,
     ) -> bool {
-        let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-        else {
+        let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) else {
             return false;
         };
         let mut cancel = false;

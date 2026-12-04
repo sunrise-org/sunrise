@@ -92,7 +92,7 @@ impl crate::game::ServerGame<'_> {
                 })
             }
             Target::Player => {
-                if lp.pl.lan_acting_fake {
+                if self.server.players.actor_fake() {
                     return None;
                 }
                 let player = lp.common.pl.player.as_ref()?;
@@ -102,9 +102,10 @@ impl crate::game::ServerGame<'_> {
                     invulnerable: player.invulnerable
                         || player.health.permanently_invulnerable
                         || player.health.invulnerable_time > 0,
-                    uuid: lp
-                        .pl
-                        .lan_acting_uuid
+                    uuid: self
+                        .server
+                        .players
+                        .actor_uuid()
                         .map(sunrise_sim::lan::playerdata::uuid_ints)
                         .or(self.common.level.player_uuid)
                         .unwrap_or_default(),
@@ -459,7 +460,7 @@ impl crate::game::ServerGame<'_> {
             None => (None, None),
             Some(target) => match self.native_entity_target(lp, target.entity())? {
                 Target::Mob(id) => (Some(Who::Mob(id)), None),
-                t @ Target::Guest(conn) if lp.pl.lan_acting_uuid.is_none() => {
+                t @ Target::Guest(conn) if self.server.players.actor_uuid().is_none() => {
                     self.native_player_facts(lp, t)?;
                     let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
                     if guest.dimension != lp.common.lv.dim().id() {
@@ -469,7 +470,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 t @ Target::Player => {
                     self.native_player_facts(lp, t)?;
-                    match lp.pl.lan_acting {
+                    match self.server.players.actor_conn() {
                         Some(conn) if self.server.lan.is_some() => (Some(Who::Player), Some(conn)),
                         _ => return None,
                     }

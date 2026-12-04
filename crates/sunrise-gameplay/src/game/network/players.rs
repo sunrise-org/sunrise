@@ -1,7 +1,7 @@
 use super::lan::LanHost;
 use crate::game::server_side::{ServerPlayer, ServerTurn};
 use std::{marker::PhantomData, num::NonZeroU32};
-use sunrise_gameplay_common::game::CommonPlayer;
+use sunrise_gameplay_common::game::{CommonPlayer, Dim};
 use sunrise_items::{equipment::Equipment, items::ItemStack};
 pub use sunrise_sim::lan::PlayerKey;
 use sunrise_sim::lan::{
@@ -364,6 +364,84 @@ pub struct ExitTicket {
     _no_send: PhantomData<*const ()>,
 }
 
+/// A member of the open action stack other than the actor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Member {
+    Console,
+    Player(PlayerKey),
+}
+
+/// One suspended stack member.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Suspension {
+    pub member: Member,
+    /// The level its body was in when it was suspended.
+    pub level: Dim,
+    /// The player whose action suspended it, and that player's connection.
+    pub by: PlayerKey,
+    pub by_conn: u32,
+}
+
+/// Suspended members, innermost first; walks `Outer` links, allocates nothing.
+pub struct Suspensions<'a> {
+    players: &'a Players,
+    by: Option<PlayerKey>,
+}
+
+impl Iterator for Suspensions<'_> {
+    type Item = Suspension;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let by = self.by?;
+        let (state, meta) = self.players.live(by)?;
+        let outer = match state {
+            State::Acting { outer, .. } | State::Suspended { outer, .. } => *outer,
+            State::Home(_) => {
+                self.by = None;
+                return None;
+            }
+        };
+        let by_conn = meta.identity.conn;
+        match outer {
+            Outer::Console => {
+                self.by = None;
+                let ConsoleSlot::Suspended { level, .. } = &self.players.console else {
+                    return None;
+                };
+                Some(Suspension {
+                    member: Member::Console,
+                    level: *level,
+                    by,
+                    by_conn,
+                })
+            }
+            Outer::Player(key) => {
+                self.by = Some(key);
+                let Some((State::Suspended { level, .. }, _)) = self.players.live(key) else {
+                    self.by = None;
+                    return None;
+                };
+                Some(Suspension {
+                    member: Member::Player(key),
+                    level: *level,
+                    by,
+                    by_conn,
+                })
+            }
+        }
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ForgedActor {
+    pub conn: Option<u32>,
+    pub uuid: Option<u128>,
+    pub entity: Option<u32>,
+    pub name: Option<String>,
+    pub fake: bool,
+}
+
 #[derive(Clone, Copy)]
 enum Outer {
     Console,
@@ -380,6 +458,8 @@ enum State {
         record: PlayerRecord,
         outer: Outer,
         serial: u32,
+        level: Dim,
+        by: PlayerKey,
     },
 }
 
@@ -406,7 +486,11 @@ enum Slot {
 enum ConsoleSlot {
     Home(PlayerRecord),
     InTurn,
-    Suspended(PlayerRecord),
+    Suspended {
+        record: PlayerRecord,
+        level: Dim,
+        by: PlayerKey,
+    },
 }
 
 /// Every server player's record by key; the acting one's boxes are in the turn.
@@ -420,6 +504,8 @@ pub struct Players {
     live_in_stack: u32,
     fault_epoch: u32,
     departing: Vec<PlayerKey>,
+    #[cfg(any(test, feature = "test-support"))]
+    forged: ForgedActor,
 }
 
 impl Default for Players {
@@ -441,6 +527,8 @@ impl Players {
             live_in_stack: 0,
             fault_epoch: 1,
             departing: Vec::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            forged: ForgedActor::default(),
         }
     }
 
@@ -552,6 +640,172 @@ impl Players {
 
     pub fn actor(&self) -> Option<PlayerKey> {
         self.actor
+    }
+
+    /// The acting player's slab identity, or `None` while the console acts.
+    pub fn actor_identity(&self) -> Option<&ActorIdentity> {
+        self.actor.and_then(|key| self.identity(key))
+    }
+
+    pub fn actor_conn(&self) -> Option<u32> {
+        if let Some(id) = self.actor_identity() {
+            return Some(id.conn);
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.forged.conn
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            None
+        }
+    }
+
+    pub fn actor_uuid(&self) -> Option<u128> {
+        if let Some(id) = self.actor_identity() {
+            return Some(id.uuid);
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.forged.uuid
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            None
+        }
+    }
+
+    pub fn actor_entity(&self) -> Option<u32> {
+        if let Some(id) = self.actor_identity() {
+            return Some(id.entity_id as u32);
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.forged.entity
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            None
+        }
+    }
+
+    pub fn actor_name(&self) -> Option<&str> {
+        if let Some(id) = self.actor_identity() {
+            return Some(&id.name);
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.forged.name.as_deref()
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            None
+        }
+    }
+
+    pub fn actor_fake(&self) -> bool {
+        if let Some(id) = self.actor_identity() {
+            return id.fake;
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.forged.fake
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            false
+        }
+    }
+
+    /// Whether `conn` is acting or suspended in an open action stack.
+    pub fn conn_in_action(&self, conn: u32) -> bool {
+        self.stack_conns().any(|c| c == conn)
+    }
+
+    /// Whether `conn` is suspended beneath an inner player action.
+    pub fn conn_suspended(&self, conn: u32) -> bool {
+        self.suspension_of_conn(conn).is_some()
+    }
+
+    /// Suspended stack members, innermost first, without allocating.
+    pub fn suspensions(&self) -> Suspensions<'_> {
+        Suspensions {
+            players: self,
+            by: self.actor,
+        }
+    }
+
+    /// Suspension metadata for `member` if it is currently suspended.
+    pub fn suspension(&self, member: Member) -> Option<Suspension> {
+        let (level, by) = match member {
+            Member::Console => match &self.console {
+                ConsoleSlot::Suspended { level, by, .. } => (*level, *by),
+                ConsoleSlot::Home(_) | ConsoleSlot::InTurn => return None,
+            },
+            Member::Player(key) => match self.live(key)?.0 {
+                State::Suspended { level, by, .. } => (*level, *by),
+                State::Home(_) | State::Acting { .. } => return None,
+            },
+        };
+        let by_conn = self.identity(by)?.conn;
+        Some(Suspension {
+            member,
+            level,
+            by,
+            by_conn,
+        })
+    }
+
+    /// Suspension metadata for a suspended player matching `conn`.
+    pub fn suspension_of_conn(&self, conn: u32) -> Option<Suspension> {
+        self.suspensions().find(|s| match s.member {
+            Member::Console => false,
+            Member::Player(key) => self.identity(key).is_some_and(|id| id.conn == conn),
+        })
+    }
+
+    /// Resting or suspended record for `member`.
+    pub fn record(&self, member: Member) -> Option<&PlayerRecord> {
+        match member {
+            Member::Console => self.console(),
+            Member::Player(key) => self.get(key),
+        }
+    }
+
+    /// Mutable resting or suspended record for `member`.
+    pub fn record_mut(&mut self, member: Member) -> Option<&mut PlayerRecord> {
+        match member {
+            Member::Console => self.console_mut(),
+            Member::Player(key) => self.get_mut(key),
+        }
+    }
+
+    /// Refreshes slab identity from the guest row; clones `name` only when it differs.
+    pub fn sync_identity(
+        &mut self,
+        key: PlayerKey,
+        conn: u32,
+        uuid: u128,
+        entity_id: i32,
+        fake: bool,
+        name: &str,
+    ) {
+        let Some((_, meta)) = self.live_mut(key) else {
+            return;
+        };
+        meta.identity.conn = conn;
+        meta.identity.uuid = uuid;
+        meta.identity.entity_id = entity_id;
+        meta.identity.fake = fake;
+        if meta.identity.name.as_ref() != name {
+            meta.identity.name = Box::from(name);
+        }
+    }
+
+    /// Test-only identity the actor accessors report while no player acts.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn forged_actor(&mut self) -> &mut ForgedActor {
+        &mut self.forged
     }
 
     /// Whether a player's action is open, however deep.
@@ -692,7 +946,7 @@ impl Players {
     /// The console's record while a player acts in its turn, if it is at rest or suspended.
     pub fn console(&self) -> Option<&PlayerRecord> {
         match &self.console {
-            ConsoleSlot::Home(record) | ConsoleSlot::Suspended(record) => Some(record),
+            ConsoleSlot::Home(record) | ConsoleSlot::Suspended { record, .. } => Some(record),
             ConsoleSlot::InTurn => None,
         }
     }
@@ -700,28 +954,20 @@ impl Players {
     /// The console's record while a player acts in its turn, if it is at rest or suspended.
     pub fn console_mut(&mut self) -> Option<&mut PlayerRecord> {
         match &mut self.console {
-            ConsoleSlot::Home(record) | ConsoleSlot::Suspended(record) => Some(record),
+            ConsoleSlot::Home(record) | ConsoleSlot::Suspended { record, .. } => Some(record),
             ConsoleSlot::InTurn => None,
-        }
-    }
-
-    /// The record of whoever acted before the current actor: the console's, or an outer player's.
-    pub fn outer_record_mut(&mut self) -> Option<&mut PlayerRecord> {
-        let actor = self.actor?;
-        let outer = match self.live(actor)?.0 {
-            State::Acting { outer, .. } => *outer,
-            _ => return None,
-        };
-        match outer {
-            Outer::Console => self.console_mut(),
-            Outer::Player(key) => self.get_mut(key),
         }
     }
 
     /// Swaps `key`'s boxes with the turn's; refuses an acting, suspended or gone player and changes nothing.
     #[allow(clippy::result_unit_err)]
-    pub fn enter(&mut self, key: PlayerKey, lp: &mut ServerTurn) -> Result<ExitTicket, ()> {
-        self.enter_boxes(key, &mut lp.common.pl, &mut lp.pl)
+    pub fn enter(
+        &mut self,
+        key: PlayerKey,
+        lp: &mut ServerTurn,
+        outer_level: Dim,
+    ) -> Result<ExitTicket, ()> {
+        self.enter_boxes(key, &mut lp.common.pl, &mut lp.pl, outer_level)
     }
 
     fn enter_boxes(
@@ -729,6 +975,7 @@ impl Players {
         key: PlayerKey,
         common: &mut Box<CommonPlayer>,
         server: &mut Box<ServerPlayer>,
+        outer_level: Dim,
     ) -> Result<ExitTicket, ()> {
         if !matches!(self.live(key), Some((State::Home(_), _))) {
             return Err(());
@@ -747,7 +994,13 @@ impl Players {
         std::mem::swap(&mut record.common, common);
         std::mem::swap(&mut record.server, server);
         match outer {
-            Outer::Console => self.console = ConsoleSlot::Suspended(record),
+            Outer::Console => {
+                self.console = ConsoleSlot::Suspended {
+                    record,
+                    level: outer_level,
+                    by: key,
+                };
+            }
             Outer::Player(previous) => {
                 let state = self.state_mut(previous);
                 let State::Acting {
@@ -761,6 +1014,8 @@ impl Players {
                     record,
                     outer: before,
                     serial: before_serial,
+                    level: outer_level,
+                    by: key,
                 };
             }
         }
@@ -808,7 +1063,7 @@ impl Players {
         };
         let mut record = match outer {
             Outer::Console => match std::mem::replace(&mut self.console, ConsoleSlot::InTurn) {
-                ConsoleSlot::Suspended(record) => record,
+                ConsoleSlot::Suspended { record, .. } => record,
                 _ => unreachable!("the console is suspended under a player"),
             },
             Outer::Player(previous) => {
@@ -858,11 +1113,15 @@ impl Players {
 
     /// Fails unless no player action is open and the console's record is in the turn `lp`.
     pub fn assert_at_rest(&self, lp: &ServerTurn) {
+        #[cfg(any(test, feature = "test-support"))]
+        let forged_at_rest = self.forged.conn.is_none();
+        #[cfg(not(any(test, feature = "test-support")))]
+        let forged_at_rest = true;
         assert!(
             self.actor.is_none()
                 && self.depth == 0
                 && self.live_in_stack == 0
-                && lp.pl.lan_acting.is_none()
+                && forged_at_rest
                 && matches!(self.console, ConsoleSlot::InTurn),
             "a player action is open"
         );
@@ -1597,7 +1856,7 @@ mod tests {
     }
 
     fn enter(players: &mut Players, key: PlayerKey, seat: &mut Seat) -> Result<ExitTicket, ()> {
-        players.enter_boxes(key, &mut seat.common, &mut seat.server)
+        players.enter_boxes(key, &mut seat.common, &mut seat.server, Dim::Overworld)
     }
 
     fn exit(players: &mut Players, ticket: ExitTicket, seat: &mut Seat) {
@@ -1619,7 +1878,25 @@ mod tests {
             (Home::Turn, Some(a), 1)
         );
         assert!(players.get(a).is_none() && players.in_player_action());
-        assert_eq!(players.outer_record_mut().unwrap().common.selected, 0);
+        assert_eq!(
+            players.record_mut(Member::Console).unwrap().common.selected,
+            0
+        );
+        assert_eq!(
+            players.suspension(Member::Console),
+            Some(Suspension {
+                member: Member::Console,
+                level: Dim::Overworld,
+                by: a,
+                by_conn: 1,
+            })
+        );
+        assert_eq!(players.actor_conn(), Some(1));
+        assert_eq!(players.actor_uuid(), Some(1));
+        assert_eq!(players.actor_entity(), Some(1));
+        assert_eq!(players.actor_name(), Some("p1"));
+        assert!(!players.actor_fake());
+        assert!(players.conn_in_action(1) && !players.conn_suspended(1));
         exit(&mut players, ticket, &mut seat);
         assert_eq!(seat.common.selected, 0);
         assert_eq!(tag_of(&players, a), Some(1));
@@ -1628,6 +1905,8 @@ mod tests {
             (Home::Slot, None, 0)
         );
         assert!(!players.in_player_action());
+        assert_eq!(players.actor_conn(), None);
+        assert!(!players.conn_in_action(1));
     }
 
     #[test]
@@ -1931,5 +2210,56 @@ mod tests {
         assert_eq!(players.identity(key).map(|id| id.conn), Some(5));
         assert!(players.retire(key).is_ok());
         assert!(!players.is_live(key) && players.link(key).is_none());
+    }
+
+    #[test]
+    fn suspensions_walk_innermost_first_and_forged_actor_only_applies_at_rest() {
+        let (mut players, mut seat) = rested();
+        let (a, b) = (add(&mut players, 1), add(&mut players, 2));
+        players.forged_actor().conn = Some(99);
+        players.forged_actor().name = Some("forged".into());
+        assert_eq!(players.actor_conn(), Some(99));
+        assert_eq!(players.actor_name(), Some("forged"));
+        assert!(!players.conn_in_action(99));
+        players.sync_identity(a, 1, 10, 100, true, "alpha");
+        let ta = players
+            .enter_boxes(a, &mut seat.common, &mut seat.server, Dim::Overworld)
+            .unwrap();
+        assert_eq!(players.actor_conn(), Some(1));
+        assert_eq!(players.actor_uuid(), Some(10));
+        assert_eq!(players.actor_entity(), Some(100));
+        assert_eq!(players.actor_name(), Some("alpha"));
+        assert!(players.actor_fake());
+        let tb = players
+            .enter_boxes(b, &mut seat.common, &mut seat.server, Dim::Nether)
+            .unwrap();
+        assert!(players.conn_in_action(1) && players.conn_suspended(1));
+        assert!(players.conn_in_action(2) && !players.conn_suspended(2));
+        assert_eq!(
+            players.suspensions().collect::<Vec<_>>(),
+            [
+                Suspension {
+                    member: Member::Player(a),
+                    level: Dim::Nether,
+                    by: b,
+                    by_conn: 2,
+                },
+                Suspension {
+                    member: Member::Console,
+                    level: Dim::Overworld,
+                    by: a,
+                    by_conn: 1,
+                },
+            ]
+        );
+        assert_eq!(
+            players.suspension_of_conn(1),
+            players.suspension(Member::Player(a))
+        );
+        assert_eq!(players.suspension_of_conn(2), None);
+        exit(&mut players, tb, &mut seat);
+        exit(&mut players, ta, &mut seat);
+        assert_eq!(players.actor_conn(), Some(99));
+        assert!(players.suspensions().next().is_none());
     }
 }

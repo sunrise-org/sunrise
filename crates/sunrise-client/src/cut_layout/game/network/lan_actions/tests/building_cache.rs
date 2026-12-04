@@ -1,8 +1,7 @@
-//! The players' boxes the guests' turns of one tick share (`building_cache`):
-//! a guest teleported, killed or put in spectator mode in the middle of the
-//! tick blocks placement where it is now, as when each turn built the boxes
-//! afresh, not at its box from the start of the tick. A killed guest's body
-//! still blocks until `LivingEntity.tickDeath` removes it at death tick 20.
+//! The players' boxes read live by `building_boxes`: a guest teleported,
+//! killed or put in spectator mode in the middle of the tick blocks placement
+//! where it is now, not at its box from the start of the tick. A killed guest's
+//! body still blocks until `LivingEntity.tickDeath` removes it at death tick 20.
 use crate::settings::Settings;
 use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_level::chunk::Chunk;
@@ -154,29 +153,19 @@ pub(crate) fn game<'a>(
 #[allow(unused_imports)]
 pub(crate) use sunrise_gameplay::game::server_side::lan_actions_server::tick::building_cache_tests::seen_by_builder;
 
-/// The Builder's view at the start of a tick, after `command` (and, with
-/// `turns`, the guests' turns that follow it in the tick), and the same
-/// without the shared boxes.
-pub(crate) fn the_mover_changed_mid_tick(command: &str, turns: bool) -> (Boxes, Boxes, Boxes) {
+/// The Builder's view at the start of a tick and after `command` (and, with
+/// `turns`, the guests' turns that follow it in the tick).
+pub(crate) fn the_mover_changed_mid_tick(command: &str, turns: bool) -> (Boxes, Boxes) {
     let mut resources = None;
     let mut game = game(&mut resources);
     game.with_turn(|game, lp| {
-        sunrise_gameplay::game::server_side::lan_actions_server::building_cache(
-            game.server.lan.as_ref(),
-            &game.server.players,
-        );
         let before = seen_by_builder(game, lp);
         assert!(game.run_command(lp, command), "{command}");
         if turns {
             game.tick_guests_inner(lp);
         }
-        let cached = seen_by_builder(game, lp);
-        sunrise_gameplay::game::server_side::lan_actions_server::building_cache(
-            None,
-            &game.server.players,
-        );
-        let fresh = seen_by_builder(game, lp);
-        (before, cached, fresh)
+        let after = seen_by_builder(game, lp);
+        (before, after)
     })
 }
 
@@ -189,10 +178,9 @@ pub(crate) fn mover_at(boxes: &Boxes, x: f64) -> bool {
 #[test]
 #[ignore = "daily"]
 fn a_teleported_guest_blocks_where_it_went_not_where_the_tick_began() {
-    let (before, cached, fresh) = the_mover_changed_mid_tick("tp Mover 24.5 100 8.5", false);
+    let (before, after) = the_mover_changed_mid_tick("tp Mover 24.5 100 8.5", false);
     assert!(mover_at(&before, 8.5));
-    assert!(!mover_at(&cached, 8.5) && mover_at(&cached, 24.5));
-    assert_eq!(cached, fresh);
+    assert!(!mover_at(&after, 8.5) && mover_at(&after, 24.5));
 }
 
 #[test]
@@ -200,14 +188,13 @@ fn a_teleported_guest_blocks_where_it_went_not_where_the_tick_began() {
 fn a_guest_killed_mid_tick_still_blocks_until_its_body_is_removed() {
     // The kill takes its health; the guest dies in its own turn of the tick.
     // `ServerPlayer.die` leaves the body in the level (its pose may shrink the box).
-    let (before, cached, fresh) = the_mover_changed_mid_tick("kill Mover", true);
+    let (before, after) = the_mover_changed_mid_tick("kill Mover", true);
     assert!(mover_at(&before, 8.5));
     assert!(
-        cached
+        after
             .iter()
             .any(|(min, max)| min[0] <= 8.5 && 8.5 <= max[0])
     );
-    assert_eq!(cached, fresh);
 }
 
 /// `BlockItem.canPlace` in a guest's turn: the Builder's stone is refused in the
@@ -267,10 +254,9 @@ fn a_guests_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
 #[test]
 #[ignore = "daily"]
 fn a_guest_put_in_spectator_mid_tick_no_longer_blocks() {
-    let (before, cached, fresh) = the_mover_changed_mid_tick("gamemode spectator Mover", false);
+    let (before, after) = the_mover_changed_mid_tick("gamemode spectator Mover", false);
     assert!(mover_at(&before, 8.5));
-    assert!(!mover_at(&cached, 8.5));
-    assert_eq!(cached, fresh);
+    assert!(!mover_at(&after, 8.5));
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

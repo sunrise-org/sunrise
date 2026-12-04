@@ -260,13 +260,6 @@ impl crate::game::ServerGame<'_> {
             if body {
                 self.guest_tick_death(lp, gi);
             }
-            if let Some(host) = self.server.lan.as_ref() {
-                refresh_building_player(
-                    host,
-                    conn,
-                    &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
-                );
-            }
             if body {
                 self.guest_player_tick(
                     lp,
@@ -288,13 +281,6 @@ impl crate::game::ServerGame<'_> {
             // has loaded around the player or not: its respawn request
             // is taken as soon as it comes.
             self.guest_die(lp, gi, conn);
-            if let Some(host) = self.server.lan.as_ref() {
-                refresh_building_player(
-                    host,
-                    conn,
-                    &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
-                );
-            }
             if body {
                 self.guest_player_tick(
                     lp,
@@ -442,13 +428,6 @@ impl crate::game::ServerGame<'_> {
             self.guest_orbs(lp, gi);
         }
         self.guest_die(lp, gi, conn);
-        if let Some(host) = self.server.lan.as_ref() {
-            refresh_building_player(
-                host,
-                conn,
-                &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
-            );
-        }
         if body {
             self.guest_player_tick(
                 lp,
@@ -563,15 +542,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         across_levels: bool,
     ) -> sunrise_game_data::Result<()> {
-        building_cache(
-            self.server.lan.as_ref(),
-            &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
-        );
         let result = self.tick_guest_connections_inner(lp, across_levels);
-        building_cache(
-            None,
-            &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
-        );
         self.server.pickup_columns = None;
         result
     }
@@ -697,15 +668,7 @@ impl crate::game::ServerGame<'_> {
     /// The level path: `ServerLevel.tick` calls `ServerPlayer.tick` before the
     /// server starts its connection ticks.
     pub fn tick_level_guests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        building_cache(
-            self.server.lan.as_ref(),
-            &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
-        );
         self.tick_level_guests_inner(lp);
-        building_cache(
-            None,
-            &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
-        );
     }
     pub(in crate::game) fn tick_level_guests_inner(
         &mut self,

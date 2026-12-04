@@ -31,10 +31,10 @@ mod tests {
             game.motion,
             Vec3::new(4.5, 64.0, 4.5),
         )));
-        lp.pl.lan_acting_uuid = Some(123);
+        game.server.players.forged_actor().uuid = Some(123);
         // The host acts, whose entity the hooks name as 0 while no guest acts.
-        lp.pl.lan_acting_entity = Some(0);
-        lp.pl.lan_acting_name = Some("Breaker".into());
+        game.server.players.forged_actor().entity = Some(0);
+        game.server.players.forged_actor().name = Some("Breaker".into());
         lp.pl.permission = 0;
         game.set_mode(lp, GameMode::Survival);
         lp.common.pl.inventory[lp.common.pl.selected] = Some(held);
@@ -298,7 +298,7 @@ mod tests {
                 let pos = [13, 64, 13];
                 place(game, lp, pos, "minecraft:bedrock");
                 game.level.world_spawn = Some(pos);
-                lp.pl.lan_acting_spawn_protection = Some(1);
+                lp.pl.action.spawn_protection = Some(1);
                 assert!(game.spawn_protects(1, lp.common.lv.dim().id(), pos));
                 assert!(game.player_destroy_block(lp, player, pos, false));
                 assert_eq!(block(game, lp, pos), "minecraft:air");

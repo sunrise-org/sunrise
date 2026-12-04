@@ -1486,12 +1486,12 @@ impl crate::game::ServerGame<'_> {
         let (before, id, conn, dim) = (
             player.position,
             player.entity_id,
-            lp.pl.lan_acting,
+            self.server.players.actor_conn(),
             lp.common.lv.dim(),
         );
         macro_rules! motion_phase {
             ($world:ident, $body:expr) => {{
-                if lp.pl.lan_acting != conn || lp.common.lv.dim() != dim {
+                if self.server.players.actor_conn() != conn || lp.common.lv.dim() != dim {
                     return Ok(None);
                 }
                 let entities = self.entity_collisions(lp, Mover::Player);
@@ -1611,7 +1611,7 @@ impl crate::game::ServerGame<'_> {
                         let p = lp.common.pl.player.as_ref().filter(|p| !p.spectator)?;
                         (p.bounds(), p.entity_id as u32, None)
                     }
-                    MoveWho::Guest(conn) if Some(conn) != lp.pl.lan_acting => {
+                    MoveWho::Guest(conn) if Some(conn) != self.server.players.actor_conn() => {
                         let g = sunrise_sim::lan::GuestRead::of(
                             self.server.lan.as_ref()?.hub.guest(conn)?,
                             &records,

@@ -627,7 +627,7 @@ impl ServerGame<'_> {
             };
             self.record_merchant_trade(lp, mob, &offer.result);
             // TradeWithVillagerEvent: on the server, in the player's turn.
-            if let (Some(id), Some(_)) = (mob, lp.pl.lan_acting)
+            if let (Some(id), Some(_)) = (mob, self.server.players.actor_conn())
                 && let Some(kind) = lp
                     .common
                     .lv

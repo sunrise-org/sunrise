@@ -41,7 +41,11 @@ impl crate::game::ServerGame<'_> {
             return Err(Refusal::Client);
         }
         let conn = match self.player_handle_read(lp, player).ok_or(Refusal::Stale)? {
-            PlayerRead::Acting { .. } => lp.pl.lan_acting.ok_or(Refusal::NoConnection)?,
+            PlayerRead::Acting { .. } => self
+                .server
+                .players
+                .actor_conn()
+                .ok_or(Refusal::NoConnection)?,
             PlayerRead::Guest(g) if !g.is_fake() => g.conn,
             PlayerRead::Guest(_) => return Err(Refusal::NoConnection),
         };

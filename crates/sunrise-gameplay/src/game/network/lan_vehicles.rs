@@ -153,7 +153,7 @@ impl crate::game::ServerGame<'_> {
             let hook = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                 game.native_vehicle_moved(lp, Some(uuid), &kind, from, to)
             };
-            if lp.pl.lan_acting == Some(conn) {
+            if self.server.players.actor_conn() == Some(conn) {
                 hook(self, lp);
             } else {
                 self.as_player(lp, conn, hook);
@@ -204,7 +204,7 @@ impl crate::game::ServerGame<'_> {
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         self.server.lan.as_ref().is_some_and(|h| {
             h.hub.guests.iter().any(|g| {
-                Some(g.conn) != lp.pl.lan_acting
+                Some(g.conn) != self.server.players.actor_conn()
                     && players
                         .body_view(g.player)
                         .is_some_and(|b| b.vehicle == Some(vehicle))

@@ -755,7 +755,6 @@ pub(in crate::game) struct WrappedServerInit {
     game_tests: server_side::ServerOnly<game_tests::GameTests>,
     native_commands:
         server_side::ServerOnly<sunrise_gameplay_common::game::native_server::NativeCommandState>,
-    lan_building_boxes: server_side::ServerOnly<server_side::building_players::BuildingPlayers>,
     fake_action: server_side::ServerOnly<
         std::sync::Arc<sunrise_gameplay_common::game::native_server::FakeAction>,
     >,
@@ -795,7 +794,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             spill: server_side::ServerOnly::new(Default::default()),
             game_tests: server_side::ServerOnly::new(game_tests::GameTests::default()),
             native_commands: server_side::ServerOnly::new(Default::default()),
-            lan_building_boxes: server_side::ServerOnly::new(Default::default()),
             fake_action: server_side::ServerOnly::new(Default::default()),
             server_lists: server_side::ServerOnly::new(None),
             cmds: server_side::ServerOnly::new(Default::default()),
@@ -1124,13 +1122,9 @@ impl ServerGame<'_> {
         }
     }
 
-    /// Fails unless no player action is open, no guest swap is pending, no console body is leased and the guest rows match their records.
+    /// Fails unless no player action is open, no console body is leased, and guest rows match their records.
     pub(in crate::game) fn assert_at_rest(&self, lp: &server_side::ServerTurn) {
         self.server.players.assert_at_rest(lp);
-        assert!(
-            self.server.lan_guest_swaps.is_empty(),
-            "a guest swap is still pending"
-        );
         // Joined-shell tests still install console bodies and guest rows directly.
         if cfg!(not(any(test, feature = "test-support"))) {
             assert_eq!(

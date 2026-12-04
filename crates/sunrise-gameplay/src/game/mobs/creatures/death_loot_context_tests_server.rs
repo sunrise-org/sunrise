@@ -172,7 +172,7 @@ fn death_loot_killer_is_not_the_acting_guest() {
                         game.as_player(lp, conn, |g, lp| g.mob_die(lp, &victim))
                             .unwrap();
                     } else {
-                        assert!(lp.pl.lan_acting.is_none());
+                        assert!(game.server.players.actor_conn().is_none());
                         game.mob_die(lp, &victim);
                     }
                 }

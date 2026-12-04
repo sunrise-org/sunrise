@@ -78,7 +78,7 @@ impl ServerGame<'_> {
         for effect in self.death_effects(&protector) {
             self.apply_consume_effect(lp, &protector, &effect, None, user);
         }
-        if lp.pl.lan_acting.is_some()
+        if self.server.players.actor_conn().is_some()
             && let Some(host) = &self.server.lan
         {
             host.hub.entity_event(entity, TOTEM_EVENT);
@@ -89,7 +89,10 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<(), Vec<MotionEvent>> {
-        let (Some(conn), Some(player)) = (lp.pl.lan_acting, lp.common.pl.player.as_mut()) else {
+        let (Some(conn), Some(player)) = (
+            self.server.players.actor_conn(),
+            lp.common.pl.player.as_mut(),
+        ) else {
             return Err(Vec::new());
         };
         let Some(hit) = player.health.damage_completion.take() else {
@@ -138,7 +141,7 @@ impl ServerGame<'_> {
         if let Some(post) = hit.post {
             self.finish_damage_post(lp, entity, "minecraft:player", post);
         }
-        if lp.pl.lan_acting == Some(conn)
+        if self.server.players.actor_conn() == Some(conn)
             && let Some(player) = lp
                 .common
                 .pl

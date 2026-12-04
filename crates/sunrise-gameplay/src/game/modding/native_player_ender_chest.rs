@@ -120,7 +120,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         title: Tag,
     ) -> bool {
-        if self.server.lan_guest_swaps.contains(&conn) {
+        if self.server.players.conn_in_action(conn) {
             self.server.lan_ender_menus.push((conn, title));
             return true;
         }

@@ -7,7 +7,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         check: SwimmingCheck,
     ) -> Option<bool> {
-        let uuid = lp.pl.lan_acting_uuid.or_else(|| {
+        let uuid = self.server.players.actor_uuid().or_else(|| {
             self.common
                 .level
                 .player_uuid

@@ -47,7 +47,7 @@ impl crate::game::ServerGame<'_> {
         player: Option<u32>,
     ) -> bool {
         if matches!(target, Some(Who::Player))
-            && (lp.pl.lan_acting_fake
+            && (self.server.players.actor_fake()
                 || player.is_some_and(|conn| {
                     self.server
                         .lan
@@ -331,7 +331,12 @@ impl crate::game::ServerGame<'_> {
                         bee::set_stay_out_of_hive_countdown(m);
                     }
                 } else {
-                    self.set_event_ai_target(lp, id, Some(Who::Player), lp.pl.lan_acting);
+                    self.set_event_ai_target(
+                        lp,
+                        id,
+                        Some(Who::Player),
+                        self.server.players.actor_conn(),
+                    );
                 }
             }
         }
@@ -461,7 +466,12 @@ impl crate::game::ServerGame<'_> {
                     .map(|m| m.core.id)
                     .collect();
                 for id in ids {
-                    self.set_event_ai_target(lp, id, Some(Who::Player), lp.pl.lan_acting);
+                    self.set_event_ai_target(
+                        lp,
+                        id,
+                        Some(Who::Player),
+                        self.server.players.actor_conn(),
+                    );
                 }
             }
         }

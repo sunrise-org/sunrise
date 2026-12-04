@@ -246,7 +246,7 @@ impl ServerGame<'_> {
                 let host = self.server.lan.as_ref()?;
                 Some(host.hub.holder_guest(uuid, lp.common.lv.dim().id())?.conn)
             })?;
-        (!self.server.lan_guest_swaps.contains(&conn)).then_some(conn)
+        (!self.server.players.conn_in_action(conn)).then_some(conn)
     }
 }
 
@@ -288,7 +288,7 @@ impl crate::game::ServerGame<'_> {
             }
             LocalAttachmentSlot::ActingPlayer => {
                 if access == AttachmentAccess::Store
-                    && let Some(conn) = lp.pl.lan_acting
+                    && let Some(conn) = self.server.players.actor_conn()
                 {
                     self.bind_player_attachments(lp, conn, true);
                 }
@@ -374,13 +374,13 @@ impl crate::game::ServerGame<'_> {
             return Ok(LocalAttachmentSlot::Entity(id));
         }
         if let mod_api::Holder::Player(uuid) = holder {
-            if lp.pl.lan_acting_uuid == Some(uuid) {
+            if self.server.players.actor_uuid() == Some(uuid) {
                 return Ok(LocalAttachmentSlot::ActingPlayer);
             }
             let conn = self
                 .attachment_player_connection(lp, uuid)
                 .ok_or(AttachmentError::MissingHolder)?;
-            if self.server.lan_guest_swaps.contains(&conn) {
+            if self.server.players.conn_in_action(conn) {
                 return Err(AttachmentError::MissingHolder);
             }
             return Ok(LocalAttachmentSlot::Guest(conn));

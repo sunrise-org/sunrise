@@ -24,7 +24,6 @@ enum ViewLoan {
     First,
     Border,
     Attachments,
-    NestedBuildingCache,
     PendingEffect,
     ArmourCallback,
     Other,
@@ -33,14 +32,13 @@ enum ViewLoan {
 fn publish_view_counts(counts: impl IntoIterator<Item = u64>) {
     use std::sync::OnceLock;
     use sunrise_perf_format::Counter;
-    static COUNTERS: OnceLock<[Counter; 9]> = OnceLock::new();
+    static COUNTERS: OnceLock<[Counter; 8]> = OnceLock::new();
     let counters = COUNTERS.get_or_init(|| {
         let registry = sunrise_perf_format::counter_registry();
         [
             "first",
             "border",
             "attachments",
-            "nested_building_cache",
             "pending_effect",
             "armour_callback",
             "other",
@@ -117,7 +115,7 @@ impl ServerGame<'_> {
         parked: bool,
     ) -> GuestViews {
         let mut views = Vec::with_capacity(conns.len());
-        let mut counts = [0; 9];
+        let mut counts = [0; 8];
         for (conn, uuid, moved) in conns {
             let view = if parked {
                 self.project_parked_guest(lp, conn, uuid, moved)
@@ -127,7 +125,7 @@ impl ServerGame<'_> {
             let reason = match view {
                 Ok(view) => {
                     if CAPTURE {
-                        counts[7] += 1;
+                        counts[6] += 1;
                     }
                     views.push((conn, view));
                     continue;
@@ -138,7 +136,7 @@ impl ServerGame<'_> {
             GUEST_VIEW_LOANS.set(GUEST_VIEW_LOANS.get() + 1);
             let lent = self.as_player(lp, conn, |g, lp| g.player_view(lp));
             if CAPTURE {
-                counts[if lent.is_some() { reason as usize } else { 8 }] += 1;
+                counts[if lent.is_some() { reason as usize } else { 7 }] += 1;
             }
             if let Some(Some(v)) = lent {
                 views.push((conn, guest_view(v, uuid, moved)));
@@ -168,11 +166,8 @@ impl ServerGame<'_> {
             join_seq::residency::{Kind, Source},
         };
 
-        if lp.pl.lan_acting.is_some()
-            || !self.server.lan_guest_swaps.is_empty()
-            || super::lan_actions_server::BUILDING_CACHE.with_borrow(Option::is_some)
-        {
-            return Err(ViewLoan::NestedBuildingCache);
+        if self.server.players.actor_conn().is_some() || self.server.players.in_player_action() {
+            return Err(ViewLoan::Other);
         }
         let host = self.server.lan.as_ref().ok_or(ViewLoan::Other)?;
         let g = host.hub.guest(conn).ok_or(ViewLoan::Other)?;
@@ -237,7 +232,7 @@ impl ServerGame<'_> {
             || !play.common.stats.events.is_empty()
             || mode.respawn_saved.is_some()
             || (body.vehicle.is_none() && g.vehicle_good.is_some())
-            || self.server.rotation_forced
+            || lp.pl.out.rotation_forced
             || !self.server.teleport_notes.is_empty()
             || self.server.menu_publications.contains_key(&conn)
             || self.server.lan_ender_menus.iter().any(|(c, _)| *c == conn)
@@ -674,9 +669,10 @@ impl ServerGame<'_> {
             .collect()
     }
     /// The UUID of the player acting: the guest `as_player` runs, else the host.
-    pub fn acting_uuid(&self, lp: &crate::game::server_side::ServerTurn) -> [i32; 4] {
-        lp.pl
-            .lan_acting_uuid
+    pub fn acting_uuid(&self, _lp: &crate::game::server_side::ServerTurn) -> [i32; 4] {
+        self.server
+            .players
+            .actor_uuid()
             .map(sunrise_sim::lan::playerdata::uuid_ints)
             .or(self.common.level.player_uuid)
             .unwrap_or_default()
@@ -687,8 +683,10 @@ use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
 
 #[cfg(test)]
 #[inline(always)]
-pub(in crate::game) fn set_pending_guest_view_rotation(game: &mut ServerGame<'_>) {
-    game.server.rotation_forced = true;
+pub(in crate::game) fn set_pending_guest_view_rotation(
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
+    lp.pl.out.rotation_forced = true;
 }
 
 #[cfg(test)]

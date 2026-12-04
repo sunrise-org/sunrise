@@ -6,9 +6,10 @@ impl crate::game::ServerGame<'_> {
         particle: &str,
         pos: [i32; 3],
     ) {
-        let source = lp
-            .pl
-            .lan_acting_uuid
+        let source = self
+            .server
+            .players
+            .actor_uuid()
             .map(sunrise_world::level::LevelEventPlayer);
         match particle {
             "scrape" => self.level_event_from(lp, source, 3005, pos, 0),

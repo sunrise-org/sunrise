@@ -11,8 +11,10 @@ impl crate::game::ServerGame<'_> {
         stack: &ItemStack,
         pos: [i32; 3],
     ) -> bool {
-        let (Some(uuid), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-        else {
+        let (Some(uuid), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) else {
             return false;
         };
         let mod_fluid = sunrise_world::fluid::mod_fluid_of_bucket(&stack.item);
@@ -259,7 +261,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<mod_api::PlayerRef> {
-        let uuid = lp.pl.lan_acting_uuid.or_else(|| {
+        let uuid = self.server.players.actor_uuid().or_else(|| {
             self.common
                 .level
                 .player_uuid

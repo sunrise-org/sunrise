@@ -13,7 +13,8 @@ impl ServerGame<'_> {
             "server_send_overlay_message called on Client role"
         );
         lp.pl
-            .guest_packets
+            .out
+            .packets
             .push(sunrise_protocol::packets::play::Clientbound::SystemChat(
                 sunrise_protocol::packets::play::SystemChat {
                     content: sunrise_sim::lan::data::component_nbt(&message.component()),

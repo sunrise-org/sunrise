@@ -34,7 +34,7 @@ impl ServerGame<'_> {
             .lan
             .as_ref()
             .and_then(|host| host.mob_players.get(&source).copied())
-            .or(lp.pl.lan_acting);
+            .or(self.server.players.actor_conn());
         let target_team = match target {
             Who::Mob(id) => self.mob_team(lp, id),
             Who::Player => match player {
@@ -643,9 +643,10 @@ impl ServerGame<'_> {
             let eye = [p.position.x, p.position.y + 1.62, p.position.z];
             let d2 = m.distance_sqr(p.position);
             if d2 <= range * range && self.can_see(lp, m.center(), eye) {
-                let uuid = lp
-                    .pl
-                    .lan_acting_uuid
+                let uuid = self
+                    .server
+                    .players
+                    .actor_uuid()
                     .map(sunrise_sim::lan::playerdata::uuid_ints)
                     .or(self.common.level.player_uuid);
                 best = Some((uuid, d2));
@@ -690,7 +691,7 @@ impl ServerGame<'_> {
         only_if_seen: bool,
     ) {
         // Fake players never become a mob's target.
-        if lp.pl.lan_acting_fake {
+        if self.server.players.actor_fake() {
             return;
         }
         let Some(p) = lp.common.pl.player.as_ref() else {
@@ -701,9 +702,10 @@ impl ServerGame<'_> {
         }
         let at = p.position;
         let eye = [at.x, at.y + 1.62, at.z];
-        let player_uuid = lp
-            .pl
-            .lan_acting_uuid
+        let player_uuid = self
+            .server
+            .players
+            .actor_uuid()
             .map(sunrise_sim::lan::playerdata::uuid_ints)
             .or(self.common.level.player_uuid);
         let universal = self
@@ -738,9 +740,10 @@ impl ServerGame<'_> {
             };
             let id = lp.common.lv.entities.mobs[i].core.id;
             let change = if mod_api::__private::listened(mod_api::HookId::LivingChangeTarget) {
-                let original = lp
-                    .pl
-                    .lan_acting_entity
+                let original = self
+                    .server
+                    .players
+                    .actor_entity()
                     .or_else(|| self.player_identity(lp).map(|(_, id)| id))
                     .and_then(|id| self.entity(lp, id))
                     .and_then(|entity| self.living(lp, entity));

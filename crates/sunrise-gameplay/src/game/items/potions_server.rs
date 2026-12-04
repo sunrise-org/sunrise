@@ -1593,7 +1593,7 @@ impl crate::game::ServerGame<'_> {
                 name: Some(self.player_display_text(lp)),
                 attacker: None,
                 player: true,
-                guest: lp.pl.lan_acting,
+                guest: self.server.players.actor_conn(),
             },
             Some(Who::Mob(id)) => PotionOwner {
                 name: self.mob_display_name(lp, id),
@@ -2244,7 +2244,7 @@ impl crate::game::ServerGame<'_> {
                     velocity,
                     on_ground,
                 );
-                shot.guest = lp.pl.lan_acting;
+                shot.guest = self.server.players.actor_conn();
                 self.add_fresh_projectile(lp, shot);
                 // ThrowablePotionItem.use / ExperienceBottleItem.use: awardStat(ITEM_USED).
                 self.award_stat(lp, "used", &stack.item, 1);

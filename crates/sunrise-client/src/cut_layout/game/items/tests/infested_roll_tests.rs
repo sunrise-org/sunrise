@@ -90,7 +90,7 @@ fn game_with_player<'a>(
     let mut game = floored_game(resources, &root);
     game.with_turn(|game, lp| {
         lp.common.pl.creative = false;
-        lp.pl.lan_acting = Some(7);
+        game.server.players.forged_actor().conn = Some(7);
         let at = Vec3::new(8.5, 4.0, 8.5);
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
     });

@@ -287,8 +287,9 @@ impl crate::game::ServerGame<'_> {
                 body.position,
                 body.bounds(),
                 // PlayerInput updates the presence before the sneak callback and the body tick.
-                lp.pl
-                    .lan_acting
+                self.server
+                    .players
+                    .actor_conn()
                     .map_or(body.shift_key_down, |_| lp.pl.presence.sneaking),
                 lp.common
                     .pl

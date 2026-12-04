@@ -948,12 +948,12 @@ pub(crate) mod tests {
                     game.motion,
                     sunrise_core::geometry::Vec3::ZERO,
                 )));
-                lp.pl.lan_acting_fake = false;
+                game.server.players.forged_actor().fake = false;
                 let real = game.sleep_counts(lp);
                 assert_eq!(real.0, 1);
-                lp.pl.lan_acting_fake = true;
+                game.server.players.forged_actor().fake = true;
                 assert_eq!(game.sleep_counts(lp), (0, 0, 0));
-                lp.pl.lan_acting_fake = false;
+                game.server.players.forged_actor().fake = false;
                 assert_eq!(game.sleep_counts(lp), real);
             });
         });

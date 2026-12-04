@@ -1054,7 +1054,7 @@ impl crate::game::ServerGame<'_> {
     ) -> i32 {
         if lp.common.lv.entities.boats.iter().any(|b| b.core.id == id)
             || lp.common.lv.entities.carts.iter().any(|c| c.core.id == id)
-            || lp.pl.lan_acting_entity == Some(id)
+            || self.server.players.actor_entity() == Some(id)
             || self
                 .server
                 .lan

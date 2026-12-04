@@ -215,7 +215,10 @@ impl ServerGame<'_> {
         i: usize,
     ) -> bool {
         let (pitch, yaw) = (lp.common.pl.pitch, lp.common.pl.yaw);
-        let (guest, owner_uuid) = (lp.pl.lan_acting, Some(self.acting_player_uuid(lp)));
+        let (guest, owner_uuid) = (
+            self.server.players.actor_conn(),
+            Some(self.acting_player_uuid(lp)),
+        );
         lp.common
             .lv
             .entities

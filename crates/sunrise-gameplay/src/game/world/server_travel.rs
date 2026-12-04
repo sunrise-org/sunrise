@@ -1893,7 +1893,7 @@ impl crate::game::ServerGame<'_> {
                 dimension,
             } = note;
             // In place when it is their turn already (as_player finds them swapped in).
-            if lp.pl.lan_acting == Some(conn) {
+            if self.server.players.actor_conn() == Some(conn) {
                 self.native_player_teleported(lp, uuid, &name, from, to, &dimension);
             } else {
                 self.as_player(lp, conn, |g, lp| {

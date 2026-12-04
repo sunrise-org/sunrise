@@ -163,9 +163,10 @@ impl ServerGame<'_> {
         creative: bool,
         correct_tool: bool,
     ) -> bool {
-        let source = lp
-            .pl
-            .lan_acting_uuid
+        let source = self
+            .server
+            .players
+            .actor_uuid()
             .map(sunrise_world::level::LevelEventPlayer);
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let block_entity = self.removed_block_entity_data(lp, pos, state);

@@ -503,7 +503,9 @@ impl ServerGame<'_> {
                 }
             }
             // The player (or the guest acting now) who owns the skull.
-            Some(Who::Player) if p.guest.is_none() || p.guest == lp.pl.lan_acting => {
+            Some(Who::Player)
+                if p.guest.is_none() || p.guest == self.server.players.actor_conn() =>
+            {
                 self.apply_effect_action(lp, sunrise_level::effects::EffectAction::Heal(5.0));
             }
             _ => {}

@@ -112,7 +112,7 @@ fn ender_pearl_clears_impulse_before_next_fall() {
         .unwrap();
         use sunrise_gameplay_common::game::{Side as _, side_ops::tables::SideOps as _};
         let (common, state) = (&mut game.common, &game.server);
-        let acting = state.lan_acting_uuid(lp2);
+        let acting = state.actor_uuid();
         let player = lp2.common.pl.player.as_mut().unwrap();
         assert_eq!(player.position, destination);
         assert_eq!(player.fall_distance, 0.0);

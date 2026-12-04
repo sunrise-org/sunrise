@@ -28,7 +28,7 @@ impl crate::game::ServerGame<'_> {
         write: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> bool,
     ) -> bool {
         match target {
-            Target::Player => !lp.pl.lan_acting_fake && write(self, lp),
+            Target::Player => !self.server.players.actor_fake() && write(self, lp),
             Target::Guest(conn) => {
                 let Some(gi) = self.guest_index(conn) else {
                     return false;
@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 }
                 self.as_player_at(lp, gi, conn, |game, lp| {
-                    !lp.pl.lan_acting_fake && write(game, lp)
+                    !game.server.players.actor_fake() && write(game, lp)
                 })
                 .unwrap_or(false)
             }

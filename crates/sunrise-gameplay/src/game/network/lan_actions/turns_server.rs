@@ -1,34 +1,31 @@
 use super::*;
 use crate::game::server_side::players::{
-    ServerPlayersRef, turn_body_parts, turn_body_view, turn_mode_view,
+    Member, ServerPlayersRef, Suspension, turn_body_parts, turn_body_view, turn_mode_view,
 };
 use crate::game::server_side::{Players, ServerPlayers, ServerTurn};
 use sunrise_sim::lan::guest::Guest;
 use sunrise_sim::lan::{GuestRead, HealthApply, PlayerBodies as _, PlayerProgress as _};
 
-/// The record of the player the acting turn put aside: the actor's, or the console's.
-fn outer_of(players: &mut Players) -> &mut PlayerRecord {
-    players
-        .outer_record_mut()
-        .expect("a guest turn keeps its outer player's record")
-}
-
-/// The outer player's ender chest open again where it was, and its record no longer parked.
-fn reopen_outer_ender(
+/// Restores the suspended outer player's ender chest block entity and open state.
+fn restore_outer_ender(
     players: &mut Players,
+    outer: Member,
     world: &mut sunrise_level::world::World,
     host_ender: Option<(i32, i32, i32)>,
 ) {
-    let outer = outer_of(players);
-    if let Some(key) = host_ender {
-        if world.block_entities.get(&key).is_none() {
-            world
-                .block_entities
-                .insert(key, BlockEntity::Chest(vec![None; 27]));
-        }
-        outer.server.ender_open = Some(key);
+    let Some(key) = host_ender else {
+        return;
+    };
+    if world.block_entities.get(&key).is_none() {
+        world
+            .block_entities
+            .insert(key, BlockEntity::Chest(vec![None; 27]));
     }
-    outer.server.parked_in = None;
+    players
+        .record_mut(outer)
+        .expect("a guest turn keeps its outer player's record")
+        .server
+        .ender_open = Some(key);
 }
 
 /// How far a turn's setup got, in the order it ran; an unwinding setup undoes the stages reached, last first.
@@ -46,7 +43,8 @@ enum Setup {
 }
 
 /// What a guest's body held when its turn began; the resting body goes back to it at exit.
-struct TurnBaseline {
+#[derive(Clone, Copy)]
+struct ActionBaseline {
     position: [f64; 3],
     on_ground: bool,
     yaw: f32,
@@ -58,7 +56,7 @@ struct TurnBaseline {
     abilities: sunrise_sim::lan::abilities::PlayerAbilities,
 }
 
-impl TurnBaseline {
+impl ActionBaseline {
     fn of(lp: &ServerTurn, teleports: i32) -> Self {
         let body = turn_body_view(&lp.common.pl, &lp.pl).body;
         Self {
@@ -164,9 +162,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Resolve a recorded player entity id even when a nested turn has put that player
-    /// aside: a suspended guest is a parked guest in the hub (see [`Self::outer_depth`]); the
-    /// host's or console's player is the spare.
+    /// Resolves a player entity id even when a nested turn suspended that player in its slot.
     pub fn combat_player(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -198,72 +194,34 @@ impl crate::game::ServerGame<'_> {
             .and_then(|g| GuestRead::of(g, &self.server.players))
             .map(CombatPlayer::Parked)
     }
-    /// How far out an open turn has put the guest `conn` aside: the outer player of the
-    /// turn at that depth (0 is the host's or console's player). None for a guest that is
-    /// not suspended in a turn.
-    pub(in crate::game) fn outer_depth(&self, conn: u32) -> Option<usize> {
-        let swaps = &self.server.lan_guest_swaps;
-        let at = swaps.iter().position(|&c| c == conn)?;
-        (at + 1 < swaps.len()).then_some(at + 1)
-    }
-    /// A parked guest's boxes in the host, unless an open turn has put the guest aside: the
-    /// record of a guest's combat is read only where the guest is not mid-turn.
+
+    /// A parked guest's boxes in the host, unless an open turn has suspended the guest.
     pub(in crate::game) fn resting_boxes(&self, conn: u32) -> Option<&PlayerRecord> {
-        if self.outer_depth(conn).is_some() {
+        if self.server.players.conn_suspended(conn) {
             return None;
         }
         self.server.players.by_conn(self.server.lan.as_ref()?, conn)
     }
-    /// The depth of a player [`Self::combat_player`] found, when it is suspended in a turn.
-    pub(in crate::game) fn displaced_depth(&self, player: &CombatPlayer<'_>) -> Option<usize> {
+
+    /// Suspension metadata for a player resolved by [`Self::combat_player`], if suspended.
+    pub(in crate::game) fn suspension_of(&self, player: &CombatPlayer<'_>) -> Option<Suspension> {
         match player {
             CombatPlayer::InPlace => None,
-            CombatPlayer::Spare(_) => Some(0),
-            CombatPlayer::Parked(guest) => self.outer_depth(guest.conn),
-        }
-    }
-    /// The boxes of the player suspended `depth` turns out.
-    pub(in crate::game) fn outer_boxes(&self, depth: usize) -> Option<&PlayerRecord> {
-        let host = self.server.lan.as_ref()?;
-        match depth.checked_sub(1) {
-            None => self.server.players.console(),
-            Some(out) => self
+            CombatPlayer::Spare(_) => self.server.players.suspension(Member::Console),
+            CombatPlayer::Parked(guest) => self
                 .server
                 .players
-                .by_conn(host, *self.server.lan_guest_swaps.get(out)?),
+                .suspension(Member::Player(guest.row.player)),
         }
     }
-    pub(in crate::game) fn outer_boxes_mut(&mut self, depth: usize) -> Option<&mut PlayerRecord> {
-        let out = depth
-            .checked_sub(1)
-            .map(|out| self.server.lan_guest_swaps.get(out).copied());
-        match out {
-            None => self.server.players.console_mut(),
-            Some(conn) => self
-                .server
-                .players
-                .by_conn_mut(self.server.lan.as_ref()?, conn?),
-        }
-    }
-    /// The body of the player suspended `depth` turns out, in its boxes.
-    pub(in crate::game) fn outer_body(&self, depth: usize) -> Option<&PlayerMotion> {
-        self.outer_boxes(depth)?.common.player.as_deref()
-    }
-    /// The connection of the turn at `depth`: the guest whose turn put the outer player aside.
-    pub(in crate::game) fn borrower_at(&self, depth: usize) -> Option<u32> {
-        self.server.lan_guest_swaps.get(depth).copied()
-    }
-    /// `ServerLevel.players()` in turn: the host's own player, then each
-    /// guest in the level in place with their state swapped in (`as_player`).
-    /// What reaches the players around a point (a beacon's powers, a splash
-    /// potion, a warden's darkness, an elder guardian's curse) lands on each
-    /// of them, not only on the host. A server has no player of its own.
+
+    /// `ServerLevel.players()` in turn: the host's own player, then each guest in the level.
     pub fn for_each_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         mut f: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) {
-        if lp.common.pl.player.is_some() && !lp.pl.lan_acting_fake {
+        if lp.common.pl.player.is_some() && !self.server.players.actor_fake() {
             f(self, lp);
         }
         let Some(host) = self.server.lan.as_ref() else {
@@ -300,22 +258,6 @@ impl crate::game::ServerGame<'_> {
                 .get(i)
                 .and_then(|g| self.spawn_protection_for(host, g.uuid))
         });
-        let outer_body = BuildingPlayer {
-            conn: lp.pl.lan_acting,
-            dimension: outer_dimension,
-            bounds: lp
-                .common
-                .pl
-                .player
-                .as_ref()
-                .filter(|p| {
-                    !lp.pl.lan_acting_fake
-                        && !self.common.spectator(&lp.common)
-                        && !p.health.dead_or_dying()
-                })
-                .map(|p| PlayerMotion::bounds(p)),
-            borrowed: true,
-        };
         // Joined-shell tests still install console bodies directly.
         if cfg!(not(any(test, feature = "test-support"))) {
             self.debug_assert_console_lease(lp);
@@ -327,21 +269,9 @@ impl crate::game::ServerGame<'_> {
             return Err(TurnRefused::Gone);
         }
         // A guest already in a turn has its record out of place and cannot start another.
-        if self.server.lan_guest_swaps.contains(&conn) {
+        if self.server.players.conn_in_action(conn) {
             return Err(TurnRefused::Nested);
         }
-        let other_boxes = lp.pl.lan_building_boxes.0.for_turn(
-            conn,
-            Some(outer_body),
-            building_players(
-                host,
-                &crate::game::server_side::players::ServerPlayersRef::new(
-                    &self.server.players,
-                    &lp.common.pl,
-                    &lp.pl,
-                ),
-            ),
-        );
         let player_key = host.hub.guests[i].player;
         let at_rest = self.server.players.body_view(player_key);
         let fresh = at_rest.is_some_and(|b| b.body.motion().is_none());
@@ -373,20 +303,36 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(TurnRefused::Gone);
         }
-        let outer_conn = lp.pl.lan_acting;
+        let g = &host.hub.guests[i];
+        self.server.players.sync_identity(
+            player_key,
+            g.conn,
+            g.uuid,
+            g.entity_id,
+            g.is_fake(),
+            &g.name,
+        );
+        let outer_member = match self.server.players.actor() {
+            Some(actor) => Member::Player(actor),
+            None => Member::Console,
+        };
+        let outer_conn = self.server.players.actor_identity().map(|id| id.conn);
         debug_assert!(
             outer_conn.is_none_or(|a| host.hub.guests.connection_index(a).is_some()),
             "an acting guest is in the hub"
         );
-        let Ok(ticket) = self.server.players.enter(player_key, lp) else {
+        let Ok(ticket) = self.server.players.enter(player_key, lp, outer_dimension) else {
             return Err(TurnRefused::Gone);
         };
-        self.server.lan_guest_swaps.push(conn);
         // `ServerPlayer.permissions()`: the guest's own command level for its turn.
         let guest_permission = lp.pl.permission;
         // The guest's boxes are in the game's place and the outer player's in its slot.
         let (outer_reach, swings, host_ender) = {
-            let outer = outer_of(&mut self.server.players);
+            let outer = self
+                .server
+                .players
+                .record(outer_member)
+                .expect("a guest turn keeps its outer player's record");
             (
                 (outer.common.entity_reach, outer.common.block_reach),
                 outer.common.swings_started,
@@ -404,8 +350,11 @@ impl crate::game::ServerGame<'_> {
                 host.hub.guests[i].residency.extract();
                 reach(&mut stage, Setup::Extracted);
                 {
-                    let outer = outer_of(&mut sg.server.players);
-                    outer.server.parked_in = Some(outer_dimension);
+                    let outer = sg
+                        .server
+                        .players
+                        .record_mut(outer_member)
+                        .expect("a guest turn keeps its outer player's record");
                     crate::game::server_side::storage_server::close_ender_chest_of(
                         &mut lp.common.lv.world,
                         &mut outer.server,
@@ -418,22 +367,19 @@ impl crate::game::ServerGame<'_> {
                     lp.common.pl.portal_player.cooldown = cooldown;
                 }
                 if fresh {
-                    // A new body (joined, respawned, changed level): nothing on it yet,
-                    // its effects' modifiers and armor protection included.
+                    // A new body starts without prior equipment, effect, sculk, or score state.
                     lp.pl.last_equipment = None;
                     lp.common.pl.potion_protection_for = Default::default();
                     lp.common.pl.potion_enchant_modifiers = Default::default();
                     lp.pl.sculk_steps = Default::default();
                     lp.pl.sculk_last_health = Default::default();
                     lp.pl.sculk_mount = Default::default();
-                    // A new ServerPlayer has everything to record again.
                     lp.pl.score_recorded = Default::default();
                 }
                 lp.common.pl.player_attachments =
                     std::mem::take(host.hub.guests.attachments_mut(conn).unwrap());
                 reach(&mut stage, Setup::Attached);
-                // The guest's own CombatTracker: damage to them is not the host's.
-                // A new body starts with no record of the last one.
+                // A new body starts with no record of the last combat tracker.
                 if fresh {
                     lp.pl.combat.0.start_over();
                 } else {
@@ -470,8 +416,9 @@ impl crate::game::ServerGame<'_> {
                 turn_body_parts(&mut lp.common.pl, &mut lp.pl)
                     .body
                     .settle(HealthApply::IfChanged);
-                lp.pl.silent_position = None;
-                baseline = Some(TurnBaseline::of(lp, host.hub.guests[i].teleport_counter));
+                lp.pl.out.silent_position = None;
+                lp.pl.out.rotation_forced = false;
+                baseline = Some(ActionBaseline::of(lp, host.hub.guests[i].teleport_counter));
                 match outer_conn {
                     Some(acting) => {
                         if let Some(guest) = host.hub.guest(acting) {
@@ -490,19 +437,12 @@ impl crate::game::ServerGame<'_> {
                 // Until the reach is worked out below, the turn sees the outer player's.
                 (lp.common.pl.entity_reach, lp.common.pl.block_reach) = outer_reach;
                 sg.common.sync_main_hand(&mut lp.common);
-                // The host's held keys stay theirs: the guest holds only sneak, and a
-                // screen the guest opens (`keys.clear()`) leaves the host walking.
                 let sneaking = lp.pl.presence.sneaking;
                 let sprinting = turn_body_view(&lp.common.pl, &lp.pl).body.sprinting();
-                // The window's screens are the host's: a sign, book, command block or
-                // mount menu the guest's action opens is not drawn over the host's
-                // world (#687). The guest's client opens its own.
                 sg.server_replace_pending_guest_ui(
                     lp,
                     crate::game::server_side::acting_state::ServerPendingGuestUi::default(),
                 );
-                // The host's crafting grid stays theirs; a crafting table the guest
-                // opens shows as the 3x3 size.
                 lp.common.pl.craft_size = 2;
                 lp.pl.craft_table = None;
                 lp.common.pl.craft_grid.clear();
@@ -522,15 +462,12 @@ impl crate::game::ServerGame<'_> {
                 if let Some(p) = lp.common.pl.player.as_mut() {
                     p.is_passenger = passenger;
                 }
-                // Entity.collide: the guest's body collides with the level's world
-                // border too, as it is this turn (it moves with /worldborder).
                 sg.common.player_border(&mut lp.common);
                 let Some(host) = sg.server.lan.as_mut() else {
                     unreachable!("LanHost dropped inside a guest turn; closes are deferred");
                 };
                 lp.common.pl.station = None;
                 let simulated = host.hub.guests[i].participates_in_player_simulation();
-                // The guest's advancements, recipe book and statistics.
                 if simulated {
                     sg.advancement_tree();
                 }
@@ -538,24 +475,22 @@ impl crate::game::ServerGame<'_> {
                     unreachable!("LanHost dropped inside a guest turn; closes are deferred");
                 };
                 let g = &host.hub.guests[i];
-                outer_of(&mut sg.server.players).common.hook.begin_loan();
+                sg.server
+                    .players
+                    .record_mut(outer_member)
+                    .expect("a guest turn keeps its outer player's record")
+                    .common
+                    .hook
+                    .begin_loan();
                 reach(&mut stage, Setup::OuterLoaned);
                 lp.common.pl.adv_loaded = true;
-                lp.pl.lan_acting = Some(conn);
-                lp.pl.lan_acting_entity = Some(g.entity_id as u32);
-                lp.pl.lan_acting_spawn_protection = spawn_protection;
-                lp.pl.lan_acting_name = Some(g.name.clone());
-                lp.pl.lan_acting_uuid = Some(g.uuid);
-                lp.pl.lan_acting_fake = !g.participates_online();
+                lp.pl.action.spawn_protection = spawn_protection;
                 // The guest's swings are counted from the outer player's count.
                 lp.common.pl.swings_started = swings;
                 g.residency.put_back();
                 lp.common.pl.hook.finish_loan();
                 reach(&mut stage, Setup::Settled);
                 sg.bind_current_hook_residency(lp);
-                // The player's effects are on the new body before anything it does
-                // (the movement that brought it, a landing): vanilla keeps the same
-                // entity through a level change, with its attributes and effects.
                 if fresh {
                     sg.apply_effect_status(lp);
                 }
@@ -571,7 +506,6 @@ impl crate::game::ServerGame<'_> {
                     4.5,
                     5.0,
                 );
-                lp.pl.lan_building_boxes.0 = other_boxes;
 
                 reach(&mut stage, Setup::Acting);
                 run(sg, lp);
@@ -611,16 +545,22 @@ impl crate::game::ServerGame<'_> {
                 });
             }
             if stage >= Setup::Parked {
-                reopen_outer_ender(
+                restore_outer_ender(
                     &mut self.server.players,
+                    outer_member,
                     &mut lp.common.lv.world,
                     host_ender,
                 );
             }
-            lp.pl.guest_player_sounds.clear();
-            lp.pl.guest_block_sounds.clear();
-            let finished = self.server.lan_guest_swaps.pop();
-            debug_assert_eq!(finished, Some(conn));
+            lp.pl.out.player_sounds.clear();
+            lp.pl.out.block_sounds.clear();
+            lp.pl.out.packets.clear();
+            lp.pl.out.entity_events.clear();
+            lp.pl.out.equipment_breaks.clear();
+            lp.pl.out.cooldowns.clear();
+            lp.pl.out.rotation_forced = false;
+            lp.pl.out.silent_position = None;
+            lp.pl.out.pending_ui = Default::default();
             self.server.players.exit(ticket, lp);
             if stage >= Setup::Extracted {
                 host.hub.guests[i].residency.put_back();
@@ -655,13 +595,12 @@ impl crate::game::ServerGame<'_> {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
         debug_assert_eq!(host.hub.guests.get(i).map(|g| g.conn), Some(conn));
-        let turn_events = lp
-            .common
-            .pl
-            .player
-            .as_mut()
-            .map(|p| std::mem::take(&mut p.events))
-            .unwrap_or_default();
+        let mut turn_events = Vec::new();
+        if let Some(p) = lp.common.pl.player.as_mut()
+            && !p.events.is_empty()
+        {
+            turn_events.append(&mut p.events);
+        }
         // Catch exit-hook panics so the guest swap is restored before the caller chooses which fault to propagate.
         let callbacks = if region_fault.is_some() {
             Ok(())
@@ -677,10 +616,9 @@ impl crate::game::ServerGame<'_> {
                         && now != lp.pl.food_heard.0
                         && let Some((uuid, name)) = sg
                             .server
-                            .lan
-                            .as_ref()
-                            .and_then(|host| host.hub.guests.get(i))
-                            .map(|g| (g.uuid, g.name.clone()))
+                            .players
+                            .actor_identity()
+                            .map(|id| (id.uuid, id.name.clone()))
                     {
                         let (from, saturation) = lp.pl.food_heard;
                         let (mut to, mut cancel) = (now, false);
@@ -696,19 +634,25 @@ impl crate::game::ServerGame<'_> {
                             }
                         }
                     }
-                    // Player.playSound: everyone near but the guest, in the players' source,
-                    // through `ServerLevel.playSeededSound` like any level sound.
-                    for (name, at, volume, pitch) in std::mem::take(&mut lp.pl.guest_player_sounds)
-                    {
-                        let sound = LevelSound::new(&name, at, volume, pitch)
-                            .in_source(SoundSource::Players);
-                        sg.send_level_sound(lp, sound, Some(conn));
+                    // Player.playSound: everyone near but the guest, in the players' source.
+                    if !lp.pl.out.player_sounds.is_empty() {
+                        let mut sounds = Vec::new();
+                        sounds.append(&mut lp.pl.out.player_sounds);
+                        for (name, at, volume, pitch) in sounds {
+                            let sound = LevelSound::new(&name, at, volume, pitch)
+                                .in_source(SoundSource::Players);
+                            sg.send_level_sound(lp, sound, Some(conn));
+                        }
                     }
                     // Block-source sounds exclude the acting player, like player sounds.
-                    for (name, at, volume, pitch) in std::mem::take(&mut lp.pl.guest_block_sounds) {
-                        let sound = LevelSound::new(&name, at, volume, pitch)
-                            .in_source(SoundSource::Blocks);
-                        sg.send_level_sound(lp, sound, Some(conn));
+                    if !lp.pl.out.block_sounds.is_empty() {
+                        let mut sounds = Vec::new();
+                        sounds.append(&mut lp.pl.out.block_sounds);
+                        for (name, at, volume, pitch) in sounds {
+                            let sound = LevelSound::new(&name, at, volume, pitch)
+                                .in_source(SoundSource::Blocks);
+                            sg.send_level_sound(lp, sound, Some(conn));
+                        }
                     }
                 }))
             })
@@ -721,24 +665,24 @@ impl crate::game::ServerGame<'_> {
         if let Some(p) = lp.common.pl.player.as_ref() {
             lp.pl.food_heard = (p.health.food.food, p.health.food.saturation);
         }
-        lp.pl.guest_player_sounds.clear();
-        lp.pl.guest_block_sounds.clear();
+        lp.pl.out.player_sounds.clear();
+        lp.pl.out.block_sounds.clear();
         // The guest's swings are theirs: the outer player's own count stays theirs.
         lp.pl.swings += lp.common.pl.swings_started.wrapping_sub(swings);
-        let outgoing = std::mem::take(&mut lp.pl.guest_packets);
         let Some(host) = self.server.lan.as_mut() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
         if host.hub.guests[i].participates_online() {
-            for packet in outgoing {
+            for packet in lp.pl.out.packets.drain(..) {
                 host.hub.send_to(conn, &packet);
             }
+        } else {
+            lp.pl.out.packets.clear();
         }
         // ServerPlayer.connection.send: the guest's own entity events.
         let entity_id = host.hub.guests[i].entity_id;
-        let outgoing_events = std::mem::take(&mut lp.pl.guest_entity_events);
         if host.hub.guests[i].participates_online() {
-            for event in outgoing_events {
+            for event in lp.pl.out.entity_events.drain(..) {
                 host.hub.send_to(
                     conn,
                     &C::EntityEvent(play::EntityEvent {
@@ -747,28 +691,30 @@ impl crate::game::ServerGame<'_> {
                     }),
                 );
             }
+        } else {
+            lp.pl.out.entity_events.clear();
         }
         // LivingEntity.onEquippedItemBroken: `broadcastEntityEvent`, the guest too.
-        for event in std::mem::take(&mut lp.pl.guest_equipment_breaks) {
+        for event in lp.pl.out.equipment_breaks.drain(..) {
             host.hub.entity_event(entity_id, event);
         }
         // ServerItemCooldowns.onCooldownStarted: the guest's own cooldown.
-        let outgoing_cooldowns = std::mem::take(&mut lp.pl.guest_cooldowns);
         if host.hub.guests[i].participates_online() {
-            for (group, duration) in outgoing_cooldowns {
+            for (group, duration) in lp.pl.out.cooldowns.drain(..) {
                 host.hub.send_to(
                     conn,
                     &C::Cooldown(play::Cooldown {
-                        group: group.to_string(),
+                        group: String::from(&*group),
                         duration,
                     }),
                 );
             }
+        } else {
+            lp.pl.out.cooldowns.clear();
         }
         host.hub.guests[i].residency.extract();
         lp.common.pl.hook.begin_loan();
-        // An ender chest the guest opened: the menu shows their inventory
-        // itself (lan_open_container), not a stand-in block entity.
+        // An ender chest the guest opened shows their inventory itself, not a stand-in block entity.
         self.close_ender_chest(lp);
 
         // What the action opened: handed to the guest instead of the host.
@@ -786,8 +732,6 @@ impl crate::game::ServerGame<'_> {
             mount: guest_mount,
         } = self.server_replace_pending_guest_ui(lp, Default::default());
         let turn_mode = lp.common.pl.mode;
-        // ServerPlayer.removeVehicle: the player who got out hears who still rides the vehicle,
-        // in their order (`ClientboundSetPassengersPacket(oldVehicle)`), not an empty list.
         let baseline = baseline.expect("a turn that ran its action captured its baseline");
         // Every rider reads from its own record: the guest is acting with no vehicle, the others rest or are suspended.
         let aboard = match baseline.vehicle.filter(|_| guest_vehicle.is_none()) {
@@ -816,18 +760,20 @@ impl crate::game::ServerGame<'_> {
             Rider([f64; 3], [bool; 3]),
         }
         let released_vehicle = baseline.vehicle.filter(|id| Some(*id) != guest_vehicle);
-        let (stat_events, name, teleport) = host.hub.guests.update(i, |g| {
+        let (stat_events, teleport) = host.hub.guests.update(i, |g| {
             let mut teleport = None;
             g.attachments = std::mem::take(&mut lp.common.pl.player_attachments);
             let left_vehicle = baseline.vehicle.filter(|_| guest_vehicle.is_none());
             if guest_vehicle.is_none() {
                 g.vehicle_good = None;
             }
-            let stat_events = std::mem::take(&mut lp.common.pl.stats.events);
-            let name = g.name.clone();
-            // A teleport with a rotation (commands) turns the guest. `/rotate`
-            // (ServerPlayer.forceSetRotation) sends the rotation alone, rider or not.
-            let forced = std::mem::take(&mut self.server.rotation_forced);
+            let mut stat_events = Vec::new();
+            if !lp.common.pl.stats.events.is_empty() {
+                stat_events.append(&mut lp.common.pl.stats.events);
+            }
+            // `/rotate` sends the rotation alone, per action, rider or not.
+            let forced = std::mem::take(&mut lp.pl.out.rotation_forced);
+            let silent = lp.pl.out.silent_position.take();
             let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
             let turned = !forced && [yaw, pitch] != [baseline.yaw, baseline.pitch];
             if forced {
@@ -839,8 +785,6 @@ impl crate::game::ServerGame<'_> {
                 }));
             }
             if let Some(m) = lp.common.pl.player.as_mut() {
-                // A teleport (commands, a pearl) moves the guest; a pearl's is
-                // sent even to where they stand (ServerPlayer.teleport).
                 let at = [m.position.x, m.position.y, m.position.z];
                 // A hit with extra knockback stopped the sprint (Player.causeExtraKnockback's setSprinting(false)).
                 m.sprinting = baseline.sprinting && m.sprinting;
@@ -854,7 +798,6 @@ impl crate::game::ServerGame<'_> {
                 let teleported = std::mem::take(&mut m.teleported);
                 let teleported_delta = m.teleported_delta;
                 m.teleported_delta = [false; 3];
-                let silent = lp.pl.silent_position.take();
                 let rest = if g.teleport_counter == baseline.teleports {
                     silent.unwrap_or(baseline.position)
                 } else {
@@ -863,12 +806,6 @@ impl crate::game::ServerGame<'_> {
                 let moved: f64 = (0..3).map(|k| (at[k] - rest[k]).powi(2)).sum();
                 // The resting body stays where the turn began or the hub put it; the hub's teleport moves it.
                 baseline.restore(m, rest);
-                // The pearl and the bed took the rider out of its vehicle at their
-                // source (`stop_riding`), so `left_vehicle` already says so.
-                // ServerPlayer.dismountTo: the client hears it is out of the
-                // vehicle before the teleport beside it, with the riders still
-                // aboard. A rider sits where its vehicle puts it (lan_vehicles.rs),
-                // with no teleport.
                 if let Some(vehicle) = left_vehicle {
                     g.send(&C::SetPassengers(play::SetPassengers {
                         vehicle: vehicle as i32,
@@ -876,24 +813,21 @@ impl crate::game::ServerGame<'_> {
                     }));
                 }
                 if guest_vehicle.is_none() && (moved > 0.0001 || turned || teleported) {
-                    // A command's teleport carries its relative axes as the
-                    // packet's DELTA flags; any other move is absolute.
                     if teleported {
                         teleport = Some(TurnTeleport::Command(at, teleported_delta));
                     } else {
                         teleport = Some(TurnTeleport::Position(at));
                     }
                 } else if teleported {
-                    // ServerPlayer.startRiding and an asPassenger transition also
-                    // teleport the rider. Retain its mount and publish its body.
                     teleport = Some(TurnTeleport::Rider(at, teleported_delta));
                 }
             }
-            (stat_events, name, teleport)
+            (stat_events, teleport)
         });
         // The outer player's ender chest comes back, then its boxes into the game's place.
-        reopen_outer_ender(
+        restore_outer_ender(
             &mut self.server.players,
+            outer_member,
             &mut lp.common.lv.world,
             host_ender,
         );
@@ -901,12 +835,6 @@ impl crate::game::ServerGame<'_> {
             lp.pl.digging.is_some() || lp.pl.delayed.is_some() || lp.pl.destroy_pos.is_some();
         // The outer player's boxes back in the game's place, the guest's in its slot.
         self.server.players.exit(ticket, lp);
-        let finished = self.server.lan_guest_swaps.pop();
-        debug_assert_eq!(finished, Some(conn));
-        debug_assert_eq!(
-            self.server.lan_guest_swaps.len(),
-            self.server.players.depth() as usize
-        );
         host.hub.guests[i].residency.put_back();
         self.server
             .players
@@ -976,7 +904,15 @@ impl crate::game::ServerGame<'_> {
                     _ => {}
                 }
             }
-            self.stat_criteria_changed(&name, stat_events);
+            if !stat_events.is_empty()
+                && let Some(name) = self
+                    .server
+                    .players
+                    .identity(player_key)
+                    .map(|id| id.name.clone())
+            {
+                self.stat_criteria_changed(&name, stat_events);
+            }
             if let Some(pos) = opened {
                 self.lan_open_container(lp, conn, pos);
             }
@@ -1004,32 +940,6 @@ impl crate::game::ServerGame<'_> {
             self.drain_menu_opens(lp, conn);
             // The turn's teleports are in the hub now: the mods hear them.
             self.flush_teleport_notes(lp);
-            if let Some(host) = self.server.lan.as_ref() {
-                refresh_building_player(
-                    host,
-                    conn,
-                    &crate::game::server_side::players::ServerPlayersRef::new(
-                        &self.server.players,
-                        &lp.common.pl,
-                        &lp.pl,
-                    ),
-                );
-            }
-            // An inner turn can move, kill, or change the mode of a hub-owned body.
-            if let (Some(actor), Some(host)) = (lp.pl.lan_acting, self.server.lan.as_ref()) {
-                lp.pl.lan_building_boxes.0 = lp.pl.lan_building_boxes.0.for_turn(
-                    actor,
-                    None,
-                    building_players(
-                        host,
-                        &crate::game::server_side::players::ServerPlayersRef::new(
-                            &self.server.players,
-                            &lp.common.pl,
-                            &lp.pl,
-                        ),
-                    ),
-                );
-            }
         }));
         let post_fault = post.err();
         if post_fault.is_some() {
@@ -1051,7 +961,15 @@ impl crate::game::ServerGame<'_> {
             .map(|id| id as u32)
             .or_else(|| {
                 conn.is_none().then_some(())?;
-                Some(self.outer_body(0)?.entity_id as u32)
+                Some(
+                    self.server
+                        .players
+                        .console()?
+                        .common
+                        .player
+                        .as_deref()?
+                        .entity_id as u32,
+                )
             })
     }
     /// Record that a panic interrupted `conn`'s turn: the crash save keeps that player's last
@@ -1082,7 +1000,9 @@ impl crate::game::ServerGame<'_> {
             Some(CombatPlayer::InPlace) => self.remember_player_target(lp, target),
             Some(CombatPlayer::Spare(_)) => {
                 if let Some(body) = self
-                    .outer_boxes_mut(0)
+                    .server
+                    .players
+                    .console_mut()
                     .and_then(|spare| spare.common.player.as_mut())
                 {
                     body.health.last_hurt_mob = target.map(|id| (id, body.health.tick_count));
@@ -1140,7 +1060,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        if lp.pl.lan_acting == Some(conn) {
+        if self.server.players.actor_conn() == Some(conn) {
             return Some(f(self, lp));
         }
         self.as_player(lp, conn, f)
@@ -1312,8 +1232,8 @@ mod tests {
         let host = game.server.lan.as_ref().unwrap();
         Shown {
             depth: game.server.players.depth(),
-            swaps: game.server.lan_guest_swaps.clone(),
-            acting: lp.pl.lan_acting,
+            swaps: game.server.players.stack_conns().collect(),
+            acting: game.server.players.actor_conn(),
             body: lp.common.pl.player.as_ref().map(|p| {
                 (
                     p.entity_id as i64,
@@ -1341,8 +1261,10 @@ mod tests {
 
     fn assert_rested(game: &crate::game::ServerGame<'_>, lp: &ServerTurn, conn: u32) {
         assert_eq!(game.server.players.depth(), 0);
-        assert!(game.server.lan_guest_swaps.is_empty() && lp.pl.lan_acting.is_none());
-        assert!(lp.pl.guest_player_sounds.is_empty() && lp.pl.guest_block_sounds.is_empty());
+        assert!(
+            !game.server.players.in_player_action() && game.server.players.actor_conn().is_none()
+        );
+        assert!(lp.pl.out.player_sounds.is_empty() && lp.pl.out.block_sounds.is_empty());
         let key = game
             .server
             .lan
@@ -1358,8 +1280,7 @@ mod tests {
             .get(key)
             .expect("the guest's record is home");
         assert!(
-            record.server.guest_player_sounds.is_empty()
-                && record.server.guest_block_sounds.is_empty()
+            record.server.out.player_sounds.is_empty() && record.server.out.block_sounds.is_empty()
         );
     }
 
@@ -1370,8 +1291,8 @@ mod tests {
             1.0,
             1.0,
         );
-        lp.pl.guest_player_sounds.push(sound.clone());
-        lp.pl.guest_block_sounds.push(sound);
+        lp.pl.out.player_sounds.push(sound.clone());
+        lp.pl.out.block_sounds.push(sound);
         panic!("action fault");
     }
 

@@ -133,7 +133,7 @@ fn a_lan_hub_click_is_decided_the_same_way() {
                 assert_eq!(click(game, lp, window), (0, 3, 0));
                 assert_eq!(dispatches(), 1);
                 assert!(game.server.lan.is_some());
-                assert!(game.server.lan_guest_swaps.is_empty());
+                assert!(!game.server.players.in_player_action());
                 let window = open(game, lp);
                 script(Script::default());
                 assert_eq!(click(game, lp, window), (3, 0, 0));

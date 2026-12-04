@@ -517,9 +517,9 @@ mod tests {
                         let console_body = Box::new(player);
                         game.with_console_body(lp, console_body, |game, lp| {
                             crate::game::native_entity_refs::tests::bind_local_player(game, lp, 7, 1);
-                            lp.pl.lan_acting_uuid = Some(1);
-                            lp.pl.lan_acting_entity = Some(7);
-                            lp.pl.lan_acting_name = Some("attacker".into());
+                            game.server.players.forged_actor().uuid = Some(1);
+                            game.server.players.forged_actor().entity = Some(7);
+                            game.server.players.forged_actor().name = Some("attacker".into());
                             let golem = game
                                 .res
                                 .mob_types()

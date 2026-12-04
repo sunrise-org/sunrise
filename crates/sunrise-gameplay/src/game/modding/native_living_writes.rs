@@ -103,10 +103,13 @@ impl crate::game::ServerGame<'_> {
                     game.swing_hand(lp, hand, SwingAnimation::DEFAULT);
                     started = lp.common.pl.swings_started != before;
                     let current = lp.common.pl.swing.current;
-                    if let (true, true, Some(c), Some(id)) =
-                        (started, send_to_self, current, lp.pl.lan_acting_entity)
-                    {
-                        lp.pl.guest_packets.push(
+                    if let (true, true, Some(c), Some(id)) = (
+                        started,
+                        send_to_self,
+                        current,
+                        game.server.players.actor_entity(),
+                    ) {
+                        lp.pl.out.packets.push(
                             sunrise_gameplay_common::game::lan_actions::swing_packet(
                                 id as i32,
                                 c.hand,

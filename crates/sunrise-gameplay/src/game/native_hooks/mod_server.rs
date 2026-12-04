@@ -183,7 +183,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|p| p.entity_id == attacker)
         {
-            self.player_uuid_of(lp, lp.pl.lan_acting)
+            self.player_uuid_of(lp, self.server.players.actor_conn())
         } else {
             self.server
                 .lan
@@ -443,9 +443,10 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> (u128, i32) {
-        let entity = lp
-            .pl
-            .lan_acting_entity
+        let entity = self
+            .server
+            .players
+            .actor_entity()
             .map_or_else(|| self.own_entity_id(lp), |id| id as i32);
         (self.server_acting_id(lp), entity)
     }

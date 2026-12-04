@@ -244,7 +244,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         if lp.common.pl.player.is_some()
-            && !lp.pl.lan_acting_fake
+            && !self.server.players.actor_fake()
             && !self.common.spectator(&lp.common)
         {
             count(lp.common.pl.sleeping.is_some(), lp.common.pl.sleep_timer);

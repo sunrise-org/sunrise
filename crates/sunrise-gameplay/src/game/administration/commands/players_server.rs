@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
         let conn = match t {
             Target::Player => return Some(f(self, lp)),
             // Their body is in place, but a nested call can be in another level: run in theirs.
-            Target::Guest(conn) if lp.pl.lan_acting == Some(conn) => {
+            Target::Guest(conn) if self.server.players.actor_conn() == Some(conn) => {
                 let theirs = super::super::Dim::from_id(
                     &self.server.lan.as_ref()?.hub.guest(conn)?.dimension,
                 );
@@ -82,7 +82,11 @@ impl crate::game::ServerGame<'_> {
             || s.pos.iter().any(Option::is_some)
             || s.delta.iter().any(Option::is_some);
         let here = lp.common.lv.dim().id();
-        let in_place = lp.pl.lan_acting.filter(|_| lp.common.pl.player.is_some());
+        let in_place = self
+            .server
+            .players
+            .actor_conn()
+            .filter(|_| lp.common.pl.player.is_some());
         let players = crate::game::server_side::players::ServerPlayersRef::new(
             &self.server.players,
             &lp.common.pl,
@@ -118,7 +122,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         name: &str,
     ) -> Option<Target> {
-        if !lp.pl.lan_acting_fake
+        if !self.server.players.actor_fake()
             && lp.common.pl.player.is_some()
             && name.eq_ignore_ascii_case(self.acting_player_name(lp))
         {

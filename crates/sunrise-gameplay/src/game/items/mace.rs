@@ -663,10 +663,10 @@ impl ServerGame<'_> {
         let push = SmashPush {
             center,
             heavy,
-            attacker: lp.pl.lan_acting,
+            attacker: self.server.players.actor_conn(),
             team: self.player_team(lp).cloned(),
         };
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             self.server.smash_pushes.push(push);
         } else {
             self.smash_push_players(lp, &push);

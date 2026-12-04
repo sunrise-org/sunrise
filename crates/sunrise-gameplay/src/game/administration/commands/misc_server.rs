@@ -112,7 +112,11 @@ impl crate::game::ServerGame<'_> {
             );
             // PlayerList.broadcastSystemMessage: every player hears the roll,
             // the source's own copy with the captured output it has (`/say`'s).
-            let captured = self.server.chat_capture.as_ref().and(lp.pl.lan_acting);
+            let captured = self
+                .server
+                .chat_capture
+                .as_ref()
+                .and(self.server.players.actor_conn());
             if let Some(host) = &self.server.lan {
                 let content = sunrise_sim::lan::data::component_nbt(&line.component());
                 match captured {
@@ -123,7 +127,8 @@ impl crate::game::ServerGame<'_> {
             // MinecraftServer.sendSystemMessage: the server's log, unless the
             // console's captured reply below is what logs it (`console_reply`).
             if self.common.options.dedicated.is_some()
-                && (lp.pl.lan_acting.is_some() || self.server.chat_capture.is_none())
+                && (self.server.players.actor_conn().is_some()
+                    || self.server.chat_capture.is_none())
             {
                 super::super::dedicated::log("INFO", &format!("System chat: {}", line.plain()));
             }
@@ -162,7 +167,7 @@ impl crate::game::ServerGame<'_> {
         };
         let sender = match entity {
             Target::Guest(conn) => Some(conn),
-            Target::Player => lp.pl.lan_acting,
+            Target::Player => self.server.players.actor_conn(),
             _ => None,
         };
         let board = &self.common.score.board;

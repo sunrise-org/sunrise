@@ -84,7 +84,7 @@ fn run(mode: Option<u8>) -> (Vec<(String, u32)>, usize, i32, u32, i64, bool) {
                     game.motion,
                     Vec3::new(0.5, 64.0, 0.5),
                 )));
-                lp.pl.lan_acting_uuid = Some(7);
+                game.server.players.forged_actor().uuid = Some(7);
                 game.server.next_entity = 1000;
                 game.level.seed = 12345;
                 *lp.common.lv.world.random = LegacyRandom::new(12345);

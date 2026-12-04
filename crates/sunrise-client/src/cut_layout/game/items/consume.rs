@@ -45,10 +45,10 @@ pub(crate) mod teleport_hook_tests {
                     // This body belongs to the guest record installed below, never
                     // to a separately admitted local player with the same runtime ID.
                     lp.common.pl.player.as_mut().unwrap().entity_id = 2;
-                    lp.pl.lan_acting = Some(12);
-                    lp.pl.lan_acting_uuid = Some(7);
-                    lp.pl.lan_acting_name = Some("ConsumedStackTest".into());
-                    lp.pl.lan_acting_entity = Some(2);
+                    game.server.players.forged_actor().conn = Some(12);
+                    game.server.players.forged_actor().uuid = Some(7);
+                    game.server.players.forged_actor().name = Some("ConsumedStackTest".into());
+                    game.server.players.forged_actor().entity = Some(2);
                     lp.pl.permission = 4;
                     sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest(game, lp);
                     sunrise_gameplay::game::server_side::players::turn_mode_parts(

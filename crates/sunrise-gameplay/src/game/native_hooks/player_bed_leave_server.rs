@@ -11,10 +11,16 @@ impl crate::game::ServerGame<'_> {
         wake_immediately: bool,
         update_level: bool,
     ) {
-        if let (Some(head), Some(player)) = (lp.common.pl.sleeping, lp.pl.lan_acting_uuid)
+        if let (Some(head), Some(player)) =
+            (lp.common.pl.sleeping, self.server.players.actor_uuid())
             && mod_api::__private::listened(mod_api::HookId::PlayerBedLeave)
         {
-            let name = lp.pl.lan_acting_name.clone().unwrap_or_default();
+            let name = self
+                .server
+                .players
+                .actor_name()
+                .map(str::to_owned)
+                .unwrap_or_default();
             self.native_player_bed_leave(lp, player, &name, head, wake_immediately, update_level);
         }
     }

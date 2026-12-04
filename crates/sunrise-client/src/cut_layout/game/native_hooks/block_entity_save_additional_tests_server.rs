@@ -61,8 +61,8 @@ pub(crate) mod tests {
                             game.motion,
                             Vec3::new(4.5, 64.0, 4.5),
                         )));
-                        lp.pl.lan_acting_uuid = Some(123);
-                        lp.pl.lan_acting_entity = Some(20);
+                        game.server.players.forged_actor().uuid = Some(123);
+                        game.server.players.forged_actor().entity = Some(20);
                         lp.pl.permission = 0;
                         let place = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn,

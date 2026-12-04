@@ -766,7 +766,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: Option<u32>,
     ) -> Option<Text> {
-        if player == lp.pl.lan_acting {
+        if player == self.server.players.actor_conn() {
             return self.main_hand_custom_name(lp);
         }
         let g = self.server.lan.as_ref()?.hub.guest(player?)?;
@@ -950,7 +950,7 @@ impl crate::game::ServerGame<'_> {
                 self.target_name(lp, Target::Guest(conn)),
             )),
             Some(None) => Some((u32::MAX, self.target_name(lp, Target::Player))),
-            None if lp.common.pl.player.is_some() || lp.pl.lan_acting.is_some() => {
+            None if lp.common.pl.player.is_some() || self.server.players.actor_conn().is_some() => {
                 Some((u32::MAX, self.target_name(lp, Target::Player)))
             }
             None => None,
@@ -1189,11 +1189,13 @@ impl crate::game::ServerGame<'_> {
                     .player
                     .as_ref()
                     .is_some_and(|body| body.health.health() > 0.0),
-                CombatPlayer::Parked(guest) if self.outer_depth(guest.conn).is_some() => guest
-                    .body
-                    .body
-                    .motion()
-                    .is_some_and(|body| body.health.health() > 0.0),
+                CombatPlayer::Parked(guest) if self.server.players.conn_suspended(guest.conn) => {
+                    guest
+                        .body
+                        .body
+                        .motion()
+                        .is_some_and(|body| body.health.health() > 0.0)
+                }
                 CombatPlayer::Parked(guest) => {
                     guest.body.body.health() > 0.0 && !guest.body.death.dead && guest.body_present()
                 }

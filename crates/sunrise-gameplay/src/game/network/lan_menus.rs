@@ -275,7 +275,7 @@ impl crate::game::ServerGame<'_> {
             // Ender slots are in Game during the owner's turn. Waiting for the record
             // to come back must not let another open overtake this one.
             if matches!(open, PendingMenuOpen::Ender(..))
-                && self.server.lan_guest_swaps.contains(&conn)
+                && self.server.players.conn_in_action(conn)
             {
                 break;
             }

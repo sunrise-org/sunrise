@@ -451,7 +451,7 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
                     .unwrap();
                     lp.common.pl.inventory[lp.common.pl.selected] = Some(stack.clone());
                     game.finish_consuming(lp, &info, &consumable, &stack);
-                    assert_eq!(lp.pl.lan_acting, Some(12));
+                    assert_eq!(game.server.players.actor_conn(), Some(12));
                     assert_eq!(lp.common.lv.dim(), outer_dim);
                     assert_eq!(
                         game.server.chat_capture.as_ref().unwrap()[0].plain(),
@@ -887,8 +887,8 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                             hook: "entity_join_level",
                         }]
                     );
-                    assert_eq!(lp.pl.lan_acting, Some(12));
-                    assert_eq!(game.server.lan_guest_swaps, [12]);
+                    assert_eq!(game.server.players.actor_conn(), Some(12));
+                    assert_eq!(game.server.players.stack_conns().collect::<Vec<_>>(), [12]);
                     assert_eq!(lp.common.lv.dim(), outer_dim);
                     assert_eq!(game.server.chat_capture.as_ref().unwrap().len(), 1);
                     assert_eq!(
@@ -911,8 +911,8 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                         Some(true)
                     );
                     assert_eq!(lp.common.lv.dim(), outer_dim);
-                    assert_eq!(lp.pl.lan_acting, Some(12));
-                    assert_eq!(game.server.lan_guest_swaps, [12]);
+                    assert_eq!(game.server.players.actor_conn(), Some(12));
+                    assert_eq!(game.server.players.stack_conns().collect::<Vec<_>>(), [12]);
                     game.server.chat_capture = None;
                 })
                 .unwrap();

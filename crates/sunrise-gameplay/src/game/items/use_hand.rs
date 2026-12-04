@@ -16,9 +16,10 @@ impl crate::game::ServerGame<'_> {
         at: [f64; 3],
         pitch: f32,
     ) {
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             lp.pl
-                .guest_block_sounds
+                .out
+                .block_sounds
                 .push((sound.to_owned(), at, 1.0, pitch));
         } else {
             self.server_play_sound(sound, at, 1.0, pitch);
@@ -324,9 +325,10 @@ impl crate::game::ServerGame<'_> {
                     self.award_stat(lp, "used", &used.item, 1);
                     self.award_custom_stat(lp, "pot_flower", 1);
                     self.consume_held(lp);
-                    if let (Some(player), Some(name)) =
-                        (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-                    {
+                    if let (Some(player), Some(name)) = (
+                        self.server.players.actor_uuid(),
+                        self.server.players.actor_name().map(str::to_owned),
+                    ) {
                         self.native_player_flower_pot_manipulate(
                             lp, player, &name, hit.pos, &used.item,
                         );
@@ -490,7 +492,7 @@ impl crate::game::ServerGame<'_> {
             // `Minecraft.startUseItem`: the stick's client-side `useOn` is
             // SUCCESS, so the actor's hand swings; a remote guest swings in
             // its own client, not on the server.
-            if lp.pl.lan_acting.is_none() {
+            if self.server.players.actor_conn().is_none() {
                 self.swing_arm(lp);
             }
             if success {

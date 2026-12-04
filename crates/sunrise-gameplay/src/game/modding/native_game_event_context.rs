@@ -57,7 +57,7 @@ impl crate::game::ServerGame<'_> {
         let (context, player) = match target {
             Target::Player => {
                 let context = self.player_context(lp, state);
-                let who = match lp.pl.lan_acting {
+                let who = match self.server.players.actor_conn() {
                     Some(conn) => self
                         .command_guest(conn)
                         .map(|guest| DeferredGameEventPlayer::Guest(guest.player)),
@@ -86,7 +86,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let level = lp.common.lv.dim();
-        let cause = Self::game_event_cause(lp, &context);
+        let cause = Self::game_event_cause(self.server.players.actor_entity(), &context);
         self.after_commit(
             lp,
             After::LevelWrite(Box::new(PendingWrite::GameEvent {

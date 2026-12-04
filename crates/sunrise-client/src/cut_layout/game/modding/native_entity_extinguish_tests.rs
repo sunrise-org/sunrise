@@ -123,11 +123,11 @@ fn extinguish_fire_preserves_player_guest_stand_and_item_sound_routes() {
                     game.server.effect_rng = LegacyRandom::new(1234);
                     lp.common.lv.entities.dropped[0].random = LegacyRandom::new(1234);
                     game.start_audio_capture();
-                    let actor = lp.pl.lan_acting;
+                    let actor = game.server.players.actor_conn();
                     assert!(entity.extinguish_fire(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                     ));
-                    assert_eq!(lp.pl.lan_acting, actor);
+                    assert_eq!(game.server.players.actor_conn(), actor);
                     assert_eq!(
                         entity.fire_ticks(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,

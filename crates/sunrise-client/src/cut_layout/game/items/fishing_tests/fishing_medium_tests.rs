@@ -96,8 +96,8 @@ fn caster(
     )));
     lp.common.pl.inventory[lp.common.pl.selected] =
         Some(ItemStack::new("minecraft:fishing_rod", 1));
-    lp.pl.lan_acting_uuid = Some(7);
-    lp.pl.lan_acting_entity = Some(20);
+    game.server.players.forged_actor().uuid = Some(7);
+    game.server.players.forged_actor().entity = Some(20);
     let loot = sunrise_world::loot::LootData::load(
         &game.options.resources,
         &Default::default(),

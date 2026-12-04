@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
         }) {
             return self.common.mob_speed(&lp.common, i).scale(1.0 / 20.0);
         }
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             return lp.pl.known_movement;
         }
         lp.common.pl.player.as_ref().map_or(Vec3::ZERO, |p| {
@@ -149,7 +149,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if !self.server.lan_guest_swaps.is_empty() {
+        if self.server.players.in_player_action() {
             return;
         }
         self.put_equipment_modifiers(lp);
@@ -160,7 +160,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> bool {
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             lp.common.pl.abilities.may_build
         } else {
             matches!(lp.common.pl.mode, GameMode::Survival | GameMode::Creative)
@@ -171,7 +171,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> bool {
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             lp.common.pl.abilities.instabuild
         } else {
             lp.common.pl.creative
@@ -221,7 +221,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<u128> {
-        lp.pl.lan_acting_uuid.or_else(|| {
+        self.server.players.actor_uuid().or_else(|| {
             lp.common
                 .pl
                 .player
@@ -258,7 +258,7 @@ impl crate::game::ServerGame<'_> {
         body: Box<sunrise_sim::motion::PlayerMotion>,
     ) {
         assert!(
-            lp.pl.lan_acting.is_none(),
+            self.server.players.actor_conn().is_none(),
             "a console body is leased outside a player action"
         );
         assert!(
@@ -306,7 +306,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         debug_assert!(
             lp.common.pl.player.is_none()
-                || lp.pl.lan_acting.is_some()
+                || self.server.players.actor_conn().is_some()
                 || self.server.console_lease_depth > 0,
             "the console holds a body outside a lease"
         );
@@ -316,7 +316,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             return;
         }
         let journal = self.common.resident_entities.table.borrow().producer();

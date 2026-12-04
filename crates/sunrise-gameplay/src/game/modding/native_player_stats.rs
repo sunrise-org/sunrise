@@ -37,7 +37,10 @@ impl crate::game::ServerGame<'_> {
                 let CombatPlayer::Parked(guest) = self.combat_player(lp, entity.id())? else {
                     return None;
                 };
-                self.outer_depth(guest.conn)?;
+                self.server
+                    .players
+                    .conn_suspended(guest.conn)
+                    .then_some(())?;
                 (guest.uuid == player.uuid()).then_some(Some(
                     &self.server.players.get(guest.row.player)?.common.stats,
                 ))
@@ -100,7 +103,10 @@ impl crate::game::ServerGame<'_> {
                 let CombatPlayer::Parked(guest) = self.combat_player(lp, entity.id())? else {
                     return None;
                 };
-                self.outer_depth(guest.conn)?;
+                self.server
+                    .players
+                    .conn_suspended(guest.conn)
+                    .then_some(())?;
                 if guest.uuid != player.uuid()
                     || !self.server.players.get(guest.row.player)?.common.adv_loaded
                 {
@@ -301,7 +307,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         self.native_as_player_handle(lp, player, |game, lp| {
             // A local counter loads lazily; guest turns already own their counter.
-            if lp.pl.lan_acting.is_none() {
+            if game.server.players.actor_conn().is_none() {
                 game.load_stats(lp);
             }
             lp.common.pl.stats.replace_values(values);

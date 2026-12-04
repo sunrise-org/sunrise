@@ -919,14 +919,15 @@ impl crate::game::ServerGame<'_> {
     ) {
         for &hero in heroes {
             let uuid = ints_uuid(hero);
-            let acting_uuid = lp
-                .pl
-                .lan_acting_uuid
+            let acting_uuid = self
+                .server
+                .players
+                .actor_uuid()
                 .or_else(|| self.common.level.player_uuid.map(ints_uuid));
             if let Some(p) = lp.common.pl.player.as_ref()
                 && acting_uuid == Some(uuid)
             {
-                if !lp.pl.lan_acting_fake
+                if !self.server.players.actor_fake()
                     && !self.common.spectator(&lp.common)
                     && !p.health.dead_or_dying()
                 {

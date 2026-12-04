@@ -724,8 +724,8 @@ pub(crate) mod tests {
                             let _ = packets(&outer_rx);
                             let _ = packets(&foreign_rx);
                             refuse(game, lp);
-                            assert_eq!(lp.pl.lan_acting, Some(12));
-                            assert!(!lp.pl.lan_acting_fake);
+                            assert_eq!(game.server.players.actor_conn(), Some(12));
+                            assert!(!game.server.players.actor_fake());
                         })
                         .unwrap();
                     } else {
@@ -740,7 +740,7 @@ pub(crate) mod tests {
                     assert_eq!(SleepState::guest(game, lp, 13), foreign_before);
                     assert_eq!(lp.common.lv.world.block(5, 64, 5), foreign_bed);
                     assert_eq!(lp.common.lv.world.block(7, 64, 7), outer_bed);
-                    assert!(game.server.lan_guest_swaps.is_empty());
+                    assert!(!game.server.players.in_player_action());
                     assert_eq!(lp.common.lv.dim(), sunrise_gameplay_common::game::Dim::Overworld);
                 });
                 });
@@ -969,7 +969,7 @@ pub(crate) mod tests {
                     let outer_pos = lp.common.pl.player.as_ref().unwrap().position;
                     assert!(game.living_set_sleeping_pos(lp, outer, [7, 64, 7]));
                     game.as_player(lp, 14, |game, lp| {
-                        assert!(lp.pl.lan_acting_fake);
+                        assert!(game.server.players.actor_fake());
                         assert_eq!(game.living_gliding_ticks(lp, outer), None);
                         assert!(!game.living_stop_gliding(lp, outer));
                         assert!(!game.living_clear_sleeping_pos(lp, outer));
@@ -978,18 +978,18 @@ pub(crate) mod tests {
                         assert!(!game.living_clear_sleeping_pos(lp, fake));
                         assert!(!game.living_stop_sleeping(lp, fake));
                         game.as_player(lp, 13, |game, lp| {
-                            assert!(!lp.pl.lan_acting_fake);
+                            assert!(!game.server.players.actor_fake());
                             assert!(game.living_stop_gliding(lp, inner));
                             assert!(game.living_start_sleeping(lp, inner, [5, 64, 5]));
                         })
                         .unwrap();
-                        assert!(lp.pl.lan_acting_fake);
+                        assert!(game.server.players.actor_fake());
                         assert_eq!(game.living_is_gliding(lp, fake), Some(true));
                         assert_eq!(game.living_gliding_ticks(lp, fake), Some(14));
                         assert!(game.living_stop_gliding(lp, fake));
                     })
                     .unwrap();
-                    assert!(!lp.pl.lan_acting_fake);
+                    assert!(!game.server.players.actor_fake());
                     assert_eq!(game.living_is_gliding(lp, outer), Some(true));
                     assert_eq!(game.living_gliding_ticks(lp, outer), Some(12));
                     assert_eq!(game.living_sleeping_pos(lp, outer), Some([7, 64, 7]));
@@ -1001,7 +1001,7 @@ pub(crate) mod tests {
                 assert!(!fall_flying(game, lp, 14));
                 assert_eq!(game.living_sleeping_pos(lp, inner), Some([5, 64, 5]));
                 assert_eq!(game.living_is_sleeping(lp, fake), Some(false));
-                assert!(game.server.lan_guest_swaps.is_empty());
+                assert!(!game.server.players.in_player_action());
             });
         });
     }

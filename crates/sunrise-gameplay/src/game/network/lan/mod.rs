@@ -125,9 +125,9 @@ impl crate::game::ServerGame<'_> {
     #[allow(dead_code)]
     pub(in crate::game) fn lan_guest_acting(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
     ) -> bool {
-        lp.pl.lan_acting.is_some()
+        self.server.players.actor_conn().is_some()
     }
 
     /// `PlayerList.remove`: `player.awardStat(Stats.LEAVE_GAME)` before the
@@ -1129,7 +1129,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn) {
             // The owner's map is the game's only during their own turn
             // (`guest_turn`); otherwise their record holds it, whoever acts.
-            let live = (lp.pl.lan_acting_uuid == Some(uuid))
+            let live = (self.server.players.actor_uuid() == Some(uuid))
                 .then(|| lp.common.pl.player_attachments.clone());
             let key = host.hub.guests[i].player;
             let records =
@@ -3426,8 +3426,8 @@ impl crate::game::ServerGame<'_> {
         if lp.common.pl.player.is_none() {
             return;
         }
-        if lp.pl.lan_acting.is_some() {
-            lp.pl.guest_equipment_breaks.push(event);
+        if self.server.players.actor_conn().is_some() {
+            lp.pl.out.equipment_breaks.push(event);
         }
     }
     /// `ServerPlayer.crit` (or `magicCrit` when `magic`): queues an animation

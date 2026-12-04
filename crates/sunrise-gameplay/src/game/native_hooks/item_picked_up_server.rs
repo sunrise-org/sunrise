@@ -179,7 +179,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return 0;
         };
-        if let Some(conn) = lp.pl.lan_acting {
+        if let Some(conn) = self.server.players.actor_conn() {
             let Some(host) = self.server.lan.as_ref() else {
                 return 0;
             };

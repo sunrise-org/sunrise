@@ -42,7 +42,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_acting_sneak called on Client role"
         );
-        lp.pl.acting_input.sneak
+        lp.pl.action.input.sneak
     }
 
     #[inline(always)]
@@ -54,7 +54,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_acting_attack called on Client role"
         );
-        lp.pl.acting_input.attack
+        lp.pl.action.input.attack
     }
 
     #[inline(always)]
@@ -66,7 +66,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_acting_use called on Client role"
         );
-        lp.pl.acting_input.use_item
+        lp.pl.action.input.use_item
     }
 
     #[inline(always)]
@@ -78,7 +78,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_acting_sprint called on Client role"
         );
-        lp.pl.acting_input.sprint
+        lp.pl.action.input.sprint
     }
 
     #[inline(always)]
@@ -91,7 +91,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_input called on Client role"
         );
-        lp.pl.acting_input = input;
+        lp.pl.action.input = input;
     }
 
     #[inline(always)]
@@ -104,7 +104,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_sneak called on Client role"
         );
-        lp.pl.acting_input.sneak = held;
+        lp.pl.action.input.sneak = held;
     }
 
     #[inline(always)]
@@ -117,7 +117,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_attack called on Client role"
         );
-        lp.pl.acting_input.attack = held;
+        lp.pl.action.input.attack = held;
     }
 
     #[inline(always)]
@@ -130,7 +130,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_use called on Client role"
         );
-        lp.pl.acting_input.use_item = held;
+        lp.pl.action.input.use_item = held;
     }
 
     #[allow(dead_code)]
@@ -144,7 +144,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_set_acting_sprint called on Client role"
         );
-        lp.pl.acting_input.sprint = held;
+        lp.pl.action.input.sprint = held;
     }
 
     #[inline(always)]
@@ -156,7 +156,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_clear_acting_input called on Client role"
         );
-        lp.pl.acting_input = ServerActingInput::default();
+        lp.pl.action.input = ServerActingInput::default();
     }
 
     #[allow(dead_code)]
@@ -169,7 +169,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_take_pending_guest_ui called on Client role"
         );
-        std::mem::take(&mut lp.pl.pending_guest_ui)
+        std::mem::take(&mut lp.pl.out.pending_ui)
     }
 
     #[inline(always)]
@@ -182,7 +182,7 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_replace_pending_guest_ui called on Client role"
         );
-        std::mem::replace(&mut lp.pl.pending_guest_ui, next)
+        std::mem::replace(&mut lp.pl.out.pending_ui, next)
     }
 
     /// `SignBlock.openTextEdit` on a server-role game: checks fake-player admission,
@@ -202,8 +202,8 @@ impl ServerGame<'_> {
         if self.fake_blocks(lp, mod_api::FakeEffect::Menu) {
             return;
         }
-        lp.pl.pending_guest_ui.sign_editor = Some(PendingSignEditor { pos, front });
-        lp.pl.acting_input = ServerActingInput::default();
+        lp.pl.out.pending_ui.sign_editor = Some(PendingSignEditor { pos, front });
+        lp.pl.action.input = ServerActingInput::default();
         self.open_sign_editor_server(lp, pos, front);
     }
 
@@ -227,8 +227,8 @@ impl ServerGame<'_> {
             return false;
         }
         self.award_custom_stat(lp, "interact_with_lectern", 1);
-        lp.pl.pending_guest_ui.lectern = Some(key);
-        lp.pl.acting_input = ServerActingInput::default();
+        lp.pl.out.pending_ui.lectern = Some(key);
+        lp.pl.action.input = ServerActingInput::default();
         true
     }
 
@@ -251,8 +251,8 @@ impl ServerGame<'_> {
         if self.common.pack.assets.registry.state(state).is_none() {
             return;
         }
-        lp.pl.pending_guest_ui.command_block = Some(pos);
-        lp.pl.acting_input = ServerActingInput::default();
+        lp.pl.out.pending_ui.command_block = Some(pos);
+        lp.pl.action.input = ServerActingInput::default();
     }
 
     /// `AbstractHorse.openCustomInventoryScreen` on a server-role game.
@@ -275,8 +275,8 @@ impl ServerGame<'_> {
         lp.common.pl.station = None;
         lp.common.pl.container = None;
         lp.common.pl.craft_size = 2;
-        lp.pl.acting_input.use_item = false;
-        lp.pl.pending_guest_ui.mount = Some(mob_id);
+        lp.pl.action.input.use_item = false;
+        lp.pl.out.pending_ui.mount = Some(mob_id);
     }
 
     /// `ServerboundPlayerCommandPacket::OPEN_INVENTORY` while riding a mount.

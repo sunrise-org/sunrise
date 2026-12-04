@@ -307,7 +307,7 @@ impl crate::game::ServerGame<'_> {
         };
         // Clicks and closes need the player's own inventory, not the body swapped out
         // into their guest entry. Price refreshes below only touch the merchant slots.
-        if self.server.lan_guest_swaps.contains(&conn) {
+        if self.server.players.conn_in_action(conn) {
             return false;
         }
         let Some(gm) = host.menus.get(&conn).and_then(|p| p.merchant.as_ref()) else {

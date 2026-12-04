@@ -1863,8 +1863,8 @@ mod tests {
                                 .unwrap();
                         }
                     }
-                    lp.pl.lan_acting_uuid = Some(17);
-                    lp.pl.lan_acting_name = Some("guest".into());
+                    game.server.players.forged_actor().uuid = Some(17);
+                    game.server.players.forged_actor().name = Some("guest".into());
                     let hit = sunrise_gameplay_common::hit::Hit {
                         pos: [7, 70, 5],
                         face: [0, 0, 1],

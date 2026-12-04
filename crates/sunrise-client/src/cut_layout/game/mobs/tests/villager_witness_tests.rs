@@ -253,10 +253,10 @@ pub(crate) fn run_hurt_gossip_belongs_to_the_hits_own_player() {
                 at,
             )));
             bind_local_player(game, lp, 301, 9);
-            lp.pl.lan_acting = Some(7);
-            lp.pl.lan_acting_name = Some("Cloud owner".into());
+            game.server.players.forged_actor().conn = Some(7);
+            game.server.players.forged_actor().name = Some("Cloud owner".into());
             bind_acting_guest(game, lp);
-            lp.pl.lan_acting = None;
+            game.server.players.forged_actor().conn = None;
             bind_local_player(game, lp, 302, 2);
             game.cloud_affect(
                 lp,

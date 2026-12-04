@@ -182,7 +182,7 @@ fn exercise(reopen: bool) {
                 let give = ItemPlace::MenuSlot { menu, slot: 10 };
                 let partial = ItemPlace::MenuSlot { menu, slot: 11 };
                 // The hook runs without a guest swapped in; use that same Host state.
-                assert!(lp.pl.lan_acting.is_none());
+                assert!(game.server.players.actor_conn().is_none());
                 let hand = ItemPlace::PlayerHand {
                     player: 12,
                     hand: mod_api::Hand::Main,

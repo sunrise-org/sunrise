@@ -26,7 +26,7 @@ impl crate::game::ServerGame<'_> {
             crate::game::server_side::players::turn_mode_parts(&mut lp.common.pl, &mut lp.pl)
                 .change_game_mode(mode);
         // GameType.updatePlayerAbilities applies at once.
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             lp.common.pl.abilities.update_for_mode(mode.id());
         }
         if let Some(p) = lp.common.pl.player.as_mut() {
@@ -72,7 +72,7 @@ impl crate::game::ServerGame<'_> {
                 && let Some(p) = lp.common.pl.player.as_mut()
             {
                 p.flying = false;
-                if lp.pl.lan_acting.is_some() {
+                if self.server.players.actor_conn().is_some() {
                     lp.common.pl.abilities.flying = false;
                 }
             }

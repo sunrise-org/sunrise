@@ -474,8 +474,8 @@ fn pre_pickup_edits_and_removals_match_on_host_and_guest() {
                 sunrise_core::geometry::Vec3::new(1.5, 64.0, 1.5),
             )));
             game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(7));
-            lp.pl.lan_acting_uuid = Some(7);
-            lp.pl.lan_acting_name = Some("pickup_post".into());
+            game.server.players.forged_actor().uuid = Some(7);
+            game.server.players.forged_actor().name = Some("pickup_post".into());
             // The guest fixture reserves network IDs below the pickup entities.
             game.server.next_entity = game.server.next_entity.max(100);
             sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(

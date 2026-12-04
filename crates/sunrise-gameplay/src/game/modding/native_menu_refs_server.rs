@@ -726,7 +726,12 @@ impl crate::game::ServerGame<'_> {
                 Some(guest.view())
             }
             sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
-                let row = self.server.lan.as_ref()?.hub.guest(lp.pl.lan_acting?)?;
+                let row = self
+                    .server
+                    .lan
+                    .as_ref()?
+                    .hub
+                    .guest(self.server.players.actor_conn()?)?;
                 Some(GuestView {
                     row,
                     player: crate::game::server_side::players::turn_view(&lp.common.pl, &lp.pl),
@@ -743,7 +748,7 @@ impl crate::game::ServerGame<'_> {
         slot: usize,
         ask: impl FnOnce(&LiveSlotRules<'_>, &Env<'_>, Option<&ItemStack>) -> R,
     ) -> Option<R> {
-        let acting = lp.pl.lan_acting == Some(guest.conn);
+        let acting = self.server.players.actor_conn() == Some(guest.conn);
         let creative = if acting {
             self.instabuild(lp)
         } else {
@@ -861,7 +866,7 @@ impl crate::game::ServerGame<'_> {
         slot: usize,
     ) -> Option<&'a mut Option<ItemStack>> {
         let backing = self.menu_slot_backing(lp, menu, slot)?;
-        let acting = lp.pl.lan_acting_uuid == Some(menu.fields().player.uuid());
+        let acting = self.server.players.actor_uuid() == Some(menu.fields().player.uuid());
         if acting {
             match backing {
                 MenuSlotBacking::Ender(n) => return lp.pl.ender_items.get_mut(n),

@@ -258,9 +258,9 @@ impl crate::game::ServerGame<'_> {
     /// no player for advancements and statistics.
     pub(in crate::game::server_side) fn no_player_here(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
     ) -> bool {
-        self.common.options.dedicated.is_some() && lp.pl.lan_acting.is_none()
+        self.common.options.dedicated.is_some() && self.server.players.actor_conn().is_none()
     }
     /// Load the local tree once; an empty server tree is still authoritative.
     pub fn advancement_tree(&mut self) -> Arc<Tree> {
@@ -331,7 +331,10 @@ impl crate::game::ServerGame<'_> {
     pub fn save_advancements(&self, lp: &crate::game::server_side::ServerTurn) {
         if !lp.common.pl.adv_loaded
             || self.no_player_here(lp)
-            || self.server.crash_save.holds_interrupted(lp.pl.lan_acting)
+            || self
+                .server
+                .crash_save
+                .holds_interrupted(self.server.players.actor_conn())
         {
             return;
         }
@@ -519,7 +522,7 @@ impl crate::game::ServerGame<'_> {
     /// hub while another acts.
     pub(in crate::game::server_side) fn guest_facts(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         asked: adv::FactsAsked,
     ) -> adv::PlayerFacts {
@@ -529,7 +532,7 @@ impl crate::game::ServerGame<'_> {
         let Some(g) = host
             .hub
             .guest(conn)
-            .filter(|_| lp.pl.lan_acting != Some(conn))
+            .filter(|_| self.server.players.actor_conn() != Some(conn))
         else {
             return adv::PlayerFacts::default();
         };
@@ -583,15 +586,21 @@ impl crate::game::ServerGame<'_> {
         me
     }
     /// `KilledTrigger` takes the actual killer, not the player borrowing the acting slot:
-    /// the player a nested turn put aside `depth` turns out.
+    /// the suspended player a nested turn put aside.
     pub(in crate::game::server_side) fn displaced_player_entity_for(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-        depth: usize,
+        suspended: crate::game::server_side::players::Suspension,
         trigger: &str,
     ) -> Option<EntityView> {
-        let boxes = self.outer_boxes(depth)?;
-        let body = self.outer_body(depth)?;
+        use crate::game::server_side::players::Member;
+        let players = &self.server.players;
+        let boxes = players.record(suspended.member)?;
+        let body = boxes.common.player.as_deref()?;
+        let name = match suspended.member {
+            Member::Console => None,
+            Member::Player(key) => players.identity(key).map(|identity| &*identity.name),
+        };
         let recipes = &boxes.server.data.recipe_book.recipes;
         let (inventory, off_hand, armor, effects, progress) = (
             &boxes.common.inventory,
@@ -601,18 +610,14 @@ impl crate::game::ServerGame<'_> {
             &boxes.common.adv_progress,
         );
         // Vehicle and sight queries below use the installed level's entities.
-        let here = boxes.server.parked_in == Some(lp.common.lv.dim());
+        let here = suspended.level == lp.common.lv.dim();
         let mut view = self.player_entity_from(
             lp,
             PlayerEntityState {
                 body,
-                name: boxes
-                    .server
-                    .lan_acting_name
-                    .as_deref()
-                    .unwrap_or(PLAYER_NAME),
+                name: name.unwrap_or(PLAYER_NAME),
                 mode: boxes.common.mode,
-                input_sneak: boxes.server.acting_input.sneak,
+                input_sneak: boxes.server.action.input.sneak,
                 main_hand: inventory
                     .get(boxes.common.selected)
                     .and_then(Option::as_ref),
@@ -964,7 +969,7 @@ impl crate::game::ServerGame<'_> {
         name: &str,
         test: impl FnMut(&adv::Criterion, &dyn adv::World) -> bool,
     ) {
-        if lp.pl.lan_acting_fake || self.no_player_here(lp) {
+        if self.server.players.actor_fake() || self.no_player_here(lp) {
             return;
         }
         self.load_advancements(lp);
@@ -992,7 +997,7 @@ impl crate::game::ServerGame<'_> {
         list: &[(usize, usize)],
         mut test: impl FnMut(&adv::Criterion, &dyn adv::World) -> bool,
     ) {
-        if lp.pl.lan_acting_fake {
+        if self.server.players.actor_fake() {
             return;
         }
         let mut hits = Vec::new();
@@ -1040,9 +1045,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if let (Some(uuid), Some(entity_id), Some(name)) = (
-            lp.pl.lan_acting_uuid,
-            lp.pl.lan_acting_entity,
-            lp.pl.lan_acting_name.clone(),
+            self.server.players.actor_uuid(),
+            self.server.players.actor_entity(),
+            self.server.players.actor_name().map(str::to_owned),
         ) {
             let progress = progress_snapshot(advancement, &lp.common.pl.adv_progress);
             self.native_player_advancement_progress(
@@ -1074,7 +1079,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<R> {
         use sunrise_sim::lan::hub::advancements::{AdvancementOwners, AdvancementState};
         let host = self.server.lan.as_mut()?;
-        let mut owners = match self.server.lan_guest_swaps.last().copied() {
+        let mut owners = match self.server.players.actor_conn() {
             Some(actor) => AdvancementOwners::active(
                 actor,
                 AdvancementState {
@@ -1150,7 +1155,7 @@ impl crate::game::ServerGame<'_> {
                     })
                     .flatten()
                     .unwrap_or(false);
-                if lp.pl.lan_acting == Some(task.conn) {
+                if self.server.players.actor_conn() == Some(task.conn) {
                     if !was_done && done {
                         self.award_definition(lp, definition);
                     }
@@ -1184,7 +1189,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
     ) {
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             lp.common.pl.adv_changed.insert(index);
         }
     }
@@ -1200,7 +1205,10 @@ impl crate::game::ServerGame<'_> {
         let mut allowed = Vec::with_capacity(unlocked.len());
         let mut refused = Vec::new();
         let mut taken_back = 0;
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             for recipe in unlocked {
                 let mut cancel = false;
                 self.native_player_recipe_discovered(lp, player, &name, recipe, &mut cancel);
@@ -1217,8 +1225,8 @@ impl crate::game::ServerGame<'_> {
                     .recipe_book
                     .remove_recipes(&server_world_stations!(self).recipe_index, &refused);
                 taken_back = removed.len();
-                if lp.pl.lan_acting.is_some() && !removed.is_empty() {
-                    lp.pl.guest_packets.push(C::RecipeBookRemove(
+                if self.server.players.actor_conn().is_some() && !removed.is_empty() {
+                    lp.pl.out.packets.push(C::RecipeBookRemove(
                         sunrise_protocol::packets::recipes::RecipeBookRemove { ids: removed },
                     ));
                 }
@@ -1250,7 +1258,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         recipes: &[String],
     ) -> usize {
-        if lp.pl.lan_acting_fake {
+        if self.server.players.actor_fake() {
             return 0;
         }
         let index = &server_world_stations!(self).recipe_index;
@@ -1307,7 +1315,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         index: usize,
     ) {
-        if lp.pl.lan_acting_fake {
+        if self.server.players.actor_fake() {
             return;
         }
         let tree = self.common.adv.tree.clone();
@@ -1319,10 +1327,13 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         a: &adv::Advancement,
     ) {
-        if lp.pl.lan_acting_fake {
+        if self.server.players.actor_fake() {
             return;
         }
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             self.native_player_advancement_done(lp, player, &name, &a.id);
         }
         if self.defer_merchant_reward(lp, a) {
@@ -1354,7 +1365,7 @@ impl crate::game::ServerGame<'_> {
             let name = adv_name(a);
             // PlayerList.broadcastSystemMessage: everyone hears of a
             // network player's advancement.
-            match lp.pl.lan_acting_name.clone() {
+            match self.server.players.actor_name() {
                 // Player.getDisplayName.
                 Some(_) => {
                     let player = self.target_name(lp, super::commands::Target::Player);
@@ -2524,7 +2535,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<(), mod_api::TriggerCriterionError> {
         #[cfg(any(test, feature = "test-support"))]
         block_use_recording::record(name, stack);
-        if lp.pl.lan_acting_fake || self.no_player_here(lp) {
+        if self.server.players.actor_fake() || self.no_player_here(lp) {
             return Ok(());
         }
         self.load_advancements(lp);
@@ -2948,7 +2959,7 @@ impl crate::game::ServerGame<'_> {
         index: usize,
         criterion: Option<&str>,
     ) -> bool {
-        if lp.pl.lan_acting_fake {
+        if self.server.players.actor_fake() {
             return false;
         }
         let tree = self.common.adv.tree.clone();
@@ -2982,7 +2993,7 @@ impl crate::game::ServerGame<'_> {
         index: usize,
         criterion: Option<&str>,
     ) -> bool {
-        if lp.pl.lan_acting_fake {
+        if self.server.players.actor_fake() {
             return false;
         }
         let tree = self.common.adv.tree.clone();

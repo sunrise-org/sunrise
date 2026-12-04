@@ -164,7 +164,7 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .is_none_or(|s| s.origin_player);
             let source = if origin_is_player {
-                lp.pl.lan_acting
+                self.server.players.actor_conn()
             } else {
                 None
             };
@@ -497,8 +497,8 @@ impl crate::game::ServerGame<'_> {
         }
         let actor = self.common.native_lifecycle.epoch().and_then(|epoch| {
             Some(mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(epoch, lp.pl.lan_acting_entity?),
-                lp.pl.lan_acting_uuid?,
+                mod_api::EntityRef::new(epoch, self.server.players.actor_entity()?),
+                self.server.players.actor_uuid()?,
             ))
         });
         self.set_game_rule(lp, &rule, value, actor);
@@ -551,7 +551,7 @@ impl crate::game::ServerGame<'_> {
             // The player's UUID, which an item they could not hold is set to.
             let conn = match t {
                 Target::Guest(conn) => Some(conn),
-                _ => lp.pl.lan_acting,
+                _ => self.server.players.actor_conn(),
             };
             let uuid = match conn {
                 Some(conn) => self
@@ -631,9 +631,11 @@ impl crate::game::ServerGame<'_> {
                 let message = self.resolve_chat_message(lp, &raw);
                 let name = self.source_display_name(lp);
                 let sender = match self.source_entity(lp) {
-                    Some(Target::Player) => {
-                        lp.pl.lan_acting_uuid.unwrap_or_else(|| self.own_uuid(lp))
-                    }
+                    Some(Target::Player) => self
+                        .server
+                        .players
+                        .actor_uuid()
+                        .unwrap_or_else(|| self.own_uuid(lp)),
                     Some(Target::Guest(conn)) => {
                         self.command_guest(conn).map_or(0, |guest| guest.uuid)
                     }
@@ -685,11 +687,11 @@ impl crate::game::ServerGame<'_> {
                     .italic();
                     let conn = match target {
                         Target::Guest(conn) => Some(conn),
-                        Target::Player => lp.pl.lan_acting,
+                        Target::Player => self.server.players.actor_conn(),
                         _ => None,
                     };
                     if let Some(conn) = conn {
-                        if lp.pl.lan_acting == Some(conn)
+                        if self.server.players.actor_conn() == Some(conn)
                             && let Some(capture) = self.server.chat_capture.as_mut()
                         {
                             capture.push(incoming);
@@ -736,7 +738,7 @@ impl crate::game::ServerGame<'_> {
         }
         if self.native_console_source() {
             let conn = match self.source_entity(lp) {
-                Some(Target::Player) => lp.pl.lan_acting,
+                Some(Target::Player) => self.server.players.actor_conn(),
                 Some(Target::Guest(conn)) => Some(conn),
                 _ => {
                     self.send_command_output(lp, CommandFeedback::System, message);
@@ -1897,7 +1899,7 @@ impl crate::game::ServerGame<'_> {
                 if location.owner.dimension == lp.common.lv.dim().key() =>
             {
                 value == t
-                    || matches!(t, Target::Guest(conn) if lp.pl.lan_acting == Some(conn) && value == Target::Player)
+                    || matches!(t, Target::Guest(conn) if self.server.players.actor_conn() == Some(conn) && value == Target::Player)
             }
             _ => false,
         }
@@ -1922,8 +1924,10 @@ impl crate::game::ServerGame<'_> {
         let to = lp.common.pl.experience.level;
         if from != to
             && mod_api::__private::listened(mod_api::HookId::PlayerLevelChange)
-            && let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            && let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            )
         {
             self.native_player_level_change(lp, player, &name, from, to);
         }
@@ -1945,7 +1949,9 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<i32> {
         let host = self.server.lan.as_ref();
         match t {
-            Target::Player => self.player_entity_id_by_connection(lp, lp.pl.lan_acting),
+            Target::Player => {
+                self.player_entity_id_by_connection(lp, self.server.players.actor_conn())
+            }
             Target::Guest(conn) => host?.hub.guest(conn).map(|g| g.entity_id),
             other => targets::non_player_entity_id(other),
         }
@@ -1957,7 +1963,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> Text {
         let name = self.acting_player_name(lp);
-        if let Some(uuid) = lp.pl.lan_acting_uuid {
+        if let Some(uuid) = self.server.players.actor_uuid() {
             return self.common.player_text(name, uuid);
         }
         let mut displayname = self.target_name(lp, Target::Player);
@@ -2070,7 +2076,9 @@ impl crate::game::ServerGame<'_> {
             }),
         });
         match t {
-            Target::Player if lp.pl.lan_acting.is_some() => lp.pl.guest_packets.push(packet),
+            Target::Player if self.server.players.actor_conn().is_some() => {
+                lp.pl.out.packets.push(packet)
+            }
             Target::Guest(conn) => {
                 if let Some(host) = self.server.lan.as_ref() {
                     host.hub.send_to(conn, &packet);
@@ -2125,7 +2133,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // A server player's change is heard by the mods first, who may keep or redirect it.
-        if let Some(uuid) = lp.pl.lan_acting_uuid {
+        if let Some(uuid) = self.server.players.actor_uuid() {
             let name = self.acting_player_name(lp).to_owned();
             let mut cancel = false;
             self.native_player_game_mode_changed(
@@ -2290,7 +2298,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let conn = match t {
-            Target::Player => lp.pl.lan_acting,
+            Target::Player => self.server.players.actor_conn(),
             Target::Guest(conn) => Some(conn),
             _ => None,
         };
@@ -2300,7 +2308,7 @@ impl crate::game::ServerGame<'_> {
         };
         // A fake player stays in its level. True: the teleport is taken, so no
         // same-level teleport stands in for it.
-        if Some(conn) == lp.pl.lan_acting
+        if Some(conn) == self.server.players.actor_conn()
             && self.fake_blocks(lp, mod_api::FakeEffect::ChangeDimension)
         {
             return Ok(true);
@@ -2407,14 +2415,17 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::PlayerXpChange) {
             return Some(amount);
         }
-        let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-        else {
+        let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) else {
             return Some(amount);
         };
         let (mut amount, mut cancel) = (amount, false);
-        let player_entity_id = lp
-            .pl
-            .lan_acting_entity
+        let player_entity_id = self
+            .server
+            .players
+            .actor_entity()
             .map_or_else(|| self.own_entity_id(lp), |id| id as i32);
         self.native_player_xp_change(
             lp,

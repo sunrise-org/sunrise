@@ -172,9 +172,10 @@ impl crate::game::ServerGame<'_> {
             ),
         );
         // `player.connection.send(new ClientboundGameTestHighlightPosPacket(..))`.
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             lp.pl
-                .guest_packets
+                .out
+                .packets
                 .push(C::GameTestHighlightPos(play::GameTestHighlightPos {
                     absolute: [target.0, target.1, target.2],
                     relative,

@@ -87,8 +87,8 @@ fn host_pickup_tells_whole_and_partial_pickups_and_keeps_listener_changes() {
                     Vec3::new(1.5, 64.0, 1.5),
                 )));
                 game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(7));
-                lp.pl.lan_acting_uuid = Some(7);
-                lp.pl.lan_acting_name = Some("pickup_post".into());
+                game.server.players.forged_actor().uuid = Some(7);
+                game.server.players.forged_actor().name = Some("pickup_post".into());
 
                 // The whole stack goes in: one post notice, original 8, remainder empty.
                 let stat = host_stat(game, lp);

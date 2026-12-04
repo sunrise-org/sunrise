@@ -478,7 +478,7 @@ pub(crate) mod tests {
                     // `Player.playSound` for the first guest (eating): the other
                     // guest hears it, and the mods were asked first.
                     game.as_player(lp, 21, |_game, lp| {
-                        lp.pl.guest_player_sounds.push((
+                        lp.pl.out.player_sounds.push((
                             "minecraft:entity.generic.eat".into(),
                             at,
                             1.0,

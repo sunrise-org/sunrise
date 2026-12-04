@@ -166,7 +166,10 @@ impl ServerGame<'_> {
                 true,
             );
             Ok((
-                lp.pl.lan_acting.ok_or("command harness: no acting owner")?,
+                g.server
+                    .players
+                    .actor_conn()
+                    .ok_or("command harness: no acting owner")?,
                 plan,
             ))
         })?;

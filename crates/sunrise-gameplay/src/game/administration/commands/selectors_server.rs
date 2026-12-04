@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
             ('s', None) => source_candidates.extend(self.source_entity(lp)),
             // A guest in place is among the players, in join order.
             _ if lp.common.pl.player.is_some()
-                && lp.pl.lan_acting.is_none()
+                && self.server.players.actor_conn().is_none()
                 && (!alive_only
                     || lp
                         .common

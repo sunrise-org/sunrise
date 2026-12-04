@@ -118,9 +118,9 @@ fn with_player(
         game.motion,
         Vec3::new(4.5, 64.0, 4.5),
     )));
-    lp.pl.lan_acting_uuid = Some(123);
-    lp.pl.lan_acting_entity = Some(20);
-    lp.pl.lan_acting_name = Some("Breaker".into());
+    game.server.players.forged_actor().uuid = Some(123);
+    game.server.players.forged_actor().entity = Some(20);
+    game.server.players.forged_actor().name = Some("Breaker".into());
     lp.pl.permission = 0;
     game.set_mode(lp, mode);
     lp.common.pl.inventory[lp.common.pl.selected] = held;

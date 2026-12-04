@@ -158,21 +158,21 @@ fn part_amount_boundaries_and_threshold_crossing() {
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
             )));
-            lp.pl.lan_acting = Some(1);
+            game.server.players.forged_actor().conn = Some(1);
             for amount in [250, i32::MAX] {
-                lp.pl.guest_equipment_breaks.clear();
+                lp.pl.out.equipment_breaks.clear();
                 let broken_before = lp.common.pl.stats.get("broken", "minecraft:iron_pickaxe");
                 wear.set(Rule::Set(amount));
                 assert_eq!(used(game, lp, "minecraft:iron_pickaxe", 1), u32::MAX);
                 assert_eq!(wear.take_asked(), [1]);
-                assert_eq!(lp.pl.guest_equipment_breaks, [47]);
+                assert_eq!(lp.pl.out.equipment_breaks, [47]);
                 assert_eq!(
                     lp.common.pl.stats.get("broken", "minecraft:iron_pickaxe"),
                     broken_before + 1
                 );
                 game.damage_held(lp, 1);
                 assert!(wear.take_asked().is_empty());
-                assert_eq!(lp.pl.guest_equipment_breaks, [47]);
+                assert_eq!(lp.pl.out.equipment_breaks, [47]);
                 assert_eq!(
                     lp.common.pl.stats.get("broken", "minecraft:iron_pickaxe"),
                     broken_before + 1
@@ -245,12 +245,12 @@ fn a_part_breaks_its_tool_now() {
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
             )));
-            lp.pl.lan_acting = Some(1);
-            lp.pl.guest_equipment_breaks.clear();
+            game.server.players.forged_actor().conn = Some(1);
+            lp.pl.out.equipment_breaks.clear();
             let broken_before = lp.common.pl.stats.get("broken", "minecraft:iron_pickaxe");
             assert_eq!(used(game, lp, "minecraft:iron_pickaxe", 1), u32::MAX);
             assert_eq!(wear.take_asked(), [1]);
-            assert_eq!(lp.pl.guest_equipment_breaks, [47]);
+            assert_eq!(lp.pl.out.equipment_breaks, [47]);
             assert_eq!(
                 lp.common.pl.stats.get("broken", "minecraft:iron_pickaxe"),
                 broken_before + 1

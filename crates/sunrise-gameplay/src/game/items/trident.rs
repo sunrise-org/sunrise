@@ -116,7 +116,7 @@ impl crate::game::ServerGame<'_> {
                 );
                 if matches!(lift, Ok(Some(_)))
                     && let (Some(conn), Some(body), Some(host)) = (
-                        lp.pl.lan_acting,
+                        self.server.players.actor_conn(),
                         lp.common.pl.player.as_ref(),
                         self.server.lan.as_mut(),
                     )
@@ -135,7 +135,7 @@ impl crate::game::ServerGame<'_> {
             }
             let sound = format!("minecraft:item.trident.riptide_{}", riptide.min(3));
             // level.playSound(null, player, sound, PLAYERS, 1, 1).
-            match (lp.pl.lan_acting_entity, at) {
+            match (self.server.players.actor_entity(), at) {
                 (Some(player), Some(at)) => {
                     let sound =
                         LevelSound::new(&sound, at, 1.0, 1.0).in_source(SoundSource::Players);
@@ -147,9 +147,10 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             }
-            if let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-            {
+            if let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            ) {
                 self.native_player_riptide(lp, player, &name);
             }
             return;
@@ -214,7 +215,7 @@ impl crate::game::ServerGame<'_> {
             was_touching_water: false,
             age: 0,
             owner: 0,
-            guest: lp.pl.lan_acting,
+            guest: self.server.players.actor_conn(),
             random: projectile.random.0.clone(),
             deflected_by: None,
             last_state: None,
@@ -282,7 +283,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         guest: Option<u32>,
     ) {
-        let Some(conn) = guest.filter(|c| lp.pl.lan_acting != Some(*c)) else {
+        let Some(conn) = guest.filter(|c| self.server.players.actor_conn() != Some(*c)) else {
             self.settle_dealt_absorbed(lp, true);
             return;
         };
@@ -301,7 +302,7 @@ impl crate::game::ServerGame<'_> {
         direct: sunrise_sim::advancements::EntityView,
         damage: f32,
     ) {
-        let Some(conn) = guest.filter(|c| lp.pl.lan_acting != Some(*c)) else {
+        let Some(conn) = guest.filter(|c| self.server.players.actor_conn() != Some(*c)) else {
             self.player_hit(lp, victim, "minecraft:trident", Some(direct), damage);
             return;
         };

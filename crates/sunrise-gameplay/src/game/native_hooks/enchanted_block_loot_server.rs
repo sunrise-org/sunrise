@@ -37,8 +37,8 @@ pub(in crate::game) mod tests {
                     .registry
                     .default_state("minecraft:gravel")
                     .unwrap();
-                lp.pl.lan_acting_entity = Some(42);
-                lp.pl.lan_acting = Some(1);
+                game.server.players.forged_actor().entity = Some(42);
+                game.server.players.forged_actor().conn = Some(1);
                 let mut pick = ItemStack::new("minecraft:iron_pickaxe", 1);
                 pick.enchant("minecraft:fortune", 3);
                 let reads = Arc::new(Mutex::new(Vec::new()));
@@ -72,8 +72,8 @@ pub(in crate::game) mod tests {
                 );
                 reads.lock().unwrap().clear();
 
-                lp.pl.lan_acting_entity = None;
-                lp.pl.lan_acting = None;
+                game.server.players.forged_actor().entity = None;
+                game.server.players.forged_actor().conn = None;
                 let origin = sunrise_core::geometry::Vec3::ZERO;
                 let mut host = sunrise_sim::motion::PlayerMotion::new(game.motion, origin);
                 host.entity_id = 7;

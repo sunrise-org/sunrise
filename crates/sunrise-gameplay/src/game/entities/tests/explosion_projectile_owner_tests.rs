@@ -111,10 +111,11 @@ fn an_acting_guests_blast_gives_the_projectile_the_guest() {
         host_above_the_blast(game, lp);
         // The guest's turn lends them the player body: the blast's cause is that
         // body's entity id, and the guest's connection is the one acting.
-        lp.pl.lan_acting = Some(9);
-        lp.pl.lan_acting_name = Some("Guest".into());
-        lp.pl.lan_acting_uuid = Some(9);
-        lp.pl.lan_acting_entity = Some(1);
+        let forged = game.server.players.forged_actor();
+        forged.conn = Some(9);
+        forged.name = Some("Guest".into());
+        forged.uuid = Some(9);
+        forged.entity = Some(1);
         let ghast = 91;
         let fireball = ghast_fireball(
             game,

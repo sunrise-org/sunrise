@@ -136,19 +136,19 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     }
     // The refactored final mutation must keep the caller's explicit break slot.
     assert!(game.run_command(lp, "item replace entity @s weapon.mainhand with minecraft:diamond_pickaxe[minecraft:damage=1560]"));
-    lp.pl.lan_acting = Some(777);
-    lp.pl.guest_equipment_breaks.clear();
+    game.server.players.forged_actor().conn = Some(777);
+    lp.pl.out.equipment_breaks.clear();
     game.damage_held_in_slot(lp, 1, sunrise_core::equipment_slot::EquipmentSlot::OffHand);
     assert!(game.held(&lp.common).is_none());
-    assert_eq!(*lp.pl.guest_equipment_breaks.last().unwrap(), 48);
-    lp.pl.lan_acting = None;
+    assert_eq!(*lp.pl.out.equipment_breaks.last().unwrap(), 48);
+    game.server.players.forged_actor().conn = None;
     assert!(game.run_command(lp, &format!("item replace entity @s weapon.mainhand with minecraft:diamond_pickaxe[{tool},minecraft:damage=1560]")));
-    lp.pl.lan_acting = Some(777);
-    lp.pl.guest_equipment_breaks.clear();
+    game.server.players.forged_actor().conn = Some(777);
+    lp.pl.out.equipment_breaks.clear();
     assert!(game.mine_block_with_held(lp, "minecraft:stone", 1.5).is_some());
     assert!(game.held(&lp.common).is_none());
-    assert_eq!(*lp.pl.guest_equipment_breaks.last().unwrap(), 47);
-    lp.pl.lan_acting = None;
+    assert_eq!(*lp.pl.out.equipment_breaks.last().unwrap(), 47);
+    game.server.players.forged_actor().conn = None;
     std::fs::remove_dir_all(scratch).unwrap();});
 }
 

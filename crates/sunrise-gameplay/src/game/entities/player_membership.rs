@@ -145,7 +145,7 @@ fn check_actor_sources(
         }
         Ok(())
     };
-    let acting = lp.pl.lan_acting;
+    let acting = ctx.game.server.players.actor_conn();
     check_hook(&lp.common.pl.hook, lp.common.lv.dim() == ctx.dim, acting)?;
     if let Some(host) = ctx.game.server.lan.as_ref() {
         for guest in host.hub.guests.iter() {
@@ -153,7 +153,7 @@ fn check_actor_sources(
                 check(address)?;
             }
             if acting != Some(guest.conn)
-                && !ctx.game.server.lan_guest_swaps.contains(&guest.conn)
+                && !ctx.game.server.players.conn_in_action(guest.conn)
                 && let Some(play) = ctx.game.server.players.get(guest.player)
             {
                 check_hook(
@@ -218,7 +218,8 @@ fn project_walk_actor_record(
                 .view
                 .availability(address, resolved.observed)
                 .map_err(|error| WalkError::Source { address, error })?;
-            let alias_target = (lp.pl.lan_acting == Some(conn)).then_some(Target::Player);
+            let alias_target =
+                (ctx.game.server.players.actor_conn() == Some(conn)).then_some(Target::Player);
             let qualifiers = actor_qualifiers(
                 ctx.sources,
                 ctx.dim,
@@ -323,7 +324,8 @@ fn project_recorder_actors(
                 continue;
             }
             let record = recorder_guest_record(ctx.dim, ctx.view, guest);
-            let alias_target = (lp.pl.lan_acting == Some(guest.conn)).then_some(Target::Player);
+            let alias_target = (ctx.game.server.players.actor_conn() == Some(guest.conn))
+                .then_some(Target::Player);
             let qualifiers = actor_qualifiers(
                 ctx.sources,
                 ctx.dim,
@@ -350,7 +352,7 @@ fn project_recorder_actors(
             ctx.view,
             &lp.common.pl.hook,
             hook,
-            lp.pl.lan_acting,
+            ctx.game.server.players.actor_conn(),
         );
         let qualifiers = actor_qualifiers(
             ctx.sources,
@@ -374,8 +376,8 @@ fn project_recorder_actors(
         for guest in host.hub.guests.iter().filter(|guest| {
             guest.placed
                 && guest.dimension == dim_id
-                && lp.pl.lan_acting != Some(guest.conn)
-                && !ctx.game.server.lan_guest_swaps.contains(&guest.conn)
+                && ctx.game.server.players.actor_conn() != Some(guest.conn)
+                && !ctx.game.server.players.conn_in_action(guest.conn)
         }) {
             let Some(play) = ctx.game.server.players.get(guest.player) else {
                 continue;
@@ -419,34 +421,27 @@ fn resolve_local_player_source<'a>(
     if member_addr != record.address() {
         return Err(source_mismatch(record.address(), member_addr));
     }
-    if lp.pl.lan_acting.is_some() {
-        let (Some(spare), Some(body)) = (game.outer_boxes(0), game.outer_body(0)) else {
+    if game.server.players.actor_conn().is_some() {
+        let players = &game.server.players;
+        let (Some(console), Some(suspension)) = (
+            players.console(),
+            players.suspension(crate::game::server_side::players::Member::Console),
+        ) else {
             return Ok(absent_actor(None));
         };
-        let Some(parked_in) = spare.server.parked_in else {
+        let Some(body) = console.common.player.as_deref() else {
             return Ok(absent_actor(None));
         };
         let observed = bound_address(
             Location {
                 owner: Owner {
-                    dimension: parked_in.key(),
+                    dimension: suspension.level.key(),
                     ..member_loc.owner
                 },
                 ..member_loc
             },
             body.entity_id as u32,
         );
-        let known_uuid = local
-            .identity()
-            .and_then(|identity| identity.details.known_uuid);
-        if spare
-            .server
-            .lan_acting_uuid
-            .map(uuid_ints)
-            .is_some_and(|uuid| known_uuid != Some(uuid))
-        {
-            return Err(source_mismatch(member_addr, observed));
-        }
         return Ok(ResolvedActor {
             observed: Some(observed),
             body: Some(MembershipBody::DisplacedPlayer(body)),
@@ -490,7 +485,7 @@ fn resolve_guest_player_source<'a>(
     if guest_addr != record.address() {
         return Err(source_mismatch(record.address(), guest_addr));
     }
-    if lp.pl.lan_acting == Some(conn) {
+    if game.server.players.actor_conn() == Some(conn) {
         let Some(player) = lp.common.pl.player.as_ref() else {
             return Ok(absent_actor(info));
         };
@@ -501,24 +496,31 @@ fn resolve_guest_player_source<'a>(
             guest: info,
         });
     }
-    if let Some(depth) = game.outer_depth(conn) {
-        let (Some(boxes), Some(body)) = (game.outer_boxes(depth), game.outer_body(depth)) else {
-            return Ok(absent_actor(info));
-        };
-        let Some(parked_in) = boxes.server.parked_in else {
+    if let Some(suspension) = game.server.players.suspension_of_conn(conn) {
+        let players = &game.server.players;
+        let Some(body) = players
+            .record(suspension.member)
+            .and_then(|record| record.common.player.as_deref())
+        else {
             return Ok(absent_actor(info));
         };
         let observed = bound_address(
             Location {
                 owner: Owner {
-                    dimension: parked_in.key(),
+                    dimension: suspension.level.key(),
                     ..guest_loc.owner
                 },
                 ..guest_loc
             },
             body.entity_id as u32,
         );
-        if boxes.server.lan_acting_uuid != Some(guest.uuid) {
+        let suspended_uuid = match suspension.member {
+            crate::game::server_side::players::Member::Player(key) => {
+                players.identity(key).map(|identity| identity.uuid)
+            }
+            crate::game::server_side::players::Member::Console => None,
+        };
+        if suspended_uuid != Some(guest.uuid) {
             return Err(source_mismatch(member_addr, observed));
         }
         return Ok(ResolvedActor {
@@ -543,7 +545,7 @@ fn resolve_hook_source<'a>(
 ) -> Result<ResolvedActor<'a>, WalkError> {
     let (slot, expected_generation) = match caster {
         None => {
-            if lp.pl.lan_acting.is_some() {
+            if game.server.players.actor_conn().is_some() {
                 return Ok(absent_actor(None));
             }
             (
@@ -560,10 +562,10 @@ fn resolve_hook_source<'a>(
                 .guests
                 .connection_index(conn)
                 .map(|index| host.hub.guests[index].residency.join());
-            let slot = if lp.pl.lan_acting == Some(conn) {
+            let slot = if game.server.players.actor_conn() == Some(conn) {
                 &lp.common.pl.hook
             } else {
-                if game.server.lan_guest_swaps.contains(&conn) {
+                if game.server.players.conn_in_action(conn) {
                     return Ok(absent_actor(None));
                 }
                 let Some(play) = game.server.players.by_conn(host, conn) else {
@@ -605,16 +607,16 @@ fn resolve_hook_source<'a>(
 
 #[inline(always)]
 fn recorder_in_place_player_record(
-    lp: &crate::game::server_side::ServerTurn,
+    _lp: &crate::game::server_side::ServerTurn,
     ctx: &ActorCtx<'_, '_, '_>,
     id: u32,
 ) -> RecorderPlayerMatch {
-    let known_uuid = lp
-        .pl
-        .lan_acting_uuid
-        .map(uuid_ints)
-        .or(ctx.game.common.level.player_uuid);
-    if let Some(conn) = lp.pl.lan_acting {
+    let known_uuid = ctx.game.server.players.actor_uuid().map(uuid_ints).or(ctx
+        .game
+        .common
+        .level
+        .player_uuid);
+    if let Some(conn) = ctx.game.server.players.actor_conn() {
         let guest = ctx.game.server.lan.as_ref().and_then(|host| {
             let index = host.hub.guests.connection_index(conn)?;
             Some(&host.hub.guests[index])

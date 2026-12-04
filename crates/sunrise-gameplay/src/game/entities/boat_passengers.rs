@@ -406,7 +406,7 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
                 .filter(|g| {
-                    Some(g.conn) != lp.pl.lan_acting
+                    Some(g.conn) != self.server.players.actor_conn()
                         && host.hub.here(g)
                         && g.loaded
                         && !g.body.death.dead

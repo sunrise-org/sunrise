@@ -46,7 +46,7 @@ impl crate::game::ServerGame<'_> {
                 .native_lifecycle
                 .epoch()
                 .unwrap_or(mod_api::WorldEpoch::new(0)),
-            if lp.pl.lan_acting.is_some() {
+            if self.server.players.actor_conn().is_some() {
                 self.native_acting_entity(lp)
             } else {
                 self.own_entity_id(lp) as u32
@@ -60,8 +60,8 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if lp.pl.lan_acting.is_some() {
-            lp.pl.guest_entity_events.push(USE_ITEM_COMPLETE_EVENT);
+        if self.server.players.actor_conn().is_some() {
+            lp.pl.out.entity_events.push(USE_ITEM_COMPLETE_EVENT);
         }
     }
     /// Server-side `Consumable.emitParticlesAndSounds`.
@@ -528,7 +528,7 @@ impl crate::game::ServerGame<'_> {
         self.common.previous_position = at;
         // `broadcastEntityEvent(46)` after the teleport. A server-thread window
         // is a remote client, so the packet is what draws the particles there.
-        if let Some(id) = lp.pl.lan_acting_entity {
+        if let Some(id) = self.server.players.actor_entity() {
             self.lan_entity_event(lp, id as i32, 46, [at.x, at.y, at.z]);
         }
         true
@@ -764,11 +764,8 @@ impl EmissionWorld for Emitter<'_, '_> {
         let Some(at) = self.0.feet(self.1) else {
             return Ok(());
         };
-        if self.1.pl.lan_acting.is_some() {
-            self.1
-                .pl
-                .guest_player_sounds
-                .push((sound, at, volume, pitch));
+        if self.0.server.players.actor_conn().is_some() {
+            self.1.pl.out.player_sounds.push((sound, at, volume, pitch));
         } else {
             self.0.server_play_sound(&sound, at, volume, pitch);
         }

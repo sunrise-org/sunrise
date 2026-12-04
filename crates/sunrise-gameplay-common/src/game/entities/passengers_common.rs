@@ -226,12 +226,10 @@ pub trait PassengersCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// any, comes from the hub's list) or, outside a guest turn, this game's own player.
     fn riding_player(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<(u32, i64)> {
         match (
-            crate::game::Side::lan_acting_entity(self.side_state(), lp),
-            crate::game::Side::lan_acting(self.side_state(), lp),
+            crate::game::Side::actor_entity(self.side_state()),
+            crate::game::Side::actor_conn(self.side_state()),
         ) {
-            (Some(id), _)
-                if crate::game::Side::lan_acting_uuid(self.side_state(), lp).is_some() =>
-            {
+            (Some(id), _) if crate::game::Side::actor_uuid(self.side_state()).is_some() => {
                 Some((id, i64::MIN))
             }
             (_, None) => lp.common.pl.player.as_ref().map(|p| {

@@ -688,16 +688,23 @@ impl ServerGame<'_> {
         // The player, then every other player in the level (LAN guests),
         // each swapped in as the player. In a guest's turn (a mace's wind
         // burst) the player is that guest.
-        let own = if lp
-            .pl
-            .lan_acting_entity
+        let own = if self
+            .server
+            .players
+            .actor_entity()
             .is_some_and(|id| !lp.pl.combat.0.visits(id))
         {
             None
         } else {
             self.wind_push_player(lp, center, radius, multiplier, src, blocks)
         };
-        let mut pushed: Vec<_> = lp.pl.lan_acting.zip(own).into_iter().collect();
+        let mut pushed: Vec<_> = self
+            .server
+            .players
+            .actor_conn()
+            .zip(own)
+            .into_iter()
+            .collect();
         if let Some(host) = self.server.lan.as_ref() {
             let combat = &lp.pl.combat.0;
             let records = crate::game::server_side::players::ServerPlayersRef::new(
@@ -948,7 +955,7 @@ impl ServerGame<'_> {
         // In a guest's turn (their charge landing, their mace's burst) the
         // host holds the other players (`as_player`): the burst waits for the
         // turn to end so that it reaches every player, the guest too.
-        if lp.pl.lan_acting.is_some() && self.server.lan.is_none() {
+        if self.server.players.actor_conn().is_some() && self.server.lan.is_none() {
             self.server.wind_bursts.push(Burst {
                 center,
                 radius,

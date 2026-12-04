@@ -70,7 +70,7 @@ pub(crate) fn burn_in(
         let side = sunrise_gameplay_common::game_side!(lp.common;
             common,
             (
-                sunrise_gameplay_common::game::Side::lan_acting_uuid(state, lp),
+                sunrise_gameplay_common::game::Side::actor_uuid(state),
                 level,
                 false
             ),

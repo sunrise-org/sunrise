@@ -598,8 +598,10 @@ impl crate::game::ServerGame<'_> {
         self.notify_knot_leashee_removed(lp, holder, id);
         self.native_entity_unleash(lp, id, &kind);
         if used
-            && let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            && let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            )
         {
             self.native_player_unleash_entity(lp, player, &name, id);
         }

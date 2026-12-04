@@ -292,9 +292,10 @@ impl ServerGame<'_> {
             0
         };
         if ticks > 0 {
-            if let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
-            {
+            if let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            ) {
                 self.native_player_shield_disable(lp, player, &name, ticks);
             }
             let used = lp
@@ -305,9 +306,11 @@ impl ServerGame<'_> {
                 .cloned();
             let item = used.as_ref().map(|stack| stack.item.clone());
             let mut cancel = false;
-            if let (Some(player), Some(name), Some(item)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone(), item)
-            {
+            if let (Some(player), Some(name), Some(item)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+                item,
+            ) {
                 self.native_player_item_cooldown(
                     lp,
                     player,

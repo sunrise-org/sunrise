@@ -225,8 +225,10 @@ impl ServerGame<'_> {
             return;
         }
         if mod_api::__private::listened(mod_api::HookId::PlayerXpLevelChange)
-            && let (Some(player), Some(name)) =
-                (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone())
+            && let (Some(player), Some(name)) = (
+                self.server.players.actor_uuid(),
+                self.server.players.actor_name().map(str::to_owned),
+            )
         {
             let mut cancel = false;
             self.native_player_xp_level_change(lp, player, &name, &mut levels, &mut cancel);
@@ -348,9 +350,10 @@ impl ServerGame<'_> {
             .map(|p| [p.position.x, p.position.y, p.position.z]);
         if let (Some(host), Some(at)) = (self.server.lan.as_ref(), at) {
             // A native write can borrow a guest's body without swapping in their level.
-            let dimension = lp
-                .pl
-                .lan_acting
+            let dimension = self
+                .server
+                .players
+                .actor_conn()
                 .and_then(|conn| host.hub.guest(conn))
                 .map_or(lp.common.lv.dim(), |guest| {
                     sunrise_gameplay_common::game::Dim::from_id(&guest.dimension)

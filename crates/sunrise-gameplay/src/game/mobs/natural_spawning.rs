@@ -1770,10 +1770,11 @@ impl<'a> crate::game::ServerGame<'a> {
     }
     fn local_player_in_level(&self, lp: &crate::game::server_side::ServerTurn) -> bool {
         lp.common.pl.player.is_some()
-            && !lp.pl.lan_acting_fake
-            && lp
-                .pl
-                .lan_acting
+            && !self.server.players.actor_fake()
+            && self
+                .server
+                .players
+                .actor_conn()
                 .is_none_or(|conn| self.command_guest(conn).is_some_and(|g| g.placed))
     }
     /// The guests in the level in place, past the acting one: `player_view`
@@ -1790,14 +1791,13 @@ impl<'a> crate::game::ServerGame<'a> {
     /// The guests placed in level `dimension`, past the acting one.
     fn guests_placed_in<'s>(
         &'s self,
-        lp: &'s crate::game::server_side::ServerTurn,
+        _lp: &'s crate::game::server_side::ServerTurn,
         dimension: &'s str,
     ) -> impl Iterator<Item = &'s sunrise_sim::lan::guest::Guest> + 's {
         self.server.lan.iter().flat_map(move |h| {
-            h.hub
-                .guests
-                .iter()
-                .filter(move |g| g.placed_in(dimension) && lp.pl.lan_acting != Some(g.conn))
+            h.hub.guests.iter().filter(move |g| {
+                g.placed_in(dimension) && self.server.players.actor_conn() != Some(g.conn)
+            })
         })
     }
     /// `Level.hasNearbyAlivePlayer` before a level is built for the spawn

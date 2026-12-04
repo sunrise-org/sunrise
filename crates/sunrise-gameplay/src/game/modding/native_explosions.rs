@@ -280,7 +280,7 @@ impl crate::game::ServerGame<'_> {
         lp.pl.combat.0.explosion_source_named = true;
         let owner = match target {
             Target::Tnt(_) => return self.set_tnt_blast_owner(lp, id),
-            Target::Player => Some((Who::Player, lp.pl.lan_acting)),
+            Target::Player => Some((Who::Player, self.server.players.actor_conn())),
             Target::Guest(conn) => Some((Who::Player, Some(conn))),
             Target::Dragon(_) | Target::Stand(_) => {
                 let kind = match target {
@@ -323,7 +323,7 @@ impl crate::game::ServerGame<'_> {
                 .fishing_hook_by_id(lp, id)
                 .map(|(_, caster)| match caster {
                     Target::Guest(conn) => (Who::Player, Some(conn)),
-                    _ => (Who::Player, lp.pl.lan_acting),
+                    _ => (Who::Player, self.server.players.actor_conn()),
                 }),
             _ => None,
         };

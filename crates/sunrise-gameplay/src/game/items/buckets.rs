@@ -26,8 +26,9 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<u32> {
-        lp.pl
-            .lan_acting_entity
+        self.server
+            .players
+            .actor_entity()
             .or_else(|| lp.common.pl.player.as_ref().map(|p| p.entity_id as u32))
     }
 
@@ -47,7 +48,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) -> bool {
-        lp.pl.lan_acting_spawn_protection.is_some_and(|radius| {
+        lp.pl.action.spawn_protection.is_some_and(|radius| {
             self.common
                 .spawn_protects(radius, lp.common.lv.dim().id(), pos)
         }) || (!self.may_build(lp) && !self.can_place_on_in_adventure(lp, pos))

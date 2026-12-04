@@ -35,9 +35,9 @@ impl crate::game::ServerGame<'_> {
     /// The UUID of the player acting: the guest whose turn it is, else the host.
     pub fn acting_player_uuid(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        _lp: &mut crate::game::server_side::ServerTurn,
     ) -> [i32; 4] {
-        match lp.pl.lan_acting_uuid {
+        match self.server.players.actor_uuid() {
             Some(guest) => sunrise_sim::lan::playerdata::uuid_ints(guest),
             None => self.common.level.ensure_player_uuid(),
         }
@@ -50,8 +50,8 @@ impl crate::game::ServerGame<'_> {
         ticks: i32,
     ) {
         lp.common.pl.cooldowns.add(Arc::clone(&group), ticks);
-        if lp.pl.lan_acting.is_some() {
-            lp.pl.guest_cooldowns.push((group, ticks));
+        if self.server.players.actor_conn().is_some() {
+            lp.pl.out.cooldowns.push((group, ticks));
         }
     }
     /// Joins an item only after drop hooks have seen its constructor's motion.
@@ -88,7 +88,10 @@ impl crate::game::ServerGame<'_> {
         };
         let group = sunrise_items::cooldowns::group(stack, default.as_ref());
         let mut cancel = false;
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             self.native_player_item_cooldown(
                 lp,
                 player,
@@ -100,9 +103,9 @@ impl crate::game::ServerGame<'_> {
         }
         if !cancel {
             self.add_cooldown(lp, group, component.ticks());
-        } else if lp.pl.lan_acting.is_some() {
+        } else if self.server.players.actor_conn().is_some() {
             // The guest's client started the cooldown itself; 0 ends it there.
-            lp.pl.guest_cooldowns.push((group, 0));
+            lp.pl.out.cooldowns.push((group, 0));
         }
     }
     pub(in crate::game) fn invalidate_active_player_breaks(
@@ -468,7 +471,7 @@ impl crate::game::ServerGame<'_> {
         lp.pl.craft_table = None;
         self.server.open_container_slots = None;
         if let Some(key) = lp.common.pl.container.take() {
-            if lp.pl.lan_acting.is_none() {
+            if self.server.players.actor_conn().is_none() {
                 self.mod_container_player_opener(lp, key, false);
             }
             // A cart's or chest boat's items go back to it.
@@ -809,7 +812,7 @@ impl crate::game::ServerGame<'_> {
             p.teleported_delta = [false; 3];
         }
         lp.common.pl.pitch = 0.0;
-        if lp.pl.lan_acting.is_none() {
+        if self.server.players.actor_conn().is_none() {
             self.common.previous_position = at;
         }
         self.occupy_bed(lp, head);
@@ -911,7 +914,9 @@ impl crate::game::ServerGame<'_> {
             self.anger_piglins(lp, true);
             // Guests start the opener only when the handoff installs their menu.
             // EnderChestBlockEntity.startOpen: the first opener's CONTAINER_OPEN.
-            if lp.pl.lan_acting.is_none() && self.container_opener_event(lp, key, true) {
+            if self.server.players.actor_conn().is_none()
+                && self.container_opener_event(lp, key, true)
+            {
                 self.post_block_game_event(
                     lp,
                     "minecraft:container_open",
@@ -956,7 +961,8 @@ impl crate::game::ServerGame<'_> {
                 Some((key, self.common.open_container_size(&lp.common)));
             // ChestMenu and ShulkerBoxMenu start the opener in their constructors.
             // For a guest, open_block_menu does that after the turn's handoff.
-            let first = lp.pl.lan_acting.is_none() && self.container_opener_event(lp, key, true);
+            let first = self.server.players.actor_conn().is_none()
+                && self.container_opener_event(lp, key, true);
             if first {
                 self.post_block_game_event(
                     lp,
@@ -989,7 +995,7 @@ impl crate::game::ServerGame<'_> {
         } else if self.common.open_mod_menu(&mut lp.common, key) {
             // A mod block's container (`native_block_entity_container`).
             lp.common.pl.container = Some(key);
-            if lp.pl.lan_acting.is_none() {
+            if self.server.players.actor_conn().is_none() {
                 self.mod_container_player_opener(lp, key, true);
             }
         } else if self.open_station(lp, pos, &name) {
@@ -1014,12 +1020,9 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> Vec<xp_orb_targeting::OrbCandidate> {
         let spectator = self.common.spectator(&lp.common);
-        let player = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .filter(|p| !p.health.dead_or_dying() && !spectator && !lp.pl.lan_acting_fake);
+        let player = lp.common.pl.player.as_ref().filter(|p| {
+            !p.health.dead_or_dying() && !spectator && !self.server.players.actor_fake()
+        });
         // ExperienceOrb.followNearbyPlayer: each orb goes for the nearest
         // living player within 8 blocks, the host's own or a guest.
         let uuid = self
@@ -1920,7 +1923,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // The fallback becomes the world spawn: a guest's is none of its
                 // own, so it follows `setworldspawn`.
-                lp.common.pl.spawn = if lp.pl.lan_acting.is_some() {
+                lp.common.pl.spawn = if self.server.players.actor_conn().is_some() {
                     None
                 } else {
                     self.common
@@ -1956,7 +1959,10 @@ impl crate::game::ServerGame<'_> {
         // NeoForge's CanPlayerSleepEvent: a mod may clear or replace the
         // problem vanilla found, or add one.
         let mut problem = problem.map(str::to_owned);
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             self.native_can_player_sleep(lp, player, &name, head, &mut problem);
         }
         if let Some(problem) = problem {
@@ -2005,7 +2011,10 @@ impl crate::game::ServerGame<'_> {
                 true,
             );
         }
-        if let (Some(player), Some(name)) = (lp.pl.lan_acting_uuid, lp.pl.lan_acting_name.clone()) {
+        if let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) {
             let mut cancel = false;
             self.native_player_bed_enter(lp, player, &name, head, &mut cancel);
             if cancel {
@@ -2097,10 +2106,8 @@ impl crate::game::ServerGame<'_> {
             f64::from(pos[1]) + 0.5,
             f64::from(pos[2]) + 0.5,
         ];
-        if lp.pl.lan_acting.is_some() {
-            lp.pl
-                .guest_player_sounds
-                .push((sound.clone(), at, 1.0, 1.0));
+        if self.server.players.actor_conn().is_some() {
+            lp.pl.out.player_sounds.push((sound.clone(), at, 1.0, 1.0));
         } else {
             self.server_play_sound(&sound, at, 1.0, 1.0);
         }
@@ -2269,9 +2276,10 @@ impl crate::game::ServerGame<'_> {
                 // HoneycombItem.useOn: ITEM_USED_ON_BLOCK before the swap.
                 self.trigger_block(lp, "minecraft:item_used_on_block", hit.pos, stack);
                 self.level_set(lp, hit.pos, state)?;
-                let source = lp
-                    .pl
-                    .lan_acting_uuid
+                let source = self
+                    .server
+                    .players
+                    .actor_uuid()
                     .map(sunrise_world::level::LevelEventPlayer);
                 self.level_event_from(lp, source, 3003, hit.pos, 0);
                 self.wax_on_sound(lp, at(hit.pos));
@@ -2396,7 +2404,11 @@ impl crate::game::ServerGame<'_> {
         };
         // The active guest's live body wakes here; the hub owns its wake
         // animation and sleeping metadata, not the suspended outer actor.
-        if let Some(i) = lp.pl.lan_acting.and_then(|conn| self.guest_index(conn))
+        if let Some(i) = self
+            .server
+            .players
+            .actor_conn()
+            .and_then(|conn| self.guest_index(conn))
             && let Some(host) = self.server.lan.as_mut()
         {
             let mut records = crate::game::server_side::players::ServerPlayers::new(
@@ -2426,7 +2438,7 @@ impl crate::game::ServerGame<'_> {
         if let Some((at, yaw)) = stand {
             lp.common.pl.yaw = yaw;
             lp.common.pl.pitch = 0.0;
-            if lp.pl.lan_acting.is_none() {
+            if self.server.players.actor_conn().is_none() {
                 self.common.previous_position = at;
             }
         }
@@ -2439,9 +2451,10 @@ impl crate::game::ServerGame<'_> {
         at: [f64; 3],
     ) {
         let sound = "minecraft:item.honeycomb.wax_on";
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             lp.pl
-                .guest_block_sounds
+                .out
+                .block_sounds
                 .push((sound.to_owned(), at, 1.0, 1.0));
         } else {
             self.server_play_sound(sound, at, 1.0, 1.0);
@@ -2622,11 +2635,11 @@ impl crate::game::ServerGame<'_> {
                     &lp.pl,
                 ),
             );
-            let building_player_boxes = lp
-                .pl
-                .lan_acting
-                .is_some()
-                .then(|| lp.pl.lan_building_boxes.0.boxes(lp.common.lv.dim()));
+            let building_player_boxes = self.server.players.actor_conn().is_some().then(|| {
+                self.building_boxes(lp.common.lv.dim())
+                    .map(|b| (b.min_position().components(), b.max_position().components()))
+                    .collect::<Vec<_>>()
+            });
             let records = crate::game::server_side::players::ServerPlayersRef::new(
                 &self.server.players,
                 &lp.common.pl,
@@ -2829,8 +2842,8 @@ impl crate::game::ServerGame<'_> {
             golem_chests: &golem_chests,
             client_side: false,
             native_authoritative,
-            native_player: lp.pl.lan_acting_uuid,
-            native_player_entity: lp.pl.lan_acting_entity.map(|id| id as i32),
+            native_player: self.server.players.actor_uuid(),
+            native_player_entity: self.server.players.actor_entity().map(|id| id as i32),
             liquid_transaction_open,
             debug: self.server.world_debug,
             native_sounds: &mut self.server.pending_native_sounds,

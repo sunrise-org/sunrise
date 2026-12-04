@@ -519,9 +519,11 @@ impl ServerGame<'_> {
         self.post_game_event(lp, "minecraft:eat", at, ctx);
         // Animal.setInLove: entity event 18.
         if loved {
-            self.server.love_cause.insert(id, lp.pl.lan_acting);
+            self.server
+                .love_cause
+                .insert(id, self.server.players.actor_conn());
             let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
-            self.native_entity_enter_love_mode(lp, id, &kind, lp.pl.lan_acting_uuid);
+            self.native_entity_enter_love_mode(lp, id, &kind, self.server.players.actor_uuid());
             self.mob_event_particles(lp, id, 18);
         }
         self.consume_held(lp);
@@ -619,7 +621,7 @@ impl ServerGame<'_> {
             sneak: keys.shift,
             // A server's player (a LAN guest, single player's window) drives
             // a horse from its own client (`handleMoveVehicle`).
-            client: lp.pl.lan_acting.is_some(),
+            client: self.server.players.actor_conn().is_some(),
         });
         true
     }
@@ -1126,7 +1128,7 @@ impl ServerGame<'_> {
             block_registries: Some(&self.common.pack.block_registries),
         }
         .cause_mount_fall(distance, modifier);
-        if lp.pl.lan_acting.is_some() {
+        if self.server.players.actor_conn().is_some() {
             self.finish_guest_damage(lp);
         }
     }

@@ -630,7 +630,7 @@ pub struct KeptEnergy {
 }
 
 /// Identity of one player body for transaction rollback: either the local host player
-/// (`lan_acting.is_none()`) or one guest record in `lan.hub.guests` (a real online guest shared
+/// (no acting guest) or one guest record in `lan.hub.guests` (a real online guest shared
 /// across dimensions, or a per-level connectionless fake player), keyed by its unique `conn` id.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PlayerBodyKey {
