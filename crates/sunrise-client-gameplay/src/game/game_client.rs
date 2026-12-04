@@ -3058,6 +3058,18 @@ impl crate::game::ClientGame<'_> {
         if let WindowEvent::Focused(false) = event {
             self.client.modifiers = winit::keyboard::ModifiersState::empty();
             self.client.physical_keys.clear();
+            // A reset drops every hold, so retire what each one acquired (mappings and device keys especially) instead of orphaning it: a later release finds no hold and cannot retire it.
+            let held: Vec<crate::game::client_side::HeldKey> = self
+                .client
+                .held_keys
+                .drain()
+                .map(|(_, hold)| hold)
+                .collect();
+            for hold in &held {
+                if let Err(error) = self.cancelled_key_release(hold) {
+                    self.common.error = Some(error);
+                }
+            }
             self.client.physical_buttons.clear();
             self.client.drag_button = None;
             self.client.container_buttons.clear();
@@ -5531,6 +5543,20 @@ impl crate::game::ClientGame<'_> {
             return Ok(true);
         }
         Ok(false)
+    }
+    /// Retire the screen's latched release state for a `key_pre`-vetoed release, without delivering the release or committing a binding: no mounted widget hears `key_released`, an Options modifier-only binding is not committed, and the credits scroll state is retired. It runs whatever a widget would have handled or an overlay covers, since the press already latched it.
+    pub(in crate::game::client_side) fn screen_key_release_cleanup(
+        &mut self,
+        key: KeyCode,
+    ) -> Result<()> {
+        match self.client.screen {
+            Screen::Options => {
+                self.client.chat_ui.options.clear_pending_mod_key(key);
+                Ok(())
+            }
+            Screen::Win => self.win_key(key, false).map(|_| ()),
+            _ => Ok(()),
+        }
     }
     #[allow(dead_code)]
     #[inline(always)]

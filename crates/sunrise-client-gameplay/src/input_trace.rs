@@ -74,6 +74,10 @@ pub struct TraceEvent {
     pub kind: TraceKind,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// What was pressed, clicked or typed. Key and button names are the game's own
 /// (`key.keyboard.w`, `key.mouse.left`), so a recording can feed them back.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -83,6 +87,15 @@ pub enum TraceKind {
         key: String,
         /// `down`, `up` or `repeat` (the system's auto-repeat).
         action: String,
+        /// A `key_pre`-vetoed release: a replay retires the hold without delivering the key; absent on older traces (ordinary delivery).
+        #[serde(default, skip_serializing_if = "is_false")]
+        cleanup: bool,
+        /// The raw key's name before the keymap remap, when it differs from `key`: the record only, since a replay retires the dispatch names in `key` and `retired`, never this one. Absent on older traces and when the remap changes nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        raw_key: Option<String>,
+        /// Further dispatch names a cleanup retires beyond `key` (the first dispatch the hold acquired): when the active symbol changed between the accepted press and a repeat, the hold owns more than one dispatch code. Absent on older traces and single-dispatch holds.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        retired: Vec<String>,
     },
     Mouse {
         button: String,
@@ -377,6 +390,11 @@ impl InputTrace {
     pub fn events(&self) -> u64 {
         self.seq
     }
+    /// The most recent recorded event, for tests that assert what the live path recorded.
+    #[cfg(test)]
+    pub fn last(&self) -> Option<&TraceEvent> {
+        self.log.back()
+    }
     /// A replay's own events are not new input.
     pub fn set_suppress(&mut self, suppress: bool) {
         self.suppress = suppress;
@@ -431,6 +449,9 @@ mod tests {
         TraceKind::Key {
             key: name.to_owned(),
             action: "down".to_owned(),
+            cleanup: false,
+            raw_key: None,
+            retired: Vec::new(),
         }
     }
 

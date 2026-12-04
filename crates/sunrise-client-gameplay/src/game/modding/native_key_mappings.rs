@@ -223,7 +223,12 @@ impl ClientGame<'_> {
             .mod_keys
             .button(button, action, screen_open, held);
     }
-    fn mod_mappings_input(&mut self, input: &str, action: KeyAction, mouse: bool) {
+    pub(in crate::game::client_side) fn mod_mappings_input(
+        &mut self,
+        input: &str,
+        action: KeyAction,
+        mouse: bool,
+    ) {
         let screen_open = self.mod_mappings_screen_open();
         let held = glfw_modifiers(self.client.modifiers);
         self.client

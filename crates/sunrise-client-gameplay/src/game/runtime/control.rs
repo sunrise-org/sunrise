@@ -930,6 +930,7 @@ impl crate::game::ClientGame<'_> {
             "release" => {
                 self.clear_device_keys();
                 self.client.physical_keys.clear();
+                self.client.held_keys.clear();
                 self.client.screen_state.0.context_menu_input.clear_agent();
                 self.client.mod_keys.set_all_up();
                 self.client.modifiers = winit::keyboard::ModifiersState::empty();
