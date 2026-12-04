@@ -1015,10 +1015,11 @@ pub(crate) mod nested_vehicle_discard_tests {
         rejected: bool,
         test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
     ) {
-        with_vehicle_tree_of(cart.then_some(CartKind::Rideable), rejected, test);
+        with_vehicle_tree_of(cart.then_some(CartKind::Rideable), false, rejected, test);
     }
     fn with_vehicle_tree_of(
         cart: Option<CartKind>,
+        chest_boat: bool,
         rejected: bool,
         test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
     ) {
@@ -1039,11 +1040,9 @@ pub(crate) mod nested_vehicle_discard_tests {
                         sunrise_gameplay_common::game::minecarts::Minecart::new(71, cart_kind, at),
                     );
                 } else {
-                    lp.common
-                        .lv
-                        .entities
-                        .boats
-                        .push(Boat::new(71, "oak".into(), at, 0.0));
+                    let boat = Boat::new(71, "oak".into(), at, 0.0);
+                    let boat = if chest_boat { boat.with_chest() } else { boat };
+                    lp.common.lv.entities.boats.push(boat);
                 }
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let mut rider = Mob::new(72, kind.clone(), Vec3::new(2.0, 190.0, 3.0), 0.0);
@@ -1341,7 +1340,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                 } else {
                     CartKind::Rideable
                 });
-                with_vehicle_tree_of(cart_kind, true, |game| {
+                with_vehicle_tree_of(cart_kind, false, true, |game| {
                     game.with_turn(|game, lp| {
                         fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                         fixture_resident_column(&mut lp.common.lv.world, (0, 1));
@@ -1516,7 +1515,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                 ]
                 .into();
                 mod_platform::testing::with_mods(mods, || {
-                    with_vehicle_tree_of(cart.then_some(CartKind::Chest), true, |game| {
+                    with_vehicle_tree_of(cart.then_some(CartKind::Chest), !cart, true, |game| {
                         game.with_turn(|game, lp| {
                             fixture_resident_column(&mut lp.common.lv.world, (0, 1));
                             game.server.next_entity = game.server.next_entity.max(100);
@@ -1531,10 +1530,11 @@ pub(crate) mod nested_vehicle_discard_tests {
                                     .carts
                                     .update(0, |vehicle| vehicle.items = items);
                             } else {
-                                lp.common.lv.entities.boats.update(0, |vehicle| {
-                                    vehicle.chest = true;
-                                    vehicle.items = items;
-                                });
+                                lp.common
+                                    .lv
+                                    .entities
+                                    .boats
+                                    .update(0, |vehicle| vehicle.items = items);
                             }
                             game.native_joins_flush(lp, false, 0);
                             assert_eq!(joins.vehicle.load(Ordering::Relaxed), 1);
@@ -1749,7 +1749,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                 } else {
                     CartKind::Rideable
                 });
-                with_vehicle_tree_of(cart_kind, true, |game| {
+                with_vehicle_tree_of(cart_kind, false, true, |game| {
                     game.with_turn(|game, lp| {
                         let uuid = [160, 0, 0, 71];
                         let holder = sunrise_sim::save::uuid_text(uuid);
@@ -1985,7 +1985,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                 } else {
                     CartKind::Rideable
                 });
-                with_vehicle_tree_of(cart_kind, false, |game| {
+                with_vehicle_tree_of(cart_kind, false, false, |game| {
                     game.with_turn(|game, lp| {
                         fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                         fixture_resident_column(&mut lp.common.lv.world, (0, 1));
