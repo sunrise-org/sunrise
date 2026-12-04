@@ -55,6 +55,7 @@ pub mod chat;
 mod fake_kicks;
 mod item_particles;
 mod joined;
+pub mod levels;
 mod move_collision;
 mod moves;
 pub mod passage_cross;
