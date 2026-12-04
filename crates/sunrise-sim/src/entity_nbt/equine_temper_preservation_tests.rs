@@ -87,7 +87,10 @@ fn equine_and_ravager_attributes_parity() {
         mob_to_nbt(&donkey, [0; 4], None, None, |_| None, &Default::default()).get("attributes"),
         Some(&Tag::List(vec![]))
     );
-    Arc::make_mut(&mut kind).species = Species::Ravager;
+    let def = Arc::make_mut(&mut kind);
+    def.species = Species::Ravager;
+    // `Ravager.createAttributes` has movement_speed; `AttributeMap.load` skips one it lacks.
+    Arc::make_mut(&mut def.attributes).insert("minecraft:movement_speed".into(), 0.3);
     let types = [("minecraft:ravager".into(), kind)].into();
     // Before its first aiStep a roaring ravager has no movement_speed
     // instance; a saved base (mid-ramp after a roar) loads back as is.
