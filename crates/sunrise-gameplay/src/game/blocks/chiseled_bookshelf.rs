@@ -196,6 +196,7 @@ impl crate::game::ServerGame<'_> {
                 .world
                 .modified
                 .insert((pos[0] >> 4, pos[2] >> 4));
+            let context = self.who_context(lp, None, Some(new));
             self.after_commit(
                 lp,
                 sunrise_gameplay_common::game::transactions::After::LevelWrite(Box::new(
@@ -203,10 +204,7 @@ impl crate::game::ServerGame<'_> {
                         level: lp.common.lv.dim(),
                         event: "minecraft:block_change",
                         at: pos.map(|c| f64::from(c) + 0.5),
-                        context: sunrise_level::sculk::Context {
-                            affected_state: Some(new),
-                            ..Default::default()
-                        },
+                        context,
                         cause: None,
                         player: None,
                     },

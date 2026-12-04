@@ -391,12 +391,14 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let dim = lp.common.lv.dim().id();
-        let resident = self.server.lan.as_ref().is_some_and(|host| {
-            host.hub
-                .guests
-                .iter()
-                .any(|g| g.uuid == uuid && g.placed_in(dim))
-        });
+        let resident = if lp.pl.lan_acting_uuid == Some(uuid) {
+            self.acting_in_level_in_place(lp)
+        } else if let Some(g) = self.native_player_holder(lp, uuid) {
+            g.placed && g.dimension == dim
+        } else {
+            use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
+            uuid == self.native_acting_id(lp)
+        };
         let posted = resident
             && self.native_as_player(lp, uuid, |game, lp| {
                 game.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
