@@ -205,8 +205,8 @@ impl crate::game::ClientGame<'_> {
         entry: RemoteDimensionEntry,
         reason: sunrise_client_render::level_loading::Reason,
     ) {
-        // The replacement player starts with its inventory menu, even if the
-        // server switched levels without closing the previous container.
+        // A capture's pin belongs to the level it pinned, not the next one; the replacement player starts with its inventory menu.
+        self.restore_render_clock_snap();
         self.remote_close_local();
         self.common.carried = None;
         self.common.craft_grid.fill(None);
@@ -1123,7 +1123,8 @@ impl crate::game::ClientGame<'_> {
             player_type: init.player_type,
             synced: vec![None; CREATIVE_SYNCED],
             decode_errors: 0,
-            clocks: HashMap::new(),
+            clocks: Default::default(),
+            clock_totals: Default::default(),
             default_clock: None,
             overworld_clock: None,
             clock_game_time: 0,

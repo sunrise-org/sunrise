@@ -503,54 +503,6 @@ impl Hub {
                 clocks: Vec::new(),
             }));
         }
-        // ServerClockManager.modifyClock: a day that jumped (`time set`, `time
-        // add`) or a new rate updates the overworld clock.
-        let (day, rate) = (self.overworld_day.unwrap_or(world.day_time), ctx.clock_rate);
-        let step = i64::from(rate.ceil() as i32).max(1);
-        if self.last_clock != i64::MIN
-            && ((day - self.last_clock).abs() > step || rate != self.last_rate)
-        {
-            let overworld = self
-                .sync
-                .id("minecraft:world_clock", "minecraft:overworld")
-                .unwrap_or(0);
-            self.broadcast_level(&C::SetTime(play::SetTime {
-                game_time: world.game_time,
-                clocks: vec![play::ClockState {
-                    clock: overworld,
-                    total_ticks: day,
-                    partial_tick: 0.0,
-                    rate,
-                }],
-            }));
-        }
-        self.last_clock = day;
-        self.last_rate = rate;
-        // The same for the clock the level follows when it is not the Overworld's: a jump
-        // (`time set` in the level) or a new rate reaches its players at once.
-        match self.level_clock.clone() {
-            Some((name, level_rate)) => {
-                let total = world.day_time;
-                let (last_total, last_rate) = self.last_level_clock;
-                let step = i64::from(level_rate.ceil() as i32).max(1);
-                if last_total != i64::MIN
-                    && ((total - last_total).abs() > step || level_rate != last_rate)
-                    && let Some(clock) = self.sync.id("minecraft:world_clock", &name)
-                {
-                    self.broadcast_level(&C::SetTime(play::SetTime {
-                        game_time: world.game_time,
-                        clocks: vec![play::ClockState {
-                            clock,
-                            total_ticks: total,
-                            partial_tick: 0.0,
-                            rate: level_rate,
-                        }],
-                    }));
-                }
-                self.last_level_clock = (total, level_rate);
-            }
-            None => self.last_level_clock = (i64::MIN, 0.0),
-        }
         self.sync_ticking(ctx.tick_rate, ctx.tick_frozen, ctx.tick_steps);
         let state = weather::state(world, &self.config.dimension);
         weather::send_updates(Some(self.weather), state, |packet| {

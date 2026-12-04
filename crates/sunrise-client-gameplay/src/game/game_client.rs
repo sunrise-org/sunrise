@@ -365,6 +365,10 @@ impl crate::game::ClientGame<'_> {
         )>,
         out: &mut Vec<Vertex>,
     ) {
+        // A still capture's frame omits the live particles; their state stays untouched.
+        if self.client.render_clock_snap.is_some() {
+            return;
+        }
         self.apply_mod_particle_clear();
         // The packs' GPU particle records draw here too (a type without a shader the
         // renderer draws), and aren't in the native count.
@@ -2169,6 +2173,8 @@ impl crate::game::ClientGame<'_> {
                     if let Some(result) = &finished
                         && let Some(reply) = self.client.pending_screenshot.0.take()
                     {
+                        // The screenshot the control command asked for is the capture's end.
+                        self.restore_render_clock_snap();
                         let _ = reply.send(
                             match result {
                                 Ok([w, h]) => {
@@ -4297,7 +4303,7 @@ impl crate::game::ClientGame<'_> {
                 post_blend.accumulate(weight, post_of(b));
             }
         }
-        let (rain, thunder) = self.weather_levels(alpha as f32);
+        let (rain, thunder) = self.frame_weather(alpha as f32);
         // What the packs' attribute expressions read (only a pack's stack has any).
         let mut polytone_frame = None;
         if self.client.client_pack.environments.is_some()
@@ -4364,10 +4370,10 @@ impl crate::game::ClientGame<'_> {
             polytone_frame = Some(&frame);
         }
         let sample_clock = |clock: &str| {
-            self.client.remote.as_ref().map_or_else(
-                || self.common.command_clock_time(clock),
-                |remote| remote.named_clock_time(clock),
-            )
+            self.client
+                .remote
+                .as_ref()
+                .map_or(0, |remote| remote.named_clock_time(clock))
         };
         let mut sky = environment.sample_with_clock(
             &sunrise_level::environment::Sample {
