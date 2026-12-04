@@ -936,13 +936,13 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let hero_guest = {
-                let level = lp.lv.hub_level();
                 let players = crate::game::server_side::players::ServerPlayersRef::new(
                     &self.server.players,
                     &lp.common.pl,
                     &lp.pl,
                 );
                 self.server.lan.as_ref().and_then(|host| {
+                    let level = lp.lv.hub_level();
                     host.hub.guests.iter().enumerate().find_map(|(i, g)| {
                         let g = sunrise_sim::lan::GuestRead::of(g, &players)?;
                         (g.uuid == uuid

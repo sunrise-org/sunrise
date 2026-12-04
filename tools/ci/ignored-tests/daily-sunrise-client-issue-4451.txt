@@ -804,7 +804,9 @@ sunrise-gameplay game::server_side::lan::tests::datapack_damage_world_open_repla
 sunrise-gameplay game::server_side::lan::tests::datapack_damage_world_open_reuses_the_no_pack_preload lib daily resources
 sunrise-gameplay game::server_side::lan::tests::enderman_target_flags_are_tracked_and_cleared lib daily resources
 sunrise-gameplay game::server_side::lan::tests::losing_the_host_still_closes_the_player_session lib daily resources
+sunrise-gameplay game::server_side::lan::tests::ordinary_world_tick_without_lan_hub_does_not_panic lib daily resources
 sunrise-gameplay game::server_side::lan::tests::server_chat_replies_reach_the_sender_alone lib daily resources
+sunrise-gameplay game::server_side::lan::tests::tick_lan_host_loss_restores_lan_states_and_skips_post_sync lib daily resources
 sunrise-gameplay game::server_side::lan_actions_server::turns::tests::a_setup_fault_in_a_nested_turn_leaves_the_outer_turn_whole lib daily resources
 sunrise-gameplay game::server_side::lan_actions_server::turns::tests::a_setup_fault_on_a_fresh_body_leaves_the_row_without_one lib daily resources
 sunrise-gameplay game::server_side::lan_actions_server::turns::tests::an_action_fault_outranks_a_post_exit_fault_and_leaves_no_sounds_queued lib daily resources
@@ -2469,6 +2471,7 @@ sunrise-client cut_layout::game::server_side::view_pass::tests::a_withdrawn_last
 sunrise-client cut_layout::game::server_side::view_pass::tests::an_entity_in_a_loaded_viewed_area_is_added_and_stands_still lib daily resources
 sunrise-client cut_layout::game::server_side::view_pass::tests::an_entity_in_a_ticking_viewed_area_is_added_moved_and_removed_wrapped lib daily resources
 sunrise-client cut_layout::game::server_side::view_pass::tests::clock_changes_reach_the_viewer_of_a_level_nobody_is_in lib daily resources
+sunrise-client cut_layout::game::server_side::view_pass::tests::non_overworld_clock_changes_reach_view_only_end lib daily resources
 sunrise-client cut_layout::game::client_side::viewed_worlds::switch::tests::a_block_replacing_a_viewed_block_entity_takes_its_data lib daily resources
 sunrise-client cut_layout::game::client_side::viewed_worlds::switch::tests::a_chest_placed_in_a_viewed_column_keeps_its_data_through_the_travel lib daily resources
 sunrise-client cut_layout::game::client_side::viewed_worlds::switch::tests::a_death_or_an_end_exit_into_a_viewed_level_reloads lib daily resources

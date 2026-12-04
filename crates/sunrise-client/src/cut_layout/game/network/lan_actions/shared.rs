@@ -190,7 +190,7 @@ pub(in crate::game) mod swing_echo_tests {
             assert_eq!(swings_back(), 0, "a placement is not swung back");
             // The swing ends before the next use can start one.
             for _ in 0..8 {
-                game.lan_swings(lp.lv.hub_level());
+                game.lan_swings(lp);
             }
             game.server.players.get_mut(player).unwrap().common.selected = 1;
             // BedBlock.useWithoutItem: SUCCESS_SERVER, the server's swing only.

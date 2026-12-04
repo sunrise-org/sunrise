@@ -751,6 +751,105 @@ pub(crate) mod tests {
             assert!(told[0].iter().any(|&(_, rate)| rate == 0.0), "{told:?}");
         });
     }
+    /// A `Loaded`-only view of the End receives `time of minecraft:the_end` updates from the Overworld even when the End is never ticked.
+    #[test]
+    #[ignore = "daily"]
+    fn non_overworld_clock_changes_reach_view_only_end() {
+        use sunrise_protocol::{
+            buf::Reader,
+            viewed_levels::{CHANNEL, Message, REVISION_3, ScopedPacket},
+        };
+        use sunrise_sim::lan::viewed_levels::areas::{ChunkArea, ChunkAreaMode};
+        let drain_end = |rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>| {
+            let mut opened = false;
+            let mut clocks: Vec<Vec<(i64, f32)>> = Vec::new();
+            for body in rx.try_iter().flat_map(|o| match o {
+                sunrise_sim::lan::Out::Packet(body) => vec![body],
+                sunrise_sim::lan::Out::Packets(bodies) => bodies,
+                sunrise_sim::lan::Out::Disconnect(_) => Vec::new(),
+            }) {
+                let mut r = Reader::new(&body);
+                let id = r.varint().unwrap();
+                let Ok(C::CustomPayload(p)) = C::decode(id, r.rest()) else {
+                    continue;
+                };
+                if p.channel != CHANNEL {
+                    continue;
+                }
+                match Message::decode_in(&p.data, REVISION_3).unwrap() {
+                    Message::Open { level, .. } => opened |= level == Index(1),
+                    Message::Run {
+                        level: Index(1),
+                        packets,
+                    } => {
+                        for packet in packets {
+                            let ScopedPacket::Play(id, body) = packet else {
+                                continue;
+                            };
+                            if let Ok(C::SetTime(t)) = C::decode(id, body)
+                                && !t.clocks.is_empty()
+                            {
+                                clocks.push(
+                                    t.clocks.iter().map(|c| (c.total_ticks, c.rate)).collect(),
+                                );
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (opened, clocks)
+        };
+        let mut resources = None;
+        let root = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
+        let home = std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
+            .join("view-end-clocks");
+        let _ = std::fs::remove_dir_all(&home);
+        let mut game = open_game(&mut resources, &root, &home);
+        game.with_turn(|game, lp| {
+            let rx = host_a_viewer(game, lp);
+            let area = ChunkArea {
+                level: Dim::End.id().into(),
+                center: (40, 40),
+                radius: 1,
+                mode: ChunkAreaMode::Loaded,
+            };
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .set_viewed_areas(2, "test:portal", vec![area])
+                .unwrap();
+            let mut opened = false;
+            let deadline = Instant::now() + Duration::from_secs(120);
+            while !opened && Instant::now() < deadline {
+                game.tick_server(lp, false).unwrap();
+                assert!(!game.levels_to_tick(lp).contains(&Dim::End));
+                opened |= drain_end(&rx).0;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(opened, "the End view opened");
+            let _ = drain_end(&rx);
+            game.set_allow_commands(true);
+            game.set_root_dim(lp, Dim::Overworld).unwrap();
+            assert!(game.run_command(lp, "time of minecraft:the_end set 4321"));
+            game.tick_server(lp, false).unwrap();
+            let told = drain_end(&rx).1;
+            assert_eq!(told.len(), 1, "{told:?}");
+            assert!(
+                told[0]
+                    .iter()
+                    .any(|&(total, rate)| (4321..=4322).contains(&total) && rate == 1.0),
+                "{told:?}"
+            );
+            assert!(game.run_command(lp, "time of minecraft:the_end rate 2"));
+            game.tick_server(lp, false).unwrap();
+            let told = drain_end(&rx).1;
+            assert_eq!(told.len(), 1, "{told:?}");
+            assert!(told[0].iter().any(|&(_, rate)| rate == 2.0), "{told:?}");
+        });
+    }
     /// A mod's sound in the Nether, a level nobody is in, reaches the viewer whose client holds
     /// its chunk, wrapped, through `tick_server` (#3983).
     #[test]

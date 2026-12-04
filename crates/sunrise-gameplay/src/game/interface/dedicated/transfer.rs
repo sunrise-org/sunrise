@@ -211,8 +211,7 @@ impl crate::game::ServerGame<'_> {
             Ok(v) => v,
             Err(e) => return json!({ "error": format!("the request is not JSON: {e}") }),
         };
-        // The held player's level, which a recentring import asks readiness against: the turn's
-        // level, or the parked one it is held in.
+        // Readiness runs against the held player's level, either the turn's or its parked home.
         let Some(hub) = self.server.lan.as_ref().map(|host| &host.hub) else {
             return json!({ "error": "the server is not open to players" });
         };

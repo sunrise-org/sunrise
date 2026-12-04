@@ -599,8 +599,9 @@ impl ServerGame<'_> {
             &lp.pl,
         );
         let players = &players;
-        let level = lp.lv.hub_level();
+        let lv = &lp.lv;
         let guests = self.server.lan.iter().flat_map(move |h| {
+            let level = lv.hub_level();
             h.hub
                 .guests
                 .iter()

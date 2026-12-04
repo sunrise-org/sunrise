@@ -2218,11 +2218,7 @@ impl crate::game::ServerGame<'_> {
         let mut record =
             new_level_record(dim, clock, world, streaming, locator, save, seed, border);
         if let Some(host) = self.server.lan.as_mut() {
-            let id = host
-                .hub
-                .register_level(sunrise_core::level_key::LevelKey::from_interned_id(
-                    dim.id(),
-                ));
+            let id = Self::hub_register_level(&mut host.hub, &self.common.ui.clocks, dim, clock);
             record.server.set_hub_level(Some(id));
         }
         Ok(record)

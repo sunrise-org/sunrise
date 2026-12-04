@@ -13,7 +13,7 @@ pub(in crate::game) use sunrise_gameplay::lan::mob_players::{
 use sunrise_gameplay_common::lan::mob_players::GuestViews;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::{
-    lan::{GuestRead, PlayerBodies, PlayerProgress, PlayerRecords},
+    lan::{GuestRead, PlayerBodies, PlayerRecords},
     mobs::{MobEvent, PlayerView, Who},
     projectiles::{Hit, Projectile},
 };
@@ -480,16 +480,17 @@ impl ServerGame<'_> {
     /// (`Entity.isIgnoringBlockTriggers`).
     pub(in crate::game) fn lan_block_trigger_boxes(
         &self,
-        level: sunrise_sim::lan::hub::levels::HubLevelId,
-        players: &impl PlayerProgress,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> Vec<([f64; 3], [f64; 3])> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
+        let level = lp.lv.hub_level();
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         host.hub
             .guests
             .simulation_iter()
-            .filter_map(|g| GuestRead::of(g, players))
+            .filter_map(|g| GuestRead::of(g, &players))
             .filter(|g| host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.spectator())
             .map(|g| {
                 let b = g.bounds();
@@ -501,18 +502,19 @@ impl ServerGame<'_> {
     /// The same guests' cast fishing hooks, for `GameLevel::trigger_projectiles`.
     pub(in crate::game::server_side) fn lan_hook_triggers(
         &self,
-        level: sunrise_sim::lan::hub::levels::HubLevelId,
+        lp: &crate::game::server_side::ServerTurn,
         out: &mut Vec<(Aabb, bool)>,
-        players: &impl PlayerProgress,
     ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let level = lp.lv.hub_level();
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         out.extend(
             host.hub
                 .guests
                 .simulation_iter()
-                .filter_map(|g| GuestRead::of(g, players))
+                .filter_map(|g| GuestRead::of(g, &players))
                 .filter(|g| {
                     host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.spectator()
                 })
@@ -525,16 +527,17 @@ impl ServerGame<'_> {
     /// blocks that also ask that (`BigDripleafBlock.canEntityTilt`).
     pub(in crate::game::server_side) fn lan_guest_feet(
         &self,
-        level: sunrise_sim::lan::hub::levels::HubLevelId,
-        players: &impl PlayerProgress,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> Vec<([f64; 3], bool)> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
+        let level = lp.lv.hub_level();
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         host.hub
             .guests
             .iter()
-            .filter_map(|g| GuestRead::of(g, players))
+            .filter_map(|g| GuestRead::of(g, &players))
             .filter(|g| host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.spectator())
             .map(|g| (g.position(), g.body.body.on_ground()))
             .collect()

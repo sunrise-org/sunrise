@@ -254,8 +254,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        let level = lp.lv.hub_level();
         let Some(dead) = self.server.lan.as_ref().and_then(|host| {
+            let level = lp.lv.hub_level();
             let g = host.hub.guest(conn).filter(|g| host.hub.here(level, g))?;
             let dead = self.command_guest_read(lp, conn)?.body.death.dead;
             let close = (dead

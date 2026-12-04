@@ -37,14 +37,7 @@ impl crate::game::ServerGame<'_> {
         // and the arrows (the mobs and other entities are added in `with_level`
         // below).
         scratch.inside.clear();
-        let guests = self.lan_block_trigger_boxes(
-            lp.lv.hub_level(),
-            &crate::game::server_side::players::ServerPlayersRef::new(
-                &self.server.players,
-                &lp.common.pl,
-                &lp.pl,
-            ),
-        );
+        let guests = self.lan_block_trigger_boxes(lp);
         let boxes = lp
             .common
             .pl
@@ -120,16 +113,9 @@ impl crate::game::ServerGame<'_> {
                 )
             })
             .chain(
-                self.lan_guest_feet(
-                    lp.lv.hub_level(),
-                    &crate::game::server_side::players::ServerPlayersRef::new(
-                        &self.server.players,
-                        &lp.common.pl,
-                        &lp.pl,
-                    ),
-                )
-                .into_iter()
-                .map(|(at, on_ground)| (at, on_ground, 0.3)),
+                self.lan_guest_feet(lp)
+                    .into_iter()
+                    .map(|(at, on_ground)| (at, on_ground, 0.3)),
             );
         for (at, on_ground, w) in feet {
             let y = (at[1] + 1e-7).floor() as i32;

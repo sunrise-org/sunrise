@@ -33,14 +33,18 @@ impl ServerGame<'_> {
             return Err(EntityReadError::Unavailable);
         }
         let id = entity.id() as i32;
-        let level = lp.lv.hub_level();
         Ok(self
             .server
             .lan
             .iter()
-            .flat_map(|h| h.hub.guests.iter().map(move |g| (&h.hub, g)))
-            .filter(|(hub, g)| hub.here(level, g) && g.entity_id != id && g.tracker.is_tracking(id))
-            .filter_map(|(_, g)| self.player(lp, g.uuid))
+            .flat_map(|h| {
+                let level = lp.lv.hub_level();
+                h.hub.guests.iter().map(move |g| (&h.hub, level, g))
+            })
+            .filter(|(hub, level, g)| {
+                hub.here(*level, g) && g.entity_id != id && g.tracker.is_tracking(id)
+            })
+            .filter_map(|(_, _, g)| self.player(lp, g.uuid))
             .try_for_each(visit))
     }
 

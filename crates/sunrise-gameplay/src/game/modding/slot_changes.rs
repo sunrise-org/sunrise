@@ -611,7 +611,7 @@ impl crate::game::ServerGame<'_> {
                     return;
                 };
                 let items = entity.items.clone();
-                self.record_block_slot_changed_seen(lp.lv.hub_level(), pos, &items);
+                self.record_block_slot_changed_seen(lp, pos, &items);
             }
         }
     }
@@ -639,7 +639,7 @@ impl crate::game::ServerGame<'_> {
 
     fn record_block_slot_changed_seen(
         &mut self,
-        level: sunrise_sim::lan::hub::levels::HubLevelId,
+        lp: &crate::game::server_side::ServerTurn,
         pos: Pos,
         items: &[Option<ItemStack>],
     ) {
@@ -648,6 +648,7 @@ impl crate::game::ServerGame<'_> {
             .lan
             .as_ref()
             .map(|host| {
+                let level = lp.lv.hub_level();
                 host.hub
                     .guests
                     .block_mod_menu_viewers(pos)
@@ -754,8 +755,8 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let level = lp.lv.hub_level();
         let viewers = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
+            let level = lp.lv.hub_level();
             listening_block_menu_viewers(&host.hub.guests, |g| host.hub.here(level, g), pos)
         });
         let Some(rep) = viewers
@@ -777,7 +778,7 @@ impl crate::game::ServerGame<'_> {
                 Some(fallback) => resized_items(&fallback, rep.layout.slots),
                 None if !rep.sent.is_empty() => resized_items(&rep.sent, rep.layout.slots),
                 None => {
-                    self.record_block_slot_changed_seen(lp.lv.hub_level(), pos, &after);
+                    self.record_block_slot_changed_seen(lp, pos, &after);
                     return;
                 }
             },

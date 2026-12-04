@@ -135,7 +135,7 @@ impl Hub {
         let now = self.ticks;
         let cap = self.viewed.caps.for_client(answer).loaded_per_player as usize;
         let watches = &mut self.chunk_watches;
-        let mut held = Vec::new();
+        let waiting = &mut self.levels[level.index()].held;
         let active = self.viewed.active.clone();
         self.guests.update(i, |g| {
             let released = g.viewed.own.due(now);
@@ -178,17 +178,15 @@ impl Hub {
                     Some(Readiness::Ready | Readiness::Loaded) => {
                         g.pending_chunks.insert(&pack(key));
                     }
-                    Some(Readiness::Held) => held.push(key),
+                    Some(Readiness::Held) => {
+                        waiting.entry(key).or_insert(Readiness::Held);
+                    }
                     Some(Readiness::NotYet) => {}
                     None => g.recheck_chunks.push(key),
                 }
             }
             g.viewed.recount(&active);
         });
-        let waiting = self.held_mut(level);
-        for key in held {
-            waiting.entry(key).or_insert(Readiness::Held);
-        }
     }
 }
 

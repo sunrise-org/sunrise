@@ -445,14 +445,20 @@ impl crate::game::ServerGame<'_> {
             .install_attachment_codec_context(codec_context);
         hub.flat_world = self.common.world_flat;
         hub.debug_world = self.server.world_debug;
-        let turn_row = hub.register_level(sunrise_core::level_key::LevelKey::from_interned_id(
-            lp.common.lv.dim().id(),
-        ));
+        let turn_row = Self::hub_register_level(
+            &mut hub,
+            &self.common.ui.clocks,
+            lp.common.lv.dim(),
+            lp.common.lv.clock(),
+        );
         lp.lv.set_hub_level(Some(turn_row));
         for (dim, record) in self.server.levels.0.iter_home_mut() {
-            let row = hub.register_level(sunrise_core::level_key::LevelKey::from_interned_id(
-                dim.id(),
-            ));
+            let row = Self::hub_register_level(
+                &mut hub,
+                &self.common.ui.clocks,
+                dim,
+                record.common.clock(),
+            );
             record.server.set_hub_level(Some(row));
         }
         let port = hub.lan.port;
@@ -2548,21 +2554,22 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let level = lp.lv.hub_level();
-        let Some(next) = self
-            .server
-            .lan
-            .as_ref()
-            .filter(|host| host.hub.guests.iter().any(|g| host.hub.watches(level, g)))
-            .and_then(|host| host.states_next_entity)
-        else {
+        let Some((level, next)) = self.server.lan.as_ref().and_then(|host| {
+            let level = lp.lv.hub_level();
+            host.hub
+                .guests
+                .iter()
+                .any(|g| host.hub.watches(level, g))
+                .then_some(host.states_next_entity?)
+                .map(|next| (level, next))
+        }) else {
             return;
         };
         self.lan_assign_ids(lp);
         if self.server.next_entity != next {
             let mut states = States::default();
             self.lan_entities(lp, &mut states, false, next, None);
-            self.lan_hook_states(level, &mut states);
+            self.lan_hook_states(lp, &mut states);
             self.lan_entity_uuids(lp, &mut states);
             if let Some(host) = self.server.lan.as_mut() {
                 host.hub.note_joined(
@@ -2684,12 +2691,12 @@ impl crate::game::ServerGame<'_> {
             else {
                 return;
             };
-            self.with_lan_states(lp, |this, lp, states| {
+            if !self.with_lan_states(lp, |this, lp, states| {
                 let level = lp.lv.hub_level();
                 if has_guests {
                     this.lan_assign_ids(lp);
                     let Some(host) = this.server.lan.as_mut() else {
-                        return;
+                        return false;
                     };
                     let players =
                         ServerPlayersRef::new(&this.server.players, &lp.common.pl, &lp.pl);
@@ -2712,7 +2719,7 @@ impl crate::game::ServerGame<'_> {
                     let mut riding = std::mem::take(&mut host.hub.riding);
                     this.lan_riding(lp, &guests, &mut riding);
                     let Some(host) = this.server.lan.as_mut() else {
-                        return;
+                        return false;
                     };
                     host.hub.riding = riding;
                     // Idle states are kept only when the players' moves are in:
@@ -2743,17 +2750,17 @@ impl crate::game::ServerGame<'_> {
                         if let Some(kept) = kept {
                             kept.finish();
                         }
-                        this.lan_hook_states(level, states);
+                        this.lan_hook_states(lp, states);
                         this.lan_entity_uuids(lp, states);
                     });
                     let Some(host) = this.server.lan.as_mut() else {
-                        return;
+                        return false;
                     };
                     host.idle_states = idle_states;
                     host.states_next_entity = Some(this.server.next_entity);
                 } else {
                     let Some(host) = this.server.lan.as_mut() else {
-                        return;
+                        return false;
                     };
                     host.states_next_entity = None;
                     states.clear();
@@ -2772,7 +2779,7 @@ impl crate::game::ServerGame<'_> {
                 // The step command reaches clients before the events its tick
                 // generated, as ServerTickRateManager.updateStepTicks does.
                 let Some(host) = this.server.lan.as_mut() else {
-                    return;
+                    return false;
                 };
                 host.hub.sync_ticking(
                     this.common.clock.rate(),
@@ -2791,7 +2798,7 @@ impl crate::game::ServerGame<'_> {
                 let entities = states.as_slice();
                 this.lan_prepare_captured_sounds(level, entities);
                 let Some(host) = this.server.lan.as_mut() else {
-                    return;
+                    return false;
                 };
                 // An entity that left the level since the last tick (a snowball
                 // that hit) is dropped by the tracker below: its event goes out
@@ -2820,7 +2827,7 @@ impl crate::game::ServerGame<'_> {
                 let (events, last) = {
                     let clock_rate = this.network_clock_rate();
                     let Some(host) = this.server.lan.as_mut() else {
-                        return;
+                        return false;
                     };
                     host.hub.move_solids = solids;
                     let mut ctx = TickCtx {
@@ -2931,8 +2938,12 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 this.wake_woken_guests(lp);
+                #[cfg(test)]
+                if DROP_LAN_IN_TICK.with(|drop_once| drop_once.replace(false)) {
+                    let _ = this.server.lan.take();
+                }
                 let Some(host) = this.server.lan.take() else {
-                    return;
+                    return false;
                 };
                 let processed = sunrise_level::spans::time("lan_process_events", || {
                     crate::rng_count::in_consumer(crate::rng_count::Consumer::LanEvents, || {
@@ -2940,10 +2951,13 @@ impl crate::game::ServerGame<'_> {
                     })
                 });
                 let Some(back) = processed else {
-                    return;
+                    return false;
                 };
                 this.server.lan = Some(back);
-            });
+                true
+            }) {
+                return;
+            }
         }
         if self
             .server
@@ -2986,7 +3000,7 @@ impl crate::game::ServerGame<'_> {
             self.flush_guest_connection_effects(lp);
             self.lan_stuck(lp, paused);
             self.tick_server_travel(lp);
-            self.lan_swings(lp.lv.hub_level());
+            self.lan_swings(lp);
             self.lan_update_streaming(lp);
             self.lan_guest_poses(lp);
             self.lan_update_waypoints(lp);
@@ -3251,7 +3265,7 @@ impl crate::game::ServerGame<'_> {
                 let entities = if elsewhere {
                     // A dedicated server has no host player.
                     game.lan_entities(lp, &mut theirs, false, 0, None);
-                    game.lan_hook_states(lp.lv.hub_level(), &mut theirs);
+                    game.lan_hook_states(lp, &mut theirs);
                     game.lan_entity_uuids(lp, &mut theirs);
                     theirs.as_slice()
                 } else {
@@ -3932,14 +3946,20 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         mut hub: Hub,
     ) {
-        let turn_id = hub.register_level(sunrise_core::level_key::LevelKey::from_interned_id(
-            lp.common.lv.dim().id(),
-        ));
+        let turn_id = Self::hub_register_level(
+            &mut hub,
+            &self.common.ui.clocks,
+            lp.common.lv.dim(),
+            lp.common.lv.clock(),
+        );
         lp.lv.set_hub_level(Some(turn_id));
         for (dim, record) in self.server.levels.0.iter_home_mut() {
-            let id = hub.register_level(sunrise_core::level_key::LevelKey::from_interned_id(
-                dim.id(),
-            ));
+            let id = Self::hub_register_level(
+                &mut hub,
+                &self.common.ui.clocks,
+                dim,
+                record.common.clock(),
+            );
             record.server.set_hub_level(Some(id));
         }
         self.server.lan = Some(LanHost::for_test(hub));
@@ -3976,6 +3996,11 @@ impl LanHost {
             idle_states: Default::default(),
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static DROP_LAN_IN_TICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
@@ -5736,6 +5761,64 @@ pub(in crate::game) mod tests {
                     assert_eq!(game.server.players.home(key), Home::Gone);
                 }
                 assert_eq!(game.server.players.live_count(), 0);
+            });
+        });
+    }
+
+    /// Running an ordinary world tick and shared guest queries with no LAN hub never panics.
+    #[test]
+    #[ignore = "daily"]
+    fn ordinary_world_tick_without_lan_hub_does_not_panic() {
+        use crate::game::native_entity_refs::tests::with_game;
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                assert!(game.server.lan.is_none());
+                assert!(lp.lv.hub_level.is_none());
+                game.rebuild_chunk_tickets(lp, false);
+                assert!(game.lan_block_trigger_boxes(lp).is_empty());
+                assert!(game.lan_guest_feet(lp).is_empty());
+                game.refresh_hook_targets(lp);
+                assert_eq!(game.fishing_hooks_here(lp).count(), 0);
+                game.tick_world(lp, true).unwrap();
+            });
+        });
+    }
+
+    /// Losing the hub inside `tick_lan` restores `lan_states` and exits before post-sync effect flushes.
+    #[test]
+    #[ignore = "daily"]
+    fn tick_lan_host_loss_restores_lan_states_and_skips_post_sync() {
+        use sunrise_core::geometry::Vec3;
+        use sunrise_sim::lan::server_effects::ServerExplosion;
+        super::super::native_guest_turn_tests::with_resident_guests(|game| {
+            game.with_turn(|game, lp| {
+                let id = game.take_entity_id();
+                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+                    id,
+                    kind,
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                ));
+                game.server.pending_explosions.push(ServerExplosion {
+                    center: [0.5, 64.0, 0.5],
+                    small: false,
+                    radius: 4.0,
+                    block_count: 0,
+                    pushed: Vec::new(),
+                    effects: Default::default(),
+                });
+                game.server.level_pass.packets_drained = true;
+                super::DROP_LAN_IN_TICK.with(|drop_once| drop_once.set(true));
+                game.tick_lan(lp, false);
+                assert!(game.server.lan.is_none());
+                let ids: Vec<i32> = lp.lv.lan_states.as_slice().iter().map(|e| e.id).collect();
+                assert!(
+                    ids.contains(&(id as i32)),
+                    "expected mob id {id} in restored lan_states, got {ids:?} (mobs={})",
+                    lp.common.lv.entities.mobs.len()
+                );
+                assert_eq!(game.server.pending_explosions.len(), 1);
             });
         });
     }

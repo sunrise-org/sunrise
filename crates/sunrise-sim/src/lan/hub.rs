@@ -1127,14 +1127,6 @@ impl Hub {
         &self.levels[id.index()]
     }
 
-    pub fn level_mut(&mut self, id: HubLevelId) -> &mut levels::HubLevel {
-        &mut self.levels[id.index()]
-    }
-
-    pub(in crate::lan) fn held_mut(&mut self, id: HubLevelId) -> &mut Waiters {
-        &mut self.levels[id.index()].held
-    }
-
     /// The clock `level` follows (`None`: the Overworld's), by `minecraft:world_clock` name.
     pub fn set_level_clock(&mut self, level: HubLevelId, clock: Option<&str>) {
         self.levels[level.index()].clock =

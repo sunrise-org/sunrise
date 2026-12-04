@@ -235,10 +235,11 @@ impl crate::game::ServerGame<'_> {
     }
     /// The tick's arm swings for the players around (each guest's to everyone
     /// else), and `LivingEntity.updateSwingTime` for the guests' bodies here.
-    pub fn lan_swings(&mut self, level: sunrise_sim::lan::hub::levels::HubLevelId) {
+    pub fn lan_swings(&mut self, lp: &crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        let level = lp.lv.hub_level();
         let rows: Vec<_> = host.hub.guests.iter().map(|g| (g.player, g.conn)).collect();
         for (key, conn) in rows {
             let Some(play) = self.server.players.get_mut(key) else {

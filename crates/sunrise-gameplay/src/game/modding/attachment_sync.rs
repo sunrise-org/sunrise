@@ -179,10 +179,9 @@ impl ServerGame<'_> {
         }
         // A landed block entity is a new holder: what its clients held of it
         // went with their moving piston's copy.
-        let level = lp.lv.hub_level();
         for holder in landings {
             let senders = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
-                host.hub.attachment_recipients(level, holder)
+                host.hub.attachment_recipients(lp.lv.hub_level(), holder)
             });
             if senders.is_empty() {
                 continue;
@@ -212,7 +211,10 @@ impl ServerGame<'_> {
                 .lan
                 .as_ref()
                 .into_iter()
-                .flat_map(|host| host.hub.attachment_recipient_rows(level, holder))
+                .flat_map(|host| {
+                    host.hub
+                        .attachment_recipient_rows(lp.lv.hub_level(), holder)
+                })
                 .map(|guest| (guest.uuid, guest.sender.clone()))
                 .collect();
             let Ok(map) =

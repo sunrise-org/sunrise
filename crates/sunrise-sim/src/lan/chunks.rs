@@ -2976,14 +2976,11 @@ mod tests {
                 (false, true, true, true),
             ]),
         ));
-        let mut overworld_chunk = Chunk::empty(0, 0);
-        overworld_chunk.set(2, 70, 3, 1);
-        let mut nether_chunk = Chunk::empty(0, 0);
-        nether_chunk.set(2, 120, 3, 1);
-        let mut world_ow = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
-        world_ow.chunks.insert((0, 0), Arc::new(overworld_chunk));
-        let mut world_ne = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
-        world_ne.chunks.insert((0, 0), Arc::new(nether_chunk));
+        let mut chunk = Chunk::empty(0, 0);
+        chunk.set(2, 70, 3, 1);
+        chunk.set(2, 120, 3, 1);
+        let mut world = crate::world::World::new(sunrise_world::registry::BlockStateId(0), 0);
+        world.chunks.insert((0, 0), Arc::new(chunk));
 
         let mut shared = encoder();
         shared.tables = Some(tables.clone());
@@ -2993,23 +2990,23 @@ mod tests {
         solo_ne.tables = Some(tables);
 
         let want_ow = solo_ow
-            .body_in(LevelShape::OVERWORLD, &world_ow.chunks[&(0, 0)], &world_ow)
+            .body_in(LevelShape::OVERWORLD, &world.chunks[&(0, 0)], &world)
             .unwrap();
         let want_ne = solo_ne
-            .body_in(LevelShape::NETHER, &world_ne.chunks[&(0, 0)], &world_ne)
+            .body_in(LevelShape::NETHER, &world.chunks[&(0, 0)], &world)
             .unwrap();
         assert_ne!(want_ow, want_ne);
 
         for _ in 0..3 {
             assert_eq!(
                 shared
-                    .body_in(LevelShape::OVERWORLD, &world_ow.chunks[&(0, 0)], &world_ow)
+                    .body_in(LevelShape::OVERWORLD, &world.chunks[&(0, 0)], &world)
                     .unwrap(),
                 want_ow
             );
             assert_eq!(
                 shared
-                    .body_in(LevelShape::NETHER, &world_ne.chunks[&(0, 0)], &world_ne)
+                    .body_in(LevelShape::NETHER, &world.chunks[&(0, 0)], &world)
                     .unwrap(),
                 want_ne
             );

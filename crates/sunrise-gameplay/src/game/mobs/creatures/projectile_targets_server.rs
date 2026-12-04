@@ -291,9 +291,9 @@ impl<'r> crate::game::ServerGame<'r> {
                     &lp.common.pl,
                     &lp.pl,
                 );
-                let level = lp.lv.hub_level();
-                if let Some(host) = self.server.lan.as_ref()
-                    && let Some(g) = host
+                if let Some(host) = self.server.lan.as_ref() {
+                    let level = lp.lv.hub_level();
+                    if let Some(g) = host
                         .hub
                         .guests
                         .iter()
@@ -305,8 +305,9 @@ impl<'r> crate::game::ServerGame<'r> {
                                 && !g.body.death.dead
                                 && !g.spectator()
                         })
-                {
-                    return Some(g.bounds());
+                    {
+                        return Some(g.bounds());
+                    }
                 }
                 if let Some(c) = lp.common.lv.entities.crystals.iter().find(|c| c.id == id) {
                     return Some(c.bounds());

@@ -128,12 +128,11 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> sunrise_sim::lan::entity::States {
         let mut states = sunrise_sim::lan::entity::States::default();
-        let level = lp.lv.hub_level();
         if !self
             .server
             .lan
             .as_ref()
-            .is_some_and(|h| h.hub.viewed_here(level))
+            .is_some_and(|h| h.hub.viewed_here(lp.lv.hub_level()))
         {
             return states;
         }
@@ -147,7 +146,7 @@ impl crate::game::ServerGame<'_> {
             host.hub.riding = riding;
         }
         self.lan_entities(lp, &mut states, true, 0, None);
-        self.lan_hook_states(lp.lv.hub_level(), &mut states);
+        self.lan_hook_states(lp, &mut states);
         self.lan_entity_uuids(lp, &mut states);
         self.lan_syncs_looked(lp);
         states

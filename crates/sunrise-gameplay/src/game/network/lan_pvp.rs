@@ -158,11 +158,12 @@ impl crate::game::ServerGame<'_> {
     /// The player `id` that guest `conn` attacks, if it is one.
     pub(in crate::game::server_side) fn pvp_victim(
         &self,
-        level: sunrise_sim::lan::hub::levels::HubLevelId,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         id: i32,
     ) -> Option<Victim> {
         let host = self.server.lan.as_ref()?;
+        let level = lp.lv.hub_level();
         host.hub
             .guests
             .iter()

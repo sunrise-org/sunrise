@@ -289,7 +289,7 @@ impl crate::game::ServerGame<'_> {
         if self.cannot_attack(lp, id) {
             return Ok(Struck::Stopped);
         }
-        if let Some(victim) = self.pvp_victim(lp.lv.hub_level(), conn, id) {
+        if let Some(victim) = self.pvp_victim(lp, conn, id) {
             let Ok(Some(strike)) =
                 self.as_player_at(lp, gi, conn, |g, lp| g.pvp_strike(lp, id as u32))
             else {

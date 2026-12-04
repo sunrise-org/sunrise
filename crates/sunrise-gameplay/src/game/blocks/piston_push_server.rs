@@ -817,8 +817,8 @@ impl crate::game::ServerGame<'_> {
             &lp.common.pl,
             &lp.pl,
         );
-        let level = lp.lv.hub_level();
         let guests: Vec<MoveWho> = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
+            let level = lp.lv.hub_level();
             host.hub
                 .guests
                 .iter()
@@ -1193,13 +1193,15 @@ impl crate::game::ServerGame<'_> {
                     &lp.common.pl,
                     &lp.pl,
                 );
-                let level = lp.lv.hub_level();
                 let guests = self.server.lan.as_ref().into_iter().flat_map(|host| {
+                    let level = lp.lv.hub_level();
                     host.hub
                         .guests
                         .iter()
                         .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-                        .filter(|g| host.hub.here(level, g) && g.body.vehicle == Some(mob.core.id))
+                        .filter(move |g| {
+                            host.hub.here(level, g) && g.body.vehicle == Some(mob.core.id)
+                        })
                 });
                 let mut players = guests
                     .map(|g| (g.entity_id as u32, Target::Guest(g.conn)))

@@ -1,7 +1,24 @@
 use sunrise_gameplay::world_clock::WorldClock;
-use sunrise_gameplay_common::game::clocks::{ClockId, ClocksGameExt1 as _};
+use sunrise_gameplay_common::game::clocks::{ClockId, ClocksGameExt1 as _, WorldClocks};
 
 impl crate::game::ServerGame<'_> {
+    /// Registers `dim`'s hub row and binds its resolved clock so ticked and view-only levels share one owner.
+    pub(in crate::game) fn hub_register_level(
+        hub: &mut sunrise_sim::lan::hub::Hub,
+        clocks: &WorldClocks,
+        dim: sunrise_gameplay_common::game::Dim,
+        clock: ClockId,
+    ) -> sunrise_sim::lan::hub::levels::HubLevelId {
+        let id = hub.register_level(sunrise_core::level_key::LevelKey::from_interned_id(
+            dim.id(),
+        ));
+        hub.set_level_clock(
+            id,
+            (clock != ClockId::OVERWORLD).then(|| clocks.name(clock)),
+        );
+        id
+    }
+
     pub(in crate::game) fn server_sync_hub_clocks(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

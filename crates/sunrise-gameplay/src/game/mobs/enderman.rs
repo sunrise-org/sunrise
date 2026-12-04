@@ -285,18 +285,7 @@ impl ServerGame<'_> {
         });
         met || player
             .into_iter()
-            .chain(
-                self.lan_block_trigger_boxes(
-                    lp.lv.hub_level(),
-                    &crate::game::server_side::players::ServerPlayersRef::new(
-                        &self.server.players,
-                        &lp.common.pl,
-                        &lp.pl,
-                    ),
-                )
-                .into_iter()
-                .map(boxed),
-            )
+            .chain(self.lan_block_trigger_boxes(lp).into_iter().map(boxed))
             .chain(
                 lp.common
                     .lv

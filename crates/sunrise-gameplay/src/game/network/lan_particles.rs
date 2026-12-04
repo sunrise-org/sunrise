@@ -659,8 +659,7 @@ impl crate::game::ServerGame<'_> {
             )
         });
         if let Some(packet) = packet {
-            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-            self.send_explosion(lp.lv.hub_level(), packet, &pushed, &players);
+            self.send_explosion(lp, packet, &pushed);
         }
     }
 
@@ -704,12 +703,7 @@ impl crate::game::ServerGame<'_> {
             explosion_packet(&lan.hub, center, radius, block_count, &emitter, sound, &[])
         });
         if let Some(packet) = packet {
-            self.send_explosion(
-                lp.lv.hub_level(),
-                packet,
-                pushed,
-                &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
-            );
+            self.send_explosion(lp, packet, pushed);
         }
     }
 
@@ -717,18 +711,19 @@ impl crate::game::ServerGame<'_> {
     /// `pushed` holds for them.
     pub(in crate::game::server_side) fn send_explosion(
         &self,
-        level: HubLevelId,
+        lp: &crate::game::server_side::ServerTurn,
         mut packet: play::Explode,
         pushed: &[(u32, [f64; 3])],
-        players: &impl PlayerBodies,
     ) {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
+        let level = lp.lv.hub_level();
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let center = packet.center;
         let plain = C::Explode(packet.clone()).encode();
         for g in host.hub.guests.iter().filter(|g| host.hub.here(level, g)) {
-            let Some(position) = guest_at(players, g) else {
+            let Some(position) = guest_at(&players, g) else {
                 continue;
             };
             let d: f64 = (0..3).map(|k| (position[k] - center[k]).powi(2)).sum();
