@@ -954,7 +954,11 @@ mod source_scope_tests {
                         panic!("inner command boom");
                     });
                 }));
-                assert!(panicked.is_err());
+                let payload = panicked.expect_err("inner command must unwind");
+                assert_eq!(
+                    crate::game::dedicated::panic_message(payload.as_ref()),
+                    "inner command boom"
+                );
                 assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                 let restored = game
                     .server
