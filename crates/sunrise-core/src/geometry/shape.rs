@@ -1116,20 +1116,56 @@ mod tests {
             dense.intersects_aabb_at(Vec3::ZERO, eighth_z),
             Err(ShapeError::TooLarge)
         );
-        // Unoccupied grid padding whose translated endpoint overflows to +inf must match reference.
+        // Unoccupied grid padding whose translated endpoint overflows to +inf must reach fallback.
         let padded = VoxelShape::from_grid(
-            [vec![0.0, 1.0, f64::MAX], vec![0.0, 1.0], vec![0.0, 1.0]],
+            [vec![0.0, 1.0e295, f64::MAX], vec![0.0, 1.0], vec![0.0, 1.0]],
             &[true, false],
         )
         .unwrap();
         let big_offset = Vec3::new(1.0e308, 0.0, 0.0);
-        let probe = Aabb::new(
-            Vec3::new(1.0e308, 0.0, 0.0),
-            Vec3::new(1.0e308 + 1.0, 1.0, 1.0),
-        );
+        let probe = Aabb::new(Vec3::new(0.9e308, 0.0, 0.0), Vec3::new(1.1e308, 1.0, 1.0));
+        assert!(probe.max(Axis::X) - probe.min(Axis::X) >= COLLISION_EPSILON);
+        assert!((padded.min(Axis::X) + big_offset.x).is_finite());
+        assert!((padded.max(Axis::X) + big_offset.x).is_finite());
+        assert!(!(padded.coordinates(Axis::X).last().unwrap() + big_offset.x).is_finite());
+        assert_eq!(padded.intersects_aabb_at(big_offset, probe), Ok(true));
         assert_eq!(
             padded.intersects_aabb_at(big_offset, probe),
             reference(&padded, big_offset, probe)
+        );
+        // Non-finite unoccupied grid padding in plain join_is_not_empty uses allocating fallback.
+        let inf_padded = VoxelShape::from_grid(
+            [
+                vec![0.0, 1.0, f64::INFINITY],
+                vec![0.0, 1.0],
+                vec![0.0, 1.0],
+            ],
+            &[true, false],
+        )
+        .unwrap();
+        let finite_overlap =
+            VoxelShape::from_box(Aabb::new(Vec3::ZERO, Vec3::new(0.5, 1.0, 1.0))).unwrap();
+        let finite_disjoint = VoxelShape::from_box(Aabb::new(
+            Vec3::new(2.0, 0.0, 0.0),
+            Vec3::new(3.0, 1.0, 1.0),
+        ))
+        .unwrap();
+        assert_eq!(
+            inf_padded.join_is_not_empty(&finite_overlap, ShapeOp::AND),
+            Ok(true)
+        );
+        assert_eq!(
+            inf_padded.join_is_not_empty(&finite_overlap, ShapeOp::AND),
+            inf_padded.join_is_not_empty_allocating(&finite_overlap, ShapeOp::AND)
+        );
+        assert_eq!(
+            inf_padded.join_is_not_empty(&finite_disjoint, ShapeOp::AND),
+            Ok(false)
+        );
+        assert_eq!(
+            inf_padded
+                .intersects_aabb_at(Vec3::ZERO, Aabb::new(Vec3::ZERO, Vec3::new(0.5, 1.0, 1.0))),
+            Ok(true)
         );
         // Deterministic sweep over shapes, offsets, quantization bands, and sub-ULP boundaries.
         let slab = VoxelShape::from_box(Aabb::new(Vec3::ZERO, Vec3::new(1.0, 0.5, 1.0))).unwrap();

@@ -5412,7 +5412,443 @@ pub(in crate::game) mod tests {
 
     #[test]
     fn static_mob_defaults_match_flat_defaults_on_wire_and_allocate_zero() {
+        use sunrise_protocol::entity_data::{Particles, Value, serializer};
+        use sunrise_sim::lan::data::{RegistryRef, SyncData};
         use sunrise_sim::lan::entity::{Entities, Riding, Tracker, Viewer};
+        use sunrise_sim::lan::hub::Hub;
+
+        fn legacy_mob_meta_and_freeze(
+            m: &Mob,
+            hub: &Hub,
+            meta: &mut Vec<(u8, i32, Value)>,
+            defaults: &mut Vec<(u8, i32, Value)>,
+        ) {
+            let kind = m.kind.class_id();
+            let shared = i8::from(m.is_on_fire())
+                | i8::from(m.extra.sprinting) << 3
+                | i8::from(m.species() == sunrise_sim::mobs::Species::Drowned && m.extra.flag) << 4
+                | i8::from(m.is_invisible()) << 5
+                | i8::from(m.is_currently_glowing()) << 6;
+            if shared != 0 {
+                meta.push((0, serializer::BYTE, Value::Byte(shared)));
+            }
+            let pose = sunrise_sim::mobs::sync::pose_id(m);
+            if pose != 0 {
+                meta.push((6, serializer::POSE, Value::Id(i32::from(pose))));
+            }
+            if let Some(bed) = sunrise_sim::mobs::villager::sleeping_pos(m) {
+                meta.push((14, serializer::OPTIONAL_BLOCK_POS, Value::OptPos(Some(bed))));
+            }
+            if let Some(name) = &m.custom_name {
+                meta.push((
+                    2,
+                    serializer::OPTIONAL_COMPONENT,
+                    Value::OptText(Some(
+                        sunrise_gameplay_common::game::name_component::name_component(m, name),
+                    )),
+                ));
+            }
+            if m.name_visible {
+                meta.push((3, serializer::BOOLEAN, Value::Bool(true)));
+            }
+            defaults.push((2, serializer::OPTIONAL_COMPONENT, Value::OptText(None)));
+            defaults.push((3, serializer::BOOLEAN, Value::Bool(false)));
+            if m.no_gravity {
+                meta.push((5, serializer::BOOLEAN, Value::Bool(true)));
+            }
+            defaults.push((5, serializer::BOOLEAN, Value::Bool(false)));
+            let uses_item = sunrise_sim::mobs::spear_use::is_using_item(m);
+            let using = i8::from(uses_item) | i8::from(m.extra.using_off_hand) << 1;
+            if using != 0 {
+                meta.push((8, serializer::BYTE, Value::Byte(using)));
+            }
+            defaults.push((8, serializer::BYTE, Value::Byte(0)));
+            let health = m.health.max(0.0);
+            if health != 1.0 {
+                meta.push((9, serializer::FLOAT, Value::Float(health)));
+            }
+            defaults.push((9, serializer::FLOAT, Value::Float(1.0)));
+            match &m.extra.modified_effect_particles {
+                Some(modified) => meta.extend_from_slice(&modified.meta),
+                None => {
+                    meta.extend(hub.effect_meta(
+                        sunrise_gameplay_common::game::lan_mob_metadata::mob_effects(m),
+                    ))
+                }
+            }
+            defaults.push((
+                10,
+                serializer::PARTICLES,
+                Value::Particles(Particles::new()),
+            ));
+            defaults.push((11, serializer::BOOLEAN, Value::Bool(false)));
+            if m.extra.stuck.arrows > 0 {
+                meta.push((12, serializer::INT, Value::Int(m.extra.stuck.arrows)));
+            }
+            if m.extra.stuck.stingers > 0 {
+                meta.push((13, serializer::INT, Value::Int(m.extra.stuck.stingers)));
+            }
+            defaults.push((12, serializer::INT, Value::Int(0)));
+            defaults.push((13, serializer::INT, Value::Int(0)));
+            let flags = i8::from(m.no_ai)
+                | i8::from(m.extra.left_handed) << 1
+                | i8::from(m.ai.aggressive) << 2;
+            if flags != 0 {
+                meta.push((15, serializer::BYTE, Value::Byte(flags)));
+            }
+            defaults.push((15, serializer::BYTE, Value::Byte(0)));
+            if let Some(index) =
+                sunrise_gameplay_common::game::lan_mob_metadata::baby_index(m.species())
+            {
+                if m.is_baby() {
+                    meta.push((index, serializer::BOOLEAN, Value::Bool(true)));
+                }
+                defaults.push((index, serializer::BOOLEAN, Value::Bool(false)));
+                if index == 16 && sunrise_sim::mobs::finalize::ageable(m.species()) {
+                    if m.extra.age_locked {
+                        meta.push((17, serializer::BOOLEAN, Value::Bool(true)));
+                    }
+                    defaults.push((17, serializer::BOOLEAN, Value::Bool(false)));
+                }
+            }
+            let e = &m.extra;
+            let id = |registry: &str, name: &str| {
+                hub.registry_id(registry, &format!("minecraft:{name}"))
+            };
+            if matches!(kind, "minecraft:pig" | "minecraft:strider") && e.counter2 > 0 {
+                meta.push((18, serializer::INT, Value::Int(e.counter2)));
+            }
+            match kind {
+                "minecraft:axolotl" => {
+                    if e.variant != 0 {
+                        meta.push((18, serializer::INT, Value::Int(i32::from(e.variant))));
+                    }
+                }
+                "minecraft:pig" | "minecraft:cow" | "minecraft:chicken" => {
+                    let (v_idx, v_ser, v_reg, s_idx, s_ser, s_reg, v_id, s_id) = match kind {
+                        "minecraft:pig" => (
+                            19,
+                            serializer::PIG_VARIANT,
+                            "minecraft:pig_variant",
+                            20,
+                            serializer::PIG_SOUND_VARIANT,
+                            "minecraft:pig_sound_variant",
+                            e.pig_variant.map(|r| r.network_id() as i32),
+                            e.pig_sound_variant.map(|r| r.network_id() as i32),
+                        ),
+                        "minecraft:cow" => (
+                            18,
+                            serializer::COW_VARIANT,
+                            "minecraft:cow_variant",
+                            19,
+                            serializer::COW_SOUND_VARIANT,
+                            "minecraft:cow_sound_variant",
+                            e.cow_variant.map(|r| r.network_id() as i32),
+                            e.cow_sound_variant.map(|r| r.network_id() as i32),
+                        ),
+                        _ => (
+                            18,
+                            serializer::CHICKEN_VARIANT,
+                            "minecraft:chicken_variant",
+                            19,
+                            serializer::CHICKEN_SOUND_VARIANT,
+                            "minecraft:chicken_sound_variant",
+                            e.chicken_variant.map(|r| r.network_id() as i32),
+                            e.chicken_sound_variant.map(|r| r.network_id() as i32),
+                        ),
+                    };
+                    let default_v = id(v_reg, "temperate");
+                    if let Some(v) = v_id.or(default_v)
+                        && Some(v) != default_v
+                    {
+                        meta.push((v_idx, v_ser, Value::Id(v)));
+                    }
+                    if let Some(v) = default_v {
+                        defaults.push((v_idx, v_ser, Value::Id(v)));
+                    }
+                    let default_s = id(s_reg, "classic");
+                    if let Some(v) = s_id.or(default_s)
+                        && Some(v) != default_s
+                    {
+                        meta.push((s_idx, s_ser, Value::Id(v)));
+                    }
+                    if let Some(v) = default_s {
+                        defaults.push((s_idx, s_ser, Value::Id(v)));
+                    }
+                }
+                "minecraft:frog" => {
+                    let default_id = id("minecraft:frog_variant", "temperate");
+                    let variant_id = e.frog_variant.map(|r| r.network_id() as i32).or(default_id);
+                    if let Some(v) = variant_id
+                        && Some(v) != default_id
+                    {
+                        meta.push((18, serializer::FROG_VARIANT, Value::Id(v)));
+                    }
+                    if let Some(v) = default_id {
+                        defaults.push((18, serializer::FROG_VARIANT, Value::Id(v)));
+                    }
+                }
+                "minecraft:zombie_nautilus" => {
+                    let default = id("minecraft:zombie_nautilus_variant", "temperate");
+                    let variant_id = e
+                        .zombie_nautilus_variant
+                        .map(|r| r.network_id() as i32)
+                        .or(default);
+                    if let Some(v) = variant_id
+                        && Some(v) != default
+                    {
+                        meta.push((21, serializer::ZOMBIE_NAUTILUS_VARIANT, Value::Id(v)));
+                    }
+                    if let Some(v) = default {
+                        defaults.push((21, serializer::ZOMBIE_NAUTILUS_VARIANT, Value::Id(v)));
+                    }
+                }
+                _ => {}
+            }
+            match kind {
+                "minecraft:zombie" => {
+                    if e.counter2 > 0 {
+                        meta.push((18, serializer::BOOLEAN, Value::Bool(true)));
+                    }
+                    defaults.push((18, serializer::BOOLEAN, Value::Bool(false)));
+                }
+                "minecraft:sheep" => {
+                    let value = (e.color & 15) | if e.sheared { 16 } else { 0 };
+                    if value != 0 {
+                        meta.push((18, serializer::BYTE, Value::Byte(value as i8)));
+                    }
+                    defaults.push((18, serializer::BYTE, Value::Byte(0)));
+                }
+                "minecraft:cat" | "minecraft:wolf" => {
+                    let flags = i8::from(e.sitting_pose) | if e.tame { 4 } else { 0 };
+                    if flags != 0 {
+                        meta.push((18, serializer::BYTE, Value::Byte(flags)));
+                    }
+                    if kind == "minecraft:cat" {
+                        if let Some(r) = e.cat_variant {
+                            meta.push((
+                                20,
+                                serializer::CAT_VARIANT,
+                                Value::Id(r.network_id() as i32),
+                            ));
+                        }
+                        if let Some(r) = e.cat_sound_variant {
+                            meta.push((
+                                24,
+                                serializer::CAT_SOUND_VARIANT,
+                                Value::Id(r.network_id() as i32),
+                            ));
+                        }
+                        for (index, on) in [(21, e.flag), (22, e.relax_one)] {
+                            if on {
+                                meta.push((index, serializer::BOOLEAN, Value::Bool(true)));
+                            }
+                            defaults.push((index, serializer::BOOLEAN, Value::Bool(false)));
+                        }
+                    } else {
+                        if let Some(r) = e.wolf_variant {
+                            meta.push((
+                                23,
+                                serializer::WOLF_VARIANT,
+                                Value::Id(r.network_id() as i32),
+                            ));
+                        }
+                        if let Some(r) = e.wolf_sound_variant {
+                            meta.push((
+                                24,
+                                serializer::WOLF_SOUND_VARIANT,
+                                Value::Id(r.network_id() as i32),
+                            ));
+                        }
+                    }
+                    let collar = if kind == "minecraft:cat" { 23 } else { 21 };
+                    let red = i32::from(sunrise_sim::mobs::tame::RED);
+                    if i32::from(e.color & 15) != red {
+                        meta.push((collar, serializer::INT, Value::Int(i32::from(e.color & 15))));
+                    }
+                    defaults.push((collar, serializer::INT, Value::Int(red)));
+                    if kind == "minecraft:wolf" {
+                        if e.flag {
+                            meta.push((20, serializer::BOOLEAN, Value::Bool(true)));
+                        }
+                        defaults.push((20, serializer::BOOLEAN, Value::Bool(false)));
+                        if e.anger > 0 {
+                            meta.push((22, serializer::LONG, Value::Long(i64::from(e.anger))));
+                        }
+                        defaults.push((22, serializer::LONG, Value::Long(-1)));
+                    }
+                }
+                "minecraft:villager" => {
+                    if e.ints[0] > 0 {
+                        meta.push((18, serializer::INT, Value::Int(e.ints[0])));
+                    }
+                    defaults.push((18, serializer::INT, Value::Int(0)));
+                    let villager_type = sunrise_sim::mobs::villager::VILLAGER_TYPES
+                        [e.variant as usize % sunrise_sim::mobs::villager::VILLAGER_TYPES.len()];
+                    let profession = sunrise_sim::mobs::villager::profession_id(
+                        e.profession.index().unwrap_or(0),
+                    );
+                    if let (Some(t), Some(p)) = (
+                        id("minecraft:villager_type", villager_type),
+                        id("minecraft:villager_profession", profession),
+                    ) {
+                        meta.push((
+                            19,
+                            serializer::VILLAGER_DATA,
+                            Value::Ids(vec![t, p, e.villager_level.max(1)]),
+                        ));
+                    }
+                }
+                "minecraft:wandering_trader" => {
+                    if e.ints[0] > 0 {
+                        meta.push((18, serializer::INT, Value::Int(e.ints[0])));
+                    }
+                    defaults.push((18, serializer::INT, Value::Int(0)));
+                }
+                "minecraft:mannequin" => {
+                    if e.main_hand_left {
+                        meta.push((15, serializer::HUMANOID_ARM, Value::Id(0)));
+                    }
+                    defaults.push((15, serializer::HUMANOID_ARM, Value::Id(1)));
+                    if let Some(profile) = &m.profile {
+                        meta.push((
+                            17,
+                            serializer::RESOLVABLE_PROFILE,
+                            Value::Profile(profile.clone()),
+                        ));
+                    }
+                    if e.immovable {
+                        meta.push((18, serializer::BOOLEAN, Value::Bool(true)));
+                    }
+                    defaults.push((18, serializer::BOOLEAN, Value::Bool(false)));
+                    let default = sunrise_sim::mobs::MannequinDescription::Default.component();
+                    let shown = e.description.component();
+                    if shown != default {
+                        meta.push((19, serializer::OPTIONAL_COMPONENT, Value::OptText(shown)));
+                    }
+                    defaults.push((19, serializer::OPTIONAL_COMPONENT, Value::OptText(default)));
+                }
+                "minecraft:axolotl" => {
+                    if sunrise_sim::mobs::axolotl::is_playing_dead(m) {
+                        meta.push((19, serializer::BOOLEAN, Value::Bool(true)));
+                    }
+                    defaults.push((19, serializer::BOOLEAN, Value::Bool(false)));
+                }
+                "minecraft:frog" => {
+                    if let Some(target) = e.frog.tongue_target {
+                        meta.push((
+                            19,
+                            serializer::OPTIONAL_UNSIGNED_INT,
+                            Value::Id((target as i32).wrapping_add(1)),
+                        ));
+                    }
+                    defaults.push((19, serializer::OPTIONAL_UNSIGNED_INT, Value::Id(0)));
+                }
+                "minecraft:enderman" => {
+                    if let Some(state) = e.carried {
+                        meta.push((
+                            16,
+                            serializer::OPTIONAL_BLOCK_STATE,
+                            Value::Id(state.0 as i32),
+                        ));
+                    }
+                    if e.flag {
+                        meta.push((17, serializer::BOOLEAN, Value::Bool(true)));
+                    }
+                    defaults.push((17, serializer::BOOLEAN, Value::Bool(false)));
+                    if e.flag2 {
+                        meta.push((18, serializer::BOOLEAN, Value::Bool(true)));
+                    }
+                    defaults.push((18, serializer::BOOLEAN, Value::Bool(false)));
+                    defaults.push((16, serializer::OPTIONAL_BLOCK_STATE, Value::Id(0)));
+                }
+                "minecraft:pig"
+                | "minecraft:cow"
+                | "minecraft:chicken"
+                | "minecraft:zombie_nautilus"
+                | "minecraft:dolphin"
+                | "minecraft:strider" => {}
+                other => panic!("unexpected kind in legacy oracle: {other}"),
+            }
+            if m.ticks_frozen != 0 {
+                meta.push((7, serializer::INT, Value::Int(m.ticks_frozen)));
+            }
+            defaults.push((7, serializer::INT, Value::Int(0)));
+            let max = m.max_air_supply();
+            if m.air != max {
+                meta.push((1, serializer::INT, Value::Int(m.air)));
+            }
+            defaults.push((1, serializer::INT, Value::Int(max)));
+            if m.kind.id == "minecraft:strider" {
+                if m.extra.flag {
+                    meta.push((19, serializer::BOOLEAN, Value::Bool(true)));
+                }
+                defaults.push((19, serializer::BOOLEAN, Value::Bool(false)));
+            }
+        }
+
+        fn variant_sync(temperate_last: bool) -> std::sync::Arc<SyncData> {
+            let mut sync = SyncData::empty();
+            for (registry, id) in [
+                ("minecraft:villager_type", "minecraft:plains"),
+                ("minecraft:villager_profession", "minecraft:none"),
+            ] {
+                sync.builtin.registries.insert(
+                    registry.into(),
+                    sunrise_protocol::registry::Ids::from_names(vec![id.into()]),
+                );
+            }
+            let biome_order: Vec<String> = if temperate_last {
+                vec![
+                    "minecraft:warm".into(),
+                    "minecraft:cold".into(),
+                    "minecraft:temperate".into(),
+                ]
+            } else {
+                vec![
+                    "minecraft:cold".into(),
+                    "minecraft:temperate".into(),
+                    "minecraft:warm".into(),
+                ]
+            };
+            let sound_order: Vec<String> = if temperate_last {
+                vec![
+                    "minecraft:big".into(),
+                    "minecraft:mini".into(),
+                    "minecraft:classic".into(),
+                ]
+            } else {
+                vec![
+                    "minecraft:mini".into(),
+                    "minecraft:classic".into(),
+                    "minecraft:big".into(),
+                ]
+            };
+            for registry in [
+                "minecraft:pig_variant",
+                "minecraft:cow_variant",
+                "minecraft:chicken_variant",
+                "minecraft:frog_variant",
+                "minecraft:zombie_nautilus_variant",
+            ] {
+                sync.builtin.registries.insert(
+                    registry.into(),
+                    sunrise_protocol::registry::Ids::from_names(biome_order.clone()),
+                );
+            }
+            for registry in [
+                "minecraft:pig_sound_variant",
+                "minecraft:cow_sound_variant",
+                "minecraft:chicken_sound_variant",
+            ] {
+                sync.builtin.registries.insert(
+                    registry.into(),
+                    sunrise_protocol::registry::Ids::from_names(sound_order.clone()),
+                );
+            }
+            std::sync::Arc::new(sync)
+        }
+
         let kinds = [
             "minecraft:zombie",
             "minecraft:pig",
@@ -5457,105 +5893,160 @@ pub(in crate::game) mod tests {
         );
         let types = sunrise_sim::mobs::MobTypes::load_for_server(&root, &attributes).unwrap();
         let _ = std::fs::remove_dir_all(&root);
-        let hub = meta_hub("StaticDefaultsParityTest");
+        let mut hub = meta_hub("StaticDefaultsParityTest");
+        let absent_sync = hub.sync.clone();
         let chunks = [(0, 0)].into_iter().collect();
-        for &kind in &kinds {
-            let mob_type = std::sync::Arc::new(types.types[kind].clone());
-            let mut mob = Mob::new(1, mob_type, sunrise_core::geometry::Vec3::ZERO, 0.0);
-            let mut tiered_level = Entities::default();
-            let mut flat_level = Entities::default();
-            let mut tiered_tracker = Tracker::default();
-            let mut flat_tracker = Tracker::default();
-            let mut tiered_state = EntityState::default();
-            let mut flat_state = EntityState::default();
-            for step in 0..4usize {
-                match step {
-                    0 => {
-                        mob.custom_name = Some("Tagged".into());
-                        mob.name_visible = true;
-                        mob.ticks_frozen = 40;
-                        mob.air = 120;
-                        mob.extra.main_hand_left = true;
-                        mob.extra.flag = true;
+        let mut pig_reset_packets = [Vec::new(), Vec::new()];
+        for (phase, next_sync) in [
+            (0usize, absent_sync),
+            (1, variant_sync(false)),
+            (2, variant_sync(true)),
+        ] {
+            hub.sync = next_sync;
+            for &kind in &kinds {
+                let mob_type = std::sync::Arc::new(types.types[kind].clone());
+                let mut mob = Mob::new(1, mob_type, sunrise_core::geometry::Vec3::ZERO, 0.0);
+                let mut tiered_level = Entities::default();
+                let mut legacy_level = Entities::default();
+                let mut flat_level = Entities::default();
+                let mut tiered_tracker = Tracker::default();
+                let mut legacy_tracker = Tracker::default();
+                let mut flat_tracker = Tracker::default();
+                let mut tiered_state = EntityState::default();
+                let mut legacy_state = EntityState::default();
+                let mut flat_state = EntityState::default();
+                for step in 0..4usize {
+                    match step {
+                        0 => {
+                            mob.custom_name = Some("Tagged".into());
+                            mob.name_visible = true;
+                            mob.ticks_frozen = 40;
+                            mob.air = 120;
+                            mob.extra.main_hand_left = true;
+                            mob.extra.flag = true;
+                            mob.extra.pig_variant = Some(RegistryRef::new(0));
+                            mob.extra.pig_sound_variant = Some(RegistryRef::new(0));
+                            mob.extra.cow_variant = Some(RegistryRef::new(0));
+                            mob.extra.cow_sound_variant = Some(RegistryRef::new(0));
+                            mob.extra.chicken_variant = Some(RegistryRef::new(0));
+                            mob.extra.chicken_sound_variant = Some(RegistryRef::new(0));
+                            mob.extra.frog_variant = Some(RegistryRef::new(0));
+                            mob.extra.zombie_nautilus_variant = Some(RegistryRef::new(0));
+                        }
+                        1 => {
+                            mob.custom_name = None;
+                            mob.name_visible = false;
+                            mob.ticks_frozen = 0;
+                            mob.air = mob.max_air_supply();
+                            mob.extra.main_hand_left = false;
+                            mob.extra.flag = false;
+                            mob.extra.pig_variant = None;
+                            mob.extra.pig_sound_variant = None;
+                            mob.extra.cow_variant = None;
+                            mob.extra.cow_sound_variant = None;
+                            mob.extra.chicken_variant = None;
+                            mob.extra.chicken_sound_variant = None;
+                            mob.extra.frog_variant = None;
+                            mob.extra.zombie_nautilus_variant = None;
+                        }
+                        2 => {}
+                        _ => {}
                     }
-                    1 => {
-                        mob.custom_name = None;
-                        mob.name_visible = false;
-                        mob.ticks_frozen = 0;
-                        mob.air = mob.max_air_supply();
-                        mob.extra.main_hand_left = false;
-                        mob.extra.flag = false;
+                    tiered_state.reset(1, 1, kind);
+                    tiered_state.needs_sync = true;
+                    mob_meta(&mob, &hub, None, 0, &mut tiered_state);
+                    mob_freeze_meta(
+                        &mob,
+                        &mut tiered_state.meta,
+                        &mut tiered_state.copy_defaults,
+                    );
+                    legacy_state.reset(1, 1, kind);
+                    legacy_state.needs_sync = true;
+                    legacy_mob_meta_and_freeze(
+                        &mob,
+                        &hub,
+                        &mut legacy_state.meta,
+                        &mut legacy_state.defaults,
+                    );
+                    if step == 2 {
+                        let forced = [1 << 15 | 1 << 10 | 1 << 19, 0, 0, 0];
+                        tiered_state.forced_meta = forced;
+                        legacy_state.forced_meta = forced;
                     }
-                    2 => {}
-                    _ => {}
+                    flat_state.reset(1, 1, kind);
+                    flat_state.needs_sync = true;
+                    flat_state.meta = tiered_state.meta.clone();
+                    flat_state.forced_meta = tiered_state.forced_meta;
+                    flat_state.defaults = tiered_state.all_defaults();
+                    let mut out_tiered = Vec::new();
+                    let mut out_legacy = Vec::new();
+                    let mut out_flat = Vec::new();
+                    for (level, state, tracker, out) in [
+                        (
+                            &mut tiered_level,
+                            &tiered_state,
+                            &mut tiered_tracker,
+                            &mut out_tiered,
+                        ),
+                        (
+                            &mut legacy_level,
+                            &legacy_state,
+                            &mut legacy_tracker,
+                            &mut out_legacy,
+                        ),
+                        (
+                            &mut flat_level,
+                            &flat_state,
+                            &mut flat_tracker,
+                            &mut out_flat,
+                        ),
+                    ] {
+                        level.tick(
+                            &[state],
+                            &Riding::default(),
+                            &mut [Viewer {
+                                entity_id: 99,
+                                spectator: false,
+                                permission: 0,
+                                sunrise: true,
+                                general_entity: false,
+                                attachment_sender: None,
+                                moved: true,
+                                position: [0.0; 3],
+                                view_distance: 10,
+                                chunks: &chunks,
+                                sources: None,
+                                far: &[],
+                                tracker,
+                                out,
+                            }],
+                            None,
+                            |_| Some(10),
+                        );
+                    }
+                    let bytes_tiered: Vec<Vec<u8>> =
+                        out_tiered.iter().map(|b| b.to_vec()).collect();
+                    let bytes_legacy: Vec<Vec<u8>> =
+                        out_legacy.iter().map(|b| b.to_vec()).collect();
+                    let bytes_flat: Vec<Vec<u8>> = out_flat.iter().map(|b| b.to_vec()).collect();
+                    assert_eq!(
+                        bytes_tiered, bytes_legacy,
+                        "legacy oracle mismatch phase={phase} kind={kind} step={step}"
+                    );
+                    assert_eq!(
+                        bytes_tiered, bytes_flat,
+                        "flattened precedence mismatch phase={phase} kind={kind} step={step}"
+                    );
+                    if kind == "minecraft:pig" && step == 1 && phase >= 1 {
+                        pig_reset_packets[phase - 1] = bytes_tiered;
+                    }
                 }
-                tiered_state.reset(1, 1, kind);
-                tiered_state.needs_sync = true;
-                mob_meta(&mob, &hub, None, 0, &mut tiered_state);
-                mob_freeze_meta(
-                    &mob,
-                    &mut tiered_state.meta,
-                    &mut tiered_state.copy_defaults,
-                );
-                if step == 2 {
-                    tiered_state.forced_meta = [1 << 15 | 1 << 10 | 1 << 19, 0, 0, 0];
-                }
-                flat_state.reset(1, 1, kind);
-                flat_state.needs_sync = true;
-                flat_state.meta = tiered_state.meta.clone();
-                flat_state.forced_meta = tiered_state.forced_meta;
-                flat_state.defaults = tiered_state.all_defaults();
-                let mut out_tiered = Vec::new();
-                let mut out_flat = Vec::new();
-                tiered_level.tick(
-                    &[&tiered_state],
-                    &Riding::default(),
-                    &mut [Viewer {
-                        entity_id: 99,
-                        spectator: false,
-                        permission: 0,
-                        sunrise: true,
-                        general_entity: false,
-                        attachment_sender: None,
-                        moved: true,
-                        position: [0.0; 3],
-                        view_distance: 10,
-                        chunks: &chunks,
-                        sources: None,
-                        far: &[],
-                        tracker: &mut tiered_tracker,
-                        out: &mut out_tiered,
-                    }],
-                    None,
-                    |_| Some(10),
-                );
-                flat_level.tick(
-                    &[&flat_state],
-                    &Riding::default(),
-                    &mut [Viewer {
-                        entity_id: 99,
-                        spectator: false,
-                        permission: 0,
-                        sunrise: true,
-                        general_entity: false,
-                        attachment_sender: None,
-                        moved: true,
-                        position: [0.0; 3],
-                        view_distance: 10,
-                        chunks: &chunks,
-                        sources: None,
-                        far: &[],
-                        tracker: &mut flat_tracker,
-                        out: &mut out_flat,
-                    }],
-                    None,
-                    |_| Some(10),
-                );
-                let bytes_tiered: Vec<Vec<u8>> = out_tiered.iter().map(|b| b.to_vec()).collect();
-                let bytes_flat: Vec<Vec<u8>> = out_flat.iter().map(|b| b.to_vec()).collect();
-                assert_eq!(bytes_tiered, bytes_flat, "kind={kind} step={step}");
             }
         }
+        assert!(
+            !pig_reset_packets[0].is_empty() && pig_reset_packets[0] != pig_reset_packets[1],
+            "sync swap must change the default pig variant bytes emitted on wire"
+        );
         // Steady-state reset + mob_meta + mob_freeze_meta allocates zero for ordinary mobs.
         for &kind in &[
             "minecraft:zombie",

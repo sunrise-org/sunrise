@@ -103,6 +103,21 @@ impl VoxelShape {
     }
     /// Shapes.joinIsNotEmpty without allocating the result occupancy or boxes.
     pub fn join_is_not_empty(&self, other: &Self, operation: ShapeOp) -> Result<bool, ShapeError> {
+        self.join_is_not_empty_with(other, operation, true)
+    }
+    pub(super) fn join_is_not_empty_allocating(
+        &self,
+        other: &Self,
+        operation: ShapeOp,
+    ) -> Result<bool, ShapeError> {
+        self.join_is_not_empty_with(other, operation, false)
+    }
+    fn join_is_not_empty_with(
+        &self,
+        other: &Self,
+        operation: ShapeOp,
+        allow_stack: bool,
+    ) -> Result<bool, ShapeError> {
         operation.validate()?;
         let a_empty = self.is_empty();
         let b_empty = other.is_empty();
@@ -121,8 +136,11 @@ impl VoxelShape {
                 return Ok(only_first || only_second);
             }
         }
-        if let Some(hit) =
-            self.try_join_is_not_empty_stack(other, operation, only_first, only_second)?
+        if allow_stack
+            && self.all_coords_finite()
+            && other.all_coords_finite()
+            && let Some(hit) =
+                self.try_join_is_not_empty_stack(other, operation, only_first, only_second)?
         {
             return Ok(hit);
         }
@@ -151,6 +169,11 @@ impl VoxelShape {
         }
         Ok(false)
     }
+    fn all_coords_finite(&self) -> bool {
+        Axis::ALL
+            .into_iter()
+            .all(|axis| self.coordinates(axis).iter().all(|c| c.is_finite()))
+    }
     pub(super) fn intersects_aabb_with_offset(
         &self,
         offset: Option<Vec3>,
@@ -159,8 +182,10 @@ impl VoxelShape {
         let reference = || {
             let entity = Self::from_box(aabb)?;
             match offset {
-                Some(off) => self.moved(off).join_is_not_empty(&entity, ShapeOp::AND),
-                None => self.join_is_not_empty(&entity, ShapeOp::AND),
+                Some(off) => self
+                    .moved(off)
+                    .join_is_not_empty_allocating(&entity, ShapeOp::AND),
+                None => self.join_is_not_empty_allocating(&entity, ShapeOp::AND),
             }
         };
         if offset.is_some_and(|off| !off.is_finite())
@@ -178,14 +203,14 @@ impl VoxelShape {
         }
         for axis in Axis::ALL {
             let coords = self.coordinates(axis);
-            let first = coords[0];
-            let last = coords[coords.len() - 1];
-            if !first.is_finite() || !last.is_finite() {
+            if !coords.iter().all(|c| c.is_finite()) {
                 return reference();
             }
             if let Some(off) = offset {
                 let delta = off.component(axis);
-                if !(first + delta).is_finite() || !(last + delta).is_finite() {
+                if !(coords[0] + delta).is_finite()
+                    || !(coords[coords.len() - 1] + delta).is_finite()
+                {
                     return reference();
                 }
             }

@@ -479,8 +479,17 @@ mod ground_range_tests {
             sunrise_core::position::BlockPos::new(0, 0, 0),
             dense,
         );
-        let probe = Aabb::new(Vec3::new(0.0, 0.125, 0.125), Vec3::new(0.6, 1.925, 0.875));
-        assert!(!in_range_of_ground_among(probe, &[colliding_err]));
+        let floor = MovementCollider::UnitCube(sunrise_core::position::BlockPos::new(0, -1, 0));
+        let probe = Aabb::new(Vec3::new(0.0, 0.0, 0.125), Vec3::new(1.0, 1.0, 0.875));
+        assert_eq!(
+            colliding_err.intersects_aabb(probe),
+            Err(sunrise_core::geometry::ShapeError::TooLarge)
+        );
+        assert!(in_range_of_ground_among(
+            probe,
+            std::slice::from_ref(&floor)
+        ));
+        assert!(!in_range_of_ground_among(probe, &[colliding_err, floor]));
     }
 
     #[test]
