@@ -32,13 +32,32 @@ impl EquipmentCache {
         self.slots[index] = Slot { source, converted };
     }
 
-    /// `(wire slot, stack)` for each equipment slot that holds an item.
-    pub fn equipment(&self) -> Vec<(u8, Option<Stack>)> {
+    /// `(wire slot, stack)` in wire order for each occupied equipment slot, including slots whose conversion returned `None`.
+    pub fn iter_equipment(&self) -> impl Iterator<Item = (u8, Option<Stack>)> + '_ {
         WIRE_SLOTS
             .iter()
             .zip(&self.slots)
             .filter(|(_, slot)| slot.source.is_some())
             .map(|(&wire, slot)| (wire, slot.converted.clone()))
-            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iter_equipment_preserves_wire_order_and_none_conversions() {
+        let mut cache = EquipmentCache::default();
+        let stack = Stack::new(1, 1);
+        cache.store(5, Some(ItemStack::new("minecraft:iron_helmet", 1)), None);
+        cache.store(
+            0,
+            Some(ItemStack::new("minecraft:stone", 1)),
+            Some(stack.clone()),
+        );
+        let mut out = Vec::new();
+        out.extend(cache.iter_equipment());
+        assert_eq!(out, vec![(0, Some(stack)), (5, None)]);
     }
 }

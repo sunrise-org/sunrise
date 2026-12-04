@@ -3196,7 +3196,7 @@ impl Hub {
                 .update(i, |g| g.equipment_cache.store(index, source, converted));
         }
         if any {
-            out.extend(self.guests[i].equipment_cache.equipment());
+            out.extend(self.guests[i].equipment_cache.iter_equipment());
         }
     }
 
@@ -8913,6 +8913,10 @@ pub(super) mod tests {
                 "minecraft:zombie".to_string(),
             ]),
         );
+        sync.builtin.registries.insert(
+            "minecraft:item".to_string(),
+            sunrise_protocol::registry::Ids::from_names(vec!["minecraft:stone".to_string()]),
+        );
         let (mut hub, first_rx, mut slab) = hub_with_sync(sync);
         hub.guests.update(0, |g| {
             g.sent_chunks.insert((0, 0));
@@ -9053,8 +9057,16 @@ pub(super) mod tests {
     #[cfg(not(feature = "tracker-send-bench"))]
     #[test]
     fn track_entities_steady_state_allocations_do_not_grow_with_guest_count() {
-        let measure_steady = |guests: usize, world_entities: usize| {
-            let (mut hub, rxs, slab, entities) = tracking_scene(guests, world_entities);
+        let measure_steady = |guests: usize, world_entities: usize, equipped: bool| {
+            let (mut hub, rxs, mut slab, entities) = tracking_scene(guests, world_entities);
+            if equipped {
+                for i in 0..hub.guests.len() {
+                    let key = hub.guests[i].player;
+                    let rec = slab.record_mut(key).unwrap();
+                    rec.inventory[0] = Some(ItemStack::new("minecraft:stone", 1));
+                    rec.armor[0] = Some(ItemStack::new("minecraft:unmapped_hat", 1));
+                }
+            }
             let mut world = floor_at(0);
             let border = crate::worldborder::WorldBorder::default();
             for _ in 0..2 {
@@ -9071,15 +9083,33 @@ pub(super) mod tests {
             });
             assert!(hub.track_placed.capacity() >= placed_cap && placed_cap >= guests);
             assert!(hub.levels[level.index()].entities.active_capacity() >= active_cap);
+            if equipped {
+                let slots = &hub.track_guest_states.as_slice()[0].equipment;
+                assert_eq!(slots.len(), 2);
+                assert_eq!(slots[0].0, 0);
+                assert!(slots[0].1.is_some());
+                assert_eq!(slots[1].0, 5);
+                assert!(slots[1].1.is_some());
+            }
             counts
         };
 
-        let small = measure_steady(4, 200);
-        let medium = measure_steady(16, 200);
-        let large = measure_steady(20, 200);
+        let small = measure_steady(4, 200, false);
+        let medium = measure_steady(16, 200, false);
+        let large = measure_steady(20, 200, false);
+        let equipped_small = measure_steady(4, 200, true);
+        let equipped_medium = measure_steady(16, 200, true);
         assert_eq!(
             medium.calls, small.calls,
             "steady allocation count grew between 4 and 16 guests: small={small:?} medium={medium:?}"
+        );
+        assert_eq!(
+            equipped_small.calls, small.calls,
+            "equipped guests allocated in steady state: empty={small:?} equipped={equipped_small:?}"
+        );
+        assert_eq!(
+            equipped_medium.calls, equipped_small.calls,
+            "equipped steady allocation count grew between 4 and 16 guests: small={equipped_small:?} medium={equipped_medium:?}"
         );
         assert!(
             small.calls <= 6,
