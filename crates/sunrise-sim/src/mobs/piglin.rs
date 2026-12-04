@@ -134,6 +134,12 @@ pub struct Memories {
     /// until they scan again. Only a brain tick counts it down, so a skipped
     /// `Mob.serverAiStep` leaves it alone.
     pub sensor_wait: i32,
+    /// The piglin's `NearestLivingEntitySensor.timeToTick`, the first of its sensors' waits.
+    pub living_wait: i32,
+    /// `NEAREST_VISIBLE_LIVING_ENTITIES` from that sensor's last scan, nearest first.
+    pub living: Vec<Who>,
+    /// `NEAREST_TARGETABLE_PLAYER_NOT_WEARING_GOLD`: the UUID of the player the piglin sensor saw.
+    pub player_not_wearing_gold: Option<[i32; 4]>,
     /// A hit stopped the admiring (`wasHurtBy`): the `FinishAdmiring` it raised
     /// doesn't barter.
     pub hit_stop: bool,
@@ -249,14 +255,18 @@ fn holds_loved(w: &MobWorld, p: &super::PlayerView) -> bool {
 /// `PIGLIN_SPECIFIC_SENSOR`) and the hoglin's (`NEAREST_LIVING_ENTITIES`, `NEAREST_PLAYERS`,
 /// `NEAREST_ADULT`, `HOGLIN_SPECIFIC_SENSOR`) are the repellent sensors Sunrise runs; the
 /// brute's five draw too, though none of its sensors is modelled.
+/// The piglin's first draw is also its living-entities sensor's wait (`living_wait`).
 pub(crate) fn brain_sensor_draws(m: &mut Mob) {
     let sensors = match m.species() {
         Species::Piglin | Species::PiglinBrute => 5,
         Species::Hoglin => 4,
         _ => return,
     };
-    for _ in 0..sensors {
+    for i in 0..sensors {
         m.extra.piglin.sensor_wait = m.random.next_int_bound(SENSOR_RATE).unwrap_or(0);
+        if i == 0 {
+            m.extra.piglin.living_wait = m.extra.piglin.sensor_wait;
+        }
     }
 }
 /// `HoglinSpecificSensor.doTick`: the adult piglins and hoglins in sight,
@@ -290,6 +300,7 @@ fn hoglin_sense(m: &mut Mob, w: &MobWorld) {
 /// too) and hoglins counted, the nearest baby hoglin, the nearest zombified
 /// piglin or zoglin, the nearest wither skeleton or wither, and a player
 /// holding gold.
+/// It reads the living sensor's last scan, and keeps a player it can attack who wears no gold.
 fn piglin_sense(m: &mut Mob, w: &MobWorld) {
     let mut adults = Vec::new();
     let mut hoglins = 0;
@@ -297,9 +308,17 @@ fn piglin_sense(m: &mut Mob, w: &MobWorld) {
     let mut zombified = None;
     let mut nemesis = None;
     let mut loved = false;
-    for who in living_near(m, w) {
+    let mut not_wearing_gold = None;
+    let range = m.attrs.follow_range;
+    for who in m.extra.piglin.living.clone() {
         match who {
             Who::Player => {
+                if not_wearing_gold.is_none()
+                    && w.level_player().is_some_and(|p| !p.gold_armor)
+                    && m.can_target_player(w, range, true)
+                {
+                    not_wearing_gold = w.level_player().map(|p| p.uuid);
+                }
                 if !loved
                     && w.level_player()
                         .is_some_and(|p| !p.spectator && holds_loved(w, p))
@@ -349,6 +368,7 @@ fn piglin_sense(m: &mut Mob, w: &MobWorld) {
     b.zombified = zombified;
     b.nemesis = nemesis;
     b.sees_loved = loved;
+    b.player_not_wearing_gold = not_wearing_gold;
 }
 /// `Brain.setActiveActivityToFirstValid`: the first valid activity of a
 /// piglin's list (admiring, fighting, avoiding, celebrating, riding, idle), of
@@ -1462,8 +1482,6 @@ pub(crate) fn register_piglin(m: &mut Mob) {
     let mut hurt = HurtByTarget::new().alert();
     hurt.ignore = vec![Species::Piglin, Species::PiglinBrute];
     m.ai.targets.add(1, hurt);
-    m.ai.targets
-        .add(2, NearestTarget::player(true).when(hostile_to_player));
     m.ai.targets.add(3, HuntHoglin::default());
     // `PiglinAi.initMemories`: the first hunt waits too.
     m.extra.ints[0] = time_between_hunts(m);
@@ -2020,6 +2038,14 @@ fn hoglin_repellent(m: &mut Mob, w: &MobWorld) {
 /// tick leaves and this tick's scan. A step a mod skips runs none of it.
 pub(crate) fn brain_start(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     forget_outdated_memories(m, w, events);
+    // `NearestLivingEntitySensor`, the piglin's first sensor, on its own wait.
+    if m.alive() && m.species() == Species::Piglin {
+        m.extra.piglin.living_wait -= 1;
+        if m.extra.piglin.living_wait <= 0 {
+            m.extra.piglin.living_wait = SENSOR_RATE;
+            m.extra.piglin.living = living_near(m, w);
+        }
+    }
     // `Sensor.tick`: `--timeToTick <= 0` scans and starts the wait again.
     if m.alive() && matches!(m.species(), Species::Piglin | Species::Hoglin) {
         m.extra.piglin.sensor_wait -= 1;
@@ -2034,6 +2060,71 @@ pub(crate) fn brain_start(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>)
                 hoglin_sense(m, w);
             }
         }
+    }
+}
+/// The piglin's `StartAttacking` (idle, celebrate) or `StopAttackingIfTargetInvalid` (fight).
+pub(crate) fn attack_behaviours(m: &mut Mob, w: &MobWorld) {
+    if m.alive() {
+        match m.extra.piglin.activity {
+            Activity::Idle | Activity::Celebrate => start_attacking(m, w),
+            Activity::Fight => stop_attacking_if_invalid(m, w),
+            _ => {}
+        }
+    }
+}
+/// `PiglinAi.findNearestValidAttackTarget`: none near the zombified; the anger, nemesis or player.
+fn nearest_valid_attack_target(m: &mut Mob, w: &MobWorld) -> Option<Who> {
+    if near_zombified(m, w).is_some() {
+        return None;
+    }
+    if angry_at(m).is_some() && attackable(m, w, Who::Player, false) {
+        return Some(Who::Player);
+    }
+    if let Some(nemesis) = m.extra.piglin.nemesis {
+        return Some(nemesis);
+    }
+    let uuid = m.extra.piglin.player_not_wearing_gold?;
+    let named = w.level_player().is_some_and(|p| p.uuid == uuid);
+    (named && attackable(m, w, Who::Player, true)).then_some(Who::Player)
+}
+/// `LivingEntity.canAttack`: what `canBeSeenAsEnemy`, and no player the piglin spares (peaceful).
+fn can_attack(m: &Mob, w: &MobWorld, who: Who) -> bool {
+    match who {
+        Who::Player => {
+            let p = w.level_player();
+            p.is_some_and(|p| p.alive && !p.creative && !p.spectator) && !m.spares_player(w, p)
+        }
+        Who::Mob(_) => w
+            .target_info(who)
+            .is_some_and(|t| t.alive && t.can_be_seen_as_enemy),
+    }
+}
+/// `StartAttacking.create(isAdult, ...)`: an adult with no target takes the one found.
+fn start_attacking(m: &mut Mob, w: &MobWorld) {
+    if m.ai.target.is_some() || m.is_baby() {
+        return;
+    }
+    if let Some(who) = nearest_valid_attack_target(m, w)
+        && can_attack(m, w, who)
+    {
+        m.set_ai_target(w, Some(who));
+    }
+}
+/// `StopAttackingIfTargetInvalid` for a player or nemesis: one it can't attack or not found goes.
+fn stop_attacking_if_invalid(m: &mut Mob, w: &MobWorld) {
+    let Some(target) = m.ai.target else { return };
+    let nemesis = match target {
+        Who::Mob(id) => w
+            .seen(id)
+            .is_some_and(|s| matches!(s.species, Species::WitherSkeleton | Species::Wither)),
+        Who::Player => false,
+    };
+    if target != Who::Player && !nemesis {
+        return;
+    }
+    let absent = target == Who::Player && w.target_absent();
+    if absent || !can_attack(m, w, target) || nearest_valid_attack_target(m, w) != Some(target) {
+        m.set_ai_target(w, None);
     }
 }
 /// `Brain.forgetOutdatedMemories` (`MemorySlot.tick`) for the piglin's, brute's and
@@ -2973,6 +3064,7 @@ mod sensor_start_tests {
     /// `Brain.<init>`, right after `LivingEntity.<init>`'s yaw draw: each sensor draws its first
     /// wait from the entity's own random, in the brain provider's order, and the repellent
     /// sensor is the piglin's fifth and the hoglin's fourth. The id plays no part.
+    /// The piglin's first draw is its living-entities sensor's.
     #[test]
     fn the_repellent_sensors_first_wait_comes_from_the_mobs_own_random() {
         for (species, sensors) in [(Species::Piglin, 5), (Species::Hoglin, 4)] {
@@ -2989,13 +3081,23 @@ mod sensor_start_tests {
                 let mut own = LegacyRandom::new(seed);
                 let _yaw = own.next_float();
                 let mut wait = 0;
-                for _ in 0..sensors {
+                let mut first = 0;
+                for i in 0..sensors {
                     wait = own.next_int_bound(20).unwrap();
+                    if i == 0 {
+                        first = wait;
+                    }
                 }
                 assert_eq!(
                     m.extra.piglin.sensor_wait, wait,
                     "{species:?}, id {id}, seed {seed}"
                 );
+                if species == Species::Piglin {
+                    assert_eq!(
+                        m.extra.piglin.living_wait, first,
+                        "{species:?}, id {id}, seed {seed}"
+                    );
+                }
             }
         }
     }

@@ -33,6 +33,8 @@ cases change the mobs or how they came to target Steve, each with a departure ab
   alerts the others, which have all ticked already that tick (`alertOther` sets their target without starting a goal
   on them), and lets go itself, Steve being out of its range. As Steve leaves, Alex is brought within range: the
   alerted zombies' own `NearestAttackableTargetGoal` finds him;
+- piglin_transfer: transfer_near with one piglin (a brain: `StopAttackingIfTargetInvalid` erases a target in another
+  level at its first tick, and its sensors scan its own level only, each on its own wait);
 - leashed_transfer: transfer_near with four wolves on Alex's leads, which Steve, standing beyond Alex, hurts: they
   hold him by `HurtByTargetGoal`, unseen, until its 300 ticks of memory run out, while Alex, whom their tick reads
   for the leads, stands in sight. Alex is in creative mode, so no wolf can take him once it lets Steve go.
@@ -92,6 +94,7 @@ class Spec(NamedTuple):
     alex_mode: str = None
     # Steve hurts the last mob ('last') or every one ('all') before tick HURT_TICK + 1.
     hurt: str = None
+    extra: str = ''  # more of the summon's NBT
     leash: bool = False
     positions: bool = False
     after: int = 120  # ticks stepped after Steve leaves
@@ -103,6 +106,7 @@ CASES = {
                    positions=True),
     'alerted_disconnect': Spec('disconnect', steve=(0.5, 40.5), alex=(0.5, 48.5), arrive=(0.5, 8.5), hurt='last'),
     'alerted_transfer': Spec('transfer_near', steve=(0.5, 40.5), alex=(0.5, 48.5), arrive=(0.5, 8.5), hurt='last'),
+    'piglin_transfer': Spec('transfer_near', mob='piglin', spots=ZOMBIES[:1], extra=',IsImmuneToZombification:1b'),
     # A lead keeps the wolf's home at the holder (radius 5) and target goals stay inside it: Steve 4 beyond Alex.
     'leashed_transfer': Spec('transfer_near', mob='wolf', spots=WOLVES, steve=(0.5, -7.5), alex=(0.5, -3.5),
                              hurt='all', leash=True, alex_mode='creative', after=340),
@@ -111,7 +115,7 @@ CASES = {
 PINS = {'disconnect': (41270, 4127000, 4127), 'transfer_near': (41271, 4127100, 4128),
         'transfer_far': (41273, 4127300, 4130), 'respawn': (41274, 4127400, 4131), 'death': (41275, 4127500, 4132),
         'moving': (41276, 4127600, 4133), 'alerted_disconnect': (41277, 4127700, 4134),
-        'alerted_transfer': (41278, 4127800, 4135),
+        'alerted_transfer': (41278, 4127800, 4135), 'piglin_transfer': (41279, 4127900, 4136),
         'leashed_transfer': (41280, 4128000, 4137), 'creative': (41281, 4128100, 4138)}
 ACQUIRE_TICKS = 100  # stepped before Steve leaves
 HURT_TICK = 40  # Steve hurts the mobs after this many
@@ -264,7 +268,7 @@ def summon(console, spec, holder):
     attributes = f',attributes:[{",".join(spec.attributes)}]' if spec.attributes else ''
     leash = f',leash:{{UUID:{holder}}}' if holder else ''
     console(*(overworld(f'summon minecraft:{spec.mob} {x + 0.5} {Y} 0.5 {{Tags:["z","z{k}"],Rotation:[0f,0f],'
-                        f'PersistenceRequired:1b{attributes}{leash}}}')
+                        f'PersistenceRequired:1b{attributes}{leash}{spec.extra}}}')
               for x, k in spec.spots))
     return [uuid_of(console, f'@e[tag=z{k},limit=1]') for _, k in spec.spots]
 
@@ -392,6 +396,12 @@ def proof_problems(case, timeline):
             problems.append(f'the mob Steve hurt still targets him: {reads[ACQUIRE_TICKS]}')
         if not any(targets[k] == 'Alex' for targets in after for k in held):
             problems.append('no alerted mob picks Alex up')
+        return problems
+    if spec.mob == 'piglin':
+        if 'Steve' in reads[ACQUIRE_TICKS + 1]:
+            problems.append(f'a piglin keeps Steve past its first brain tick: {reads[ACQUIRE_TICKS + 1]}')
+        if not any('Alex' in targets for targets in after):
+            problems.append('no piglin takes Alex')
         return problems
     if spec.leash:
         if reads['leashers'] != ['Alex'] * count:

@@ -4964,6 +4964,57 @@ mod server_ai_brain_tests {
         assert!(ran, "vanilla data is missing");
     }
 
+    /// `StartAttacking` runs each brain tick after the sensors, on the last living scan.
+    #[test]
+    #[ignore = "daily"]
+    fn a_piglin_takes_the_player_its_sensor_saw_on_any_brain_tick() {
+        let ran = with_test_world(&[], |w, types| {
+            let mut world = w.clone();
+            world.player = Some(test_player(Vec3::new(4.5, 64.0, 0.5)));
+            let step = |world: &MobWorld, living_wait: i32, fight: bool| {
+                let mut level = crate::health::TestLevel::new(0);
+                let mut events = Vec::new();
+                let mut m = Mob::new(
+                    2,
+                    Arc::new(types.types["minecraft:piglin"].clone()),
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                );
+                // `tickCount` 5, id 2: 7 is odd, so the goal selector only ticks its running goals.
+                m.age = 5;
+                m.ground.on_ground = true;
+                m.extra.piglin.sensor_wait = 1;
+                m.extra.piglin.living_wait = living_wait;
+                if fight {
+                    m.ai.target = Some(Who::Player);
+                    m.extra.piglin.activity = Activity::Fight;
+                }
+                let _ = server_ai_step(&mut m, world, &mut level.level(), &mut events, false);
+                m.ai.target
+            };
+            assert_eq!(
+                step(&world, 1, false),
+                Some(Who::Player),
+                "the player the scans just saw is taken this tick"
+            );
+            assert_eq!(
+                step(&world, 5, false),
+                None,
+                "no living scan yet: the piglin sensor lists nobody"
+            );
+            let mut gold = world.clone();
+            if let Some(p) = gold.player.as_mut() {
+                p.gold_armor = true;
+            }
+            assert_eq!(
+                step(&gold, 1, true),
+                None,
+                "a fighting piglin lets go of a player who now wears gold"
+            );
+        });
+        assert!(ran, "vanilla data is missing");
+    }
+
     /// `Piglin.customServerAiStep` is `Brain.tick`, then `PiglinAi.updateActivity`. In
     /// `Brain.tick`, `forgetOutdatedMemories` clears a memory only once its time to live is
     /// already 0 (`MemorySlot.tick`) and otherwise counts it down, so a seen item's
@@ -5201,6 +5252,8 @@ fn server_ai_step(
     // drop the dead target.
     if m.species() == Species::Piglin {
         super::piglin::celebrate(m, w);
+        // Then the activity's behaviours, after the core's, before the goals.
+        super::piglin::attack_behaviours(m, w);
     }
     // A happy ghast set up for its age (ageBoundaryReached runs at once).
     if m.species() == Species::HappyGhast {
