@@ -120,28 +120,27 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         title: Tag,
     ) -> bool {
-        if self.server.players.conn_in_action(conn) {
-            self.server.lan_ender_menus.push((conn, title));
+        if self.server.players.actor_conn() == Some(conn) {
+            lp.pl.out.ender_menus.push(title);
+            return true;
+        }
+        if let Some(suspension) = self.server.players.suspension_of_conn(conn)
+            && let Some(record) = self.server.players.record_mut(suspension.member)
+        {
+            record.server.out.ender_menus.push(title);
             return true;
         }
         self.open_ender_menu(lp, conn, title)
     }
 
-    /// The ender chest menus `player_open_ender_chest` asked for in guest `conn`'s turn,
-    /// opened now that the turn is over, in the order asked (the last one stays open).
+    /// Open the ender chest menus queued during guest `conn`'s turn in the order requested.
     pub(in crate::game::server_side) fn open_turn_ender_menus(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
+        menus: Vec<Tag>,
     ) {
-        if !self.server.lan_ender_menus.iter().any(|(c, _)| *c == conn) {
-            return;
-        }
-        let (mine, others) = std::mem::take(&mut self.server.lan_ender_menus)
-            .into_iter()
-            .partition(|(c, _)| *c == conn);
-        self.server.lan_ender_menus = others;
-        for (_, title) in mine {
+        for title in menus {
             self.open_ender_menu(lp, conn, title);
         }
     }

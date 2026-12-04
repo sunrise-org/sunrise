@@ -235,7 +235,7 @@ impl ServerGame<'_> {
             || lp.pl.out.rotation_forced
             || !self.server.teleport_notes.is_empty()
             || self.server.menu_publications.contains_key(&conn)
-            || self.server.lan_ender_menus.iter().any(|(c, _)| *c == conn)
+            || !play.server.out.ender_menus.is_empty()
             || sunrise_sim::block_contact::has_pending()
             || !p.events.is_empty()
             || p.health.indicated_dir.is_some()

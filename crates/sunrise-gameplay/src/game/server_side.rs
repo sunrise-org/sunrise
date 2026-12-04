@@ -1277,10 +1277,6 @@ pub struct ServerState {
     pub(in crate::game::server_side) world_save_starting: bool,
     /// What teardown decided about the interrupted turns, for the writes after it.
     pub crash_save: server_lifecycle::CrashSave,
-    /// Ender chests a mod opened for a guest inside that guest's turn
-    /// (`player_open_ender_chest`), by connection, with their titles: opened as the turn
-    /// ends, once the guest's own ender chest is back in their record.
-    pub(in crate::game::server_side) lan_ender_menus: Vec<(u32, sunrise_core::nbt::Tag)>,
     /// Active player breaks waiting on `break_block` listeners.
     pub(in crate::game) active_player_breaks: Vec<ActivePlayerBreak>,
     /// Where the mods refused to prime TNT: the sound and game event the level
@@ -1366,6 +1362,7 @@ pub struct ActionOutbox {
     pub equipment_breaks: Vec<i8>,
     pub(in crate::game::server_side) block_sounds: Vec<(String, [f64; 3], f32, f32)>,
     pub player_sounds: Vec<(String, [f64; 3], f32, f32)>,
+    pub(in crate::game::server_side) ender_menus: Vec<sunrise_core::nbt::Tag>,
     pub(in crate::game::server_side) pending_ui: acting_state::ServerPendingGuestUi,
     pub(in crate::game) rotation_forced: bool,
     pub(in crate::game) silent_position: Option<[f64; 3]>,
@@ -1748,7 +1745,6 @@ impl ServerState {
             save_after_guest_turn: false,
             world_save_starting: false,
             crash_save,
-            lan_ender_menus: Vec::new(),
             bound_sounds: Vec::new(),
             active_player_breaks: Vec::new(),
             tnt_refused: None,

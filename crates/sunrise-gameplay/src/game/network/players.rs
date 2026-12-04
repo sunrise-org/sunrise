@@ -1787,12 +1787,30 @@ pub(in crate::game) mod failpoint {
         Leave,
     }
 
+    #[derive(Clone, Copy)]
+    enum Kind {
+        Static(&'static str),
+        PanicOnDrop(&'static str),
+    }
+
+    struct DroppingPanic(&'static str);
+
+    impl Drop for DroppingPanic {
+        fn drop(&mut self) {
+            panic!("drop panic: {}", self.0);
+        }
+    }
+
     thread_local! {
-        static ARMED: Cell<Option<(At, &'static str)>> = const { Cell::new(None) };
+        static ARMED: Cell<Option<(At, Kind)>> = const { Cell::new(None) };
     }
 
     pub(in crate::game) fn arm(at: At, payload: &'static str) {
-        ARMED.set(Some((at, payload)));
+        ARMED.set(Some((at, Kind::Static(payload))));
+    }
+
+    pub(in crate::game) fn arm_panic_on_drop(at: At, payload: &'static str) {
+        ARMED.set(Some((at, Kind::PanicOnDrop(payload))));
     }
 
     pub(in crate::game) fn armed() -> bool {
@@ -1800,11 +1818,14 @@ pub(in crate::game) mod failpoint {
     }
 
     pub(in crate::game) fn hit(at: At) {
-        if let Some((armed, payload)) = ARMED.get()
+        if let Some((armed, kind)) = ARMED.get()
             && armed == at
         {
             ARMED.set(None);
-            std::panic::panic_any(payload);
+            match kind {
+                Kind::Static(payload) => std::panic::panic_any(payload),
+                Kind::PanicOnDrop(payload) => std::panic::panic_any(DroppingPanic(payload)),
+            }
         }
     }
 }

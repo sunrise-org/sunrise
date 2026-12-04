@@ -28,6 +28,29 @@ fn restore_outer_ender(
         .ender_open = Some(key);
 }
 
+// Drop a lower-priority panic payload inside a fence so a panicking destructor cannot unwind or mask the primary fault.
+#[cold]
+fn dispose_panic_payload(payload: ExitFault) {
+    if let Err(secondary) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(payload)))
+    {
+        std::mem::forget(secondary);
+    }
+}
+
+fn keep_primary_fault(
+    primary: Option<ExitFault>,
+    secondary: Option<ExitFault>,
+) -> Option<ExitFault> {
+    match (primary, secondary) {
+        (Some(keep), Some(discard)) => {
+            dispose_panic_payload(discard);
+            Some(keep)
+        }
+        (Some(keep), None) | (None, Some(keep)) => Some(keep),
+        (None, None) => None,
+    }
+}
+
 /// How far a turn's setup got, in the order it ran; an unwinding setup undoes the stages reached, last first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Setup {
@@ -558,6 +581,7 @@ impl crate::game::ServerGame<'_> {
             lp.pl.out.entity_events.clear();
             lp.pl.out.equipment_breaks.clear();
             lp.pl.out.cooldowns.clear();
+            lp.pl.out.ender_menus.clear();
             lp.pl.out.rotation_forced = false;
             lp.pl.out.silent_position = None;
             lp.pl.out.pending_ui = Default::default();
@@ -750,7 +774,11 @@ impl crate::game::ServerGame<'_> {
         if aboard_fault.is_some() {
             self.record_open_turns();
         }
-        let panic = panic.or(aboard_fault);
+        let panic = keep_primary_fault(panic, aboard_fault);
+        let mut ender_menus = Vec::new();
+        if !lp.pl.out.ender_menus.is_empty() {
+            ender_menus.append(&mut lp.pl.out.ender_menus);
+        }
         let Some(host) = self.server.lan.as_mut() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
@@ -936,7 +964,7 @@ impl crate::game::ServerGame<'_> {
                 self.lan_open_mount(lp, conn, mob);
             }
             // An ender chest a mod opened for them in the turn (`player_open_ender_chest`).
-            self.open_turn_ender_menus(lp, conn);
+            self.open_turn_ender_menus(lp, conn, ender_menus);
             self.drain_menu_opens(lp, conn);
             // The turn's teleports are in the hub now: the mods hear them.
             self.flush_teleport_notes(lp);
@@ -945,11 +973,15 @@ impl crate::game::ServerGame<'_> {
         if post_fault.is_some() {
             self.server.players.mark_fault(player_key);
         }
+        let exit_fault = keep_primary_fault(panic, post_fault);
         // The body's fault outranks the exit callbacks', which outrank what the delivery after them raised.
         if let Some(payload) = region_fault {
+            if let Some(discard) = exit_fault {
+                dispose_panic_payload(discard);
+            }
             std::panic::resume_unwind(payload);
         }
-        Ok(panic.or(post_fault))
+        Ok(exit_fault)
     }
     /// The host can be parked below a projectile victim's guest turn.
     pub(in crate::game) fn projectile_player_owner_id(
@@ -1099,7 +1131,13 @@ impl crate::game::ServerGame<'_> {
         // that propagates, as it would without the exit work.
         match (result, exit_fault) {
             (Ok(result), None) => Ok(result),
-            (Err(payload), _) | (Ok(_), Some(payload)) => std::panic::resume_unwind(payload),
+            (Err(payload), discard) => {
+                if let Some(discard) = discard {
+                    dispose_panic_payload(discard);
+                }
+                std::panic::resume_unwind(payload);
+            }
+            (Ok(_), Some(payload)) => std::panic::resume_unwind(payload),
         }
     }
 
@@ -1264,7 +1302,11 @@ mod tests {
         assert!(
             !game.server.players.in_player_action() && game.server.players.actor_conn().is_none()
         );
-        assert!(lp.pl.out.player_sounds.is_empty() && lp.pl.out.block_sounds.is_empty());
+        assert!(
+            lp.pl.out.player_sounds.is_empty()
+                && lp.pl.out.block_sounds.is_empty()
+                && lp.pl.out.ender_menus.is_empty()
+        );
         let key = game
             .server
             .lan
@@ -1280,11 +1322,17 @@ mod tests {
             .get(key)
             .expect("the guest's record is home");
         assert!(
-            record.server.out.player_sounds.is_empty() && record.server.out.block_sounds.is_empty()
+            record.server.out.player_sounds.is_empty()
+                && record.server.out.block_sounds.is_empty()
+                && record.server.out.ender_menus.is_empty()
         );
     }
 
-    fn queue_sounds_then_fault(_: &mut crate::game::ServerGame<'_>, lp: &mut ServerTurn) {
+    fn queue_sounds_and_ender_then_fault(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        player: mod_api::PlayerRef,
+    ) {
         let sound = (
             "minecraft:entity.generic.hurt".to_owned(),
             [0.0; 3],
@@ -1293,7 +1341,33 @@ mod tests {
         );
         lp.pl.out.player_sounds.push(sound.clone());
         lp.pl.out.block_sounds.push(sound);
+        assert_eq!(
+            game.player_open_ender_chest(
+                lp,
+                player,
+                sunrise_game_data::text::Text::literal("faulted ender chest"),
+            ),
+            Ok(true)
+        );
         panic!("action fault");
+    }
+
+    #[test]
+    fn keep_primary_fault_contains_panicking_secondary_drop() {
+        struct Boom;
+        impl Drop for Boom {
+            fn drop(&mut self) {
+                panic!("secondary drop panic");
+            }
+        }
+        let primary: ExitFault = Box::new("primary fault");
+        let secondary: ExitFault = Box::new(Boom);
+        let kept =
+            keep_primary_fault(Some(primary), Some(secondary)).expect("primary payload survives");
+        assert_eq!(
+            crate::game::dedicated::panic_message(kept.as_ref()),
+            "primary fault"
+        );
     }
 
     /// A setup that faults at any stage of a nested turn leaves the outer player's turn as it was.
@@ -1699,25 +1773,120 @@ mod tests {
     fn an_action_fault_outranks_a_post_exit_fault_and_leaves_no_sounds_queued() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                for through_swap in [false, true] {
-                    failpoint::arm(At::PostExit, "post-exit fault");
+                let uuid = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .uuid;
+                let player = {
+                    use sunrise_gameplay_common::game::SideGame as _;
+                    let at = game.at_ref(lp);
+                    let host: &dyn mod_api::Host = &at;
+                    host.player(uuid).expect("guest 12 handle")
+                };
+                for (through_swap, panic_on_drop) in
+                    [(false, false), (true, false), (false, true), (true, true)]
+                {
+                    if panic_on_drop {
+                        failpoint::arm_panic_on_drop(At::PostExit, "post-exit fault");
+                    } else {
+                        failpoint::arm(At::PostExit, "post-exit fault");
+                    }
                     let dimension = lp.common.lv.dim();
                     let fault = catch_unwind(AssertUnwindSafe(|| {
                         if through_swap {
-                            game.with_player_swap(lp, 12, dimension, queue_sounds_then_fault);
+                            game.with_player_swap(lp, 12, dimension, |g, lp| {
+                                queue_sounds_and_ender_then_fault(g, lp, player);
+                            });
                         } else {
-                            game.as_player(lp, 12, queue_sounds_then_fault);
+                            game.as_player(lp, 12, |g, lp| {
+                                queue_sounds_and_ender_then_fault(g, lp, player);
+                            });
                         }
                     }))
                     .expect_err("the action fault propagates");
                     assert_eq!(
                         crate::game::dedicated::panic_message(fault.as_ref()),
                         "action fault",
-                        "through_swap: {through_swap}"
+                        "through_swap: {through_swap}, panic_on_drop: {panic_on_drop}"
                     );
                     assert!(!failpoint::armed(), "the publication ran and faulted");
                     assert_rested(game, lp, 12);
+                    game.as_player(lp, 12, |_, _| ()).expect("next turn runs");
+                    assert!(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .guest(12)
+                            .unwrap()
+                            .menu
+                            .is_none(),
+                        "discarded ender menu must not open on the next turn"
+                    );
                 }
+                // A clean action whose publication faults still drops its accepted ender menu.
+                failpoint::arm(At::PostExit, "post-exit fault");
+                let fault = catch_unwind(AssertUnwindSafe(|| {
+                    game.as_player(lp, 12, |g, lp| {
+                        assert_eq!(
+                            g.player_open_ender_chest(
+                                lp,
+                                player,
+                                sunrise_game_data::text::Text::literal("post-exit ender chest"),
+                            ),
+                            Ok(true)
+                        );
+                    });
+                }))
+                .expect_err("post-exit fault propagates");
+                assert_eq!(
+                    crate::game::dedicated::panic_message(fault.as_ref()),
+                    "post-exit fault"
+                );
+                assert_rested(game, lp, 12);
+                game.as_player(lp, 12, |_, _| ()).expect("next turn runs");
+                assert!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(12)
+                        .unwrap()
+                        .menu
+                        .is_none(),
+                    "post-exit fault must not leak ender menu into the next turn"
+                );
+                // Control: a non-faulting turn opens the requested ender chest menu.
+                game.as_player(lp, 12, |g, lp| {
+                    assert_eq!(
+                        g.player_open_ender_chest(
+                            lp,
+                            player,
+                            sunrise_game_data::text::Text::literal("ok ender chest"),
+                        ),
+                        Ok(true)
+                    );
+                })
+                .expect("control turn runs");
+                assert!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(12)
+                        .unwrap()
+                        .menu
+                        .is_some(),
+                    "control turn opens the ender chest menu"
+                );
             });
         });
     }
