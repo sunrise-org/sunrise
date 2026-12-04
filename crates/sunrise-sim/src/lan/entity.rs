@@ -317,14 +317,6 @@ impl Extend<EntityState> for States {
     }
 }
 
-/// `AbstractArrow`: every update sends its position and rotation.
-fn is_arrow(kind: &str) -> bool {
-    matches!(
-        kind,
-        "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
-    )
-}
-
 /// `AbstractHurtingProjectile.accelerationPower` (0.1, none for wind
 /// charges), sent with each velocity update.
 fn acceleration_power(kind: &str) -> Option<f64> {
@@ -549,7 +541,8 @@ impl ServerEntity {
             range,
             interval,
             track_deltas,
-            arrow: is_arrow(&e.kind),
+            // `AbstractArrow`: every update sends its position and rotation.
+            arrow: crate::projectiles::is_abstract_arrow(&e.kind),
             power: acceleration_power(&e.kind),
             base: e.position,
             rotation: (pack_degrees(e.pitch), pack_degrees(e.yaw)),
@@ -2840,6 +2833,32 @@ mod tests {
         let mut e = state(0.0);
         e.kind = "minecraft:arrow".into();
         let mut s = added(&e);
+        assert!(matches!(
+            changes(&mut s, &e)[..],
+            [play::Clientbound::MoveEntityPosRot(_)]
+        ));
+    }
+
+    /// A content mod's arrow type is an `AbstractArrow` to its tracker: every
+    /// update sends its position and rotation, as vanilla's arrow does, and it
+    /// has the arrow's tracking range and interval (`EntityTypes.ARROW`:
+    /// `clientTrackingRange(4)`, `updateInterval(20)`).
+    ///
+    /// Its own process: the arrow types and templates are set once per process.
+    #[test]
+    #[ignore = "daily"]
+    fn a_mod_arrow_type_sends_position_and_rotation_every_update() {
+        if !crate::fresh_process::in_fresh_test_process(
+            "lan::entity::tests::a_mod_arrow_type_sends_position_and_rotation_every_update",
+        ) {
+            return;
+        }
+        crate::projectiles::register_test_arrow_type();
+        assert_eq!(tracking::settings("ruby:dart"), (4, 20, true));
+        let mut e = state(0.0);
+        e.kind = "ruby:dart".into();
+        let mut s = added(&e);
+        assert!(s.arrow);
         assert!(matches!(
             changes(&mut s, &e)[..],
             [play::Clientbound::MoveEntityPosRot(_)]

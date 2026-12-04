@@ -2719,7 +2719,12 @@ impl crate::game::ServerGame<'_> {
         let raw = if p.kind.is_throwable_item() {
             self.common.persist.raw.get(&p.core.id).cloned()
         } else {
-            anon_raw(&self.common.persist, p.kind.id(), p.core.position)
+            let loaded_kind = p
+                .arrow
+                .as_ref()
+                .and_then(|arrow| arrow.mod_type)
+                .map_or(p.kind.id(), |arrow| arrow.id);
+            anon_raw(&self.common.persist, loaded_kind, p.core.position)
         };
         let uuid = saved_uuid(&self.common.persist, p.core.id);
         let in_block = p

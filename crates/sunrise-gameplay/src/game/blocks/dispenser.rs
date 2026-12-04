@@ -585,6 +585,10 @@ impl crate::game::ServerGame<'_> {
         let shears = self.stack_shears(&stack, ability::SHEARS_HARVEST);
         let (left, event) = match item.as_str() {
             _ if shears => self.dispense_shears(pos, facing, stack)?,
+            // A content mod's arrow item is a `ProjectileItem` (`ArrowItem`).
+            id if sunrise_sim::projectiles::arrow_by_item(id).is_some() => {
+                self.dispense_projectile(pos, facing, stack)
+            }
 
             "minecraft:arrow"
             | "minecraft:tipped_arrow"
@@ -1094,6 +1098,14 @@ impl crate::game::ServerGame<'_> {
                         critical: false,
                         effect: tipped_effect(stack),
                     },
+                    // `set_arrow_item` below makes it the item's arrow type.
+                    id if sunrise_sim::projectiles::arrow_by_item(id).is_some() => {
+                        ProjectileKind::Arrow {
+                            base_damage: sunrise_sim::projectiles::ARROW_BASE_DAMAGE,
+                            critical: false,
+                            effect: tipped_effect(stack),
+                        }
+                    }
                     "minecraft:fire_charge" | "minecraft:wind_charge" => {
                         // asProjectile aims with the level's random first; the
                         // shot along the facing then replaces that motion.
@@ -1118,8 +1130,8 @@ impl crate::game::ServerGame<'_> {
                 shot.set_egg_item(&one);
                 // ArrowItem/SpectralArrowItem.asProjectile: dispensed arrows
                 // may be picked up.
+                shot.set_arrow_item(&one);
                 if let Some(a) = shot.arrow.as_mut() {
-                    a.set_item(&one);
                     a.pickup = sunrise_sim::entities::arrows::Pickup::Allowed;
                 }
                 shot.shoot_own(dir, power, uncertainty);

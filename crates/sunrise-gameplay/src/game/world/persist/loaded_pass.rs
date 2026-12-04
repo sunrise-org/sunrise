@@ -173,7 +173,8 @@ impl crate::game::ServerGame<'_> {
         if transferred.is_none() && uuid.is_some_and(|u| self.restored_vehicle(u).is_some()) {
             return;
         }
-        if matches!(
+        // A content mod's arrow type keeps its loaded compound as vanilla's arrows do.
+        if (matches!(
             kind.as_str(),
             "minecraft:experience_orb"
                 | "minecraft:arrow"
@@ -191,7 +192,8 @@ impl crate::game::ServerGame<'_> {
                 | "minecraft:trident"
                 | "minecraft:end_crystal"
                 | "minecraft:ender_dragon"
-        ) && let Some(at) = entity_nbt::position(&tag)
+        ) || sunrise_sim::projectiles::arrow_type(&kind).is_some())
+            && let Some(at) = entity_nbt::position(&tag)
         {
             let key = anon_key(&kind, at);
             let was = self

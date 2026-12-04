@@ -607,15 +607,10 @@ impl crate::game::ClientGame<'_> {
                 let Some(model) = self.client.arrow_model.as_ref() else {
                     continue;
                 };
-                // SpectralArrowRenderer, and TippableArrowRenderer's `getColor() > 0`.
-                let texture = if a.is_spectral_arrow() {
-                    "entity/projectiles/arrow_spectral"
-                } else if a.arrow.as_ref().is_some_and(|s| s.effect_color > 0) {
-                    "entity/projectiles/arrow_tipped"
-                } else {
-                    "entity/projectiles/arrow"
-                };
-                let Some(r) = atlas.sprites.get(texture).copied() else {
+                let texture = a.arrow_texture();
+                // A texture the atlas lacks draws as the missing sprite
+                // (`MissingTextureAtlasSprite`), as a stitched atlas answers.
+                let Some(r) = atlas.sprite_or_missing(texture) else {
                     continue;
                 };
                 // ArrowRenderer: `Mth.lerp(partialTick, state.yRotO, state.yRot)`

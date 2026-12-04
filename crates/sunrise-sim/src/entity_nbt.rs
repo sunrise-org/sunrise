@@ -1874,6 +1874,56 @@ mod tests {
         );
     }
 
+    /// A content mod's arrow type is its own entity type: it loads by its id with
+    /// its ammo as the default pickup item and its own base damage, a saved
+    /// `damage` replacing that, and saves under its id again. Its own process:
+    /// the arrow types are set once per process.
+    #[test]
+    #[ignore = "daily"]
+    fn a_mod_arrow_type_loads_and_saves_under_its_own_id_with_its_ammo_and_base_damage() {
+        use crate::projectiles::ProjectileKind;
+        if !crate::fresh_process::in_fresh_test_process(
+            "entity_nbt::tests::a_mod_arrow_type_loads_and_saves_under_its_own_id_with_its_ammo_and_base_damage",
+        ) {
+            return;
+        }
+        crate::projectiles::register_test_arrow_type();
+        let parse = |text: &str| sunrise_core::nbt::parse_snbt(text).unwrap().0;
+        let base_damage = |p: &crate::projectiles::Projectile| match p.kind {
+            ProjectileKind::Arrow { base_damage, .. } => base_damage,
+            _ => f64::NAN,
+        };
+        let raw = parse("{id:\"ruby:dart\",Pos:[1d,200d,1d]}");
+        let (dart, _) = super::arrow_from_nbt(&raw, None, |_| None).unwrap();
+        assert_eq!(dart.entity_type(), "ruby:dart");
+        assert!(!dart.is_spectral_arrow());
+        assert_eq!(
+            dart.arrow.as_ref().unwrap().pickup_item.item.as_ref(),
+            "ruby:shaft"
+        );
+        assert_eq!(base_damage(&dart), 3.5);
+        let saved =
+            super::arrow_to_nbt(&dart, [197, 0, 0, 3], None, None, None, &Default::default())
+                .unwrap();
+        assert_eq!(super::kind(&saved).as_deref(), Some("ruby:dart"));
+        assert_eq!(
+            saved.get("damage"),
+            Some(&super::Tag::Double(3.5f64.to_bits()))
+        );
+        let (reloaded, _) = super::arrow_from_nbt(&saved, None, |_| None).unwrap();
+        assert_eq!(reloaded.entity_type(), "ruby:dart");
+        let hit = parse("{id:\"ruby:dart\",Pos:[1d,200d,1d],damage:6d}");
+        assert_eq!(
+            base_damage(&super::arrow_from_nbt(&hit, None, |_| None).unwrap().0),
+            6.0
+        );
+        let plain = parse("{id:\"minecraft:arrow\",Pos:[1d,200d,1d]}");
+        let (plain, _) = super::arrow_from_nbt(&plain, None, |_| None).unwrap();
+        assert_eq!(plain.entity_type(), "minecraft:arrow");
+        assert!(plain.arrow.as_ref().unwrap().mod_type.is_none());
+        assert_eq!(base_damage(&plain), 2.0);
+    }
+
     /// `EvokerFangs` extends `Entity` and never moves: `Entity.saveWithoutId`
     /// writes the `fall_distance` it loaded, and 0 for fangs a spell made.
     #[test]

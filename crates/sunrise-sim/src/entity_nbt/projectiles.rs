@@ -19,12 +19,8 @@ pub fn arrow_to_nbt(
         return None;
     };
     let base = Base {
-        // A spectral arrow is its own entity type.
-        id: if a.spectral || &*a.pickup_item.item == "minecraft:spectral_arrow" {
-            "minecraft:spectral_arrow"
-        } else {
-            "minecraft:arrow"
-        },
+        // A content mod's arrow and a spectral arrow are their own entity types.
+        id: a.entity_type(),
         uuid,
         position: p.core.position,
         motion: p.core.velocity,
@@ -95,19 +91,27 @@ pub fn arrow_from_nbt(
     let position = position(tag)?;
     let owner = uuid_from_tag(tag.get("Owner"));
     let from_player = player.is_some() && owner == player;
-    // `getDefaultPickupItem`: a `SpectralArrow` is picked up as its own item.
-    let spectral = kind(tag).as_deref() == Some("minecraft:spectral_arrow");
-    let default_item = if spectral {
-        "minecraft:spectral_arrow"
-    } else {
-        "minecraft:arrow"
+    // `getDefaultPickupItem`: a `SpectralArrow` is picked up as its own item,
+    // a content mod's arrow as the item that is its ammo.
+    let id = kind(tag);
+    let spectral = id.as_deref() == Some("minecraft:spectral_arrow");
+    let mod_type = id
+        .as_deref()
+        .filter(|id| !matches!(*id, "minecraft:arrow" | "minecraft:spectral_arrow"))
+        .and_then(crate::projectiles::arrow_type);
+    let default_item = match mod_type {
+        Some(t) => t.item,
+        None if spectral => "minecraft:spectral_arrow",
+        None => "minecraft:arrow",
     };
     let item = tag
         .get("item")
         .and_then(item_from_nbt)
         .unwrap_or_else(|| crate::items::ItemStack::new(default_item, 1));
+    // `AbstractArrow.baseDamage`: the type's own until a saved `damage` replaces it.
+    let base_damage = mod_type.map_or(crate::projectiles::ARROW_BASE_DAMAGE, |t| t.base_damage);
     let kind = ProjectileKind::Arrow {
-        base_damage: float(tag.get("damage")).unwrap_or(2.0),
+        base_damage: float(tag.get("damage")).unwrap_or(base_damage),
         critical: flag(tag, "crit"),
         effect: effect(&item),
     };
@@ -140,6 +144,7 @@ pub fn arrow_from_nbt(
         })
         .cloned();
     a.spectral = spectral;
+    a.mod_type = mod_type;
     // `SpectralArrow.readAdditionalSaveData`: absent Duration defaults to 200.
     if spectral {
         a.spectral_duration = number(tag.get("Duration")).unwrap_or(200) as i32;

@@ -11,7 +11,8 @@ use {
     sunrise_gameplay_common::game::Progress,
 };
 pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
-    let root = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
+    let root =
+        crate::prepared_test_root::prepared_root(&[&["facts.json", "block-behaviours.json"]]);
     let settings = Settings::default();
     let loaded = load_resources(
         sunrise_assets::resource_source::ResourceRoot::directory(root.clone()),

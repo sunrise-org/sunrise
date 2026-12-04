@@ -22,6 +22,19 @@ pub fn arrow_attackable(tags: &UpdateTags, type_id: Option<i32>) -> bool {
     tag.is_none_or(|t| t.ids.contains(&type_id))
 }
 
+/// [`arrow_attackable`] for an entity of type `kind`, its synced id from `type_id`: None unless
+/// `kind` is an `AbstractArrow` (`projectiles::is_abstract_arrow`: an arrow, a spectral arrow,
+/// a trident or a content mod's arrow type). A content mod's type has its synced id
+/// after vanilla's (the content root's `registries.json`), so its tag decides as a vanilla
+/// arrow's does.
+pub fn arrow_kind_attackable(
+    tags: &UpdateTags,
+    kind: &str,
+    type_id: impl FnOnce(&str) -> Option<i32>,
+) -> Option<bool> {
+    sunrise_sim::projectiles::is_abstract_arrow(kind).then(|| arrow_attackable(tags, type_id(kind)))
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     #[cfg(test)]
@@ -56,6 +69,37 @@ pub mod tests {
         assert!(
             arrow_attackable(&UpdateTags { registries: vec![] }, Some(5)),
             "no entity type tags"
+        );
+    }
+
+    /// A content mod's arrow type is an `AbstractArrow` to `isAttackable`: with its synced id
+    /// it is attackable only in `#minecraft:redirectable_projectile`, as vanilla's arrow is,
+    /// and a type that is no arrow is not asked. Its own process: the arrow types are set
+    /// once per process.
+    #[cfg(test)]
+    #[test]
+    #[ignore = "daily"]
+    fn a_mod_arrow_type_is_attackable_only_in_the_sent_redirectable_tag() {
+        crate::game::in_own_process(
+            "game::lan_actions::attack_checks::tests::a_mod_arrow_type_is_attackable_only_in_the_sent_redirectable_tag",
+            || {
+                assert!(sunrise_sim::projectiles::register_arrow_types([(
+                    "ruby:dart".into(),
+                    "ruby:shaft".into(),
+                    3.5
+                )]));
+                // The id the content root gives the type, after vanilla's.
+                let id = |kind: &str| (kind == "ruby:dart").then_some(150);
+                assert_eq!(
+                    arrow_kind_attackable(&tags(&[30]), "ruby:dart", id),
+                    Some(false)
+                );
+                assert_eq!(
+                    arrow_kind_attackable(&tags(&[30, 150]), "ruby:dart", id),
+                    Some(true)
+                );
+                assert_eq!(arrow_kind_attackable(&tags(&[150]), "ruby:shaft", id), None);
+            },
         );
     }
 

@@ -288,9 +288,11 @@ pub fn summonable_entities(
         );
         list
     };
-    // content mods' thrown types.
+    // content mods' thrown and arrow types.
     let thrown = sunrise_sim::projectiles::thrown_types().iter();
     summonable.extend(thrown.map(|t| t.id.to_owned()));
+    let arrows = sunrise_sim::projectiles::arrow_types().iter();
+    summonable.extend(arrows.map(|t| t.id.to_owned()));
     summonable.sort();
     summonable.dedup();
     summonable

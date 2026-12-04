@@ -2416,7 +2416,10 @@ impl ServerEntity for Projectile {
         transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         match kind {
-            "minecraft:arrow" | "minecraft:spectral_arrow" => {
+            // A content mod's arrow type loads as the arrow it copies.
+            id if matches!(id, "minecraft:arrow" | "minecraft:spectral_arrow")
+                || sunrise_sim::projectiles::arrow_type(id).is_some() =>
+            {
                 load_with_transfer!(
                     game,
                     transferred,

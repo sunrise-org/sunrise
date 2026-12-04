@@ -1162,6 +1162,12 @@ impl crate::game::ClientGame<'_> {
                 {
                     a.pickup_item = ItemStack::new("minecraft:spectral_arrow", 1);
                 }
+                // A content mod's arrow: its own type, drawn with its texture.
+                if !matches!(kind, "minecraft:arrow" | "minecraft:spectral_arrow")
+                    && let Some(a) = p.arrow.as_mut()
+                {
+                    a.mod_type = sunrise_sim::projectiles::arrow_type(kind);
+                }
                 p.core.id = id;
                 p.core.velocity = velocity;
                 p.yaw = yaw;

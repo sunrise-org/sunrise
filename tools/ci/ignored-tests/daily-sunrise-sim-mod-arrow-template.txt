@@ -1,0 +1,3 @@
+sunrise-sim entity_nbt::tests::a_mod_arrow_type_loads_and_saves_under_its_own_id_with_its_ammo_and_base_damage lib daily child-process
+sunrise-sim lan::entity::tests::a_mod_arrow_type_sends_position_and_rotation_every_update lib daily child-process
+sunrise-sim projectiles::tests::a_mod_arrow_item_makes_its_own_arrow_type_with_its_base_damage lib daily child-process
