@@ -8484,7 +8484,8 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) {
         if let Some(terrain) = lp.common.lv.end.locator() {
-            terrain.set_spawn_conditions(self.difficulty_id(lp) as u8, lp.common.lv.world.day_time);
+            let day_time = self.common.day_time(&lp.common.lv);
+            terrain.set_spawn_conditions(self.difficulty_id(lp) as u8, day_time);
         }
     }
     /// Fires `FinalizeSpawnEvent`, lets listeners skip class initialization, and returns whether the mob may be admitted.

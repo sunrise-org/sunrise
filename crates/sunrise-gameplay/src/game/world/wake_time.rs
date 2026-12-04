@@ -85,6 +85,16 @@ impl crate::game::ServerGame<'_> {
         };
         target.map(|target| (clock, target))
     }
+
+    pub(in crate::game) fn finish_sleep_clock(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        if let Some((clock, target)) = self.sleep_finished_move(lp) {
+            self.common
+                .set_command_clock_time(&mut lp.common, &clock, target);
+        }
+    }
 }
 
 /// The morning after `current`, as the game woke sleepers before the markers: the next whole day.

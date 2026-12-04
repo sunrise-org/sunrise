@@ -260,7 +260,7 @@ impl crate::game::ServerGame<'_> {
         // The level's build range follows its dimension, as `enter_dimension` sets it.
         lp.common.lv.world.shape = lp.common.lv.dim().shape();
         // The oracle level's clock stands at day time 6000.
-        lp.common.lv.world.day_time = 6000;
+        self.common.set_day_time(&mut lp.common.lv, 6000);
         if let Some(rules) = case["rules"].as_object() {
             for (name, value) in rules {
                 if let Some(b) = value.as_bool() {

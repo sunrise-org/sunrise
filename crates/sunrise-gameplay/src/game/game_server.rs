@@ -1487,11 +1487,7 @@ impl crate::game::ServerGame<'_> {
             .into();
         self.common.level.time = self.common.level_data.game_time;
         self.common.level.weather = self.common.level_data.weather;
-        // level.dat holds the Overworld clock's total, whichever level is in place.
-        self.common.level.day_time = self
-            .common
-            .command_clock_time(&lp.common, "minecraft:overworld");
-        self.common.level.end_clock = Some(lp.common.lv.world.end_clock);
+        self.write_level_dat_clocks(lp);
     }
 
     pub fn sync_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
@@ -1788,10 +1784,8 @@ impl crate::game::ServerGame<'_> {
                 .ui
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME)
-                && let Some((clock, target)) = self.sleep_finished_move(lp)
             {
-                self.common
-                    .set_command_clock_time(&mut lp.common, &clock, target);
+                self.finish_sleep_clock(lp);
             }
             // Level.isRaining: the rain level is above 0.2.
             if self

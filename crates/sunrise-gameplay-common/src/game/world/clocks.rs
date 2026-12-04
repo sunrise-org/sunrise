@@ -3,6 +3,14 @@ use super::chat_common::OVERWORLD_CLOCK;
 use sunrise_gameplay_common::world_clock::WorldClock;
 
 impl crate::game::CommonGame<'_> {
+    pub fn day_time(&self, lv: &crate::game::CommonLevel) -> i64 {
+        lv.world.day_time
+    }
+
+    pub fn set_day_time(&mut self, lv: &mut crate::game::CommonLevel, total: i64) {
+        lv.world.day_time = total;
+    }
+
     /// The clock `World.day_time` follows (`WorldCommandState::active_clock`).
     pub fn active_clock(&self) -> &str {
         if self.ui.active_clock.is_empty() {
