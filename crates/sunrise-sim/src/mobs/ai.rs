@@ -4042,11 +4042,11 @@ fn push_entities_until_hurt(
                         .map(|mob| mob.core.join);
                     join.is_some()
                 }
-                Who::Player => w.selected_player_identity().is_some(),
+                Who::Player => w.level_player_identity().is_some(),
             });
             return Some(PushPhase {
                 targets,
-                player_before_hurt: w.selected_player_identity(),
+                player_before_hurt: w.level_player_identity(),
             });
         }
     }
@@ -4077,7 +4077,7 @@ fn apply_entity_pushes(
                 let Some(player) = w.level_player() else {
                     continue;
                 };
-                let identity = w.selected_player_identity();
+                let identity = w.level_player_identity();
                 if resumed && identity != player_before_hurt {
                     continue;
                 }
@@ -7744,6 +7744,59 @@ mod same_vehicle_push_tests {
         )
         .unwrap();
         assert_eq!(push(away), Some(Vec3::ZERO), "Steve in the Nether does not");
+    }
+
+    /// With the target gone, Alex in the zombie's boat doesn't push it; paused cramming keeps Alex.
+    #[test]
+    #[ignore = "daily"]
+    fn a_player_here_is_pushed_by_identity_while_the_target_is_gone() {
+        use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
+        let alex = |boat: Option<u32>| {
+            let mut view = crate::mobs::world::test_player(Vec3::new(0.7, 64.0, 0.5));
+            (view.uuid, view.riding_vehicle, view.passenger) = ([2; 4], boat, boat.is_some());
+            let players = vec![TickPlayer {
+                entity_id: 2,
+                connection: Some(8),
+                view,
+            }];
+            PlayerSelection::holding(players, None, None, Some(2)).unwrap()
+        };
+        let zombie = |types: &crate::mobs::MobTypes| {
+            Mob::new(
+                3,
+                std::sync::Arc::new(types.types["minecraft:zombie"].clone()),
+                Vec3::new(0.5, 64.0, 0.5),
+                0.0,
+            )
+        };
+        let (boat, alone) = (alex(Some(50)), alex(None));
+        let ran = crate::mobs::world::with_prepared_test_world(&[], |w, types| {
+            let mut level = crate::health::TestLevel::new(0);
+            let mut events = Vec::new();
+            let mut world = w.clone();
+            world.player_selection = Some(&boat);
+            let mut seated = zombie(types);
+            seated.extra.mount = Some(50);
+            push_entities(&mut seated, &world, &mut level.level(), &mut events);
+            assert_eq!(seated.core.velocity, Vec3::ZERO, "one boat: no push");
+            world.player_selection = Some(&alone);
+            world.max_entity_cramming = 1;
+            let mut crammed = zombie(types);
+            crammed.hurt_paused = true;
+            let phase = (0..64).find_map(|_| {
+                push_entities_until_hurt(
+                    &mut crammed,
+                    &world,
+                    &mut level.level(),
+                    &mut events,
+                    true,
+                )
+            });
+            let phase = phase.expect("a cramming draw of 0 in 64 ticks");
+            assert!(phase.targets.iter().any(|(who, ..)| *who == Who::Player));
+            assert_eq!(phase.player_before_hurt, Some(([2; 4], 2)));
+        });
+        assert!(ran, "vanilla data is missing");
     }
 
     #[test]

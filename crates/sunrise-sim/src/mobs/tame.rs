@@ -228,7 +228,7 @@ fn owner_player<'a>(m: &Mob, w: &'a MobWorld) -> Option<(&'a PlayerView, Option<
     }
     let owner = m.extra.owner?;
     if let Some(p) = w.level_player().filter(|p| p.uuid == owner) {
-        return Some((p, w.selected_player_identity().map(|(_, id)| id)));
+        return Some((p, w.level_player_identity().map(|(_, id)| id)));
     }
     let p = w.player_selection?.by_uuid(owner)?;
     Some((&p.view, Some(p.entity_id)))
@@ -3130,3 +3130,47 @@ mod non_tame_tests {
 #[cfg(test)]
 #[path = "pet_pose_tests.rs"]
 mod pet_pose_tests;
+
+#[cfg(test)]
+mod departed_owner_tests {
+    use super::*;
+    use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
+    use std::sync::Arc;
+    use sunrise_core::geometry::Vec3;
+
+    /// The owner here (Alex) comes with Alex's own ID while the held target (Steve) is elsewhere.
+    #[test]
+    #[ignore = "daily"]
+    fn the_owner_here_has_their_own_id_while_the_target_is_elsewhere() {
+        let player = |entity_id: u32, dimension| {
+            let mut view = crate::mobs::world::test_player(Vec3::new(0.5, 64.0, 3.5));
+            (view.dimension, view.uuid) = (dimension, [entity_id as i32; 4]);
+            TickPlayer {
+                entity_id,
+                connection: Some(6 + entity_id),
+                view,
+            }
+        };
+        let selection = PlayerSelection::holding(
+            vec![player(2, mod_api::DimensionKey::OVERWORLD)],
+            None,
+            Some(player(1, mod_api::DimensionKey::NETHER)),
+            Some(2),
+        )
+        .unwrap();
+        let ran = crate::mobs::world::with_prepared_test_world(&[], |w, types| {
+            let mut world = w.clone();
+            world.player_selection = Some(&selection);
+            let mut wolf = Mob::new(
+                3,
+                Arc::new(types.types["minecraft:wolf"].clone()),
+                Vec3::new(0.5, 64.0, 0.5),
+                0.0,
+            );
+            (wolf.extra.tame, wolf.extra.owner) = (true, Some([2; 4]));
+            let owner = owner_player(&wolf, &world).map(|(view, id)| (view.uuid, id));
+            assert_eq!(owner, Some(([2; 4], Some(2))));
+        });
+        assert!(ran, "vanilla data is missing");
+    }
+}

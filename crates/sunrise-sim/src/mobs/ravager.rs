@@ -554,6 +554,57 @@ mod tests {
             }
         ));
     }
+
+    /// The roar hits the player it touches (Alex here), not the held target in the Nether.
+    #[test]
+    #[ignore = "daily"]
+    fn a_roar_while_the_target_is_elsewhere_hits_the_player_it_touches() {
+        use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
+        let player = |entity_id: u32, connection, dimension| {
+            let mut view = crate::mobs::world::test_player(Vec3::new(1.5, 64.0, 0.5));
+            view.dimension = dimension;
+            view.uuid = [entity_id as i32; 4];
+            TickPlayer {
+                entity_id,
+                connection: Some(connection),
+                view,
+            }
+        };
+        let selection = PlayerSelection::holding(
+            vec![player(2, 8, mod_api::DimensionKey::OVERWORLD)],
+            None,
+            Some(player(1, 7, mod_api::DimensionKey::NETHER)),
+            Some(2),
+        )
+        .unwrap();
+        let ran = crate::mobs::world::with_prepared_test_world(&[], |w, types| {
+            let mut world = w.clone();
+            world.player_selection = Some(&selection);
+            let mut ravager = Mob::new(
+                3,
+                Arc::new(types.types["minecraft:ravager"].clone()),
+                Vec3::new(0.5, 64.0, 0.5),
+                0.0,
+            );
+            let mut events = Vec::new();
+            roar(&mut ravager, &world, &mut events);
+            let recipients: Vec<_> = events
+                .iter()
+                .filter_map(|event| match event {
+                    MobEvent::ForPlayer { conn, event } => Some((*conn, event.as_ref())),
+                    _ => None,
+                })
+                .map(|(conn, event)| (conn, std::mem::discriminant(event)))
+                .collect();
+            let hit = std::mem::discriminant(&MobEvent::AttackPlayer(6.0, [0.0; 3], None));
+            let push = std::mem::discriminant(&MobEvent::Push {
+                target: Who::Player,
+                velocity: [0.0; 3],
+            });
+            assert_eq!(recipients, [(Some(8), hit), (Some(8), push)]);
+        });
+        assert!(ran, "vanilla data is missing");
+    }
 }
 
 #[cfg(test)]

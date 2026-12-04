@@ -330,9 +330,7 @@ impl ServerGame<'_> {
                 position.z,
             ],
             alive: !p.health.dead_or_dying(),
-            invulnerable: p.invulnerable
-                || p.health.permanently_invulnerable
-                || p.health.invulnerable_time > 0,
+            invulnerable: p.invulnerable_to_enemies(),
             creative: g.creative() || g.spectator(),
             sneaking: g.sneaking,
             swimming: p.swimming,
@@ -497,10 +495,11 @@ impl ServerGame<'_> {
         (!refused_guest(guest)).then_some(TargetPlayer::Guest(guest.conn))
     }
 
-    /// The player in place as a valid target; their game mode is known only outside a guest's turn.
+    /// The player in place as a valid target; mode and body are known only outside a guest's turn.
     fn in_place_target(&self) -> Option<TargetPlayer> {
-        let refused =
-            self.server.lan_acting.is_none() && (self.common.creative || self.common.spectator());
+        let body = self.common.player.as_ref().is_some_and(refused_body);
+        let refused = self.server.lan_acting.is_none()
+            && (self.common.creative || self.common.spectator() || body);
         (!refused).then_some(TargetPlayer::InPlace)
     }
 
@@ -956,7 +955,7 @@ mod tests {
         );
     }
 
-    /// A leashed mob holding another player sees that target; once they leave, it sees the holder.
+    /// A leashed mob holding another player sees that target, here or in another level.
     #[test]
     #[ignore = "daily"]
     fn a_leashed_mob_sees_the_player_it_targets_not_its_holder() {
@@ -992,7 +991,7 @@ mod tests {
                 Some(8),
                 Held::Elsewhere(8)
             ),
-            Some(7)
+            Some(8)
         );
         // Hurt by guest 8, no body held yet: `HurtByTargetGoal` picks the attacker, not the holder.
         let both = vec![(7, holder), (8, target)];
@@ -1092,7 +1091,12 @@ pub(in crate::game) enum TargetPlayer {
     Guest(u32),
 }
 
-/// A guest `Mob.asValidTarget` refuses: dead, in creative or spectator mode.
+/// A guest `Mob.asValidTarget` refuses: dead, invulnerable, in creative or spectator mode.
 fn refused_guest(g: &sunrise_sim::lan::guest::Guest) -> bool {
-    g.dead || g.creative() || g.spectator()
+    g.dead || g.creative() || g.spectator() || g.motion.as_deref().is_some_and(refused_body)
+}
+
+/// `LivingEntity.canAttack` on a player's body (`canBeSeenAsEnemy`): dead, or invulnerable.
+fn refused_body(p: &sunrise_sim::motion::PlayerMotion) -> bool {
+    p.health.dead_or_dying() || p.invulnerable_to_enemies()
 }

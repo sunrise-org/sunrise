@@ -2437,6 +2437,43 @@ fn a_held_guest_in_another_level_is_seen_from_their_own_row() {
     });
 }
 
+/// Ten handovers to a nearer guest fill one kept list: only the first selection allocates it.
+#[test]
+#[ignore = "daily"]
+fn handovers_to_a_nearer_guest_reuse_one_selection_list() {
+    use super::creatures_server::PLAYER_LISTS;
+    use sunrise_sim::mobs::Who;
+    run_with_game_stack(|| {
+        mod_platform::testing::with_mods(Arc::from([]), || {
+            with_level(|game| {
+                // The guests' row stands at z 70 (chunk 4), which `with_level` leaves unloaded.
+                prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 4));
+                assert!(game.as_console(|g| g.run_command("forceload add 0 64 15 79")));
+                game.sync_tick_chunks();
+                // Guest 1 stands at x 2.5 beside the pig, guest 2 two blocks farther.
+                let _receivers = install_bench_guests(game, 2);
+                let _ = game.lan_guest_views();
+                let types = game.res.mob_types();
+                let kind = types.get("minecraft:pig").unwrap().clone();
+                let mut pig = Mob::new(9001, kind, Vec3::new(2.5, 100.0, 70.5), 0.0);
+                pig.persistent = true;
+                game.entities.mobs.push(pig);
+                let far = game.guest_identity(2).unwrap().1;
+                let before = PLAYER_LISTS.get();
+                for _ in 0..10 {
+                    let body = game.player_body(far);
+                    let mobs = &mut game.entities.mobs;
+                    let pig = mobs.iter_mut().find(|m| m.core.id == 9001).unwrap();
+                    (pig.ai.target, pig.ai.target_player) = (Some(Who::Player), Some(body));
+                    game.tick_world(true).unwrap();
+                }
+                let [built, grown] = PLAYER_LISTS.get();
+                assert_eq!([built - before[0], grown - before[1]], [10, 1]);
+            });
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn parked_guest_views_match_full_turns_across_level_tick() {
@@ -3314,6 +3351,291 @@ fn parked_guest_collection_reads_later_guests_after_the_earlier_turn() {
                     }
                 });
             }
+        });
+    });
+}
+
+/// Each client's packets, tick by tick, as main sends them: the zombie's own are left out.
+const MAIN_PACKET_ORDER: &[&str] = &[
+    "0 0 steve: UpdateAdvancements",
+    "0 0 alex: ",
+    "0 1 steve: ",
+    "0 1 alex: ",
+    "0 2 steve: ",
+    "0 2 alex: ",
+    "0 3 steve: ",
+    "0 3 alex: ",
+    "0 4 steve: ",
+    "0 4 alex: ",
+    "0 5 steve: ",
+    "0 5 alex: ",
+    "0 6 steve: ",
+    "0 6 alex: ",
+    "0 7 steve: ",
+    "0 7 alex: ",
+    "1 0 steve: UpdateAdvancements",
+    "1 0 alex: ",
+    "1 1 steve: ",
+    "1 1 alex: ",
+    "1 2 steve: ",
+    "1 2 alex: ",
+    "1 3 steve: ",
+    "1 3 alex: ",
+    "1 4 steve: ",
+    "1 4 alex: ",
+    "1 5 steve: ",
+    "1 5 alex: ",
+    "1 6 steve: ",
+    "1 6 alex: ",
+    "1 7 steve: ",
+    "1 7 alex: ",
+];
+
+/// Steve, whom an Overworld zombie holds, walks out of its follow range in the later Nether.
+#[test]
+#[ignore = "daily"]
+fn a_move_out_of_range_in_a_later_level_keeps_mains_packet_order() {
+    run_with_game_stack(|| {
+        mod_platform::testing::with_mods(Arc::from([]), || {
+            let (mut pinned, mut zombie) = (Vec::new(), Vec::new());
+            // The move that leaves the range lands on one tick, then on the next.
+            for late in [0, 1] {
+                with_level(|game| {
+                    out_of_range_in_the_nether(game, late, &mut pinned, &mut zombie);
+                });
+            }
+            if let Ok(path) = std::env::var("SUNRISE_PACKET_ORDER_REPORT") {
+                let report = [pinned.join("\n"), zombie.join("\n")].join("\n--\n");
+                std::fs::write(path, report).unwrap();
+            }
+            assert_eq!(pinned, MAIN_PACKET_ORDER);
+            let held = zombie.iter().filter(|line| line.contains(" 0 true "));
+            assert_eq!(held.count(), 2, "the zombie holds Steve at his first move");
+        });
+    });
+}
+
+#[inline(always)]
+fn out_of_range_in_the_nether(
+    game: &mut ServerGame<'_>,
+    late: u32,
+    pinned: &mut Vec<String>,
+    zombie_lines: &mut Vec<String>,
+) {
+    use sunrise_protocol::buf::Reader;
+    use sunrise_protocol::packets::Empty;
+    use sunrise_protocol::packets::play::{self, Clientbound as Packet, Serverbound as S};
+    use sunrise_sim::lan::guest::InboxItem;
+    prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 4));
+    // Night, so that the zombie does not burn.
+    for command in ["forceload add 0 64 15 79", "time set 18000"] {
+        assert!(game.as_console(|g| g.run_command(command)), "{command}");
+    }
+    game.sync_tick_chunks();
+    let receivers = install_bench_guests(game, 2);
+    // Steve stands 6 blocks from where the zombie comes, Alex in creative mode beyond him.
+    let lan = game.server.lan.as_mut().unwrap();
+    lan.hub.guests.update(0, |g| g.place([8.5, 100.0, 70.5]));
+    lan.hub.guests.update(1, |g| {
+        g.place([14.5, 100.0, 70.5]);
+        g.game_mode = 1;
+    });
+    let _ = game.lan_guest_views();
+    let nbt = r#"{PersistenceRequired:1b,attributes:[{id:"minecraft:movement_speed",base:0.0d}]}"#;
+    let zombie = summon(game, "minecraft:zombie", 2.5, 70.5, nbt);
+    let zombie = target_id(zombie).unwrap();
+    let held = |game: &ServerGame<'_>| {
+        let mobs = &game.entities.mobs;
+        let m = mobs.iter().find(|m| m.core.id == zombie);
+        m.unwrap().ai.target.is_some()
+    };
+    let acquired = (0..100).any(|_| {
+        game.tick_server(false).unwrap();
+        held(game)
+    });
+    assert!(acquired, "the zombie took Steve");
+    // Steve's Nether row: x 36.25 is 33.75 blocks from the zombie, inside its follow range of 35.
+    game.enter_level(Dim::Nether).unwrap();
+    // Lit as the streamer lights them, for the teleport's arrival waits on its own lit set.
+    for x in 0..=4 {
+        for z in 2..=6 {
+            let chunk = sunrise_level::chunk::Chunk::empty(x, z);
+            game.server
+                .streaming
+                .insert_remote(&mut game.common.world, chunk);
+        }
+    }
+    game.enter_level(Dim::Overworld).unwrap();
+    let floor = "execute in minecraft:the_nether run fill 30 99 70 47 99 70 minecraft:stone";
+    assert!(game.as_console(|g| g.run_command(floor)), "{floor}");
+    let start = 36.25 - 0.5 * f64::from(late);
+    let tp = format!("execute in minecraft:the_nether run tp guest1 {start} 100 70.5");
+    assert!(game.as_console(|g| g.run_command(&tp)), "{tp}");
+    let packet = |sent: S| InboxItem::Packet(sent, None);
+    // Steve's client confirms the teleport and its load, as it does on the level change.
+    let settled = (0..20).any(|_| {
+        let lan = game.server.lan.as_mut().unwrap();
+        lan.hub.guests.update(0, |g| {
+            if let Some((id, [x, y, z])) = g.awaiting_teleport {
+                let (yaw, pitch) = (g.yaw, g.pitch);
+                let accept = play::AcceptTeleportation {
+                    id,
+                    x,
+                    y,
+                    z,
+                    yaw,
+                    pitch,
+                };
+                g.inbox.push_back(packet(S::AcceptTeleportation(accept)));
+            }
+            g.inbox.push_back(packet(S::PlayerLoaded(Empty)));
+            g.inbox.push_back(packet(S::ClientTickEnd(Empty)));
+        });
+        game.tick_server(false).unwrap();
+        let steve = &game.server.lan.as_ref().unwrap().hub.guests[0];
+        let arrived = !steve.landing && !steve.tp_held && steve.client_loaded();
+        arrived && steve.dimension == Dim::Nether.id() && steve.awaiting_teleport.is_none()
+    });
+    let steve = &game.server.lan.as_ref().unwrap().hub.guests[0];
+    let state = (&steve.dimension, steve.awaiting_teleport);
+    let hold = (steve.landing, steve.tp_held);
+    assert!(
+        settled,
+        "Steve is in the Nether and free to move: {state:?} {hold:?}"
+    );
+    let names = |rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>| {
+        let (mut others, mut own, mut streamed) = (Vec::new(), Vec::new(), 0);
+        // The zombie's sounds come from where it stands, which it does not leave.
+        let at = [2.5_f64, 100.0, 70.5].map(|v| (v * 8.0) as i32);
+        for body in guest_packet_bodies(rx) {
+            let mut reader = Reader::new(&body);
+            let id = reader.varint().unwrap();
+            let packet = Packet::decode(id, reader.rest()).unwrap();
+            let about = match &packet {
+                Packet::AddEntity(p) => Some(p.id),
+                Packet::Animate(p) => Some(p.id),
+                Packet::DamageEvent(p) => Some(p.id),
+                Packet::EntityEvent(p) => Some(p.id),
+                Packet::EntityPositionSync(p) => Some(p.id),
+                Packet::HurtAnimation(p) => Some(p.id),
+                Packet::MoveEntityPos(p) => Some(p.0.id),
+                Packet::MoveEntityPosRot(p) => Some(p.0.id),
+                Packet::MoveEntityRot(p) => Some(p.0.id),
+                Packet::RotateHead(p) => Some(p.id),
+                Packet::SetEntityData(p) => Some(p.id),
+                Packet::SetEntityMotion(p) => Some(p.id),
+                Packet::SetEquipment(p) => Some(p.id),
+                Packet::SoundEntity(p) => Some(p.id),
+                Packet::TeleportEntity(p) => Some(p.id),
+                Packet::UpdateAttributes(p) => Some(p.id),
+                Packet::Sound(p) if [p.x, p.y, p.z] == at => Some(zombie as i32),
+                _ => None,
+            };
+            // Chunk batches follow the client's acks and the light workers, not the tick.
+            let stream = matches!(
+                packet,
+                Packet::ChunkBatchStart(_)
+                    | Packet::ChunkBatchFinished(_)
+                    | Packet::LevelChunkWithLight(_)
+                    | Packet::LightUpdate(_)
+            );
+            // The time sync every 20 ticks falls where the scene's waits leave the window.
+            let clock = matches!(packet, Packet::SetTime(_));
+            match about {
+                _ if clock => {}
+                _ if stream => streamed += 1,
+                Some(id) if id == zombie as i32 => own.push(packet.name().to_owned()),
+                Some(id) => others.push(format!("{}@{id}", packet.name())),
+                None => others.push(packet.name().to_owned()),
+            }
+        }
+        (others.join(" "), own.join(" "), streamed)
+    };
+    for rx in &receivers {
+        drop(guest_packet_bodies(rx));
+    }
+    for tick in 0..8 {
+        let x = start + 0.5 * f64::from(tick + 1);
+        let to = play::MovePlayerPos {
+            x,
+            y: 100.0,
+            z: 70.5,
+            flags: 1,
+        };
+        let lan = game.server.lan.as_mut().unwrap();
+        lan.hub.guests.update(0, |g| {
+            g.inbox.push_back(packet(S::MovePlayerPos(to)));
+            g.inbox.push_back(packet(S::ClientTickEnd(Empty)));
+        });
+        let held_before = held(game);
+        game.tick_server(false).unwrap();
+        let steve = &game.server.lan.as_ref().unwrap().hub.guests[0];
+        assert_eq!(steve.position[0], x, "the server took Steve's move");
+        let (steve, seen, steve_streamed) = names(&receivers[0]);
+        let (alex, own, alex_streamed) = names(&receivers[1]);
+        pinned.push(format!("{late} {tick} steve: {steve}"));
+        pinned.push(format!("{late} {tick} alex: {alex}"));
+        let held_after = held(game);
+        let streamed = format!("streamed {steve_streamed} {alex_streamed}");
+        let line = format!("{late} {tick} {held_before} {held_after} {streamed}");
+        zombie_lines.push(format!("{line} steve: {seen} alex: {own}"));
+    }
+}
+
+/// `Mob.getTarget` refuses a held guest who is invulnerable or dead, and a dead player in place.
+#[test]
+#[ignore = "daily"]
+fn a_held_player_who_is_invulnerable_or_dead_is_no_target() {
+    use super::server_side::lan_mobs::TargetPlayer;
+    use sunrise_sim::mobs::Who;
+    type Edit = fn(&mut PlayerMotion);
+    run_with_game_stack(|| {
+        mod_platform::testing::with_mods(Arc::from([]), || {
+            with_level(|game| {
+                prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 4));
+                let _receivers = install_bench_guests(game, 1);
+                let _ = game.lan_guest_views();
+                let body = PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 70.5));
+                game.player = Some(body);
+                bind_local_player(game, 99, 99);
+                // Read outside any guest's turn, as `execute ... on target` is.
+                game.server.lan_acting_entity = None;
+                game.server.lan_acting_uuid = None;
+                let types = game.res.mob_types();
+                let kind = types.get("minecraft:zombie").unwrap().clone();
+                let zombie = Mob::new(9001, kind, Vec3::new(2.5, 100.0, 70.5), 0.0);
+                game.entities.mobs.push(zombie);
+                let steve = game.guest_identity(1).unwrap().1;
+                let steve_body = PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 70.5));
+                let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
+                guests.update(0, |g| g.motion = Some(Box::new(steve_body)));
+                let target = |game: &mut ServerGame<'_>, entity_id: u32| {
+                    let body = game.player_body(entity_id);
+                    let mobs = &mut game.entities.mobs;
+                    let m = mobs.iter_mut().find(|m| m.core.id == 9001).unwrap();
+                    (m.ai.target, m.ai.target_player) = (Some(Who::Player), Some(body));
+                    let m = game.entities.mobs.iter().find(|m| m.core.id == 9001);
+                    game.mob_player_target(m.unwrap())
+                };
+                assert_eq!(target(game, steve), Some(TargetPlayer::Guest(1)));
+                assert_eq!(target(game, 99), Some(TargetPlayer::InPlace));
+                let edits: [(&str, Edit); 3] = [
+                    ("flag", |p| p.health.permanently_invulnerable = true),
+                    ("window", |p| p.health.invulnerable_time = 10),
+                    ("dead", |p| p.health.dead = true),
+                ];
+                for (case, edit) in edits {
+                    let lan = game.server.lan.as_mut().unwrap();
+                    let fresh = lan.hub.guests[0].motion.clone();
+                    let guests = &mut lan.hub.guests;
+                    guests.update(0, |g| edit(g.motion.as_mut().unwrap()));
+                    assert_eq!(target(game, steve), None, "{case}");
+                    let lan = game.server.lan.as_mut().unwrap();
+                    lan.hub.guests.update(0, |g| g.motion = fresh);
+                }
+                game.player.as_mut().unwrap().health.dead = true;
+                assert_eq!(target(game, 99), None, "a dead player in place");
+            });
         });
     });
 }

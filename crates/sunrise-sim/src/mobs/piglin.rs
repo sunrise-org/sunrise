@@ -220,7 +220,7 @@ fn visible(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
             }
             let r = (range * w.player_visibility(p, m.core.id, p.visibility_percent(m.species())))
                 .max(2.0);
-            m.distance_sqr(p.position) <= r * r && m.sees(w, who)
+            m.distance_sqr(p.position) <= r * r && m.sees_level_player(w)
         }
         Who::Mob(id) => {
             let Some(s) = w.seen(id) else { return false };
@@ -3578,5 +3578,57 @@ mod arm_pose_tests {
             piglin_arm_pose(&brute, false, loved, tool),
             PiglinPose::MeleeWeapon
         );
+    }
+}
+
+#[cfg(test)]
+mod departed_sight_tests {
+    use super::*;
+    use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
+    use std::sync::Arc;
+    use sunrise_core::geometry::Vec3;
+
+    /// A piglin's sensor sees Alex here in range and in sight while Steve is held in the Nether.
+    #[test]
+    #[ignore = "daily"]
+    fn a_piglin_sees_the_player_here_while_its_target_is_elsewhere() {
+        let player = |entity_id: u32, z: f64, dimension| {
+            let mut view = crate::mobs::world::test_player(Vec3::new(0.5, 65.0, z));
+            (view.dimension, view.uuid) = (dimension, [entity_id as i32; 4]);
+            TickPlayer {
+                entity_id,
+                connection: Some(6 + entity_id),
+                view,
+            }
+        };
+        let selection = PlayerSelection::holding(
+            vec![player(2, 4.5, mod_api::DimensionKey::OVERWORLD)],
+            None,
+            Some(player(1, 0.5, mod_api::DimensionKey::NETHER)),
+            Some(2),
+        )
+        .unwrap();
+        let build = |world: &mut crate::world::World,
+                     _: &sunrise_world::registry::BlockRegistry| {
+            for cx in -1..1 {
+                for cz in -1..1 {
+                    world
+                        .chunks
+                        .insert((cx, cz), Arc::new(crate::chunk::Chunk::empty(cx, cz)));
+                }
+            }
+        };
+        let ran = crate::mobs::world::with_prepared_built_test_world(&[], build, |w, types| {
+            let mut world = w.clone();
+            world.player_selection = Some(&selection);
+            let mut m = Mob::new(
+                3,
+                Arc::new(types.types["minecraft:piglin"].clone()),
+                Vec3::new(0.5, 65.0, 0.5),
+                0.0,
+            );
+            assert!(visible(&mut m, &world, Who::Player), "Alex is in sight");
+        });
+        assert!(ran, "vanilla data is missing");
     }
 }

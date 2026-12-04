@@ -648,13 +648,8 @@ impl ServerGame<'_> {
             };
             let id = self.common.entities.mobs[i].core.id;
             let listened = mod_api::__private::listened(mod_api::HookId::LivingChangeTarget);
-            // The body of the player the anger names; a listener's redirect keeps its own binding.
-            let body = if listened {
-                None
-            } else {
-                self.anger_target_entity(target_uuid, player_uuid)
-                    .map(|entity| self.player_body(entity))
-            };
+            // Held as the player its `Who::Player` already names, so the anger picks no one new.
+            let mut body = self.bound_player(id);
             let change = if listened {
                 let original = self
                     .server
@@ -667,7 +662,9 @@ impl ServerGame<'_> {
                     continue;
                 };
                 let mob = mod_api::MobRef::new(mod_api::EntityRef::new(epoch, id));
-                self.native_mob_target_event(mob, Some(original), true)
+                let result = self.native_mob_target_event(mob, Some(original), true);
+                body = result.flatten().map(|target| target.entity().id());
+                result
                     .and_then(|target| self.native_mob_bind_target(id, target))
                     .map_or(
                         sunrise_sim::mobs::TargetChange::Keep,
@@ -676,6 +673,7 @@ impl ServerGame<'_> {
             } else {
                 sunrise_sim::mobs::TargetChange::Set(Some(sunrise_sim::mobs::Who::Player))
             };
+            let body = body.map(|entity| self.player_body(entity));
             // The piglin again by its id: one a listener removed is skipped.
             let Some(i) = self
                 .common
@@ -698,25 +696,17 @@ impl ServerGame<'_> {
             }
         }
     }
-    /// The entity id of the player a piglin's anger names: the acting one, or universal anger's.
-    fn anger_target_entity(
-        &self,
-        target: Option<[i32; 4]>,
-        acting: Option<[i32; 4]>,
-    ) -> Option<u32> {
-        if target.is_some() && target != acting {
-            let uuid = target?;
-            let host = self.server.lan.as_ref()?;
-            return host
-                .hub
-                .guests
-                .iter()
-                .find(|g| !g.is_fake() && sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == uuid)
-                .map(|g| sunrise_gameplay_common::game::entity_ids::entity_id_bits(g.entity_id));
+    /// The entity id of the player a mob's binding names, else of the player in place.
+    fn bound_player(&self, mob: u32) -> Option<u32> {
+        match self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.mob_players.get(&mob))
+        {
+            Some(&conn) => self.guest_identity(conn).map(|(_, id)| id),
+            None => self.player_identity().map(|(_, id)| id),
         }
-        self.server
-            .lan_acting_entity
-            .or_else(|| self.player_identity().map(|(_, id)| id))
     }
     /// A clear line of sight between two points (blocks with collision stop it).
     fn can_see(&self, from: [f64; 3], to: [f64; 3]) -> bool {
@@ -871,5 +861,99 @@ mod tests {
             Slot::MainHand,
             None
         ));
+    }
+}
+
+#[cfg(test)]
+mod anger_body_tests {
+    use sunrise_core::geometry::Vec3;
+    use sunrise_sim::mobs::{Mob, Who};
+
+    /// Guests 12 (nearest) and 13, universal anger, and piglin 9001 bound to guest 13.
+    fn bound_piglin(game: &mut crate::game::ServerGame<'_>) {
+        use sunrise_gameplay_common::game::server_side::native_item_places::tests::guest;
+        crate::game::server_side::native_item_places::tests::open_to_lan(game);
+        // The player in place, whose break angers the piglin, stands where it does.
+        let at = Vec3::new(0.5, 64.0, 0.5);
+        game.player = Some(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
+        crate::game::native_entity_refs::tests::bind_local_player(game, 99, 99);
+        game.server.lan_acting_entity = None;
+        game.server.lan_acting_uuid = None;
+        for (conn, x) in [(12, 2.5), (13, 9.5)] {
+            let mut placed = guest(conn);
+            (placed.loaded, placed.position) = (true, [x, 64.0, 0.5]);
+            game.server.lan.as_mut().unwrap().hub.guests.push(placed);
+        }
+        let rule = "gamerule universal_anger true";
+        assert!(game.as_console(|g| g.run_command(rule)));
+        let kind = game
+            .res
+            .mob_types()
+            .get("minecraft:piglin")
+            .unwrap()
+            .clone();
+        game.entities.mobs.push(Mob::new(9001, kind, at, 0.0));
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .mob_players
+            .insert(9001, 13);
+    }
+
+    /// The target and the entity id of the player piglin 9001 holds.
+    fn held(game: &crate::game::ServerGame<'_>) -> (Option<Who>, Option<u32>) {
+        let mobs = &game.entities.mobs;
+        let piglin = mobs.iter().find(|m| m.core.id == 9001).unwrap();
+        let body = piglin.ai.target_player.map(|body| body.entity_id);
+        (piglin.ai.target, body)
+    }
+
+    /// Universal anger holds the player the piglin's binding names (guest 13), not the nearest.
+    #[test]
+    #[ignore = "daily"]
+    fn universal_anger_holds_the_player_the_binding_names() {
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            bound_piglin(game);
+            game.anger_piglins(false);
+            let guest = game.guest_identity(13).map(|(_, id)| id);
+            assert_eq!(held(game), (Some(Who::Player), guest));
+        });
+    }
+
+    /// A target listener that redirects the anger to the player it names.
+    struct Redirect(std::sync::Arc<std::sync::Mutex<Option<mod_api::LivingRef>>>);
+
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for Redirect {
+        fn living_change_target(
+            &self,
+            _host: &dyn mod_api::Host,
+            event: &mut mod_api::LivingChangeTargetEvent<'_>,
+        ) -> mod_api::Flow {
+            *event.new_target = *self.0.lock().unwrap();
+            mod_api::Flow::Continue
+        }
+    }
+
+    /// A listener's redirect to guest 12 holds guest 12's body, not the bound guest 13's.
+    #[test]
+    #[ignore = "daily"]
+    fn an_anger_a_listener_redirects_holds_the_redirected_player() {
+        let redirect = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let listener = Box::new(Redirect(redirect.clone()));
+        let mods = vec![mod_api::ModEntry::new("anger_redirect", listener)].into();
+        mod_platform::testing::with_mods(mods, || {
+            crate::game::native_entity_refs::tests::with_game(|game| {
+                bound_piglin(game);
+                let epoch = game.native_lifecycle.epoch().unwrap();
+                let guest = game.guest_identity(12).map(|(_, id)| id);
+                let entity = mod_api::EntityRef::new(epoch, guest.unwrap());
+                *redirect.lock().unwrap() = Some(mod_api::LivingRef::new(entity));
+                game.anger_piglins(false);
+                assert_eq!(held(game), (Some(Who::Player), guest));
+                assert_eq!(game.server.lan.as_ref().unwrap().mob_players[&9001], 12);
+            });
+        });
     }
 }

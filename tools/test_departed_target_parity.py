@@ -37,11 +37,13 @@ cases change the mobs or how they came to target Steve, each with a departure ab
   hold him by `HurtByTargetGoal`, unseen, until its 300 ticks of memory run out, while Alex, whom their tick reads
   for the leads, stands in sight. Alex is in creative mode, so no wolf can take him once it lets Steve go.
 
-After every stepped tick the console asks each mob who it targets (`execute as <mob> on target at @s`, then the
-block under that player: a diamond block under Alex, any other block under Steve, here or in the Nether), with no
-selector on the target itself. As in vanilla, `on target` names no removed entity: a disconnected player reads as
-no target, and so does a dead or replaced body. Each mob's whole timeline, from its summon to the end of the case, must
-be the same on both servers, tick for tick. Vanilla's run must also show what the case is for (`proof_problems`).
+After every stepped tick the console asks each mob who it targets: `execute as <mob> on target run
+data get entity @s UUID`, the UUID matched to Steve's or Alex's, with no selector on the target
+itself. A mob that is not there, or a target that is neither player, fails the read. As in vanilla,
+`on target` names no removed entity: a disconnected player reads as no target, and so does a dead
+or replaced body. Each mob's whole timeline, from its summon to the end of the case, must be the
+same on both servers, tick for tick. Vanilla's run must also show what the case is for
+(`proof_problems`).
 
     python3 tools/test_departed_target_parity.py [--binary PATH] [--case NAME]
 """
@@ -83,7 +85,7 @@ class Spec(NamedTuple):
     spots: tuple = ZOMBIES
     steve: tuple = STEVE
     alex: tuple = ALEX
-    # Where Alex is brought as Steve leaves (a diamond block under it too), if anywhere.
+    # Where Alex is brought as Steve leaves, if anywhere.
     arrive: tuple = None
     attributes: tuple = (STILL,)
     # Alex's game mode, if not the server's.
@@ -114,8 +116,8 @@ PINS = {'disconnect': (41270, 4127000, 4127), 'transfer_near': (41271, 4127100, 
 ACQUIRE_TICKS = 100  # stepped before Steve leaves
 HURT_TICK = 40  # Steve hurts the mobs after this many
 DEAD_TICKS = 4  # stepped with Steve dead in the death case: two full passes
-TARGET = re.compile(r'#z(\d) has (\d+) \[dt\]')
-CODES = {0: '-', 1: 'Steve', 2: 'Alex'}
+READ = re.compile(r'DTREAD(\d+)X')
+GONE = re.compile(r'DTGONE(\d+)X')
 POS = re.compile(r'entity data: \[(-?[\d.E-]+)d, (-?[\d.E-]+)d, (-?[\d.E-]+)d\]')
 
 
@@ -124,6 +126,8 @@ class Console:
 
     def __init__(self, server):
         self.server, self.n = server, 0
+        # Each player's UUID as `data get entity` prints it, to its name (see `targets`).
+        self.players = {}
 
     def __call__(self, *commands, timeout=60):
         self.n += 1
@@ -164,19 +168,26 @@ class Console:
         raise AssertionError(f'{self.server.log_path.name}: tick step 1 did not finish')
 
     def targets(self, spec, relation='target'):
-        """Each mob's target now (or its leash holder, with relation 'leasher'): '-', 'Steve' or 'Alex'."""
+        """Each mob's target now (or its lead holder, relation 'leasher'), by UUID: '-' or a name.
+        Fails if a mob is not there or its target is neither player."""
+        name = self.server.log_path.name
         commands = []
         for _, k in spec.spots:
-            on = f'execute as @e[tag=z{k},limit=1] on {relation} at @s'
-            commands += [f'scoreboard players set #z{k} dt 0',
-                         f'{on} unless block ~ ~-1 ~ minecraft:diamond_block run scoreboard players set #z{k} dt 1',
-                         f'{on} if block ~ ~-1 ~ minecraft:diamond_block run scoreboard players set #z{k} dt 2',
-                         f'scoreboard players get #z{k} dt']
-        found = {}
+            mob = f'@e[tag=z{k},limit=1]'
+            commands += [f'say DTREAD{k}X', f'execute unless entity {mob} run say DTGONE{k}X',
+                         f'execute as {mob} on {relation} run data get entity @s UUID']
+        found, k = {}, None
         for line in self(*commands):
-            got = TARGET.search(line)
-            if got:
-                found[int(got.group(1))] = CODES[int(got.group(2))]
+            if gone := GONE.search(line):
+                raise AssertionError(f'{name}: mob {gone.group(1)} is not there')
+            if read := READ.search(line):
+                k = int(read.group(1))
+                found[k] = '-'
+            elif 'entity data:' in line and k is not None:
+                uuid = line.split('entity data:', 1)[1].strip()
+                if uuid not in self.players or found[k] != '-':
+                    raise AssertionError(f'{name}: mob {k} names an unknown {relation}: {line}')
+                found[k] = self.players[uuid]
         if sorted(found) != [k for _, k in spec.spots]:
             raise AssertionError(f'{self.server.log_path.name}: no {relation} read for mobs '
                                  f'{sorted(set(k for _, k in spec.spots) - set(found))}')
@@ -205,7 +216,7 @@ def block(spot):
 
 
 def scene(console, spec):
-    """The platform, the marker blocks and the Nether's landing spots, with the players on their spots."""
+    """The platform and the Nether's landing spots, with the players on their spots."""
     spots = [spec.steve, spec.alex, *([spec.arrive] if spec.arrive else [])]
     low = min([-3] + [block(s)[1] - 1 for s in spots])
     high = max([18] + [block(s)[1] + 1 for s in spots])
@@ -215,10 +226,6 @@ def scene(console, spec):
         overworld(f'forceload add -32 {min(-16, low)} 31 {max(31, high)}'), nether('forceload add -32 -16 31 223'),
         overworld(f'fill -10 {Y - 1} {low} 10 {Y - 1} {high} minecraft:stone'),
         overworld(f'fill -10 {Y} {low} 10 {Y + 4} {high} minecraft:air'),
-        *(overworld(f'setblock {block(s)[0]} {Y - 1} {block(s)[1]} minecraft:diamond_block')
-          for s in [spec.alex, *([spec.arrive] if spec.arrive else [])]),
-        overworld(f'setblock {block(spec.steve)[0]} {Y - 1} {block(spec.steve)[1]} minecraft:gold_block'),
-        'scoreboard objectives add dt dummy',
     )
     for x, z in NETHER_SPOTS.values():
         bx, bz = int(x // 1), int(z // 1)
@@ -331,6 +338,7 @@ def run_case(label, server_command, client_command, build, world, case, env=None
                 console = Console(server)
                 console('tick freeze')
                 scene(console, spec)
+                console.players = {uuid_of(console, player): player for player in PLAYERS}
                 if spec.departure in DEATHS:
                     console(overworld(f'setworldspawn {int(STEVE[0] // 1)} {Y} {int(STEVE[1] // 1)}'))
                 holder = uuid_of(console, 'Alex') if spec.leash else None
@@ -411,6 +419,9 @@ def proof_problems(case, timeline):
         if not any('Steve' in targets for targets in after[1:]):
             problems.append("no zombie takes Steve's new body")
         return problems
+    # A mob keeps Steve unseen past the first full pass (tick ACQUIRE_TICKS + 2) before letting go.
+    if case == 'transfer_near' and 'Steve' not in after[3]:
+        problems.append(f'no zombie holds Steve past tick {ACQUIRE_TICKS + 2}: {after[3]}')
     picked, let_go = False, False
     for k in range(count):
         seq = [targets[k] for targets in after]

@@ -227,6 +227,8 @@ pub(in crate::game) struct BorrowedMobTick<'a> {
     pub(in crate::game) guests: &'a mut GuestViews,
     /// The guests in another level whom a mob of the pass holds as its target.
     pub(in crate::game) held_guests: &'a [TickPlayer],
+    /// The empty list each selection fills and gives back, so a handover allocates nothing.
+    pub(in crate::game) tick_players: &'a mut Vec<TickPlayer>,
     pub(in crate::game) spare: &'a mut Option<PlayerView>,
     pub(in crate::game) bindings: &'a mut sunrise_level::fast_hash::FxHashMap<u32, u32>,
     pub(in crate::game) guest_ids: &'a mut Vec<(u32, u32)>,
@@ -415,6 +417,7 @@ impl crate::game::ServerGame<'_> {
         let mut ticked = std::mem::take(state.ticked);
         let mut guests = std::mem::take(state.guests);
         let held_guests = state.held_guests;
+        let tick_players = state.tick_players;
         let mut guest_slots = guest_slot_index(&guests);
         let mut spare = state.spare.take();
         let mut bindings = std::mem::take(state.bindings);
@@ -1013,7 +1016,9 @@ impl crate::game::ServerGame<'_> {
                             },
                         )
                     {
-                        let mut players = Vec::new();
+                        let mut players = std::mem::take(&mut *tick_players);
+                        #[cfg(any(test, feature = "test-support"))]
+                        let capacity = players.capacity();
                         // A held guest elsewhere is out of the list; one lent in their place is in.
                         if lent_here
                             && let (Some(view), Some((_, entity_id))) =
@@ -1047,6 +1052,8 @@ impl crate::game::ServerGame<'_> {
                                 });
                             }
                         }
+                        #[cfg(any(test, feature = "test-support"))]
+                        count_selection_list(players.capacity() != capacity);
                         match held {
                             // Held player not here: start on them or nobody, then the untargeted one.
                             Held::Elsewhere(conn) => {
@@ -1438,6 +1445,9 @@ impl crate::game::ServerGame<'_> {
                         base.player = w.player;
                     } else if let Some(k) = lent {
                         spare = w.player.map(|v| std::mem::replace(&mut guests[k].1, v));
+                    }
+                    if let Some(selection) = selection {
+                        *tick_players = selection.into_players();
                     }
                     sunrise_sim::mobs::take_mob_pushes(&mut events, from, &mut pushes);
                     if !kept && !m.removed && !m.alive() {
@@ -2533,6 +2543,16 @@ thread_local! {
     pub static BORROWED_MOB_YIELDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub static BORROWED_MOB_REFRESHES: std::cell::Cell<[usize; 4]> = const { std::cell::Cell::new([0; 4]) };
     pub static FORCE_LEGACY_MOB_REFRESH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Selections built with a player list, and those whose list allocated.
+    pub static PLAYER_LISTS: std::cell::Cell<[usize; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn count_selection_list(allocated: bool) {
+    PLAYER_LISTS.with(|lists| {
+        let [built, grown] = lists.get();
+        lists.set([built + 1, grown + usize::from(allocated)]);
+    });
 }
 
 #[cfg(any(test, feature = "test-support"))]

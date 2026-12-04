@@ -1,0 +1,15 @@
+# #7918: a mob holding a player target in another level, with players here (prepared resources)
+sunrise-client cut_layout::game::server_side::native_goal_ticks::redirect_tests::set_target_with_the_held_players_handle_keeps_them lib daily resources
+sunrise-gameplay game::entity_tick_schedule_tests::a_held_player_who_is_invulnerable_or_dead_is_no_target lib daily resources
+sunrise-gameplay game::entity_tick_schedule_tests::a_move_out_of_range_in_a_later_level_keeps_mains_packet_order lib daily resources
+sunrise-gameplay game::entity_tick_schedule_tests::handovers_to_a_nearer_guest_reuse_one_selection_list lib daily resources
+sunrise-gameplay game::server_side::piglins::anger_body_tests::an_anger_a_listener_redirects_holds_the_redirected_player lib daily resources
+sunrise-gameplay game::server_side::piglins::anger_body_tests::universal_anger_holds_the_player_the_binding_names lib daily resources
+sunrise-sim mobs::ai::same_vehicle_push_tests::a_player_here_is_pushed_by_identity_while_the_target_is_gone lib daily resources
+sunrise-sim mobs::animal_brain::departed_sight_tests::an_animal_brain_sees_the_player_here_while_its_target_is_elsewhere lib daily resources
+sunrise-sim mobs::goals::departed_target_tests::a_target_listener_sees_the_player_picked_here_while_the_target_is_elsewhere lib daily resources
+sunrise-sim mobs::piglin::departed_sight_tests::a_piglin_sees_the_player_here_while_its_target_is_elsewhere lib daily resources
+sunrise-sim mobs::ravager::tests::a_roar_while_the_target_is_elsewhere_hits_the_player_it_touches lib daily resources
+sunrise-sim mobs::spear_use::tests::a_stab_while_the_target_is_elsewhere_dismounts_the_riding_player_here lib daily resources
+sunrise-sim mobs::tame::departed_owner_tests::the_owner_here_has_their_own_id_while_the_target_is_elsewhere lib daily resources
+sunrise-sim mobs::wither::departed_head_tests::the_side_heads_take_and_fire_at_the_player_here_while_the_target_is_elsewhere lib daily resources

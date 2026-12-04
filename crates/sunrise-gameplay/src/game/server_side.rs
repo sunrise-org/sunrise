@@ -1057,6 +1057,8 @@ pub struct ServerState {
     /// Mobs whose death (`LivingEntity.die`) has been handled.
     /// Looked up per mob each tick: a fast hasher (never iterated).
     pub died: sunrise_level::fast_hash::FxHashSet<u32>,
+    /// The mob pass's player list for a selection, kept empty between ticks for its allocation.
+    pub(in crate::game) tick_players: Vec<sunrise_sim::mobs::player_selection::TickPlayer>,
     /// The crossbow charge's start and middle loading sounds played (`game/items/crossbow.rs`):
     /// each charge plays each once, however far a mod's tick moved the charge at a time.
     pub(in crate::game::server_side) crossbow_sounds: [bool; 2],
@@ -1444,6 +1446,7 @@ impl ServerState {
             lead_killers: HashMap::new(),
             love_cause: HashMap::new(),
             died: Default::default(),
+            tick_players: Vec::new(),
             crossbow_sounds: [false; 2],
             shield_cooldown: 0,
             command_source: None,

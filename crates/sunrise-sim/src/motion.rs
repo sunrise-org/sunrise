@@ -628,6 +628,13 @@ pub struct PlayerMotion {
     pub collision_exclusions: sunrise_world::collision_exclusions::CollisionExclusions,
 }
 impl PlayerMotion {
+    /// The invulnerability `Player.canBeSeenAsEnemy` reads: the ability, the flag or its window.
+    pub fn invulnerable_to_enemies(&self) -> bool {
+        self.invulnerable
+            || self.health.permanently_invulnerable
+            || self.health.invulnerable_time > 0
+    }
+
     pub fn reset_fall_distance(&mut self) {
         if std::mem::take(&mut self.record_fall_reset) {
             self.events

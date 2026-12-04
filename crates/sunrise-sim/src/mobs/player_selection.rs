@@ -36,6 +36,13 @@ pub struct PlayerSelection {
     switched: Cell<bool>,
 }
 
+/// Where a selection stands, to come back to with [`PlayerSelection::restore`].
+#[derive(Clone, Copy, Debug)]
+pub struct SelectionMark {
+    selected: Option<usize>,
+    switched: bool,
+}
+
 impl PlayerSelection {
     /// Build a selection from the real players in this level. Duplicate entity
     /// IDs, or an initial ID that is not among the players, are invalid.
@@ -81,6 +88,13 @@ impl PlayerSelection {
         }
         selection.fallback = Some(fallback);
         Some(selection)
+    }
+
+    /// The player list, emptied, so its allocation serves the next selection.
+    pub fn into_players(self) -> Vec<TickPlayer> {
+        let mut players = self.players;
+        players.clear();
+        players
     }
 
     fn at(&self, index: usize) -> &TickPlayer {
@@ -205,11 +219,25 @@ impl PlayerSelection {
     /// the tick. None for an unknown player.
     pub fn peek<R>(&self, id: u32, read: impl FnOnce() -> R) -> Option<R> {
         let index = self.players.iter().position(|p| p.entity_id == id)?;
-        let (selected, switched) = (self.selected.replace(Some(index)), self.switched.get());
+        let mark = self.mark();
+        self.selected.set(Some(index));
         let result = read();
-        self.selected.set(selected);
-        self.switched.set(switched);
+        self.restore(mark);
         Some(result)
+    }
+
+    /// The selection and its switch record now, for [`Self::restore`].
+    pub fn mark(&self) -> SelectionMark {
+        SelectionMark {
+            selected: self.selected.get(),
+            switched: self.switched.get(),
+        }
+    }
+
+    /// Come back to a [`Self::mark`]: a cancelled target change keeps the player it held.
+    pub fn restore(&self, mark: SelectionMark) {
+        self.selected.set(mark.selected);
+        self.switched.set(mark.switched);
     }
 
     /// Whether the selected player changed at least once during this tick.

@@ -66,10 +66,10 @@ pub fn player_for(
             return Some(*conn);
         }
     }
-    // A held target here is the player the mob sees, whoever holds its lead (found by UUID).
+    // A held target, here or elsewhere, is the player the mob sees; its lead holder goes by UUID.
     match held {
         Held::Host if host.is_some() => return None,
-        Held::Guest(conn) => return Some(conn),
+        Held::Guest(conn) | Held::Elsewhere(conn) => return Some(conn),
         _ => {}
     }
     // A mob on a player's lead follows and measures its rope against the

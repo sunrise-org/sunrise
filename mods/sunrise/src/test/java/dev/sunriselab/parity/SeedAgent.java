@@ -27,8 +27,7 @@ public final class SeedAgent {
     private static volatile boolean installed;
 
     private static final String NO_PROBES = "no-state-transcript-probes";
-    // A dedicated server's console takes `seed-sync U E S`, the command harness's `sync_randoms` (Sunrise's
-    // dedicated console has it as `digest-sync`).
+    // The dedicated console's `seed-sync U E S` (`sync_randoms`; Sunrise's console: `digest-sync`).
     private static final String CONSOLE_SYNC = "console-sync";
     private static final String DEDICATED_SERVER = "net/minecraft/server/dedicated/DedicatedServer";
     private static final String CONSOLE_COMMAND = "seed-sync";
@@ -188,10 +187,7 @@ public final class SeedAgent {
         return rewritten;
     }
 
-    /**
-     * In `DedicatedServer.handleConsoleInputs`, which runs the console's lines on the server thread in the order they
-     * came, each line goes to {@link #consoleCommand} instead of `Commands.performPrefixedCommand`.
-     */
+    /** `DedicatedServer.handleConsoleInputs` sends each console line to {@link #consoleCommand}. */
     private static byte[] rewriteConsole(byte[] bytes) {
         ClassFile files = ClassFile.of();
         int[] replaced = {0};
@@ -227,11 +223,7 @@ public final class SeedAgent {
         return rewritten;
     }
 
-    /**
-     * A console line: `seed-sync U E S` sets the server thread's uniquifier to U, `ServerLevel.ENTITY_COUNTER` to E
-     * (the next entity is E + 1) and the Overworld's random to seed S, then prints `seed-sync done` (or
-     * `seed-sync failed: why`); any other line runs as the console's command.
-     */
+    /** `seed-sync U E S` sets the uniquifier, entity counter and Overworld seed; else a command. */
     public static void consoleCommand(Object commands, Object source, String line) throws Throwable {
         if (!line.equals(CONSOLE_COMMAND) && !line.startsWith(CONSOLE_COMMAND + " ")) {
             java.lang.reflect.Method perform = null;

@@ -178,18 +178,32 @@ pub fn steer(m: &mut Mob) {
             - 90.0;
     }
 }
+/// A head's target by entity id (`level.getEntity`): this level's player (true) or a mob.
 fn target_pos(w: &MobWorld, id: i32) -> Option<([f64; 3], f64, bool)> {
     match id {
-        -1 => w
-            .selected_player()
+        0 => None,
+        id if id == level_player_id(w) => w
+            .level_player()
             .filter(|p| p.alive && !p.creative && !p.spectator)
             .map(|p| ([p.position.x, p.position.y, p.position.z], p.eye[1], true)),
-        0 => None,
         id => w
             .others
             .iter()
             .find(|s| s.id == id as u32 && s.alive)
             .map(|s| ([s.position.x, s.position.y, s.position.z], s.eye_y, false)),
+    }
+}
+/// The id a head keeps for this level's player: its entity id, or -1 for a view with no identity.
+fn level_player_id(w: &MobWorld) -> i32 {
+    w.level_player_identity()
+        .map_or(-1, |(_, entity)| entity as i32)
+}
+/// `hasLineOfSight` to a head's target: this level's player or a mob.
+fn sees_head_target(m: &mut Mob, w: &MobWorld, id: i32, player: bool) -> bool {
+    if player {
+        m.sees_level_player(w)
+    } else {
+        m.sees(w, Who::Mob(id as u32))
     }
 }
 /// `WitherBoss.aiStep` on a client of a server: the smoke about each head
@@ -405,19 +419,12 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
         if id != 0 {
             match target_pos(w, id) {
                 // `hasLineOfSight` too: no volley through a wall.
-                Some((p, eye, _))
+                Some((p, eye, player))
                     if (p[0] - m.core.position.x).powi(2)
                         + (p[1] - m.core.position.y).powi(2)
                         + (p[2] - m.core.position.z).powi(2)
                         <= 900.0
-                        && m.sees(
-                            w,
-                            if id == -1 {
-                                Who::Player
-                            } else {
-                                Who::Mob(id as u32)
-                            },
-                        ) =>
+                        && sees_head_target(m, w, id, player) =>
                 {
                     let at = [p[0], p[1] + (eye - p[1]) * 0.5, p[2]];
                     shoot(m, i + 1, at, false, events);
@@ -449,9 +456,9 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                 && !pl.creative
                 && !pl.spectator
                 && near(pl.position)
-                && m.sees(w, Who::Player)
+                && m.sees_level_player(w)
             {
-                found.push(-1);
+                found.push(level_player_id(w));
             }
             if !found.is_empty() {
                 let pick = m.random.next_int_bound(found.len() as i32).unwrap_or(0) as usize;
@@ -1056,5 +1063,72 @@ mod upstream_sync_tests {
         };
         assert!(open, "the sighted cow is picked");
         assert!(!walled, "the cow behind the wall is not picked");
+    }
+}
+
+#[cfg(test)]
+mod departed_head_tests {
+    use super::*;
+    use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
+    use crate::world::World;
+    use std::sync::Arc;
+    use sunrise_core::geometry::Vec3;
+    use sunrise_world::registry::BlockRegistry;
+
+    /// The side heads take Alex here by his entity id and fire at him while Steve is in the Nether.
+    #[test]
+    #[ignore = "daily"]
+    fn the_side_heads_take_and_fire_at_the_player_here_while_the_target_is_elsewhere() {
+        let player = |entity_id: u32, z: f64, dimension| {
+            let mut view = crate::mobs::world::test_player(Vec3::new(0.5, 65.0, z));
+            (view.dimension, view.uuid) = (dimension, [entity_id as i32; 4]);
+            TickPlayer {
+                entity_id,
+                connection: Some(6 + entity_id),
+                view,
+            }
+        };
+        // Steve's coordinates are behind a wall, Alex's in the open on the other side.
+        let selection = PlayerSelection::holding(
+            vec![player(2, 6.5, mod_api::DimensionKey::OVERWORLD)],
+            None,
+            Some(player(1, -6.5, mod_api::DimensionKey::NETHER)),
+            Some(2),
+        )
+        .unwrap();
+        let build = |world: &mut World, registry: &BlockRegistry| {
+            for cx in -1..1 {
+                for cz in -1..1 {
+                    world
+                        .chunks
+                        .insert((cx, cz), Arc::new(crate::chunk::Chunk::empty(cx, cz)));
+                }
+            }
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            for x in -4..5 {
+                for y in 64..70 {
+                    world.set(x, y, -3, stone).unwrap();
+                }
+            }
+        };
+        let ran = crate::mobs::world::with_prepared_built_test_world(&[], build, |w, types| {
+            let mut world = w.clone();
+            world.player_selection = Some(&selection);
+            let kind = Arc::new(types.types["minecraft:wither"].clone());
+            let mut wither = Mob::new(3, kind, Vec3::new(0.5, 65.0, 0.5), 0.0);
+            let mut events = Vec::new();
+            custom_server_ai_step(&mut wither, &world, &mut events);
+            let heads = |wither: &Mob| [wither.extra.ints[0], wither.extra.ints[1]];
+            assert_eq!(heads(&wither), [2, 2], "both heads take Alex");
+            // Past both heads' next updates.
+            (wither.age, events) = (100, Vec::new());
+            custom_server_ai_step(&mut wither, &world, &mut events);
+            let shots = events
+                .iter()
+                .filter(|e| matches!(e, MobEvent::Projectile(_)));
+            let fired = (heads(&wither), shots.count());
+            assert_eq!(fired, ([2, 2], 2), "both fire at Alex");
+        });
+        assert!(ran, "vanilla data is missing");
     }
 }

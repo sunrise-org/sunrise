@@ -126,4 +126,62 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
     });
 }
 
+/// A goal's `set_target` with the handle of the held player in another level keeps holding them.
+#[test]
+#[ignore = "daily"]
+fn set_target_with_the_held_players_handle_keeps_them() {
+    with_game(|game| {
+        use {
+            sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan,
+            sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
+        };
+
+        open_to_lan(game);
+        for conn in [12, 13] {
+            let mut placed = guest(conn);
+            placed.loaded = true;
+            game.server.lan.as_mut().unwrap().hub.guests.push(placed);
+        }
+        let views = game.lan_guest_views();
+        let player = |conn: u32| {
+            let (_, entity_id) = game.guest_identity(conn).unwrap();
+            let (_, view) = views.iter().find(|(c, _)| *c == conn).unwrap().clone();
+            TickPlayer {
+                entity_id,
+                connection: Some(conn),
+                view,
+            }
+        };
+        let (mut steve, alex) = (player(12), player(13));
+        steve.view.dimension = mod_api::DimensionKey::NETHER;
+        let steve_id = steve.entity_id;
+        let fallback = Some(alex.entity_id);
+        let selection = PlayerSelection::holding(vec![alex], None, Some(steve), fallback).unwrap();
+        let kind = game
+            .res
+            .mob_types()
+            .get("minecraft:zombie")
+            .unwrap()
+            .clone();
+        let mut actor = Mob::new(9001, kind, Vec3::ZERO, 0.0);
+        actor.ai.target = Some(Who::Player);
+        let held = LivingRef::new(game.entity(steve_id).unwrap());
+        let mut world = game.mob_world_base(&[]);
+        world.goal_host = Some(game);
+        world.player_selection = Some(&selection);
+        let mut cx = sunrise_gameplay::game::native_goal_ticks::GoalCx {
+            m: &mut actor,
+            w: &world,
+            host: game,
+        };
+        assert!(mod_api::GoalCxBackend::set_target(&mut cx, Some(held)));
+        assert_eq!(actor.ai.target, Some(Who::Player));
+        assert_eq!(world.selected_player_identity().unwrap().1, steve_id);
+        assert!(
+            selection.holds_absent(),
+            "Steve is still held in the Nether"
+        );
+    });
+}
+
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

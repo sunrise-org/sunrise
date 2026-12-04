@@ -5217,9 +5217,7 @@ impl crate::game::ServerGame<'_> {
                 p.position.z,
             ],
             alive: !p.health.dead_or_dying(),
-            invulnerable: p.invulnerable
-                || p.health.permanently_invulnerable
-                || p.health.invulnerable_time > 0,
+            invulnerable: p.invulnerable_to_enemies(),
             // EntitySelector.NO_CREATIVE_OR_SPECTATOR.
             creative: self.common.creative || self.common.spectator(),
             sneaking: self.server_acting_sneak(),
@@ -6498,6 +6496,7 @@ impl crate::game::ServerGame<'_> {
                 // What stands in a guest's slot while a mob holds that guest's view for
                 // its tick (see `lent` below).
                 let mut spare = guests.first().map(|g| g.1.clone());
+                let mut tick_players = std::mem::take(&mut game.server.tick_players);
                 let mut bindings = match game.server.lan.as_mut() {
                     Some(host) if !guests.is_empty() => std::mem::take(&mut host.mob_players),
                     _ => Default::default(),
@@ -6542,6 +6541,7 @@ impl crate::game::ServerGame<'_> {
                         ticked: &mut ticked,
                         guests: &mut guests,
                         held_guests: &held_guests,
+                        tick_players: &mut tick_players,
                         spare: &mut spare,
                         bindings: &mut bindings,
                         guest_ids: &mut guest_ids,
@@ -6556,6 +6556,7 @@ impl crate::game::ServerGame<'_> {
                         round: &mut round,
                         stand_result: &mut stand_result,
                     });
+                game.server.tick_players = tick_players;
                 let aborted = dispatch_panic.is_some() || stand_result.is_err();
                 if aborted {
                     // The aborted pass never applies retention, including previously
@@ -9910,4 +9911,6 @@ thread_local! {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub use borrowed_tick::{BORROWED_MOB_REFRESHES, BORROWED_MOB_YIELDS, FORCE_LEGACY_MOB_REFRESH};
+pub use borrowed_tick::{
+    BORROWED_MOB_REFRESHES, BORROWED_MOB_YIELDS, FORCE_LEGACY_MOB_REFRESH, PLAYER_LISTS,
+};

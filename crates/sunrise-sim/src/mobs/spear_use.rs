@@ -276,7 +276,12 @@ fn stab_attack(
             .is_some_and(|items| items.entity_type_tags.has_flag("minecraft:player", flag)),
         Who::Mob(id) => w.seen(id).is_some_and(|s| w.entity_tag_bit(&s.kind, flag)),
     };
-    let dismounts = dismounts && !seated && w.target_info(target).is_some_and(|t| t.passenger);
+    // A player contact is this level's player (`candidates`), not a held target elsewhere.
+    let passenger = match target {
+        Who::Player => w.level_player().is_some_and(|p| p.passenger),
+        Who::Mob(_) => w.target_info(target).is_some_and(|t| t.passenger),
+    };
+    let dismounts = dismounts && !seated && passenger;
     events.push(w.route_player_event(MobEvent::WeaponAttack(WeaponHit {
         target,
         source: Damage {
@@ -1079,6 +1084,60 @@ mod tests {
                 });
                 assert_eq!(dismounted, !seated, "seated {seated}");
             }
+        }));
+    }
+
+    /// A stab unseats the riding player here (Alex), whatever the held target elsewhere rides.
+    #[test]
+    #[ignore = "daily"]
+    fn a_stab_while_the_target_is_elsewhere_dismounts_the_riding_player_here() {
+        use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
+        let player = |entity_id: u32, connection, dimension, passenger| {
+            let mut view = crate::mobs::world::test_player(Vec3::new(1.0, 80.0, 0.0));
+            (view.dimension, view.passenger, view.uuid) =
+                (dimension, passenger, [entity_id as i32; 4]);
+            TickPlayer {
+                entity_id,
+                connection: Some(connection),
+                view,
+            }
+        };
+        let selection = PlayerSelection::holding(
+            vec![player(2, 8, mod_api::DimensionKey::OVERWORLD, true)],
+            None,
+            Some(player(1, 7, mod_api::DimensionKey::NETHER, false)),
+            Some(2),
+        )
+        .unwrap();
+        assert!(crate::mobs::world::with_prepared_test_world(&[], |w, _| {
+            let mut world = w.clone();
+            world.player_selection = Some(&selection);
+            let mut events = Vec::new();
+            let mut attacker = spear_zombie();
+            let affected = stab_attack(
+                &mut attacker,
+                Who::Player,
+                0,
+                1.0,
+                (false, false, true),
+                &world,
+                &mut events,
+            );
+            assert!(affected, "the dismount affects Alex");
+            let Some(MobEvent::ForPlayer { conn, event }) = events.first() else {
+                panic!("the stab is tagged for a player");
+            };
+            assert_eq!(*conn, Some(8), "Alex's connection");
+            assert!(matches!(
+                **event,
+                MobEvent::WeaponAttack(WeaponHit {
+                    attack: WeaponAttack::Stab {
+                        dismounts: true,
+                        ..
+                    },
+                    ..
+                })
+            ));
         }));
     }
 }

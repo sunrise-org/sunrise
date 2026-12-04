@@ -3358,14 +3358,12 @@ impl MobWorld<'_> {
         }
     }
 
-    /// Capture a player-directed event's recipient after a listener switches
-    /// the selected player. Before the first switch retain the plain event and
-    /// the existing allocation-free routing path.
+    /// Tag a player event with this level's player after a switch or while the target is absent.
     pub fn route_player_event(&self, event: MobEvent) -> MobEvent {
         if event.targets_player()
             && let Some(selection) = self.player_selection
-            && selection.has_switched()
-            && let Some(player) = selection.selected()
+            && (selection.has_switched() || selection.holds_absent())
+            && let Some(player) = selection.level()
         {
             return MobEvent::ForPlayer {
                 conn: player.connection,

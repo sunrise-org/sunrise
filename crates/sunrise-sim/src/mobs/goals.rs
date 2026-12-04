@@ -633,18 +633,27 @@ impl Mob {
         picked: bool,
     ) -> super::TargetChange {
         let is_brain = super::ai::brain_target(self).is_some();
+        let held = self.ai.target == Some(Who::Player);
+        // A player picked while the held one is absent is this level's: the listener sees them.
+        let mark = w.player_selection.map(|selection| selection.mark());
+        let replaces = picked && target == Some(Who::Player) && w.target_absent();
+        let released = replaces && w.player_selection.is_some_and(|s| s.release());
         let change = w.change_target(self, is_brain, target);
-        if let super::TargetChange::Set(target) = change {
-            let held = self.ai.target == Some(Who::Player);
-            self.set_target(target);
-            // Once the held player is let go or replaced, the pass sees whom level queries find.
-            let leaves = held && target != Some(Who::Player);
-            let replaces = picked && target == Some(Who::Player) && w.target_absent();
-            if (leaves || replaces)
-                && w.player_selection
-                    .is_some_and(|selection| selection.release())
-            {
-                self.ai.seen_cache.retain(|(who, _)| *who != Who::Player);
+        match change {
+            super::TargetChange::Set(target) => {
+                self.set_target(target);
+                // Once the held player is let go or replaced, the pass sees the level's player.
+                let leaves = held
+                    && target != Some(Who::Player)
+                    && w.player_selection.is_some_and(|s| s.release());
+                if released || leaves {
+                    self.ai.seen_cache.retain(|(who, _)| *who != Who::Player);
+                }
+            }
+            super::TargetChange::Keep => {
+                if released && let (Some(selection), Some(mark)) = (w.player_selection, mark) {
+                    selection.restore(mark);
+                }
             }
         }
         change
@@ -3578,5 +3587,93 @@ mod departed_target_tests {
                 "{case}: Alex, in the first pass"
             );
         }
+    }
+
+    /// How a target listener answers: the proposal, a cancel, or a redirect to player 3.
+    #[derive(Clone, Copy)]
+    enum Answer {
+        Pass,
+        Cancel,
+        Redirect,
+    }
+
+    /// A target listener that records the selected player's ID when it is called.
+    struct Listener(Answer, std::sync::Mutex<Option<u32>>);
+    impl crate::mobs::MobHooks for Listener {
+        fn enderman_anger_suppressed(&self, _: u32, _: &crate::mobs::PlayerView) -> bool {
+            false
+        }
+        fn can_grief(&self, _: u32, rule: bool) -> bool {
+            rule
+        }
+        fn grief_hooked(&self) -> bool {
+            false
+        }
+        fn living_visibility(&self, _: &crate::mobs::PlayerView, _: u32, v: f64) -> f64 {
+            v
+        }
+        fn living_change_target(
+            &self,
+            _: &mut Mob,
+            w: &MobWorld<'_>,
+            _: bool,
+            target: Option<Who>,
+        ) -> crate::mobs::TargetChange {
+            *self.1.lock().unwrap() = w.selected_player_identity().map(|(_, id)| id);
+            match self.0 {
+                Answer::Pass => crate::mobs::TargetChange::Set(target),
+                Answer::Cancel => crate::mobs::TargetChange::Keep,
+                Answer::Redirect => {
+                    assert!(w.player_selection.is_some_and(|s| s.select(3)));
+                    crate::mobs::TargetChange::Set(Some(Who::Player))
+                }
+            }
+        }
+    }
+
+    /// Alex picked with Steve away: the listener sees Alex, cancel keeps Steve, redirect stands.
+    #[test]
+    #[ignore = "daily"]
+    fn a_target_listener_sees_the_player_picked_here_while_the_target_is_elsewhere() {
+        use crate::mobs::TargetChange;
+        let pick = |answer| {
+            let mut steve = test_player(Vec3::new(0.5, 65.0, 6.5));
+            steve.dimension = mod_api::DimensionKey::NETHER;
+            let here = |id, z| tick_player(id, 7 + id, test_player(Vec3::new(0.5, 65.0, z)));
+            let selection = PlayerSelection::holding(
+                vec![here(2, 3.5), here(3, 9.5)],
+                None,
+                Some(tick_player(1, 7, steve)),
+                Some(2),
+            )
+            .unwrap();
+            let listener = Listener(answer, std::sync::Mutex::new(None));
+            let mut out = None;
+            let ran = crate::mobs::world::with_prepared_test_world(&[], |w, types| {
+                let mut world = w.clone();
+                world.player_selection = Some(&selection);
+                world.mob_hooks = Some(&listener);
+                let mut m = Mob::new(
+                    100,
+                    Arc::new(types.types["minecraft:zombie"].clone()),
+                    Vec3::new(0.5, 65.0, 0.5),
+                    0.0,
+                );
+                m.ai.target = Some(Who::Player);
+                let change = m.set_ai_target(&world, Some(Who::Player));
+                let selected = world.selected_player_identity().map(|(_, id)| id);
+                out = Some((change, *listener.1.lock().unwrap(), selected));
+            });
+            assert!(ran, "vanilla data is missing");
+            out.unwrap()
+        };
+        let set = TargetChange::Set(Some(Who::Player));
+        assert_eq!(pick(Answer::Pass), (set, Some(2), Some(2)), "the pick");
+        assert_eq!(
+            pick(Answer::Cancel),
+            (TargetChange::Keep, Some(2), Some(1)),
+            "cancel"
+        );
+        assert_eq!(pick(Answer::Redirect), (set, Some(2), Some(3)), "redirect");
     }
 }

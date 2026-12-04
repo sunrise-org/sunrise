@@ -513,10 +513,13 @@ impl GoalCxBackend for GoalCx<'_, '_> {
                 Some(Resolved::Dragon(_) | Resolved::Unavailable) | None => return false,
             },
         };
-        matches!(
-            self.m.set_ai_target(self.w, who),
-            mobs::TargetChange::Set(_)
-        )
+        // A handle naming the held player elsewhere keeps them; any other target is a new pick.
+        let change = if who == Some(Who::Player) && self.w.target_absent() {
+            self.m.keep_ai_target(self.w, who)
+        } else {
+            self.m.set_ai_target(self.w, who)
+        };
+        matches!(change, mobs::TargetChange::Set(_))
     }
 
     fn jump(&mut self) {
