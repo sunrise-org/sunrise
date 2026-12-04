@@ -95,7 +95,7 @@ impl crate::game::ClientGame<'_> {
             "first_quarter",
             "waxing_gibbous",
         ];
-        let phase = phases[(lp.common.lv.world.day_time / 24000).rem_euclid(8) as usize];
+        let phase = phases[(self.common.day_time(&lp.common.lv) / 24000).rem_euclid(8) as usize];
         let moon = format!("environment/celestial/moon/{phase}");
         let (out, bodies) =
             celestial_bodies(&self.client.gui.atlas.sprites, sky, &moon, body_color);

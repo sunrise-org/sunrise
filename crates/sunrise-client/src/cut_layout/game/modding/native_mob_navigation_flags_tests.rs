@@ -273,7 +273,7 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                 assert!(game.run_command(lp, "forceload add 0 0"));
                 assert!(game.run_command(lp, "difficulty hard"));
                 // Keep daylight burning out of this navigation comparison.
-                lp.common.lv.world.day_time = 18000;
+                game.set_day_time(&lp.common.lv, 18000);
                 let stone = game
                     .pack
                     .assets

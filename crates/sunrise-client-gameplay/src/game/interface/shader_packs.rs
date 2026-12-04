@@ -1499,7 +1499,7 @@ impl crate::game::ClientGame<'_> {
             day_time: if dimension.is_some_and(|d| d.default_clock.is_none()) {
                 0
             } else {
-                lp.common.lv.world.day_time
+                self.common.day_time(&lp.common.lv)
             },
             rain: lerp(lp.common.lv.world.weather.rain_level),
             thunder: lerp(lp.common.lv.world.weather.thunder_level),

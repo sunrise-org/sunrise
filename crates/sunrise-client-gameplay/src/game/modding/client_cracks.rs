@@ -55,10 +55,15 @@ impl crate::game::ClientGame<'_> {
         self.client.destroying.clear();
         self.client.mining_crack = None;
         lp.common.pl.mining = None;
+        let default_clock = match self.client.remote.as_ref() {
+            Some(r) => r.dimension.default_clock.clone(),
+            None => self.common.dimension_type_of(dim).default_clock.clone(),
+        };
+        let clock = self.common.ui.clocks.clock_for(default_clock.as_deref());
         let old = lp
             .common
             .lv
-            .begin_storage_lifetime(dim, world, &self.common.transactions);
+            .begin_storage_lifetime(dim, clock, world, &self.common.transactions);
         drop(old);
     }
 

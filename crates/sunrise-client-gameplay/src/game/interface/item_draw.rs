@@ -540,7 +540,7 @@ impl<'g> crate::game::ClientGame<'g> {
         let key = (
             self.client.frames,
             self.level_data.game_time,
-            lp.common.lv.world.day_time,
+            self.common.day_time(&lp.common.lv),
             dimension,
         );
         let mut cached = self.client.item_level_cache.borrow_mut();
@@ -561,14 +561,15 @@ impl<'g> crate::game::ClientGame<'g> {
         let sky = self
             .dim_environment(lp)
             .sample(&sunrise_level::environment::Sample {
-                day_time: lp.common.lv.world.day_time,
+                day_time: self.common.day_time(&lp.common.lv),
                 ..Default::default()
             });
         LevelState {
             dimension: dimension.to_owned(),
             game_time: self.level_data.game_time,
             sun_angle: sky.sun_angle,
-            moon_phase: (lp.common.lv.world.day_time.div_euclid(24_000)).rem_euclid(8) as i32,
+            moon_phase: (self.common.day_time(&lp.common.lv).div_euclid(24_000)).rem_euclid(8)
+                as i32,
             respawn: lp.common.pl.spawn.map(|s| GlobalPos {
                 dimension: self
                     .common

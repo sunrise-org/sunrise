@@ -540,7 +540,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.entities.mobs.push(m);
         }
         game.server.next_entity = game.server.next_entity.max(200_000);
-        lp.common.lv.world.day_time = 6000;
+        game.set_day_time(&lp.common.lv, 6000);
         lp.common.lv.world.random.set_seed(s.level_seed);
         game.start_audio_capture();
         let mut known: HashSet<u32> = lp

@@ -998,7 +998,8 @@ impl crate::game::ServerGame<'_> {
                 }
             },
         };
-        let total = self.common.command_clock_time(&lp.common, &clock);
+        let clock_id = self.common.ui.clocks.clock_for(Some(&clock));
+        let total = self.common.ui.clocks.total(clock_id);
         match id {
             "time.set" => {
                 let t = i64::from(Self::int(ctx, "time").unwrap_or(0));
@@ -1015,9 +1016,9 @@ impl crate::game::ServerGame<'_> {
                     &mut cancel,
                 );
                 if !cancel {
-                    self.common
-                        .set_command_clock_time(&mut lp.common, &clock, t);
-                    self.common.command_clock_state(&clock).partial = 0.0;
+                    self.common.ui.clocks.set_total(clock_id, t);
+                    self.common.ui.clocks.state_mut(clock_id).partial = 0.0;
+                    self.server_sync_hub_clocks(lp);
                 }
                 self.feedback(lp, Text::tr("commands.time.set.absolute", &[&clock, &t]));
                 Ok(t as i32)
@@ -1054,18 +1055,15 @@ impl crate::game::ServerGame<'_> {
                     &mut cancel,
                 );
                 if !cancel {
-                    self.common
-                        .set_command_clock_time(&mut lp.common, &clock, target);
-                    self.common.command_clock_state(&clock).partial = 0.0;
+                    self.common.ui.clocks.set_total(clock_id, target);
+                    self.common.ui.clocks.state_mut(clock_id).partial = 0.0;
+                    self.server_sync_hub_clocks(lp);
                 }
                 self.feedback(
                     lp,
                     Text::tr("commands.time.set.time_marker", &[&clock, &marker]),
                 );
-                Ok(
-                    (self.common.command_clock_time(&lp.common, &clock) % i64::from(i32::MAX))
-                        as i32,
-                )
+                Ok((self.common.ui.clocks.total(clock_id) % i64::from(i32::MAX)) as i32)
             }
             "time.add" => {
                 let t = i64::from(Self::int(ctx, "time").unwrap_or(0));
@@ -1080,16 +1078,16 @@ impl crate::game::ServerGame<'_> {
                     &mut cancel,
                 );
                 if !cancel {
-                    self.common
-                        .set_command_clock_time(&mut lp.common, &clock, target);
+                    self.common.ui.clocks.set_total(clock_id, target);
+                    self.server_sync_hub_clocks(lp);
                 }
-                let now = self.common.command_clock_time(&lp.common, &clock);
+                let now = self.common.ui.clocks.total(clock_id);
                 self.feedback(lp, Text::tr("commands.time.set.absolute", &[&clock, &now]));
                 Ok((now % i64::from(i32::MAX)) as i32)
             }
             "time.pause" | "time.resume" => {
                 let pause = id == "time.pause";
-                if self.common.command_clock_state(&clock).paused == pause {
+                if self.common.ui.clocks.state(clock_id).paused == pause {
                     return Err(err(
                         if pause {
                             "commands.time.pause.already_paused"
@@ -1099,7 +1097,7 @@ impl crate::game::ServerGame<'_> {
                         &[&clock],
                     ));
                 }
-                self.common.command_clock_state(&clock).paused = pause;
+                self.common.ui.clocks.state_mut(clock_id).paused = pause;
                 self.feedback(
                     lp,
                     Text::tr(
@@ -1118,13 +1116,13 @@ impl crate::game::ServerGame<'_> {
                     Some(Arg::Float(r)) => *r,
                     _ => 1.0,
                 };
-                if self.common.command_clock_state(&clock).rate == rate {
+                if self.common.ui.clocks.state(clock_id).rate == rate {
                     return Err(err(
                         "commands.time.rate.already_same",
                         &[&clock, &float_to_string(rate)],
                     ));
                 }
-                self.common.command_clock_state(&clock).rate = rate;
+                self.common.ui.clocks.state_mut(clock_id).rate = rate;
                 self.feedback(
                     lp,
                     Text::tr("commands.time.rate", &[&clock, &float_to_string(rate)]),

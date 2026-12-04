@@ -50,6 +50,8 @@ pub struct ViewedWorld {
     clock: Option<ClockState>,
     /// The level's game time as the server last sent it; a viewed level has no `LevelData`.
     pub game_time: i64,
+    /// Its day time: the total of the clock it follows (1000 until a time packet).
+    pub day_time: i64,
     /// Its weather timers and flags as the server last sent them; `world.weather` keeps the fade.
     pub weather: sunrise_level::world::WeatherParams,
     pub world: World,
@@ -83,6 +85,7 @@ impl ViewedWorld {
             default_clock,
             clock: None,
             game_time: 0,
+            day_time: 1000,
             weather: Default::default(),
             world,
             entities: ViewedEntities::default(),
@@ -193,7 +196,7 @@ impl ViewedWorld {
                     self.clock = Some(update);
                 }
                 if let Some(clock) = &self.clock {
-                    self.world.day_time = clock.total_ticks;
+                    self.day_time = clock.total_ticks;
                 }
             }
             C::GameEvent(p) => self
@@ -600,11 +603,11 @@ mod tests {
                 0,
             )
             .unwrap();
-        assert_eq!(viewed.world.day_time, 1000);
+        assert_eq!(viewed.day_time, 1000);
         viewed
             .apply(time(120, Vec::new()), Default::default(), &[], 0)
             .unwrap();
-        assert_eq!(viewed.world.day_time, 1020);
+        assert_eq!(viewed.day_time, 1020);
         assert_eq!(viewed.game_time, 120);
         viewed
             .apply(
@@ -617,11 +620,11 @@ mod tests {
         viewed
             .apply(time(123, Vec::new()), Default::default(), &[], 0)
             .unwrap();
-        assert_eq!(viewed.world.day_time, 2001);
+        assert_eq!(viewed.day_time, 2001);
         viewed
             .apply(time(124, Vec::new()), Default::default(), &[], 0)
             .unwrap();
-        assert_eq!(viewed.world.day_time, 2002);
+        assert_eq!(viewed.day_time, 2002);
     }
 
     /// A server's times that would overflow are refused with a fixed reason and change nothing:
@@ -664,11 +667,11 @@ mod tests {
         viewed
             .apply(time(100, vec![full]), Default::default(), &[], 0)
             .unwrap();
-        assert_eq!(viewed.world.day_time, i64::MAX);
+        assert_eq!(viewed.day_time, i64::MAX);
         assert_eq!(
             viewed.apply(time(101, Vec::new()), Default::default(), &[], 0),
             Err(RouteError::ClockOverflow)
         );
-        assert_eq!((viewed.game_time, viewed.world.day_time), (100, i64::MAX));
+        assert_eq!((viewed.game_time, viewed.day_time), (100, i64::MAX));
     }
 }

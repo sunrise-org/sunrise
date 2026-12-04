@@ -110,6 +110,7 @@ impl ClientGame<'_> {
         let mut kept = ViewedWorld::new(r.level.clone(), r.chunk_format.clone(), clock, world, cap);
         kept.nether_shading = self.client.streaming.nether_shading;
         kept.game_time = self.common.level_data.game_time;
+        kept.day_time = self.common.day_time(&lp.common.lv);
         kept.weather = self.common.level_data.weather;
         r.viewed.hold_left(slot, kept);
     }

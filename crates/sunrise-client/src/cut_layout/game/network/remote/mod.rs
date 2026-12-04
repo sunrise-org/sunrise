@@ -654,6 +654,7 @@ pub(crate) mod tests {
             client.connect_local(lp, pipe, "AliasTest").unwrap();
             drop(lp.common.lv.begin_storage_lifetime(
                 lp.common.lv.dim(),
+                sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
                 World::new(client.res.facts().air, 1),
                 &client.common.transactions,
             ));

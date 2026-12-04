@@ -224,6 +224,7 @@ impl crate::game::ClientGame<'_> {
             .and_then(|remote| remote.tags.as_ref());
 
         let dim = lp.common.lv.dim();
+        let day_time = self.common.day_time(&lp.common.lv);
         let mut level = GameLevel {
             cake_probe: false,
             cake_requested: std::cell::Cell::new(false),
@@ -265,6 +266,7 @@ impl crate::game::ClientGame<'_> {
             raining: rain > 0.2,
             thundering: thunder > 0.9,
             game_time: self.common.level_data.game_time,
+            day_time,
             sculk_watched: &self.common.level_data.sculk_watched,
             enabled_features,
             player_box,

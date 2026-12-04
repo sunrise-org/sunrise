@@ -1,4 +1,5 @@
 //! Common command registries, resource-id caches, permissions, and shared helpers.
+use crate::game::clocks::WorldClocks;
 use crate::game::side_ops::tables::TablesSideGameExt as _;
 use std::{
     collections::BTreeMap,
@@ -7,7 +8,6 @@ use std::{
 };
 use sunrise_command::Registries;
 use sunrise_game_data::gamerules::GameRules;
-use sunrise_gameplay_common::world_clock::WorldClock;
 use sunrise_world::{
     heightmap::{HeightmapState, HeightmapType},
     registry::{BlockRegistry, BlockStateId},
@@ -41,15 +41,7 @@ pub struct WorldCommandState {
     pub rules: GameRules,
     /// The server session command tree.
     pub dispatcher: SessionDispatcher,
-    pub clock: WorldClock,
-    /// The totals and state of the clocks the world has met, the Overworld's total among them
-    /// while another clock is the one in `active_clock`. The active clock's total is
-    /// World.day_time; the Overworld's state stays in `clock`.
-    pub command_clocks: BTreeMap<String, (i64, WorldClock)>,
-    /// The clock `World.day_time` follows: the default clock of the level in place, the
-    /// Overworld's while empty. The totals of the others are in `command_clocks`.
-    pub active_clock: String,
-    pub end_clock: WorldClock,
+    pub clocks: WorldClocks,
     /// Time markers by `(clock_id, marker_id)` and timelines by `timeline_id -> (clock_id, period)`
     /// from the world's `minecraft:timeline` registry.
     pub markers: BTreeMap<(String, String), TimeMarker>,
@@ -568,18 +560,9 @@ impl crate::game::CommonGame<'_> {
     /// Every world clock's total ticks by id, for the loot conditions that read one.
     pub fn loot_clock_ticks(
         &self,
-        lp: &crate::game::CommonTurn,
+        _lp: &crate::game::CommonTurn,
     ) -> std::collections::BTreeMap<String, i64> {
-        let mut clocks: std::collections::BTreeMap<String, i64> = self
-            .ui
-            .command_clocks
-            .iter()
-            .map(|(name, state)| (name.clone(), state.0))
-            .collect();
-        for name in [self.active_clock(), OVERWORLD_CLOCK, "minecraft:the_end"] {
-            clocks.insert(name.to_owned(), self.command_clock_time(lp, name));
-        }
-        clocks
+        self.ui.clocks.to_map()
     }
 }
 

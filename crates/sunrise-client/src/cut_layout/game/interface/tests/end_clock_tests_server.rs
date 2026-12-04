@@ -1,5 +1,6 @@
 use crate::game::chat_common::end_clock_tests::game;
 use sunrise_gameplay_common::game::GameGameExt1;
+use sunrise_gameplay_common::game::clocks::ClockId;
 use sunrise_sim::save::Level;
 
 /// `/time <line>`; the feedback it printed.
@@ -36,7 +37,7 @@ fn time_moves_the_clock_the_end_runs_on() {
             "Set minecraft:the_end to 5000 tick(s)"
         );
         // `/time` and the End's own clock are one instance, as in vanilla.
-        assert_eq!(lp.common.lv.world.end_clock, 5_000);
+        assert_eq!(game.ui.clocks.total(ClockId::END), 5_000);
         assert_eq!(
             run(game, lp, "query time"),
             "Clock minecraft:the_end is at 5000 tick(s)"
@@ -44,7 +45,7 @@ fn time_moves_the_clock_the_end_runs_on() {
         // It grows each tick the End's clock advances.
         game.advance_clock(lp);
         game.advance_clock(lp);
-        assert_eq!(lp.common.lv.world.end_clock, 5_002);
+        assert_eq!(game.ui.clocks.total(ClockId::END), 5_002);
         assert_eq!(
             run(game, lp, "query time"),
             "Clock minecraft:the_end is at 5002 tick(s)"
@@ -58,10 +59,10 @@ fn time_moves_the_clock_the_end_runs_on() {
         for _ in 0..5 {
             game.advance_clock(lp);
         }
-        assert_eq!(lp.common.lv.world.end_clock, 6_202);
+        assert_eq!(game.ui.clocks.total(ClockId::END), 6_202);
         assert_eq!(run(game, lp, "resume"), "Resumed clock minecraft:the_end");
         game.advance_clock(lp);
-        assert_eq!(lp.common.lv.world.end_clock, 6_203);
+        assert_eq!(game.ui.clocks.total(ClockId::END), 6_203);
         // The clock and its pause survive a save: vanilla packs every clock into
         // world_clocks.dat, and the world opens with them.
         assert_eq!(
@@ -75,17 +76,22 @@ fn time_moves_the_clock_the_end_runs_on() {
         let level = Level::read(&world).unwrap();
         assert_eq!(level.end_clock, Some(400));
         game.level = level;
-        lp.common.lv.world.end_clock = game.level.end_clock.unwrap_or(game.level.time);
+        let end_total = game.level.end_clock.unwrap_or(game.level.time);
+        game.ui.clocks.set_total(ClockId::END, end_total);
         game.load_world_state(lp).unwrap();
         assert_eq!(
             run(game, lp, "query time"),
             "Clock minecraft:the_end is at 400 tick(s)"
         );
         game.advance_clock(lp);
-        assert_eq!(lp.common.lv.world.end_clock, 400, "the pause came back too");
+        assert_eq!(
+            game.ui.clocks.total(ClockId::END),
+            400,
+            "the pause came back too"
+        );
         assert_eq!(run(game, lp, "resume"), "Resumed clock minecraft:the_end");
         game.advance_clock(lp);
-        assert_eq!(lp.common.lv.world.end_clock, 401);
+        assert_eq!(game.ui.clocks.total(ClockId::END), 401);
         let _ = std::fs::remove_dir_all(&world);
     });
 }

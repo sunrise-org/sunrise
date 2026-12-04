@@ -317,7 +317,10 @@ impl crate::game::ClientGame<'_> {
         r.synced_type = format.synced_type;
         r.dimension = dimension;
         r.resolve_clocks();
-        lp.common.lv.world.day_time = r.clock_time(r.default_clock);
+        if replacement.is_none() {
+            let total = r.clock_time(r.default_clock);
+            self.common.ui.clocks.set_total(lp.common.lv.clock(), total);
+        }
         r.level = spawn.dimension.clone();
         r.level_key = level_key;
         if new_logical_player {
@@ -359,7 +362,7 @@ impl crate::game::ClientGame<'_> {
             .last_death
             .as_ref()
             .map(|d| (d.dimension.clone(), d.pos));
-        if let Some(mut level) = replacement {
+        if let Some(level) = replacement {
             self.common.clock.reset_client_level_tick_state();
             let mut streaming = MeshStreamer::new(
                 Arc::new(NoTerrain),
@@ -371,12 +374,15 @@ impl crate::game::ClientGame<'_> {
             // SpawnInfo already carries the hashed seed the client's BiomeManager holds.
             streaming.biome_zoom = sunrise_core::biome::BiomeZoom::new(spawn.seed);
             self.client.streaming = streaming;
-            level.world.day_time = lp.common.lv.world.day_time;
             lp.common.lv.entities.mobs.clear();
             self.clear_remote_objects(lp);
             self.clear_remote_projectiles(lp);
             lp.common.lv.entities.dropped.clear();
             self.install_client_world(lp, level.world, Dim::from_id(&spawn.dimension));
+            if let Some(r) = self.client.remote.as_ref() {
+                let total = r.clock_time(r.default_clock);
+                self.common.ui.clocks.set_total(lp.common.lv.clock(), total);
+            }
             if let Some(remote) = self.client.remote.as_ref() {
                 lp.common
                     .lv

@@ -175,7 +175,7 @@ pub(crate) mod player_bed_leave_tests {
                         .registry
                         .default_state("minecraft:red_bed")
                         .unwrap();
-                    lp.common.lv.world.day_time = 13000;
+                    game.set_day_time(&lp.common.lv, 13000);
                     assert!(game.bed_can_sleep_now(lp));
                     lp.common.lv.world.set(5, 64, 5, air).unwrap();
                     in_bed(game, 12);
@@ -201,7 +201,7 @@ pub(crate) mod player_bed_leave_tests {
                     );
                     assert_eq!(mode_of(game, 12).sleep_timer, 0);
 
-                    lp.common.lv.world.day_time = 6000;
+                    game.set_day_time(&lp.common.lv, 6000);
                     assert!(!game.bed_can_sleep_now(lp));
                     in_bed(game, 12);
                     game.guest_sleep_tick(lp, game.guest_index(12).unwrap(), true);
@@ -246,7 +246,7 @@ pub(crate) mod player_bed_leave_tests {
                         .registry
                         .default_state("minecraft:red_bed")
                         .unwrap();
-                    lp.common.lv.world.day_time = 13000;
+                    game.set_day_time(&lp.common.lv, 13000);
                     lp.common.lv.world.set(5, 64, 5, air).unwrap();
                     in_bed(game, 12);
                     game.as_player(lp, 12, |game, lp| game.tick_sleep(lp));
@@ -319,7 +319,7 @@ pub(crate) mod player_bed_leave_tests {
                         [(air, 13000, 0), (air, 6000, 0), (bed, 6000, 100)]
                     {
                         lp.common.lv.world.set(5, 64, 5, state).unwrap();
-                        lp.common.lv.world.day_time = time;
+                        game.set_day_time(&lp.common.lv, time);
                         in_bed(game, 12);
                         game.guest_sleep_tick(lp, game.guest_index(12).unwrap(), true);
                         let mode = mode_of(game, 12);

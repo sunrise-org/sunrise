@@ -413,8 +413,6 @@ impl PreparedWorld {
             sunrise_core::LevelKey::parse(dim.id()).unwrap_or(sunrise_core::LevelKey::OVERWORLD),
         )
         .fast_lava;
-        world.day_time = options.time.unwrap_or(level.day_time);
-        world.end_clock = level.end_clock.unwrap_or(level.time);
         let mut weather = level.weather;
         if let Some(w) = options.weather.as_deref() {
             // /weather: clear, rain or thunder for a long duration.
@@ -435,6 +433,9 @@ impl PreparedWorld {
         {
             level.write(save_root, res.items())?;
         }
+        // The clock table is seeded from these two totals at open, before the world's clock file is read.
+        level.day_time = options.time.unwrap_or(level.day_time);
+        level.end_clock = Some(level.end_clock.unwrap_or(level.time));
         Ok(PreparedTerrain {
             shapes,
             configured_levels,

@@ -253,7 +253,10 @@ impl crate::game::ClientGame<'_> {
                     r.clocks.insert(clock.clock, clock);
                 }
             }
-            lp.common.lv.world.day_time = r.clock_time(r.default_clock);
+            self.common
+                .ui
+                .clocks
+                .set_total(lp.common.lv.clock(), r.clock_time(r.default_clock));
         }
     }
     /// `C::SoundEntity`: its arms of `apply_packet`, guard and order kept.

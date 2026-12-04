@@ -483,7 +483,10 @@ pub(crate) mod tests {
         let mut game = client(&mut resources);
         game.with_here(|game, lp| {
             game.handle_packet(lp, column(0, 0)).unwrap();
-            let (game_time, day_time) = (game.level_data.game_time, lp.common.lv.world.day_time);
+            let (game_time, day_time) = (
+                game.level_data.game_time,
+                game.common.day_time(&lp.common.lv),
+            );
             game.handle_packet(lp, open(1, "minecraft:the_nether"))
                 .unwrap();
             let time = C::SetTime(play::SetTime {
@@ -504,7 +507,7 @@ pub(crate) mod tests {
             assert_eq!(lp.common.lv.world.chunks.len(), 1);
             assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
             assert_eq!(game.level_data.game_time, game_time);
-            assert_eq!(lp.common.lv.world.day_time, day_time);
+            assert_eq!(game.common.day_time(&lp.common.lv), day_time);
             assert!(!game.level_data.weather.raining);
             assert_eq!(
                 game.client.remote.as_ref().unwrap().level,

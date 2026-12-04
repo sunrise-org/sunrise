@@ -496,7 +496,7 @@ impl crate::game::ServerGame<'_> {
             key,
             &self.dimension_type(lp).id,
             &biome,
-            lp.common.lv.world.day_time,
+            self.day_time(&lp.common.lv),
         )
     }
 
@@ -1670,6 +1670,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let attributes = self.gameplay_attributes();
+        let day_time = self.common.day_time(&lp.common.lv);
         let biome_ok = |game: &crate::game::ServerGame<'_>, at: [i32; 3]| {
             let biome = lp
                 .common
@@ -1689,7 +1690,7 @@ impl crate::game::ServerGame<'_> {
                 sunrise_sim::patrol::CAN_PILLAGER_PATROL_SPAWN,
                 here.id(),
                 &biome,
-                lp.common.lv.world.day_time,
+                day_time,
             )
         };
         let enemies = self
@@ -1778,6 +1779,9 @@ impl crate::game::ServerGame<'_> {
 }
 
 impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
+    fn day_time(&self) -> i64 {
+        self.g.day_time(&self.lp.common.lv)
+    }
     fn sky_darken(&self) -> i32 {
         WeatherGameExt::sky_darken(self.g, &*self.lp)
     }

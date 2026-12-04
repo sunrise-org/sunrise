@@ -14,7 +14,7 @@ fn a_cat_spawner_cat_faces_south_without_a_level_draw() {
     // Day zero is a full moon (brightness 1.0): all_black plus the ten
     // unconditional coats. There is no black-cat structure in this fixture.
     game.with_turn(|game, lp| {
-        lp.common.lv.world.day_time = 0;
+        game.set_day_time(&lp.common.lv, 0);
         let coats = [
             "minecraft:all_black",
             "minecraft:black",

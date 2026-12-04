@@ -537,7 +537,7 @@ impl Hub {
         }
         // ServerClockManager.modifyClock: a day that jumped (`time set`, `time
         // add`) or a new rate updates the overworld clock.
-        let (day, rate) = (self.overworld_day.unwrap_or(world.day_time), ctx.clock_rate);
+        let (day, rate) = (self.overworld_day, ctx.clock_rate);
         let step = i64::from(rate.ceil() as i32).max(1);
         if self.last_clock != i64::MIN
             && ((day - self.last_clock).abs() > step || rate != self.last_rate)
@@ -561,8 +561,7 @@ impl Hub {
         // The same for the clock the level follows when it is not the Overworld's: a jump
         // (`time set` in the level) or a new rate reaches its players at once.
         match self.level_clock.clone() {
-            Some((name, level_rate)) => {
-                let total = world.day_time;
+            Some((name, total, level_rate)) => {
                 let (last_total, last_rate) = self.last_level_clock;
                 let step = i64::from(level_rate.ceil() as i32).max(1);
                 if last_total != i64::MIN

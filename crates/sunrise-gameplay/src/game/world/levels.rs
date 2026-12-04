@@ -1648,6 +1648,7 @@ impl Levels {
 #[inline(never)]
 fn box_parked(
     dim: Dim,
+    clock: sunrise_gameplay_common::game::clocks::ClockId,
     world: World,
     streaming: ChunkStreamer,
     locator: Option<Arc<VanillaTerrain>>,
@@ -1703,6 +1704,7 @@ fn box_parked(
             world,
             entities,
             dim,
+            clock,
             end,
             block_ticks,
             Vec::new(),
@@ -1897,7 +1899,7 @@ impl Drop for SwitchBack<'_, '_> {
 impl crate::game::ServerGame<'_> {
     /// A new level for `dim`, opened from the save (`MinecraftServer.createLevels`).
     pub fn open_level(
-        &self,
+        &mut self,
         lp: &crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Result<Box<Parked>> {
@@ -1966,8 +1968,9 @@ impl crate::game::ServerGame<'_> {
         world.infiniburn = Some(self.resolve_level_infiniburn(self.common.dimension_type_of(dim)));
         world.golem_heads = Some(self.resolve_golem_heads());
         let border = self.load_border(dim);
+        let clock = self.clock_of_dim(dim);
         Ok(box_parked(
-            dim, world, streaming, locator, save, seed, border,
+            dim, clock, world, streaming, locator, save, seed, border,
         ))
     }
 
@@ -2128,7 +2131,7 @@ impl crate::game::ServerGame<'_> {
     /// A level that opens after startup restores its saved command and portal
     /// tickets at once. Mod tickets still wait for validation after `level_load`.
     pub fn open_runtime_level(
-        &self,
+        &mut self,
         lp: &crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Result<Box<Parked>> {
@@ -2187,6 +2190,15 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// The clock a level of `dim` follows: its dimension type's default clock, else the Overworld's.
+    pub(in crate::game) fn clock_of_dim(
+        &mut self,
+        dim: Dim,
+    ) -> sunrise_gameplay_common::game::clocks::ClockId {
+        let default = self.common.dimension_type_of(dim).default_clock.clone();
+        self.common.ui.clocks.clock_for(default.as_deref())
+    }
+
     /// Exchange the level in place with `p`.
     fn swap_level(&mut self, lp: &mut crate::game::server_side::ServerTurn, p: &mut Parked) {
         std::mem::swap(&mut lp.common.lv, &mut p.lv);
@@ -2203,9 +2215,6 @@ impl crate::game::ServerGame<'_> {
         target: Dim,
         p: &mut Parked,
     ) -> Dim {
-        // The level's day time follows its default clock, or the Overworld's when unset.
-        p.lv.world.day_time = self.common.switch_clock_for_dim(&mut lp.common, target);
-        p.lv.world.end_clock = lp.common.lv.world.end_clock;
         debug_assert_eq!(p.lv.dim(), target);
         self.swap_level(lp, p);
         // The tracked entities go with their level: a level's moves, read before its tick
@@ -4111,7 +4120,10 @@ mod tests {
                             game.server.levels.0.open_incarnation(Dim::Overworld);
                             game.server.levels.0.close_incarnation(Dim::Overworld);
                             game.server.levels.0.mark_closed_shell(Dim::Overworld);
-                            lp.common.lv.begin_lifetime_for_test(Dim::Overworld);
+                            lp.common.lv.begin_lifetime_for_test(
+                                Dim::Overworld,
+                                sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
+                            );
                             let shell_id = game.server.levels.0.shell_identity();
                             game.enter_level(lp, Dim::Nether).unwrap();
                             shell_id
@@ -4119,7 +4131,10 @@ mod tests {
                         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             game.with_turn(|game, lp| {
                                 game.server.levels.0.forget_held_slot();
-                                lp.common.lv.begin_lifetime_for_test(Dim::Overworld);
+                                lp.common.lv.begin_lifetime_for_test(
+                                    Dim::Overworld,
+                                    sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
+                                );
                                 panic!("fallback overwrite");
                             });
                         }));
@@ -4147,7 +4162,10 @@ mod tests {
                             .unwrap();
                         game.with_turn(|game, lp| {
                             game.server.levels.0.clear();
-                            lp.common.lv.begin_lifetime_for_test(Dim::Overworld);
+                            lp.common.lv.begin_lifetime_for_test(
+                                Dim::Overworld,
+                                sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
+                            );
                             game.enter_level(lp, Dim::Nether).unwrap();
                             lp.common.lv.world.attachments.unbind_index();
                             panic_key
@@ -4191,7 +4209,10 @@ mod tests {
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 game.with_turn(|game, lp| {
                                     game.server.levels.0.forget_held_slot();
-                                    lp.common.lv.begin_lifetime_for_test(Dim::Nether);
+                                    lp.common.lv.begin_lifetime_for_test(
+                                        Dim::Nether,
+                                        sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
+                                    );
                                     panic!("body panic");
                                 });
                             }));

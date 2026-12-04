@@ -182,7 +182,7 @@ pub(super) fn scene_of(
     game.client.screen = Screen::Playing;
     game.client.chat_ui.hide_gui = true;
     game.client.screen_fx.vignette_brightness = 0.0;
-    lp.common.lv.world.day_time = 6000;
+    game.set_day_time(&lp.common.lv, 6000);
     lp.common.pl.pitch = 90.0;
     lp.common.pl.yaw = 0.0;
     game.client.view.fov_modifier = 1.0;

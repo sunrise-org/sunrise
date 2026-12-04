@@ -1106,7 +1106,7 @@ impl crate::game::ClientGame<'_> {
             }
             "time" => {
                 let time: i64 = arg(1)?.parse()?;
-                lp.common.lv.world.day_time = time;
+                self.common.set_day_time(&lp.common.lv, time);
                 // Single player's clock is its server thread's.
                 if let Some(server) = &self.client.integrated {
                     server
@@ -1729,7 +1729,7 @@ impl crate::game::ClientGame<'_> {
             "fps": self.client.fps,
             "frames": self.client.frames,
             "ticks": self.ticks,
-            "day_time": lp.common.lv.world.day_time,
+            "day_time": self.common.day_time(&lp.common.lv),
             "music": self.client.music.current(&self.client.audio.0.engine),
             "sounds": self.client.audio.0.census(),
             "tridents": lp.common.lv.entities.tridents.len(),

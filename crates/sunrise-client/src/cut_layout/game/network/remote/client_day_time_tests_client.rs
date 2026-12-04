@@ -87,7 +87,8 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 Some(30_000)
             );
             assert_eq!(
-                lp.common.lv.world.day_time, 100,
+                game.common.day_time(&lp.common.lv),
+                100,
                 "the sky follows the End default clock"
             );
 
@@ -107,7 +108,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(40_000)
             );
-            assert_eq!(lp.common.lv.world.day_time, 104);
+            assert_eq!(game.common.day_time(&lp.common.lv), 104);
             game.tick_remote_level(lp).unwrap();
             assert_eq!(
                 end.day_time(&sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -116,7 +117,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(40_001)
             );
-            assert_eq!(lp.common.lv.world.day_time, 105);
+            assert_eq!(game.common.day_time(&lp.common.lv), 105);
             game.tick_remote_level(lp).unwrap();
             assert_eq!(
                 end.day_time(&sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -125,7 +126,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(40_001)
             );
-            assert_eq!(lp.common.lv.world.day_time, 106);
+            assert_eq!(game.common.day_time(&lp.common.lv), 106);
 
             // Empty time syncs advance every retained clock by the game-time delta.
             game.handle_packet(
@@ -143,7 +144,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(40_003)
             );
-            assert_eq!(lp.common.lv.world.day_time, 110);
+            assert_eq!(game.common.day_time(&lp.common.lv), 110);
             // A paused clock stays put even while the client's game time runs.
             game.handle_packet(
                 lp,
@@ -161,7 +162,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(50_000)
             );
-            assert_eq!(lp.common.lv.world.day_time, 111);
+            assert_eq!(game.common.day_time(&lp.common.lv), 111);
 
             // A frozen world ticks neither clock; packets still catch both up.
             game.handle_packet(
@@ -189,7 +190,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(60_000)
             );
-            assert_eq!(lp.common.lv.world.day_time, 111);
+            assert_eq!(game.common.day_time(&lp.common.lv), 111);
             game.handle_packet(
                 lp,
                 C::SetTime(play::SetTime {
@@ -205,7 +206,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(60_006)
             );
-            assert_eq!(lp.common.lv.world.day_time, 114);
+            assert_eq!(game.common.day_time(&lp.common.lv), 114);
             // Backward corrections use the same signed delta and fractional state.
             game.handle_packet(
                 lp,
@@ -222,7 +223,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(60_004)
             );
-            assert_eq!(lp.common.lv.world.day_time, 113);
+            assert_eq!(game.common.day_time(&lp.common.lv), 113);
             game.handle_packet(
                 lp,
                 C::TickingState(play::TickingState {
@@ -279,7 +280,8 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 Some(60_004)
             );
             assert_eq!(
-                lp.common.lv.world.day_time, 60_004,
+                game.common.day_time(&lp.common.lv),
+                60_004,
                 "select the new default from retained clocks"
             );
             game.tick_remote_level(lp).unwrap();
@@ -290,7 +292,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(60_006)
             );
-            assert_eq!(lp.common.lv.world.day_time, 60_006);
+            assert_eq!(game.common.day_time(&lp.common.lv), 60_006);
 
             // A dimension without a default clock must not select the prior one.
             spawn.dimension_type = 2;
@@ -318,7 +320,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(60_006)
             );
-            assert_eq!(lp.common.lv.world.day_time, 0);
+            assert_eq!(game.common.day_time(&lp.common.lv), 0);
 
             // Login starts a new listener epoch, even on the same connection.
             game.handle_packet(lp, login(spawn.clone())).unwrap();
@@ -368,7 +370,7 @@ fn client_day_time_reads_overworld_clock_across_packets_and_levels() {
                 }),
                 Some(7_000)
             );
-            assert_eq!(lp.common.lv.world.day_time, 0);
+            assert_eq!(game.common.day_time(&lp.common.lv), 0);
             game.client_logging_out(lp);
             assert_eq!(
                 fresh.day_time(&sunrise_client_gameplay::game::client_side::ClientAtRef {

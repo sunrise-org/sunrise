@@ -329,7 +329,7 @@ pub(crate) fn prepare_work(
         .set(site[0], site[1], site[2], composter)
         .unwrap();
     game.level_data.game_time = WORK_TICK;
-    lp.common.lv.world.day_time = WORK_TICK;
+    game.set_day_time(&lp.common.lv, WORK_TICK);
     *lp.common.lv.world.random = LegacyRandom::new(4096);
     let mob = &mut lp.common.lv.entities.mobs[0];
     mob.core.position = Vec3::new(1.5, 80.0, 0.5);

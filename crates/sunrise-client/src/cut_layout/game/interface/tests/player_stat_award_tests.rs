@@ -141,7 +141,7 @@ fn sleeping_in_a_straw_bed_awards_its_own_statistic() {
     let game = fixture.game_mut();
     // `Level.isDarkOutside`: midnight, so a bed may be slept in.
     game.with_turn(|game, lp| {
-        lp.common.lv.world.day_time = 18000;
+        game.set_day_time(&lp.common.lv, 18000);
         let straw = place_bed(game, lp, 2, "minecraft:straw_bed");
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,

@@ -502,11 +502,10 @@ pub struct Hub {
     /// The total and rate last told of the clock the level in place follows when it is not the
     /// Overworld's (`level_clock`); `i64::MIN` while none is.
     last_level_clock: (i64, f32),
-    /// The Overworld clock's total while `World.day_time` follows another clock (the level in
-    /// place has its own); None while it follows the Overworld's.
-    pub overworld_day: Option<i64>,
-    /// The clock `World.day_time` follows when it is not the Overworld's, with its rate.
-    pub level_clock: Option<(String, f32)>,
+    /// The Overworld clock's total, written by every clock sync.
+    pub overworld_day: i64,
+    /// The name, total and rate of the clock the level in place follows when it is not the Overworld's.
+    pub level_clock: Option<(String, i64, f32)>,
     ticking: (f32, bool),
     /// The `tick_steps` count last broadcast.
     stepping: u32,
@@ -532,8 +531,8 @@ pub struct Hub {
     pub admin_feedback_to_ops: bool,
     dimension_type: i32,
     clock_ids: Vec<i32>,
-    /// The total and rate the guests are told of every clock but the Overworld's and the one
-    /// `World.day_time` follows, by registry id (`set_clock_state`). A clock the world has not
+    /// The total and rate the guests are told of every clock but the Overworld's and the level
+    /// clock's, by registry id (`set_clock_state`). A clock the world has not
     /// met is missing: the server holds it at 0, not advancing.
     clock_states: std::collections::HashMap<i32, (i64, f32)>,
     item_ids: std::collections::HashMap<Arc<str>, i32>,
@@ -1096,7 +1095,7 @@ impl Hub {
             last_clock: i64::MIN,
             last_rate: 0.0,
             last_level_clock: (i64::MIN, 0.0),
-            overworld_day: None,
+            overworld_day: 0,
             level_clock: None,
             ticking: (20.0, false),
             stepping: 0,
@@ -2597,7 +2596,7 @@ impl Hub {
             );
         }
         g.send(&C::InitializeBorder(super::border::initialize(ctx.border)));
-        g.send(&self.time_packet(ctx.game_time, ctx.world, ctx.clock_rate));
+        g.send(&self.time_packet(ctx.game_time, ctx.clock_rate));
         g.send(&self.default_spawn(spawn, ctx.spawn_angle, ctx.spawn_dimension));
         let weather = weather::state(ctx.world, &g.dimension);
         if let Some(previous) = viewed_weather {
@@ -2624,15 +2623,14 @@ impl Hub {
     /// ServerClockManager.createFullSyncPacket: every clock, each with its own total and rate
     /// (the Overworld's, the one the level in place follows, the others' from
     /// `set_clock_state`). Clocks do not advance without the advance_time rule.
-    pub(in crate::lan) fn time_packet(&self, game_time: i64, world: &World, rate: f32) -> C {
+    pub(in crate::lan) fn time_packet(&self, game_time: i64, rate: f32) -> C {
         let overworld = self
             .sync
             .id("minecraft:world_clock", "minecraft:overworld")
             .unwrap_or(0);
-        let level_clock = self
-            .level_clock
-            .as_ref()
-            .and_then(|(name, rate)| Some((self.sync.id("minecraft:world_clock", name)?, *rate)));
+        let level_clock = self.level_clock.as_ref().and_then(|(name, total, rate)| {
+            Some((self.sync.id("minecraft:world_clock", name)?, *total, *rate))
+        });
         C::SetTime(play::SetTime {
             game_time,
             clocks: self
@@ -2642,16 +2640,16 @@ impl Hub {
                     if id == overworld {
                         play::ClockState {
                             clock: id,
-                            total_ticks: self.overworld_day.unwrap_or(world.day_time),
+                            total_ticks: self.overworld_day,
                             partial_tick: 0.0,
                             rate,
                         }
-                    } else if let Some((_, level_rate)) =
-                        level_clock.filter(|(clock, _)| *clock == id)
+                    } else if let Some((_, level_total, level_rate)) =
+                        level_clock.filter(|(clock, ..)| *clock == id)
                     {
                         play::ClockState {
                             clock: id,
-                            total_ticks: world.day_time,
+                            total_ticks: level_total,
                             partial_tick: 0.0,
                             rate: level_rate,
                         }
@@ -5241,10 +5239,8 @@ pub(super) mod tests {
         let (mut hub, _rx, _slab) = hub_with_sync(sync);
         hub.set_clock_state("minecraft:the_end", 700, 1.0);
         hub.set_clock_state("demo:moon", 42, 0.0);
-        let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
-        world.day_time = 1_000;
-        world.end_clock = 9_999;
-        let C::SetTime(time) = hub.time_packet(0, &world, 2.0) else {
+        hub.overworld_day = 1_000;
+        let C::SetTime(time) = hub.time_packet(0, 2.0) else {
             panic!("not a time packet");
         };
         let states: Vec<_> = time

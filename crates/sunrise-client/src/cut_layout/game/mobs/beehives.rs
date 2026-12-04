@@ -122,14 +122,14 @@ pub(crate) mod stay_tests {
                     Some(BlockEntity::Beehive(h)) => h.bees.len(),
                     _ => panic!("the hive is gone"),
                 };
-                lp.common.lv.world.day_time = 13_000;
+                game.set_day_time(&lp.common.lv, 13_000);
                 game.tick_beehive(lp, key);
                 assert_eq!(
                     (inside(lp), lp.common.lv.entities.mobs.len()),
                     (3, 0),
                     "night"
                 );
-                lp.common.lv.world.day_time = 1_000;
+                game.set_day_time(&lp.common.lv, 1_000);
                 game.tick_beehive(lp, key);
                 assert_eq!(
                     (inside(lp), lp.common.lv.entities.mobs.len()),
@@ -196,7 +196,7 @@ pub(crate) mod changed_tests {
                     flower: None,
                 },
             );
-            lp.common.lv.world.day_time = 1_000;
+            game.set_day_time(&lp.common.lv, 1_000);
             lp.common.lv.world.modified.clear();
 
             game.tick_beehive(lp, key);

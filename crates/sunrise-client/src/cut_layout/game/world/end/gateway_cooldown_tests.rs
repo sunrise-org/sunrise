@@ -140,9 +140,10 @@ fn game_gateway_phases() -> [[i32; 2]; 4] {
                     .insert((x, z), Arc::new(Chunk::empty(x, z)));
             }
         }
-        lp.common
-            .lv
-            .begin_lifetime_for_test(sunrise_gameplay_common::game::Dim::End);
+        lp.common.lv.begin_lifetime_for_test(
+            sunrise_gameplay_common::game::Dim::End,
+            sunrise_gameplay_common::game::clocks::ClockId::END,
+        );
         let mut ids = Vec::new();
         for (index, kind) in ["minecraft:oak_boat", "minecraft:ender_pearl"]
             .into_iter()

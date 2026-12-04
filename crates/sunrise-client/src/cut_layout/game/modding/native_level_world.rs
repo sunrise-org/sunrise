@@ -590,8 +590,8 @@ mod tests {
                         "100 and 4 ticks at 2.5"
                     );
                     assert_eq!(
-                        game.command_clock_time(&lp.common, "clocks:dungeon"),
-                        4,
+                        game.ui.clocks.total_by_name("clocks:dungeon"),
+                        Some(4),
                         "an untouched registered clock counts"
                     );
                 });

@@ -40,11 +40,11 @@ pub(crate) struct Clock {
 
 impl Clock {
     /// The clocks of the level in place now, at the Overworld clock's `rate`.
-    fn now(hub: &Hub, world: &World, rate: f32) -> Self {
+    fn now(hub: &Hub, rate: f32) -> Self {
         Self {
-            day: hub.overworld_day.unwrap_or(world.day_time),
+            day: hub.overworld_day,
             rate,
-            level: (hub.level_clock.as_ref()).map(|&(_, rate)| (world.day_time, rate)),
+            level: (hub.level_clock.as_ref()).map(|&(_, total, rate)| (total, rate)),
         }
     }
 
@@ -302,16 +302,12 @@ impl Hub {
         };
         let spawn = self.spawn_info(i, 0, ctx.sea_level, players);
         let mut runs = Runs::new(level);
-        runs.push(
-            &self
-                .time_packet(ctx.game_time, ctx.world, ctx.clock_rate)
-                .encode(),
-        );
+        runs.push(&self.time_packet(ctx.game_time, ctx.clock_rate).encode());
         let state = weather::state(ctx.world, dimension);
         weather::send_updates(None, state, |packet| {
             runs.push(&packet.encode());
         });
-        let clock = Clock::now(self, ctx.world, ctx.clock_rate);
+        let clock = Clock::now(self, ctx.clock_rate);
         let dimension = dimension.clone();
         let caps = self.viewed.caps;
         self.guests.update(i, |g| {
@@ -431,11 +427,11 @@ impl Hub {
     fn send_view_state(&mut self, i: usize, game_time: i64, world: &World, clock_rate: f32) {
         let dimension = self.config.dimension.clone();
         let sync_time = self.ticks.is_multiple_of(20);
-        let clock = Clock::now(self, world, clock_rate);
+        let clock = Clock::now(self, clock_rate);
         let state = weather::state(world, &dimension);
         let clocks = (self.guests[i].viewed.view(&dimension))
             .filter(|view| view.clock.changed(&clock))
-            .map(|_| self.time_packet(game_time, world, clock_rate).encode());
+            .map(|_| self.time_packet(game_time, clock_rate).encode());
         self.guests.update(i, |g| {
             let Some(view) = g.viewed.views.get_mut(&dimension) else {
                 return;

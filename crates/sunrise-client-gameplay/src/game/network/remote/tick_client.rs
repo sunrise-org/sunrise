@@ -99,7 +99,10 @@ impl crate::game::ClientGame<'_> {
         for clock in r.clocks.values_mut() {
             let _ = client_level_tick::advance_clock(clock, delta);
         }
-        lp.common.lv.world.day_time = r.clock_time(r.default_clock);
+        self.common
+            .ui
+            .clocks
+            .set_total(lp.common.lv.clock(), r.clock_time(r.default_clock));
     }
     /// `ClientPacketListener.tick`'s `LevelLoadTracker.tickClientLoad`: the
     /// player's section is shown once the renderer has its mesh and it is 30%

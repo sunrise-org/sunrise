@@ -585,7 +585,7 @@ fn trader_milk_finishes_before_its_own_entity_tick_post() {
         with_two_pigs(|game| {
             game.with_turn(|game, lp| {
                 game.build_registries();
-                lp.common.lv.world.day_time = 6000;
+                game.set_day_time(&lp.common.lv, 6000);
                 let kind = game
                     .res
                     .mob_types()

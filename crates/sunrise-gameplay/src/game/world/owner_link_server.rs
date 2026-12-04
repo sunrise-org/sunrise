@@ -129,7 +129,8 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(self.owner_console_command(lp, &command));
             }
             ControlRequest::SetDayTime { time, done } => {
-                lp.common.lv.world.day_time = time;
+                self.common.set_day_time(&lp.common.lv, time);
+                self.server_sync_hub_clocks(lp);
                 let _ = done.send(());
             }
             ControlRequest::Summon {

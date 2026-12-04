@@ -852,10 +852,10 @@ impl crate::game::ClientGame<'_> {
         );
         // The day timeline: firefly bush sounds from 12600 to 23400.
         let firefly_bush_sounds = self.dimension_type(lp).has_timeline("minecraft:day")
-            && (12600..23401).contains(&lp.common.lv.world.day_time.rem_euclid(24000));
+            && (12600..23401).contains(&self.common.day_time(&lp.common.lv).rem_euclid(24000));
         // EnvironmentAttributes.CREAKING_ACTIVE: the same overworld night.
         let creaking_active = self.dimension_type(lp).has_timeline("minecraft:day")
-            && (12600..23401).contains(&lp.common.lv.world.day_time.rem_euclid(24000));
+            && (12600..23401).contains(&self.common.day_time(&lp.common.lv).rem_euclid(24000));
         // Level.isThundering: a thunder level above 0.9 where the sky is open.
         let thundering =
             self.can_have_weather(lp) && lp.common.lv.world.weather.levels(1.0).1 > 0.9;
@@ -899,26 +899,16 @@ impl crate::game::ClientGame<'_> {
                 if let Some(remote) = remote {
                     return remote.named_clock_time(name);
                 }
-                let active = if ui.active_clock.is_empty() {
-                    "minecraft:overworld"
-                } else {
-                    &ui.active_clock
-                };
-                if name == active {
-                    world.day_time
-                } else if name == "minecraft:the_end" {
-                    world.end_clock
-                } else {
-                    ui.command_clocks.get(name).map_or(0, |c| c.0)
-                }
+                ui.clocks.total_by_name(name).unwrap_or(0)
             };
+            let day_time = self.common.day_time(&lp.common.lv);
             let ambient_particles = |[x, y, z]: [i32; 3]| {
                 // AMBIENT_PARTICLES isn't spatially interpolated and reads the noise biome.
                 let biome = world
                     .noise_biome(x, y, z)
                     .map(|id| &biomes.get(id).attributes);
                 let sample = sunrise_level::environment::Sample {
-                    day_time: world.day_time,
+                    day_time,
                     rain,
                     thunder,
                     biome,
@@ -1195,7 +1185,7 @@ impl crate::game::ClientGame<'_> {
     /// weather alone when no Polytone pack makes one.
     fn update_animation_inputs(&mut self, lp: &mut crate::game::ClientTurn) {
         let (rain, thunder) = self.weather_levels(lp, 0.0);
-        let day_time = lp.common.lv.world.day_time;
+        let day_time = self.common.day_time(&lp.common.lv);
         let frame = self
             .client
             .client_pack

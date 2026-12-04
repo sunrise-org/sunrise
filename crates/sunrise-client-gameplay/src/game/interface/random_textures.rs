@@ -70,8 +70,12 @@ impl ClientGame<'_> {
             biome: self.biome_name_at(lp, at),
             y,
             blocks: [block(y - 1), block(y)].into_iter().flatten().collect(),
-            moon_phase: lp.common.lv.world.day_time.div_euclid(24_000).rem_euclid(8) as i32,
-            day_time: lp.common.lv.world.day_time.rem_euclid(24_000) as i32,
+            moon_phase: self
+                .common
+                .day_time(&lp.common.lv)
+                .div_euclid(24_000)
+                .rem_euclid(8) as i32,
+            day_time: self.common.day_time(&lp.common.lv).rem_euclid(24_000) as i32,
             weather: if weather.thundering {
                 Weather::Thunder
             } else if weather.raining {

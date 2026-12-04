@@ -372,7 +372,7 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.set_difficulty_forced(lp, 2);
-                    lp.common.lv.world.day_time = 6000;
+                    game.set_day_time(&lp.common.lv, 6000);
                     lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                         game.motion,
                         Vec3::new(0.5, 64.0, 0.5),
@@ -409,7 +409,7 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                     );
 
                     // Java's Random(7) picks (11, 10) from (8, 8); the dark stone column is in the village.
-                    lp.common.lv.world.day_time = 18001;
+                    game.set_day_time(&lp.common.lv, 18001);
                     let mut chunk = Chunk::empty(0, 0);
                     let section = chunk.section_index(64).unwrap();
                     Arc::make_mut(&mut chunk.sections[section]).light = Light::Uniform(0);

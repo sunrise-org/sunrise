@@ -365,7 +365,10 @@ fn a_harvest_time_check_reads_the_levels_clock() {
     ]});
     let (_published, mut game) = harvest_game(&mut resources, table);
     game.with_turn(|game, lp| {
-        game.set_command_clock_time(&mut lp.common, "minecraft:overworld", 1234);
+        game.ui.clocks.set_total(
+            sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
+            1234,
+        );
         assert_eq!(harvest(game, lp), ["minecraft:diamond"]);
     });
 }

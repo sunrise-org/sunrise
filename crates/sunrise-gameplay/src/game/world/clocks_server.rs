@@ -1,27 +1,17 @@
-use super::chat_common::OVERWORLD_CLOCK;
 use sunrise_gameplay::world_clock::WorldClock;
+use sunrise_gameplay_common::game::clocks::{ClockId, ClocksGameExt1 as _};
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_sync_hub_clocks(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if self.server.lan.is_none() {
-            return;
-        }
-        if self
-            .common
-            .command_clock_state_ref(self.common.active_clock())
-            .is_none()
-        {
-            let active = self.common.active_clock().to_owned();
-            self.common.command_clock_state(&active);
-        }
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
         let common = &self.common;
-        let active = common.active_clock();
+        let clocks = &common.ui.clocks;
+        let level_clock = lp.common.lv.clock();
         let advancing = common
             .ui
             .rules
@@ -33,45 +23,44 @@ impl crate::game::ServerGame<'_> {
                 0.0
             }
         };
-        let default_clock = WorldClock::default();
-        let rate = guest_rate(
-            common
-                .command_clock_state_ref(active)
-                .unwrap_or(&default_clock),
-        );
-        if active != "minecraft:the_end" {
-            let end_total = common.command_clock_time(&lp.common, "minecraft:the_end");
-            host.hub.set_clock_state(
-                "minecraft:the_end",
-                end_total,
-                guest_rate(&common.ui.end_clock),
-            );
-        }
-        for (name, (total, state)) in &common.ui.command_clocks {
-            if name.as_str() != active && name.as_str() != OVERWORLD_CLOCK {
-                host.hub.set_clock_state(name, *total, guest_rate(state));
-            }
-        }
-        if active == OVERWORLD_CLOCK {
-            host.hub.overworld_day = None;
+        host.hub.overworld_day = clocks.total(ClockId::OVERWORLD);
+        if level_clock == ClockId::OVERWORLD {
             host.hub.level_clock = None;
         } else {
-            host.hub.overworld_day = Some(common.command_clock_time(&lp.common, OVERWORLD_CLOCK));
+            let level_name = clocks.name(level_clock);
+            let level_total = clocks.total(level_clock);
+            let level_rate = guest_rate(clocks.state(level_clock));
             match &mut host.hub.level_clock {
-                Some((name, stored_rate)) if name.as_str() == active => *stored_rate = rate,
-                slot => *slot = Some((active.to_owned(), rate)),
+                Some((name, stored_total, stored_rate)) if name.as_str() == level_name => {
+                    *stored_total = level_total;
+                    *stored_rate = level_rate;
+                }
+                slot => *slot = Some((level_name.to_owned(), level_total, level_rate)),
+            }
+        }
+        for (id, name, total, state) in clocks.iter() {
+            if id != ClockId::OVERWORLD && id != level_clock {
+                host.hub.set_clock_state(name, total, guest_rate(state));
             }
         }
     }
 
     pub(in crate::game) fn load_world_clocks(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        _lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        self.common.ui.clock = WorldClock::default();
-        self.common.ui.end_clock = WorldClock::default();
-        self.common.ui.command_clocks.clear();
-        self.common.ui.active_clock = OVERWORLD_CLOCK.to_owned();
+        self.common.ui.clocks.reset_states_for_load();
+        self.common
+            .ui
+            .clocks
+            .set_total(ClockId::OVERWORLD, self.common.level.day_time);
+        self.common.ui.clocks.set_total(
+            ClockId::END,
+            self.common
+                .level
+                .end_clock
+                .unwrap_or(self.common.level.time),
+        );
         if let Ok(bytes) = std::fs::read(
             self.server
                 .world_root
@@ -82,6 +71,7 @@ impl crate::game::ServerGame<'_> {
             && let Some(sunrise_core::nbt::Tag::Compound(clocks)) = root.tag.get("data")
         {
             use sunrise_core::nbt::Tag;
+            // Built-in totals were already applied through `level.dat`'s decode.
             for (name, c) in clocks {
                 let mut state = WorldClock::default();
                 if let Some(Tag::Float(r)) = c.get("rate") {
@@ -98,22 +88,20 @@ impl crate::game::ServerGame<'_> {
                     _ => 0,
                 };
                 let name = name.to_string_lossy();
-                if name == OVERWORLD_CLOCK {
-                    self.common.ui.clock = state;
-                } else if name == "minecraft:the_end" {
-                    self.common.ui.end_clock = state;
-                } else {
-                    self.common.ui.command_clocks.insert(name, (total, state));
+                self.common.ui.clocks.ensure([name.as_str()]);
+                if let Some(id) = self.common.ui.clocks.resolve(&name) {
+                    *self.common.ui.clocks.state_mut(id) = state;
+                    if id != ClockId::OVERWORLD && id != ClockId::END {
+                        self.common.ui.clocks.set_total(id, total);
+                    }
                 }
             }
         }
-        // The level the world opens in follows its own default clock; level.dat's day time goes to the table.
-        let dim = lp.common.lv.dim();
-        lp.common.lv.world.day_time = self.common.switch_clock_for_dim(&mut lp.common, dim);
+        self.common.ensure_known_clocks();
     }
 
     /// Save the clock beside level.dat (Level.write saves the game rules).
-    pub fn save_world_state(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    pub fn save_world_state(&mut self, _lp: &mut crate::game::server_side::ServerTurn) {
         if self.server.world_root.as_os_str().is_empty() {
             return;
         }
@@ -127,28 +115,8 @@ impl crate::game::ServerGame<'_> {
             Some(d @ Tag::Compound(_)) => d.clone(),
             _ => Tag::Compound(Default::default()),
         };
-        let mut clocks: Vec<(String, i64, _)> = vec![(
-            OVERWORLD_CLOCK.to_owned(),
-            self.command_clock_time(&lp.common, OVERWORLD_CLOCK),
-            self.ui.clock,
-        )];
-        clocks.push((
-            "minecraft:the_end".to_owned(),
-            self.common
-                .command_clock_time(&lp.common, "minecraft:the_end"),
-            self.common.ui.end_clock,
-        ));
-        for (name, (_, state)) in &self.common.ui.command_clocks {
-            if name != OVERWORLD_CLOCK && name != "minecraft:the_end" {
-                clocks.push((
-                    name.clone(),
-                    self.common.command_clock_time(&lp.common, name),
-                    *state,
-                ));
-            }
-        }
-        for (name, total, c) in clocks {
-            let mut clock = match data.get(&name) {
+        for (_, name, total, c) in self.common.ui.clocks.iter() {
+            let mut clock = match data.get(name) {
                 Some(c @ Tag::Compound(_)) => c.clone(),
                 _ => Tag::Compound(Default::default()),
             };
@@ -171,7 +139,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if let Tag::Compound(map) = &mut data {
-                map.insert(name.as_str().into(), clock);
+                map.insert(name.into(), clock);
             }
         }
         let root = Tag::compound([
@@ -185,13 +153,10 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn write_level_dat_clocks(
         &mut self,
-        lp: &crate::game::server_side::ServerTurn,
+        _lp: &crate::game::server_side::ServerTurn,
     ) {
-        // level.dat holds the Overworld clock's total, whichever level is in place.
-        self.common.level.day_time = self
-            .common
-            .command_clock_time(&lp.common, "minecraft:overworld");
-        self.common.level.end_clock = Some(lp.common.lv.world.end_clock);
+        self.common.level.day_time = self.common.ui.clocks.total(ClockId::OVERWORLD);
+        self.common.level.end_clock = Some(self.common.ui.clocks.total(ClockId::END));
     }
 
     /// Advance every world clock (`ServerClockManager.tick`) when `advance_time` allows it.
@@ -206,91 +171,23 @@ impl crate::game::ServerGame<'_> {
             self.sync_hub_clocks(lp);
             return;
         }
-        let is_builtin = |name: &str| name == OVERWORLD_CLOCK || name == "minecraft:the_end";
-        let mod_clocks = mod_api::__private::world_clock_declarations();
-        let builtin_only = is_builtin(self.common.active_clock())
-            && self.common.ui.command_clocks.keys().all(|k| is_builtin(k))
-            && self
-                .common
-                .ui
-                .registries
-                .clocks
-                .iter()
-                .all(|k| is_builtin(k))
-            && mod_clocks.is_empty();
-        if builtin_only {
-            let order = if self
-                .common
-                .ui
-                .command_clocks
-                .keys()
-                .next()
-                .map(String::as_str)
-                == Some("minecraft:the_end")
-            {
-                ["minecraft:the_end", OVERWORLD_CLOCK]
-            } else {
-                [OVERWORLD_CLOCK, "minecraft:the_end"]
-            };
-            for name in order {
-                let state = self.common.command_clock_state(name);
-                if state.paused {
-                    continue;
-                }
-                state.partial += state.rate;
-                let whole = state.partial.floor();
-                state.partial -= whole;
-                let total = self.common.command_clock_time(&lp.common, name) + whole as i64;
-                self.common
-                    .set_command_clock_time(&mut lp.common, name, total);
-            }
-            self.sync_hub_clocks(lp);
-            return;
-        }
-        let mut names: Vec<String> = self.common.ui.command_clocks.keys().cloned().collect();
-        let active = self.common.active_clock().to_owned();
-        // ServerClockManager.init holds every `minecraft:world_clock` entry, including mod clocks.
-        for name in [
-            OVERWORLD_CLOCK.to_owned(),
-            "minecraft:the_end".to_owned(),
-            active,
-        ]
-        .into_iter()
-        .chain(self.common.ui.registries.clocks.iter().cloned())
-        .chain(mod_clocks)
-        {
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        for name in names {
-            let state = self.common.command_clock_state(&name);
-            if state.paused {
-                continue;
-            }
-            state.partial += state.rate;
-            let whole = state.partial.floor();
-            state.partial -= whole;
-            let total = self.common.command_clock_time(&lp.common, &name) + whole as i64;
-            self.common
-                .set_command_clock_time(&mut lp.common, &name, total);
-        }
+        self.common.ui.clocks.advance();
         self.sync_hub_clocks(lp);
     }
+
     /// `ServerClockInstance.packNetworkState`: overworld clock rate sent to clients.
     pub(in crate::game) fn network_clock_rate(&self) -> f32 {
+        let overworld = self.common.ui.clocks.state(ClockId::OVERWORLD);
         if self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME)
-            && !self.common.ui.clock.paused
+            && !overworld.paused
         {
-            self.common.ui.clock.rate
+            overworld.rate
         } else {
             0.0
         }
     }
 }
-
-use sunrise_gameplay_common::game::clocks::ClocksGameExt1 as _;

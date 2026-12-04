@@ -58,7 +58,7 @@ impl crate::game::ClientGame<'_> {
                 Weather::Clear
             };
             let conditions = Conditions {
-                day_time: lp.common.lv.world.day_time,
+                day_time: self.common.day_time(&lp.common.lv),
                 weather,
                 biome: self.biome_at(lp, camera),
                 y: camera[1].floor() as i32,

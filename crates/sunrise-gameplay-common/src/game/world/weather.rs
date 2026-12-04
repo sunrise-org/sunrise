@@ -147,7 +147,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
             {
                 time
             } else {
-                self.command_clock_time(&lp.common, name)
+                self.ui.clocks.total_by_name(name).unwrap_or(0)
             }
         };
         sunrise_level::environment::sky_darken_with_clock(environment, rain, thunder, &clock)
@@ -161,7 +161,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
             let clock = |name: &str| {
                 self.side_state()
                     .side_remote_named_clock_time(name)
-                    .unwrap_or_else(|| self.command_clock_time(&lp.common, name))
+                    .unwrap_or_else(|| self.ui.clocks.total_by_name(name).unwrap_or(0))
             };
             return sunrise_level::environment::sky_darken_with_clock(
                 self.dim_environment(lp),
@@ -174,7 +174,7 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
         // Sampled once per (dimension, time, weather): every mob asks each tick.
         let key = (
             lp.common.lv.dim(),
-            lp.common.lv.world.day_time,
+            self.day_time(&lp.common.lv),
             rain.to_bits(),
             thunder.to_bits(),
         );

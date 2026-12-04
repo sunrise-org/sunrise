@@ -235,7 +235,7 @@ impl crate::game::ClientGame<'_> {
         // What custom entity model animations read of the frame.
         sunrise_client::mobs::cem_anim::set_frame(sunrise_client::mobs::cem_anim::Frame {
             time: self.level_data.game_time as f64 + alpha,
-            day_time: lp.common.lv.world.day_time as f64 + alpha,
+            day_time: self.common.day_time(&lp.common.lv) as f64 + alpha,
             dimension: match lp.common.lv.dim() {
                 Dim::Overworld | Dim::Extra(_) => 0.0,
                 Dim::Nether => -1.0,

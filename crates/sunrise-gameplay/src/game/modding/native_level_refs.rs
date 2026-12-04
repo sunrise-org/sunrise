@@ -1237,11 +1237,8 @@ impl<'g> ServerGame<'g> {
             return None;
         }
         let dim = super::Dim::from_id(level.dimension_id());
-        self.common.dimension_type_of(dim).default_clock.as_ref()?;
-        Some(
-            self.common
-                .command_clock_time(&lp.common, &self.common.level_clock_name(dim)),
-        )
+        let name = self.common.dimension_type_of(dim).default_clock.as_ref()?;
+        self.common.ui.clocks.total_by_name(name)
     }
 }
 

@@ -58,6 +58,9 @@ pub trait CommandRegistriesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         } else {
             self.side_remote_world_clock_ids().unwrap_or_default()
         };
+        let remote_default =
+            crate::game::side_ops::world::SideOps::side_remote_dimension_context(self.side_state())
+                .and_then(|(_, facts)| facts.and_then(|f| f.default_clock.clone()));
         clocks.sort();
         clocks.dedup();
         let common = self.common_mut();
@@ -86,6 +89,10 @@ pub trait CommandRegistriesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .or_default()
             .ids
             .clone_from(&reg.clocks);
+        common.ensure_known_clocks();
+        if let Some(clock) = remote_default.as_deref() {
+            common.ui.clocks.ensure([clock]);
+        }
     }
 
     /// Active enchantment registry snapshot for command codecs and completions.

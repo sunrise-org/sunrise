@@ -360,7 +360,7 @@ mod tests {
                 let at = [far.0 * 16 + 8, 64, far.1 * 16 + 8];
                 game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Hard;
                 for (day_time, effective, special) in [(0, 2.25, 0.125), (1_512_000, 3.0, 0.5)] {
-                    lp.common.lv.world.day_time = day_time;
+                    game.set_day_time(&lp.common.lv, day_time);
                     let read = level
                         .local_difficulty(
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

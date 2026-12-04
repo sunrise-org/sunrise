@@ -148,14 +148,14 @@ impl ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> usize {
-        (lp.common.lv.world.day_time.div_euclid(24000).rem_euclid(8)) as usize
+        (self.day_time(&lp.common.lv).div_euclid(24000).rem_euclid(8)) as usize
     }
     /// The level's game time (`Level.getDayTime`).
     pub(in crate::game::server_side) fn finalize_game_time(
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> i64 {
-        lp.common.lv.world.day_time
+        self.day_time(&lp.common.lv)
     }
     /// The first free chicken a jockey can take: alive, unhindered, inside
     /// the bounds.

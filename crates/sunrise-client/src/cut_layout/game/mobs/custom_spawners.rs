@@ -495,7 +495,7 @@ mod tests {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
                         add_real_and_fake(game, lp);
-                        lp.common.lv.world.day_time = 18000;
+                        game.set_day_time(&lp.common.lv, 18000);
                         lp.common.pl.stats.set_phantom_tick(0);
                         if !remove_phantom {
                             game.set_difficulty_forced(lp, 2);

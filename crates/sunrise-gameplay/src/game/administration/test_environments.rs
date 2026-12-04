@@ -60,12 +60,14 @@ impl ServerGame<'_> {
                     .collect(),
             ),
             Environment::ClockTime { clock, time } => {
-                // Only the overworld clock runs in Sunrise.
-                let previous = lp.common.lv.world.day_time;
-                if clock == "minecraft:overworld" {
-                    lp.common.lv.world.day_time = *time;
-                    self.common.ui.clock.partial = 0.0;
-                }
+                let Some(id) = self.common.ui.clocks.resolve(clock) else {
+                    log::warn!("cannot set up GameTest clock time: unknown clock {clock}");
+                    return Saved::Unit;
+                };
+                let previous = self.common.ui.clocks.total(id);
+                self.common.ui.clocks.set_total(id, *time);
+                self.common.ui.clocks.state_mut(id).partial = 0.0;
+                self.server_sync_hub_clocks(lp);
                 Saved::Clock(previous)
             }
             Environment::Difficulty(d) => {
@@ -134,9 +136,10 @@ impl ServerGame<'_> {
                 }
             }
             (Environment::ClockTime { clock, .. }, Saved::Clock(previous)) => {
-                if clock == "minecraft:overworld" {
-                    lp.common.lv.world.day_time = previous;
-                    self.common.ui.clock.partial = 0.0;
+                if let Some(id) = self.common.ui.clocks.resolve(clock) {
+                    self.common.ui.clocks.set_total(id, previous);
+                    self.common.ui.clocks.state_mut(id).partial = 0.0;
+                    self.server_sync_hub_clocks(lp);
                 }
             }
             (_, Saved::Difficulty(d)) => self.set_difficulty_forced(lp, d),

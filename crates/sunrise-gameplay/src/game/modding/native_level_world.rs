@@ -61,11 +61,13 @@ impl crate::game::ServerGame<'_> {
         level: LevelRef,
         pos: [i32; 3],
     ) -> Option<mod_api::Difficulty> {
-        let world = self.native_level_world(lp, level)?;
+        let parts = self.handle_parts(lp, level).ok()?;
+        let day_time = self.common.day_time(parts.common);
         let at = pos.map(f64::from);
         Some(
             sunrise_gameplay_common::game::creatures::local_difficulty_in(
-                world,
+                &parts.common.world,
+                day_time,
                 self.common.level_data.health_rules,
                 at,
             )
@@ -147,11 +149,11 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let dim = Dim::from_id(level.dimension_id());
-        if self.common.dimension_type_of(dim).default_clock.is_none() {
+        let Some(name) = self.common.dimension_type_of(dim).default_clock.clone() else {
             return false;
-        }
-        let clock = self.common.level_clock_name(dim);
-        let total = self.common.command_clock_time(&lp.common, &clock);
+        };
+        let clock = self.common.ui.clocks.clock_for(Some(&name));
+        let total = self.common.ui.clocks.total(clock);
         if total == time {
             return true;
         }
@@ -160,9 +162,9 @@ impl crate::game::ServerGame<'_> {
         if cancel {
             return false;
         }
-        self.common
-            .set_command_clock_time(&mut lp.common, &clock, time);
-        self.common.command_clock_state(&clock).partial = 0.0;
+        self.common.ui.clocks.set_total(clock, time);
+        self.common.ui.clocks.state_mut(clock).partial = 0.0;
+        self.sync_hub_clocks(lp);
         true
     }
     /// `DimensionType.defaultClock` of a level the server has open, as a handle.
@@ -195,9 +197,9 @@ impl crate::game::ServerGame<'_> {
         let Some(name) = self.world_clock_name(lp, clock).filter(|_| ticks >= 0) else {
             return false;
         };
-        self.common
-            .set_command_clock_time(&mut lp.common, &name, ticks);
-        self.common.command_clock_state(&name).partial = 0.0;
+        let id = self.common.ui.clocks.clock_for(Some(&name));
+        self.common.ui.clocks.set_total(id, ticks);
+        self.common.ui.clocks.state_mut(id).partial = 0.0;
         self.sync_hub_clocks(lp);
         true
     }
@@ -214,7 +216,8 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        self.common.command_clock_state(&name).rate = rate;
+        let id = self.common.ui.clocks.clock_for(Some(&name));
+        self.common.ui.clocks.state_mut(id).rate = rate;
         self.sync_hub_clocks(lp);
         true
     }
@@ -228,7 +231,8 @@ impl crate::game::ServerGame<'_> {
         let Some(name) = self.world_clock_name(lp, clock) else {
             return false;
         };
-        self.common.command_clock_state(&name).paused = paused;
+        let id = self.common.ui.clocks.clock_for(Some(&name));
+        self.common.ui.clocks.state_mut(id).paused = paused;
         self.sync_hub_clocks(lp);
         true
     }

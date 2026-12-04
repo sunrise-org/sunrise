@@ -575,7 +575,7 @@ mod tests {
                     villager.extra.age = -2;
                     lp.common.lv.entities.mobs.push(villager);
                     game.level_data.game_time = 100;
-                    lp.common.lv.world.day_time = 3000;
+                    game.set_day_time(&lp.common.lv, 3000);
 
                     // Tick 1: lazy first-tick brain init pauses and dispatches `register_behaviors`.
                     game.tick_mobs(lp).unwrap();

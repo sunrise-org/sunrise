@@ -46,7 +46,10 @@ fn a_frozen_level_eases_the_vignette_as_vanillas_does() {
             relatives: 0,
         }))
         .unwrap();
-        game.world.day_time = 6000;
+        game.common.ui.clocks.set_total(
+            sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
+            6000,
+        );
         let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);
         chunk.lit = true;
         game.side.streaming.insert_remote(&mut game.world, chunk);

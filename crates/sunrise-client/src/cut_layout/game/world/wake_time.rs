@@ -81,9 +81,9 @@ pub(crate) mod tests {
                 game.ui
                     .markers
                     .insert((OVERWORLD_CLOCK.into(), "minecraft:noon".into()), noon);
-                let clock = game.level_clock_name(lp.common.lv.dim());
-                assert_eq!(clock, OVERWORLD_CLOCK);
-                game.set_command_clock_time(&mut lp.common, &clock, NOW);
+                let clock = lp.common.lv.clock();
+                assert_eq!(game.ui.clocks.name(clock), OVERWORLD_CLOCK);
+                game.ui.clocks.set_total(clock, NOW);
                 let seen = Arc::new(Mutex::new(None));
                 let manual = Arc::new(Mutex::new(Vec::new()));
                 let mods = vec![
@@ -104,13 +104,13 @@ pub(crate) mod tests {
                         *seen.lock().unwrap(),
                         Some(ClockAdjustment::Relative(1_000))
                     );
-                    assert_eq!(game.command_clock_time(&lp.common, &clock), 30_000);
+                    assert_eq!(game.ui.clocks.total(clock), 30_000);
                     assert!(!game.enough_slept(lp));
                     assert!(manual.lock().unwrap().is_empty());
 
                     let level = game.level(lp, OVERWORLD_CLOCK).unwrap();
                     assert!(!game.level_set_clock_time(lp, level, 40_000));
-                    assert_eq!(game.command_clock_time(&lp.common, &clock), 30_000);
+                    assert_eq!(game.ui.clocks.total(clock), 30_000);
                     assert_eq!(*manual.lock().unwrap(), ["mod"]);
                 });
             });

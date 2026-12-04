@@ -296,7 +296,7 @@ pub(in crate::game) fn run_camera_consumers_bob_fog_dark_disc_and_vignette_26_3(
 
         // 4. Vignette brightness & border warning follow camera entity, and F1 hides GUI overlays.
         lp.common.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 0.5);
-        lp.common.lv.world.day_time = 6000;
+        game.common.set_day_time(&lp.common.lv, 6000);
         lp.common.lv
             .world
             .chunks

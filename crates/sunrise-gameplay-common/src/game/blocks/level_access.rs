@@ -1245,7 +1245,7 @@ impl LevelAccess for GameLevel<'_> {
     }
     #[inline]
     fn day_time(&self) -> i64 {
-        self.world.day_time
+        self.day_time
     }
     #[inline]
     fn game_rules(&self) -> sunrise_world::level::GameRules {
@@ -1342,7 +1342,7 @@ impl LevelAccess for GameLevel<'_> {
     fn sun_angle(&self, _pos: BlockPos) -> f32 {
         self.environment
             .sample(&sunrise_level::environment::Sample {
-                day_time: self.world.day_time,
+                day_time: self.day_time,
                 ..Default::default()
             })
             .sun_angle

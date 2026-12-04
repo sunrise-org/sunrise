@@ -212,7 +212,7 @@ impl ClientGame<'_> {
                     if lp.common.pl.player.is_some() {
                         d.line(format!(
                             "Day #{}",
-                            lp.common.lv.world.day_time.div_euclid(24000)
+                            self.common.day_time(&lp.common.lv).div_euclid(24000)
                         ));
                     }
                 }

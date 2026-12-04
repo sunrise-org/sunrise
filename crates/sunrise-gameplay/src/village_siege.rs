@@ -7,6 +7,8 @@ use sunrise_sim::mobs::raider;
 
 /// What `VillageSiege` calls on `ServerLevel` besides the custom spawner services.
 pub trait SiegeLevel: CustomSpawnerLevel {
+    /// `Level.getDayTime`: the level's clock total.
+    fn day_time(&self) -> i64;
     /// `ServerLevel.getSkyDarken`.
     fn sky_darken(&self) -> i32;
     /// `Heightmap.Types.WORLD_SURFACE` at a column.
@@ -53,8 +55,9 @@ impl VillageSiege {
             return;
         }
         // ClockTimeMarkers.ROLL_VILLAGE_SIEGE: tick 18000 of the 24000 tick day.
+        let day_time = l.day_time();
         let world = l.parts().world;
-        if world.day_time.rem_euclid(24000) == 18000 {
+        if day_time.rem_euclid(24000) == 18000 {
             self.tonight = world.random.next_int_bound(10).unwrap_or(1) == 0;
         }
         if !self.tonight {
@@ -174,6 +177,7 @@ mod tests {
 
     struct Fake {
         world: World,
+        day_time: i64,
         mobs: JoinList<Mob>,
         facts: BlockFacts,
         spawned: usize,
@@ -190,10 +194,10 @@ mod tests {
                         .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
                 }
             }
-            world.day_time = day_time;
             world.random = LevelRandom::for_level(LegacyRandom::new(seed));
             Self {
                 world,
+                day_time,
                 mobs: JoinList::default(),
                 facts: BlockFacts {
                     states: vec![],
@@ -266,6 +270,9 @@ mod tests {
     }
 
     impl SiegeLevel for Fake {
+        fn day_time(&self) -> i64 {
+            self.day_time
+        }
         fn sky_darken(&self) -> i32 {
             15
         }
@@ -307,7 +314,7 @@ mod tests {
         let (mut siege, mut level) = night(seed, 18000);
         let mut ticks = 1;
         while siege.tonight && ticks < 200 {
-            level.world.day_time = 18001;
+            level.day_time = 18001;
             siege.tick(&mut level);
             ticks += 1;
         }

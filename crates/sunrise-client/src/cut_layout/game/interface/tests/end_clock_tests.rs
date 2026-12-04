@@ -1,5 +1,5 @@
-//! `/time` addresses the clock the End runs on: the one `World.end_clock`
-//! ticks and `world_clocks.dat` saves (`ServerClockManager.getInstance`).
+//! `/time` addresses the clock the End runs on: the one `WorldClocks` ticks
+//! and `world_clocks.dat` saves (`ServerClockManager.getInstance`).
 use crate::game::load_resources;
 use crate::settings::Settings;
 use {

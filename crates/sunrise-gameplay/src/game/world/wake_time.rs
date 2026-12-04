@@ -4,6 +4,7 @@
 use super::Dim;
 use mod_api::{ClockAdjustment, Identifier, LevelRef};
 use sunrise_gameplay::world_clock::TimeMarker;
+use sunrise_gameplay_common::game::clocks::ClockId;
 
 /// Vanilla's wake-up time marker, where sleeping through the night moves the clock
 /// (`ClockTimeMarkers.WAKE_UP_FROM_SLEEP`).
@@ -41,19 +42,23 @@ impl crate::game::ServerGame<'_> {
         marker: &Identifier,
     ) -> Option<i64> {
         let now = self.level_clock_time(lp, level)?;
+        let dim = Dim::from_id(level.dimension_id());
         let clock = self
             .common
-            .level_clock_name(Dim::from_id(level.dimension_id()));
-        self.clock_marker(&clock, marker)?.resolve(now)
+            .dimension_type_of(dim)
+            .default_clock
+            .as_deref()?;
+        self.clock_marker(clock, marker)?.resolve(now)
     }
 
     /// The level's clock and wake target after the mod hook, if the move is allowed and representable.
     pub fn sleep_finished_move(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Option<(String, i64)> {
-        let clock = self.common.level_clock_name(lp.common.lv.dim());
-        let current = self.common.command_clock_time(&lp.common, &clock);
+    ) -> Option<(ClockId, i64)> {
+        let clock_id = lp.common.lv.clock();
+        let clock = self.common.ui.clocks.name(clock_id).to_owned();
+        let current = self.common.ui.clocks.total(clock_id);
         let morning = vanilla_morning(current);
         let vanilla =
             ClockAdjustment::Marker(Identifier::parse(WAKE_UP_FROM_SLEEP).expect("a valid id"));
@@ -83,7 +88,7 @@ impl crate::game::ServerGame<'_> {
                 morning
             }
         };
-        target.map(|target| (clock, target))
+        target.map(|target| (clock_id, target))
     }
 
     pub(in crate::game) fn finish_sleep_clock(
@@ -91,8 +96,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
         if let Some((clock, target)) = self.sleep_finished_move(lp) {
-            self.common
-                .set_command_clock_time(&mut lp.common, &clock, target);
+            self.common.ui.clocks.set_total(clock, target);
+            self.server_sync_hub_clocks(lp);
         }
     }
 }

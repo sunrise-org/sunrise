@@ -10,6 +10,7 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::Cl
         g.with_here(|g, lp| {
             drop(lp.common.lv.begin_storage_lifetime(
                 lp.common.lv.dim(),
+                lp.common.lv.clock(),
                 World::new(g.res.facts().air, 1),
                 &g.common.transactions,
             ));

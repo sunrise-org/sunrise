@@ -93,7 +93,7 @@ fn zombie_ai_melee_armor_hurt_retains_the_real_source() {
                 game.with_turn(|game, lp| {
                     player(game, lp);
                     Arc::make_mut(lp.common.lv.world.chunks.get_mut(&(0, 0)).unwrap()).lit = true;
-                    lp.common.lv.world.day_time = 18_000; // An open-air zombie must not burn during the melee scene.
+                    game.set_day_time(&lp.common.lv, 18_000); // An open-air zombie must not burn during the melee scene.
                     assert!(game.run_command(lp, "difficulty normal"));
                     assert!(game.run_command(lp, "forceload add 0 0"));
                     game.update_chunk_tickets(lp);

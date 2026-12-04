@@ -2732,6 +2732,7 @@ impl crate::game::ServerGame<'_> {
         let items = server_world_items!(self);
         let tag_items = tags_ready.then_some(items);
         let level_dim = lp.common.lv.dim();
+        let day_time = self.common.day_time(&lp.common.lv);
         let mut level = GameLevel {
             cake_probe: false,
             cake_requested: std::cell::Cell::new(false),
@@ -2783,6 +2784,7 @@ impl crate::game::ServerGame<'_> {
             raining: rain > 0.2,
             thundering: thunder > 0.9,
             game_time: self.common.level_data.game_time,
+            day_time,
             sculk_watched: &self.common.level_data.sculk_watched,
             enabled_features: self.common.level.enabled_features.as_arc(),
             player_box,

@@ -130,7 +130,7 @@ ClockTimeMarker.resolveTimeToMoveTo	port	crates/sunrise-gameplay-common/src/worl
 ClockTimeMarker.occursAt	port	crates/sunrise-gameplay-common/src/world_clock.rs::TimeMarker::occurs_at
 ClockTimeMarker.durationToNext	inline	crates/sunrise-gameplay-common/src/world_clock.rs::TimeMarker::resolve	the d > 0 else period + d step
 ServerClockManager.init	inline	crates/sunrise-gameplay-common/src/game/interface/chat_common.rs::Game::build_registries	overworld timelines and time markers are loaded; gap: minor: command-only End state is independent, while running/network/save clock initialization remains separate
-ServerClockManager.getInstance	port	crates/sunrise-gameplay-common/src/game/world/clocks.rs::CommonGame::command_clock_time	clock-keyed command values/state; Overworld stays tied to world.day_time; gap: minor: non-Overworld running clocks, network and save lifecycle remain separate
+ServerClockManager.getInstance	port	crates/sunrise-gameplay-common/src/game/world/clocks.rs::WorldClocks::state	clock-keyed command values/state; every clock has its own total; gap: minor: network and save lifecycle remain separate
 ServerClockManager.setTotalTicks	inline	crates/sunrise-gameplay/src/game/administration/commands/mod.rs::Game::cmd_time	/time set <ticks>
 ServerClockManager.moveToTimeMarker	inline	crates/sunrise-gameplay/src/game/administration/commands/mod.rs::Game::cmd_time	/time set <marker>: not found, already there, or moved
 ServerClockManager.addTicks	inline	crates/sunrise-gameplay/src/game/administration/commands/mod.rs::Game::cmd_time	/time add, floored at 0

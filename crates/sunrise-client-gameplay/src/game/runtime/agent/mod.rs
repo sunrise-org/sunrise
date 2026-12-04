@@ -649,7 +649,7 @@ impl crate::game::ClientGame<'_> {
             "mining": lp.common.pl.mining.as_ref().map(|m| json!({ "pos": m.pos, "progress": m.progress, "ticks": m.ticks })),
             // The arm swings started (LivingEntity.swing).
             "swings": lp.common.pl.swings_started,
-            "time": { "day_time": lp.common.lv.world.day_time, "day": lp.common.lv.world.day_time.div_euclid(24000), "time_of_day": lp.common.lv.world.day_time.rem_euclid(24000) },
+            "time": { "day_time": self.common.day_time(&lp.common.lv), "day": self.common.day_time(&lp.common.lv).div_euclid(24000), "time_of_day": self.common.day_time(&lp.common.lv).rem_euclid(24000) },
             "weather": { "raining": self.level_data.weather.raining, "thundering": self.level_data.weather.thundering },
             "paused": self.pause,
             // Mouse movement turns the camera (`apply_mouse_look`): the real

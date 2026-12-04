@@ -980,6 +980,7 @@ pub struct GameLevel<'w> {
     pub thundering: bool,
     /// `Level.getGameTime`, from this game's `LevelData`.
     pub game_time: i64,
+    pub day_time: i64,
     /// Block states a sculk listener watches (`LevelData.sculk_watched`); every block write records against it.
     pub sculk_watched: &'w [bool],
     /// The world's enabled feature flags as this side knows them (`LevelReader.enabledFeatures`).
@@ -1900,6 +1901,7 @@ pub struct CommonLevel {
     pub world: World,
     pub entities: entity_store::EntityStore,
     dim: Dim,
+    clock: clocks::ClockId,
     pub end: end_state::EndLevelState,
     pub block_ticks: Ticks,
     pub level_events: Vec<LevelEvent>,
@@ -1916,6 +1918,7 @@ impl CommonLevel {
         world: World,
         entities: entity_store::EntityStore,
         dim: Dim,
+        clock_id: clocks::ClockId,
         end: end_state::EndLevelState,
         block_ticks: Ticks,
         level_events: Vec<LevelEvent>,
@@ -1927,6 +1930,7 @@ impl CommonLevel {
             world,
             entities,
             dim,
+            clock: clock_id,
             end,
             block_ticks,
             level_events,
@@ -1947,10 +1951,16 @@ impl CommonLevel {
         self.dim
     }
 
+    #[inline(always)]
+    pub fn clock(&self) -> clocks::ClockId {
+        self.clock
+    }
+
     /// Starts a new storage lifetime for `dim` with a fresh identity and returns the old world to drop.
     pub fn begin_storage_lifetime(
         &mut self,
         dim: Dim,
+        clock_id: clocks::ClockId,
         world: sunrise_level::world::World,
         tx: &transactions::OpenTransactions,
     ) -> sunrise_level::world::World {
@@ -1959,6 +1969,7 @@ impl CommonLevel {
             "cannot replace world storage while referenced by an open transaction"
         );
         self.dim = dim;
+        self.clock = clock_id;
         self.instance_id = Self::next_instance_id();
         self.composter_randoms.clear();
         std::mem::replace(&mut self.world, world)
@@ -1966,8 +1977,9 @@ impl CommonLevel {
 
     #[cfg(any(test, feature = "test-support"))]
     /// Re-tags a test fixture's level with a fresh identity without rebuilding its world.
-    pub fn begin_lifetime_for_test(&mut self, dim: Dim) {
+    pub fn begin_lifetime_for_test(&mut self, dim: Dim, clock_id: clocks::ClockId) {
         self.dim = dim;
+        self.clock = clock_id;
         self.instance_id = Self::next_instance_id();
     }
 
@@ -2500,7 +2512,7 @@ impl crate::game::CommonGame<'_> {
             level: Some(sunrise_world::loot::LootLevel {
                 dimension: lp.lv.dim().id().to_owned(),
                 game_time: self.level_data.game_time,
-                day_time: lp.lv.world.day_time,
+                day_time: self.day_time(&lp.lv),
                 raining,
                 thundering,
                 clocks: self.loot_clock_ticks(lp),
@@ -3830,6 +3842,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             world,
             entities,
             dim,
+            clocks::ClockId::OVERWORLD,
             Default::default(),
             block_ticks,
             Vec::new(),
@@ -3888,7 +3901,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             player_attachments: Default::default(),
             death_cause: Default::default(),
         });
-        let game = CommonGame {
+        let mut game = CommonGame {
             world_biomes: None,
             world_biomes_base: None,
             res: res.clone(),
@@ -3954,6 +3967,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             score,
             adv,
         };
+        game.ensure_known_clocks();
         (game, CommonTurn { lv, pl })
     }
 }

@@ -77,7 +77,7 @@ fn game<'a>(
         // `getCurrentDifficultyAt`: an old chunk is harder, so every attempt
         // passes `isHarderThan(random * 3)` and the seed decides only the spawn.
         lp.common.lv.world.inhabited.insert((0, 0), 3_600_000);
-        lp.common.lv.world.day_time = 18000;
+        game.set_day_time(&lp.common.lv, 18000);
         lp.common.pl.player = Some(Box::new(PlayerMotion::new(
             game.motion,
             Vec3::new(2.5, 99.0, 2.5),

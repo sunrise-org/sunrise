@@ -384,7 +384,8 @@ impl crate::game::ClientGame<'_> {
         }
         // getDefaultClockTime: the End's own clock (the client keeps the
         // dimension's default clock in day_time), not the game time.
-        self.common.end.flash.tick(lp.common.lv.world.day_time);
+        let day_time = self.common.day_time(&lp.common.lv);
+        self.common.end.flash.tick(day_time);
         if self.common.end.flash.started_this_tick() && self.client.win.is_none() {
             let flash = &self.common.end.flash;
             let instance = sunrise_client::sound_engine::SoundInstance::directional(

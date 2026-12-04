@@ -306,7 +306,7 @@ impl TranscriptWriter {
             lp.common.lv.block_ticks.random_tick_value,
             game.server.next_entity as i32,
             members.len(),
-            lp.common.lv.world.day_time,
+            game.day_time(&lp.common.lv),
         ))?;
         let mut line = String::with_capacity(320);
         for (i, member) in members.iter().enumerate() {

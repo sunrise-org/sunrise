@@ -1073,6 +1073,7 @@ pub fn main() -> sunrise_client::Result<()> {
         let _ = writeln!(out, "== {}", s.name);
         let mut world = World::new(air, 0);
         let mut game_time: i64;
+        let mut day_time: i64;
         let (ocx, ocz) = (s.origin[0] >> 4, s.origin[1] >> 4);
         const R: i32 = 4;
         for cz in ocz - R..=ocz + R {
@@ -1162,7 +1163,7 @@ pub fn main() -> sunrise_client::Result<()> {
         for (k, c) in lit {
             world.chunks.insert(k, Arc::new(c));
         }
-        world.day_time = s.time;
+        day_time = s.time;
         game_time = 1000;
         let mut mobs = JoinList::<Mob>::default();
         for (i, spec) in s.mobs.iter().enumerate() {
@@ -1368,10 +1369,10 @@ pub fn main() -> sunrise_client::Result<()> {
                     passenger_objects: &[],
                     others_villagers: None,
                     others_solid: None,
-                    daylight: (world.day_time.rem_euclid(24000)) < 12000,
-                    monsters_burn: !(12542..23460).contains(&world.day_time.rem_euclid(24000)),
+                    daylight: (day_time.rem_euclid(24000)) < 12000,
+                    monsters_burn: !(12542..23460).contains(&day_time.rem_euclid(24000)),
                     game_time,
-                    day_time: world.day_time,
+                    day_time,
                     raining: s.rain,
                     thundering: s.thunder,
                     level: sunrise_core::LevelKey::OVERWORLD,
@@ -1384,7 +1385,7 @@ pub fn main() -> sunrise_client::Result<()> {
                     pvp: false,
                     mob_drops: true,
                     max_entity_cramming: 24,
-                    difficulty: LocalDifficulty::new(s.difficulty, world.day_time, 0, 0.0),
+                    difficulty: LocalDifficulty::new(s.difficulty, day_time, 0, 0.0),
                     dimension_type: sunrise_world::dimension_type::DimensionFacts::overworld(),
                     world_seed: 0,
                     // FlatLevelSource.getSeaLevel.
@@ -1406,7 +1407,7 @@ pub fn main() -> sunrise_client::Result<()> {
         for t in 1..=s.ticks {
             game_time += 1;
             if s.daycycle {
-                world.day_time = s.time + i64::from(t);
+                day_time = s.time + i64::from(t);
             }
             let mut heart_events_later: Vec<HeartEvent> = Vec::new();
             // Creaking.tick reads the heart's block entity.

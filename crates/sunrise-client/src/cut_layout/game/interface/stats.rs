@@ -26,7 +26,7 @@ pub(crate) mod tests {
                     game, lp,
                 );
                 lp.common.pl.player = None;
-                lp.common.lv.world.day_time = 18000;
+                game.set_day_time(&lp.common.lv, 18000);
                 let host = game.server.lan.as_mut().unwrap();
                 let guests = &mut host.hub.guests;
                 let index = guests.iter().position(|g| g.uuid == 2).unwrap();

@@ -444,7 +444,7 @@ fn with_villager_tick(
 ) {
     game.options.dedicated = Some(Vec::new());
     game.level_data.game_time = game_time;
-    lp.common.lv.world.day_time = day_time;
+    game.set_day_time(&lp.common.lv, day_time);
     let mut mobs = lp.common.lv.entities.mobs.lift();
     let snapshot: Vec<_> = mobs
         .iter()

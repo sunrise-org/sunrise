@@ -513,7 +513,11 @@ pub trait NativeLevelRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<i64> {
         self.native_level_read_world(lp, level)?;
         if self.is_logical_server() {
-            Some(self.command_clock_time(&lp.common, "minecraft:overworld"))
+            Some(
+                self.ui
+                    .clocks
+                    .total(crate::game::clocks::ClockId::OVERWORLD),
+            )
         } else {
             self.side_remote_overworld_clock()
         }

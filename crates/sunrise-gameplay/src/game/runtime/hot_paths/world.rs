@@ -50,7 +50,7 @@ impl ServerGame<'_> {
         self.common.level.seed = seed;
         self.server.rand_sequences = Default::default();
         self.level_data.game_time = 0;
-        lp.common.lv.world.day_time = 6000;
+        self.set_day_time(&lp.common.lv, 6000);
         for cx in -radius..=radius {
             for cz in -radius..=radius {
                 let (x, z) = (cx * 16, cz * 16);

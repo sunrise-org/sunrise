@@ -74,8 +74,7 @@ pub(super) fn deep_asleep(
         .mode_parts()
         .sleeping = Some([5, 64, 5]);
     assert!(player.set_sleep_timer(&mut SideGame::at(&mut *game, &mut *lp), 100));
-    let clock = game.level_clock_name(lp.common.lv.dim());
-    game.set_command_clock_time(&mut lp.common, &clock, 13_000);
+    game.common.set_day_time(&lp.common.lv, 13_000);
     game.level_data.weather.raining = true;
     game.level_data.weather.rain_time = 500;
     lp.common.lv.world.weather.rain_level = (1.0, 1.0);
@@ -90,7 +89,7 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
                 "players_sleeping_percentage",
                 sunrise_game_data::gamerules::Value::Int(1)
             ));
-            let clock = game.level_clock_name(lp.common.lv.dim());
+            let clock = lp.common.lv.clock();
             deep_asleep(game, lp);
             assert!(game.enough_slept(lp));
 
@@ -104,13 +103,13 @@ fn a_canceled_skip_keeps_the_clock_the_sleepers_and_the_rain() {
                 *heard.lock().unwrap(),
                 [(lp.common.lv.dim().id().to_owned(), 1, 1, 2)]
             );
-            assert_eq!(game.command_clock_time(&lp.common, &clock), 13_000);
+            assert_eq!(game.common.ui.clocks.total(clock), 13_000);
             assert!(game.level_data.weather.raining);
             assert!(in_bed(game, 0));
 
             // With no mod canceling, the same tick skips the night as vanilla does.
             game.tick_sleep(lp);
-            assert_eq!(game.command_clock_time(&lp.common, &clock), 24_000);
+            assert_eq!(game.common.ui.clocks.total(clock), 24_000);
             assert!(!game.level_data.weather.raining);
             assert!(!in_bed(game, 0));
         });
@@ -126,7 +125,7 @@ fn a_listener_that_unsettles_the_sleepers_keeps_the_night() {
                 "players_sleeping_percentage",
                 sunrise_game_data::gamerules::Value::Int(1)
             ));
-            let clock = game.level_clock_name(lp.common.lv.dim());
+            let clock = lp.common.lv.clock();
             deep_asleep(game, lp);
             assert!(game.enough_slept(lp));
 
@@ -134,7 +133,7 @@ fn a_listener_that_unsettles_the_sleepers_keeps_the_night() {
             let mods: mod_api::Mods =
                 vec![ModEntry::new("unsettle", Box::new(Unsettle(guest)))].into();
             mod_platform::testing::with_mods(mods, || game.tick_sleep(lp));
-            assert_eq!(game.command_clock_time(&lp.common, &clock), 13_000);
+            assert_eq!(game.common.ui.clocks.total(clock), 13_000);
             assert!(game.level_data.weather.raining);
             assert!(in_bed(game, 0));
         });

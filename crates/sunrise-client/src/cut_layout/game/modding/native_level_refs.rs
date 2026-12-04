@@ -74,26 +74,38 @@ mod tests {
     fn a_level_with_its_own_clock_counts_apart_from_the_overworlds() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.lv.world.day_time = 100;
+                game.set_day_time(&lp.common.lv, 100);
                 game.enter_level(lp, Dim::End).unwrap();
-                assert_eq!(game.active_clock(), "minecraft:the_end");
                 assert_eq!(
-                    lp.common.lv.world.day_time, 0,
+                    lp.common.lv.clock(),
+                    sunrise_gameplay_common::game::clocks::ClockId::END
+                );
+                assert_eq!(
+                    game.day_time(&lp.common.lv),
+                    0,
                     "the End's clock has its own total"
                 );
-                lp.common.lv.world.day_time = 50;
+                game.set_day_time(&lp.common.lv, 50);
                 assert_eq!(
-                    game.command_clock_time(&lp.common, "minecraft:overworld"),
+                    game.ui
+                        .clocks
+                        .total(sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD),
                     100
                 );
                 game.enter_level(lp, Dim::Nether).unwrap();
                 assert_eq!(
-                    lp.common.lv.world.day_time, 100,
+                    game.day_time(&lp.common.lv),
+                    100,
                     "a level without a clock follows the Overworld's"
                 );
-                assert_eq!(game.command_clock_time(&lp.common, "minecraft:the_end"), 50);
+                assert_eq!(
+                    game.ui
+                        .clocks
+                        .total(sunrise_gameplay_common::game::clocks::ClockId::END),
+                    50
+                );
                 game.enter_level(lp, Dim::Overworld).unwrap();
-                assert_eq!(lp.common.lv.world.day_time, 100);
+                assert_eq!(game.day_time(&lp.common.lv), 100);
             });
         });
     }
@@ -3522,7 +3534,7 @@ mod tests {
                 assert_eq!((sky, block), (12, 5));
                 let chunks = lp.common.lv.world.chunks.len();
                 // Night: the sky is darkened, so the read is not just the daytime 0.
-                lp.common.lv.world.day_time = 18000;
+                game.set_day_time(&lp.common.lv, 18000);
                 let darken = game.sky_darken(lp);
                 assert!(darken > 0, "night darkens the sky");
 
@@ -3581,7 +3593,7 @@ mod tests {
             game.with_here(|game, lp| {
                 let client = game.level(lp, "minecraft:overworld").unwrap();
                 // The client's own world, at night as the server's time packet would set it.
-                lp.common.lv.world.day_time = 18000;
+                game.set_day_time(&lp.common.lv, 18000);
                 let darken = game.sky_darken(lp);
                 assert!(darken > 0, "night darkens the client's sky");
                 let view = sunrise_gameplay_common::game::native_level_signals::ReadLevel::new(
@@ -3946,7 +3958,7 @@ pub(crate) mod environment_read_tests {
                     Some(384)
                 );
                 for time in [0, 6000, 12000, 18000, 24000] {
-                    lp.common.lv.world.day_time = time;
+                    game.set_day_time(&lp.common.lv, time);
                     assert_eq!(
                         overworld.get_sky_darken(
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
@@ -3954,7 +3966,7 @@ pub(crate) mod environment_read_tests {
                         Some(game.sky_darken(lp))
                     );
                 }
-                lp.common.lv.world.day_time = 6000;
+                game.set_day_time(&lp.common.lv, 6000);
                 lp.common.lv.world.weather.rain_level = (0.0, 0.0);
                 lp.common.lv.world.weather.thunder_level = (0.0, 0.0);
                 game.enter_level(lp, Dim::Nether).unwrap();
@@ -3983,7 +3995,7 @@ pub(crate) mod environment_read_tests {
                 );
                 // The vanilla fixture records clear midnight as 11 and half-rain noon as 1.
                 // Change the shared state while the Overworld snapshot stays parked at noon.
-                lp.common.lv.world.day_time = 18000;
+                game.set_day_time(&lp.common.lv, 18000);
                 assert_eq!(
                     overworld.day_time(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -3998,7 +4010,7 @@ pub(crate) mod environment_read_tests {
                     }),
                     Some(11)
                 );
-                lp.common.lv.world.day_time = 6000;
+                game.set_day_time(&lp.common.lv, 6000);
                 lp.common.lv.world.weather.rain_level = (0.5, 0.5);
                 assert_eq!(
                     overworld.get_sky_darken(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -4026,12 +4038,12 @@ pub(crate) mod environment_read_tests {
                     .parked_world_of("minecraft:overworld")
                     .unwrap();
                 assert_eq!(
-                    parked.day_time, 6000,
+                    parked.weather.levels(1.0),
+                    (0.0, 0.0),
                     "the parked snapshot is not rewritten"
                 );
-                assert_eq!(parked.weather.levels(1.0), (0.0, 0.0));
                 game.enter_level(lp, Dim::Overworld).unwrap();
-                lp.common.lv.world.day_time = 6000;
+                game.set_day_time(&lp.common.lv, 6000);
                 assert_eq!(
                     nether.logical_height(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -4659,7 +4671,7 @@ pub(crate) mod environment_read_tests {
                         }
                     }
                     "sky" => {
-                        lp.common.lv.world.day_time = input["time"].as_i64().unwrap();
+                        game.set_day_time(&lp.common.lv, input["time"].as_i64().unwrap());
                         let rain = input["rain"].as_f64().unwrap() as f32;
                         let thunder = input["thunder"].as_f64().unwrap() as f32;
                         lp.common.lv.world.weather.rain_level = (rain, rain);
