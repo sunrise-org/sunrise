@@ -79,14 +79,14 @@ impl crate::game::ClientGame<'_> {
                         descending: p.velocity.y < 0.0,
                         fall_distance: p.fall_distance,
                         main_hand_item: main_hand.map_or_else(
-                            || Arc::from("minecraft:air"),
+                            || Arc::clone(&sunrise_gameplay_common::game::AIR_ITEM),
                             |stack| Arc::clone(&stack.item),
                         ),
                         main_hand_count: main_hand.map_or(0, |stack| stack.count as i32),
                         leather_boots: worn_boots::leather_boots(&lp.common.pl.armor),
                     }
                 });
-            let cart_boxes = lp
+            let cart_boxes: Vec<([f64; 3], [f64; 3])> = lp
                 .common
                 .lv
                 .entities
@@ -100,7 +100,7 @@ impl crate::game::ClientGame<'_> {
                     )
                 })
                 .collect();
-            let arrow_boxes = lp
+            let arrow_boxes: Vec<([f64; 3], [f64; 3])> = lp
                 .common
                 .lv
                 .entities
@@ -208,13 +208,16 @@ impl crate::game::ClientGame<'_> {
             .synced
             .as_ref()
             .unwrap_or_else(|| self.common.res.recipes());
-        let enabled_features = match &self.client.remote {
-            Some(remote) => &remote.features,
-            None => sunrise_gameplay_common::game::tables::default_client_features(),
+        let (enabled_features, redstone_experiments) = match &self.client.remote {
+            Some(remote) => (
+                &remote.features,
+                sunrise_sim::save::FeatureFlagIds::has_redstone_experiments(&remote.features),
+            ),
+            None => (
+                sunrise_gameplay_common::game::tables::default_client_features(),
+                false,
+            ),
         };
-        let redstone_experiments = enabled_features
-            .iter()
-            .any(|feature| feature == "minecraft:redstone_experiments");
         let other_entities = entity::entity_lists_of!(lp.common, without_carts);
         let loot_clocks = self.common.loot_clock_ticks(&lp.common);
         let tag_items = self
@@ -240,14 +243,14 @@ impl crate::game::ClientGame<'_> {
             },
             border: lp.common.lv.border.geometry(),
             redstone_experiments,
-            cart_boxes,
+            cart_boxes: &cart_boxes,
             item_frames: &lp.common.lv.entities.item_frames,
             carts: &mut lp.common.lv.entities.carts,
-            arrow_boxes,
+            arrow_boxes: &arrow_boxes,
             other_entities,
             crystals: &lp.common.lv.entities.crystals,
-            trigger_hooks,
-            trigger_extras,
+            trigger_hooks: &trigger_hooks,
+            trigger_extras: &trigger_extras,
             world: &mut lp.common.lv.world,
             facts: self.common.res.facts(),
             // The client's state holds no world tables: its level's suffocation rules are the
@@ -270,7 +273,7 @@ impl crate::game::ClientGame<'_> {
             sculk_watched: &self.common.level_data.sculk_watched,
             enabled_features,
             player_box,
-            guest_boxes: Vec::new(),
+            guest_boxes: sunrise_gameplay_common::game::BoxSlice(&[]),
             building_player_boxes: None,
             player_collision,
             biomes: world_biomes!(self.common),
@@ -287,7 +290,7 @@ impl crate::game::ClientGame<'_> {
             block_registries: &self.common.pack.block_registries,
             rules,
             difficulty: i32::from(self.common.ui.difficulty),
-            fire_players,
+            fire_players: &fire_players,
             rand_sequences: &mut scratch_rand_sequences,
             pending: &mut self.common.pending,
             spill: &mut client_spill,

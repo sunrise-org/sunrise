@@ -1251,11 +1251,12 @@ impl ServerGame<'_> {
                     let levels = self.harness_owner(lp, |g, lp| {
                         use sunrise_sim::mobs::spawn_rules::SpawnLevel;
                         let view = crate::game::server_side::ServerAtRef { g: &*g, lp: &*lp };
-                        let level = view.natural_level();
-                        Ok([
-                            level.block_light(pos[0], pos[1], pos[2]),
-                            level.sky_light(pos[0], pos[1], pos[2]),
-                        ])
+                        view.with_natural_level(|level| {
+                            Ok([
+                                level.block_light(pos[0], pos[1], pos[2]),
+                                level.sky_light(pos[0], pos[1], pos[2]),
+                            ])
+                        })
                     })?;
                     let record = json!({"cmd": format!("#light {}", op["pos"]),
                         "messages": [], "results": levels.map(|v| (true, v))});

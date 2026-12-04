@@ -147,8 +147,7 @@ impl RaidLevel for Lvl<'_, '_> {
     fn players(&self) -> Vec<RaidPlayer> {
         // The players of the level in place: a server has none of its own.
         self.game
-            .level_players(self.lp)
-            .into_iter()
+            .level_players_iter(self.lp)
             .map(|p| RaidPlayer {
                 uuid: p.uuid,
                 position: [p.position.x, p.position.y, p.position.z],
@@ -161,7 +160,7 @@ impl RaidLevel for Lvl<'_, '_> {
 
 /// The game level as the patrol spawner reads it.
 pub(in crate::game) struct PatrolCx<'a, 'g, 'h> {
-    pub(in crate::game) level: super::natural_spawning::GameLevel<'a, 'g>,
+    pub(in crate::game) level: &'h super::natural_spawning::GameLevel<'a, 'g>,
     pub(in crate::game) centers: HashSet<(i32, i32, i32)>,
     pub(in crate::game) can_spawn: &'h dyn Fn(&crate::game::ServerGame<'_>, [i32; 3]) -> bool,
     pub lp: &'h crate::game::server_side::ServerTurn,
@@ -201,7 +200,7 @@ impl SpawnLevel for PatrolCx<'_, '_, '_> {
     }
     #[inline]
     fn sky_darken(&self) -> i32 {
-        SpawnLevel::sky_darken(&self.level)
+        SpawnLevel::sky_darken(self.level)
     }
     #[inline]
     fn thundering(&self) -> bool {
@@ -1717,19 +1716,22 @@ impl crate::game::ServerGame<'_> {
                 g: &*self,
                 lp: &*lp,
             };
-            let level = PatrolCx {
-                level: view.natural_level(),
-                centers: self.village_centers(lp),
-                can_spawn: &biome_ok,
-                lp: &*lp,
-            };
-            let mut spawn = |_: &PatrolCx, m: Member, _: &mut sunrise_core::random::LevelRandom| {
-                members.push(m);
-                true
-            };
-            if let Some(pillager) = self.common.res.mob_types().get("minecraft:pillager") {
-                spawner.tick(&level, enemies, pillager, &mut random, &mut spawn);
-            }
+            view.with_natural_level(|natural| {
+                let level = PatrolCx {
+                    level: natural,
+                    centers: self.village_centers(lp),
+                    can_spawn: &biome_ok,
+                    lp: &*lp,
+                };
+                let mut spawn =
+                    |_: &PatrolCx, m: Member, _: &mut sunrise_core::random::LevelRandom| {
+                        members.push(m);
+                        true
+                    };
+                if let Some(pillager) = self.common.res.mob_types().get("minecraft:pillager") {
+                    spawner.tick(&level, enemies, pillager, &mut random, &mut spawn);
+                }
+            });
         }
         self.server.raiding.0.patrol = spawner;
         drop(lent);
@@ -1795,8 +1797,7 @@ impl SiegeLevel for crate::game::server_side::ServerAt<'_, '_> {
             g: &*self.g,
             lp: &*self.lp,
         }
-        .natural_level()
-        .biome_tag(tag, pos[0], pos[1], pos[2])
+        .with_natural_level(|level| level.biome_tag(tag, pos[0], pos[1], pos[2]))
     }
     fn check_zombie_spawn_rules(&mut self, [x, y, z]: [i32; 3]) -> bool {
         let mut random = std::mem::replace(

@@ -943,6 +943,44 @@ pub struct InteractTarget {
     pub location: [f64; 3],
 }
 
+/// Shared `minecraft:air` item identifier reused for empty main-hand collision snapshots.
+pub static AIR_ITEM: std::sync::LazyLock<Arc<str>> =
+    std::sync::LazyLock::new(|| Arc::from("minecraft:air"));
+
+/// Borrowed slice of `(min, max)` entity boxes whose `&BoxSlice` also iterates like `&Vec`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BoxSlice<'w>(pub &'w [([f64; 3], [f64; 3])]);
+
+impl std::ops::Deref for BoxSlice<'_> {
+    type Target = [([f64; 3], [f64; 3])];
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a BoxSlice<'_> {
+    type Item = &'a ([f64; 3], [f64; 3]);
+    type IntoIter = std::slice::Iter<'a, ([f64; 3], [f64; 3])>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'w> IntoIterator for BoxSlice<'w> {
+    type Item = &'w ([f64; 3], [f64; 3]);
+    type IntoIter = std::slice::Iter<'w, ([f64; 3], [f64; 3])>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
 /// The client world as seen by the vanilla block-behaviour library.
 pub struct GameLevel<'w> {
     pub cake_probe: bool,
@@ -984,19 +1022,19 @@ pub struct GameLevel<'w> {
     pub enabled_features: &'w std::sync::Arc<[String]>,
     pub player_box: Option<([f64; 3], [f64; 3])>,
     /// The LAN guests in this level who trigger blocks (not spectators).
-    pub guest_boxes: Vec<([f64; 3], [f64; 3])>,
+    pub guest_boxes: BoxSlice<'w>,
     /// Other players that block placement during a guest turn, including live
     /// ancestor bodies; None outside one, where `guest_boxes` are those players.
-    pub building_player_boxes: Option<Vec<([f64; 3], [f64; 3])>>,
+    pub building_player_boxes: Option<&'w [([f64; 3], [f64; 3])]>,
     pub player_collision: Option<PlayerCollision>,
     /// Minecart boxes (detector rails).
-    pub cart_boxes: Vec<([f64; 3], [f64; 3])>,
+    pub cart_boxes: &'w [([f64; 3], [f64; 3])],
     /// The item frames a comparator reads through a conductor.
     pub item_frames: &'w [sunrise_sim::entities::ItemFrame],
     /// The minecarts, in `cart_boxes` order, for a detector rail's comparator.
     pub carts: &'w mut sunrise_sim::join_seq::JoinList<minecarts::Minecart, false>,
     /// Arrow and thrown trident boxes (wooden buttons).
-    pub arrow_boxes: Vec<([f64; 3], [f64; 3])>,
+    pub arrow_boxes: &'w [([f64; 3], [f64; 3])],
     /// Every entity on the walk; see `entity::for_each_entity`.
     pub other_entities: entity::EntityLists<'w>,
     /// End crystals, which aren't on the walk yet.
@@ -1005,10 +1043,10 @@ pub struct GameLevel<'w> {
     /// block triggers, so each counts on a plate or tripwire. The flag says
     /// whether it also reaches `entityInside` (`applyEffectsFromBlocks`): not
     /// a hook on an entity, whose tick skips that step.
-    pub trigger_hooks: Vec<(Aabb, bool)>,
+    pub trigger_hooks: &'w [(Aabb, bool)],
     /// The lightning bolts here: none ignores block triggers
     /// (`Entity.isIgnoringBlockTriggers`).
-    pub trigger_extras: Vec<Aabb>,
+    pub trigger_extras: &'w [Aabb],
     pub biomes: &'w Biomes,
     pub biome_keys: Option<&'w mod_api::__private::BiomeKeys>,
     /// `BiomeManager`'s zoom over this level's seed, for `biome_name`.
@@ -1030,7 +1068,7 @@ pub struct GameLevel<'w> {
     pub difficulty: i32,
     /// The feet of the players who keep fire spreading around them: the local
     /// player and the LAN guests in this level, spectators aside.
-    pub fire_players: Vec<[f64; 3]>,
+    pub fire_players: &'w [[f64; 3]],
     /// Block loot random sequences (`ServerLevel.getRandomSequence`).
     pub rand_sequences: &'w mut sunrise_items::random_sequences::RandomSequences,
     pub pending: &'w mut spill_common::Pending,
@@ -1170,13 +1208,10 @@ impl GameLevel<'_> {
             )
         };
         let b = self.entities();
+        let guests: &[_] = self.building_player_boxes.unwrap_or(self.guest_boxes.0);
         self.player_box
             .iter()
-            .chain(
-                self.building_player_boxes
-                    .as_ref()
-                    .unwrap_or(&self.guest_boxes),
-            )
+            .chain(guests)
             .map(boxed)
             .chain(b.mobs.iter().filter(|m| !m.removed).map(Mob::bounds))
             .chain(
@@ -1505,11 +1540,13 @@ pub struct QueuedLevelEvent {
 #[derive(Default)]
 pub struct TickScratch {
     pub ticking: Vec<(i32, i32)>,
+    pub guest_boxes: Vec<([f64; 3], [f64; 3])>,
+    pub guest_feet: Vec<([f64; 3], bool)>,
     pub inside: Vec<BlockPos>,
     pub standing: Vec<(BlockPos, bool, f64)>,
     pub boat_cells: Vec<BlockPos>,
     pub touched: Vec<BlockPos>,
-    pub sensing: Vec<BlockPos>,
+    pub sensing: Vec<(BlockPos, BlockStateId)>,
     pub rest: Vec<BlockPos>,
     pub later: Vec<BlockPos>,
 }

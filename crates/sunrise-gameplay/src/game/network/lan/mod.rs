@@ -6459,7 +6459,9 @@ pub(in crate::game) mod tests {
                 assert!(game.server.lan.is_none());
                 assert!(lp.lv.hub_level.is_none());
                 game.rebuild_chunk_tickets(lp, false);
-                assert!(game.lan_block_trigger_boxes(lp).is_empty());
+                let mut boxes = Vec::new();
+                game.lan_block_trigger_boxes_into(lp, &mut boxes);
+                assert!(boxes.is_empty());
                 assert!(game.lan_guest_feet(lp).is_empty());
                 game.refresh_hook_targets(lp);
                 assert_eq!(game.fishing_hooks_here(lp).count(), 0);

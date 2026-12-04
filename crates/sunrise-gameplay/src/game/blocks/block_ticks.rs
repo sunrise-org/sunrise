@@ -37,7 +37,8 @@ impl crate::game::ServerGame<'_> {
         // and the arrows (the mobs and other entities are added in `with_level`
         // below).
         scratch.inside.clear();
-        let guests = self.lan_block_trigger_boxes(lp);
+        scratch.guest_boxes.clear();
+        self.lan_block_trigger_boxes_into(lp, &mut scratch.guest_boxes);
         let boxes = lp
             .common
             .pl
@@ -59,7 +60,7 @@ impl crate::game::ServerGame<'_> {
                     [p.x + 0.49, p.y + 0.7, p.z + 0.49],
                 )
             }))
-            .chain(guests);
+            .chain(scratch.guest_boxes.iter().copied());
         for (lo, hi) in boxes {
             for x in (lo[0] + 1e-7).floor() as i32..=(hi[0] - 1e-7).floor() as i32 {
                 for y in (lo[1] + 1e-7).floor() as i32..=(hi[1] - 1e-7).floor() as i32 {
@@ -99,6 +100,8 @@ impl crate::game::ServerGame<'_> {
         // the ground and how high its feet are: the leaves its box's feet
         // layer is inside (the host and the LAN guests).
         scratch.standing.clear();
+        scratch.guest_feet.clear();
+        self.lan_guest_feet_into(lp, &mut scratch.guest_feet);
         let feet = lp
             .common
             .pl
@@ -113,9 +116,10 @@ impl crate::game::ServerGame<'_> {
                 )
             })
             .chain(
-                self.lan_guest_feet(lp)
-                    .into_iter()
-                    .map(|(at, on_ground)| (at, on_ground, 0.3)),
+                scratch
+                    .guest_feet
+                    .iter()
+                    .map(|&(at, on_ground)| (at, on_ground, 0.3)),
             );
         for (at, on_ground, w) in feet {
             let y = (at[1] + 1e-7).floor() as i32;
@@ -172,61 +176,21 @@ impl crate::game::ServerGame<'_> {
             for crystal in level.crystals {
                 touch(crystal.bounds());
             }
-            for &(bounds, applies) in &level.trigger_hooks {
+            for &(bounds, applies) in level.trigger_hooks {
                 if applies {
                     touch(bounds);
                 }
             }
-            for &bounds in &level.trigger_extras {
+            for &bounds in level.trigger_extras {
                 touch(bounds);
             }
             for pos in scratch.inside.drain(..) {
-                b.entity_inside(level, ticks, pos);
-            }
-            // The touched blocks go once each, in (x, y, z) order. Only an
-            // entity-sensing block does anything there, so the others are
-            // passed over while no block has changed since they were looked
-            // at (they are still not sensing), and only the few sensing ones
-            // are sorted. Once a block changes, every later one goes, as the
-            // whole sorted list would.
-            let key = |p: &BlockPos| (p.x, p.y, p.z);
-            scratch.sensing.clear();
-            scratch.rest.clear();
-            for pos in scratch.touched.drain(..) {
-                if b.senses_entities(level.world.block(pos.x, pos.y, pos.z)) {
-                    scratch.sensing.push(pos);
-                } else {
-                    scratch.rest.push(pos);
+                let state = level.world.block(pos.x, pos.y, pos.z);
+                if b.senses_entities(state) {
+                    b.entity_inside_state(level, ticks, pos, state);
                 }
             }
-            scratch.sensing.sort_unstable_by_key(key);
-            scratch.sensing.dedup();
-            let looked = (
-                level.world.revision,
-                level.world.chunks.membership_revision(),
-            );
-            let mut i = 0;
-            while i < scratch.sensing.len() {
-                let pos = scratch.sensing[i];
-                b.entity_inside(level, ticks, pos);
-                i += 1;
-                let now = (
-                    level.world.revision,
-                    level.world.chunks.membership_revision(),
-                );
-                if now != looked {
-                    scratch.later.clear();
-                    scratch.later.append(&mut scratch.rest);
-                    scratch.later.extend(scratch.sensing.drain(i..));
-                    scratch.later.retain(|p| key(p) > key(&pos));
-                    scratch.later.sort_unstable_by_key(key);
-                    scratch.later.dedup();
-                    for pos in scratch.later.drain(..) {
-                        b.entity_inside(level, ticks, pos);
-                    }
-                    break;
-                }
-            }
+            visit_touched_entity_inside(b, level, ticks, scratch);
             for (pos, on_ground, feet_y) in scratch.standing.drain(..) {
                 b.entity_on_big_dripleaf(level, ticks, pos, on_ground, feet_y);
             }
@@ -413,9 +377,11 @@ impl crate::game::ServerGame<'_> {
             });
             let mut laps = sunrise_level::spans::laps();
             let name = if fluids { "tb_fluids" } else { "tb_scheduled" };
-            if !self.with_level(lp, |b, level, ticks| {
-                b.scheduled_begin(level, ticks, fluids)
-            }) {
+            if !self.with_level_mode(
+                lp,
+                game_server::LevelAccessMode::ScheduledControl,
+                |b, level, ticks| b.scheduled_begin(level, ticks, fluids),
+            ) {
                 laps.lap(name);
                 continue;
             }
@@ -438,11 +404,208 @@ impl crate::game::ServerGame<'_> {
                     break;
                 }
             }
-            self.with_level(lp, |b, _, ticks| b.scheduled_finish(ticks, fluids));
+            self.ensure_stateful_entity_table(lp);
+            self.common
+                .res
+                .behaviours()
+                .scheduled_finish(&mut lp.common.lv.block_ticks, fluids);
+            self.server_after_with_level(lp);
             laps.lap(name);
         }
         Ok(())
     }
 }
 
+/// Visit touched positions once each in `(x, y, z)` order, skipping non-sensing blocks until a write.
+fn visit_touched_entity_inside(
+    b: &Behaviours,
+    level: &mut GameLevel<'_>,
+    ticks: &mut Ticks,
+    scratch: &mut TickScratch,
+) {
+    visit_touched_with(b, level, ticks, scratch, |b, level, ticks, pos, state| {
+        b.entity_inside_state(level, ticks, pos, state);
+    });
+}
+
+fn visit_touched_with(
+    b: &Behaviours,
+    level: &mut GameLevel<'_>,
+    ticks: &mut Ticks,
+    scratch: &mut TickScratch,
+    mut dispatch: impl FnMut(&Behaviours, &mut GameLevel<'_>, &mut Ticks, BlockPos, BlockStateId),
+) {
+    let key = |p: &BlockPos| (p.x, p.y, p.z);
+    scratch.sensing.clear();
+    scratch.rest.clear();
+    for pos in scratch.touched.drain(..) {
+        let state = level.world.block(pos.x, pos.y, pos.z);
+        if b.senses_entities(state) {
+            scratch.sensing.push((pos, state));
+        } else {
+            scratch.rest.push(pos);
+        }
+    }
+    scratch.sensing.sort_unstable_by_key(|(p, _)| key(p));
+    scratch.sensing.dedup_by_key(|(p, _)| *p);
+    let looked = (
+        level.world.revision,
+        level.world.chunks.membership_revision(),
+    );
+    let mut i = 0;
+    while i < scratch.sensing.len() {
+        let (pos, state) = scratch.sensing[i];
+        debug_assert_eq!(state, level.world.block(pos.x, pos.y, pos.z));
+        dispatch(b, level, ticks, pos, state);
+        i += 1;
+        let now = (
+            level.world.revision,
+            level.world.chunks.membership_revision(),
+        );
+        if now != looked {
+            scratch.later.clear();
+            scratch.later.append(&mut scratch.rest);
+            scratch
+                .later
+                .extend(scratch.sensing.drain(i..).map(|(p, _)| p));
+            scratch.later.retain(|p| key(p) > key(&pos));
+            scratch.later.sort_unstable_by_key(key);
+            scratch.later.dedup();
+            for pos in scratch.later.drain(..) {
+                let state = level.world.block(pos.x, pos.y, pos.z);
+                if b.senses_entities(state) {
+                    dispatch(b, level, ticks, pos, state);
+                }
+            }
+            break;
+        }
+    }
+}
+
+use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 use sunrise_gameplay_common::game::piston_push::PistonPushGameExt1 as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "daily"]
+    fn sparse_entity_inside_matches_dense_walk_including_mid_walk_writes() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use std::sync::Arc;
+        use sunrise_level::chunk::Chunk;
+
+        let run = |sparse: bool, mutate_mid_walk: bool| {
+            let mut log = Vec::new();
+            let mut final_states = Vec::new();
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let reg = game.pack.assets.registry;
+                    let stone = reg.default_state("minecraft:stone").unwrap();
+                    let oak_plate = reg.default_state("minecraft:oak_pressure_plate").unwrap();
+                    let stone_plate = reg.default_state("minecraft:stone_pressure_plate").unwrap();
+                    let rail = reg.default_state("minecraft:detector_rail").unwrap();
+                    let p0 = BlockPos::new(2, 64, 4);
+                    let p1 = BlockPos::new(4, 64, 4);
+                    let p2 = BlockPos::new(5, 64, 4);
+                    let p3 = BlockPos::new(6, 64, 4);
+                    for x in 2..=6 {
+                        lp.common.lv.world.set(x, 63, 4, stone).unwrap();
+                    }
+                    lp.common.lv.world.set(p0.x, p0.y, p0.z, stone).unwrap();
+                    lp.common.lv.world.set(p1.x, p1.y, p1.z, oak_plate).unwrap();
+                    lp.common.lv.world.set(p2.x, p2.y, p2.z, stone).unwrap();
+                    lp.common
+                        .lv
+                        .world
+                        .set(p3.x, p3.y, p3.z, stone_plate)
+                        .unwrap();
+                    let touched = vec![p3, p0, p2, p1, p2, p1];
+                    let mut scratch = TickScratch::default();
+                    scratch.touched.extend(touched.iter().copied());
+                    game.with_level(lp, |b, level, ticks| {
+                        let mut handle =
+                            |b: &Behaviours,
+                             level: &mut GameLevel<'_>,
+                             ticks: &mut Ticks,
+                             pos: BlockPos,
+                             state: BlockStateId| {
+                                log.push((pos, state));
+                                if mutate_mid_walk && pos == p1 {
+                                    // Rewrite a later non-sensing block in `rest` and a later sensing block.
+                                    let _ = level.world.set(p2.x, p2.y, p2.z, rail);
+                                    let _ = level.world.set(p3.x, p3.y, p3.z, oak_plate);
+                                }
+                                b.entity_inside_state(level, ticks, pos, state);
+                            };
+                        if sparse {
+                            visit_touched_with(b, level, ticks, &mut scratch, &mut handle);
+                        } else {
+                            let mut dense = touched.clone();
+                            dense.sort_unstable_by_key(|p| (p.x, p.y, p.z));
+                            dense.dedup();
+                            for pos in dense {
+                                let state = level.world.block(pos.x, pos.y, pos.z);
+                                if b.senses_entities(state) {
+                                    handle(b, level, ticks, pos, state);
+                                }
+                            }
+                        }
+                    });
+                    for pos in [p0, p1, p2, p3] {
+                        final_states.push(lp.common.lv.world.block(pos.x, pos.y, pos.z));
+                    }
+                });
+            });
+            (log, final_states)
+        };
+
+        for mutate in [false, true] {
+            let dense = run(false, mutate);
+            let sparse = run(true, mutate);
+            assert_eq!(sparse, dense, "mutate={mutate}");
+            if mutate {
+                assert_eq!(sparse.0.len(), 3, "p1, newly sensing p2, mutated p3");
+            } else {
+                assert_eq!(sparse.0.len(), 2, "p1 and p3 only");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn tick_scheduled_preserves_stateful_table_and_spill_drain_on_empty_queue() {
+        use crate::game::native_entity_refs::tests::with_game;
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.server.spill.0.orbs.push(([1.5, 64.0, 1.5], 5, 1));
+                game.tick_scheduled(lp).unwrap();
+                assert!(
+                    lp.common
+                        .lv
+                        .world
+                        .block_entities
+                        .has_stateful_entity_table()
+                );
+                assert!(game.server.spill.0.orbs.is_empty());
+                assert!(!lp.common.lv.entities.orbs.is_empty());
+                // `scheduled_finish` runs without constructing a `GameLevel` and allocates nothing.
+                let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+                    game.ensure_stateful_entity_table(lp);
+                    game.common
+                        .res
+                        .behaviours()
+                        .scheduled_finish(&mut lp.common.lv.block_ticks, false);
+                    game.server_after_with_level(lp);
+                });
+                assert_eq!(allocs, 0);
+            });
+        });
+    }
+}

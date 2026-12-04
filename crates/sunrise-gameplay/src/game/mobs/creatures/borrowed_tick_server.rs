@@ -513,10 +513,11 @@ impl crate::game::ServerGame<'_> {
                 None;
             let mut tick_enchantments = None;
             let mut views_dirty = false;
+            let mut players = self.server.level_players_scratch.take();
+            self.fill_level_players(lp, &mut players);
             {
                 let ticking = self.entity_ticking_area(lp);
                 let listed = self.entity_tick_listed_area(lp);
-                let players = self.level_players(lp);
                 let nearest = super::super::natural_spawning::NearestPlayers::new(&players);
                 // All but the snapshot is the same for every mob of the tick, so
                 // build it once: the player view and the teams scan every UUID.
@@ -1417,6 +1418,8 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             }
+            players.clear();
+            self.server.level_players_scratch.set(players);
             self.server.pending_native_sounds.append(&mut hit_sounds);
             if sting.is_some() {
                 resume_brain = Some((brain_from, section_hint.take(), tell_post.take()));

@@ -1095,7 +1095,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let mut scratch = std::mem::take(&mut lp.lv.spawn_scratch);
-        self.spawning_chunks(lp, &self.level_players(lp), &mut scratch);
+        self.with_level_players(lp, |players| {
+            self.spawning_chunks(lp, players, &mut scratch);
+        });
         let levels = lp.lv.chunk_ticking.tickets.levels();
         scratch
             .candidates

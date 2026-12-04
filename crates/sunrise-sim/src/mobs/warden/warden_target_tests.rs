@@ -188,3 +188,44 @@ fn a_player_angers_the_warden_under_its_own_uuid() {
     });
     assert!(ran, "vanilla data is missing");
 }
+
+#[test]
+#[ignore = "daily"]
+fn empty_teams_arc_matches_fresh_empty_teams() {
+    let others = [zombie(2, false), zombie(3, true)];
+    let player = test_player(Vec3::new(0.5, 64.0, 2.5));
+    let shared = Teams::empty_arc();
+    assert!(Arc::ptr_eq(&shared, &Teams::empty_arc()));
+    let ran = with_test_world(&others, |w, types| {
+        let warden = warden_mob(types, 1);
+        let mut with_fresh = w.clone();
+        with_fresh.player = Some(player.clone());
+        with_fresh.teams = Arc::new(Teams::default());
+
+        let mut with_shared = w.clone();
+        with_shared.player = Some(player);
+        with_shared.teams = Arc::clone(&shared);
+
+        for target in [Who::Player, Who::Mob(2), Who::Mob(3)] {
+            assert_eq!(
+                can_target(&with_shared, warden.core.id, target),
+                can_target(&with_fresh, warden.core.id, target),
+                "{target:?}"
+            );
+        }
+        let ctx = Context {
+            source: Some(Who::Mob(2).into()),
+            living: true,
+            targetable: true,
+            ..Context::default()
+        };
+        let fresh_heard = heard_by(ctx, &with_fresh.teams, warden.core.id);
+        let shared_heard = heard_by(ctx, &with_shared.teams, warden.core.id);
+        assert_eq!(shared_heard.targetable, fresh_heard.targetable);
+        assert_eq!(
+            can_receive_vibration(&warden, 0, &shared_heard),
+            can_receive_vibration(&warden, 0, &fresh_heard)
+        );
+    });
+    assert!(ran, "vanilla data is missing");
+}

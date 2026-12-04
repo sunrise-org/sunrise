@@ -81,7 +81,7 @@ impl<'a, 'g> crate::game::server_side::ServerAtRef<'a, 'g> {
                 player: g.player_view(lp),
                 player_identity: g.player_identity(lp),
                 leash_boats: &g.server.leash_boats,
-                teams: std::sync::Arc::new(g.mob_teams(lp)),
+                teams: g.mob_teams_arc(lp),
                 lid_openers: &lp.lv.lid_openers,
                 mod_effects: Some(self),
                 mob_hooks: (g.native_authoritative()

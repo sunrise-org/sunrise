@@ -136,28 +136,29 @@ impl crate::game::ServerGame<'_> {
         let mut entity_data = None;
         let mut plan = |game: &Self| {
             let view = crate::game::server_side::ServerAtRef { g: game, lp: &*lp };
-            let mut level = view.natural_level();
-            level.spawner = source;
-            level.spawner_active = Some(active);
-            let data = spawner.begin_server_tick(&level, &mut random, pos, &mut events)?;
-            if data
-                .id()
-                .is_some_and(|id| sunrise_sim::mobs::spawner::outside_mob_table(&level, &id))
-            {
-                entity_data = Some(data);
-                return None;
-            }
-            let mut spawn = |l: &super::natural_spawning::GameLevel,
-                             rng: &mut LevelRandom,
-                             r: &SpawnerSpawn| {
-                l.game
-                    .plan_spawner_mob(lp, l, r, source, &mut planned, rng, &mut sequences)
-            };
-            spawner.server_attempts(&level, &mut random, pos, &data, &mut spawn, &mut events);
-            Some((
-                std::mem::take(&mut *level.spawned.borrow_mut()),
-                std::mem::take(&mut *level.rides.borrow_mut()),
-            ))
+            view.with_natural_level(|level| {
+                level.spawner = source;
+                level.spawner_active = Some(active);
+                let data = spawner.begin_server_tick(level, &mut random, pos, &mut events)?;
+                if data
+                    .id()
+                    .is_some_and(|id| sunrise_sim::mobs::spawner::outside_mob_table(level, &id))
+                {
+                    entity_data = Some(data);
+                    return None;
+                }
+                let mut spawn = |l: &super::natural_spawning::GameLevel,
+                                 rng: &mut LevelRandom,
+                                 r: &SpawnerSpawn| {
+                    l.game
+                        .plan_spawner_mob(lp, l, r, source, &mut planned, rng, &mut sequences)
+                };
+                spawner.server_attempts(level, &mut random, pos, &data, &mut spawn, &mut events);
+                Some((
+                    std::mem::take(&mut *level.spawned.borrow_mut()),
+                    std::mem::take(&mut *level.rides.borrow_mut()),
+                ))
+            })
         };
         let (created, rides) = if let Some(cart) = cart {
             self.with_held_entity_read(cart, plan)
@@ -211,17 +212,24 @@ impl crate::game::ServerGame<'_> {
             let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
             let mut try_one = |game: &Self| {
                 let view = crate::game::server_side::ServerAtRef { g: game, lp: &*lp };
-                let mut level = view.natural_level();
-                level.spawner = source;
-                level.spawner_active = Some(active);
-                let mut spawn = |l: &super::natural_spawning::GameLevel,
-                                 _: &mut LevelRandom,
-                                 r: &SpawnerSpawn| {
-                    l.game.plan_spawner_entity(lp, l, r, attempt)
-                };
-                let outcome =
-                    spawner.server_attempt(&level, &mut random, pos, data, &mut spawn, &mut events);
-                (outcome, level.take_accepted_spawner_entity())
+                view.with_natural_level(|level| {
+                    level.spawner = source;
+                    level.spawner_active = Some(active);
+                    let mut spawn = |l: &super::natural_spawning::GameLevel,
+                                     _: &mut LevelRandom,
+                                     r: &SpawnerSpawn| {
+                        l.game.plan_spawner_entity(lp, l, r, attempt)
+                    };
+                    let outcome = spawner.server_attempt(
+                        level,
+                        &mut random,
+                        pos,
+                        data,
+                        &mut spawn,
+                        &mut events,
+                    );
+                    (outcome, level.take_accepted_spawner_entity())
+                })
             };
             let (outcome, accepted) = if let Some(cart) = cart {
                 self.with_held_entity_read(cart, try_one)

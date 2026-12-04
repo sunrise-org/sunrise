@@ -148,35 +148,41 @@ impl ServerGame<'_> {
         rules: &mut LegacyRandom,
     ) -> Option<[i32; 3]> {
         let view = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
-        let level = view.natural_level();
-        let (width, height) = (kind.width as f32, kind.height as f32);
-        for _ in 0..ATTEMPTS {
-            let [x, y, z] = from.map(|v| v + offset(own));
-            if !spawn_rules::is_spawn_position_ok(&kind.id, kind.species, &level, x, y, z)
-                || !spawn_rules::check_spawn_rules(
-                    kind.into(),
-                    &level,
-                    Reason::Reinforcement,
-                    rules,
-                    [x, y, z],
-                )
-            {
-                continue;
+        view.with_natural_level(|level| {
+            let (width, height) = (kind.width as f32, kind.height as f32);
+            for _ in 0..ATTEMPTS {
+                let [x, y, z] = from.map(|v| v + offset(own));
+                if !spawn_rules::is_spawn_position_ok(&kind.id, kind.species, level, x, y, z)
+                    || !spawn_rules::check_spawn_rules(
+                        kind.into(),
+                        level,
+                        Reason::Reinforcement,
+                        rules,
+                        [x, y, z],
+                    )
+                {
+                    continue;
+                }
+                // setPos(x, y, z): the box is centred on the block's corner.
+                let bounds = spawn_selection::spawn_box(
+                    f64::from(x),
+                    f64::from(y),
+                    f64::from(z),
+                    width,
+                    height,
+                );
+                // Drowned.canSpawnInLiquids.
+                let wet_ok = kind.species == Species::Drowned
+                    || !spawn_selection::contains_any_liquid(level, bounds);
+                if !level.alive_player_near(f64::from(x), f64::from(y), f64::from(z), 7.0)
+                    && level.unobstructed(bounds)
+                    && level.no_collision(bounds)
+                    && wet_ok
+                {
+                    return Some([x, y, z]);
+                }
             }
-            // setPos(x, y, z): the box is centred on the block's corner.
-            let bounds =
-                spawn_selection::spawn_box(f64::from(x), f64::from(y), f64::from(z), width, height);
-            // Drowned.canSpawnInLiquids.
-            let wet_ok = kind.species == Species::Drowned
-                || !spawn_selection::contains_any_liquid(&level, bounds);
-            if !level.alive_player_near(f64::from(x), f64::from(y), f64::from(z), 7.0)
-                && level.unobstructed(bounds)
-                && level.no_collision(bounds)
-                && wet_ok
-            {
-                return Some([x, y, z]);
-            }
-        }
-        None
+            None
+        })
     }
 }

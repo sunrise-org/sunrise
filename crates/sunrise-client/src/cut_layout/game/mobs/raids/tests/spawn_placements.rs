@@ -181,9 +181,7 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                             g: &*game,
                             lp: &*lp
                         }
-                        .natural_level()
-                        .mob_type("minecraft:arrow")
-                        .is_none()
+                        .with_natural_level(|level| level.mob_type("minecraft:arrow").is_none())
                     );
                     game.set_difficulty_forced(lp, 2);
                     game.level_data.game_time = 1;
@@ -320,16 +318,17 @@ fn placement_listener_draws_after_the_registered_predicate_on_the_callers_stream
                         g: &*game,
                         lp: &*lp,
                     };
-                    let level = at.natural_level();
-                    let zombie = level.mob_type("minecraft:zombie").unwrap();
                     let mut random = LegacyRandom::new(7);
-                    assert!(!check_spawn_rules(
-                        zombie.into(),
-                        &level,
-                        SpawnReason::Natural,
-                        &mut random,
-                        [0, 64, 0]
-                    ));
+                    at.with_natural_level(|level| {
+                        let zombie = level.mob_type("minecraft:zombie").unwrap();
+                        assert!(!check_spawn_rules(
+                            zombie.into(),
+                            level,
+                            SpawnReason::Natural,
+                            &mut random,
+                            [0, 64, 0]
+                        ));
+                    });
                     // The first four nextInt() values of Java's Random(7), in order.
                     assert_eq!(
                         *draws.lock().unwrap(),

@@ -177,19 +177,20 @@ pub(crate) mod tests {
                 g: &*game,
                 lp: &*lp,
             };
-            let level = view.natural_level();
-            for x in 0..16 {
-                for z in 0..16 {
-                    for y in [1, 2, 3, 254, 255] {
-                        let list = spawn_selection::mobs_at(&level, Category::Monster, x, y, z);
-                        let types: Vec<&str> = list.iter().map(|e| e.entity.as_str()).collect();
-                        assert_eq!(types, ["minecraft:enderman"], "at {x} {y} {z}");
+            view.with_natural_level(|level| {
+                for x in 0..16 {
+                    for z in 0..16 {
+                        for y in [1, 2, 3, 254, 255] {
+                            let list = spawn_selection::mobs_at(level, Category::Monster, x, y, z);
+                            let types: Vec<&str> = list.iter().map(|e| e.entity.as_str()).collect();
+                            assert_eq!(types, ["minecraft:enderman"], "at {x} {y} {z}");
+                        }
                     }
                 }
-            }
-            assert_eq!((level.min_y(), level.max_y()), (0, 255));
-            assert_eq!(level.heightmap(Heightmap::WorldSurface, 3, 3), 0);
-            assert_eq!(level.heightmap(Heightmap::MotionBlocking, 3, 3), 0);
+                assert_eq!((level.min_y(), level.max_y()), (0, 255));
+                assert_eq!(level.heightmap(Heightmap::WorldSurface, 3, 3), 0);
+                assert_eq!(level.heightmap(Heightmap::MotionBlocking, 3, 3), 0);
+            });
         });
     }
     #[test]
@@ -211,16 +212,14 @@ pub(crate) mod tests {
                         g: &*game,
                         lp: &*lp
                     }
-                    .natural_level()
-                    .can_spawn_in_chunk(0, 0)
+                    .with_natural_level(|level| level.can_spawn_in_chunk(0, 0))
                 );
                 assert!(
                     !sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp
                     }
-                    .natural_level()
-                    .can_spawn_in_chunk(1, 0)
+                    .with_natural_level(|level| level.can_spawn_in_chunk(1, 0))
                 ); // unloaded
                 lp.common.lv.border.set_size(15.5).unwrap();
                 assert!(
@@ -228,24 +227,21 @@ pub(crate) mod tests {
                         g: &*game,
                         lp: &*lp
                     }
-                    .natural_level()
-                    .can_spawn_in_chunk(0, 0)
+                    .with_natural_level(|level| level.can_spawn_in_chunk(0, 0))
                 ); // partial
                 assert!(
                     sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp
                     }
-                    .natural_level()
-                    .within_world_border(1, 1)
+                    .with_natural_level(|level| level.within_world_border(1, 1))
                 );
                 assert!(
                     !sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp
                     }
-                    .natural_level()
-                    .within_world_border(0, 0)
+                    .with_natural_level(|level| level.within_world_border(0, 0))
                 );
                 game.with_level(lp, |_, level, _| {
                     assert!(level.within_world_border(BlockPos::new(1, 64, 1)));
@@ -257,8 +253,7 @@ pub(crate) mod tests {
                         g: &*game,
                         lp: &*lp
                     }
-                    .natural_level()
-                    .can_spawn_in_chunk(0, 0)
+                    .with_natural_level(|level| level.can_spawn_in_chunk(0, 0))
                 );
                 assert!(
                     sunrise_gameplay::game::server_side::ServerAtRef {

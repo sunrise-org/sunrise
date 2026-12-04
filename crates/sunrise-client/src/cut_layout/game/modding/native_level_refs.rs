@@ -3213,10 +3213,11 @@ mod tests {
                     g: &*game,
                     lp: &*lp,
                 };
-                let natural = at.natural_level();
-                let mut state = SpawnState::new(&natural, 1, players, &[], |_, _| true);
-                assert!(!state.can_spawn_local(Category::Monster, 8, 8));
-                assert!(state.can_spawn_local(Category::Monster, 0, 0));
+                at.with_natural_level(|natural| {
+                    let mut state = SpawnState::new(natural, 1, players, &[], |_, _| true);
+                    assert!(!state.can_spawn_local(Category::Monster, 8, 8));
+                    assert!(state.can_spawn_local(Category::Monster, 0, 0));
+                });
             });
         });
     }

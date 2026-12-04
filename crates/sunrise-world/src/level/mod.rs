@@ -2156,6 +2156,16 @@ impl Behaviours {
     ) {
         self.sim(level, ticks).entity_inside(pos);
     }
+    /// Like [`Self::entity_inside`] when the block's current `state` has already been read.
+    pub fn entity_inside_state<L: LevelAccess + ?Sized>(
+        &self,
+        level: &mut L,
+        ticks: &mut Ticks,
+        pos: BlockPos,
+        state: BlockStateId,
+    ) {
+        self.sim(level, ticks).entity_inside_state(pos, state);
+    }
     /// Whether [`Self::entity_inside`] may do anything at a block of `state`:
     /// the entity-sensing blocks' classes it looks for. At any other block it
     /// only reads the state.
@@ -2653,6 +2663,86 @@ mod liquid_container_tests {
                 .kind()
                 .same_family(FluidKind::Water)
         );
+    }
+}
+
+#[cfg(test)]
+mod entity_inside_state_tests {
+    use super::{tests::TestLevel, *};
+
+    struct SensingLevel {
+        base: TestLevel,
+        count: usize,
+    }
+
+    impl BlockEntityNeighbors for SensingLevel {}
+
+    impl LevelAccess for SensingLevel {
+        fn block_state(&self, pos: BlockPos) -> BlockStateId {
+            self.base.block_state(pos)
+        }
+        fn set_raw(&mut self, pos: BlockPos, state: BlockStateId) -> Option<BlockStateId> {
+            self.base.set_raw(pos, state)
+        }
+        fn is_loaded(&self, pos: BlockPos) -> bool {
+            self.base.is_loaded(pos)
+        }
+        fn random(&mut self) -> &mut LegacyRandom {
+            self.base.random()
+        }
+        fn game_time(&self) -> i64 {
+            self.base.game_time()
+        }
+        fn count_entities(&self, _area: Aabb, _query: EntityQuery) -> usize {
+            self.count
+        }
+        fn emit(&mut self, event: LevelEvent) {
+            self.base.emit(event);
+        }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn entity_inside_state_matches_entity_inside_for_sensing_blocks() {
+        let fixture = tests::fixture();
+        let b = &fixture.behaviours;
+        let state = |name| fixture.registry.default_state(name).unwrap();
+        let at = BlockPos::new(0, 64, 0);
+        let below = BlockPos::new(0, 63, 0);
+        let stone = state("minecraft:stone");
+        assert!(!b.senses_entities(stone));
+        for block in [
+            "minecraft:oak_pressure_plate",
+            "minecraft:detector_rail",
+            "minecraft:oak_button",
+            "minecraft:tripwire",
+        ] {
+            let block_state = state(block);
+            assert!(b.senses_entities(block_state), "{block}");
+            let mut dense = SensingLevel {
+                base: TestLevel::new(b),
+                count: 1,
+            };
+            let mut sparse = SensingLevel {
+                base: TestLevel::new(b),
+                count: 1,
+            };
+            for level in [&mut dense, &mut sparse] {
+                level.set_raw(below, stone);
+                level.set_raw(at, block_state);
+            }
+            let mut dense_ticks = Ticks::default();
+            let mut sparse_ticks = Ticks::default();
+            b.entity_inside(&mut dense, &mut dense_ticks, at);
+            b.entity_inside_state(&mut sparse, &mut sparse_ticks, at, block_state);
+            assert_eq!(dense.block_state(at), sparse.block_state(at), "{block}");
+            assert_eq!(dense.base.events, sparse.base.events, "{block}");
+            assert_eq!(
+                dense_ticks.has_block_tick(at, b.block(block_state)),
+                sparse_ticks.has_block_tick(at, b.block(block_state)),
+                "{block}"
+            );
+        }
     }
 }
 

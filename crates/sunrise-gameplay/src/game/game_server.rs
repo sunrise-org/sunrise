@@ -2528,173 +2528,155 @@ impl crate::game::ServerGame<'_> {
             changed
         })
     }
+}
+
+/// Which snapshot inputs [`crate::game::ServerGame::with_level_access_mode`] populates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum LevelAccessMode {
+    Full,
+    PlacementPreview,
+    ScheduledControl,
+}
+
+impl crate::game::ServerGame<'_> {
+    /// Run vanilla block behaviour under `mode`, keeping stateful table priming and effect drains.
+    pub(in crate::game) fn with_level_mode<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mode: LevelAccessMode,
+        f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
+    ) -> R {
+        self.ensure_stateful_entity_table(lp);
+        let result = self.with_level_access_mode(lp, mode, f);
+        self.server_after_with_level(lp);
+        result
+    }
+
     pub(in crate::game) fn with_level_access<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         placement_preview: bool,
         f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
     ) -> R {
+        let mode = if placement_preview {
+            LevelAccessMode::PlacementPreview
+        } else {
+            LevelAccessMode::Full
+        };
+        self.with_level_access_mode(lp, mode, f)
+    }
+
+    pub(in crate::game) fn with_level_access_mode<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mode: LevelAccessMode,
+        f: impl FnOnce(&Behaviours, &mut GameLevel<'_>, &mut Ticks) -> R,
+    ) -> R {
         let darken = self.sky_darken(lp);
         let (rain, thunder) = self.weather_levels(lp, 1.0);
-        let (
-            player_box,
-            player_collision,
-            cart_boxes,
-            arrow_boxes,
-            guest_boxes,
-            building_player_boxes,
-            fire_players,
-            trigger_hooks,
-            trigger_extras,
-            open_containers,
-            golem_chests,
-        ) = if placement_preview {
-            Default::default()
-        } else {
-            // Spectators ignore block triggers (Entity.isIgnoringBlockTriggers).
-            let spectator = self.common.spectator(&lp.common);
-            let player_box = lp
-                .common
-                .pl
-                .player
-                .as_ref()
-                .filter(|_| !spectator)
-                .map(|p| {
-                    let w = f64::from(p.dimensions.width) / 2.0;
-                    (
-                        [p.position.x - w, p.position.y, p.position.z - w],
-                        [
-                            p.position.x + w,
-                            p.position.y + f64::from(p.dimensions.height),
-                            p.position.z + w,
-                        ],
-                    )
-                });
-            let player_collision = lp
-                .common
-                .pl
-                .player
-                .as_ref()
-                .filter(|_| !spectator)
-                .map(|p| {
-                    let main_hand = lp
-                        .common
+        let mut scratch = std::mem::take(&mut self.server.level_access_scratch);
+        scratch.clear();
+        let (player_box, player_collision, has_building_boxes) = match mode {
+            LevelAccessMode::PlacementPreview | LevelAccessMode::ScheduledControl => {
+                (None, None, false)
+            }
+            LevelAccessMode::Full => {
+                // Spectators ignore block triggers (Entity.isIgnoringBlockTriggers).
+                let spectator = self.common.spectator(&lp.common);
+                let player_box = lp
+                    .common
+                    .pl
+                    .player
+                    .as_ref()
+                    .filter(|_| !spectator)
+                    .map(|p| {
+                        let w = f64::from(p.dimensions.width) / 2.0;
+                        (
+                            [p.position.x - w, p.position.y, p.position.z - w],
+                            [
+                                p.position.x + w,
+                                p.position.y + f64::from(p.dimensions.height),
+                                p.position.z + w,
+                            ],
+                        )
+                    });
+                let player_collision =
+                    lp.common
                         .pl
-                        .inventory
-                        .get(lp.common.pl.selected)
-                        .and_then(Option::as_ref);
-                    PlayerCollision {
-                        y: p.position.y,
-                        descending: p.velocity.y < 0.0,
-                        fall_distance: p.fall_distance,
-                        main_hand_item: main_hand.map_or_else(
-                            || Arc::from("minecraft:air"),
-                            |stack| Arc::clone(&stack.item),
-                        ),
-                        main_hand_count: main_hand.map_or(0, |stack| stack.count as i32),
-                        leather_boots: worn_boots::leather_boots(&lp.common.pl.armor),
-                    }
-                });
-            let cart_boxes = lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .map(|c| {
-                    let p = c.core.position;
-                    (
-                        [p.x - 0.49, p.y, p.z - 0.49],
-                        [p.x + 0.49, p.y + 0.7, p.z + 0.49],
-                    )
-                })
-                .collect();
-            let arrow_boxes = lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .filter(|p| p.arrow.is_some())
-                .map(|p| p.core.position)
-                .chain(
+                        .player
+                        .as_ref()
+                        .filter(|_| !spectator)
+                        .map(|p| {
+                            let main_hand = lp
+                                .common
+                                .pl
+                                .inventory
+                                .get(lp.common.pl.selected)
+                                .and_then(Option::as_ref);
+                            PlayerCollision {
+                                y: p.position.y,
+                                descending: p.velocity.y < 0.0,
+                                fall_distance: p.fall_distance,
+                                main_hand_item: main_hand.map_or_else(
+                                    || Arc::clone(&sunrise_gameplay_common::game::AIR_ITEM),
+                                    |stack| Arc::clone(&stack.item),
+                                ),
+                                main_hand_count: main_hand.map_or(0, |stack| stack.count as i32),
+                                leather_boots: worn_boots::leather_boots(&lp.common.pl.armor),
+                            }
+                        });
+                scratch
+                    .cart_boxes
+                    .extend(lp.common.lv.entities.carts.iter().map(|c| {
+                        let p = c.core.position;
+                        (
+                            [p.x - 0.49, p.y, p.z - 0.49],
+                            [p.x + 0.49, p.y + 0.7, p.z + 0.49],
+                        )
+                    }));
+                scratch.arrow_boxes.extend(
                     lp.common
                         .lv
                         .entities
-                        .tridents
+                        .projectiles
                         .iter()
-                        .map(|t| t.core.position),
-                )
-                .map(|at| {
-                    let b = sunrise_sim::entities::arrows::arrow_bounds(at);
-                    (b.min_position().components(), b.max_position().components())
-                })
-                .collect();
-            let guest_boxes = self.lan_block_trigger_boxes(lp);
-            let building_player_boxes = self.server.players.actor_conn().is_some().then(|| {
-                self.building_boxes(lp.common.lv.dim())
-                    .map(|b| (b.min_position().components(), b.max_position().components()))
-                    .collect::<Vec<_>>()
-            });
-            let records = crate::game::server_side::players::ServerPlayersRef::new(
-                &self.server.players,
-                &lp.common.pl,
-                &lp.pl,
-            );
-            let fire_players: Vec<[f64; 3]> = lp
-                .common
-                .pl
-                .player
-                .iter()
-                .filter(|_| !spectator)
-                .map(|p| [p.position.x, p.position.y, p.position.z])
-                .chain(self.server.lan.iter().flat_map(|h| {
-                    let hub_level = lp.lv.hub_level();
-                    h.hub
-                        .guests
-                        .simulation_iter()
-                        .filter(move |g| h.hub.here(hub_level, g))
-                        .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-                        .filter(|g| !g.spectator())
-                        .map(|g| g.position())
-                }))
-                .collect();
-            let mut trigger_hooks: Vec<(Aabb, bool)> = lp
-                .common
-                .pl
-                .hook
-                .iter()
-                .map(|h| (h.bounds(), h.applies_block_effects()))
-                .collect();
-            self.lan_hook_triggers(lp, &mut trigger_hooks);
-            // EntityType.LIGHTNING_BOLT: 0 x 0.
-            let trigger_extras: Vec<Aabb> = lp
-                .common
-                .lv
-                .entities
-                .bolts
-                .iter()
-                .map(|b| {
-                    let at = Vec3::new(b.at[0], b.at[1], b.at[2]);
-                    Aabb::new(at, at)
-                })
-                .collect();
-            // `ContainerOpenersCounter.getEntitiesWithContainerOpen`: the players
-            // whose menu still holds a container of the block at a position. A
-            // double chest answers for both halves (`ChestBlockEntity$1` takes a
-            // `CompoundContainer`), and a spectator's menu counts for nothing.
-            let mut open_containers: Vec<(i32, i32, i32)> = Vec::new();
-            for key in lp
-                .common
-                .pl
-                .container
-                .into_iter()
-                .filter(|_| !spectator)
-                .chain(
-                    self.server
-                        .lan
+                        .filter(|p| p.arrow.is_some())
+                        .map(|p| p.core.position)
+                        .chain(
+                            lp.common
+                                .lv
+                                .entities
+                                .tridents
+                                .iter()
+                                .map(|t| t.core.position),
+                        )
+                        .map(|at| {
+                            let b = sunrise_sim::entities::arrows::arrow_bounds(at);
+                            (b.min_position().components(), b.max_position().components())
+                        }),
+                );
+                self.lan_block_trigger_boxes_into(lp, &mut scratch.guest_boxes);
+                let has_building_boxes = self.server.players.actor_conn().is_some();
+                if has_building_boxes {
+                    scratch.building_player_boxes.extend(
+                        self.building_boxes(lp.common.lv.dim()).map(|b| {
+                            (b.min_position().components(), b.max_position().components())
+                        }),
+                    );
+                }
+                let records = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                scratch.fire_players.extend(
+                    lp.common
+                        .pl
+                        .player
                         .iter()
-                        .flat_map(|h| {
+                        .filter(|_| !spectator)
+                        .map(|p| [p.position.x, p.position.y, p.position.z])
+                        .chain(self.server.lan.iter().flat_map(|h| {
                             let hub_level = lp.lv.hub_level();
                             h.hub
                                 .guests
@@ -2702,113 +2684,139 @@ impl crate::game::ServerGame<'_> {
                                 .filter(move |g| h.hub.here(hub_level, g))
                                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
                                 .filter(|g| !g.spectator())
-                        })
-                        .filter_map(|g| g.menu.as_ref().and_then(|m| m.pos)),
-                )
-            {
-                open_containers.push(key);
-                if let Some(other) = self.common.chest_other_half(&lp.common, key) {
-                    open_containers.push(other);
+                                .map(|g| g.position())
+                        })),
+                );
+                scratch.trigger_hooks.extend(
+                    lp.common
+                        .pl
+                        .hook
+                        .iter()
+                        .map(|h| (h.bounds(), h.applies_block_effects())),
+                );
+                self.lan_hook_triggers(lp, &mut scratch.trigger_hooks);
+                // EntityType.LIGHTNING_BOLT: 0 x 0.
+                scratch
+                    .trigger_extras
+                    .extend(lp.common.lv.entities.bolts.iter().map(|b| {
+                        let at = Vec3::new(b.at[0], b.at[1], b.at[2]);
+                        Aabb::new(at, at)
+                    }));
+                // ContainerOpenersCounter: local and guest open menus plus double-chest halves.
+                for key in lp
+                    .common
+                    .pl
+                    .container
+                    .into_iter()
+                    .filter(|_| !spectator)
+                    .chain(
+                        self.server
+                            .lan
+                            .iter()
+                            .flat_map(|h| {
+                                let hub_level = lp.lv.hub_level();
+                                h.hub
+                                    .guests
+                                    .simulation_iter()
+                                    .filter(move |g| h.hub.here(hub_level, g))
+                                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+                                    .filter(|g| !g.spectator())
+                            })
+                            .filter_map(|g| g.menu.as_ref().and_then(|m| m.pos)),
+                    )
+                {
+                    scratch.open_containers.push(key);
+                    if let Some(other) = self.common.chest_other_half(&lp.common, key) {
+                        scratch.open_containers.push(other);
+                    }
                 }
+                // CopperGolem.hasContainerOpen: the chest a golem opened, and its other half.
+                for &key in lp.common.lv.world.chest_openers.keys() {
+                    scratch.golem_chests.push(key);
+                    scratch
+                        .golem_chests
+                        .extend(self.common.chest_other_half(&lp.common, key));
+                }
+                (player_box, player_collision, has_building_boxes)
             }
-            // CopperGolem.hasContainerOpen: the chest a golem opened, and its other half.
-            let mut golem_chests: Vec<(i32, i32, i32)> = Vec::new();
-            for &key in lp.common.lv.world.chest_openers.keys() {
-                golem_chests.push(key);
-                golem_chests.extend(self.common.chest_other_half(&lp.common, key));
-            }
-            (
-                player_box,
-                player_collision,
-                cart_boxes,
-                arrow_boxes,
-                guest_boxes,
-                building_player_boxes,
-                fire_players,
-                trigger_hooks,
-                trigger_extras,
-                open_containers,
-                golem_chests,
-            )
         };
-        let dimension = lp.common.lv.dim().level();
-        let rules = self.common.level_rules();
-        let native_authoritative = self.native_authoritative();
-        let liquid_transaction_open = self.has_open_transaction();
-        let environment = Self::level_environment(
-            None,
-            &self.common.res,
-            lp.common.lv.dim().id(),
-            &self.dimension_type(lp).id,
-        );
-        let other_entities = entity::entity_lists_of!(lp.common, without_carts);
-        let loot_clocks = self.common.loot_clock_ticks(&lp.common);
-        let tags_ready =
-            sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(self).is_some();
-        let items = server_world_items!(self);
-        let tag_items = tags_ready.then_some(items);
-        let level_dim = lp.common.lv.dim();
-        let day_time = self.common.day_time(&lp.common.lv);
-        let mut level = GameLevel {
-            cake_probe: false,
-            cake_requested: std::cell::Cell::new(false),
-            cake_answer: None,
-            api_level: if native_authoritative {
-                self.level(lp, level_dim.id())
-            } else {
-                self.native_client_level()
-            },
-            part_state_index: self.common.attachment_indexes.get(&lp.common.lv.dim()),
-            attachment_query_scopes: &self.common.transactions.attachment_query_scopes,
-            attachment_decode_context: self.attachment_codec_context(lp),
-            command_block_transition: None,
-            positions: piston_carry_common::PositionState {
-                gateways: &mut lp.lv.anims.gateway_servers,
-                hoppers: &mut lp.lv.hoppers,
-            },
-            border: lp.common.lv.border.geometry(),
-            redstone_experiments: self
-                .common
-                .level
-                .enabled_features
-                .iter()
-                .any(|feature| feature == "minecraft:redstone_experiments"),
-            cart_boxes,
-            item_frames: &lp.common.lv.entities.item_frames,
-            carts: &mut lp.common.lv.entities.carts,
-            arrow_boxes,
-            other_entities,
-            crystals: &lp.common.lv.entities.crystals,
-            trigger_hooks,
-            trigger_extras,
-            world: &mut lp.common.lv.world,
-            facts: self.common.res.facts(),
-            tables: native_block_tables::BlockTables::new(&self.common.res, &self.common.pack)
-                .with_side_tables(
-                    sunrise_gameplay_common::game::level_suffocation_of(
-                        self.server.world_tables.0.as_ref(),
-                        &self.common.res,
-                    ),
-                    items,
-                )
-                .with_tag_items(tag_items),
-            collision: self.common.collision,
-            events: &mut lp.common.lv.level_events,
-            dimension,
-            darken,
-            environment,
-            raining: rain > 0.2,
-            thundering: thunder > 0.9,
-            game_time: self.common.level_data.game_time,
-            day_time,
-            sculk_watched: &self.common.level_data.sculk_watched,
-            enabled_features: self.common.level.enabled_features.as_arc(),
-            player_box,
-            guest_boxes,
-            building_player_boxes,
-            player_collision,
-            biomes: world_biomes!(self.common),
-            biome_keys: (self.server.serving.is_some() || self.common.options.dedicated.is_some())
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let dimension = lp.common.lv.dim().level();
+            let rules = self.common.level_rules();
+            let native_authoritative = self.native_authoritative();
+            let liquid_transaction_open = self.has_open_transaction();
+            let environment = Self::level_environment(
+                None,
+                &self.common.res,
+                lp.common.lv.dim().id(),
+                &self.dimension_type(lp).id,
+            );
+            let other_entities = entity::entity_lists_of!(lp.common, without_carts);
+            let loot_clocks = self.common.loot_clock_ticks(&lp.common);
+            let tags_ready =
+                sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(self)
+                    .is_some();
+            let items = server_world_items!(self);
+            let tag_items = tags_ready.then_some(items);
+            let level_dim = lp.common.lv.dim();
+            let day_time = self.common.day_time(&lp.common.lv);
+            let mut level = GameLevel {
+                cake_probe: false,
+                cake_requested: std::cell::Cell::new(false),
+                cake_answer: None,
+                api_level: if native_authoritative {
+                    self.level(lp, level_dim.id())
+                } else {
+                    self.native_client_level()
+                },
+                part_state_index: self.common.attachment_indexes.get(&lp.common.lv.dim()),
+                attachment_query_scopes: &self.common.transactions.attachment_query_scopes,
+                attachment_decode_context: self.attachment_codec_context(lp),
+                command_block_transition: None,
+                positions: piston_carry_common::PositionState {
+                    gateways: &mut lp.lv.anims.gateway_servers,
+                    hoppers: &mut lp.lv.hoppers,
+                },
+                border: lp.common.lv.border.geometry(),
+                redstone_experiments: self.common.level.enabled_features.redstone_experiments(),
+                cart_boxes: &scratch.cart_boxes,
+                item_frames: &lp.common.lv.entities.item_frames,
+                carts: &mut lp.common.lv.entities.carts,
+                arrow_boxes: &scratch.arrow_boxes,
+                other_entities,
+                crystals: &lp.common.lv.entities.crystals,
+                trigger_hooks: &scratch.trigger_hooks,
+                trigger_extras: &scratch.trigger_extras,
+                world: &mut lp.common.lv.world,
+                facts: self.common.res.facts(),
+                tables: native_block_tables::BlockTables::new(&self.common.res, &self.common.pack)
+                    .with_side_tables(
+                        sunrise_gameplay_common::game::level_suffocation_of(
+                            self.server.world_tables.0.as_ref(),
+                            &self.common.res,
+                        ),
+                        items,
+                    )
+                    .with_tag_items(tag_items),
+                collision: self.common.collision,
+                events: &mut lp.common.lv.level_events,
+                dimension,
+                darken,
+                environment,
+                raining: rain > 0.2,
+                thundering: thunder > 0.9,
+                game_time: self.common.level_data.game_time,
+                day_time,
+                sculk_watched: &self.common.level_data.sculk_watched,
+                enabled_features: self.common.level.enabled_features.as_arc(),
+                player_box,
+                guest_boxes: sunrise_gameplay_common::game::BoxSlice(&scratch.guest_boxes),
+                building_player_boxes: has_building_boxes
+                    .then_some(scratch.building_player_boxes.as_slice()),
+                player_collision,
+                biomes: world_biomes!(self.common),
+                biome_keys: (self.server.serving.is_some()
+                    || self.common.options.dedicated.is_some())
                 .then(|| {
                     self.server
                         .world_tables
@@ -2817,61 +2825,68 @@ impl crate::game::ServerGame<'_> {
                         .map(|t| &*t.data_maps.biome_keys)
                 })
                 .flatten(),
-            biome_zoom: lp.lv.streaming.biome_zoom,
-            seed: self.common.level.seed,
-            behaviours: self.common.res.behaviours(),
-            items,
-            recipes: server_world_recipes!(self),
-            loot: self.server.server_loot.0.get(),
-            loot_storage: self.common.score.storage.snapshot(),
-            loot_clocks,
-            registry: self.common.pack.assets.registry,
-            block_registries: &self.common.pack.block_registries,
-            rules,
-            difficulty: i32::from(self.common.ui.difficulty),
-            fire_players,
-            rand_sequences: &mut self.server.rand_sequences,
-            pending: &mut self.common.pending,
-            spill: &mut self.server.spill.0,
-            tickets: lp.lv.chunk_ticking.tickets.levels(),
-            random_tick_sections: &mut lp.lv.chunk_ticking.random_tick_sections,
-            lid_openers: &mut lp.lv.lid_openers,
-            open_containers: &open_containers,
-            golem_chests: &golem_chests,
-            client_side: false,
-            native_authoritative,
-            native_player: self.server.players.actor_uuid(),
-            native_player_entity: self.server.players.actor_entity().map(|id| id as i32),
-            liquid_transaction_open,
-            debug: self.server.world_debug,
-            native_sounds: &mut self.server.pending_native_sounds,
-            loop_context: &self.common.loop_context,
-            side: server_game_side!(lp; self; level_dim),
-            native_particles: &mut self.server.pending_particles,
-            sound_seeds: self.server.lan.as_ref().map(|host| &host.hub),
-            drop_tool: None,
-            drop_entity: None,
-            interacting: None,
-            interacting_tool: None,
-            location: location_world::LocationRefs {
-                dimension: level_dim.id(),
-                end: &lp.common.lv.end,
-                tags: advancements_common::TagSources {
-                    pack_tags: self.server.world_tables.0.as_ref().map(|t| &*t.pack_tags),
-                    items: server_world_items!(self),
-                    mob_data: self.common.res.mob_data(),
-                    damage: &self.common.health_resources.damage,
-                    resources: &self.common.options.resources,
+                biome_zoom: lp.lv.streaming.biome_zoom,
+                seed: self.common.level.seed,
+                behaviours: self.common.res.behaviours(),
+                items,
+                recipes: server_world_recipes!(self),
+                loot: self.server.server_loot.0.get(),
+                loot_storage: self.common.score.storage.snapshot(),
+                loot_clocks,
+                registry: self.common.pack.assets.registry,
+                block_registries: &self.common.pack.block_registries,
+                rules,
+                difficulty: i32::from(self.common.ui.difficulty),
+                fire_players: &scratch.fire_players,
+                rand_sequences: &mut self.server.rand_sequences,
+                pending: &mut self.common.pending,
+                spill: &mut self.server.spill.0,
+                tickets: lp.lv.chunk_ticking.tickets.levels(),
+                random_tick_sections: &mut lp.lv.chunk_ticking.random_tick_sections,
+                lid_openers: &mut lp.lv.lid_openers,
+                open_containers: &scratch.open_containers,
+                golem_chests: &scratch.golem_chests,
+                client_side: false,
+                native_authoritative,
+                native_player: self.server.players.actor_uuid(),
+                native_player_entity: self.server.players.actor_entity().map(|id| id as i32),
+                liquid_transaction_open,
+                debug: self.server.world_debug,
+                native_sounds: &mut self.server.pending_native_sounds,
+                loop_context: &self.common.loop_context,
+                side: server_game_side!(lp; self; level_dim),
+                native_particles: &mut self.server.pending_particles,
+                sound_seeds: self.server.lan.as_ref().map(|host| &host.hub),
+                drop_tool: None,
+                drop_entity: None,
+                interacting: None,
+                interacting_tool: None,
+                location: location_world::LocationRefs {
+                    dimension: level_dim.id(),
+                    end: &lp.common.lv.end,
+                    tags: advancements_common::TagSources {
+                        pack_tags: self.server.world_tables.0.as_ref().map(|t| &*t.pack_tags),
+                        items: server_world_items!(self),
+                        mob_data: self.common.res.mob_data(),
+                        damage: &self.common.health_resources.damage,
+                        resources: &self.common.options.resources,
+                    },
                 },
-            },
-            drop_breaker_at: None,
-            drop_into: None,
-        };
-        f(
-            self.common.res.behaviours(),
-            &mut level,
-            &mut lp.common.lv.block_ticks,
-        )
+                drop_breaker_at: None,
+                drop_into: None,
+            };
+            f(
+                self.common.res.behaviours(),
+                &mut level,
+                &mut lp.common.lv.block_ticks,
+            )
+        }));
+        scratch.clear();
+        self.server.level_access_scratch = scratch;
+        match out {
+            Ok(result) => result,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
 }
 
@@ -2897,3 +2912,128 @@ use sunrise_gameplay_common::game::powder_snow::FilledResultGameExt as _;
 
 use sunrise_gameplay_common::game::end_common::EndGameExt as _;
 use sunrise_gameplay_common::game::tool_modification::ToolModificationGameExt1 as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq)]
+    struct LevelSnapshot {
+        player_box: Option<([f64; 3], [f64; 3])>,
+        main_hand_air_shared: Option<bool>,
+        cart_boxes: Vec<([f64; 3], [f64; 3])>,
+        arrow_boxes: Vec<([f64; 3], [f64; 3])>,
+        guest_boxes: Vec<([f64; 3], [f64; 3])>,
+        building_player_boxes: Option<Vec<([f64; 3], [f64; 3])>>,
+        fire_players: Vec<[f64; 3]>,
+        trigger_hooks: Vec<(Aabb, bool)>,
+        trigger_extras: Vec<Aabb>,
+        open_containers: Vec<(i32, i32, i32)>,
+        golem_chests: Vec<(i32, i32, i32)>,
+        redstone_experiments: bool,
+    }
+
+    fn capture(level: &GameLevel<'_>) -> LevelSnapshot {
+        LevelSnapshot {
+            player_box: level.player_box,
+            main_hand_air_shared: level
+                .player_collision
+                .as_ref()
+                .map(|c| Arc::ptr_eq(&c.main_hand_item, &sunrise_gameplay_common::game::AIR_ITEM)),
+            cart_boxes: level.cart_boxes.to_vec(),
+            arrow_boxes: level.arrow_boxes.to_vec(),
+            guest_boxes: level.guest_boxes.to_vec(),
+            building_player_boxes: level.building_player_boxes.map(<[_]>::to_vec),
+            fire_players: level.fire_players.to_vec(),
+            trigger_hooks: level.trigger_hooks.to_vec(),
+            trigger_extras: level.trigger_extras.to_vec(),
+            open_containers: level.open_containers.to_vec(),
+            golem_chests: level.golem_chests.to_vec(),
+            redstone_experiments: level.redstone_experiments,
+        }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn with_level_mode_matches_fresh_snapshots_and_reuses_scratch() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let pos = Vec3::new(1.5, 64.0, 2.5);
+                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    pos,
+                )));
+                lp.common.pl.container = Some((4, 64, 4));
+                lp.common
+                    .lv
+                    .world
+                    .chest_openers
+                    .insert((6, 64, 6), (1, 0.0));
+                lp.common.lv.entities.carts.push(Minecart::new(
+                    1,
+                    CartKind::Rideable,
+                    Vec3::new(3.5, 64.0, 4.5),
+                ));
+                game.common.level.enabled_features = sunrise_sim::save::FeatureFlagIds::from(vec![
+                    "minecraft:vanilla".to_owned(),
+                    "minecraft:redstone_experiments".to_owned(),
+                ]);
+
+                // Compare a fresh-scratch entry against repeated warm entries in every mode.
+                for mode in [
+                    LevelAccessMode::Full,
+                    LevelAccessMode::PlacementPreview,
+                    LevelAccessMode::ScheduledControl,
+                ] {
+                    game.server.level_access_scratch =
+                        crate::game::server_side::LevelAccessScratch::default();
+                    let fresh = game.with_level_mode(lp, mode, |_, level, _| capture(level));
+                    let warm = game.with_level_mode(lp, mode, |_, level, _| capture(level));
+                    assert_eq!(warm, fresh, "{mode:?}");
+                    assert!(fresh.redstone_experiments);
+                    if mode == LevelAccessMode::Full {
+                        assert_eq!(fresh.main_hand_air_shared, Some(true));
+                        assert_eq!(fresh.cart_boxes.len(), 1);
+                        assert_eq!(fresh.fire_players, vec![[1.5, 64.0, 2.5]]);
+                        assert_eq!(fresh.open_containers, vec![(4, 64, 4)]);
+                        assert_eq!(fresh.golem_chests, vec![(6, 64, 6)]);
+                    } else {
+                        assert!(fresh.player_box.is_none());
+                        assert!(fresh.cart_boxes.is_empty());
+                        assert!(fresh.fire_players.is_empty());
+                        assert!(fresh.open_containers.is_empty());
+                        assert!(fresh.golem_chests.is_empty());
+                    }
+                }
+
+                // Warm up Full mode, then pin zero extra allocations vs ScheduledControl.
+                game.with_level_access_mode(lp, LevelAccessMode::Full, |_, _, _| ());
+                let _ = Arc::clone(&sunrise_gameplay_common::game::AIR_ITEM);
+                let ((), baseline_allocs) = sunrise_threads::allocation_count::measure(|| {
+                    game.with_level_access_mode(lp, LevelAccessMode::ScheduledControl, |_, _, _| ())
+                });
+                let ((), full_allocs) = sunrise_threads::allocation_count::measure(|| {
+                    game.with_level_access_mode(lp, LevelAccessMode::Full, |_, _, _| ())
+                });
+                assert_eq!(full_allocs, baseline_allocs);
+
+                // Unwind inside the closure restores warm scratch cleanly for the next entry.
+                let cap_before = game.server.level_access_scratch.cart_boxes.capacity();
+                assert!(cap_before > 0);
+                let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.with_level_access_mode(lp, LevelAccessMode::Full, |_, _, _| {
+                        panic!("intentional unwind");
+                    });
+                }));
+                assert!(panicked.is_err());
+                assert!(game.server.level_access_scratch.cart_boxes.is_empty());
+                assert!(game.server.level_access_scratch.cart_boxes.capacity() >= cap_before);
+                let after =
+                    game.with_level_mode(lp, LevelAccessMode::Full, |_, level, _| capture(level));
+                assert_eq!(after.cart_boxes.len(), 1);
+            });
+        });
+    }
+}

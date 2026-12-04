@@ -177,7 +177,6 @@ fn spawner_batch(
         g: &*game,
         lp: &*lp,
     };
-    let level = view.natural_level();
     let mut random = Attempts {
         doubles: [0.0, 0.0, 0.0, 0.0, dx, 0.0, 0.0, 0.0].into_iter(),
         heights: 0,
@@ -186,27 +185,33 @@ fn spawner_batch(
     let mut own = LegacyRandom::new(0);
     let mut sequences = Default::default();
     let mut planned = Vec::new();
-    let mut spawn = |l: &GameLevel, _: &mut Attempts, r: &SpawnerSpawn| {
-        assert!(!r.finalize);
-        game.plan_spawner_mob(lp, l, r, None, &mut planned, &mut own, &mut sequences)
-    };
     let mut events = Vec::new();
-    spawner.server_tick(
-        &level,
-        &mut random,
-        [8, 64, z as i32],
-        &mut spawn,
-        &mut events,
-    );
-    assert_eq!(random.doubles.len(), 8 - 4 * random.heights);
-    if installation == "batch" {
-        assert_eq!(random.heights, 2);
-        return (planned.len().to_string(), random.yaws.to_string());
-    }
-    let preview = admission_queries(lp, &level, z);
-    let created = level.spawned.take();
-    let rides = level.rides.take();
-    drop(level);
+    let batch_or_rest = view.with_natural_level(|level| {
+        let mut spawn = |l: &GameLevel, _: &mut Attempts, r: &SpawnerSpawn| {
+            assert!(!r.finalize);
+            game.plan_spawner_mob(lp, l, r, None, &mut planned, &mut own, &mut sequences)
+        };
+        spawner.server_tick(
+            level,
+            &mut random,
+            [8, 64, z as i32],
+            &mut spawn,
+            &mut events,
+        );
+        assert_eq!(random.doubles.len(), 8 - 4 * random.heights);
+        if installation == "batch" {
+            assert_eq!(random.heights, 2);
+            return Err((planned.len().to_string(), random.yaws.to_string()));
+        }
+        let preview = admission_queries(lp, level, z);
+        let created = level.spawned.take();
+        let rides = level.rides.take();
+        Ok((preview, created, rides))
+    });
+    let (preview, created, rides) = match batch_or_rest {
+        Ok(rest) => rest,
+        Err(early) => return early,
+    };
     let mob_start = lp.common.lv.entities.mobs.len();
     let general_start = lp.common.lv.entities.general.rows.len();
     let roots = game.add_planned(lp, planned, created, rides);
@@ -255,15 +260,11 @@ fn spawner_batch(
             _ => {}
         }
     }
-    let actual = admission_queries(
-        lp,
-        &sunrise_gameplay::game::server_side::ServerAtRef {
-            g: &*game,
-            lp: &*lp,
-        }
-        .natural_level(),
-        z,
-    );
+    let actual = sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    }
+    .with_natural_level(|level| admission_queries(lp, level, z));
     (
         format!(
             "{}:{}:{}:{}:{}:{}:{}:{}:{installed}",
@@ -379,70 +380,73 @@ fn spawn_entity_obstruction() {
                             g: &*game,
                             lp: &*lp,
                         };
-                        let level = view.natural_level();
-                        if matches!(installation, "pending" | "pending-riders") {
-                            let (Tag::Compound(mut entity), _) = parse_snbt(data).unwrap() else {
-                                panic!("{name}: expected a compound");
+                        view.with_natural_level(|level| {
+                            if matches!(installation, "pending" | "pending-riders") {
+                                let (Tag::Compound(mut entity), _) = parse_snbt(data).unwrap()
+                                else {
+                                    panic!("{name}: expected a compound");
+                                };
+                                entity.insert("id".into(), Tag::String(id.into()));
+                                let request = SpawnerSpawn {
+                                    entity: &entity,
+                                    id,
+                                    position: at,
+                                    yaw: 0.0,
+                                    finalize: false,
+                                    equipment: None,
+                                    trial: false,
+                                };
+                                game.plan_spawner_mob(
+                                    lp,
+                                    level,
+                                    &request,
+                                    None,
+                                    &mut Vec::new(),
+                                    &mut LegacyRandom::new(0),
+                                    &mut Default::default(),
+                                )
+                                .expect(name);
+                            }
+                            let pig = game.res.mob_types().get("minecraft:pig").unwrap();
+                            // At this offset a pig meets the shulker, but not either zombie.
+                            let x = if installation == "pending-riders" {
+                                8.625
+                            } else {
+                                8.5
                             };
-                            entity.insert("id".into(), Tag::String(id.into()));
-                            let request = SpawnerSpawn {
-                                entity: &entity,
-                                id,
-                                position: at,
-                                yaw: 0.0,
-                                finalize: false,
-                                equipment: None,
-                                trial: false,
-                            };
-                            game.plan_spawner_mob(
-                                lp,
-                                &level,
-                                &request,
-                                None,
-                                &mut Vec::new(),
-                                &mut LegacyRandom::new(0),
-                                &mut Default::default(),
-                            )
-                            .expect(name);
-                        }
-                        let pig = game.res.mob_types().get("minecraft:pig").unwrap();
-                        // At this offset a pig meets the shulker, but not either zombie.
-                        let x = if installation == "pending-riders" {
-                            8.625
-                        } else {
-                            8.5
-                        };
-                        let bounds = spawn_selection::spawn_aabb(
-                            Species::Pig,
-                            x,
-                            64.0,
-                            z,
-                            pig.width as f32,
-                            pig.height as f32,
-                        );
-                        let collision = level.no_collision(bounds);
-                        let obstruction = spawn_selection::spawn_obstruction(
-                            Species::Pig,
-                            &level,
-                            bounds,
-                            true,
-                            8,
-                            64,
-                            z as i32,
-                        );
-                        let finalize = PassLevel::new(lp, &level).no_collision(bounds);
-                        writeln!(output, "{name} obstruction {collision} {obstruction}").unwrap();
-                        if collision != clear.parse::<bool>().unwrap()
-                            || obstruction != unobstructed.parse::<bool>().unwrap()
-                            || finalize != collision
-                        {
-                            failures.push(name);
-                        }
-                        // The lazy grid must give the same answers as the initial scan.
-                        for _ in 0..SCANNED_QUERIES {
-                            assert_eq!(level.no_collision(bounds), collision, "{name}");
-                            assert_eq!(level.unobstructed(bounds), obstruction, "{name}");
-                        }
+                            let bounds = spawn_selection::spawn_aabb(
+                                Species::Pig,
+                                x,
+                                64.0,
+                                z,
+                                pig.width as f32,
+                                pig.height as f32,
+                            );
+                            let collision = level.no_collision(bounds);
+                            let obstruction = spawn_selection::spawn_obstruction(
+                                Species::Pig,
+                                level,
+                                bounds,
+                                true,
+                                8,
+                                64,
+                                z as i32,
+                            );
+                            let finalize = PassLevel::new(lp, level).no_collision(bounds);
+                            writeln!(output, "{name} obstruction {collision} {obstruction}")
+                                .unwrap();
+                            if collision != clear.parse::<bool>().unwrap()
+                                || obstruction != unobstructed.parse::<bool>().unwrap()
+                                || finalize != collision
+                            {
+                                failures.push(name);
+                            }
+                            // The lazy grid must give the same answers as the initial scan.
+                            for _ in 0..SCANNED_QUERIES {
+                                assert_eq!(level.no_collision(bounds), collision, "{name}");
+                                assert_eq!(level.unobstructed(bounds), obstruction, "{name}");
+                            }
+                        });
                     }
                     if let Some(path) = std::env::var_os("SUNRISE_SPAWN_OBSTRUCTION_RECORDING") {
                         std::fs::write(path, output).unwrap();

@@ -594,8 +594,12 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     }
     /// `entityInside` for entity-sensing blocks.
     pub(crate) fn entity_inside(&mut self, pos: BlockPos) {
-        let b = self.b;
         let state = self.state(pos);
+        self.entity_inside_state(pos, state);
+    }
+    /// `entityInside` for entity-sensing blocks when `state` was already read at `pos`.
+    pub(crate) fn entity_inside_state(&mut self, pos: BlockPos, state: BlockStateId) {
+        let b = self.b;
         let data = b.data(state);
         if data.is(Class::BasePressurePlate) {
             let signal = self.plate_signal_for_state(state);

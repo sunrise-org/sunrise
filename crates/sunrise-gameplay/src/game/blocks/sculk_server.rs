@@ -2294,8 +2294,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let bounds = mob.bounds();
         let player_blocks = self
-            .level_players(lp)
-            .iter()
+            .level_players_iter(lp)
             .any(|p| p.alive && !p.spectator && p.bounds.intersects(bounds));
         if player_blocks
             || lp

@@ -283,9 +283,14 @@ impl ServerGame<'_> {
         for_each_entity!(lists, e => {
             met |= !e.is_removed() && e.bounds().intersects(area);
         });
-        met || player
+        if met {
+            return true;
+        }
+        let mut guest_boxes = Vec::new();
+        self.lan_block_trigger_boxes_into(lp, &mut guest_boxes);
+        player
             .into_iter()
-            .chain(self.lan_block_trigger_boxes(lp).into_iter().map(boxed))
+            .chain(guest_boxes.into_iter().map(boxed))
             .chain(
                 lp.common
                     .lv

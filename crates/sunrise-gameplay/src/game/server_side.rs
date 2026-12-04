@@ -1031,6 +1031,34 @@ impl<'g> sunrise_gameplay_common::game::SideAt for ServerAt<'_, 'g> {
     }
 }
 
+/// Reusable per-entry snapshot buffers for [`crate::game::ServerGame::with_level_access_mode`].
+#[derive(Default)]
+pub(in crate::game) struct LevelAccessScratch {
+    pub cart_boxes: Vec<([f64; 3], [f64; 3])>,
+    pub arrow_boxes: Vec<([f64; 3], [f64; 3])>,
+    pub guest_boxes: Vec<([f64; 3], [f64; 3])>,
+    pub building_player_boxes: Vec<([f64; 3], [f64; 3])>,
+    pub fire_players: Vec<[f64; 3]>,
+    pub trigger_hooks: Vec<(Aabb, bool)>,
+    pub trigger_extras: Vec<Aabb>,
+    pub open_containers: Vec<(i32, i32, i32)>,
+    pub golem_chests: Vec<(i32, i32, i32)>,
+}
+
+impl LevelAccessScratch {
+    pub(in crate::game) fn clear(&mut self) {
+        self.cart_boxes.clear();
+        self.arrow_boxes.clear();
+        self.guest_boxes.clear();
+        self.building_player_boxes.clear();
+        self.fire_players.clear();
+        self.trigger_hooks.clear();
+        self.trigger_extras.clear();
+        self.open_containers.clear();
+        self.golem_chests.clear();
+    }
+}
+
 pub struct ServerState {
     /// Wind bursts from a guest's turn, waiting for it to end (game/interface/wind.rs).
     pub(in crate::game::server_side) wind_bursts: Vec<crate::game::wind::Burst>,
@@ -1167,6 +1195,9 @@ pub struct ServerState {
     /// The next enter_dimension call comes from an End portal.
     pub(in crate::game::server_side) end_portal_travel: bool,
     pub(in crate::game::server_side) tick_scratch: TickScratch,
+    pub(in crate::game) level_access_scratch: LevelAccessScratch,
+    pub(in crate::game) search_players: std::cell::Cell<natural_spawning::SearchPlayers>,
+    pub(in crate::game) level_players_scratch: std::cell::Cell<Vec<natural_spawning::LevelPlayer>>,
     pub(in crate::game) menu_publications: HashMap<u32, lan_menus::MenuPublications>,
     /// Negative staged-open identity counter, separate from live protocol IDs.
     pub(in crate::game) staged_menu_open: i32,
@@ -1700,6 +1731,9 @@ impl ServerState {
             level_pass,
             end_portal_travel: false,
             tick_scratch,
+            level_access_scratch: LevelAccessScratch::default(),
+            search_players: std::cell::Cell::default(),
+            level_players_scratch: std::cell::Cell::default(),
             menu_publications,
             staged_menu_open: 0,
             link_scratch,

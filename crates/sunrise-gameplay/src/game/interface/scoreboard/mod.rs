@@ -723,6 +723,17 @@ impl crate::game::ServerGame<'_> {
             .board
             .players_team(self.acting_player_name(lp))
     }
+    /// Shared empty teams when the board has none, or a fresh snapshot otherwise.
+    pub(in crate::game) fn mob_teams_arc(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> std::sync::Arc<sunrise_sim::mobs::Teams<'_>> {
+        if self.common.score.board.teams.is_empty() {
+            sunrise_sim::mobs::Teams::empty_arc()
+        } else {
+            std::sync::Arc::new(self.mob_teams(lp))
+        }
+    }
     /// The teams of the player and of the mobs on one (empty without teams).
     pub(in crate::game) fn mob_teams(
         &self,
@@ -1263,6 +1274,44 @@ pub(in crate::game) mod team_tests {
             rec.changed_scores(20, -5, 0, 0, 0),
             vec![(sb::CRITERIA_AIR, -5)]
         );
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn mob_teams_arc_shares_empty_teams_with_zero_allocs_and_builds_fresh_when_non_empty() {
+        use crate::game::native_entity_refs::tests::with_game;
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                assert!(game.common.score.board.teams.is_empty());
+                let shared = sunrise_sim::mobs::Teams::empty_arc();
+                let (teams, allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.mob_teams_arc(lp));
+                assert_eq!(allocs, 0);
+                assert!(std::sync::Arc::ptr_eq(&teams, &shared));
+                assert!(std::sync::Arc::ptr_eq(
+                    &crate::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    }
+                    .mob_world_base(&[])
+                    .teams,
+                    &shared
+                ));
+
+                // Adding a team switches immediately to a fresh snapshot reflecting the board.
+                let player_name = game.acting_player_name(lp).to_owned();
+                game.common.score.board.add_team("red");
+                game.common.score.board.add_to_team(&player_name, "red");
+                let non_empty = game.mob_teams_arc(lp);
+                assert!(!std::sync::Arc::ptr_eq(&non_empty, &shared));
+                assert_eq!(
+                    non_empty
+                        .of(sunrise_sim::mobs::Who::Player)
+                        .map(|t| t.name.as_str()),
+                    Some("red")
+                );
+            });
+        });
     }
 }
 

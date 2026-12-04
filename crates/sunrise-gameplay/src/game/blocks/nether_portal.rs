@@ -1134,7 +1134,7 @@ impl crate::game::ServerGame<'_> {
             f64::from((pos[0] >> 4) * 16 + 8),
             f64::from((pos[2] >> 4) * 16 + 8),
         ];
-        let close = self.level_players(lp).iter().any(|p| {
+        let close = self.level_players_iter(lp).any(|p| {
             let (dx, dz) = (p.position.x - centre[0], p.position.z - centre[1]);
             !p.spectator && dx * dx + dz * dz < 16384.0
         });

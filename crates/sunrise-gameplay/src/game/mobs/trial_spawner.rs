@@ -11,7 +11,7 @@ use sunrise_game_data::Result;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::mobs::{
-    Mob, Who,
+    Who,
     spawner::SpawnerSpawn,
     trial_spawner::{
         TRIAL_OMEN_TICKS_PER_LEVEL, TrialEvent, TrialPlayer, TrialSpawner, TrialSpawnerExt,
@@ -235,76 +235,80 @@ impl crate::game::ServerGame<'_> {
         });
         let mut uuids: Vec<(u32, Uuid)> = Vec::new();
         let mut ejected: Vec<(ItemStack, [f64; 3])> = Vec::new();
-        let extras: (Vec<Mob>, Vec<(u32, u32)>);
-        let next = {
+        let (next, (created, rides)) = {
             let view = crate::game::server_side::ServerAtRef {
                 g: &*self,
                 lp: &*lp,
             };
-            let level = view.natural_level();
-            let loot = self.server.server_loot.0.get();
-            let seed = self.common.level.seed;
-            let mut spawn = |l: &GameLevel, rng: &mut LevelRandom, r: &SpawnerSpawn| {
-                let mut sequences = sequences.borrow_mut();
-                let added =
-                    l.game
-                        .plan_spawner_mob(lp, l, r, source, &mut planned, rng, &mut sequences)?;
-                let uuid = match planned.last() {
-                    Some(Planned::Loaded(tree, _)) => tree.root_uuid(),
-                    _ => sunrise_sim::save::random_uuid(),
+            view.with_natural_level(|level| {
+                let loot = self.server.server_loot.0.get();
+                let seed = self.common.level.seed;
+                let mut spawn = |l: &GameLevel, rng: &mut LevelRandom, r: &SpawnerSpawn| {
+                    let mut sequences = sequences.borrow_mut();
+                    let added = l.game.plan_spawner_mob(
+                        lp,
+                        l,
+                        r,
+                        source,
+                        &mut planned,
+                        rng,
+                        &mut sequences,
+                    )?;
+                    let uuid = match planned.last() {
+                        Some(Planned::Loaded(tree, _)) => tree.root_uuid(),
+                        _ => sunrise_sim::save::random_uuid(),
+                    };
+                    uuids.push((added.id, uuid));
+                    Some(uuid)
                 };
-                uuids.push((added.id, uuid));
-                Some(uuid)
-            };
-            // TrialSpawner.ejectReward: the table's items, each thrown up out
-            // of the spawner (DefaultDispenseItemBehavior.spawnItem, accuracy 2).
-            let mut eject = |table: &str, random: &mut LevelRandom| {
-                let Some(loot) = &loot else {
-                    return false;
-                };
-                let drops = match loot.random_sequence(table) {
-                    Some(s) => {
-                        let mut sequences = sequences.borrow_mut();
-                        loot.roll_split(table, sequences.get(s, seed))
+                // TrialSpawner.ejectReward: throw loot items out (DefaultDispenseItemBehavior.spawnItem, accuracy 2).
+                let mut eject = |table: &str, random: &mut LevelRandom| {
+                    let Some(loot) = &loot else {
+                        return false;
+                    };
+                    let drops = match loot.random_sequence(table) {
+                        Some(s) => {
+                            let mut sequences = sequences.borrow_mut();
+                            loot.roll_split(table, sequences.get(s, seed))
+                        }
+                        None => loot.roll_split(table, random),
+                    };
+                    for stack in &drops {
+                        // The power, which only scales the direction's x and z (0 going up).
+                        random.next_double();
+                        let spread = 0.017_227_5 * 2.0;
+                        let v = [
+                            random.triangle(0.0, spread),
+                            random.triangle(0.2, spread),
+                            random.triangle(0.0, spread),
+                        ];
+                        ejected.push((
+                            sunrise_sim::structure_blocks::loot_item_with_components(stack),
+                            v,
+                        ));
                     }
-                    None => loot.roll_split(table, random),
+                    !drops.is_empty()
                 };
-                for stack in &drops {
-                    // The power, which only scales the direction's x and z (0 going up).
-                    random.next_double();
-                    let spread = 0.017_227_5 * 2.0;
-                    let v = [
-                        random.triangle(0.0, spread),
-                        random.triangle(0.2, spread),
-                        random.triangle(0.0, spread),
-                    ];
-                    ejected.push((
-                        sunrise_sim::structure_blocks::loot_item_with_components(stack),
-                        v,
-                    ));
-                }
-                !drops.is_empty()
-            };
-            let state = spawner.server_tick(
-                &level,
-                &mut random,
-                pos,
-                current,
-                ominous,
-                &mut spawn,
-                &mut eject,
-                &mut events,
-            );
-            extras = (
-                std::mem::take(&mut *level.spawned.borrow_mut()),
-                std::mem::take(&mut *level.rides.borrow_mut()),
-            );
-            state
+                let state = spawner.server_tick(
+                    level,
+                    &mut random,
+                    pos,
+                    current,
+                    ominous,
+                    &mut spawn,
+                    &mut eject,
+                    &mut events,
+                );
+                let extras = (
+                    std::mem::take(&mut *level.spawned.borrow_mut()),
+                    std::mem::take(&mut *level.rides.borrow_mut()),
+                );
+                (state, extras)
+            })
         };
         drop(lent);
         lp.common.lv.world.random = random;
         self.server.rand_sequences = sequences.into_inner();
-        let (created, rides) = extras;
         let ids = self.add_planned(lp, planned, created, rides);
         let mut by_uuid = HashMap::new();
         for (provisional, uuid) in uuids {

@@ -262,11 +262,12 @@ mod tests {
                                 g: &*game,
                                 lp: &*lp,
                             };
-                            let natural = at.natural_level();
-                            (
-                                SpawnLevel::block_light(&natural, 8, 64, 8),
-                                SpawnLevel::sky_light(&natural, 8, 64, 8),
-                            )
+                            at.with_natural_level(|natural| {
+                                (
+                                    SpawnLevel::block_light(natural, 8, 64, 8),
+                                    SpawnLevel::sky_light(natural, 8, 64, 8),
+                                )
+                            })
                         };
                         let before = <(u64, Option<f64>)>::from(&*lp.common.lv.world.random);
                         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
@@ -788,11 +789,12 @@ mod tests {
             persistent: false,
         }];
         let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
-        let level = at.natural_level();
-        let state =
-            game.natural_spawn_state(lp, &level, 289, player(), Default::default(), &zombie);
-        let categories = game.natural_categories(lp, &state);
-        (state, categories)
+        at.with_natural_level(|level| {
+            let state =
+                game.natural_spawn_state(lp, level, 289, player(), Default::default(), &zombie);
+            let categories = game.natural_categories(lp, &state);
+            (state, categories)
+        })
     }
 
     /// Without a change the pass is vanilla's: every spawning category under the caps. A

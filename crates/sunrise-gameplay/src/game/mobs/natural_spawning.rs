@@ -420,7 +420,7 @@ const PLAYERS_SCANNED: usize = 8;
 /// Owned search data that survives the world's immutable borrow being released
 /// for each admission. A mod may move players during admission.
 #[derive(Default)]
-struct SearchPlayers {
+pub(in crate::game) struct SearchPlayers {
     players: Vec<LevelPlayer>,
     nearest: Vec<[f64; 3]>,
     squares: std::cell::OnceCell<PlayerSquares>,
@@ -448,17 +448,22 @@ impl SearchPlayers {
 }
 
 impl<'x, 'a> crate::game::server_side::ServerAtRef<'x, 'a> {
-    pub fn natural_level<'g>(&'g self) -> GameLevel<'g, 'a>
-    where
-        'x: 'g,
-    {
-        let mut search = SearchPlayers::default();
+    pub fn with_natural_level<R>(&self, f: impl FnOnce(&mut GameLevel<'_, 'a>) -> R) -> R {
+        let mut search = self.g.server.search_players.take();
         search.refresh(self.lp, self.g);
-        self.natural_search_level(search, None)
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut level = self.natural_search_level(&search, None);
+            f(&mut level)
+        }));
+        self.g.server.search_players.set(search);
+        match out {
+            Ok(result) => result,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
     fn natural_search_level<'g>(
         &'g self,
-        search: SearchPlayers,
+        search: &'g SearchPlayers,
         costed: Option<&'g [String]>,
     ) -> GameLevel<'g, 'a>
     where
@@ -491,7 +496,7 @@ impl<'x, 'a> crate::game::server_side::ServerAtRef<'x, 'a> {
 pub struct GameLevel<'g, 'a> {
     pub game: &'g crate::game::ServerGame<'a>,
     pub(in crate::game) w: MobWorld<'g>,
-    search: SearchPlayers,
+    search: &'g SearchPlayers,
     /// Mobs accepted during this pass, not yet inserted in the game's lists.
     pending: std::cell::RefCell<Vec<PendingMob>>,
     /// UUIDs reserved by configured spawner trees in this pass (both families).
@@ -1243,7 +1248,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
     }
     #[inline]
     fn player_positions_near(&self, x: f64, z: f64, extent: f64, out: &mut Vec<[f64; 3]>) {
-        let search = &self.search;
+        let search = self.search;
         if search.nearest.len() <= PLAYERS_SCANNED {
             out.extend_from_slice(&search.nearest);
             return;
@@ -1616,18 +1621,21 @@ impl<'a> crate::game::ServerGame<'a> {
         use sunrise_sim::mobs::spawn_rules::{FixedLight, check_spawn_rules};
         let facts = self.res.rest().spawner_types.get(kind).copied()?;
         let view = crate::game::server_side::ServerAtRef { g: self, lp };
-        let level = view.natural_level();
         let mut random: LevelRandom = lp.common.lv.world.random.clone();
-        Some(lights.iter().any(|&light| match light {
-            None => check_spawn_rules(facts.placement_type(kind), &level, reason, &mut random, at),
-            Some(light) => check_spawn_rules(
-                facts.placement_type(kind),
-                &FixedLight(&level, light),
-                reason,
-                &mut random,
-                at,
-            ),
-        }))
+        view.with_natural_level(|level| {
+            Some(lights.iter().any(|&light| match light {
+                None => {
+                    check_spawn_rules(facts.placement_type(kind), level, reason, &mut random, at)
+                }
+                Some(light) => check_spawn_rules(
+                    facts.placement_type(kind),
+                    &FixedLight(&*level, light),
+                    reason,
+                    &mut random,
+                    at,
+                ),
+            }))
+        })
     }
 
     /// Gives a spawn pass's provisional mobs (the `u32::MAX - n` ids
@@ -1714,6 +1722,31 @@ impl<'a> crate::game::ServerGame<'a> {
     /// guests or server players in it.
     pub fn level_players(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<LevelPlayer> {
         self.level_players_iter(lp).collect()
+    }
+    /// Refill `out` with every player in the level in place.
+    pub(in crate::game::server_side) fn fill_level_players(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        out: &mut Vec<LevelPlayer>,
+    ) {
+        out.clear();
+        out.extend(self.level_players_iter(lp));
+    }
+    /// Borrow a reusable player list for the level in place, restoring it on exit or unwind.
+    pub(in crate::game::server_side) fn with_level_players<R>(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Vec<LevelPlayer>) -> R,
+    ) -> R {
+        let mut players = self.server.level_players_scratch.take();
+        self.fill_level_players(lp, &mut players);
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut players)));
+        players.clear();
+        self.server.level_players_scratch.set(players);
+        match out {
+            Ok(result) => result,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
     /// `level_players` one at a time, without collecting them.
     pub(in crate::game::server_side) fn level_players_iter<'b>(
@@ -1935,21 +1968,14 @@ impl<'a> crate::game::ServerGame<'a> {
             return;
         }
         let mut laps = sunrise_level::spans::laps();
-        let mut players = self.level_players(lp);
+        let mut players = self.server.level_players_scratch.take();
+        self.fill_level_players(lp, &mut players);
         // Fake players (mods' bots) do not anchor natural spawning.
         if let Some(h) = self.server.lan.as_ref() {
-            let fake: Vec<u128> = h
-                .hub
-                .guests
-                .iter()
-                .filter(|g| g.is_fake())
-                .map(|g| g.uuid)
-                .collect();
-            if !fake.is_empty() {
-                players.retain(|p| !fake.contains(&p.uuid));
-            }
+            players.retain(|p| !h.hub.guests.iter().any(|g| g.is_fake() && g.uuid == p.uuid));
         }
         if players.is_empty() {
+            self.server.level_players_scratch.set(players);
             return;
         }
         let mut scratch = std::mem::take(&mut lp.lv.spawn_scratch);
@@ -1980,10 +2006,8 @@ impl<'a> crate::game::ServerGame<'a> {
                 g: &*self,
                 lp: &*lp,
             };
-            let level = view.natural_search_level(
-                std::mem::take(&mut scratch.pass.players),
-                Some(&scratch.pass.costed),
-            );
+            let level =
+                view.natural_search_level(&scratch.pass.players, Some(&scratch.pass.costed));
             laps.lap("sn_level");
             let counted: Vec<Counted> = lp
                 .common
@@ -2015,12 +2039,13 @@ impl<'a> crate::game::ServerGame<'a> {
             let buffers = std::mem::take(&mut scratch.spawn_buffers);
             let state =
                 self.natural_spawn_state(lp, &level, spawnable, spawn_players, buffers, &counted);
-            scratch.pass.players = level.search;
             laps.lap("sn_state");
             let categories = self.natural_categories(lp, &state);
             laps.lap("sn_categories");
             (state, categories)
         };
+        players.clear();
+        self.server.level_players_scratch.set(players);
         // ServerChunkCache.lastSpawnState, for the debug overlay.
         let last_state = state.counts();
         // Util.shuffle.
@@ -2086,10 +2111,7 @@ impl<'a> crate::game::ServerGame<'a> {
                     g: &*self,
                     lp: &*lp,
                 };
-                let level = view.natural_search_level(
-                    std::mem::take(&mut scratch.players),
-                    Some(&scratch.costed),
-                );
+                let level = view.natural_search_level(&scratch.players, Some(&scratch.costed));
                 level.provisional.set(provisional);
                 let next = loop {
                     if let Some(search) = cluster.as_mut() {
@@ -2124,7 +2146,6 @@ impl<'a> crate::game::ServerGame<'a> {
                         sunrise_threads::work::set_chunk(chunk.0, chunk.1);
                     }
                 };
-                scratch.players = level.search;
                 let rides = level.rides.into_inner();
                 next.map(|(candidate, spawn)| (candidate, spawn, rides))
             };
@@ -2372,57 +2393,58 @@ impl<'a> crate::game::ServerGame<'a> {
         let mut added = Vec::new();
         let mut group = None;
         let view = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
-        let level = view.natural_level();
-        let source = [cx * 16, level.max_y(), cz * 16];
-        let mut spawn = |l: &GameLevel, r: &SpawnRequest, region: &mut Q| {
-            // Each pack starts without group data.
-            if r.group_index == 0 {
-                group = None;
-            }
-            let [x, y, z] = r.position;
-            let (bx, by, bz) = (x.floor() as i32, y.floor() as i32, z.floor() as i32);
-            let biome = l
-                .zoomed_biome(lp, bx, by, bz)
-                .map_or("", |b| b.name.as_str());
-            let Some((mob, uuid)) = (match l.checked.take().map(|c| c.body) {
-                Some(CheckedBody::Identified(mob, uuid)) => Some((mob, uuid)),
-                _ => l.identified_candidate(r.entity, r.position, r.yaw),
-            }) else {
-                return false;
-            };
-            match terrain.spawn_generated(
-                mob,
-                uuid,
-                biome,
-                region,
-                &mut group,
-                |mob, difficulty, group| {
-                    l.game.finalize_spawn_with_difficulty(
-                        lp,
-                        mob,
-                        Reason::ChunkGeneration,
-                        None,
-                        difficulty,
-                        group,
-                    )
-                },
-            ) {
-                Some(pack) => {
-                    added.push(pack);
-                    true
+        view.with_natural_level(|level| {
+            let source = [cx * 16, level.max_y(), cz * 16];
+            let mut spawn = |l: &GameLevel, r: &SpawnRequest, region: &mut Q| {
+                // Each pack starts without group data.
+                if r.group_index == 0 {
+                    group = None;
                 }
-                None => false,
-            }
-        };
-        spawn_selection::spawn_mobs_for_chunk_generation(
-            &level,
-            source,
-            (cx, cz),
-            &mut random,
-            region,
-            &mut spawn,
-            &mut |_| {},
-        );
+                let [x, y, z] = r.position;
+                let (bx, by, bz) = (x.floor() as i32, y.floor() as i32, z.floor() as i32);
+                let biome = l
+                    .zoomed_biome(lp, bx, by, bz)
+                    .map_or("", |b| b.name.as_str());
+                let Some((mob, uuid)) = (match l.checked.take().map(|c| c.body) {
+                    Some(CheckedBody::Identified(mob, uuid)) => Some((mob, uuid)),
+                    _ => l.identified_candidate(r.entity, r.position, r.yaw),
+                }) else {
+                    return false;
+                };
+                match terrain.spawn_generated(
+                    mob,
+                    uuid,
+                    biome,
+                    region,
+                    &mut group,
+                    |mob, difficulty, group| {
+                        l.game.finalize_spawn_with_difficulty(
+                            lp,
+                            mob,
+                            Reason::ChunkGeneration,
+                            None,
+                            difficulty,
+                            group,
+                        )
+                    },
+                ) {
+                    Some(pack) => {
+                        added.push(pack);
+                        true
+                    }
+                    None => false,
+                }
+            };
+            spawn_selection::spawn_mobs_for_chunk_generation(
+                level,
+                source,
+                (cx, cz),
+                &mut random,
+                region,
+                &mut spawn,
+                &mut |_| {},
+            );
+        });
         added
     }
 }
@@ -2961,74 +2983,75 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let at = game.at_ref(lp);
-                let level = at.natural_level();
-                let placement = |random: &mut LegacyRandom| {
-                    let ok = sunrise_sim::mobs::spawn_rules::check_spawn_rules(
-                        level.mob_type("minecraft:sulfur_cube").unwrap().into(),
-                        &level,
-                        Reason::Natural,
-                        random,
-                        [8, 64, 8],
-                    );
-                    (ok, random.next_int())
-                };
-                let position = |random: &mut LegacyRandom| {
-                    let ok = spawn_selection::position_ok(
-                        &level,
-                        "minecraft:sulfur_cube",
-                        Reason::Natural,
-                        [8.5, 64.0, 8.5],
-                        spawn_selection::Pending {
-                            yaw: 0.0,
-                            configured: None,
-                        },
-                        || {
-                            random.next_int();
-                            false
-                        },
-                    );
-                    (ok, random.next_int())
-                };
-                let run = |answer: Option<SpawnCheck>| {
-                    let go = || {
-                        (
-                            placement(&mut LegacyRandom::new(11)),
-                            position(&mut LegacyRandom::new(11)),
-                        )
+                at.with_natural_level(|level| {
+                    let placement = |random: &mut LegacyRandom| {
+                        let ok = sunrise_sim::mobs::spawn_rules::check_spawn_rules(
+                            level.mob_type("minecraft:sulfur_cube").unwrap().into(),
+                            level,
+                            Reason::Natural,
+                            random,
+                            [8, 64, 8],
+                        );
+                        (ok, random.next_int())
                     };
-                    match answer {
-                        None => go(),
-                        Some(a) => mod_platform::testing::with_mods(
-                            vec![mod_api::ModEntry::new(
-                                "spawn-checks",
-                                Box::new(ChecksMod(a)),
-                            )]
-                            .into(),
-                            go,
-                        ),
-                    }
-                };
-                let mut seed = LegacyRandom::new(11);
-                let first = seed.next_int();
-                let second = seed.next_int();
-                let none = run(None);
-                assert!(none.0.0, "the sulfur cube's predicate has no conditions");
-                assert_eq!(none.1, (false, second), "vanilla's closure drew once");
-                assert_eq!(run(Some(SpawnCheck::Default)), none);
-                let succeed = run(Some(SpawnCheck::Succeed));
-                assert_eq!(
-                    succeed.0,
-                    (true, none.0.1),
-                    "placement draws stay vanilla's"
-                );
-                assert_eq!(
-                    succeed.1,
-                    (true, first),
-                    "Succeed skips the checks and their draws"
-                );
-                let fail = run(Some(SpawnCheck::Fail));
-                assert_eq!(fail.0, (false, none.0.1));
-                assert_eq!(fail.1, (false, first));
+                    let position = |random: &mut LegacyRandom| {
+                        let ok = spawn_selection::position_ok(
+                            level,
+                            "minecraft:sulfur_cube",
+                            Reason::Natural,
+                            [8.5, 64.0, 8.5],
+                            spawn_selection::Pending {
+                                yaw: 0.0,
+                                configured: None,
+                            },
+                            || {
+                                random.next_int();
+                                false
+                            },
+                        );
+                        (ok, random.next_int())
+                    };
+                    let run = |answer: Option<SpawnCheck>| {
+                        let go = || {
+                            (
+                                placement(&mut LegacyRandom::new(11)),
+                                position(&mut LegacyRandom::new(11)),
+                            )
+                        };
+                        match answer {
+                            None => go(),
+                            Some(a) => mod_platform::testing::with_mods(
+                                vec![mod_api::ModEntry::new(
+                                    "spawn-checks",
+                                    Box::new(ChecksMod(a)),
+                                )]
+                                .into(),
+                                go,
+                            ),
+                        }
+                    };
+                    let mut seed = LegacyRandom::new(11);
+                    let first = seed.next_int();
+                    let second = seed.next_int();
+                    let none = run(None);
+                    assert!(none.0.0, "the sulfur cube's predicate has no conditions");
+                    assert_eq!(none.1, (false, second), "vanilla's closure drew once");
+                    assert_eq!(run(Some(SpawnCheck::Default)), none);
+                    let succeed = run(Some(SpawnCheck::Succeed));
+                    assert_eq!(
+                        succeed.0,
+                        (true, none.0.1),
+                        "placement draws stay vanilla's"
+                    );
+                    assert_eq!(
+                        succeed.1,
+                        (true, first),
+                        "Succeed skips the checks and their draws"
+                    );
+                    let fail = run(Some(SpawnCheck::Fail));
+                    assert_eq!(fail.0, (false, none.0.1));
+                    assert_eq!(fail.1, (false, first));
+                });
             });
         });
     }
@@ -3086,9 +3109,7 @@ mod tests {
                 );
                 assert!(
                     game.at_ref(lp)
-                        .natural_level()
-                        .mob_type("minecraft:arrow")
-                        .is_none()
+                        .with_natural_level(|level| level.mob_type("minecraft:arrow").is_none())
                 );
                 assert_eq!(
                     game.check_spawn_rules_with_light(
@@ -3295,39 +3316,41 @@ mod tests {
                         set_thread_uniquifier(12345).unwrap();
                         let mut random = LegacyRandom::new(42);
                         let at = game.at_ref(lp);
-                        let natural = at.natural_level();
-                        let players = natural
-                            .search
-                            .players
-                            .iter()
-                            .map(|p| SpawnPlayer {
-                                position: [p.position.x, p.position.y, p.position.z],
-                                spectator: p.spectator,
-                            })
-                            .collect();
-                        let mut state = SpawnState::new(&natural, 289, players, &[], |_, _| true);
-                        let mut pending = Vec::new();
-                        let mut spawn =
-                            |l: &GameLevel, r: &SpawnRequest, rng: &mut LegacyRandom| {
-                                let (mob, _) = l.finalize_spawned(&*lp, r, rng)?.primary;
-                                l.record_pending(&mob);
-                                pending.push(mob);
-                                Some(spawn_selection::Spawned { school: true })
-                            };
-                        spawn_selection::spawn_category_for_position(
-                            &natural,
-                            &mut random,
-                            &mut state,
-                            Category::Monster,
-                            (2, 2),
-                            [40, 64, 40],
-                            &mut spawn,
-                            &mut |_, _, vanilla| vanilla,
-                            &mut |_| {},
-                        );
-                        assert!(natural.checked.borrow().is_none(), "no created mob is left");
-                        let used = natural.provisional.get();
-                        drop(natural);
+                        let (pending, used) = at.with_natural_level(|natural| {
+                            let players = natural
+                                .search
+                                .players
+                                .iter()
+                                .map(|p| SpawnPlayer {
+                                    position: [p.position.x, p.position.y, p.position.z],
+                                    spectator: p.spectator,
+                                })
+                                .collect();
+                            let mut state =
+                                SpawnState::new(natural, 289, players, &[], |_, _| true);
+                            let mut pending = Vec::new();
+                            let mut spawn =
+                                |l: &GameLevel, r: &SpawnRequest, rng: &mut LegacyRandom| {
+                                    let (mob, _) = l.finalize_spawned(&*lp, r, rng)?.primary;
+                                    l.record_pending(&mob);
+                                    pending.push(mob);
+                                    Some(spawn_selection::Spawned { school: true })
+                                };
+                            spawn_selection::spawn_category_for_position(
+                                natural,
+                                &mut random,
+                                &mut state,
+                                Category::Monster,
+                                (2, 2),
+                                [40, 64, 40],
+                                &mut spawn,
+                                &mut |_, _, vanilla| vanilla,
+                                &mut |_| {},
+                            );
+                            assert!(natural.checked.borrow().is_none(), "no created mob is left");
+                            let used = natural.provisional.get();
+                            (pending, used)
+                        });
                         (
                             pending.iter().map(snap).collect::<Vec<_>>(),
                             used,
@@ -4503,27 +4526,33 @@ mod tests {
                         let mut random = LevelRandom::for_level(LegacyRandom::new(42));
                         let (mut cluster, mut state, candidate, spawn) = {
                             let at = game.at_ref(lp);
-                            let level = at.natural_level();
-                            let players = vec![SpawnPlayer {
-                                position: [0.5, 64.0, 0.5],
-                                spectator: false,
-                            }];
-                            let mut state = SpawnState::new(&level, 289, players, &[], |_, _| true);
-                            let mut cluster = SpawnCluster::new(
-                                &level,
-                                &mut state,
-                                Category::Monster,
-                                (2, 2),
-                                [40, 64, 40],
-                            )
-                            .unwrap();
-                            let candidate = cluster
-                                .next_candidate(&level, &mut random, &mut state, &mut |_| {})
+                            at.with_natural_level(|level| {
+                                let players = vec![SpawnPlayer {
+                                    position: [0.5, 64.0, 0.5],
+                                    spectator: false,
+                                }];
+                                let mut state =
+                                    SpawnState::new(level, 289, players, &[], |_, _| true);
+                                let mut cluster = SpawnCluster::new(
+                                    level,
+                                    &mut state,
+                                    Category::Monster,
+                                    (2, 2),
+                                    [40, 64, 40],
+                                )
                                 .unwrap();
-                            let spawn = level
-                                .finalize_spawned(&*lp, &cluster.request(candidate), &mut random)
-                                .unwrap();
-                            (cluster, state, candidate, spawn)
+                                let candidate = cluster
+                                    .next_candidate(level, &mut random, &mut state, &mut |_| {})
+                                    .unwrap();
+                                let spawn = level
+                                    .finalize_spawned(
+                                        &*lp,
+                                        &cluster.request(candidate),
+                                        &mut random,
+                                    )
+                                    .unwrap();
+                                (cluster, state, candidate, spawn)
+                            })
                         };
                         game.complete_natural_spawn(
                             lp,
@@ -4658,27 +4687,28 @@ mod tests {
                 let mut random = LevelRandom::for_level(LegacyRandom::new(42));
                 let (mut cluster, mut state, candidate, primary) = {
                     let at = game.at_ref(lp);
-                    let level = at.natural_level();
-                    let players = vec![SpawnPlayer {
-                        position: [0.5, 64.0, 0.5],
-                        spectator: false,
-                    }];
-                    let mut state = SpawnState::new(&level, 289, players, &[], |_, _| true);
-                    let mut cluster = SpawnCluster::new(
-                        &level,
-                        &mut state,
-                        Category::Monster,
-                        (2, 2),
-                        [40, 64, 40],
-                    )
-                    .unwrap();
-                    let candidate = cluster
-                        .next_candidate(&level, &mut random, &mut state, &mut |_| {})
+                    at.with_natural_level(|level| {
+                        let players = vec![SpawnPlayer {
+                            position: [0.5, 64.0, 0.5],
+                            spectator: false,
+                        }];
+                        let mut state = SpawnState::new(level, 289, players, &[], |_, _| true);
+                        let mut cluster = SpawnCluster::new(
+                            level,
+                            &mut state,
+                            Category::Monster,
+                            (2, 2),
+                            [40, 64, 40],
+                        )
                         .unwrap();
-                    let mob = level
-                        .finalize_spawned(&*lp, &cluster.request(candidate), &mut random)
-                        .unwrap();
-                    (cluster, state, candidate, mob)
+                        let candidate = cluster
+                            .next_candidate(level, &mut random, &mut state, &mut |_| {})
+                            .unwrap();
+                        let mob = level
+                            .finalize_spawned(&*lp, &cluster.request(candidate), &mut random)
+                            .unwrap();
+                        (cluster, state, candidate, mob)
+                    })
                 };
                 let case = std::env::var(SPAWN_CLUSTER_CASE).unwrap();
                 if case == "unwind" {
@@ -4771,14 +4801,11 @@ mod tests {
                 );
                 assert_eq!(state.counts().1.into_iter().sum::<i32>(), 1);
                 assert!(
-                    cluster
-                        .next_candidate(
-                            &game.at_ref(lp).natural_level(),
-                            &mut random,
-                            &mut state,
-                            &mut |_| {}
-                        )
-                        .is_none(),
+                    game.at_ref(lp).with_natural_level(|level| {
+                        cluster
+                            .next_candidate(level, &mut random, &mut state, &mut |_| {})
+                            .is_none()
+                    }),
                     "the live candidate's part limits the cluster to one"
                 );
             });
@@ -4879,13 +4906,9 @@ mod tests {
                             position: player,
                             spectator: false,
                         }];
-                        let mut state = SpawnState::new(
-                            &game.at_ref(lp).natural_level(),
-                            289,
-                            players,
-                            &[],
-                            |_, _| true,
-                        );
+                        let mut state = game.at_ref(lp).with_natural_level(|level| {
+                            SpawnState::new(level, 289, players, &[], |_, _| true)
+                        });
                         let mut scratch = NaturalPassScratch::default();
                         scratch.players.refresh(lp, game);
                         let mut random = LevelRandom::for_level(LegacyRandom::new(1099));
@@ -4932,5 +4955,73 @@ mod tests {
                 })
             });
         }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn with_natural_level_restores_scratch_on_unwind_and_refreshes_metadata() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use sunrise_sim::mobs::spawner::SpawnerLevel as _;
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let pos = Vec3::new(4.5, 64.0, 6.5);
+                spawn_check_world(game, lp, pos);
+
+                let before = game.at_ref(lp).with_natural_level(|level| {
+                    let players: Vec<_> = level
+                        .players()
+                        .iter()
+                        .map(|p| (p.position, p.creative, p.spectator))
+                        .collect();
+                    let near = level.alive_player_near(4.5, 64.0, 6.5, 8.0);
+                    (players, near)
+                });
+                assert_eq!(before.0, vec![(pos, false, false)]);
+                assert!(before.1);
+
+                let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.at_ref(lp).with_natural_level(|_| {
+                        panic!("intentional natural-level unwind");
+                    });
+                }));
+                assert!(panicked.is_err());
+
+                let after = game.at_ref(lp).with_natural_level(|level| {
+                    let players: Vec<_> = level
+                        .players()
+                        .iter()
+                        .map(|p| (p.position, p.creative, p.spectator))
+                        .collect();
+                    let near = level.alive_player_near(4.5, 64.0, 6.5, 8.0);
+                    (players, near)
+                });
+                assert_eq!(after, before);
+
+                // Non-position metadata edits must be visible on the next refresh.
+                lp.common.pl.mode = sunrise_command::args::GameMode::Creative;
+                lp.common.pl.creative = true;
+                let creative = game.at_ref(lp).with_natural_level(|level| {
+                    level
+                        .players()
+                        .iter()
+                        .map(|p| (p.position, p.creative, p.spectator))
+                        .collect::<Vec<_>>()
+                });
+                assert_eq!(creative, vec![(pos, true, false)]);
+
+                // `with_level_players` restores scratch on unwind and allocates nothing once warm.
+                game.with_level_players(lp, |players| assert_eq!(players.len(), 1));
+                let panicked_players =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        game.with_level_players(lp, |_| panic!("intentional players unwind"));
+                    }));
+                assert!(panicked_players.is_err());
+                let (count, allocs) = sunrise_threads::allocation_count::measure(|| {
+                    game.with_level_players(lp, |players| players.len())
+                });
+                assert_eq!(count, 1);
+                assert_eq!(allocs, 0);
+            });
+        });
     }
 }

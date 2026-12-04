@@ -3411,6 +3411,12 @@ pub struct Teams<'a> {
     pub players: HashMap<u32, &'a crate::scoreboard::Team>,
 }
 impl<'a> Teams<'a> {
+    /// A shared empty `Teams` table for worlds with no scoreboard teams.
+    pub fn empty_arc() -> std::sync::Arc<Self> {
+        static EMPTY_TEAMS: std::sync::LazyLock<std::sync::Arc<Teams<'static>>> =
+            std::sync::LazyLock::new(|| std::sync::Arc::new(Teams::default()));
+        std::sync::Arc::clone(&EMPTY_TEAMS)
+    }
     pub fn of(&self, who: Who) -> Option<&'a crate::scoreboard::Team> {
         match who {
             Who::Player => self.player,

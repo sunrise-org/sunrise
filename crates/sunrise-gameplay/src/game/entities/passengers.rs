@@ -689,12 +689,9 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
         // `Level.hasNearbyAlivePlayer`: alive, not a spectator, in the level.
-        let players: Vec<_> = self
-            .level_players(lp)
-            .into_iter()
-            .filter(|p| p.alive && !p.spectator)
-            .map(|p| p.position)
-            .collect();
+        let mut players = self.server.level_players_scratch.take();
+        self.fill_level_players(lp, &mut players);
+        players.retain(|p| p.alive && !p.spectator);
         let mut sprung = Vec::new();
         let blocked = self.mobs_below_off_level(lp);
         for m in &mut lp.common.lv.entities.mobs {
@@ -713,11 +710,13 @@ impl ServerGame<'_> {
             }
             if players
                 .iter()
-                .any(|&p| m.distance_sqr(p) < TRAP_RANGE * TRAP_RANGE)
+                .any(|p| m.distance_sqr(p.position) < TRAP_RANGE * TRAP_RANGE)
             {
                 sprung.push(m.core.id);
             }
         }
+        players.clear();
+        self.server.level_players_scratch.set(players);
         for id in sprung {
             self.spring_skeleton_trap(lp, id);
         }

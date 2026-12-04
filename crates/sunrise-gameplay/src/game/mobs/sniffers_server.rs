@@ -50,43 +50,52 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "tick_sniffer_server called on Client role"
         );
-        let players = self.level_players(lp);
+        let mut players = self.server.level_players_scratch.take();
+        self.fill_level_players(lp, &mut players);
         if players.is_empty() {
+            self.server.level_players_scratch.set(players);
             return;
         }
-        for i in 0..lp.common.lv.entities.mobs.len() {
-            let m = &lp.common.lv.entities.mobs[i];
-            if m.species() != Species::Sniffer
-                || !m.alive()
-                || !players
-                    .iter()
-                    .any(|p| m.core.position.distance_squared(p.position) <= 32.0 * 32.0)
-            {
-                continue;
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            for i in 0..lp.common.lv.entities.mobs.len() {
+                let m = &lp.common.lv.entities.mobs[i];
+                if m.species() != Species::Sniffer
+                    || !m.alive()
+                    || !players
+                        .iter()
+                        .any(|p| m.core.position.distance_squared(p.position) <= 32.0 * 32.0)
+                {
+                    continue;
+                }
+                if !sniffer::digging(m) {
+                    continue;
+                }
+                let id = m.core.id;
+                let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+                let age = m.age;
+                if let Some(ms) = m.anim.states[3].millis(age as f32)
+                    && ms == 0
+                {
+                    // Sniffer.onDiggingStart: broadcast entity event 63.
+                    self.lan_entity_event(lp, id as i32, 63, at);
+                }
+                // GameEvent.ENTITY_ACTION for the whole dig, outside the dust window.
+                if age.is_multiple_of(10) {
+                    let head = sniffer::head_block(&lp.common.lv.entities.mobs[i]);
+                    self.post_block_game_event(
+                        lp,
+                        "minecraft:entity_action",
+                        head,
+                        Some(Who::Mob(id)),
+                        None,
+                    );
+                }
             }
-            if !sniffer::digging(m) {
-                continue;
-            }
-            let id = m.core.id;
-            let at = [m.core.position.x, m.core.position.y, m.core.position.z];
-            let age = m.age;
-            if let Some(ms) = m.anim.states[3].millis(age as f32)
-                && ms == 0
-            {
-                // Sniffer.onDiggingStart: broadcast entity event 63.
-                self.lan_entity_event(lp, id as i32, 63, at);
-            }
-            // GameEvent.ENTITY_ACTION for the whole dig, outside the dust window.
-            if age.is_multiple_of(10) {
-                let head = sniffer::head_block(&lp.common.lv.entities.mobs[i]);
-                self.post_block_game_event(
-                    lp,
-                    "minecraft:entity_action",
-                    head,
-                    Some(Who::Mob(id)),
-                    None,
-                );
-            }
+        }));
+        players.clear();
+        self.server.level_players_scratch.set(players);
+        if let Err(payload) = out {
+            std::panic::resume_unwind(payload);
         }
     }
 }
