@@ -87,10 +87,13 @@ pub struct Names {
 impl Names {
     pub fn load(root: &sunrise_assets::resource_source::ResourceSource) -> Self {
         let read = |namespace: &str| {
-            root.read(&format!("assets/{namespace}/lang/en_us.json"))
-                .ok()
-                .and_then(|b| serde_json::from_slice::<HashMap<String, String>>(&b).ok())
-                .unwrap_or_default()
+            let mut entries = HashMap::new();
+            for layer in root.stack(&format!("assets/{namespace}/lang/en_us.json")) {
+                if let Ok(bytes) = layer.read() {
+                    sunrise_game_data::lang::read_lang_file(&bytes, &mut entries);
+                }
+            }
+            entries
         };
         let mut map = read("minecraft");
         // Content mods' names (docs/modpacks.md); none in a vanilla root.

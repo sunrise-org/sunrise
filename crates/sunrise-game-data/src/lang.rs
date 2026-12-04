@@ -229,6 +229,12 @@ fn scope_changed() {
 /// A source of resource files: the prepared root plus packs, highest priority last.
 pub trait ResourceSource {
     fn read(&self, path: &str) -> Option<Vec<u8>>;
+    /// Every layer's bytes for `path`, lowest priority first (matching vanilla
+    /// `ClientLanguage.loadFrom`, which reads each pack's `lang/<code>.json` on demand
+    /// rather than pre-merging every locale up front).
+    fn read_stack(&self, path: &str) -> Vec<Vec<u8>> {
+        self.read(path).into_iter().collect()
+    }
     /// Whether `path` is there, without reading it where the source can tell.
     fn exists(&self, path: &str) -> bool {
         self.read(path).is_some()
@@ -578,6 +584,12 @@ impl ResourceSource for sunrise_assets::resource_source::ResourceSource {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
         self.read(path).ok()
     }
+    fn read_stack(&self, path: &str) -> Vec<Vec<u8>> {
+        self.stack(path)
+            .into_iter()
+            .filter_map(|layer| layer.read().ok())
+            .collect()
+    }
     fn exists(&self, path: &str) -> bool {
         self.contains(path)
     }
@@ -835,7 +847,7 @@ impl Language {
             for namespace in &namespaces {
                 for (i, source) in sources.iter().enumerate() {
                     let engine = i == 0 && namespace == "sunrise";
-                    if let Some(bytes) = source.read(&format!("assets/{namespace}/lang/{c}.json")) {
+                    for bytes in source.read_stack(&format!("assets/{namespace}/lang/{c}.json")) {
                         if engine {
                             engine_keys = true;
                         } else {

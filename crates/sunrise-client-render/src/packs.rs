@@ -462,7 +462,10 @@ pub fn resources(
         hidden,
     } = resolve(packs)?;
     let filters: Vec<_> = packs.iter().flat_map(|pack| &pack.filter).collect();
-    let merged = merged_resources(&base, packs, &stacks);
+    // Language files are merged on demand via `ResourceSource::stack` when `lang::Language::load`
+    // loads `en_us` plus the selected locale (matching vanilla `ClientLanguage.loadFrom`), rather
+    // than eagerly reading and buffering every locale of every mod at overlay build time.
+    let merged = merged_resources(&base, packs, &stacks, false);
     let mut filtered_leaves = base.cached_get::<FilteredLeaves>().is_some_and(|f| f.0);
     let mut index_base = |source: &ResourceSource, track_filtered: bool| -> BTreeMap<_, _> {
         source
@@ -535,18 +538,25 @@ fn merged_resources(
     base: &crate::resource_source::ResourceSource,
     packs: &[Pack],
     stacks: &BTreeMap<String, Vec<(usize, Provided)>>,
+    include_lang: bool,
 ) -> BTreeMap<String, Vec<u8>> {
     let filters: Vec<_> = packs.iter().flat_map(|pack| &pack.filter).collect();
     let mut merged = BTreeMap::new();
     for (name, stack) in stacks {
+        let Some(kind) = merge_kind(name) else {
+            continue;
+        };
+        if !include_lang && kind == Merge::Lang {
+            continue;
+        }
         let mut layers = Vec::new();
         if !filters.iter().any(|filter| filter.blocks(name)) {
             layers.extend(base.read(name).ok());
         }
         for (owner, (_, source, inner)) in stack {
             let bytes = source.read(inner).ok();
-            let bytes = match (bytes, merge_kind(name)) {
-                (Some(bytes), Some(Merge::Sounds)) => Some(
+            let bytes = match (bytes, kind) {
+                (Some(bytes), Merge::Sounds) => Some(
                     packs
                         .get(*owner)
                         .and_then(|pack| {
@@ -561,9 +571,7 @@ fn merged_resources(
             };
             layers.extend(bytes);
         }
-        if let Some(kind) = merge_kind(name)
-            && let Some(bytes) = merge(kind, &layers)
-        {
+        if let Some(bytes) = merge(kind, &layers) {
             merged.insert(name.clone(), bytes);
         }
     }
@@ -595,6 +603,7 @@ fn build_overlay_uncached(
         &crate::resource_source::ResourceSource::directory(vanilla.to_owned()),
         packs,
         &stacks,
+        true,
     );
     let touched_dirs: BTreeSet<String> = files
         .keys()
@@ -1308,9 +1317,9 @@ mod tests {
             )],
         )
         .unwrap();
-        let rendered: serde_json::Value =
-            serde_json::from_slice(&selected.read(name).unwrap()).unwrap();
-        assert_eq!(rendered, serde_json::json!({"low":"base", "high":"winner"}));
+        let language = sunrise_game_data::lang::Language::load(&[&selected], "en_us");
+        assert_eq!(language.get("low"), Some("base"));
+        assert_eq!(language.get("high"), Some("winner"));
         let mut raw = Vec::new();
         selected
             .raw_pack_files()
@@ -1349,9 +1358,8 @@ mod tests {
             &[Pack::mod_layer("broken".into(), Source::Opened(archive))],
         )
         .unwrap();
-        let rendered: serde_json::Value =
-            serde_json::from_slice(&selected.read(name).unwrap()).unwrap();
-        assert_eq!(rendered, serde_json::json!({"low":"base"}));
+        let language = sunrise_game_data::lang::Language::load(&[&selected], "en_us");
+        assert_eq!(language.get("low"), Some("base"));
         let mut reader = selected
             .raw_pack_files()
             .open_resource(ResourcePath::new(name).unwrap())
@@ -1406,9 +1414,15 @@ mod tests {
             ],
             "the originals of a file the game merges"
         );
+        let language = sunrise_game_data::lang::Language::load(&[&loaded], "en_us");
         assert_eq!(
-            loaded.read_to_string(lang).unwrap(),
-            r#"{"a":"one","b":"two"}"#,
+            language.get("a"),
+            Some("one"),
+            "while the game reads the merge"
+        );
+        assert_eq!(
+            language.get("b"),
+            Some("two"),
             "while the game reads the merge"
         );
         // A stack over a stacked base keeps the base's layers below the new pack's.
@@ -1503,12 +1517,10 @@ mod tests {
             b"base-only"
         );
         assert_eq!(loaded.read("tables.json").unwrap(), b"tables");
-        let lang: serde_json::Value =
-            serde_json::from_slice(&loaded.read("assets/demo/lang/en_us.json").unwrap()).unwrap();
-        assert_eq!(
-            lang,
-            serde_json::json!({"vanilla":"v","key":"folder","jar":"j"})
-        );
+        let language = sunrise_game_data::lang::Language::load(&[&loaded], "en_us");
+        assert_eq!(language.get("vanilla"), Some("v"));
+        assert_eq!(language.get("key"), Some("folder"));
+        assert_eq!(language.get("jar"), Some("j"));
         for hidden in [
             "assets/demo/textures/stone_n.png",
             "assets/demo/textures/stone_s.png",
@@ -1627,6 +1639,52 @@ mod tests {
         assert_eq!(language.get("z"), Some("1.50"));
         assert_eq!(language.get("h"), Some("higher pack still loads"));
         assert_eq!(language.get("b"), None);
+    }
+
+    #[test]
+    fn resources_leaves_unused_locales_unread_until_loaded() {
+        use crate::resource_source::ResourceSource;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let en_reads = Arc::new(AtomicUsize::new(0));
+        let fr_reads = Arc::new(AtomicUsize::new(0));
+        let en_counter = Arc::clone(&en_reads);
+        let fr_counter = Arc::clone(&fr_reads);
+        let layer = ResourceSource::fixed(
+            Arc::from([
+                "assets/demo/lang/en_us.json".to_owned(),
+                "assets/demo/lang/fr_fr.json".to_owned(),
+            ]),
+            move |name, _| match name {
+                "assets/demo/lang/en_us.json" => {
+                    en_counter.fetch_add(1, Ordering::Relaxed);
+                    Ok(br#"{"demo.hello":"Hello"}"#.to_vec())
+                }
+                "assets/demo/lang/fr_fr.json" => {
+                    fr_counter.fetch_add(1, Ordering::Relaxed);
+                    Ok(br#"{"demo.hello":"Bonjour"}"#.to_vec())
+                }
+                _ => Err(io::Error::new(io::ErrorKind::NotFound, name.to_owned())),
+            },
+            |_| Some(1),
+        );
+        let composed = resources(
+            ResourceSource::default(),
+            &[Pack::mod_layer("demo".into(), Source::Opened(layer))],
+        )
+        .unwrap();
+        assert_eq!(en_reads.load(Ordering::Relaxed), 0);
+        assert_eq!(fr_reads.load(Ordering::Relaxed), 0);
+
+        let en = sunrise_game_data::lang::Language::load(&[&composed], "en_us");
+        assert_eq!(en.get("demo.hello"), Some("Hello"));
+        assert_eq!(en_reads.load(Ordering::Relaxed), 1);
+        assert_eq!(fr_reads.load(Ordering::Relaxed), 0);
+
+        let fr = sunrise_game_data::lang::Language::load(&[&composed], "fr_fr");
+        assert_eq!(fr.get("demo.hello"), Some("Bonjour"));
+        assert_eq!(fr_reads.load(Ordering::Relaxed), 1);
     }
 
     #[test]
