@@ -919,4 +919,36 @@ pub(crate) mod tests {
             assert_eq!(bound, [(pig, 6, 1.0, 1.25)]);
         });
     }
+    /// A level that is only viewed refreshes its generator's spawn conditions on each view pass.
+    #[test]
+    #[ignore = "daily"]
+    fn a_level_only_viewed_generates_with_the_current_difficulty() {
+        let mut resources = None;
+        let (mut game, _rx, all) = stream_the_nether(&mut resources, "view-pass-difficulty");
+        assert_eq!(all.chunks, square());
+        game.with_turn(|game, lp| {
+            assert!(!game.levels_to_tick(lp).contains(&Dim::Nether));
+            let before = game
+                .server
+                .levels
+                .0
+                .home(Dim::Nether)
+                .unwrap()
+                .common
+                .end
+                .locator()
+                .expect("Nether terrain locator")
+                .spawn_conditions();
+            assert_ne!(before.0, 3);
+            game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Hard;
+            game.tick_server(lp, false).unwrap();
+            assert!(!game.levels_to_tick(lp).contains(&Dim::Nether));
+            let nether = game.server.levels.0.home(Dim::Nether).unwrap();
+            let locator = nether.common.end.locator().expect("Nether terrain locator");
+            assert_eq!(
+                locator.spawn_conditions(),
+                (3, game.common.day_time(&nether.common))
+            );
+        });
+    }
 }

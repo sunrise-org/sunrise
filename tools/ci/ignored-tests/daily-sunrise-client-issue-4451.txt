@@ -2462,6 +2462,7 @@ sunrise-client cut_layout::game::server_side::vibration_tests::entering_hive_pos
 sunrise-client cut_layout::game::server_side::vibration_tests::lowering_cauldron_by_bottle_posts_block_change_without_source lib daily resources
 sunrise-client cut_layout::game::server_side::vibration_tests::saddling_a_pig_posts_equip_from_the_pig lib daily resources
 sunrise-client cut_layout::game::server_side::vibration_tests::tying_to_fence_and_knot_posts_block_attach_from_player lib daily resources
+sunrise-client cut_layout::game::server_side::view_pass::tests::a_level_only_viewed_generates_with_the_current_difficulty lib daily resources
 sunrise-client cut_layout::game::server_side::view_pass::tests::a_loaded_area_in_a_level_nobody_is_in_is_streamed_and_sent_without_ticking lib daily resources
 sunrise-client cut_layout::game::server_side::view_pass::tests::a_sound_bound_to_a_viewed_entity_reaches_the_view_tracking_it lib daily resources
 sunrise-client cut_layout::game::server_side::view_pass::tests::a_sound_in_a_viewed_level_reaches_its_viewer_through_tick_server lib daily resources

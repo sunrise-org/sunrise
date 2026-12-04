@@ -54,6 +54,7 @@ impl crate::game::ServerGame<'_> {
         for dim in viewed {
             let _span = sunrise_level::spans::guard("view_pass");
             self.run_in_level_opening(lp, dim, |g, lp| -> Result<()> {
+                g.share_spawn_conditions(lp);
                 g.update_dedicated_streaming(lp);
                 g.lan_update_streaming(lp);
                 // This is not a level tick: rebuilding its loading levels tells no listeners.

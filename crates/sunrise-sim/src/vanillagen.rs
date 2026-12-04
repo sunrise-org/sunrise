@@ -530,6 +530,10 @@ impl VanillaTerrain {
     pub fn set_spawn_conditions(&self, difficulty: u8, day_time: i64) {
         self.structure_mobs.set_conditions(difficulty, day_time);
     }
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn spawn_conditions(&self) -> (u8, i64) {
+        self.structure_mobs.conditions()
+    }
     /// Publish this world's builtin generation to future structure finalizations and
     /// monster-room spawner draws.
     pub fn set_mob_maps(&self, snapshot: &Arc<crate::neoforge_mob_maps::NeoForgeMobMaps>) {

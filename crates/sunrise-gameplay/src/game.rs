@@ -1109,7 +1109,6 @@ impl ServerGame<'_> {
             Ok(result) => {
                 self.assert_at_rest(&turn);
                 self.release_turn(turn);
-                #[cfg(debug_assertions)]
                 self.server.levels.0.assert_at_rest();
                 result
             }

@@ -804,7 +804,7 @@ pub struct Levels {
     pub runtime: super::runtime_levels::RuntimeTable,
     /// Recent cross-level entity transfers (`from -> (to, tick)`) for kill-credit lookup.
     travels: HashMap<u32, (u32, i64)>,
-    #[cfg(debug_assertions)]
+    /// A panic was caught around or inside a turn's teardown: rest checks are off for this registry's life.
     unwound: bool,
 }
 
@@ -1398,13 +1398,13 @@ impl Levels {
         debug_assert_eq!(self.depth, expected);
     }
 
-    fn retarget(&mut self, target: LevelSlotId, lp: &mut ServerTurn) -> bool {
+    fn retarget(&mut self, target: LevelSlotId, lp: &mut ServerTurn) {
         let current = self.turn.expect("retarget with no turn");
         if current == target {
             if self.depth == 0 {
                 self.root = Some(target);
             }
-            return false;
+            return;
         }
         let target_idx = target.index as usize;
         let cur_idx = current.index as usize;
@@ -1452,7 +1452,6 @@ impl Levels {
         if self.depth == 0 {
             self.root = Some(target);
         }
-        true
     }
 
     fn replace_turn_slot(&mut self, lp: &mut ServerTurn, mut incoming: LevelRecord) -> LevelRecord {
@@ -1581,7 +1580,6 @@ impl Levels {
     /// Returns the turn's level to its own slot as `Home` and records it as the root for the next turn.
     #[inline(always)]
     pub(in crate::game) fn rest_root(&mut self, record: LevelRecord) {
-        #[cfg(debug_assertions)]
         debug_assert!(
             self.unwound || self.depth == 0,
             "rest_root called at non-zero scope depth {}",
@@ -1593,7 +1591,6 @@ impl Levels {
             unreachable!("rest_root slot is not InTurn");
         };
         debug_assert_eq!(generation, turn.generation);
-        #[cfg(debug_assertions)]
         debug_assert!(
             self.unwound || record.common.dim() == slot.dim,
             "slot {} received {}",
@@ -1763,7 +1760,7 @@ impl Levels {
         self.close(id).ok()
     }
 
-    #[cfg(debug_assertions)]
+    /// Fails unless no turn or scope is open, no slot is pinned, and every index agrees with the slab.
     pub(in crate::game) fn assert_at_rest(&self) {
         if self.unwound {
             return;
@@ -1850,15 +1847,12 @@ impl Levels {
                 dim.id()
             );
         }
-        let ranks: Vec<usize> = self
-            .ranked
-            .iter()
-            .map(|&index| self.rank(self.slots[index as usize].dim))
-            .collect();
-        assert!(
-            ranks.windows(2).all(|pair| pair[0] <= pair[1]),
-            "slots are out of levels order"
-        );
+        let mut previous = 0usize;
+        for &index in &self.ranked {
+            let rank = self.rank(self.slots[index as usize].dim);
+            assert!(previous <= rank, "slots are out of levels order");
+            previous = rank;
+        }
         if let Some(shell) = self.closed_shell {
             assert!(
                 self.slot_of.contains_key(&shell),
@@ -1868,12 +1862,9 @@ impl Levels {
         }
     }
 
-    /// A panic was caught around or inside a turn's teardown: stop checking rest invariants (no-op in release).
+    /// A panic was caught around or inside a turn's teardown: stop checking rest invariants.
     pub(in crate::game) fn note_unwound(&mut self) {
-        #[cfg(debug_assertions)]
-        {
-            self.unwound = true;
-        }
+        self.unwound = true;
     }
 
     pub(in crate::game::server_side) fn abort_home_generation(&mut self) {
@@ -2114,30 +2105,10 @@ struct LevelGuard<'s, 'g> {
     token: Option<LevelToken>,
 }
 
-impl<'s, 'g> LevelGuard<'s, 'g> {
-    fn finish(mut self) {
-        let token = self.token.take().expect("LevelGuard consumed twice");
-        self.game.server.levels.0.swap_out(token, self.lp);
-        self.game.after_level_change(self.lp, true);
-    }
-}
-
 impl Drop for LevelGuard<'_, '_> {
     fn drop(&mut self) {
-        let Some(token) = self.token.take() else {
-            return;
-        };
-        let (game, lp) = (&mut *self.game, &mut *self.lp);
-        game.server.levels.0.swap_out(token, lp);
-        // A panic in hub effects must not replace the payload already unwinding.
-        if let Err(second) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            game.after_level_change(lp, true);
-        })) {
-            log::error!(
-                "level-change effects panicked during an unwind in {}: {}",
-                lp.common.lv.dim().id(),
-                crate::game::server_side::dedicated::panic_message(second.as_ref()),
-            );
+        if let Some(token) = self.token.take() {
+            self.game.server.levels.0.swap_out(token, self.lp);
         }
     }
 }
@@ -2296,8 +2267,8 @@ impl crate::game::ServerGame<'_> {
                     .0
                     .insert(level)
                     .map_err(|Occupied(_)| format!("{} is already open", dim.id()))?;
-                let swapped = self.server.levels.0.retarget(slot, lp);
-                self.after_level_change(lp, swapped);
+                self.server.levels.0.retarget(slot, lp);
+                self.share_spawn_conditions(lp);
             } else {
                 let level = self.open_level(lp, dim)?;
                 let slot = self
@@ -2450,12 +2421,6 @@ impl crate::game::ServerGame<'_> {
         self.common.ui.clocks.clock_for(default.as_deref())
     }
 
-    fn after_level_change(&mut self, lp: &mut ServerTurn, swapped: bool) {
-        if swapped {
-            self.share_spawn_conditions(lp);
-        }
-    }
-
     /// Shared scope body for `run_in_level` and `run_in_level_opening`; callers check residence first.
     fn run_in_slot<R>(
         &mut self,
@@ -2470,9 +2435,8 @@ impl crate::game::ServerGame<'_> {
             lp,
             token: Some(token),
         };
-        guard.game.after_level_change(guard.lp, true);
         let value = f(&mut *guard.game, &mut *guard.lp);
-        guard.finish();
+        drop(guard);
         Ok(value)
     }
 
@@ -2512,6 +2476,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The hooks a newly opened level runs once, with it as the turn's level.
     fn level_opened(&mut self, lp: &mut ServerTurn, dim: Dim) {
+        self.share_spawn_conditions(lp);
         lp.lv.streaming.radius =
             sunrise_gameplay_common::game::streaming_radius::streaming_radius_for(
                 self.server.settings.render_distance,
@@ -2596,15 +2561,13 @@ impl crate::game::ServerGame<'_> {
             Some(LevelResidence::Installed) => {
                 debug_assert_eq!(self.server.levels.0.turn, Some(id.slot));
                 self.server.levels.0.root = Some(id.slot);
-                self.after_level_change(lp, false);
                 Ok(())
             }
             Some(LevelResidence::Home(_)) => {
                 if self.server.levels.0.get(id.slot).is_none() {
                     return Err(NotEntered::Stale);
                 }
-                let swapped = self.server.levels.0.retarget(id.slot, lp);
-                self.after_level_change(lp, swapped);
+                self.server.levels.0.retarget(id.slot, lp);
                 Ok(())
             }
             None => {
@@ -2935,6 +2898,7 @@ impl crate::game::ServerGame<'_> {
                 break;
             };
             let pass = self.run_in_level(lp, id, |g, lp| -> Result<()> {
+                g.share_spawn_conditions(lp);
                 g.sync_hub_clocks(lp);
                 if let Some(runs) = running {
                     g.count_fight_empty_time(lp, dim, runs);
@@ -4510,7 +4474,6 @@ mod tests {
                 assert_eq!(slab_snapshot(&game.server.levels.0), before_shell);
                 game.server.levels.0.reopen_closed_shell();
             });
-            #[cfg(debug_assertions)]
             game.server.levels.0.assert_at_rest();
         });
     }
@@ -4561,7 +4524,6 @@ mod tests {
                     Some(&22)
                 );
             });
-            #[cfg(debug_assertions)]
             game.server.levels.0.assert_at_rest();
             assert!(game.server.levels.0.is_home(Dim::Overworld));
             assert!(game.server.levels.0.is_home(Dim::Nether));
@@ -4597,7 +4559,6 @@ mod tests {
                 assert_eq!(game.server.levels.0.depth, 0);
                 assert!(game.server.levels.0.slots.iter().all(|s| s.pins == 0));
             });
-            #[cfg(debug_assertions)]
             game.server.levels.0.assert_at_rest();
         });
     }
@@ -4672,7 +4633,6 @@ mod tests {
                 assert_eq!(then_calls, 1);
                 assert!(game.server.levels.0.slot(custom).is_none());
             });
-            #[cfg(debug_assertions)]
             game.server.levels.0.assert_at_rest();
         });
     }
@@ -4721,7 +4681,6 @@ mod tests {
                 }
                 assert!(game.server.levels.0.get(post_clear).is_some());
             });
-            #[cfg(debug_assertions)]
             game.server.levels.0.assert_at_rest();
         });
     }
@@ -4763,7 +4722,6 @@ mod tests {
                 }
                 assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             });
-            #[cfg(debug_assertions)]
             game.server.levels.0.assert_at_rest();
         });
     }
@@ -4812,8 +4770,89 @@ mod tests {
                 assert_eq!(ranked, vec![Dim::Nether, Dim::End]);
                 assert_eq!(ranked_mut, vec![Dim::Nether, Dim::End]);
             });
-            #[cfg(debug_assertions)]
             game.server.levels.0.assert_at_rest();
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_level_scope_swaps_boxes_and_runs_nothing_else() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use crate::game::server_side::native_detached_generation::tests::make_flat_terrain;
+        use sunrise_world::food::Difficulty;
+
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.set_root_dim(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
+                let nether = LevelId::loaded(lp, game, Dim::Nether).unwrap();
+                let terrain = make_flat_terrain(game);
+                game.server
+                    .levels
+                    .0
+                    .home(Dim::Nether)
+                    .unwrap()
+                    .common
+                    .end
+                    .set_locator(Some(Arc::clone(&terrain)));
+
+                game.common.level_data.health_rules.difficulty = Difficulty::Normal;
+                let initial = game
+                    .run_in_level(lp, nether, |g, lp| {
+                        g.share_spawn_conditions(lp);
+                        (g.difficulty_id(lp) as u8, g.common.day_time(&lp.common.lv))
+                    })
+                    .unwrap();
+                assert_eq!(terrain.spawn_conditions(), initial);
+                assert_eq!(initial.0, 2);
+
+                game.common.level_data.health_rules.difficulty = Difficulty::Hard;
+                game.run_in_level(lp, nether, |g, lp| {
+                    assert_eq!(terrain.spawn_conditions(), initial);
+                    g.share_spawn_conditions(lp);
+                    assert_eq!(
+                        terrain.spawn_conditions(),
+                        (3, g.common.day_time(&lp.common.lv))
+                    );
+                })
+                .unwrap();
+                assert_eq!(terrain.spawn_conditions().0, 3);
+            });
+            game.server.levels.0.assert_at_rest();
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn assert_at_rest_checks_pins_in_every_build() {
+        use crate::game::native_entity_refs::tests::with_game;
+
+        with_game(|game| {
+            game.with_turn(|_, _| ());
+            let slot_idx = game.server.levels.0.slot(Dim::Overworld).unwrap().index as usize;
+            assert!(matches!(
+                game.server.levels.0.slots[slot_idx].state,
+                SlotState::Home { .. }
+            ));
+
+            game.server.levels.0.slots[slot_idx].pins = 1;
+            let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                game.server.levels.0.assert_at_rest();
+            }))
+            .expect_err("pinned slot must fail assert_at_rest");
+            let msg = err
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| err.downcast_ref::<&str>().copied())
+                .unwrap_or("");
+            assert!(msg.contains("pins at rest"), "unexpected panic: {msg}");
+
+            game.server.levels.0.slots[slot_idx].pins = 0;
+            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.note_unwound();
+            game.server.levels.0.slots[slot_idx].pins = 1;
+            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.slots[slot_idx].pins = 0;
         });
     }
 }

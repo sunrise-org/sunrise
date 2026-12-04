@@ -165,6 +165,13 @@ impl StructureMobFinalizer {
         self.difficulty.store(difficulty, Ordering::Relaxed);
         self.day_time.store(day_time, Ordering::Relaxed);
     }
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn conditions(&self) -> (u8, i64) {
+        (
+            self.difficulty.load(Ordering::Relaxed),
+            self.day_time.load(Ordering::Relaxed),
+        )
+    }
 }
 
 struct Level<'a> {

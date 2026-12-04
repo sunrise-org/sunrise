@@ -23,7 +23,9 @@ and save, block ticks, entities, block entities and their per-level queues). `ga
 every open level in `Levels`, one slot per dimension, with the Overworld installed as the root level at
 depth 0. Entering another level happens only inside a scope (`run_in_level`, or `run_in_level_opening`
 when the level may still be closed): it swaps that level out of its slot into the turn, pins the
-caller's slot, and swaps the caller's level back on exit and unwind. Each level pass of `tick_server`
+caller's slot, and swaps the caller's level back on exit and unwind. Entering or leaving a scope runs no
+other code; each level pass and view pass refreshes its generator's spawn conditions at the top of the
+pass. Each level pass of `tick_server`
 runs inside a `run_in_level` scope, so the tick code runs unchanged, one level at a time, and
 between-pass work sees the root level.
 

@@ -312,7 +312,7 @@ impl ServerGame<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::game) mod tests {
     use crate::game::native_entity_refs::tests::with_game;
     use crate::game::{ServerGame, server_side::ServerAtRef};
     use mod_api::{GenerationError, GenerationStage};
@@ -324,7 +324,7 @@ mod tests {
     use sunrise_sim::vanillagen::{TerrainResources, VanillaTerrain};
     use sunrise_world::worldgen::generator::FlatSettings;
 
-    fn make_flat_terrain(game: &ServerGame<'_>) -> Arc<VanillaTerrain> {
+    pub(in crate::game) fn make_flat_terrain(game: &ServerGame<'_>) -> Arc<VanillaTerrain> {
         let directory = game.common.options.resources.join("worldgen");
         Arc::new(
             VanillaTerrain::for_flat(
