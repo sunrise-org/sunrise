@@ -189,6 +189,7 @@ pub(in crate::game) mod tests {
         let mut kind = (*adult_pig.kind).clone();
         kind.species = Species::ZombifiedPiglin;
         kind.id = "minecraft:zombified_piglin".into();
+        kind.type_key = mod_api::__private::entity_types::ZOMBIFIED_PIGLIN;
         let params = sunrise_sim::mobs::conversion::Params {
             keep_equipment: false,
             preserve_can_pick_up_loot: true,

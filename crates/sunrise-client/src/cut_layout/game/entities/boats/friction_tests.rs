@@ -65,8 +65,8 @@ fn a_status_refresh_asks_friction_as_the_chest_boat_it_is() {
                 lp.common.lv.world.set(x, 64, 5, wool).unwrap();
             }
             for (chest, expected) in [(true, Status::OnLand), (false, Status::InAir)] {
-                let mut boat = Boat::new(12, "oak".into(), Vec3::new(6.0, 65.0, 5.5), 0.0);
-                boat.chest = chest;
+                let boat = Boat::new(12, "oak".into(), Vec3::new(6.0, 65.0, 5.5), 0.0);
+                let boat = if chest { boat.with_chest() } else { boat };
                 lp.common.lv.entities.boats.clear();
                 lp.common.lv.entities.boats.push(boat);
                 calls.store(0, Ordering::SeqCst);

@@ -911,7 +911,9 @@ pub(crate) mod nested_vehicle_discard_tests {
     use crate::game::{boats_common::Boat, entity_memory::OffLevel};
 
     use sunrise_gameplay::game::server_side::minecarts_server::CartHit;
-    use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
+    use sunrise_gameplay_common::game::{
+        minecarts::CartKind, test_fixtures::fixture_resident_column,
+    };
 
     use std::sync::{
         Arc,
@@ -1013,6 +1015,13 @@ pub(crate) mod nested_vehicle_discard_tests {
         rejected: bool,
         test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
     ) {
+        with_vehicle_tree_of(cart.then_some(CartKind::Rideable), rejected, test);
+    }
+    fn with_vehicle_tree_of(
+        cart: Option<CartKind>,
+        rejected: bool,
+        test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>),
+    ) {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
@@ -1025,13 +1034,9 @@ pub(crate) mod nested_vehicle_discard_tests {
                     fixture_resident_column(&mut lp.common.lv.world, column);
                 }
                 let at = Vec3::new(10.0, 200.0, 20.0);
-                if cart {
+                if let Some(cart_kind) = cart {
                     lp.common.lv.entities.carts.push(
-                        sunrise_gameplay_common::game::minecarts::Minecart::new(
-                            71,
-                            sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
-                            at,
-                        ),
+                        sunrise_gameplay_common::game::minecarts::Minecart::new(71, cart_kind, at),
                     );
                 } else {
                     lp.common
@@ -1331,7 +1336,12 @@ pub(crate) mod nested_vehicle_discard_tests {
             )]
             .into();
             mod_platform::testing::with_mods(mods, || {
-                with_vehicle_tree(cart, true, |game| {
+                let cart_kind = cart.then_some(if mode == 2 {
+                    CartKind::Tnt
+                } else {
+                    CartKind::Rideable
+                });
+                with_vehicle_tree_of(cart_kind, true, |game| {
                     game.with_turn(|game, lp| {
                         fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                         fixture_resident_column(&mut lp.common.lv.world, (0, 1));
@@ -1344,11 +1354,6 @@ pub(crate) mod nested_vehicle_discard_tests {
                         game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
                         game.build_registries();
                         game.set_allow_commands(true);
-                        if mode == 2 {
-                            lp.common.lv.entities.carts.update(0, |cart| {
-                                cart.kind = sunrise_gameplay_common::game::minecarts::CartKind::Tnt
-                            });
-                        }
                         set_vehicle_test_attachment(game, lp, &key);
                         let vehicle = game.entity(lp, 71).unwrap();
                         let uuid = [160, 0, 0, 71];
@@ -1511,7 +1516,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                 ]
                 .into();
                 mod_platform::testing::with_mods(mods, || {
-                    with_vehicle_tree(cart, true, |game| {
+                    with_vehicle_tree_of(cart.then_some(CartKind::Chest), true, |game| {
                         game.with_turn(|game, lp| {
                             fixture_resident_column(&mut lp.common.lv.world, (0, 1));
                             game.server.next_entity = game.server.next_entity.max(100);
@@ -1520,11 +1525,11 @@ pub(crate) mod nested_vehicle_discard_tests {
                                 5,
                             ))];
                             if cart {
-                                lp.common.lv.entities.carts.update(0, |vehicle| {
-                                    vehicle.kind =
-                                        sunrise_gameplay_common::game::minecarts::CartKind::Chest;
-                                    vehicle.items = items;
-                                });
+                                lp.common
+                                    .lv
+                                    .entities
+                                    .carts
+                                    .update(0, |vehicle| vehicle.items = items);
                             } else {
                                 lp.common.lv.entities.boats.update(0, |vehicle| {
                                     vehicle.chest = true;
@@ -1739,7 +1744,12 @@ pub(crate) mod nested_vehicle_discard_tests {
             )]
             .into();
             mod_platform::testing::with_mods(mods, || {
-                with_vehicle_tree(mode != 0, true, |game| {
+                let cart_kind = (mode != 0).then_some(if mode == 2 {
+                    CartKind::Tnt
+                } else {
+                    CartKind::Rideable
+                });
+                with_vehicle_tree_of(cart_kind, true, |game| {
                     game.with_turn(|game, lp| {
                         let uuid = [160, 0, 0, 71];
                         let holder = sunrise_sim::save::uuid_text(uuid);
@@ -1750,9 +1760,6 @@ pub(crate) mod nested_vehicle_discard_tests {
                         } else if mode == 1 {
                             game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default());
                         } else {
-                            lp.common.lv.entities.carts.update(0, |cart| {
-                                cart.kind = sunrise_gameplay_common::game::minecarts::CartKind::Tnt
-                            });
                             game.arrow_hits_cart(lp, 0, 1.0, Vec3::ZERO, true, false, None, None);
                         }
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
@@ -1973,7 +1980,12 @@ pub(crate) mod nested_vehicle_discard_tests {
             )]
             .into();
             mod_platform::testing::with_mods(mods, || {
-                with_vehicle_tree(cart, false, |game| {
+                let cart_kind = cart.then_some(if mode == 4 {
+                    CartKind::Tnt
+                } else {
+                    CartKind::Rideable
+                });
+                with_vehicle_tree_of(cart_kind, false, |game| {
                     game.with_turn(|game, lp| {
                         fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                         fixture_resident_column(&mut lp.common.lv.world, (0, 1));
@@ -2009,10 +2021,6 @@ pub(crate) mod nested_vehicle_discard_tests {
                             }
                             3 => game.hurt_cart(lp, 0, 5.0, false, false, CartHit::default()),
                             _ => {
-                                lp.common.lv.entities.carts.update(0, |cart| {
-                                    cart.kind =
-                                        sunrise_gameplay_common::game::minecarts::CartKind::Tnt
-                                });
                                 game.arrow_hits_cart(
                                     lp,
                                     0,

@@ -45,7 +45,6 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     /// recursive object trees); the common save walk must not encode them twice.
     const SERIALIZES_ATTACHMENTS: bool = false;
     /// The entity type's registry key, written once at construction into `EntityCore.kind`.
-    /// Required, so a new kind states where its key lives.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "consumed by typed entity hooks and tick walk")
@@ -3224,15 +3223,20 @@ pub(in crate::game) mod type_key_tests {
     use mod_api::__private::entity_types as types;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::{
+        FallingBlock,
         boats_common::Boat,
         fireworks::Rocket,
+        general::GeneralRow,
         minecarts::{CartKind, Minecart},
+        tnt_common::PrimedTnt,
     };
     use sunrise_sim::{
-        entities::{ArmorStand, ExperienceOrb},
+        entities::{ArmorStand, ExperienceOrb, ItemEntity},
+        mobs::Mob,
         projectiles::{Projectile, ProjectileKind},
         thrown_trident::ThrownTrident,
     };
+    use sunrise_world::registry::BlockStateId;
 
     #[test]
     fn type_key_per_family() {
@@ -3280,6 +3284,94 @@ pub(in crate::game) mod type_key_tests {
             ServerEntity::type_key(&ArmorStand::new(6, at, 0.0)),
             types::ARMOR_STAND
         );
+        let item = ItemEntity::new(
+            8,
+            sunrise_items::items::ItemStack::new("minecraft:stick", 1),
+            at,
+            Vec3::ZERO,
+            0.0,
+        );
+        assert_eq!(ServerEntity::type_key(&item), types::ITEM);
+        let mob = Mob::new(9, sunrise_sim::mobs::sensor_scan_tests::kind(), at, 0.0);
+        assert_eq!(ServerEntity::type_key(&mob), types::COW);
+        let tnt = PrimedTnt {
+            size_answer: None,
+            attachment_lifetime: Default::default(),
+            rotation: [0.0; 2],
+            core: sunrise_sim::entity_core::EntityCore::new(types::TNT, 10, at, Vec3::ZERO),
+            no_gravity: false,
+            previous: at,
+            fuse: 80,
+            ticks: 0,
+            ground: Default::default(),
+            fall_distance: 0.0,
+            stuck: Vec3::ZERO,
+            in_water: false,
+            owner: None,
+            guest: None,
+            power: 4.0,
+            used_portal: false,
+            block_state: None,
+        };
+        assert_eq!(ServerEntity::type_key(&tnt), types::TNT);
+        let falling = FallingBlock {
+            size_answer: None,
+            ground: Default::default(),
+            fire_ticks: 0,
+            sync_velocity: false,
+            attachment_lifetime: Default::default(),
+            rotation: [0.0; 2],
+            core: sunrise_sim::entity_core::EntityCore::new(
+                types::FALLING_BLOCK,
+                11,
+                at,
+                Vec3::ZERO,
+            ),
+            state: BlockStateId(0),
+            blocks_building: true,
+            start_pos: sunrise_core::position::BlockPos::new(0, 64, 0),
+            previous: at,
+            age: 0,
+            no_gravity: false,
+            portal: Default::default(),
+            drop_item: false,
+            fall_distance: 0.0,
+            stuck: Vec3::ZERO,
+            damage: Default::default(),
+            saved: None,
+        };
+        assert_eq!(ServerEntity::type_key(&falling), types::FALLING_BLOCK);
+        let general_key = mod_api::__private::parts_installation::entity_type_key(
+            sunrise_mod_runtime::vanilla_entity_types::NAMES.len() as u32,
+        );
+        let general = GeneralRow {
+            core: sunrise_sim::entity_core::EntityCore::new(general_key, 12, at, Vec3::ZERO),
+            uuid: [0, 0, 0, 12],
+            type_slot: 0,
+            previous: at,
+            rotation: [0.0; 2],
+            previous_rotation: [0.0; 2],
+            owner: None,
+            fall_distance: 0.0,
+            custom_name: None,
+            custom_name_visible: false,
+            base: Default::default(),
+            on_ground: false,
+            tick_count: 0,
+            no_physics: false,
+            horizontal_collision: false,
+            vertical_collision: false,
+            vertical_collision_below: false,
+            fluids: Default::default(),
+            under_water: false,
+            payload_version: 0,
+            payload_bytes: Vec::new(),
+            mount: None,
+            vehicle_order: 12,
+            boarding_cooldown: 0,
+            attachment_lifetime: Default::default(),
+        };
+        assert_eq!(ServerEntity::type_key(&general), general_key);
     }
 }
 

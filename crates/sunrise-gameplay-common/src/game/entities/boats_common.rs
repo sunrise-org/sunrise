@@ -1088,6 +1088,7 @@ impl Boat {
     }
     /// A chest boat or chest raft.
     pub fn with_chest(mut self) -> Self {
+        debug_assert_eq!(self.core.join, sunrise_sim::join_seq::JoinSeq::UNJOINED);
         let keys =
             boat_keys(&self.wood).expect("boat wood from any_boat_wood or a vanilla literal");
         self.core.kind = keys[1];

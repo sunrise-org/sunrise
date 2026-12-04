@@ -461,6 +461,9 @@ impl MobTypes {
             let passenger_attachments =
                 riders::parse_passenger_attachments(&t["passenger_attachments"]);
             let sound_overrides = entity_sounds::Sounds::load(&id, t)?;
+            let type_key = mod_api::__private::entity_types::vanilla_key(&id)
+                .or_else(|| mod_api::__private::resolved_entity_type_key(&id))
+                .ok_or_else(|| format!("mob type {id} has no entity-type registry key"))?;
             out.insert(
                 id.clone(),
                 MobType {
@@ -506,9 +509,7 @@ impl MobTypes {
                         .or(def.food_tag())
                         .map_or_else(|| Arc::from(Vec::new()), tag),
                     passenger_attachments,
-                    type_key: mod_api::__private::entity_types::vanilla_key(&id)
-                        .or_else(|| mod_api::__private::resolved_entity_type_key(&id))
-                        .unwrap_or(mod_api::__private::entity_types::MARKER),
+                    type_key,
                     category,
                     id,
                 },
@@ -5758,6 +5759,9 @@ pub mod sensor_scan_tests {
             );
             let mut mob_type = Arc::unwrap_or_clone(kind());
             mob_type.id = "ruby:ghoul".into();
+            mob_type.type_key = mod_api::__private::parts_installation::entity_type_key(
+                sunrise_mod_runtime::vanilla_entity_types::NAMES.len() as u32,
+            );
             mob_type
                 .take_attribute_row(Arc::new(merged.entity_row("ruby:ghoul").unwrap()), &merged);
             let mut live = merged.create("ruby:ghoul").unwrap();
@@ -6137,6 +6141,7 @@ mod fire_resistance_damage_tests {
     fn pig() -> Mob {
         let mut kind = super::sensor_scan_tests::kind();
         let def = Arc::make_mut(&mut kind);
+        def.type_key = mod_api::__private::entity_types::PIG;
         def.id = "minecraft:pig".into();
         def.species = Species::Pig;
         Mob::new(1, kind, Vec3::ZERO, 0.0)
@@ -7422,6 +7427,14 @@ fn content_mob_tag_slot_uses_the_entity_registry_index() {
         "attributes": [], "entities": {},
     }))
     .unwrap();
+    mod_api::__private::resolve_entity_types(
+        mod_api::__private::entity_types::VANILLA_NAMES
+            .iter()
+            .copied()
+            .chain(["test:walker"]),
+        |_| None,
+    )
+    .unwrap();
     let types = MobTypes::load_for_server(root, &Arc::new(attributes)).unwrap();
     let defaults = sunrise_world::item_defaults::read(root).unwrap();
     let items = Items::tags_only(root, &PackOverlay::NONE, &defaults).unwrap();
@@ -7442,6 +7455,7 @@ mod named_damage_tests {
     fn pig() -> Mob {
         let mut kind = super::sensor_scan_tests::kind();
         let def = Arc::make_mut(&mut kind);
+        def.type_key = mod_api::__private::entity_types::PIG;
         def.id = "minecraft:pig".into();
         def.species = Species::Pig;
         def.armor = 20.0;

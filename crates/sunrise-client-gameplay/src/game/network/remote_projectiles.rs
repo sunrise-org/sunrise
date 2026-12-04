@@ -1330,9 +1330,8 @@ impl crate::game::ClientGame<'_> {
 pub(in crate::game) mod tests {
     use super::*;
     use sunrise_core::geometry::Aabb;
-    #[cfg(test)]
-use sunrise_items::items::ItemStack;
-use sunrise_sim::mobs::Who;
+    use sunrise_items::items::ItemStack;
+    use sunrise_sim::mobs::Who;
     use sunrise_sim::projectiles::ProjectileWorld;
 
     /// A world with nothing in it: the client tick of a projectile only

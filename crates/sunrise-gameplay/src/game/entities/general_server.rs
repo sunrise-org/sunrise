@@ -730,13 +730,51 @@ mod tick;
 mod tests {
     use super::*;
     use crate::game::native_entity_refs::tests::with_resident_game;
+    use mod_api::{
+        GeneralEntityCategory, GeneralSavePolicy, Hooks, ModEntry, Registrar, RegistrationContext,
+    };
     use sunrise_gameplay_common::game::Dim;
+
+    struct DeclareTransferRow;
+
+    #[mod_api::__subscriptions]
+    impl Hooks for DeclareTransferRow {
+        fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+            r.declare_general_entity(
+                "transfer_row",
+                GeneralEntityCategory::Misc,
+                0.8,
+                1.9,
+                None,
+                GeneralSavePolicy::Save,
+                true,
+                false,
+                false,
+                None,
+                8,
+                3,
+                1,
+                &[],
+            )
+            .unwrap();
+        }
+    }
+
+    fn with_transfer_row_declared(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
+        mod_platform::__private::initialize().expect("mod API runtime required");
+        let _phase = mod_platform::__private::RegistrationGuard::open();
+        let mods = vec![ModEntry::new("test", Box::new(DeclareTransferRow))];
+        mod_platform::testing::with_mods(mods.into(), || with_resident_game(test));
+    }
 
     #[test]
     #[ignore = "daily"]
     fn failed_general_tree_transfer_flushes_leaves_before_restoring_original_rows() {
-        with_resident_game(|game| {
+        with_transfer_row_declared(|game| {
             game.with_turn(|game, lp| {
+                let slot = general_type_catalog()
+                    .slot("test:transfer_row")
+                    .expect("declared general type slot");
                 let tag = Tag::compound([("id", Tag::String("test:transfer_row".into()))]);
                 let add = |game: &mut crate::game::ServerGame<'_>,
                            lp: &mut crate::game::server_side::ServerTurn,
@@ -744,7 +782,7 @@ mod tests {
                            mount| {
                     game.insert_general_row(
                         lp,
-                        0,
+                        slot,
                         GeneralEntityRecord {
                             position: [0.0, 64.0, 0.0],
                             velocity: [0.0; 3],
