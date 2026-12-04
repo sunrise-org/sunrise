@@ -560,6 +560,7 @@ impl crate::game::ClientGame<'_> {
         self.clear_client_level_particles();
         lp.common.lv.entities.orbs.clear();
         lp.common.lv.entities.falling.clear();
+        self.client.remote = None;
         self.common.ui.clocks = Default::default();
         self.common.ensure_known_clocks();
         self.reset_client_world_in(lp, 0, Dim::Overworld);
@@ -683,6 +684,7 @@ impl crate::game::ClientGame<'_> {
         lp.common.lv.entities.dropped.clear();
         self.clear_client_level_particles();
         lp.common.lv.entities.falling.clear();
+        self.client.remote = None;
         self.common.ui.clocks = Default::default();
         self.common.ensure_known_clocks();
         self.reset_client_world_in(lp, 0, Dim::Overworld);

@@ -33,7 +33,11 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         if let Target::Guest(conn) = target {
-            let Some(key) = self.command_guest(conn).map(|guest| guest.player) else {
+            let Some(key) = self
+                .command_guest(conn)
+                .filter(|guest| !self.parked_guest_read(guest).body.death.dead)
+                .map(|guest| guest.player)
+            else {
                 return false;
             };
             // Capture inside that exact guest's turn so cause and identity bind to its body.

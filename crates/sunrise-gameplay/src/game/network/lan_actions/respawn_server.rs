@@ -694,6 +694,8 @@ impl crate::game::ServerGame<'_> {
             was_death,
             |g, player, body, progress, mode| {
                 let previous = body.body.take();
+                body.body.set_impulse_grace(None);
+                body.body.set_fall_particles(None);
                 let food = (!was_death)
                     .then(|| previous.as_ref().map(|old| old.health.food))
                     .flatten();
@@ -784,8 +786,8 @@ impl crate::game::ServerGame<'_> {
                     // Keep the save's legacy point as a literal position, not a block lookup.
                     if let Some(at) = legacy {
                         lp.common.pl.spawn = Some(at);
-                        lp.pl.respawn.legacy_spawn = Some([at.x - 0.5, at.y, at.z - 0.5]);
                         lp.pl.respawn.set_live(None);
+                        lp.pl.respawn.legacy_spawn = Some([at.x - 0.5, at.y, at.z - 0.5]);
                     }
                     // A config in a missing dimension is preserved in the save.
                     if config.is_none() {

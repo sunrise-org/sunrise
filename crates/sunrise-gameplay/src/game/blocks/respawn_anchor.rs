@@ -60,6 +60,7 @@ impl RespawnState {
     /// Write or clear the authoritative respawn point.
     pub fn set_live(&mut self, live: Option<RespawnConfig>) {
         self.saved = live.map(|c| c.saved());
+        self.legacy_spawn = None;
     }
 }
 

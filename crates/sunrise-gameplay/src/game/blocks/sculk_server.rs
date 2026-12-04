@@ -364,7 +364,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.post_recorded_game_event(lp, event, pos, ctx, None);
     }
-    /// A game event queued earlier posts with the hook cause it had when queued, never the acting player's; `player` is the UUID behind a `Player` source.
+    /// A game event queued earlier posts with the hook cause it had when queued, never the acting player's; `player` identifies the live `Player` source.
     pub(in crate::game) fn post_deferred_game_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
