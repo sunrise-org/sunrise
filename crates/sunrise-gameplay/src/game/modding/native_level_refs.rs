@@ -818,21 +818,24 @@ impl<'g> ServerGame<'g> {
             let at = (pos[0], pos[1], pos[2]);
             let key = LevelKey::of(&lp.common.lv);
             let transactions = &mut game.common.transactions;
-            let imaged = transactions.open_frames().any(|frame| {
+            let has_image = |frame: &sunrise_gameplay_common::game::transactions::Frame| {
                 frame.levels.get(key).is_some_and(|journal| {
                     journal.blocks.contains_key(&at)
                         || journal.block_entities.contains_key(&at)
                         || journal.slots.keys().any(|(slot_at, _)| *slot_at == at)
                         || journal.energy_only.contains_key(&at)
                 })
-            });
-            // The calling frame owns the request, so its abort drops it and its commit passes it up.
-            let owner = if !imaged {
-                None
-            } else if transactions.frames.is_empty() {
-                transactions.innermost_suspended_mut()
-            } else {
+            };
+            let owner = if transactions.frames.iter().any(|frame| has_image(frame)) {
                 transactions.last_mut()
+            } else {
+                transactions.suspended.iter_mut().find_map(|stack| {
+                    stack
+                        .iter()
+                        .any(|frame| has_image(frame))
+                        .then(|| stack.last_mut().map(Box::as_mut))
+                        .flatten()
+                })
             };
             match owner {
                 Some(frame) => {
@@ -898,9 +901,11 @@ impl<'g> ServerGame<'g> {
         if let Some(frame) = transactions.last_mut() {
             frame.armed_caches.push(flag.clone());
         }
-        // A refresh under a suspension may read the parked frames' tentative state, so their abort expires it too.
-        if let Some(frame) = transactions.innermost_suspended_mut() {
-            frame.armed_caches.push(flag.clone());
+        // Attach to every suspended stack so nested suspensions still expire on an older abort.
+        for stack in &mut transactions.suspended {
+            if let Some(frame) = stack.last_mut() {
+                frame.armed_caches.push(flag.clone());
+            }
         }
         Some((flag, self.common.native_lifecycle.session_retired_flag()))
     }

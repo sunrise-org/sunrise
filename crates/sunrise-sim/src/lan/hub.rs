@@ -3927,12 +3927,13 @@ impl Hub {
             };
             if in_range_of_ground(&mut scene, bounds) {
                 transition.flying = false;
-                // The landing applies to the record the turn kept as well.
-                players
-                    .mode_parts(player)
-                    .expect(NO_RECORD)
-                    .abilities
-                    .flying = false;
+                if !applied {
+                    players
+                        .mode_parts(player)
+                        .expect(NO_RECORD)
+                        .abilities
+                        .flying = false;
+                }
             }
         }
         let packet = C::PlayerAbilities(transition.packet());

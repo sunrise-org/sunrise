@@ -183,15 +183,36 @@ impl crate::game::ServerGame<'_> {
             self.with_level(lp, |b, level, ticks| {
                 b.set_block(level, ticks, at, new, flags::UPDATE_ALL)
             });
+            lp.common
+                .lv
+                .world
+                .modified
+                .insert((pos[0] >> 4, pos[2] >> 4));
+            self.post_block_game_event(lp, "minecraft:block_change", pos, None, Some(new));
         } else {
             self.journal_set_block(lp, pos, new);
+            lp.common
+                .lv
+                .world
+                .modified
+                .insert((pos[0] >> 4, pos[2] >> 4));
+            self.after_commit(
+                lp,
+                sunrise_gameplay_common::game::transactions::After::LevelWrite(Box::new(
+                    sunrise_gameplay_common::game::journal_level_effects::PendingWrite::GameEvent {
+                        level: lp.common.lv.dim(),
+                        event: "minecraft:block_change",
+                        at: pos.map(|c| f64::from(c) + 0.5),
+                        context: sunrise_level::sculk::Context {
+                            affected_state: Some(new),
+                            ..Default::default()
+                        },
+                        cause: None,
+                        player: None,
+                    },
+                )),
+            );
         }
-        lp.common
-            .lv
-            .world
-            .modified
-            .insert((pos[0] >> 4, pos[2] >> 4));
-        self.post_block_game_event(lp, "minecraft:block_change", pos, None, Some(new));
     }
 
     /// The books a hopper or dropper put in or took out: the slot whose

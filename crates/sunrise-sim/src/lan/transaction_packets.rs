@@ -135,14 +135,11 @@ pub fn suspend_capture() -> SuspendedCapture {
 impl Drop for SuspendedCapture {
     fn drop(&mut self) {
         let parked = std::mem::take(&mut self.parked);
-        SCOPES.with(|s| {
-            let mut scopes = s.borrow_mut();
-            debug_assert!(
-                scopes.is_empty() || std::thread::panicking(),
-                "capture left open under a suspension"
-            );
-            *scopes = parked;
-        });
+        let leftover = SCOPES.with(|s| std::mem::replace(&mut *s.borrow_mut(), parked));
+        debug_assert!(
+            leftover.is_empty() || std::thread::panicking(),
+            "capture left open under a suspension"
+        );
     }
 }
 

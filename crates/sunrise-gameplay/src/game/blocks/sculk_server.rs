@@ -390,15 +390,23 @@ impl crate::game::ServerGame<'_> {
             self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
             return;
         };
-        let posted = self.native_as_player(lp, uuid, |game, lp| {
-            game.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
+        let dim = lp.common.lv.dim().id();
+        let resident = self.server.lan.as_ref().is_some_and(|host| {
+            host.hub
+                .guests
+                .iter()
+                .any(|g| g.uuid == uuid && g.placed_in(dim))
         });
+        let posted = resident
+            && self.native_as_player(lp, uuid, |game, lp| {
+                game.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
+            });
         if !posted {
             let ctx = Context {
                 source: None,
                 ..ctx
             };
-            self.post_recorded_game_event(lp, event, pos, ctx, Some(None));
+            self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
         }
     }
     /// The hook cause of `ctx` as it stands now: a `Player` source is the acting player.
@@ -3167,7 +3175,7 @@ pub(in crate::game) mod tests {
         });
         assert_eq!(
             *heard.lock().unwrap(),
-            vec![Some(7), Some(42), Some(43), None]
+            vec![Some(7), Some(42), Some(43), Some(42)]
         );
     }
 

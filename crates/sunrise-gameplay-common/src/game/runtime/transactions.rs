@@ -228,15 +228,6 @@ impl OpenTransactions {
             .map(Box::as_ref)
     }
 
-    /// The innermost suspended frame: the newest one a `suspend` moved aside.
-    pub fn innermost_suspended_mut(&mut self) -> Option<&mut Frame> {
-        self.suspended
-            .iter_mut()
-            .rev()
-            .find_map(|stack| stack.last_mut())
-            .map(Box::as_mut)
-    }
-
     /// Whether no frame, running commit or close references the storage lifetime `instance`.
     pub fn releases(&self, instance: u64) -> bool {
         !matches!(self.closing, Some(TransactionLifecycle::RootClosing))
@@ -474,8 +465,8 @@ impl<'g, S: crate::game::SideGame<'g>> Drop for Suspended<'_, 'g, S> {
                 }
             }
         }
-        drop(self.capture.take());
         self.game.transactions.resume(parked);
+        drop(self.capture.take());
         if let Some(payload) = cleanup
             && !std::thread::panicking()
         {

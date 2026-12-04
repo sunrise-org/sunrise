@@ -751,6 +751,9 @@ impl crate::game::ServerGame<'_> {
         {
             return write.destroy_block(pos, drop, tool, breaker, collect);
         }
+        if self.common.transactions.overlaps(lp.common.lv.dim()) {
+            return None;
+        }
         let (changed, drops) = self.with_level(lp, |b, level, ticks| {
             level.drop_tool = Some(((pos[0], pos[1], pos[2]), tool.cloned()));
             level.drop_entity = breaker;
