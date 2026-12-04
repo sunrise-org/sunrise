@@ -1067,6 +1067,29 @@ struct ModLayers<'a> {
     layers: Vec<ModLayer<'a>>,
 }
 
+/// Where a jar's `assets/` and `data/` are read from: the jar itself, or, when it was made for a Minecraft
+/// older than 26.3, its copy converted by `sunrise-jar-carry`, built once beside the jar and kept
+/// (`<sha512>.carried`, rebuilt when the converter changes).
+fn jar_source(
+    jar: &JarRef,
+    jar_store: &Path,
+    mods: &[ContentMod],
+) -> Result<sunrise_level::pack_meta::Source> {
+    use sunrise_level::pack_meta::Source;
+    let path = jar.cache_path(jar_store);
+    let origin = path.display().to_string();
+    if !sunrise_jar_carry::needs_conversion(&path).map_err(|e| format!("{origin}: {e}"))? {
+        return Ok(Source::Zip(path));
+    }
+    let dest = path.with_extension("carried");
+    let loaded = |id: &str| mods.iter().any(|m| m.id == id);
+    let built = sunrise_jar_carry::ensure_carried(&path, &dest, &loaded)?;
+    for warning in built.iter().flat_map(|r| r.warnings()) {
+        log::warn!("Sunrise: {origin}: {warning}");
+    }
+    Ok(Source::Dir(dest))
+}
+
 /// Open every input before writing any decoded output.
 fn load_layers<'a>(jar_store: &Path, mods: &'a [ContentMod]) -> Result<Vec<ModLayers<'a>>> {
     let requirements =
@@ -1080,7 +1103,7 @@ fn load_layers<'a>(jar_store: &Path, mods: &'a [ContentMod]) -> Result<Vec<ModLa
         for jar in &m.jars {
             layers.push(ModLayer::new(
                 format!("{}/{}", m.id, jar.id()),
-                sunrise_level::pack_meta::Source::Zip(jar.cache_path(jar_store)),
+                jar_source(jar, jar_store, mods)?,
                 Some(jar),
             )?);
         }

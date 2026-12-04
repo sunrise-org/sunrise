@@ -15,6 +15,7 @@ sunrise-command = { path = "../sunrise-command" }
 sunrise-core = { path = "../sunrise-core" }
 sunrise-entity-data = { path = "../sunrise-entity-data" }
 sunrise-items = { path = "../sunrise-items" }
+sunrise-jar-carry = { path = "../sunrise-jar-carry" }
 sunrise-java-properties = { path = "../sunrise-java-properties" }
 sunrise-level = { path = "../sunrise-level" }
 sunrise-mod-api-macros = { path = "../sunrise-mod-api-macros" }

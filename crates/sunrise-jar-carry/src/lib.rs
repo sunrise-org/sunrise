@@ -1,0 +1,325 @@
+//! Converts an original `[[jar]]`'s `assets/` and `data/` from the Minecraft version it was made for to
+//! 26.3, file by file, so the game loads them as it loads its own.
+//!
+//! One module per source version holds what changed in it (`v1_21_2` for 1.21.2's recipes); [`carry_jar`]
+//! applies the modules above the jar's version, oldest first. [`ensure_carried`] keeps the result in a
+//! folder beside the jar, rebuilt when [`CARRY_VERSION`] changes.
+mod conditions;
+pub mod v1_20_5;
+pub mod v1_21;
+pub mod v1_21_2;
+pub mod v1_21_4;
+pub mod v1_21_5;
+pub mod v1_21_9;
+mod version;
+
+pub use version::Version;
+
+use serde::Serialize;
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+/// Bumped with every change to what [`carry_jar`] writes, so cached folders are built again.
+pub const CARRY_VERSION: u32 = 1;
+
+/// The Minecraft version the game is: a jar made for it or later is loaded as it is.
+pub const CURRENT: Version = Version::new(26, 3, 0);
+
+/// The file in a carried folder that names the [`CARRY_VERSION`] it was built with.
+const STAMP: &str = "carry-version";
+
+/// Most bytes of one file and of one jar, as the port-pack's reads of a jar cap them.
+const MAX_FILE: u64 = 64 << 20;
+const MAX_TOTAL: u64 = 1 << 30;
+
+type Archive = zip::ZipArchive<fs::File>;
+
+#[derive(Debug, Default, Serialize)]
+pub struct Report {
+    /// The version the jar was made for, as text; empty when it says none.
+    pub source: String,
+    /// Files written as they were in the jar.
+    pub copied: usize,
+    /// Files written changed.
+    pub converted: usize,
+    /// Data files moved from a folder 1.21 renamed ([`v1_21::renamed_in_1_21`]).
+    pub folders_renamed: usize,
+    /// `items/` definitions written for item models ([`v1_21_4::item_definition`]).
+    pub item_definitions: usize,
+    /// Model overrides turned into definition nodes.
+    pub overrides_translated: usize,
+    /// Files the game would refuse or has no use for, kept out, with why.
+    pub left_out: BTreeMap<String, String>,
+    /// Parts of files not converted, with why (a model override of a mod's own predicate).
+    pub partial: BTreeMap<String, Vec<String>>,
+}
+
+impl Report {
+    /// One line per left-out file and unconverted part, for the load log.
+    pub fn warnings(&self) -> Vec<String> {
+        let files = self
+            .left_out
+            .iter()
+            .map(|(f, why)| format!("{f}: left out: {why}"));
+        let parts = self
+            .partial
+            .iter()
+            .flat_map(|(f, list)| list.iter().map(move |why| format!("{f}: {why}")));
+        files.chain(parts).collect()
+    }
+}
+
+fn open(jar: &Path) -> Result<Archive, String> {
+    let file = fs::File::open(jar).map_err(|e| format!("{}: {e}", jar.display()))?;
+    // shortcut: no central directory bounds (port-pack's zip_intake has them); the jar is a store file named by its hash.
+    zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", jar.display()))
+}
+
+/// A small text entry, `None` when it is missing, too big or not UTF-8.
+fn read_text(zip: &mut Archive, name: &str) -> Option<String> {
+    let mut entry = zip.by_name(name).ok()?;
+    let mut text = String::new();
+    entry
+        .by_ref()
+        .take(16 << 20)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
+}
+
+/// The version `jar` was made for: its loader metadata, else its `pack.mcmeta`, else its folder names.
+/// `None` when nothing says.
+pub fn source_version(jar: &Path) -> Result<Option<Version>, String> {
+    let mut zip = open(jar)?;
+    let names = names(&zip);
+    Ok(version::detect(&mut zip, &names))
+}
+
+/// Whether the game must load `jar` converted: it was made for a version before [`CURRENT`].
+pub fn needs_conversion(jar: &Path) -> Result<bool, String> {
+    Ok(source_version(jar)?.is_some_and(|v| v < CURRENT))
+}
+
+fn names(zip: &Archive) -> Vec<String> {
+    zip.file_names()
+        .filter_map(|n| n.ok().map(|n| n.into_owned()))
+        .collect()
+}
+
+/// `..` or an empty part escapes on every platform; `\` or `:` (a drive or a separator) escapes on Windows.
+fn safe(name: &str) -> bool {
+    !(name.split('/').any(|p| p == ".." || p.is_empty()) || name.contains(['\\', ':']))
+}
+
+fn pretty(v: &Value) -> Vec<u8> {
+    serde_json::to_vec_pretty(v).expect("a parsed value serializes")
+}
+
+/// One file of `from`'s jar as 26.3 reads it: its bytes (`None` when unchanged), or why it stays out.
+fn convert(
+    from: Version,
+    name: &str,
+    bytes: &[u8],
+    loaded: &dyn Fn(&str) -> bool,
+) -> Result<Option<Vec<u8>>, String> {
+    if !name.ends_with(".json") {
+        return Ok(None);
+    }
+    let Ok(mut v) = serde_json::from_slice::<Value>(bytes) else {
+        return Ok(None);
+    };
+    let before = v.clone();
+    let (root, rest) = name.split_once('/').unwrap_or_default();
+    let rest = rest.split_once('/').map_or("", |(_, r)| r);
+    if root == "data" {
+        if conditions::present(&v) && !conditions::settle(&mut v, loaded) {
+            return Err("its loader conditions fail or are not known".into());
+        }
+        if rest.starts_with("recipe/") {
+            recipe(from, &mut v)?;
+        }
+        if from < v1_21_5::VERSION {
+            if rest.starts_with("advancement/") {
+                v1_21_5::upgrade_advancement(&mut v);
+            } else if rest.starts_with("loot_table/") {
+                v1_21_5::upgrade_loot(&mut v);
+            }
+        }
+        if from < v1_21_9::VERSION {
+            v1_21_9::renamed_ids(&mut v);
+        }
+    } else if from < v1_21_9::VERSION
+        && (rest.starts_with("models/") || rest.starts_with("blockstates/"))
+    {
+        v1_21_9::renamed_assets(&mut v);
+    }
+    Ok((v != before).then(|| pretty(&v)))
+}
+
+/// A recipe in 26.3's shape, or why it can't be: 26.3 fails its whole data load on one it can't decode.
+fn recipe(from: Version, recipe: &mut Value) -> Result<(), String> {
+    let kind = recipe["type"].as_str().unwrap_or("");
+    if kind.is_empty() {
+        return Err("it has no type".into());
+    }
+    if !v1_21_2::minecraft_type(kind) {
+        return Err(format!(
+            "recipe type {kind:?} is not a minecraft serializer"
+        ));
+    }
+    if v1_20_5::result_before_1_20_5(recipe) {
+        return Err("its result names `item`, as before 1.20.5".into());
+    }
+    // The game looks serializers up by their full id.
+    if !kind.contains(':') {
+        recipe["type"] = Value::from(format!("minecraft:{kind}"));
+    }
+    if from < v1_21_2::VERSION && !v1_21_2::upgrade_recipe(recipe) {
+        return Err("an ingredient has no 26.3 form".into());
+    }
+    Ok(())
+}
+
+/// Carries `jar` over into `out`: every file of `assets/` and `data/`, converted for 26.3 from the version
+/// the jar was made for, with `loaded` telling which mods are loaded for load conditions. Files the game
+/// would refuse stay out and are listed in the report. A jar that says no version, or one of 26.3, is
+/// copied as it is.
+pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Result<Report, String> {
+    let mut zip = open(jar)?;
+    let names = names(&zip);
+    let detected = version::detect(&mut zip, &names);
+    let from = detected.unwrap_or(CURRENT);
+    let mut report = Report {
+        source: detected.map(|v| v.to_string()).unwrap_or_default(),
+        ..Report::default()
+    };
+    // A 1.20 jar's data goes under 1.21's folder names, unless the jar also holds it under the new one.
+    let present: BTreeSet<&str> = names.iter().map(String::as_str).collect();
+    let mut left = MAX_TOTAL;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+        let original = entry.name().map_err(|e| e.to_string())?.into_owned();
+        if entry.is_dir() || !(original.starts_with("assets/") || original.starts_with("data/")) {
+            continue;
+        }
+        let renamed = v1_21::renamed_in_1_21(&original)
+            .filter(|new| from < v1_21::VERSION && !present.contains(new.as_str()));
+        let name = renamed.clone().unwrap_or(original);
+        if !safe(&name) {
+            report.left_out.insert(name, "its path is not safe".into());
+            continue;
+        }
+        let limit = MAX_FILE.min(left);
+        if entry.size() > limit {
+            return Err(format!(
+                "{name}: an entry unpacks to more than {limit} bytes: refused"
+            ));
+        }
+        let mut bytes = Vec::new();
+        entry
+            .by_ref()
+            .take(limit + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{name}: {e}"))?;
+        left = left.saturating_sub(bytes.len() as u64);
+        if bytes.len() as u64 > limit {
+            return Err(format!(
+                "{name}: an entry unpacks to more than {limit} bytes: refused"
+            ));
+        }
+        report.folders_renamed += usize::from(renamed.is_some());
+        let mut extra = Vec::new();
+        if from < v1_21_4::VERSION
+            && let Some((ns, item)) = item_model(&name)
+        {
+            let def = format!("assets/{ns}/items/{item}.json");
+            if !present.contains(def.as_str())
+                && (ns != "minecraft" || has_overrides(&bytes))
+                && let Ok(model) = serde_json::from_slice::<Value>(&bytes)
+            {
+                let d = v1_21_4::item_definition(&format!("{ns}:item/{item}"), &model);
+                report.item_definitions += 1;
+                report.overrides_translated += d.translated;
+                if !d.left_out.is_empty() {
+                    report.partial.insert(name.clone(), d.left_out);
+                }
+                extra.push((def, pretty(&d.json)));
+            }
+        }
+        match convert(from, &name, &bytes, loaded) {
+            Err(why) => {
+                report.left_out.insert(name, why);
+                continue;
+            }
+            Ok(Some(new)) => {
+                bytes = new;
+                report.converted += 1;
+            }
+            Ok(None) => report.copied += 1,
+        }
+        write(&out.join(&name), &bytes)?;
+        for (name, bytes) in extra {
+            write(&out.join(name), &bytes)?;
+        }
+    }
+    Ok(report)
+}
+
+/// `(namespace, item)` of `assets/<ns>/models/item/<item>.json`.
+fn item_model(name: &str) -> Option<(&str, &str)> {
+    let rest = name.strip_prefix("assets/")?;
+    let (ns, rest) = rest.split_once('/')?;
+    let item = rest.strip_prefix("models/item/")?.strip_suffix(".json")?;
+    Some((ns, item))
+}
+
+fn has_overrides(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(bytes)
+        .is_ok_and(|m| m["overrides"].as_array().is_some_and(|o| !o.is_empty()))
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Makes `dest` hold `jar` carried, unless it already does: a folder stamped with [`CARRY_VERSION`] is
+/// kept as it is. Built in a folder beside it and renamed into place, so a load never reads a half-built
+/// one. The report when it built, `None` when it reused.
+pub fn ensure_carried(
+    jar: &Path,
+    dest: &Path,
+    loaded: &dyn Fn(&str) -> bool,
+) -> Result<Option<Report>, String> {
+    let stamped = |dir: &Path| {
+        fs::read_to_string(dir.join(STAMP)).is_ok_and(|s| s.trim() == CARRY_VERSION.to_string())
+    };
+    if stamped(dest) {
+        return Ok(None);
+    }
+    let mut tmp: PathBuf = dest.to_path_buf();
+    tmp.as_mut_os_string()
+        .push(format!(".building-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let report = carry_jar(jar, &tmp, loaded)?;
+    write(&tmp.join(STAMP), CARRY_VERSION.to_string().as_bytes())?;
+    // A stale folder (older stamp) goes first; another load may have built it meanwhile, which is as good.
+    let _ = fs::remove_dir_all(dest);
+    if let Err(e) = fs::rename(&tmp, dest) {
+        let _ = fs::remove_dir_all(&tmp);
+        if !stamped(dest) {
+            return Err(format!("{}: {e}", dest.display()));
+        }
+    }
+    Ok(Some(report))
+}
+
+#[cfg(test)]
+mod tests;

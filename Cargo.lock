@@ -5175,6 +5175,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sunrise-jar-carry"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
 name = "sunrise-jar-fetch"
 version = "0.1.0"
 dependencies = [
@@ -5619,6 +5629,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.10.9",
+ "sunrise-jar-carry",
  "sunrise-jar-fetch",
  "sunrise-mod-api",
  "sunrise-mod-api-gen",
@@ -5835,6 +5846,7 @@ dependencies = [
  "sunrise-game-data",
  "sunrise-hooks",
  "sunrise-items",
+ "sunrise-jar-carry",
  "sunrise-java-properties",
  "sunrise-level",
  "sunrise-mod-api",

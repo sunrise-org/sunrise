@@ -76,6 +76,7 @@ members = [
     "crates/sunrise-native-build",
     "crates/sunrise-mod-api-gen/dispatch-tests",
     "crates/cargo-sunrise-mod",
+    "crates/sunrise-jar-carry",
     "crates/sunrise-jar-fetch",
     "crates/sunrise-port-pack",
     "crates/sunrise-proxy",

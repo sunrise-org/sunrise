@@ -1046,3 +1046,99 @@ fn biome_modifier_cross_alias_precedence_resolves_before_parsing_and_rejects_cod
         "{error}"
     );
 }
+
+/// A jar made for 1.21.1 and one made for 1.20 load from their converted copy, built once.
+#[test]
+fn jars_made_for_older_minecraft_load_converted_and_the_copy_is_reused() {
+    let f = Fixture::new("carried");
+    let metadata = "[[dependencies.old]]\nmodId = \"minecraft\"\nversionRange = \"[1.21.1]\"\n";
+    let recipe = |ingredient: &str| {
+        format!(
+            r#"{{"type":"minecraft:crafting_shapeless","ingredients":[{ingredient}],"result":{{"id":"minecraft:stone","count":1}}}}"#
+        )
+    };
+    let converted = recipe(r#""minecraft:stone""#);
+    let modern = f.jar(
+        "modern",
+        'd',
+        &[
+            ("META-INF/neoforge.mods.toml", metadata),
+            (
+                "data/old/recipe/a.json",
+                &recipe(r#"{"item":"minecraft:stone"}"#),
+            ),
+            (
+                "data/old/recipe/custom.json",
+                r#"{"type":"old:infuse","ingredient":{"item":"minecraft:stone"}}"#,
+            ),
+            (
+                "assets/old/models/item/bow.json",
+                r#"{"parent":"item/generated","overrides":[{"predicate":{"pulling":1},"model":"old:item/bow_pulling"}]}"#,
+            ),
+        ],
+    );
+    // No loader metadata: the plural data folders say 1.20.
+    let older = f.jar(
+        "older",
+        'e',
+        &[(
+            "data/old/recipes/b.json",
+            &recipe(r#"{"item":"minecraft:stone"}"#),
+        )],
+    );
+    let raw = f.jar(
+        "raw",
+        'f',
+        &[(
+            "data/old/recipe/c.json",
+            &recipe(r#"{"item":"minecraft:stone"}"#),
+        )],
+    );
+    let jars = f.0.join("jars");
+    let alpha = f.content(
+        "alpha",
+        &[],
+        vec![modern.clone(), older.clone(), raw.clone()],
+    );
+    let mods = [alpha];
+    let root = f.0.join("root");
+    build_fixture(&f.0.join("base"), &jars, &mods, &root).unwrap();
+    let read = || {
+        resolved_server_resources(
+            &f.0.join("base"),
+            root.clone(),
+            &jars,
+            &mods,
+            f.0.join("cache"),
+        )
+        .unwrap()
+    };
+    let resources = read();
+    assert_eq!(
+        resources.data().read("data/old/recipe/a.json").unwrap(),
+        serde_json::to_vec_pretty(&serde_json::from_str::<serde_json::Value>(&converted).unwrap())
+            .unwrap()
+    );
+    assert!(resources.data().read("data/old/recipe/b.json").is_ok());
+    assert!(
+        resources
+            .data()
+            .read("data/old/recipe/custom.json")
+            .is_err()
+    );
+    // A jar that says no version older than 26.3 is read as it is.
+    assert!(
+        resources
+            .data()
+            .read("data/old/recipe/c.json")
+            .unwrap()
+            .starts_with(br#"{"type""#)
+    );
+    let carried = modern.cache_path(&jars).with_extension("carried");
+    assert!(carried.join("assets/old/items/bow.json").is_file());
+    assert!(!raw.cache_path(&jars).with_extension("carried").exists());
+    // A second load keeps the folder it found.
+    fs::write(carried.join("kept"), "").unwrap();
+    read();
+    assert!(carried.join("kept").exists());
+}
