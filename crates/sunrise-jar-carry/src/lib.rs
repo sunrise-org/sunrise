@@ -290,31 +290,48 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Makes `dest` hold `jar` carried, unless it already does: a folder stamped with [`CARRY_VERSION`] is
-/// kept as it is. Built in a folder beside it and renamed into place, so a load never reads a half-built
-/// one. The report when it built, `None` when it reused.
+/// Makes `dest` hold `jar` carried, unless it already does: a folder is kept when its stamp names
+/// [`CARRY_VERSION`] and every mod id `loaded` was asked about in the build, with the answer it got,
+/// still gets that answer (load conditions are settled in the copy). Built in a folder beside it and
+/// renamed into place, so a load never reads a half-built one. The report when it built, `None` when it
+/// reused.
 pub fn ensure_carried(
     jar: &Path,
     dest: &Path,
     loaded: &dyn Fn(&str) -> bool,
 ) -> Result<Option<Report>, String> {
-    let stamped = |dir: &Path| {
-        fs::read_to_string(dir.join(STAMP)).is_ok_and(|s| s.trim() == CARRY_VERSION.to_string())
+    let current = |dir: &Path| {
+        let stamp = fs::read_to_string(dir.join(STAMP)).unwrap_or_default();
+        let mut lines = stamp.lines();
+        lines.next() == Some(&CARRY_VERSION.to_string())
+            && lines.all(|l| {
+                l.split_once('=')
+                    .is_some_and(|(id, answer)| answer == loaded(id).to_string())
+            })
     };
-    if stamped(dest) {
+    if current(dest) {
         return Ok(None);
     }
     let mut tmp: PathBuf = dest.to_path_buf();
     tmp.as_mut_os_string()
         .push(format!(".building-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
-    let report = carry_jar(jar, &tmp, loaded)?;
-    write(&tmp.join(STAMP), CARRY_VERSION.to_string().as_bytes())?;
-    // A stale folder (older stamp) goes first; another load may have built it meanwhile, which is as good.
+    let asked = std::cell::RefCell::new(BTreeMap::new());
+    let report = carry_jar(jar, &tmp, &|id| {
+        let answer = loaded(id);
+        asked.borrow_mut().insert(id.to_owned(), answer);
+        answer
+    })?;
+    let mut stamp = CARRY_VERSION.to_string();
+    for (id, answer) in asked.into_inner() {
+        stamp.push_str(&format!("\n{id}={answer}"));
+    }
+    write(&tmp.join(STAMP), stamp.as_bytes())?;
+    // A stale folder goes first; another load may have built it meanwhile, which is as good.
     let _ = fs::remove_dir_all(dest);
     if let Err(e) = fs::rename(&tmp, dest) {
         let _ = fs::remove_dir_all(&tmp);
-        if !stamped(dest) {
+        if !current(dest) {
             return Err(format!("{}: {e}", dest.display()));
         }
     }

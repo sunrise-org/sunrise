@@ -196,3 +196,39 @@ fn a_carried_folder_is_built_once_and_again_when_the_version_changes() {
         "{siblings:?}"
     );
 }
+
+#[test]
+fn the_copy_is_rebuilt_when_a_mod_a_condition_asked_about_is_loaded_or_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("c.jar");
+    write_jar(
+        &jar,
+        &[
+            ("META-INF/neoforge.mods.toml", NEOFORGE),
+            (
+                "data/m/recipe/create_only.json",
+                r#"{"type":"minecraft:smelting","ingredient":"m:gem","result":{"id":"m:gem"},
+                    "neoforge:conditions":[{"type":"neoforge:mod_loaded","modid":"create"}]}"#,
+            ),
+        ],
+    );
+    let dest = dir.path().join("abc.carried");
+    let recipe = dest.join("data/m/recipe/create_only.json");
+    assert!(ensure_carried(&jar, &dest, &|_| false).unwrap().is_some());
+    assert!(!recipe.exists());
+    assert!(ensure_carried(&jar, &dest, &|_| false).unwrap().is_none());
+    assert!(
+        ensure_carried(&jar, &dest, &|id| id == "create")
+            .unwrap()
+            .is_some()
+    );
+    assert!(recipe.exists());
+    assert!(
+        ensure_carried(&jar, &dest, &|id| id == "create")
+            .unwrap()
+            .is_none()
+    );
+    // Create removed again: the recipe goes.
+    assert!(ensure_carried(&jar, &dest, &|_| false).unwrap().is_some());
+    assert!(!recipe.exists());
+}
