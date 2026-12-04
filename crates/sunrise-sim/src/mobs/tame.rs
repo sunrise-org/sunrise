@@ -187,9 +187,20 @@ fn wolf_prey(s: &super::Seen) -> bool {
 /// `universal_anger` rule on and no anger target left, any player. Creative and
 /// spectator players are dropped first (`isValidPlayerTarget`), by the goal's
 /// `can_target_player`.
+/// The anger's player is matched by UUID against the one this level's search finds.
 pub(super) fn angry_at_player(m: &Mob, w: &MobWorld) -> bool {
-    m.extra.angry_at == Some(Who::Player)
+    let named = |uuid: [i32; 4]| w.level_player().is_some_and(|p| p.uuid == uuid);
+    (m.extra.angry_at == Some(Who::Player) && m.extra.angry_at_uuid.is_none_or(named))
         || (w.universal_anger && m.extra.anger > 0 && m.extra.angry_at.is_none())
+}
+/// `NeutralMob.setPersistentAngerTarget` from the target; a player's UUID is the tick's target's.
+pub(super) fn set_anger_target(m: &mut Mob, w: &MobWorld, target: Who) {
+    m.extra.angry_at = Some(target);
+    m.extra.angry_at_uuid = if target == Who::Player {
+        w.selected_player().map(|p| p.uuid)
+    } else {
+        None
+    };
 }
 /// `Wolf.isAngry`.
 pub fn angry(m: &Mob) -> bool {
@@ -862,7 +873,7 @@ pub(super) fn update_persistent_anger(m: &mut Mob, w: &MobWorld) {
                 .is_some_and(|p| !p.creative && !p.spectator)
     });
     if let Some(target) = target {
-        m.extra.angry_at = Some(target);
+        set_anger_target(m, w, target);
         // Wolf.startPersistentAngerTimer: TimeUtil.rangeOfSeconds(20, 39).
         m.extra.anger = 400 + m.random.next_int_bound(381).unwrap_or(0);
     } else if m.extra.anger > 0 {
@@ -2886,6 +2897,36 @@ mod universal_anger_tests {
     use super::*;
     use crate::mobs::world::{test_player, with_test_world};
     use std::sync::Arc;
+
+    /// `isAngryAt` compares UUIDs: a wolf, golem or enderman angry at Steve is not angry at Alex.
+    #[test]
+    #[ignore = "daily"]
+    fn an_anger_at_one_player_is_no_anger_at_another() {
+        let (steve, alex) = ([1, 2, 3, 4], [5, 6, 7, 8]);
+        assert!(
+            crate::mobs::world::with_prepared_test_world(&[], |w, types| {
+                for name in [
+                    "minecraft:wolf",
+                    "minecraft:iron_golem",
+                    "minecraft:enderman",
+                ] {
+                    let mut w = w.clone();
+                    let mut player = test_player(Vec3::new(2.5, 64.0, 0.5));
+                    player.uuid = steve;
+                    w.player = Some(player.clone());
+                    let kind = Arc::new(types.types[name].clone());
+                    let mut m = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                    m.ai.target = Some(Who::Player);
+                    update_persistent_anger(&mut m, &w);
+                    assert!(angry_at_player(&m, &w), "{name}: Steve");
+                    player.uuid = alex;
+                    w.player = Some(player);
+                    assert!(!angry_at_player(&m, &w), "{name}: Alex");
+                }
+            }),
+            "vanilla data is missing"
+        );
+    }
 
     #[test]
     #[ignore = "daily"]

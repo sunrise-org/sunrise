@@ -35,7 +35,8 @@ cases change the mobs or how they came to target Steve, each with a departure ab
   alerted zombies' own `NearestAttackableTargetGoal` finds him;
 - leashed_transfer: transfer_near with four wolves on Alex's leads, which Steve, standing beyond Alex, hurts: they
   hold him by `HurtByTargetGoal`, unseen, until its 300 ticks of memory run out, while Alex, whom their tick reads
-  for the leads, stands in sight. Alex is in creative mode, so no wolf can take him once it lets Steve go.
+  for the leads, stands in sight. Each wolf's anger names Steve (`NeutralMob.isAngryAt` compares UUIDs), so none
+  takes Alex once it lets Steve go, though it is still angry.
 
 After every stepped tick the console asks each mob who it targets: `execute as <mob> on target run
 data get entity @s UUID`, the UUID matched to Steve's or Alex's, with no selector on the target
@@ -88,8 +89,6 @@ class Spec(NamedTuple):
     # Where Alex is brought as Steve leaves, if anywhere.
     arrive: tuple = None
     attributes: tuple = (STILL,)
-    # Alex's game mode, if not the server's.
-    alex_mode: str = None
     # Steve hurts the last mob ('last') or every one ('all') before tick HURT_TICK + 1.
     hurt: str = None
     leash: bool = False
@@ -105,7 +104,7 @@ CASES = {
     'alerted_transfer': Spec('transfer_near', steve=(0.5, 40.5), alex=(0.5, 48.5), arrive=(0.5, 8.5), hurt='last'),
     # A lead keeps the wolf's home at the holder (radius 5) and target goals stay inside it: Steve 4 beyond Alex.
     'leashed_transfer': Spec('transfer_near', mob='wolf', spots=WOLVES, steve=(0.5, -7.5), alex=(0.5, -3.5),
-                             hurt='all', leash=True, alex_mode='creative', after=340),
+                             hurt='all', leash=True, after=340),
 }
 # The randoms both servers pin before the mobs (docs/parity-workflow.md "Randoms that repeat"): per case.
 PINS = {'disconnect': (41270, 4127000, 4127), 'transfer_near': (41271, 4127100, 4128),
@@ -234,8 +233,6 @@ def scene(console, spec):
     for player in PLAYERS:
         console(f'effect give {player} minecraft:resistance infinite 4 true',
                 f'effect give {player} minecraft:saturation infinite 0 true')
-    if spec.alex_mode and not any('game mode' in l.lower() for l in console(f'gamemode {spec.alex_mode} Alex')):
-        raise AssertionError(f'Alex was not put in {spec.alex_mode} mode')
     console(overworld(f'tp Steve {spec.steve[0]} {Y} {spec.steve[1]} 180 0'),
             overworld(f'tp Alex {spec.alex[0]} {Y} {spec.alex[1]} 180 0'))
     return lines
@@ -400,6 +397,8 @@ def proof_problems(case, timeline):
             problems.append(f'a wolf let go of Steve as he left: {after[0]}')
         if all(targets == ['Steve'] * count for targets in after):
             problems.append('no wolf forgets Steve: the unseen memory is not covered')
+        if any('Alex' in targets for targets in after):
+            problems.append('a wolf takes Alex: an anger at Steve is no anger at him')
         return problems
     if spec.positions:
         # The zombie walks on while it holds Steve in the Nether, then lets him go.
