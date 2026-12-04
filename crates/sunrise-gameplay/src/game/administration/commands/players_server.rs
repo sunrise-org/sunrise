@@ -40,21 +40,15 @@ impl crate::game::ServerGame<'_> {
             let mut messages = Vec::new();
             let swapped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 game.with_player_swap(lp, conn, back, |game, lp| {
-                    let (result, told) = game.capture_guest_messages(lp, f);
-                    messages = told;
-                    if result.is_err() {
-                        game.record_interrupted_turn(conn);
-                    }
-                    result
+                    game.capture_guest_messages(lp, &mut messages, f)
                 })
             }));
             // Messages reach the guest in their level, before the caller's level comes back.
             game.send_guest_messages(conn, messages);
             match swapped {
-                Ok(Some(Ok(out))) => Some(out),
-                Ok(None) => None,
+                Ok(out) => out,
                 // Resumed inside the scope so the guard restores under its own catch.
-                Ok(Some(Err(payload))) | Err(payload) => std::panic::resume_unwind(payload),
+                Err(payload) => std::panic::resume_unwind(payload),
             }
         });
         match turn {

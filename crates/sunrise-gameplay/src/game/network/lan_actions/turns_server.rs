@@ -144,17 +144,20 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        // The outer capture comes back even when `f` panics (a native callback can), so later
-        // feedback isn't trapped in this guest's capture. What the guest was already told still
-        // reaches them before the panic goes on, after `as_player` has restored the swap.
-        let (result, lines) =
-            self.as_player(lp, conn, |game, lp| game.capture_guest_messages(lp, f))?;
-        self.send_guest_messages(conn, lines);
-        match result {
-            Ok(result) => self.server.lan.is_some().then_some(result),
+        let mut lines = Vec::new();
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.as_player(lp, conn, |game, lp| {
+                game.capture_guest_messages(lp, &mut lines, f)
+            })
+        }));
+        match res {
+            Ok(Some(result)) => {
+                self.send_guest_messages(conn, lines);
+                self.server.lan.is_some().then_some(result)
+            }
+            Ok(None) => None,
             Err(payload) => {
-                // `f`'s panic was caught inside the turn, which ended cleanly: record it here.
-                self.record_interrupted_turn(conn);
+                self.send_guest_messages(conn, lines);
                 std::panic::resume_unwind(payload)
             }
         }
@@ -164,12 +167,16 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn capture_guest_messages<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        messages: &mut Vec<sunrise_game_data::text::Text>,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
-    ) -> (std::thread::Result<R>, Vec<sunrise_game_data::text::Text>) {
+    ) -> R {
         let outer = self.server.chat_capture.replace(Vec::new());
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp)));
-        let lines = std::mem::replace(&mut self.server.chat_capture, outer).unwrap_or_default();
-        (result, lines)
+        *messages = std::mem::replace(&mut self.server.chat_capture, outer).unwrap_or_default();
+        match result {
+            Ok(value) => value,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
     pub(in crate::game) fn send_guest_messages(
         &self,
@@ -1033,18 +1040,6 @@ impl crate::game::ServerGame<'_> {
                         .entity_id as u32,
                 )
             })
-    }
-    /// Record that a panic interrupted `conn`'s turn: the crash save keeps that player's last
-    /// saved file. The record clears at the start of the next server tick.
-    pub(in crate::game::server_side) fn record_interrupted_turn(&mut self, conn: u32) {
-        let key = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| Players::key_of(host, conn));
-        if let Some(key) = key {
-            self.server.players.mark_fault(key);
-        }
     }
     /// Record every turn still open: a panic going through them leaves each of their players'
     /// state displaced or half-done.

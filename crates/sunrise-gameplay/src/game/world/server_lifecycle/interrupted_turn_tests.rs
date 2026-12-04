@@ -1249,7 +1249,8 @@ mod exit_contract {
                     }))
                     .unwrap_err();
                     assert!(raised_body.get());
-                    assert_fault(error, if late { LATE } else { BODY });
+                    // BP4-3: first fault wins even when a late exit callback also panics.
+                    assert_fault(error, BODY);
                     assert_local(game, lp);
                     assert_returned(game, A, 5);
                     assert_eq!(super::interrupted(game), [A]);
@@ -1264,18 +1265,14 @@ mod exit_contract {
                         ["outer capture"]
                     );
                     let mut stream = packets(&a);
-                    if !late {
-                        let expected = Text::literal("guest capture");
-                        assert_eq!(
-                            stream.pop(),
-                            Some(C::SystemChat(play::SystemChat {
-                                content: sunrise_sim::lan::data::component_nbt(
-                                    &expected.component()
-                                ),
-                                overlay: false,
-                            }))
-                        );
-                    }
+                    let expected = Text::literal("guest capture");
+                    assert_eq!(
+                        stream.pop(),
+                        Some(C::SystemChat(play::SystemChat {
+                            content: sunrise_sim::lan::data::component_nbt(&expected.component()),
+                            overlay: false,
+                        }))
+                    );
                     assert_own_packets(&stream, A, 5);
                     let stream = packets(&b);
                     assert_eq!(stream.len(), 1);

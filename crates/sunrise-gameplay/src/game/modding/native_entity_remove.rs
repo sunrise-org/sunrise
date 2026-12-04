@@ -101,21 +101,28 @@ impl crate::game::ServerGame<'_> {
         if self.common.transactions.is_empty() && !self.common.is_telling(dimension) {
             return Ok(self.kill_target(lp, value));
         }
-        let killable = if dimension == lp.common.lv.dim().key() {
-            self.can_kill_target_in_level(lp, value)
+        if dimension == lp.common.lv.dim().key() {
+            if !self.can_kill_target_in_level(lp, value) {
+                return Ok(false);
+            }
+            if self.journal_kill(&mut lp.common, dimension, entity) {
+                Ok(true)
+            } else {
+                Ok(self.kill_target(lp, value))
+            }
         } else {
-            self.in_target_level(lp, value, |game, lp| {
-                game.can_kill_target_in_level(lp, value)
-            })
-            .unwrap_or(false)
-        };
-        if !killable {
-            return Ok(false);
-        }
-        if self.journal_kill(&mut lp.common, dimension, entity) {
-            Ok(true)
-        } else {
-            Ok(self.kill_target(lp, value))
+            Ok(self
+                .in_target_level(lp, value, |game, lp| {
+                    if !game.can_kill_target_in_level(lp, value) {
+                        return false;
+                    }
+                    if game.journal_kill(&mut lp.common, dimension, entity) {
+                        true
+                    } else {
+                        game.kill_target(lp, value)
+                    }
+                })
+                .unwrap_or(false))
         }
     }
     /// `Entity.setRemoved` of `t`, which `entity` names and is no mob, player or dragon part.
