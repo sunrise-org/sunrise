@@ -877,31 +877,39 @@ impl crate::game::ServerGame<'_> {
             lp.pl.digging.is_some() || lp.pl.delayed.is_some() || lp.pl.destroy_pos.is_some();
         #[cfg(test)]
         turn_probe(self, lp, TurnCut::BeforePop);
-        #[cfg(test)]
-        let host = self.server.lan.as_mut().unwrap();
         // The outer player's boxes back in the game's place, the guest's in its slot.
         self.server.players.exit(ticket, lp);
-        host.hub.guests[i].residency.put_back();
-        self.server
-            .players
-            .get_mut(player_key)
-            .expect("a guest turn leaves its record home")
-            .common
-            .hook
-            .finish_loan();
-        match outer_conn {
-            Some(outer) => {
-                if let Some(guest) = host.hub.guest(outer) {
-                    guest.residency.put_back();
+        // The guest has left the stack: a fault closing its loans still has to mark it.
+        let loans = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Some(host) = self.server.lan.as_mut() else {
+                unreachable!("LanHost dropped inside a guest turn; closes are deferred");
+            };
+            host.hub.guests[i].residency.put_back();
+            self.server
+                .players
+                .get_mut(player_key)
+                .expect("a guest turn leaves its record home")
+                .common
+                .hook
+                .finish_loan();
+            match outer_conn {
+                Some(outer) => {
+                    if let Some(guest) = host.hub.guest(outer) {
+                        guest.residency.put_back();
+                    }
                 }
+                None => self.common.resident_entities.local_player.put_back(),
             }
-            None => self.common.resident_entities.local_player.put_back(),
-        }
-        lp.common.pl.hook.finish_loan();
-        #[cfg(test)]
-        turn_probe(self, lp, TurnCut::AfterPop);
+            lp.common.pl.hook.finish_loan();
+            #[cfg(test)]
+            turn_probe(self, lp, TurnCut::AfterPop);
+        }));
+        let loans_fault = loans.err();
         // Everything below publishes to the clients and the mods, with the turn already restored.
         let post = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if loans_fault.is_some() {
+                return;
+            }
             #[cfg(test)]
             crate::game::server_side::players::failpoint::hit(
                 crate::game::server_side::players::failpoint::At::PostExit,
@@ -991,7 +999,7 @@ impl crate::game::ServerGame<'_> {
             // The turn's teleports are in the hub now: the mods hear them.
             self.flush_teleport_notes(lp);
         }));
-        let post_fault = post.err();
+        let post_fault = loans_fault.or(post.err());
         if post_fault.is_some() {
             self.server.players.mark_fault(player_key);
         }

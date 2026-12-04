@@ -809,13 +809,15 @@ mod exit_contract {
     #[test]
     #[ignore = "daily"]
     fn guest_turn_exit_late_callback_fault_supersedes_body_fault() {
-        fault_case(true, false, true, LATE);
+        // BP4-3: the earliest fault wins (body, then early callback, then late delivery).
+        fault_case(true, false, true, BODY);
     }
 
     #[test]
     #[ignore = "daily"]
     fn guest_turn_exit_late_callback_fault_supersedes_early_callback_fault() {
-        fault_case(false, true, true, LATE);
+        // BP4-3: the earliest fault wins (body, then early callback, then late delivery).
+        fault_case(false, true, true, EARLY);
     }
 
     fn nested_case(inner_fault: bool) {
@@ -1192,7 +1194,8 @@ mod exit_contract {
                     assert_fault(error, BODY);
                     assert_eq!(game.server.players.actor_conn(), None);
                     assert!(game.server.players.stack_conns().next().is_none());
-                    assert_eq!(game.ui.registries.permission, 4);
+                    // BP4-4: the unwind restores the outer permission instead of leaking the command's.
+                    assert_eq!(game.ui.registries.permission, 1);
                     let source = game.server.command_source.as_ref().unwrap();
                     assert!(source.silent);
                     assert_eq!(source.pos, [3.0, 64.0, 5.0]);
@@ -1823,7 +1826,8 @@ mod exit_contract {
                         }));
                         assert!(queued.get());
                         if body_and_late_fault {
-                            assert_fault(turn.unwrap_err(), LATE);
+                            // BP4-3: the body's fault outranks the late delivery's.
+                            assert_fault(turn.unwrap_err(), BODY);
                             assert!(seen.lock().unwrap().is_empty());
                             assert!(packets(&a).is_empty() && packets(&b).is_empty());
                             assert!(guest(game, A).menu.is_none());

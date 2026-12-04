@@ -431,7 +431,9 @@ with a plot of its own level, a server hook calls `LevelRef::visit_entities_in_p
 gives each entity with its position. It takes the `ServerHost` mutably, so the visitor only
 collects; `EntityRef::teleport_to_level` and `EntityRef::discard` then move or remove each entity
 from its own level, in the same tick as the hook's block writes there. Inside a Host
-transaction both still work, and their writes journal under that level's key.
+transaction both still work: a removal is staged in the entity's level and the root commit
+performs it, so an abort leaves the entity, while a teleport is written at once and an abort
+does not move the entity back.
 
 ```rust,ignore
 use core::ops::ControlFlow;

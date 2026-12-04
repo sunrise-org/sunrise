@@ -58,7 +58,7 @@ impl crate::game::ServerGame<'_> {
     /// `entity_teleport_to` refuses, a dimension that isn't registered, and
     /// kinds that cannot change level here (`teleport_target_across`). An entity of a parked
     /// level moves from that level, entered for the move as `/execute in` enters it; a
-    /// transaction does not refuse it, and the write journals under that level's key.
+    /// transaction does not refuse it, and the move writes directly without rolling back on abort.
     pub fn entity_teleport_to_level(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
