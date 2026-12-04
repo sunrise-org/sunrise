@@ -3326,17 +3326,115 @@ mod tests {
     #[ignore = "daily"]
     fn idle_flat_world_tick_world_allocation_budget() {
         use crate::game::native_entity_refs::tests::with_game;
+        use crate::game::world_loading::WorldRequest;
+        use sunrise_gameplay_common::game::native_lifecycle_common::NativeLifecycleCommonGameExt1 as _;
+        use sunrise_sim::{
+            save::WorldPreset,
+            world_options::{FlatSettings, WorldOptions},
+        };
 
+        let root = tempfile::tempdir().unwrap();
         with_game(|game| {
             game.with_turn(|game, lp| {
+                game.join_world_rest().unwrap();
+                let options = WorldOptions {
+                    world_type: WorldPreset::Flat,
+                    flat_settings: Some(FlatSettings {
+                        structure_overrides: Vec::new(),
+                        ..FlatSettings::default()
+                    }),
+                    structures: false,
+                    ..WorldOptions::default()
+                };
+                let mut request = WorldRequest::new(
+                    "idle_flat",
+                    Some("Idle flat"),
+                    Some(1),
+                    false,
+                    Some(&options),
+                    game.common.level.rule_registry.clone(),
+                )
+                .unwrap();
+                request.save_root = root.path().to_path_buf();
+                let prepared = game.prepare_world_and_rules(request).unwrap();
+                game.native_lifecycle_open_started(lp);
+                game.finish_open_world(lp, prepared).unwrap();
+
+                assert!(game.common.world_flat);
+                assert!(game.server.lan.is_none());
+                assert!(lp.common.lv.entities.mobs.is_empty());
+                assert!(lp.common.lv.world.block_entities.is_empty());
+
                 // Warm lazy tables and reusable buffers before measuring one steady-state world tick.
                 game.tick_world(lp, true).unwrap();
                 game.tick_world(lp, true).unwrap();
                 let (result, allocs) =
                     sunrise_threads::allocation_count::measure(|| game.tick_world(lp, true));
                 result.unwrap();
-                eprintln!("idle_flat_world_tick_world allocs={allocs}");
-                assert!(allocs <= 512, "idle tick_world allocated {allocs}");
+
+                let (blocks_res, blocks_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_blocks(lp));
+                blocks_res.unwrap();
+                let (sched_res, sched_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_scheduled(lp));
+                sched_res.unwrap();
+                let (pistons_res, pistons_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_moving_pistons(lp));
+                pistons_res.unwrap();
+                let (be_res, be_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_block_entities(lp));
+                be_res.unwrap();
+                let (mobs_res, mobs_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_mobs(lp));
+                mobs_res.unwrap();
+                let (creatures_res, creatures_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_creature_entities(lp));
+                creatures_res.unwrap();
+                let ((), spawn_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.spawn_natural(lp));
+                let ((), sculk_ent_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_sculk_entities(lp));
+                let (sculk_blk_res, sculk_blk_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_sculk_blocks(lp));
+                sculk_blk_res.unwrap();
+                let ((), be_srv_allocs) = sunrise_threads::allocation_count::measure(|| {
+                    game.tick_block_entity_servers(lp)
+                });
+                let ((), effects_allocs) =
+                    sunrise_threads::allocation_count::measure(|| game.tick_effects(lp, true));
+                let ((), with_level_full_allocs) =
+                    sunrise_threads::allocation_count::measure(|| {
+                        game.with_level_mode(lp, LevelAccessMode::Full, |_, _, _| ())
+                    });
+                let ((), with_level_sched_allocs) =
+                    sunrise_threads::allocation_count::measure(|| {
+                        game.with_level_mode(lp, LevelAccessMode::ScheduledControl, |_, _, _| ())
+                    });
+                eprintln!(
+                    "idle_flat_world_tick_world chunks={} allocs={allocs} \
+                     tick_blocks={blocks_allocs} tick_scheduled={sched_allocs} \
+                     tick_moving_pistons={pistons_allocs} tick_block_entities={be_allocs} \
+                     tick_mobs={mobs_allocs} tick_creature_entities={creatures_allocs} \
+                     spawn_natural={spawn_allocs} tick_sculk_entities={sculk_ent_allocs} \
+                     tick_sculk_blocks={sculk_blk_allocs} tick_block_entity_servers={be_srv_allocs} \
+                     tick_effects={effects_allocs} with_level_full={with_level_full_allocs} \
+                     with_level_sched={with_level_sched_allocs}",
+                    lp.common.lv.world.chunks.len(),
+                );
+                assert_eq!(allocs, 135, "idle flat tick_world allocation count changed");
+                assert_eq!(spawn_allocs, 0);
+                assert_eq!(sculk_ent_allocs, 0);
+                assert_eq!(sculk_blk_allocs, 0);
+                assert_eq!(effects_allocs, 0);
+                assert_eq!(with_level_full_allocs, 10);
+                assert_eq!(with_level_sched_allocs, 10);
+                assert_eq!(blocks_allocs, 73);
+                assert_eq!(sched_allocs, 40);
+                assert_eq!(pistons_allocs, 10);
+                assert_eq!(be_allocs, 2);
+                assert_eq!(mobs_allocs, 39);
+                assert_eq!(creatures_allocs, 9);
+                assert_eq!(be_srv_allocs, 1);
             });
         });
     }

@@ -122,10 +122,11 @@ fn collect_mob_cart_pushers(
     carts: &[Minecart],
     mobs: &[Mob],
     reach: Option<sunrise_sim::mobs::BoxReach>,
+    near: &mut Vec<u32>,
     mut may_meet: impl FnMut(sunrise_sim::mobs::BoxReach, &Mob, &mut Vec<u32>) -> bool,
     mob_pushable: impl Fn(u32) -> bool,
 ) -> Vec<(usize, Vec3, Aabb)> {
-    let mut near = Vec::new();
+    near.clear();
     // Coarse cart-cell bitmap turns away mobs far from every cart before box checks.
     let coarse = reach.map(|_| CartCells::of(carts.iter().map(Minecart::bounds)));
     (0..mobs.len() as u32)
@@ -139,7 +140,7 @@ fn collect_mob_cart_pushers(
             }) && !m.removed
                 && m.alive()
                 && m.species() != Species::Bat
-                && reach.is_none_or(|r| may_meet(r, m, &mut near))
+                && reach.is_none_or(|r| may_meet(r, m, near))
                 && mob_pushable(m.core.id)
         })
         .map(|(j, m)| (j, m.core.position, m.bounds()))
@@ -150,14 +151,15 @@ fn apply_mob_cart_pushes(
     carts: &mut JoinList<Minecart, false>,
     mobs: &mut JoinList<Mob>,
     cells: &SeenGrid,
+    near: &mut Vec<u32>,
     pushers: Vec<(usize, Vec3, Aabb)>,
 ) {
-    let mut near = Vec::new();
     for (j, feet, bb) in pushers {
-        if !cells.candidates(bb, &mut near) {
+        if !cells.candidates(bb, near) {
+            near.clear();
             near.extend(0..carts.len() as u32);
         }
-        for &k in &near {
+        for &k in near.iter() {
             let k = k as usize;
             carts.update(k, |c| {
                 // hasPassenger(mob): a mob in this cart never pushes it.
@@ -1510,7 +1512,7 @@ impl crate::game::ServerGame<'_> {
             &mut lp.common.lv.entities.carts,
             !lp.common.lv.entities.mobs.is_empty(),
         ) {
-            self.push_carts_from_mobs(lp, &scratch.grid);
+            self.push_carts_from_mobs(lp, &scratch.grid, &mut scratch.near);
             scratch.pushers.clear();
             scratch.near.clear();
         }
@@ -1524,6 +1526,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         cells: &SeenGrid,
+        near: &mut Vec<u32>,
     ) {
         let teams = self.mob_teams(lp);
         let reach = self.vehicle_mob_reach(lp);
@@ -1531,6 +1534,7 @@ impl crate::game::ServerGame<'_> {
             &lp.common.lv.entities.carts,
             &lp.common.lv.entities.mobs,
             reach,
+            near,
             |r, m, near| self.mob_may_meet_cart(lp, r, m, cells, near),
             |id| pushable_by(teams.of(Who::Mob(id)), None, true),
         );
@@ -1539,6 +1543,7 @@ impl crate::game::ServerGame<'_> {
             &mut lp.common.lv.entities.carts,
             &mut lp.common.lv.entities.mobs,
             cells,
+            near,
             pushers,
         );
     }
@@ -2232,6 +2237,7 @@ mod tests {
             &carts,
             &mobs,
             reach,
+            &mut scratch.near,
             |r, m, near| {
                 crate::game::server_side::boat_passengers::mob_may_meet_cart_in(
                     &carts,
@@ -2243,7 +2249,13 @@ mod tests {
             },
             |_| true,
         );
-        apply_mob_cart_pushes(&mut carts, &mut mobs, &scratch.grid, pushers);
+        apply_mob_cart_pushes(
+            &mut carts,
+            &mut mobs,
+            &scratch.grid,
+            &mut scratch.near,
+            pushers,
+        );
         scratch.pushers.clear();
         scratch.near.clear();
         live_oracle(&mut oracle_carts, &mut oracle_mobs);
@@ -2278,6 +2290,7 @@ mod tests {
             &carts,
             &mobs,
             reach,
+            &mut scratch.near,
             |r, m, near| {
                 crate::game::server_side::boat_passengers::mob_may_meet_cart_in(
                     &carts,
@@ -2289,7 +2302,13 @@ mod tests {
             },
             |_| true,
         );
-        apply_mob_cart_pushes(&mut carts, &mut mobs, &scratch.grid, pushers);
+        apply_mob_cart_pushes(
+            &mut carts,
+            &mut mobs,
+            &scratch.grid,
+            &mut scratch.near,
+            pushers,
+        );
         scratch.pushers.clear();
         scratch.near.clear();
         live_oracle(&mut oracle_carts, &mut oracle_mobs);

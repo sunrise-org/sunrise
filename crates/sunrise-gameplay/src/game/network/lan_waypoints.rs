@@ -385,7 +385,7 @@ mod tests {
             Clientbound::TrackedWaypoint(TrackedWaypoint {
                 operation,
                 id: WaypointId::Uuid(source),
-                style: Icon::default_style(),
+                style: sunrise_core::identifier::Identifier::parse("minecraft:default").unwrap(),
                 color: None,
                 target,
             })

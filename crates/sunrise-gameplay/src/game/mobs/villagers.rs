@@ -55,32 +55,34 @@ fn finish_villager_pickup_row(
     scan: &mut sunrise_gameplay_common::item_areas::ItemScan,
     j: usize,
     rest_count: Option<u32>,
+    prefix_joins: &mut Vec<sunrise_sim::join_seq::JoinSeq>,
+    suffix_joins: &mut Vec<sunrise_sim::join_seq::JoinSeq>,
 ) -> usize {
-    let (before_stamp, row_join, prev_join, next_join) = {
+    let (before_stamp, row_join) = {
         let list = step.dropped();
-        let (prev_join, next_join) = crate::mob_looting::live_neighbors(list, j);
-        (list.stamp(), list[j].core.join, prev_join, next_join)
+        crate::mob_looting::record_surrounding_joins(list, j, prefix_joins, suffix_joins);
+        (list.stamp(), list[j].core.join)
     };
     // Degrade to a live suffix walk across pickup/removal callbacks.
     scan.degrade_to_live_walk();
     step.announce_take();
     match rest_count {
         None => {
-            let located = {
+            let cur = {
                 let list = step.dropped();
-                list.locate(row_join).map(|cur| {
-                    let (prev_join, next_join) = crate::mob_looting::live_neighbors(list, cur);
-                    (cur, prev_join, next_join)
+                list.locate(row_join).inspect(|&cur| {
+                    crate::mob_looting::record_surrounding_joins(
+                        list,
+                        cur,
+                        prefix_joins,
+                        suffix_joins,
+                    );
                 })
             };
-            let (prev_join, next_join, fallback) =
-                if let Some((cur, prev_join, next_join)) = located {
-                    step.remove_dropped_row(cur);
-                    (prev_join, next_join, cur)
-                } else {
-                    (prev_join, next_join, j)
-                };
-            crate::mob_looting::next_after_missing(step.dropped(), prev_join, next_join, fallback)
+            if let Some(cur) = cur {
+                step.remove_dropped_row(cur);
+            }
+            crate::mob_looting::next_after_missing(step.dropped(), prefix_joins, suffix_joins)
         }
         Some(rest_count) => {
             if step.dropped().stamp() == before_stamp {
@@ -90,7 +92,7 @@ fn finish_villager_pickup_row(
                 step.dropped_mut()[cur].stack.count = rest_count;
                 cur + 1
             } else {
-                crate::mob_looting::next_after_missing(step.dropped(), prev_join, next_join, j)
+                crate::mob_looting::next_after_missing(step.dropped(), prefix_joins, suffix_joins)
             }
         }
     }
@@ -568,6 +570,8 @@ impl ServerGame<'_> {
             .cloned();
         let mut near_items = std::mem::take(&mut self.server.item_areas);
         let mut scan_buf = std::mem::take(&mut self.server.item_scan_buf);
+        let mut prefix_joins = Vec::new();
+        let mut suffix_joins = Vec::new();
         for i in 0..lp.common.lv.entities.mobs.len() {
             let m = &lp.common.lv.entities.mobs[i];
             if m.species() != Species::Villager
@@ -642,7 +646,14 @@ impl ServerGame<'_> {
                     mob_id,
                     announce,
                 };
-                j = finish_villager_pickup_row(&mut step, &mut scan, j, rest_count);
+                j = finish_villager_pickup_row(
+                    &mut step,
+                    &mut scan,
+                    j,
+                    rest_count,
+                    &mut prefix_joins,
+                    &mut suffix_joins,
+                );
             }
             scan_buf = scan.into_buf();
         }
@@ -1075,6 +1086,7 @@ pub(in crate::game) mod entity_event_particle_tests {
         struct TestStep {
             dropped: JoinList<ItemEntity>,
             remove_on_take: Option<u32>,
+            remove_ids_on_discard: Vec<u32>,
         }
 
         impl VillagerPickupStep for TestStep {
@@ -1093,16 +1105,24 @@ pub(in crate::game) mod entity_event_particle_tests {
             }
             fn remove_dropped_row(&mut self, index: usize) {
                 self.dropped.remove(index);
+                for id in std::mem::take(&mut self.remove_ids_on_discard) {
+                    if let Some(pos) = self.dropped.iter().position(|e| e.core.id == id) {
+                        self.dropped.remove(pos);
+                    }
+                }
             }
         }
 
         let pos = Vec3::new(4.0, 66.0, 4.0);
         let reach = Aabb::new(Vec3::new(2.7, 65.75, 2.7), Vec3::new(5.3, 67.95, 5.3));
+        let mut prefix_joins = Vec::new();
+        let mut suffix_joins = Vec::new();
 
         // Full pickups across a reordered `[2, 1, 3]` list visit every row in live order.
         let mut step = TestStep {
             dropped: make_reordered(pos),
             remove_on_take: None,
+            remove_ids_on_discard: Vec::new(),
         };
         let mut areas = ItemAreas::default();
         let mut scan = areas.scan_with(&step.dropped, reach, Vec::new());
@@ -1114,7 +1134,14 @@ pub(in crate::game) mod entity_event_particle_tests {
                 break;
             };
             visited.push(row.core.id);
-            j = finish_villager_pickup_row(&mut step, &mut scan, j, None);
+            j = finish_villager_pickup_row(
+                &mut step,
+                &mut scan,
+                j,
+                None,
+                &mut prefix_joins,
+                &mut suffix_joins,
+            );
         }
         assert_eq!(visited, vec![11, 10, 12]);
         assert!(step.dropped.is_empty());
@@ -1123,24 +1150,91 @@ pub(in crate::game) mod entity_event_particle_tests {
         let mut step = TestStep {
             dropped: make_reordered(pos),
             remove_on_take: Some(11),
+            remove_ids_on_discard: Vec::new(),
         };
         let mut scan = areas.scan_with(&step.dropped, reach, Vec::new());
-        let next = finish_villager_pickup_row(&mut step, &mut scan, 0, Some(1));
+        let next = finish_villager_pickup_row(
+            &mut step,
+            &mut scan,
+            0,
+            Some(1),
+            &mut prefix_joins,
+            &mut suffix_joins,
+        );
         assert_eq!(next, 0);
         assert_eq!(step.dropped[next].core.id, 10);
 
         // Partial pickup with unchanged stamp updates in place and advances to `j + 1`.
-        let next = finish_villager_pickup_row(&mut step, &mut scan, 0, Some(2));
+        let next = finish_villager_pickup_row(
+            &mut step,
+            &mut scan,
+            0,
+            Some(2),
+            &mut prefix_joins,
+            &mut suffix_joins,
+        );
         assert_eq!(next, 1);
         assert_eq!(step.dropped[0].stack.count, 2);
         assert_eq!(step.dropped[next].core.id, 12);
 
         // Partial pickup when callback removes an earlier row locates `row_join` and updates it.
         step.remove_on_take = Some(10);
-        let next = finish_villager_pickup_row(&mut step, &mut scan, 1, Some(3));
+        let next = finish_villager_pickup_row(
+            &mut step,
+            &mut scan,
+            1,
+            Some(3),
+            &mut prefix_joins,
+            &mut suffix_joins,
+        );
         assert_eq!(next, 1);
         assert_eq!(step.dropped.len(), 1);
         assert_eq!(step.dropped[0].core.id, 12);
         assert_eq!(step.dropped[0].stack.count, 3);
+
+        // Reordered `[2, 1, 3, 4]`: discarding slot 1 while removing both neighbors 2 and 3 visits 4 at slot 0.
+        let mut list: JoinList<ItemEntity> = [
+            dropped_item(10, 4, pos),
+            dropped_item(11, 4, pos),
+            dropped_item(12, 4, pos),
+            dropped_item(13, 4, pos),
+        ]
+        .into_iter()
+        .collect();
+        let mid = list[1].core.join;
+        let row = list.extract(mid).unwrap();
+        list.put_back(0, row);
+        assert!(list[0].core.join > list[1].core.join);
+        assert!(list[1].core.join < list[2].core.join);
+        assert!(list[2].core.join < list[3].core.join);
+        assert_eq!(
+            list.iter().map(|e| e.core.id).collect::<Vec<_>>(),
+            vec![11, 10, 12, 13]
+        );
+        let mut step = TestStep {
+            dropped: list,
+            remove_on_take: None,
+            remove_ids_on_discard: vec![11, 12],
+        };
+        let mut scan = areas.scan_with(&step.dropped, reach, Vec::new());
+        let mut visited = Vec::new();
+        let mut j = 1;
+        loop {
+            j = scan.next_from(j, step.dropped.len(), step.dropped.stamp());
+            let Some(row) = step.dropped.get(j) else {
+                break;
+            };
+            visited.push(row.core.id);
+            j = finish_villager_pickup_row(
+                &mut step,
+                &mut scan,
+                j,
+                None,
+                &mut prefix_joins,
+                &mut suffix_joins,
+            );
+        }
+        assert_eq!(visited, vec![10, 13]);
+        assert!(step.dropped.is_empty());
     }
 }
