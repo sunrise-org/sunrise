@@ -522,5 +522,164 @@ fn entity_interpolate_to_steps_observed_boat_and_refuses_simulated_bodies() {
     });
 }
 
+/// `Entity.setRot` keeps an interpolated step's yaw within a turn, while a
+/// far position sync's `snapTo` keeps the packet's raw angle.
+#[test]
+#[ignore = "daily"]
+fn an_interpolated_mob_wraps_its_yaw_and_a_snapped_one_keeps_it() {
+    use crate::game::native_entity_refs::tests::with_game_role_client;
+    use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay_common::game::execution_role::ExecutionRole;
+    use sunrise_gameplay_common::game::test_fixtures::fixture_root;
+    use sunrise_protocol::packets::play::{self, Clientbound as C};
+    with_game_role_client(fixture_root(), ExecutionRole::Client, |game| {
+        let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+        game.connect_local(client, "MobRotation").unwrap();
+        {
+            let remote = game.client.remote.as_mut().unwrap();
+            remote.logged_in = true;
+            remote.loaded_sent = true;
+            remote.entity_id = 7;
+        }
+        // Both chunks must tick so distance, rather than chunk availability,
+        // determines whether a sync interpolates.
+        for x in [0, 7] {
+            game.client.streaming.insert_remote(
+                &mut game.common.world,
+                sunrise_level::chunk::Chunk::empty(x, 0),
+            );
+        }
+        let pig = game
+            .client
+            .remote
+            .as_ref()
+            .unwrap()
+            .builtin
+            .get("minecraft:entity_type")
+            .unwrap()
+            .id("minecraft:pig")
+            .unwrap();
+        game.handle_packet(C::AddEntity(play::AddEntity {
+            id: 60,
+            uuid: 60,
+            kind: pig,
+            position: [10.0, 64.0, 5.0],
+            velocity: [0.0; 3],
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        }))
+        .unwrap();
+        // More than 64 blocks: handleEntityPositionSync snaps, and snapTo
+        // keeps the packet's 570 degrees as it is.
+        game.handle_packet(C::EntityPositionSync(play::EntityPositionSync {
+            id: 60,
+            path: play::PositionPath::Linear([120.0, 64.0, 5.0]),
+            yaw: 570.0,
+            pitch: 30.0,
+            on_ground: false,
+        }))
+        .unwrap();
+        let mob = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 60)
+            .unwrap();
+        assert_eq!(mob.yaw.to_bits(), 570.0f32.to_bits());
+        // snapTo's setOldPosAndRot: no interpolation from the old pose.
+        assert_eq!(mob.previous, mob.core.position);
+        assert_eq!((mob.previous_yaw, mob.previous_head_pitch), (570.0, 30.0));
+        // A near sync interpolates over the pig's three steps; each step goes
+        // through setRot, so the yaw is within one turn.
+        game.handle_packet(C::EntityPositionSync(play::EntityPositionSync {
+            id: 60,
+            path: play::PositionPath::Linear([121.0, 64.0, 5.0]),
+            yaw: 570.0,
+            pitch: 30.0,
+            on_ground: false,
+        }))
+        .unwrap();
+        for _ in 0..3 {
+            game.tick_remote_entities(true);
+        }
+        let mob = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 60)
+            .unwrap();
+        assert_eq!(mob.yaw.to_bits(), 210.0f32.to_bits());
+
+        // A shulker's NO_OP handler: a near sync falls through to setRot (within
+        // a turn), a far one is snapTo again (raw, with the old pose reset).
+        game.spawn_entity(61, "minecraft:shulker", [10.0, 64.0, 5.0], [0.0; 3]);
+        game.handle_packet(C::EntityPositionSync(play::EntityPositionSync {
+            id: 61,
+            path: play::PositionPath::Linear([11.0, 64.0, 5.0]),
+            yaw: 570.0,
+            pitch: 30.0,
+            on_ground: false,
+        }))
+        .unwrap();
+        let shulker = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 61)
+            .unwrap();
+        assert_eq!(shulker.yaw.to_bits(), 210.0f32.to_bits());
+        game.handle_packet(C::EntityPositionSync(play::EntityPositionSync {
+            id: 61,
+            path: play::PositionPath::Linear([120.0, 64.0, 5.0]),
+            yaw: 570.0,
+            pitch: -100.0,
+            on_ground: false,
+        }))
+        .unwrap();
+        let shulker = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 61)
+            .unwrap();
+        assert_eq!(shulker.yaw.to_bits(), 570.0f32.to_bits());
+        assert_eq!(shulker.head_pitch.to_bits(), (-90.0f32).to_bits());
+        assert_eq!(shulker.core.position, Vec3::new(120.5, 64.0, 5.5));
+        assert_eq!(shulker.previous, Vec3::new(120.0, 64.0, 5.0));
+        assert_eq!(shulker.previous_yaw.to_bits(), 570.0f32.to_bits());
+
+        // A driven mount on a zero-step handler: its teleport is snapTo too.
+        game.spawn_entity(62, "minecraft:pig", [10.0, 64.0, 5.0], [0.0; 3]);
+        game.set_stepped_steps_for_test(62, 0);
+        game.interpolate_driven_mount_to_for_test(
+            62,
+            sunrise_world::stepped_interpolation::PosRot {
+                position: [121.0, 64.0, 5.0],
+                yaw: 570.0,
+                pitch: 30.0,
+            },
+        );
+        let mount = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 62)
+            .unwrap();
+        assert_eq!(mount.yaw.to_bits(), 570.0f32.to_bits());
+        assert_eq!(mount.previous, mount.core.position);
+        assert_eq!(
+            (mount.previous_yaw, mount.previous_head_pitch),
+            (570.0, 30.0)
+        );
+    });
+}
+
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;

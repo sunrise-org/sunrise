@@ -17,6 +17,27 @@ pub struct PosRot {
 }
 
 impl PosRot {
+    /// `Entity.setRot`, as `setPos`/`setRot` place an entity at a step: the
+    /// yaw kept within a turn (`yRot % 360.0F`), the pitch too, both through
+    /// `setYRot` and `setXRot`.
+    pub fn set_rot(&mut self, yaw: f32, pitch: f32) {
+        self.set_y_rot(yaw % 360.0);
+        self.set_x_rot(pitch % 360.0);
+    }
+    /// `Entity.setYRot` (`snapTo` calls it with the packet's yaw as it is):
+    /// a yaw that isn't finite is discarded, keeping the old one.
+    pub fn set_y_rot(&mut self, yaw: f32) {
+        if yaw.is_finite() {
+            self.yaw = yaw;
+        }
+    }
+    /// `Entity.setXRot`: the pitch within a turn and clamped to ±90; one that
+    /// isn't finite is discarded.
+    pub fn set_x_rot(&mut self, pitch: f32) {
+        if pitch.is_finite() {
+            self.pitch = (pitch % 360.0).clamp(-90.0, 90.0);
+        }
+    }
     /// `PositionAndRotation.is`: the same rotation and `Vec3.equals`
     /// position (`Double.compare`, so -0.0 is not 0.0).
     fn is(&self, position: [f64; 3], yaw: f32, pitch: f32) -> bool {
@@ -180,27 +201,27 @@ impl SteppedInterpolation {
         self.remaining_ticks = 0.0;
         self.speed = 1.0;
     }
-    /// `AbstractInterpolationHandler.interpolate`, once a client tick: where
-    /// the entity is put, or None when there is nothing to walk (and the
-    /// handler resets). An entity the client moves only this way needs
-    /// nothing before it; one it also moves itself (the mount it drives) has
-    /// [`Self::follow`] first.
+    /// Advance the interpolation one client tick after [`Self::follow`]
+    /// applies any position or rotation changes since the last step. Returns
+    /// the next pose, or `None` if the handler has no interpolation to advance.
     pub fn interpolate(&mut self) -> Option<PosRot> {
         if !self.active() {
             self.cancel();
             return None;
         }
+        // adjustInterpolationTargetFromDeltas' addRotation, with no turn of
+        // the entity's own left to apply: the +0.0 still makes a -0.0 angle
+        // 0.0, as vanilla's does.
+        self.add_rotation(0.0, 0.0);
         // doInterpolate: getNewPositionAndRotation, then advance by the
         // level's relative tick speed (1 at the normal tick rate).
         let at = self.new_position();
         self.advance(1.0);
         // setLastPositionAndRotation: the rotation setRot applied (setXRot clamps the
-        // pitch), so only the entity's own turns move the steps later.
-        self.placed = PosRot {
-            yaw: at.yaw % 360.0,
-            pitch: (at.pitch % 360.0).clamp(-90.0, 90.0),
-            ..at
-        };
+        // pitch, an angle that isn't finite is kept), so only the entity's own turns move
+        // the steps later.
+        self.placed.position = at.position;
+        self.placed.set_rot(at.yaw, at.pitch);
         Some(at)
     }
     /// `adjustInterpolationTargetFromDeltas`, at the start of `interpolate`:
@@ -219,11 +240,11 @@ impl SteppedInterpolation {
                 self.add_delta(moved);
             }
         }
-        // The client's yaw may be a whole turn from the handler's.
         self.add_rotation(
-            wrap_degrees(entity.yaw - self.placed.yaw),
+            entity.yaw - self.placed.yaw,
             entity.pitch - self.placed.pitch,
         );
+        self.placed = entity;
     }
     /// `InterpolationData.addDelta`: the target, every step left and the
     /// step being walked from move by `delta`.
@@ -393,6 +414,20 @@ mod tests {
         // Four packets a tick apart: 12 ticks of steps, walked in fewer.
         assert!(ticks < 12, "{ticks}");
         assert_eq!(entity.position[0], 4.0);
+    }
+
+    #[test]
+    fn a_step_keeps_the_yaw_within_a_turn_and_a_snap_does_not() {
+        let mut r = PosRot::default();
+        r.set_rot(570.0, 100.0);
+        assert_eq!((r.yaw, r.pitch), (210.0, 90.0));
+        r.set_rot(-490.0, f32::NAN);
+        assert_eq!((r.yaw, r.pitch), (-130.0, 90.0));
+        r.set_rot(f32::INFINITY, -400.0);
+        assert_eq!((r.yaw, r.pitch), (-130.0, -40.0));
+        r.set_y_rot(570.0);
+        r.set_x_rot(f32::NEG_INFINITY);
+        assert_eq!((r.yaw, r.pitch), (570.0, -40.0));
     }
 
     #[test]

@@ -1164,12 +1164,25 @@ impl crate::game::ClientGame<'_> {
             // LivingEntity.updateSwingTime.
             m.anim.attack_anim_o = m.anim.attack_anim;
             sunrise_sim::mobs::ai::tick_swing(m);
-            // Entity.tick: the SteppedInterpolationHandler's step.
-            if let Some(at) = stepped
-                .get_mut(&(m.core.id as i32))
-                .and_then(|h| h.interpolate())
+            // Entity.tick: the SteppedInterpolationHandler's step, its target
+            // carried by the entity's own move and turn since the last step
+            // (`adjustInterpolationTargetFromDeltas`), where the entity fits.
             {
-                place_interpolated(m, at);
+                let mut scene = sunrise_level::collisions::SceneCollisions {
+                    world: &self.common.world,
+                    binding: self.common.collision,
+                    subject: None,
+                };
+                let at = stepped.get_mut(&(m.core.id as i32)).and_then(|h| {
+                    h.follow(mob_pos_rot(m), |to| {
+                        let bounds = m.bounds_at(Vec3::new(to[0], to[1], to[2]));
+                        scene.unobstructed(bounds).unwrap_or(false)
+                    });
+                    h.interpolate()
+                });
+                if let Some(at) = at {
+                    place_interpolated(m, at);
+                }
             }
             // `ClientLevel.tickNonPassenger`'s `commonTick` interpolated the
             // entity before `Player.tick`, which `Pre` precedes.
