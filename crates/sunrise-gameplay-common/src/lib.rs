@@ -1,8 +1,20 @@
 //! Portable gameplay rules and data shared across both logical sides.
 #![forbid(unsafe_code)]
 
+#[cfg(all(test, not(feature = "alloc-count"), not(feature = "system-allocator")))]
+#[global_allocator]
+static TEST_ALLOCATOR: sunrise_threads::allocation_count::Allocator =
+    sunrise_threads::allocation_count::ALLOCATOR;
+
 #[cfg(test)]
 mod_platform::__install_engine_test_platform!();
+
+#[cfg(all(test, not(feature = "alloc-count"), not(feature = "system-allocator")))]
+#[test]
+fn test_allocator_observes_heap_allocations() {
+    let (_boxed, allocs) = sunrise_threads::allocation_count::measure(|| Box::new([0u8; 64]));
+    assert!(allocs > 0, "expected active test allocation counter");
+}
 
 pub mod brushing;
 pub mod cauldron_contents;

@@ -633,6 +633,39 @@ impl<'g> PooledMobBoxes<'g> {
             boxes
         })
     }
+    /// Scan linearly through `SCANNED_QUERIES` queries, then lazily build and loan grid candidates.
+    fn mobs_near<'s>(
+        &'s self,
+        box_queries: &std::cell::Cell<u32>,
+        near_pool: &'s std::cell::Cell<Vec<u32>>,
+        mobs: &'s [Mob],
+        area: Aabb,
+    ) -> MobNearIter<'s> {
+        let asked = box_queries.get() + 1;
+        box_queries.set(asked);
+        if asked <= SCANNED_QUERIES && self.get().is_none() {
+            return MobNearIter::Scan { mobs, next: 0 };
+        }
+        let boxes = self.get_or_init(mobs);
+        let mut buf = near_pool.take();
+        if boxes.candidates(area, &mut buf) {
+            MobNearIter::Indexed {
+                entries: &boxes.entries,
+                loan: MobNearLoan {
+                    pool: near_pool,
+                    buf,
+                },
+                pos: 0,
+            }
+        } else {
+            buf.clear();
+            near_pool.set(buf);
+            MobNearIter::AllEntries {
+                entries: &boxes.entries,
+                pos: 0,
+            }
+        }
+    }
 }
 impl Drop for PooledMobBoxes<'_> {
     fn drop(&mut self) {
@@ -716,33 +749,12 @@ impl<'g> GameLevel<'g, '_> {
         lp: &'s crate::game::server_side::ServerTurn,
         area: Aabb,
     ) -> MobNearIter<'s> {
-        let asked = self.box_queries.get() + 1;
-        self.box_queries.set(asked);
-        if asked <= SCANNED_QUERIES && self.boxes.get().is_none() {
-            return MobNearIter::Scan {
-                mobs: &lp.common.lv.entities.mobs,
-                next: 0,
-            };
-        }
-        let boxes = self.boxes.get_or_init(&lp.common.lv.entities.mobs);
-        let mut buf = self.game.server.mob_boxes_near.take();
-        if boxes.candidates(area, &mut buf) {
-            MobNearIter::Indexed {
-                entries: &boxes.entries,
-                loan: MobNearLoan {
-                    pool: &self.game.server.mob_boxes_near,
-                    buf,
-                },
-                pos: 0,
-            }
-        } else {
-            buf.clear();
-            self.game.server.mob_boxes_near.set(buf);
-            MobNearIter::AllEntries {
-                entries: &boxes.entries,
-                pos: 0,
-            }
-        }
+        self.boxes.mobs_near(
+            &self.box_queries,
+            &self.game.server.mob_boxes_near,
+            &lp.common.lv.entities.mobs,
+            area,
+        )
     }
     /// Vanilla adds the mob before checking another position, even when our
     /// pass defers insertion. Keep its current box and collision predicate.
@@ -1871,16 +1883,27 @@ impl<'a> crate::game::ServerGame<'a> {
             }))
     }
     fn local_level_player(&self, lp: &crate::game::server_side::ServerTurn) -> Option<LevelPlayer> {
-        if !self.local_player_in_level(lp) {
+        if !self.local_player_in_level(lp) || self.server.players.actor_fake() {
             return None;
         }
-        self.player_view(lp).map(|p| LevelPlayer {
-            uuid: sunrise_sim::lan::playerdata::ints_uuid(p.uuid),
+        let p = lp.common.pl.player.as_ref()?;
+        let w = f64::from(p.dimensions.width) / 2.0;
+        let bounds = Aabb::new(
+            Vec3::new(p.position.x - w, p.position.y, p.position.z - w),
+            Vec3::new(
+                p.position.x + w,
+                p.position.y + f64::from(p.dimensions.height),
+                p.position.z + w,
+            ),
+        );
+        let spectator = self.common.spectator(&lp.common);
+        Some(LevelPlayer {
+            uuid: sunrise_sim::lan::playerdata::ints_uuid(self.acting_uuid(lp)),
             position: p.position,
-            bounds: p.bounds,
-            alive: p.alive,
-            creative: p.creative,
-            spectator: p.spectator,
+            bounds,
+            alive: !p.health.dead_or_dying(),
+            creative: lp.common.pl.creative || spectator,
+            spectator,
         })
     }
     /// The UUIDs of the players in level `dimension`, for a query that only
@@ -5085,16 +5108,20 @@ mod tests {
                 }));
                 assert!(panicked.is_err());
 
-                // Retained SearchPlayers backing allocates nothing on the next entry after unwind.
-                let (after, post_unwind_allocs) =
-                    sunrise_threads::allocation_count::measure(|| {
-                        game.at_ref(lp).with_natural_level(|level| {
-                            let first = &level.players()[0];
-                            let near = level.alive_player_near(4.5, 64.0, 6.5, 8.0);
-                            ((first.position, first.creative, first.spectator), near)
-                        })
-                    });
-                assert_eq!(post_unwind_allocs, 0);
+                // Retained SearchPlayers backing survives unwind and refreshes with zero allocations.
+                let mut search = game.server.search_players.take();
+                assert!(search.players.capacity() > 0);
+                assert!(search.nearest.capacity() > 0);
+                let ((), refresh_allocs) =
+                    sunrise_threads::allocation_count::measure(|| search.refresh(lp, game));
+                game.server.search_players.set(search);
+                assert_eq!(refresh_allocs, 0);
+
+                let after = game.at_ref(lp).with_natural_level(|level| {
+                    let first = &level.players()[0];
+                    let near = level.alive_player_near(4.5, 64.0, 6.5, 8.0);
+                    ((first.position, first.creative, first.spectator), near)
+                });
                 assert_eq!((vec![after.0], after.1), before);
 
                 // Signed-zero coordinate transitions must refresh cached nearest_player_positions bits.
@@ -5153,41 +5180,48 @@ mod tests {
                 mob
             })
             .collect();
+        let live_oracle = |mobs: &[Mob], area: Aabb| -> Vec<usize> {
+            mobs.iter()
+                .enumerate()
+                .filter(|(_, m)| !m.removed && m.bounds().intersects(area))
+                .map(|(i, _)| i)
+                .collect()
+        };
+        let fresh_grid = |mobs: &[Mob]| -> SeenGrid {
+            SeenGrid::new(mobs.iter().filter(|m| !m.removed).map(Mob::bounds))
+        };
         let pool = std::cell::Cell::new(MobBoxes::default());
         let near_pool = std::cell::Cell::new(Vec::<u32>::new());
         let area_a = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(7.0, 66.0, 7.0));
         let area_b = Aabb::new(Vec3::new(9.0, 63.0, 6.0), Vec3::new(16.0, 66.0, 14.0));
+        let huge = Aabb::new(
+            Vec3::new(f64::NEG_INFINITY, 0.0, 0.0),
+            Vec3::new(f64::INFINITY, 100.0, 100.0),
+        );
 
-        // First scope initializes lazily and returns storage on drop.
+        // Pass 1: linear scan through SCANNED_QUERIES, then pooled SeenGrid, concurrent loans, and fallback.
         {
             let pooled = PooledMobBoxes::new(&pool);
-            assert!(pooled.get().is_none());
-            let boxes = pooled.get_or_init(&mobs);
-            let mut fresh = SeenGrid::default();
-            fresh.rebuild(boxes.entries.iter().map(|e| e.1));
-            boxes.grid.assert_same_projection(&fresh);
+            let box_queries = std::cell::Cell::new(0);
+            for _ in 0..SCANNED_QUERIES {
+                let iter = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_a);
+                assert!(matches!(iter, MobNearIter::Scan { .. }));
+                assert!(pooled.get().is_none());
+                let got: Vec<usize> = iter
+                    .filter(|(_, b, _)| b.intersects(area_a))
+                    .map(|(i, _, _)| i)
+                    .collect();
+                assert_eq!(got, live_oracle(&mobs, area_a));
+            }
 
-            // Two live candidate loans do not conflict or panic.
-            let mut buf_a = near_pool.take();
-            assert!(boxes.candidates(area_a, &mut buf_a));
-            let iter_a = MobNearIter::Indexed {
-                entries: &boxes.entries,
-                loan: MobNearLoan {
-                    pool: &near_pool,
-                    buf: buf_a,
-                },
-                pos: 0,
-            };
-            let mut buf_b = near_pool.take();
-            assert!(boxes.candidates(area_b, &mut buf_b));
-            let iter_b = MobNearIter::Indexed {
-                entries: &boxes.entries,
-                loan: MobNearLoan {
-                    pool: &near_pool,
-                    buf: buf_b,
-                },
-                pos: 0,
-            };
+            // Crossing SCANNED_QUERIES lazily builds the grid and supports two concurrent loans.
+            let iter_a = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_a);
+            assert!(matches!(iter_a, MobNearIter::Indexed { .. }));
+            let iter_b = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_b);
+            assert!(matches!(iter_b, MobNearIter::Indexed { .. }));
+            let boxes = pooled.get().unwrap();
+            boxes.grid.assert_same_projection(&fresh_grid(&mobs));
+
             let got_a: Vec<usize> = iter_a
                 .filter(|(_, b, _)| b.intersects(area_a))
                 .map(|(i, _, _)| i)
@@ -5196,32 +5230,64 @@ mod tests {
                 .filter(|(_, b, _)| b.intersects(area_b))
                 .map(|(i, _, _)| i)
                 .collect();
-            let expected_a: Vec<usize> = mobs
+            assert_eq!(got_a, live_oracle(&mobs, area_a));
+            assert_eq!(got_b, live_oracle(&mobs, area_b));
+
+            // Unbounded areas fall back to AllEntries in exact live non-removed order.
+            let iter_all = pooled.mobs_near(&box_queries, &near_pool, &mobs, huge);
+            assert!(matches!(iter_all, MobNearIter::AllEntries { .. }));
+            let all_slots: Vec<usize> = iter_all.map(|(i, _, _)| i).collect();
+            let expected_all: Vec<usize> = mobs
                 .iter()
                 .enumerate()
-                .filter(|(_, m)| !m.removed && m.bounds().intersects(area_a))
+                .filter(|(_, m)| !m.removed)
                 .map(|(i, _)| i)
                 .collect();
-            let expected_b: Vec<usize> = mobs
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| !m.removed && m.bounds().intersects(area_b))
-                .map(|(i, _)| i)
-                .collect();
-            assert_eq!(got_a, expected_a);
-            assert_eq!(got_b, expected_b);
+            assert_eq!(all_slots, expected_all);
         }
 
-        // Unused scope must not overwrite the returned warm MobBoxes in pool.
+        // A short pass staying within SCANNED_QUERIES must not overwrite the returned warm pool.
         {
-            let unused = PooledMobBoxes::new(&pool);
-            assert!(unused.get().is_none());
+            let short_pass = PooledMobBoxes::new(&pool);
+            let box_queries = std::cell::Cell::new(0);
+            let iter = short_pass.mobs_near(&box_queries, &near_pool, &mobs, area_a);
+            assert!(matches!(iter, MobNearIter::Scan { .. }));
+            assert!(short_pass.get().is_none());
         }
+
+        // Pass 2 after moves and removals reuses pooled storage and matches the live oracle.
         mobs[3].core.position = Vec3::new(12.0, 64.0, 9.0);
+        mobs[5].removed = true;
+        mobs[7].removed = false;
         let pooled = PooledMobBoxes::new(&pool);
-        let boxes = pooled.get_or_init(&mobs);
-        let mut fresh = SeenGrid::default();
-        fresh.rebuild(boxes.entries.iter().map(|e| e.1));
-        boxes.grid.assert_same_projection(&fresh);
+        let box_queries = std::cell::Cell::new(0);
+        for _ in 0..SCANNED_QUERIES {
+            let iter = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_a);
+            assert!(matches!(iter, MobNearIter::Scan { .. }));
+            let got: Vec<usize> = iter
+                .filter(|(_, b, _)| b.intersects(area_a))
+                .map(|(i, _, _)| i)
+                .collect();
+            assert_eq!(got, live_oracle(&mobs, area_a));
+        }
+        let iter_a = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_a);
+        assert!(matches!(iter_a, MobNearIter::Indexed { .. }));
+        let got_a: Vec<usize> = iter_a
+            .filter(|(_, b, _)| b.intersects(area_a))
+            .map(|(i, _, _)| i)
+            .collect();
+        let iter_b = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_b);
+        assert!(matches!(iter_b, MobNearIter::Indexed { .. }));
+        let got_b: Vec<usize> = iter_b
+            .filter(|(_, b, _)| b.intersects(area_b))
+            .map(|(i, _, _)| i)
+            .collect();
+        assert_eq!(got_a, live_oracle(&mobs, area_a));
+        assert_eq!(got_b, live_oracle(&mobs, area_b));
+        pooled
+            .get()
+            .unwrap()
+            .grid
+            .assert_same_projection(&fresh_grid(&mobs));
     }
 }

@@ -3,11 +3,47 @@ use crate::mob_level::MobLevel;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_gameplay_common::item_areas::ItemAreas;
 use sunrise_items::items::ItemStack;
-use sunrise_sim::mobs::{
-    Species,
-    equip::{self, Facts, ItemTags, Slot},
-    finalize::{self, set_drop_chance, set_item_stack, stored_drop_chance},
+use sunrise_sim::{
+    entities::ItemEntity,
+    join_seq::{JoinList, JoinSeq},
+    mobs::{
+        Species,
+        equip::{self, Facts, ItemTags, Slot},
+        finalize::{self, set_drop_chance, set_item_stack, stored_drop_chance},
+    },
 };
+
+/// Live-list join numbers immediately before and after slot `idx`.
+pub(crate) fn live_neighbors(
+    dropped: &JoinList<ItemEntity>,
+    idx: usize,
+) -> (Option<JoinSeq>, Option<JoinSeq>) {
+    let prev = idx
+        .checked_sub(1)
+        .and_then(|k| dropped.get(k))
+        .map(|e| e.core.join);
+    let next = dropped.get(idx + 1).map(|e| e.core.join);
+    (prev, next)
+}
+
+/// Next scan index in live list order when the selected row is no longer present.
+pub(crate) fn next_after_missing(
+    dropped: &JoinList<ItemEntity>,
+    prev_join: Option<JoinSeq>,
+    next_join: Option<JoinSeq>,
+    fallback_idx: usize,
+) -> usize {
+    if let Some(next) = next_join.and_then(|n| dropped.locate(n)) {
+        return next;
+    }
+    if let Some(prev) = prev_join.and_then(|p| dropped.locate(p)) {
+        return prev + 1;
+    }
+    if prev_join.is_none() {
+        return 0;
+    }
+    fallback_idx.min(dropped.len())
+}
 
 /// What looting asks of the level beyond `MobLevel`: the mod hooks and the tables only the game holds.
 pub trait LootingLevel: MobLevel {
@@ -63,7 +99,7 @@ pub fn tick_mob_looting(
         }
         let mut j = 0;
         loop {
-            let (stack, tags, before_stamp, row_join) = {
+            let (stack, tags, before_stamp, row_join, prev_join, next_join) = {
                 let p = level.parts();
                 j = scan.next_from(j, p.dropped.len(), p.dropped.stamp());
                 let Some(e) = p.dropped.get(j) else {
@@ -82,7 +118,16 @@ pub fn tick_mob_looting(
                         .items
                         .item_in_tag("minecraft:wither_skeleton_disliked_weapons", item),
                 };
-                (stack, tags, p.dropped.stamp(), e.core.join)
+                let row_join = e.core.join;
+                let (prev_join, next_join) = live_neighbors(p.dropped, j);
+                (
+                    stack,
+                    tags,
+                    p.dropped.stamp(),
+                    row_join,
+                    prev_join,
+                    next_join,
+                )
             };
             if !equip::wants_to_pick_up(species, baby, passenger, &stack.item, tags) {
                 j += 1;
@@ -95,7 +140,7 @@ pub fn tick_mob_looting(
                     scan.degrade_to_live_walk();
                     j = match p.dropped.locate(row_join) {
                         Some(cur) => cur + 1,
-                        None => p.dropped.partition_point(|e| e.core.join <= row_join),
+                        None => next_after_missing(p.dropped, prev_join, next_join, j),
                     };
                 } else {
                     j += 1;
@@ -105,37 +150,36 @@ pub fn tick_mob_looting(
             // Any pickup or callback interval degrades the remainder to a live suffix walk.
             scan.degrade_to_live_walk();
             let Some(cur) = level.parts().dropped.locate(row_join) else {
-                j = level
-                    .parts()
-                    .dropped
-                    .partition_point(|e| e.core.join <= row_join);
+                j = next_after_missing(level.parts().dropped, prev_join, next_join, j);
                 continue;
             };
-            let (before, id) = {
+            let (before, id, prev_join, next_join) = {
                 let p = level.parts();
-                (p.dropped[cur].clone(), p.mobs[i].core.id)
+                let (prev_join, next_join) = live_neighbors(p.dropped, cur);
+                (
+                    p.dropped[cur].clone(),
+                    p.mobs[i].core.id,
+                    prev_join,
+                    next_join,
+                )
             };
             level.take(id, before.clone());
             level.on_item_pickup(i, &before);
+            let prev_cur = cur;
             let Some(cur) = level.parts().dropped.locate(row_join) else {
-                j = level
-                    .parts()
-                    .dropped
-                    .partition_point(|e| e.core.join <= row_join);
+                j = next_after_missing(level.parts().dropped, prev_join, next_join, prev_cur);
                 continue;
             };
-            let empty = {
+            let (empty, prev_join, next_join) = {
                 let p = level.parts();
+                let (prev_join, next_join) = live_neighbors(p.dropped, cur);
                 let e = &mut p.dropped[cur];
                 e.stack.count = e.stack.count.saturating_sub(taken);
-                e.stack.count == 0
+                (e.stack.count == 0, prev_join, next_join)
             };
             if empty {
                 level.discard_item(cur);
-                j = level
-                    .parts()
-                    .dropped
-                    .partition_point(|e| e.core.join <= row_join);
+                j = next_after_missing(level.parts().dropped, prev_join, next_join, cur);
             } else {
                 j = cur + 1;
             }
@@ -333,6 +377,23 @@ mod tests {
         stack
     }
 
+    fn chestplate_stack() -> ItemStack {
+        let mut stack = ItemStack::new("minecraft:iron_chestplate", 1);
+        stack.data_mut().set_other(
+            "minecraft:equippable",
+            Some(Tag::compound(vec![("slot", Tag::String("chest".into()))])),
+        );
+        stack
+    }
+
+    fn reorder_two_one_three(dropped: &mut JoinList<ItemEntity>) {
+        let middle = dropped[1].core.join;
+        let row = dropped.extract(middle).unwrap();
+        dropped.put_back(0, row);
+        assert!(dropped[0].core.join > dropped[1].core.join);
+        assert!(dropped[1].core.join < dropped[2].core.join);
+    }
+
     struct HookLevel {
         mobs: JoinList<Mob>,
         dropped: JoinList<ItemEntity>,
@@ -510,5 +571,85 @@ mod tests {
             Some("minecraft:iron_sword")
         );
         assert!(level.dropped.is_empty());
+    }
+
+    #[test]
+    fn reordered_join_list_discard_visits_and_picks_subsequent_rows() {
+        let near_pos = Vec3::new(4.0, 66.0, 4.0);
+        let mut level = make_level(
+            vec![
+                dropped_item(10, chestplate_stack(), near_pos),
+                dropped_item(11, helmet_stack(), near_pos),
+                dropped_item(12, ItemStack::new("minecraft:iron_sword", 1), near_pos),
+            ],
+            None,
+            None,
+        );
+        reorder_two_one_three(&mut level.dropped);
+        let mut areas = ItemAreas::default();
+        let mut scan_buf = Vec::new();
+        tick_mob_looting(&mut level, &mut areas, &mut scan_buf);
+        assert_eq!(level.equip_fired, 3);
+        assert_eq!(
+            finalize::item(&level.mobs[0], Slot::Head.index()).as_deref(),
+            Some("minecraft:iron_helmet")
+        );
+        assert_eq!(
+            finalize::item(&level.mobs[0], Slot::Chest.index()).as_deref(),
+            Some("minecraft:iron_chestplate")
+        );
+        assert_eq!(
+            finalize::item(&level.mobs[0], Slot::MainHand.index()).as_deref(),
+            Some("minecraft:iron_sword")
+        );
+        assert!(level.dropped.is_empty());
+    }
+
+    #[test]
+    fn reordered_join_list_callback_removed_row_still_visits_following_row() {
+        let near_pos = Vec3::new(4.0, 66.0, 4.0);
+        let mut level = make_level(
+            vec![
+                dropped_item(10, chestplate_stack(), near_pos),
+                dropped_item(11, helmet_stack(), near_pos),
+                dropped_item(12, ItemStack::new("minecraft:iron_sword", 1), near_pos),
+            ],
+            None,
+            Some(11),
+        );
+        reorder_two_one_three(&mut level.dropped);
+        let mut areas = ItemAreas::default();
+        let mut scan_buf = Vec::new();
+        tick_mob_looting(&mut level, &mut areas, &mut scan_buf);
+        assert_eq!(level.equip_fired, 3);
+        assert_eq!(
+            finalize::item(&level.mobs[0], Slot::Head.index()).as_deref(),
+            Some("minecraft:iron_helmet")
+        );
+        assert_eq!(
+            finalize::item(&level.mobs[0], Slot::Chest.index()).as_deref(),
+            Some("minecraft:iron_chestplate")
+        );
+        assert_eq!(
+            finalize::item(&level.mobs[0], Slot::MainHand.index()).as_deref(),
+            Some("minecraft:iron_sword")
+        );
+        assert!(level.dropped.is_empty());
+
+        let mut list: JoinList<ItemEntity> = [
+            dropped_item(20, chestplate_stack(), near_pos),
+            dropped_item(21, helmet_stack(), near_pos),
+            dropped_item(22, ItemStack::new("minecraft:iron_sword", 1), near_pos),
+        ]
+        .into_iter()
+        .collect();
+        reorder_two_one_three(&mut list);
+        let (prev, next) = live_neighbors(&list, 1);
+        list.remove(2);
+        list.remove(1);
+        assert_eq!(next_after_missing(&list, prev, next, 1), 1);
+        assert_eq!(next_after_missing(&list, None, next, 5), 0);
+        let gone_prev = Some(JoinSeq::UNJOINED);
+        assert_eq!(next_after_missing(&list, gone_prev, next, 5), list.len());
     }
 }

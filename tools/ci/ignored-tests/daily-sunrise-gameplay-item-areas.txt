@@ -1,3 +1,2 @@
-# Tests run on the daily lane rather than every push PR; checked against source in CI.
-# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+# Daily-lane tests (PACKAGE TEST TARGET daily REASON; exact sorted libtest identities, checked in CI).
 sunrise-gameplay game::server_side::mob_looting::tests::equip_hook_moving_unindexed_drop_into_reach_is_picked_in_same_pass lib daily resources

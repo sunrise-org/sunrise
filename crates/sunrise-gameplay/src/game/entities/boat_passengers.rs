@@ -129,6 +129,63 @@ pub struct MobGrid {
     patience: u32,
 }
 
+impl MobGrid {
+    /// Reset stretch backoff and pool any stale grid whose stamp no longer matches `stamp`.
+    fn reset_for_stretch(&mut self, stamp: ListStamp) {
+        let kept = match self.built.take() {
+            Some((s, cells)) if s == stamp => Some((s, cells)),
+            Some((_, stale)) => {
+                self.pooled = Some(stale);
+                None
+            }
+            None => None,
+        };
+        self.built = kept;
+        self.walked = 0;
+        self.patience = 0;
+    }
+
+    /// Answer a box query from the cached grid, rebuilding once backoff expires.
+    fn candidates_for(&mut self, mobs: &JoinList<Mob>, area: Aabb, out: &mut Vec<u32>) -> bool {
+        let stamp = mobs.stamp();
+        if self.built.as_ref().is_none_or(|(s, _)| *s != stamp) {
+            if self.walked < self.patience {
+                self.walked += 1;
+                return false;
+            }
+            let mut cells = self
+                .built
+                .take()
+                .map(|(_, cells)| cells)
+                .or_else(|| self.pooled.take())
+                .unwrap_or_default();
+            cells.rebuild(mobs.iter().map(Mob::bounds));
+            self.built = Some((stamp, cells));
+            self.walked = 0;
+            self.patience = (self.patience * 2).max(WALKS_BEFORE_GRID);
+        }
+        self.built
+            .as_ref()
+            .is_some_and(|(_, cells)| cells.candidates(area, out))
+    }
+}
+
+/// Whether mob `m`, whose box `reach` bounds, may touch any cart in `carts`.
+pub(in crate::game::server_side) fn mob_may_meet_cart_in(
+    carts: &[sunrise_gameplay_common::game::minecarts::Minecart],
+    reach: BoxReach,
+    m: &Mob,
+    cells: &SeenGrid,
+    near: &mut Vec<u32>,
+) -> bool {
+    if !cells.candidates(reach.around(m.core.position), near) {
+        near.clear();
+        near.extend(0..carts.len() as u32);
+    }
+    near.iter()
+        .any(|&k| reach.may_meet(m, carts[k as usize].bounds()))
+}
+
 /// `Entity.canRide` for a mob species: `Warden` and `WitherBoss` override it
 /// to return false, so no vehicle ever takes them aboard.
 pub(in crate::game::server_side) fn species_can_ride(species: Species) -> bool {
@@ -157,23 +214,9 @@ impl crate::game::ServerGame<'_> {
     /// The first query that needs one works it out (the reach's count is one no list has), so
     /// a level without boats or carts never walks its mobs for them.
     pub fn vehicles_ticking(&self, lp: &crate::game::server_side::ServerTurn, on: bool) {
-        let reach = (on && mod_api::__private::mods().is_empty())
-            .then(|| (usize::MAX, BoxReach::default()));
-        self.server.vehicle_mobs.reach.set(reach);
-        // The boats' grid serves the carts ticking right after them; an older one is pooled.
-        let mut grid = self.server.vehicle_mobs.grid.borrow_mut();
-        let stamp = lp.common.lv.entities.mobs.stamp();
-        let kept = match grid.built.take() {
-            Some((s, cells)) if s == stamp => Some((s, cells)),
-            Some((_, stale)) => {
-                grid.pooled = Some(stale);
-                None
-            }
-            None => None,
-        };
-        grid.built = kept;
-        grid.walked = 0;
-        grid.patience = 0;
+        self.server
+            .vehicle_mobs
+            .set_ticking(lp.common.lv.entities.mobs.stamp(), on);
     }
     /// A vehicle picked a mob up: a shulker turns its lid up (`Shulker.startRiding`), which
     /// changes its box, so the next query works the [`BoxReach`] out again.
@@ -190,16 +233,9 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<BoxReach> {
-        let (count, reach) = self.server.vehicle_mobs.reach.get()?;
-        if count == lp.common.lv.entities.mobs.len() {
-            return Some(reach);
-        }
-        let reach = BoxReach::of(&lp.common.lv.entities.mobs);
         self.server
             .vehicle_mobs
-            .reach
-            .set(Some((lp.common.lv.entities.mobs.len(), reach)));
-        Some(reach)
+            .mob_reach(&lp.common.lv.entities.mobs)
     }
     /// The slots, ascending, of the mobs whose box may meet `area` into `out` (a superset: the
     /// caller still tests each box), from a grid of the mobs' boxes that the first query of a
@@ -212,29 +248,9 @@ impl crate::game::ServerGame<'_> {
         area: Aabb,
         out: &mut Vec<u32>,
     ) -> bool {
-        if !self.server.vehicle_mobs.vehicle_mobs_indexed() {
-            return false;
-        }
-        let stamp = lp.common.lv.entities.mobs.stamp();
-        let mut grid = self.server.vehicle_mobs.grid.borrow_mut();
-        if grid.built.as_ref().is_none_or(|(s, _)| *s != stamp) {
-            if grid.walked < grid.patience {
-                grid.walked += 1;
-                return false;
-            }
-            let mut cells = grid
-                .built
-                .take()
-                .map(|(_, cells)| cells)
-                .or_else(|| grid.pooled.take())
-                .unwrap_or_default();
-            cells.rebuild(lp.common.lv.entities.mobs.iter().map(Mob::bounds));
-            grid.built = Some((stamp, cells));
-            grid.walked = 0;
-            grid.patience = (grid.patience * 2).max(WALKS_BEFORE_GRID);
-        }
-        let built = grid.built.as_ref();
-        built.is_some_and(|(_, cells)| cells.candidates(area, out))
+        self.server
+            .vehicle_mobs
+            .mobs_near(&lp.common.lv.entities.mobs, area, out)
     }
     /// A vehicle's box query: `each` gets every mob whose box meets `area`, in slot order,
     /// with its slot and its box. While vehicles tick it reads the mobs near the area
@@ -280,12 +296,7 @@ impl crate::game::ServerGame<'_> {
         cells: &SeenGrid,
         near: &mut Vec<u32>,
     ) -> bool {
-        if !cells.candidates(reach.around(m.core.position), near) {
-            near.clear();
-            near.extend(0..lp.common.lv.entities.carts.len() as u32);
-        }
-        near.iter()
-            .any(|&k| reach.may_meet(m, lp.common.lv.entities.carts[k as usize].bounds()))
+        mob_may_meet_cart_in(&lp.common.lv.entities.carts, reach, m, cells, near)
     }
     /// The players in boat `id`, every one the seat lookup lists (the acting one, the server's
     /// other players and this game's own, in place or held out by a guest's turn).
@@ -920,6 +931,34 @@ impl crate::game::ServerGame<'_> {
 }
 
 impl VehicleMobs {
+    /// Start or end a vehicle-tick stretch, pooling any stale mob grid and resetting backoff.
+    pub(in crate::game::server_side) fn set_ticking(&self, stamp: ListStamp, on: bool) {
+        let reach = (on && mod_api::__private::mods().is_empty())
+            .then(|| (usize::MAX, BoxReach::default()));
+        self.reach.set(reach);
+        // The boats' grid serves the carts ticking right after them; an older one is pooled.
+        self.grid.borrow_mut().reset_for_stretch(stamp);
+    }
+
+    /// The mobs' [`BoxReach`] while vehicles tick, none otherwise.
+    fn mob_reach(&self, mobs: &JoinList<Mob>) -> Option<BoxReach> {
+        let (count, reach) = self.reach.get()?;
+        if count == mobs.len() {
+            return Some(reach);
+        }
+        let reach = BoxReach::of(mobs);
+        self.reach.set(Some((mobs.len(), reach)));
+        Some(reach)
+    }
+
+    /// Candidate mob slots for `area` from the cached grid, or false to fall back to a full walk.
+    fn mobs_near(&self, mobs: &JoinList<Mob>, area: Aabb, out: &mut Vec<u32>) -> bool {
+        if !self.vehicle_mobs_indexed() {
+            return false;
+        }
+        self.grid.borrow_mut().candidates_for(mobs, area, out)
+    }
+
     /// Whether what a stretch of vehicle ticks reads from the mob list may stand in for a walk
     /// over it: a stretch runs, and no native mod is loaded (a hook can move a mob unseen, as
     /// for the carts' `CartIndex`).
@@ -1120,41 +1159,109 @@ mod tests {
                 )
             })
             .collect();
-        let mut grid = MobGrid::default();
-        let mut cells = grid.pooled.take().unwrap_or_default();
-        cells.rebuild(mobs.iter().map(Mob::bounds));
-        grid.built = Some((mobs.stamp(), cells));
-
-        // Simulate vehicles_ticking invalidation after a mob moves.
-        mobs[3].core.position = Vec3::new(12.0, 64.0, 10.0);
-        let stamp = mobs.stamp();
-        let kept = match grid.built.take() {
-            Some((s, c)) if s == stamp => Some((s, c)),
-            Some((_, stale)) => {
-                grid.pooled = Some(stale);
-                None
-            }
-            None => None,
-        };
-        grid.built = kept;
-        assert!(grid.built.is_none());
-        assert!(grid.pooled.is_some());
-
-        let mut cells = grid.pooled.take().unwrap_or_default();
-        cells.rebuild(mobs.iter().map(Mob::bounds));
-        grid.built = Some((stamp, cells));
-
-        let mut fresh = SeenGrid::default();
-        fresh.rebuild(mobs.iter().map(Mob::bounds));
-        let (_, built) = grid.built.as_ref().unwrap();
-        built.assert_same_projection(&fresh);
-
-        let (mut got, mut expected) = (Vec::new(), Vec::new());
         let area = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(6.0, 66.0, 6.0));
-        assert_eq!(
-            built.candidates(area, &mut got),
-            fresh.candidates(area, &mut expected)
-        );
-        assert_eq!(got, expected);
+        let live_oracle = |mobs: &JoinList<Mob>| -> Vec<usize> {
+            mobs.iter()
+                .enumerate()
+                .filter(|(_, m)| m.bounds().intersects(area))
+                .map(|(j, _)| j)
+                .collect()
+        };
+        let assert_matches_oracle = |vm: &VehicleMobs, mobs: &JoinList<Mob>, got: &[u32]| {
+            let mut fresh = SeenGrid::default();
+            fresh.rebuild(mobs.iter().map(Mob::bounds));
+            let grid = vm.grid.borrow();
+            let (_, built) = grid.built.as_ref().unwrap();
+            built.assert_same_projection(&fresh);
+            let mut expected = Vec::new();
+            assert!(fresh.candidates(area, &mut expected));
+            assert_eq!(got, expected.as_slice());
+            let filtered: Vec<usize> = got
+                .iter()
+                .map(|&j| j as usize)
+                .filter(|&j| mobs[j].bounds().intersects(area))
+                .collect();
+            assert_eq!(filtered, live_oracle(mobs));
+        };
+
+        let vm = VehicleMobs::default();
+        let mut got = Vec::new();
+        // Outside a vehicle stretch, queries fall back to a full scan.
+        assert!(!vm.mobs_near(&mobs, area, &mut got));
+
+        // First query inside a stretch builds the grid and sets initial backoff patience.
+        vm.set_ticking(mobs.stamp(), true);
+        assert!(vm.mobs_near(&mobs, area, &mut got));
+        {
+            let grid = vm.grid.borrow();
+            assert!(grid.built.is_some());
+            assert!(grid.pooled.is_none());
+            assert_eq!(grid.walked, 0);
+            assert_eq!(grid.patience, WALKS_BEFORE_GRID);
+        }
+        assert_matches_oracle(&vm, &mobs, &got);
+
+        // Moving a mob invalidates the stamp: WALKS_BEFORE_GRID queries walk before rebuilding.
+        mobs[3].core.position = Vec3::new(12.0, 64.0, 10.0);
+        for step in 1..=WALKS_BEFORE_GRID {
+            assert!(!vm.mobs_near(&mobs, area, &mut got));
+            assert_eq!(vm.grid.borrow().walked, step);
+            let reach = vm.mob_reach(&mobs).unwrap();
+            let fallback: Vec<usize> = mobs
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| reach.may_meet(m, area) && m.bounds().intersects(area))
+                .map(|(j, _)| j)
+                .collect();
+            assert_eq!(fallback, live_oracle(&mobs));
+        }
+        // The next query rebuilds in place, resets walked, and doubles patience.
+        assert!(vm.mobs_near(&mobs, area, &mut got));
+        {
+            let grid = vm.grid.borrow();
+            assert_eq!(grid.walked, 0);
+            assert_eq!(grid.patience, WALKS_BEFORE_GRID * 2);
+        }
+        assert_matches_oracle(&vm, &mobs, &got);
+
+        // New stretch with changed stamp pools the stale grid and resets backoff to zero.
+        let orig_pos = mobs[5].core.position;
+        mobs[5].core.position = Vec3::new(1.5, 64.0, 1.5);
+        vm.set_ticking(mobs.stamp(), true);
+        {
+            let grid = vm.grid.borrow();
+            assert!(grid.built.is_none());
+            assert!(grid.pooled.is_some());
+            assert_eq!(grid.walked, 0);
+            assert_eq!(grid.patience, 0);
+        }
+        assert!(vm.mobs_near(&mobs, area, &mut got));
+        {
+            let grid = vm.grid.borrow();
+            assert!(grid.built.is_some());
+            assert!(grid.pooled.is_none());
+            assert_eq!(grid.walked, 0);
+            assert_eq!(grid.patience, WALKS_BEFORE_GRID);
+        }
+        assert_matches_oracle(&vm, &mobs, &got);
+
+        // New stretch with unchanged stamp keeps the built grid while resetting backoff.
+        vm.set_ticking(mobs.stamp(), true);
+        {
+            let grid = vm.grid.borrow();
+            assert!(grid.built.is_some());
+            assert!(grid.pooled.is_none());
+            assert_eq!(grid.walked, 0);
+            assert_eq!(grid.patience, 0);
+        }
+
+        // Warm steady-state rebuild from the pool allocates nothing under the live allocator.
+        mobs[5].core.position = orig_pos;
+        vm.set_ticking(mobs.stamp(), true);
+        let (indexed, allocs) =
+            sunrise_threads::allocation_count::measure(|| vm.mobs_near(&mobs, area, &mut got));
+        assert!(indexed);
+        assert_eq!(allocs, 0);
+        assert_matches_oracle(&vm, &mobs, &got);
     }
 }

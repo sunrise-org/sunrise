@@ -193,6 +193,8 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn equip_hook_moving_unindexed_drop_into_reach_is_picked_in_same_pass() {
+        let near_pos = [4.0, 66.0, 4.0];
+        let far_pos = [12.0, 66.0, 4.0];
         let drop_id = Arc::new(AtomicU32::new(0));
         let moved = Arc::new(AtomicBool::new(false));
         let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
@@ -200,7 +202,7 @@ mod tests {
             Box::new(MoveDropOnEquip {
                 drop_id: Arc::clone(&drop_id),
                 moved: Arc::clone(&moved),
-                target_pos: [0.5, 64.0, 0.5],
+                target_pos: near_pos,
             }),
         )]
         .into();
@@ -218,25 +220,43 @@ mod tests {
                         .get("minecraft:zombie")
                         .unwrap()
                         .clone();
-                    let mut zombie = Mob::new(zombie_id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                    let mut zombie = Mob::new(
+                        zombie_id,
+                        kind,
+                        Vec3::new(near_pos[0], near_pos[1], near_pos[2]),
+                        0.0,
+                    );
                     zombie.extra.pick_up_loot = true;
                     lp.common.lv.entities.mobs.push(zombie);
                     game.common.creatures.ticked.insert(zombie_id);
                     game.spawn_item_own(
                         lp,
                         ItemStack::new("minecraft:iron_helmet", 1),
-                        [0.5, 64.0, 0.5],
+                        near_pos,
                         0,
                     );
                     game.spawn_item_own(
                         lp,
                         ItemStack::new("minecraft:iron_chestplate", 1),
-                        [12.5, 64.0, 0.5],
+                        far_pos,
                         0,
                     );
                     assert_eq!(lp.common.lv.entities.dropped.len(), 2);
                     drop_id.store(lp.common.lv.entities.dropped[1].core.id, Ordering::SeqCst);
                     game.reset_entity_residency(lp);
+
+                    // Verify the initial scan takes the indexed path and skips row 1.
+                    let reach = lp.common.lv.entities.mobs[0]
+                        .bounds()
+                        .inflate(Vec3::new(1.0, 0.0, 1.0));
+                    let mut probe = sunrise_gameplay_common::item_areas::ItemAreas::default();
+                    let len = lp.common.lv.entities.dropped.len();
+                    let stamp = lp.common.lv.entities.dropped.stamp();
+                    let mut initial_scan =
+                        probe.scan_with(&lp.common.lv.entities.dropped, reach, Vec::new());
+                    assert_eq!(initial_scan.next_from(0, len, stamp), 0);
+                    assert_eq!(initial_scan.next_from(1, len, stamp), len);
+                    assert_eq!(initial_scan.into_buf(), vec![0]);
 
                     game.tick_mob_looting(lp);
 

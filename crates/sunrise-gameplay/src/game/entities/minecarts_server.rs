@@ -76,6 +76,110 @@ pub(in crate::game) struct CartPushScratch {
     near: Vec<u32>,
 }
 
+impl CartPushScratch {
+    /// Rebuild `grid` and apply player pushes; returns whether mob pushes must run next.
+    fn push_players_and_prepare(
+        &mut self,
+        carts: &mut JoinList<Minecart, false>,
+        has_mobs: bool,
+    ) -> bool {
+        if self.pushers.is_empty() && !has_mobs {
+            return false;
+        }
+        self.grid.rebuild(carts.iter().map(Minecart::bounds));
+        if !self.pushers.is_empty() {
+            for &(feet, bb) in &self.pushers {
+                if !self.grid.candidates(bb, &mut self.near) {
+                    self.near.extend(0..carts.len() as u32);
+                }
+                for &k in &self.near {
+                    let k = k as usize;
+                    carts.update(k, |c| {
+                        if !bb.intersects(c.bounds()) {
+                            return;
+                        }
+                        let (mut xa, mut za) =
+                            (feet.x - c.core.position.x, feet.z - c.core.position.z);
+                        let dd = xa * xa + za * za;
+                        if dd < f64::from(1.0e-4f32) {
+                            return;
+                        }
+                        let d = dd.sqrt();
+                        let pow = (1.0 / d).min(1.0);
+                        xa = xa / d * pow * f64::from(0.1f32) * 0.5;
+                        za = za / d * pow * f64::from(0.1f32) * 0.5;
+                        c.core.velocity.x -= xa;
+                        c.core.velocity.z -= za;
+                    });
+                }
+            }
+        }
+        true
+    }
+}
+
+fn collect_mob_cart_pushers(
+    carts: &[Minecart],
+    mobs: &[Mob],
+    reach: Option<sunrise_sim::mobs::BoxReach>,
+    mut may_meet: impl FnMut(sunrise_sim::mobs::BoxReach, &Mob, &mut Vec<u32>) -> bool,
+    mob_pushable: impl Fn(u32) -> bool,
+) -> Vec<(usize, Vec3, Aabb)> {
+    let mut near = Vec::new();
+    // Coarse cart-cell bitmap turns away mobs far from every cart before box checks.
+    let coarse = reach.map(|_| CartCells::of(carts.iter().map(Minecart::bounds)));
+    (0..mobs.len() as u32)
+        .map(|j| (j as usize, &mobs[j as usize]))
+        .filter(|(_, m)| {
+            // The test that turns most mobs away comes first: it reads only the position.
+            reach.is_none_or(|r| {
+                coarse
+                    .as_ref()
+                    .is_none_or(|c| c.may_meet(r.around(m.core.position)))
+            }) && !m.removed
+                && m.alive()
+                && m.species() != Species::Bat
+                && reach.is_none_or(|r| may_meet(r, m, &mut near))
+                && mob_pushable(m.core.id)
+        })
+        .map(|(j, m)| (j, m.core.position, m.bounds()))
+        .collect()
+}
+
+fn apply_mob_cart_pushes(
+    carts: &mut JoinList<Minecart, false>,
+    mobs: &mut JoinList<Mob>,
+    cells: &SeenGrid,
+    pushers: Vec<(usize, Vec3, Aabb)>,
+) {
+    let mut near = Vec::new();
+    for (j, feet, bb) in pushers {
+        if !cells.candidates(bb, &mut near) {
+            near.extend(0..carts.len() as u32);
+        }
+        for &k in &near {
+            let k = k as usize;
+            carts.update(k, |c| {
+                // hasPassenger(mob): a mob in this cart never pushes it.
+                if mobs[j].extra.mount == Some(c.core.id) || !bb.intersects(c.bounds()) {
+                    return;
+                }
+                let Some((xa, za)) = cart_push_from(feet, c.core.position) else {
+                    return;
+                };
+                c.core.velocity.x -= xa;
+                c.core.velocity.z -= za;
+                let m = &mut mobs[j];
+                if m.pushable() && m.rider.is_none() && m.extra.rider.is_none() {
+                    m.core.velocity.x += xa / 4.0;
+                    m.core.velocity.z += za / 4.0;
+                    m.needs_sync = true;
+                }
+            });
+        }
+    }
+}
+
 /// The `DamageSource` a cart took. `VehicleEntity.hurtServer` attributes its
 /// `ENTITY_DAMAGE` to `source.getEntity()`, and `chestVehicleDestroyed` angers
 /// piglins only when `source.getDirectEntity()` is the player.
@@ -1402,45 +1506,14 @@ impl crate::game::ServerGame<'_> {
                 scratch.pushers.push((Vec3::new(x, y, z), g.bounds()));
             }
         }
-        if scratch.pushers.is_empty() && lp.common.lv.entities.mobs.is_empty() {
-            self.server.cart_push_scratch = scratch;
-            return;
+        if scratch.push_players_and_prepare(
+            &mut lp.common.lv.entities.carts,
+            !lp.common.lv.entities.mobs.is_empty(),
+        ) {
+            self.push_carts_from_mobs(lp, &scratch.grid);
+            scratch.pushers.clear();
+            scratch.near.clear();
         }
-        scratch
-            .grid
-            .rebuild(lp.common.lv.entities.carts.iter().map(Minecart::bounds));
-        if !scratch.pushers.is_empty() {
-            for &(feet, bb) in &scratch.pushers {
-                if !scratch.grid.candidates(bb, &mut scratch.near) {
-                    scratch
-                        .near
-                        .extend(0..lp.common.lv.entities.carts.len() as u32);
-                }
-                for &k in &scratch.near {
-                    let k = k as usize;
-                    lp.common.lv.entities.carts.update(k, |c| {
-                        if !bb.intersects(c.bounds()) {
-                            return;
-                        }
-                        let (mut xa, mut za) =
-                            (feet.x - c.core.position.x, feet.z - c.core.position.z);
-                        let dd = xa * xa + za * za;
-                        if dd < f64::from(1.0e-4f32) {
-                            return;
-                        }
-                        let d = dd.sqrt();
-                        let pow = (1.0 / d).min(1.0);
-                        xa = xa / d * pow * f64::from(0.1f32) * 0.5;
-                        za = za / d * pow * f64::from(0.1f32) * 0.5;
-                        c.core.velocity.x -= xa;
-                        c.core.velocity.z -= za;
-                    });
-                }
-            }
-        }
-        self.push_carts_from_mobs(lp, &scratch.grid);
-        scratch.pushers.clear();
-        scratch.near.clear();
         self.server.cart_push_scratch = scratch;
     }
     /// `AbstractMinecart.push(mob)` from each mob walking into a cart (`LivingEntity.pushEntities`
@@ -1452,58 +1525,22 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         cells: &SeenGrid,
     ) {
-        let (teams, mut near) = (self.mob_teams(lp), Vec::new());
-        // Every mob, each asked which carts it is near: a mob far from all of them is turned
-        // away by a bitmap of the carts' coarse cells, without a lookup or a grid of the mobs.
+        let teams = self.mob_teams(lp);
         let reach = self.vehicle_mob_reach(lp);
-        let coarse =
-            reach.map(|_| CartCells::of(lp.common.lv.entities.carts.iter().map(Minecart::bounds)));
-        // (mob index, feet, box)
-        let pushers: Vec<(usize, Vec3, Aabb)> = (0..lp.common.lv.entities.mobs.len() as u32)
-            .into_iter()
-            .map(|j| (j as usize, &lp.common.lv.entities.mobs[j as usize]))
-            .filter(|(_, m)| {
-                // The test that turns most mobs away comes first: it reads only the position.
-                reach.is_none_or(|r| {
-                    coarse
-                        .as_ref()
-                        .is_none_or(|c| c.may_meet(r.around(m.core.position)))
-                }) && !m.removed
-                    && m.alive()
-                    && m.species() != Species::Bat
-                    && reach.is_none_or(|r| self.mob_may_meet_cart(lp, r, m, cells, &mut near))
-                    && pushable_by(teams.of(Who::Mob(m.core.id)), None, true)
-            })
-            .map(|(j, m)| (j, m.core.position, m.bounds()))
-            .collect();
+        let pushers = collect_mob_cart_pushers(
+            &lp.common.lv.entities.carts,
+            &lp.common.lv.entities.mobs,
+            reach,
+            |r, m, near| self.mob_may_meet_cart(lp, r, m, cells, near),
+            |id| pushable_by(teams.of(Who::Mob(id)), None, true),
+        );
         drop(teams);
-        for (j, feet, bb) in pushers {
-            if !cells.candidates(bb, &mut near) {
-                near.extend(0..lp.common.lv.entities.carts.len() as u32);
-            }
-            for &k in &near {
-                let k = k as usize;
-                lp.common.lv.entities.carts.update(k, |c| {
-                    // hasPassenger(mob): a mob in this cart never pushes it.
-                    if lp.common.lv.entities.mobs[j].extra.mount == Some(c.core.id)
-                        || !bb.intersects(c.bounds())
-                    {
-                        return;
-                    }
-                    let Some((xa, za)) = cart_push_from(feet, c.core.position) else {
-                        return;
-                    };
-                    c.core.velocity.x -= xa;
-                    c.core.velocity.z -= za;
-                    let m = &mut lp.common.lv.entities.mobs[j];
-                    if m.pushable() && m.rider.is_none() && m.extra.rider.is_none() {
-                        m.core.velocity.x += xa / 4.0;
-                        m.core.velocity.z += za / 4.0;
-                        m.needs_sync = true;
-                    }
-                });
-            }
-        }
+        apply_mob_cart_pushes(
+            &mut lp.common.lv.entities.carts,
+            &mut lp.common.lv.entities.mobs,
+            cells,
+            pushers,
+        );
     }
     /// `OldMinecartBehavior.pushAndPickupEntities` for carts, at the end of
     /// cart `i`'s own tick: each other cart in its box (0.2 wider on each
@@ -2099,15 +2136,194 @@ mod tests {
         let area = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(6.0, 66.0, 6.0));
         assert!(index.mobs_near(&mobs, area, &mut got));
 
+        // Warm one rebuild so SeenGrid::free_lists and `got` reach steady-state capacity.
+        let orig_10 = mobs[10].core.position;
         mobs[10].core.position = Vec3::new(2.0, 64.0, 2.0);
+        assert!(index.mobs_near(&mobs, area, &mut got));
+        assert!(got.contains(&10));
+
+        // Steady-state rebuild after moving a different mob allocates nothing.
+        mobs[10].core.position = orig_10;
+        mobs[11].core.position = Vec3::new(2.0, 64.0, 2.0);
         let (indexed, allocs) =
             sunrise_threads::allocation_count::measure(|| index.mobs_near(&mobs, area, &mut got));
         assert!(indexed);
         assert_eq!(allocs, 0);
+        assert!(got.contains(&11));
+        assert!(!got.contains(&10));
 
         let mut fresh = SeenGrid::default();
         fresh.rebuild(mobs.iter().map(Mob::bounds));
         assert!(fresh.candidates(area, &mut expected));
         assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn push_carts_mob_only_pass_matches_live_oracle_with_empty_players() {
+        let kind = sunrise_sim::mobs::sensor_scan_tests::kind();
+        let make_scene = || {
+            let mut carts = JoinList::<Minecart, false>::default();
+            carts.push(Minecart::new(
+                1,
+                CartKind::Rideable,
+                Vec3::new(2.0, 64.0, 2.0),
+            ));
+            carts.push(Minecart::new(
+                2,
+                CartKind::Rideable,
+                Vec3::new(20.0, 64.0, 20.0),
+            ));
+            carts.push(Minecart::new(
+                3,
+                CartKind::Rideable,
+                Vec3::new(6.0, 64.0, 6.0),
+            ));
+            let mut mobs = JoinList::<Mob>::default();
+            mobs.push(Mob::new(10, kind.clone(), Vec3::new(2.3, 64.0, 2.0), 0.0));
+            let mut rider = Mob::new(11, kind.clone(), Vec3::new(6.2, 64.0, 6.0), 0.0);
+            rider.extra.mount = Some(3);
+            mobs.push(rider);
+            let mut removed = Mob::new(12, kind.clone(), Vec3::new(2.0, 64.0, 2.25), 0.0);
+            removed.removed = true;
+            mobs.push(removed);
+            mobs.push(Mob::new(13, kind.clone(), Vec3::new(12.0, 64.0, 12.0), 0.0));
+            (carts, mobs)
+        };
+        let live_oracle = |carts: &mut JoinList<Minecart, false>, mobs: &mut JoinList<Mob>| {
+            let pushers: Vec<(usize, Vec3, Aabb)> = mobs
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| !m.removed && m.alive() && m.species() != Species::Bat)
+                .map(|(j, m)| (j, m.core.position, m.bounds()))
+                .collect();
+            for (j, feet, bb) in pushers {
+                for k in 0..carts.len() {
+                    carts.update(k, |c| {
+                        if mobs[j].extra.mount == Some(c.core.id) || !bb.intersects(c.bounds()) {
+                            return;
+                        }
+                        let Some((xa, za)) = cart_push_from(feet, c.core.position) else {
+                            return;
+                        };
+                        c.core.velocity.x -= xa;
+                        c.core.velocity.z -= za;
+                        let m = &mut mobs[j];
+                        if m.pushable() && m.rider.is_none() && m.extra.rider.is_none() {
+                            m.core.velocity.x += xa / 4.0;
+                            m.core.velocity.z += za / 4.0;
+                            m.needs_sync = true;
+                        }
+                    });
+                }
+            }
+        };
+
+        let (mut carts, mut mobs) = make_scene();
+        let (mut oracle_carts, mut oracle_mobs) = make_scene();
+        let mut scratch = CartPushScratch::default();
+
+        // Empty player pushers and no mobs exits early without building.
+        assert!(!scratch.push_players_and_prepare(&mut carts, false));
+
+        // Empty player pushers with live mobs still rebuilds `grid` and runs mob pushes.
+        assert!(scratch.push_players_and_prepare(&mut carts, !mobs.is_empty()));
+        let reach = Some(sunrise_sim::mobs::BoxReach::of(&mobs));
+        let pushers = collect_mob_cart_pushers(
+            &carts,
+            &mobs,
+            reach,
+            |r, m, near| {
+                crate::game::server_side::boat_passengers::mob_may_meet_cart_in(
+                    &carts,
+                    r,
+                    m,
+                    &scratch.grid,
+                    near,
+                )
+            },
+            |_| true,
+        );
+        apply_mob_cart_pushes(&mut carts, &mut mobs, &scratch.grid, pushers);
+        scratch.pushers.clear();
+        scratch.near.clear();
+        live_oracle(&mut oracle_carts, &mut oracle_mobs);
+
+        assert!(carts[0].core.velocity.x != 0.0);
+        assert!(mobs[0].core.velocity.x != 0.0 && mobs[0].needs_sync);
+        assert_eq!(carts[1].core.velocity, Vec3::ZERO);
+        assert_eq!(carts[2].core.velocity, Vec3::ZERO);
+        for (actual, expected) in carts.iter().zip(oracle_carts.iter()) {
+            assert_eq!(
+                actual.core.velocity.components().map(f64::to_bits),
+                expected.core.velocity.components().map(f64::to_bits)
+            );
+        }
+        for (actual, expected) in mobs.iter().zip(oracle_mobs.iter()) {
+            assert_eq!(
+                actual.core.velocity.components().map(f64::to_bits),
+                expected.core.velocity.components().map(f64::to_bits)
+            );
+            assert_eq!(actual.needs_sync, expected.needs_sync);
+        }
+        scratch
+            .grid
+            .assert_same_projection(&SeenGrid::new(carts.iter().map(Minecart::bounds)));
+
+        // Second pass after moving cart 1 beside mob 3 reuses `scratch.grid` cleanly.
+        carts.update(1, |c| c.core.position = Vec3::new(12.2, 64.0, 12.0));
+        oracle_carts.update(1, |c| c.core.position = Vec3::new(12.2, 64.0, 12.0));
+        assert!(scratch.push_players_and_prepare(&mut carts, !mobs.is_empty()));
+        let reach = Some(sunrise_sim::mobs::BoxReach::of(&mobs));
+        let pushers = collect_mob_cart_pushers(
+            &carts,
+            &mobs,
+            reach,
+            |r, m, near| {
+                crate::game::server_side::boat_passengers::mob_may_meet_cart_in(
+                    &carts,
+                    r,
+                    m,
+                    &scratch.grid,
+                    near,
+                )
+            },
+            |_| true,
+        );
+        apply_mob_cart_pushes(&mut carts, &mut mobs, &scratch.grid, pushers);
+        scratch.pushers.clear();
+        scratch.near.clear();
+        live_oracle(&mut oracle_carts, &mut oracle_mobs);
+
+        assert!(carts[1].core.velocity.x != 0.0);
+        for (actual, expected) in carts.iter().zip(oracle_carts.iter()) {
+            assert_eq!(
+                actual.core.velocity.components().map(f64::to_bits),
+                expected.core.velocity.components().map(f64::to_bits)
+            );
+        }
+        for (actual, expected) in mobs.iter().zip(oracle_mobs.iter()) {
+            assert_eq!(
+                actual.core.velocity.components().map(f64::to_bits),
+                expected.core.velocity.components().map(f64::to_bits)
+            );
+            assert_eq!(actual.needs_sync, expected.needs_sync);
+        }
+        scratch
+            .grid
+            .assert_same_projection(&SeenGrid::new(carts.iter().map(Minecart::bounds)));
+
+        // `CartIndex` matches fresh state on the final cart and mob positions.
+        let mut index = CartIndex::default();
+        let (mut got_carts, mut exp_carts, mut got_mobs, mut exp_mobs) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let cart_area = carts[1].bounds().inflate(Vec3::new(0.2, 0.0, 0.2));
+        assert!(index.carts_near(&carts, 1, cart_area, &mut got_carts));
+        assert!(
+            SeenGrid::new(carts.iter().map(Minecart::bounds)).candidates(cart_area, &mut exp_carts)
+        );
+        assert_eq!(got_carts, exp_carts);
+        assert!(index.mobs_near(&mobs, cart_area, &mut got_mobs));
+        assert!(SeenGrid::new(mobs.iter().map(Mob::bounds)).candidates(cart_area, &mut exp_mobs));
+        assert_eq!(got_mobs, exp_mobs);
     }
 }

@@ -2,7 +2,19 @@
 #![forbid(unsafe_code)]
 
 #[cfg(test)]
+#[global_allocator]
+static TEST_ALLOCATOR: sunrise_threads::allocation_count::Allocator =
+    sunrise_threads::allocation_count::ALLOCATOR;
+
+#[cfg(test)]
 mod_platform::__install_engine_test_platform!();
+
+#[cfg(test)]
+#[test]
+fn test_allocator_observes_heap_allocations() {
+    let (_boxed, allocs) = sunrise_threads::allocation_count::measure(|| Box::new([0u8; 64]));
+    assert!(allocs > 0, "expected active test allocation counter");
+}
 
 #[macro_use]
 extern crate sunrise_gameplay_common;
