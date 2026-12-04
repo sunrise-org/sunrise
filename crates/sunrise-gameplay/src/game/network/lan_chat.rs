@@ -71,16 +71,14 @@ impl crate::game::ServerGame<'_> {
 
     /// CommandDispatcher.parse with the guest's permission level.
     fn parse_as(&mut self, permission: u8, command: &str) -> ParseResults {
-        let level = std::mem::replace(&mut self.common.ui.registries.permission, permission);
-        let parse = self
-            .common
-            .ui
-            .dispatcher
-            .0
-            .clone()
-            .parse(command, &self.common.ui.registries);
-        self.common.ui.registries.permission = level;
-        parse
+        self.with_source_permission(permission, |g| {
+            g.common
+                .ui
+                .dispatcher
+                .0
+                .clone()
+                .parse(command, &g.common.ui.registries)
+        })
     }
 
     /// SignableCommand.of: the command's message arguments, by name, with

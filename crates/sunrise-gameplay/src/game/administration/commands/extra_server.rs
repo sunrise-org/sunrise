@@ -474,7 +474,7 @@ impl crate::game::ServerGame<'_> {
         icon: Icon,
     ) {
         if t == Target::Player {
-            Self::save_waypoint_icon(&icon, &mut self.common.level.player_extra);
+            Self::save_waypoint_icon(&icon, &mut lp.pl.data.persistent);
         }
         let t = self.waypoint_target(lp, t);
         self.server.cmds.0.waypoint_icons.insert(t, icon);
@@ -650,9 +650,7 @@ impl crate::game::ServerGame<'_> {
             // The player's own icon comes back from their saved `locator_bar_icon`.
             .or_else(|| {
                 (t == Target::Player)
-                    .then(|| {
-                        Self::waypoint_icon_from_saved(self.common.level.player_extra.as_ref())
-                    })
+                    .then(|| Self::waypoint_icon_from_saved(lp.pl.data.persistent.as_ref()))
                     .flatten()
             })
             .unwrap_or_default()

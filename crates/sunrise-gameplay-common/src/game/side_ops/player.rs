@@ -45,6 +45,20 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     fn side_apply_equipment(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
         <Self::State as SideOps>::side_apply_equipment(lp, self)
     }
+    #[inline(always)]
+    fn recipe_book<'a>(
+        &'a self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+    ) -> &'a sunrise_sim::recipe_book::Settings {
+        <Self::State as SideOps>::side_recipe_book(lp, self)
+    }
+    #[inline(always)]
+    fn recipe_book_mut<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::Turn<Self::TurnSide>,
+    ) -> &'a mut sunrise_sim::recipe_book::Settings {
+        <Self::State as SideOps>::side_recipe_book_mut(lp, self)
+    }
 
     // Game mode & abilities (4).
     #[inline(always)]
@@ -313,6 +327,14 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &Self::Game<'_>,
     ) -> Vec3;
     fn side_apply_equipment(lp: &mut crate::game::Turn<Self::TurnSide>, game: &mut Self::Game<'_>);
+    fn side_recipe_book<'a>(
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+        game: &'a Self::Game<'_>,
+    ) -> &'a sunrise_sim::recipe_book::Settings;
+    fn side_recipe_book_mut<'a>(
+        lp: &'a mut crate::game::Turn<Self::TurnSide>,
+        game: &'a mut Self::Game<'_>,
+    ) -> &'a mut sunrise_sim::recipe_book::Settings;
     fn side_may_build(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> bool;
     fn side_instabuild(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> bool;
     fn side_player_info_game_mode(

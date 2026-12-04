@@ -871,6 +871,8 @@ impl ScopedPlayerState {
                 health: 20.0,
                 food: 20,
                 saturation: 5.0,
+                impulse_grace: None,
+                fall_particles: None,
             }),
             yaw: setup.yaw,
             pitch: setup.pitch,

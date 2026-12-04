@@ -662,12 +662,28 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.sleep_timer = 0;
         self.server.player_beds.clear();
         lp.common.pl.spawn = None;
-        lp.pl.respawn_config = self
+        let legacy_spawn = self
             .common
             .level
-            .respawn_elsewhere
-            .as_ref()
-            .and_then(respawn_anchor::RespawnConfig::from_saved);
+            .spawn
+            .filter(|s| Some(s.map(|v| v.floor() as i32)) != self.common.level.world_spawn);
+        lp.pl.respawn = respawn_anchor::RespawnState::loaded(
+            self.common.level.respawn_elsewhere.clone(),
+            legacy_spawn,
+        );
+        lp.pl
+            .data
+            .recipe_book
+            .clone_from(&self.common.level.recipe_book);
+        lp.pl
+            .data
+            .persistent
+            .clone_from(&self.common.level.player_extra);
+        lp.pl
+            .data
+            .last_death
+            .clone_from(&self.common.level.last_death);
+        lp.pl.data.xp_seed = self.common.level.xp_seed;
         self.server.spawn_origin = None;
         self.server.spawn_hook_fired = false;
         self.server.spawn_hook_cancelled = false;
@@ -1492,18 +1508,13 @@ impl crate::game::ServerGame<'_> {
 
     pub fn sync_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.sync_world_level_data(lp);
-        self.common.level.player_impulse_grace = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .map(|p| p.impulse.reset_grace_time);
-        self.common.level.player_fall_particles = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .map(|p| p.spawn_extra_particles_on_fall);
+        let body = lp.common.pl.player.as_ref();
+        self.common.level.player_impulse_grace = body
+            .map(|p| p.impulse.reset_grace_time)
+            .or(lp.pl.bodyless.and_then(|b| b.impulse_grace));
+        self.common.level.player_fall_particles = body
+            .map(|p| p.spawn_extra_particles_on_fall)
+            .or(lp.pl.bodyless.and_then(|b| b.fall_particles));
         // A server has no player of its own; the entry of `guest_turn` puts one in
         // `self.player` only while a command reads it.
         if lp.common.pl.player.is_none() && self.common.options.dedicated.is_some() {
@@ -1525,10 +1536,11 @@ impl crate::game::ServerGame<'_> {
         level.game_mode = mode;
         level.previous_game_mode = lp.common.pl.previous_mode.map(mod_api::GameMode::id);
         level.spawn = lp.common.pl.spawn.map(|s| [s.x, s.y, s.z]);
-        level.respawn_elsewhere = respawn_anchor::RespawnConfig::kept(
-            level.respawn_elsewhere.take(),
-            lp.pl.respawn_config,
-        );
+        level.respawn_elsewhere = lp.pl.respawn.to_saved();
+        level.recipe_book.clone_from(&lp.pl.data.recipe_book);
+        level.last_death.clone_from(&lp.pl.data.last_death);
+        level.xp_seed = lp.pl.data.xp_seed;
+        level.player_extra.clone_from(&lp.pl.data.persistent);
         level.rotation = [lp.common.pl.yaw, lp.common.pl.pitch];
         level.xp_level = lp.common.pl.experience.level;
         level.xp_progress = lp.common.pl.experience.progress;
@@ -1635,12 +1647,6 @@ impl crate::game::ServerGame<'_> {
             }
         }
         level.dimension = lp.common.lv.dim().id().to_owned();
-        // An open ender chest holds the live copy.
-        if let Some(key) = lp.pl.ender_open
-            && let Some(BlockEntity::Chest(items)) = lp.common.lv.world.block_entities.get(&key)
-        {
-            lp.pl.ender_items = items.clone();
-        }
         level.ender_items = lp.pl.ender_items.clone();
         level.active_effects = lp.common.pl.potion_effects.saved();
     }
@@ -1896,13 +1902,14 @@ impl crate::game::ServerGame<'_> {
             // point moved (`isSamePosition`).
             let moved = lp
                 .pl
-                .respawn_config
+                .respawn
+                .live
                 .is_none_or(|c| (c.dim, c.pos) != (config.dim, config.pos));
             // `canSetSpawn` calls the setter every time, the same bed too (it
             // refreshes the angle).
             let cancel = self.spawn_point_change(lp, lp.common.lv.dim(), Some(head), false);
             if !cancel {
-                lp.pl.respawn_config = Some(config);
+                lp.pl.respawn.set_live(Some(config));
                 if moved {
                     self.tell_sleeper(lp, "block.minecraft.set_spawn", "Respawn point set", false);
                 }

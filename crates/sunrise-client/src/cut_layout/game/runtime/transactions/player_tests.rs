@@ -162,7 +162,7 @@ fn abort_restores_player_inventory_and_data_after_the_acting_player_dies() {
                 assert_eq!(result, Err(()));
                 assert!(game.native_live_acting_body(lp).is_none());
                 assert_player_storage(
-                    game.level.player_extra.as_ref(),
+                    lp.pl.data.persistent.as_ref(),
                     &lp.common.pl.inventory,
                     game.test_ender_items(lp),
                     13,
@@ -189,7 +189,7 @@ fn abort_restores_the_suspended_guest_without_touching_the_inner_guest() {
                     assert_eq!(game.test_lan_guest_swaps(), [12, 13]);
                     game.close_storage_transaction(lp, false);
                     assert_player_storage(
-                        game.level.player_extra.as_ref(),
+                        lp.pl.data.persistent.as_ref(),
                         &lp.common.pl.inventory,
                         game.test_ender_items(lp),
                         23,
@@ -197,7 +197,7 @@ fn abort_restores_the_suspended_guest_without_touching_the_inner_guest() {
                 })
                 .unwrap();
                 assert_player_storage(
-                    game.level.player_extra.as_ref(),
+                    lp.pl.data.persistent.as_ref(),
                     &lp.common.pl.inventory,
                     game.test_ender_items(lp),
                     19,
@@ -225,7 +225,7 @@ fn assert_everyone_has_their_own(
         };
         match holder {
             None => assert_player_storage(
-                game.level.player_extra.as_ref(),
+                lp.pl.data.persistent.as_ref(),
                 &lp.common.pl.inventory,
                 game.test_ender_items(lp),
                 count,

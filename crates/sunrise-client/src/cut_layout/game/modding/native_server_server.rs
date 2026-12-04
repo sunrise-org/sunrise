@@ -1475,7 +1475,7 @@ pub(crate) mod fake_action_tests {
                 lp.common.pl.station = Some(Station::new_kind(Kind::Anvil, [4, 5, 6]));
                 lp.pl.craft_table = Some([7, 8, 9]);
                 lp.common.pl.experience.level = 7;
-                lp.pl.respawn_config = Some(config);
+                lp.pl.respawn.live = Some(config);
                 lp.common.pl.spawn = Some(spawn);
                 // An ender inventory left open goes back while the fake player
                 // acts, and its stand-in returns afterwards, as a guest's turn does.
@@ -1494,7 +1494,7 @@ pub(crate) mod fake_action_tests {
                 );
                 assert_eq!(lp.pl.craft_table, Some([7, 8, 9]));
                 assert_eq!(lp.common.pl.experience.level, 7);
-                assert_eq!(lp.pl.respawn_config, Some(config));
+                assert_eq!(lp.pl.respawn.live, Some(config));
                 assert_eq!(lp.common.pl.spawn, Some(spawn));
                 assert_eq!(lp.pl.ender_open, Some(stand_in));
                 assert!(lp.common.lv.world.block_entities.get(&stand_in).is_some());

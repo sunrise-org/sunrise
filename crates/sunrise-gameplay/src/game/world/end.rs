@@ -290,7 +290,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Leaving the End: the respawn position, a bed's found once it has
         // loaded (findRespawnPositionAndUseSpawnBlock, not using it up).
-        if let Some(c) = lp.pl.respawn_config.filter(|c| c.dim == target) {
+        if let Some(c) = lp.pl.respawn.live.filter(|c| c.dim == target) {
             return Some(Vec3::new(
                 f64::from(c.pos[0]) + 0.5,
                 f64::from(c.pos[1]),
@@ -351,7 +351,7 @@ impl crate::game::ServerGame<'_> {
         // ServerPlayer.findRespawnPositionAndUseSpawnBlock: where the bed or
         // anchor puts the player, facing it; else onto the spawn column.
         let mut target = target;
-        if let Some(c) = lp.pl.respawn_config.filter(|c| c.dim == lp.common.lv.dim()) {
+        if let Some(c) = lp.pl.respawn.live.filter(|c| c.dim == lp.common.lv.dim()) {
             if let Some((at, yaw, pitch)) = self.find_respawn_and_use(lp, c, false)? {
                 return Ok(Some((at, [Some(yaw), Some(pitch)])));
             }
@@ -1438,7 +1438,7 @@ pub(in crate::game) mod tests {
                     chunk,
                     Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
                 );
-                lp.pl.respawn_config = None;
+                lp.pl.respawn.live = None;
                 lp.common.pl.spawn = None;
                 game.level.world_spawn = None;
                 game.level.world_spawn_angle = [45.0, -10.0];

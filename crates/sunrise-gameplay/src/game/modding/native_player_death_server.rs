@@ -12,8 +12,8 @@ impl ServerGame<'_> {
         player: PlayerRef,
         location: Option<GlobalPos>,
     ) -> bool {
-        self.native_as_resident_player(lp, player, |game, _lp| {
-            game.level.last_death = location.map(|l| {
+        self.native_as_resident_player(lp, player, |_game, lp| {
+            lp.pl.data.last_death = location.map(|l| {
                 let p = l.pos();
                 (l.dimension().to_string(), [p.x, p.y, p.z])
             });

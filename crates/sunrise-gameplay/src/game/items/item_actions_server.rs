@@ -147,7 +147,8 @@ impl crate::game::ServerGame<'_> {
             // explodes before that comparison.
             respawn_point: lp
                 .pl
-                .respawn_config
+                .respawn
+                .live
                 .filter(|c| self.anchor_works(lp) && c.dim == lp.common.lv.dim())
                 .map(|c| BlockPos::new(c.pos[0], c.pos[1], c.pos[2])),
         }

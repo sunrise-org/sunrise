@@ -102,6 +102,7 @@ impl ServerGame<'_> {
             f64::from(y),
             f64::from(z) + 0.5,
         ));
+        // World-creation data equal to the world spawn, so no player's `legacy_spawn`.
         self.common.level.spawn = Some([f64::from(x), f64::from(y), f64::from(z)]);
         // A personal spawnpoint must not replace the world's spawn.
         self.common.level.world_spawn.get_or_insert([x, y, z]);

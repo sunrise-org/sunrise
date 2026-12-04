@@ -103,7 +103,7 @@ pub fn turn_mode_parts<'a>(
         &mut common.sleep_timer,
         &mut server.woke_from,
         &mut common.spawn,
-        &mut server.respawn_saved,
+        &mut server.respawn.saved,
     )
 }
 
@@ -117,7 +117,7 @@ pub fn turn_mode_view<'a>(common: &'a CommonPlayer, server: &'a ServerPlayer) ->
         sleep_timer: common.sleep_timer,
         woke_from: server.woke_from,
         spawn: common.spawn,
-        respawn_saved: server.respawn_saved.as_ref(),
+        respawn_saved: server.respawn.saved.as_ref(),
     }
 }
 
@@ -209,7 +209,7 @@ pub fn turn_all<'a>(
         &mut common.sleep_timer,
         &mut server.woke_from,
         &mut common.spawn,
-        &mut server.respawn_saved,
+        &mut server.respawn.saved,
     );
     (items, body, progress, mode)
 }
@@ -1329,6 +1329,14 @@ impl<'a> ServerPlayersRef<'a> {
     pub fn new(players: &'a Players, common: &'a CommonPlayer, server: &'a ServerPlayer) -> Self {
         let actor = players.actor().map(|key| (key, common, server));
         Self { players, actor }
+    }
+
+    /// The record's respawn point: the acting player's from the turn boxes.
+    pub fn respawn(&self, key: PlayerKey) -> Option<&crate::game::respawn_anchor::RespawnState> {
+        match &self.actor {
+            Some((actor, _, server)) if *actor == key => Some(&server.respawn),
+            _ => self.players.get(key).map(|record| &record.server.respawn),
+        }
     }
 }
 

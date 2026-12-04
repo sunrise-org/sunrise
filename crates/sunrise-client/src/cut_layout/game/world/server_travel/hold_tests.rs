@@ -423,13 +423,10 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                     personal.then(|| (lp.common.lv.dim().id().into(), pos, 93.0, 12.0, true));
                 if let Some(elsewhere) = elsewhere {
                     let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                    *game
-                        .server
-                        .players
-                        .get_mut(key)
-                        .unwrap()
-                        .mode_parts()
-                        .respawn_saved = Some(elsewhere);
+                    crate::game::server_side::server_travel::credits_respawn_tests::set_respawn_point(
+                        game.server.players.get_mut(key).unwrap(),
+                        Some(elsewhere),
+                    );
                 }
                 edit(game, |body| {
                     body.death.dead = true;

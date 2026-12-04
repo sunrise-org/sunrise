@@ -31,6 +31,37 @@ pub struct RespawnConfig {
 
 pub use sunrise_sim::lan::SavedRespawn;
 
+/// A player's respawn point as loaded (`saved`), as play changes it (`live`), and the legacy personal `Level.spawn` column.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RespawnState {
+    pub saved: Option<SavedRespawn>,
+    pub live: Option<RespawnConfig>,
+    pub legacy_spawn: Option<[f64; 3]>,
+}
+
+impl RespawnState {
+    /// Load: `live = saved.and_then(from_saved)`; `legacy_spawn` = `Level.spawn` when it differs from `world_spawn`.
+    pub(in crate::game) fn loaded(
+        saved: Option<SavedRespawn>,
+        legacy_spawn: Option<[f64; 3]>,
+    ) -> Self {
+        Self {
+            live: saved.as_ref().and_then(RespawnConfig::from_saved),
+            saved,
+            legacy_spawn,
+        }
+    }
+    /// Save: `RespawnConfig::kept(saved, live)` (a point in a missing level survives unchanged).
+    pub(in crate::game) fn to_saved(&self) -> Option<SavedRespawn> {
+        RespawnConfig::kept(self.saved.clone(), self.live)
+    }
+    /// Play's write of the live point; `saved` follows, so the sim's save paths read the point to keep.
+    pub(in crate::game) fn set_live(&mut self, live: Option<RespawnConfig>) {
+        self.live = live;
+        self.saved = self.to_saved();
+    }
+}
+
 impl RespawnConfig {
     /// `RespawnData.of`: the yaw wrapped to [-180, 180).
     pub fn wrapped(dim: Dim, pos: [i32; 3], yaw: f32, forced: bool) -> Self {
@@ -70,7 +101,7 @@ impl RespawnConfig {
     /// What the save keeps of a point once play is done with it: `saved` while play left
     /// unchanged the point loaded from it (one in a missing level stays as saved), else the
     /// point play set or cleared.
-    pub(in crate::game::server_side) fn kept(
+    pub(in crate::game) fn kept(
         saved: Option<SavedRespawn>,
         now: Option<Self>,
     ) -> Option<SavedRespawn> {
@@ -80,7 +111,7 @@ impl RespawnConfig {
             now.map(|c| c.saved())
         }
     }
-    pub(in crate::game::server_side) fn saved(&self) -> SavedRespawn {
+    pub(in crate::game) fn saved(&self) -> SavedRespawn {
         (
             self.dim.id().to_owned(),
             self.pos,
@@ -212,7 +243,7 @@ impl crate::game::ServerGame<'_> {
         if config.is_some() {
             lp.common.pl.spawn = None;
         }
-        lp.pl.respawn_config = config;
+        lp.pl.respawn.set_live(config);
         true
     }
     /// `RespawnAnchorBlock.useWithoutItem` on a charged anchor: outside the
@@ -236,7 +267,8 @@ impl crate::game::ServerGame<'_> {
         // RespawnConfig.isSamePosition: dimension and block.
         let same = lp
             .pl
-            .respawn_config
+            .respawn
+            .live
             .is_some_and(|c| c.dim == config.dim && c.pos == config.pos);
         if !same {
             if self.spawn_point_change(lp, lp.common.lv.dim(), Some(pos), false) {
@@ -245,7 +277,7 @@ impl crate::game::ServerGame<'_> {
             // setRespawnPosition(config, true): the message, the point; the
             // anchor replaces a bed.
             self.server_system_message(lp, Text::translate("block.minecraft.set_spawn", &[]));
-            lp.pl.respawn_config = Some(config);
+            lp.pl.respawn.set_live(Some(config));
             if let Some([x, y, z]) = self.common.level.world_spawn {
                 lp.common.pl.spawn = Some(Vec3::new(
                     f64::from(x) + 0.5,

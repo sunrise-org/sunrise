@@ -80,7 +80,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         assert_eq!(initial.get("Health"), Some(&Tag::Float(20.0_f32.to_bits())));
         assert_eq!(initial.get("playerGameType"), Some(&Tag::Int(1)));
         check(&initial, 0, false, "new owner", &mut failures);
-        game.level.player_extra = Some(raw("owner", 99, false));
+        lp.pl.data.persistent = Some(raw("owner", 99, false));
         {
             let body = lp.common.pl.player.as_mut().unwrap();
             body.impulse.apply_grace_time(37);
@@ -259,8 +259,12 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
                 .unwrap()
                 .spawn_extra_particles_on_fall
         );
-        // Read the real writer before another sync can hide a context leak.
-        let restored = game.level.player_tag(&Default::default());
+        // The guest's turn leaves the owner's record as it was.
+        assert_eq!(
+            lp.pl.data.persistent.as_ref().and_then(|t| t.get("h157_marker")),
+            Some(&Tag::String("owner".into()))
+        );
+        let restored = game.player_nbt(lp).unwrap();
         assert_eq!(
             restored.get("h157_marker"),
             Some(&Tag::String("owner".into()))

@@ -92,14 +92,12 @@ mod tests {
         };
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
-                // Guest 12 owns the world: their data is the level's, and 13 has
-                // their own saved tracker (as `lan_guest_joined` loads them).
+                // Guest 12 owns the world and 13 has their own saved tracker (as `lan_guest_joined` loads them).
                 game.server.lan.as_mut().unwrap().owner =
                     Some(sunrise_gameplay::game::server_side::lan::Owner {
                         uuid: 12,
                         saved: None,
                     });
-                game.level.player_extra = tracker(2);
                 let owners: Vec<_> = game
                     .server
                     .lan

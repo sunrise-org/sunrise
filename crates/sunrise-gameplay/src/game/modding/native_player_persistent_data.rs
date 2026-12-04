@@ -79,7 +79,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let saved = match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => self.common.level.player_extra.as_ref(),
+            PlayerRead::Acting { .. } => lp.pl.data.persistent.as_ref(),
             PlayerRead::Guest(g) => g.progress.data.persistent.as_ref(),
         };
         persistent_data_compound(saved)
@@ -144,11 +144,11 @@ impl crate::game::ServerGame<'_> {
         };
         match target {
             None => {
-                if value.is_none() && !has_key(self.common.level.player_extra.as_ref()) {
+                if value.is_none() && !has_key(lp.pl.data.persistent.as_ref()) {
                     return Ok(());
                 }
                 self.journal_player_extra(lp, player.uuid());
-                edit(&mut self.common.level.player_extra);
+                edit(&mut lp.pl.data.persistent);
                 Ok(())
             }
             Some(conn) => {

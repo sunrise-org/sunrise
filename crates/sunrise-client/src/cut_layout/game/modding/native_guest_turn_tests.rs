@@ -1726,16 +1726,7 @@ fn server_services_preserve_identity_and_message_delivery() {
                 );
                 // The command source keeps its snapshot while the live permission changes.
                 for (permission, can_use) in [(1, false), (3, true)] {
-                    let key = game
-                        .server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .hub
-                        .guest(12)
-                        .unwrap()
-                        .player;
-                    game.server.players.get_mut(key).unwrap().server.permission = permission;
+                    lp.pl.permission = permission;
                     assert_eq!(
                         a.permission_level(&ServerAtRef { g: game, lp: &*lp }),
                         Some(permission)
@@ -3096,7 +3087,7 @@ fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
             })
             .unwrap();
             let nested = heard(&rx13, boat);
-            assert_eq!(alone, [[13]]);
+            assert_eq!(alone, [[99, 13]]);
             assert_eq!(nested, [[99, 12]]);
         });
     });

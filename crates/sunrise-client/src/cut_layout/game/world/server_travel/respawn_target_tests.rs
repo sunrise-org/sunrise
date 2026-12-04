@@ -2,10 +2,13 @@
 //! `ServerPlayer.findRespawnPositionAndUseSpawnBlock(false, DO_NOTHING)` finds it, with no respawn.
 use mod_api::{RespawnTarget, RespawnTargetUnavailable, ServerHost};
 use {
-    crate::game::server_side::server_travel::credits_respawn_tests::server_with_a_nether_anchor,
+    crate::game::server_side::server_travel::credits_respawn_tests::{
+        server_with_a_nether_anchor, set_respawn_point,
+    },
     sunrise_gameplay::game::server_side::server_travel::credits_respawn_tests::charge_anchor,
     sunrise_gameplay::game::server_side::server_travel::credits_respawn_tests::light_spawn_chunks,
-    sunrise_gameplay_common::game::Dim, sunrise_gameplay_common::game::player_state::CloneScope,
+    sunrise_gameplay_common::game::Dim,
+    sunrise_gameplay_common::game::player_state::CloneScope,
     sunrise_gameplay_common::game::server_side::server_travel::credits_respawn_tests::ANCHOR,
 };
 
@@ -83,13 +86,10 @@ fn a_broken_bed_gives_the_world_spawn_with_missing_respawn_block() {
         game.with_turn(|game, lp| {
             game.level.world_spawn_angle = [45.0, 10.0];
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-            *game
-                .server
-                .players
-                .get_mut(key)
-                .unwrap()
-                .mode_parts()
-                .respawn_saved = Some((Dim::Overworld.id().into(), [5, 100, 5], 0.0, 0.0, false));
+            set_respawn_point(
+                game.server.players.get_mut(key).unwrap(),
+                Some((Dim::Overworld.id().into(), [5, 100, 5], 0.0, 0.0, false)),
+            );
             light_the_world_spawn(game, lp);
             let target = respawn_target(game, lp).unwrap();
             assert_eq!(target.level, game.level(lp, Dim::Overworld.id()).unwrap());
@@ -113,13 +113,7 @@ fn no_respawn_point_gives_the_world_spawn() {
         game.with_turn(|game, lp| {
             game.level.world_spawn_angle = [45.0, 10.0];
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-            *game
-                .server
-                .players
-                .get_mut(key)
-                .unwrap()
-                .mode_parts()
-                .respawn_saved = None;
+            set_respawn_point(game.server.players.get_mut(key).unwrap(), None);
             assert_eq!(
                 respawn_target(game, lp),
                 Err(RespawnTargetUnavailable::Loading),

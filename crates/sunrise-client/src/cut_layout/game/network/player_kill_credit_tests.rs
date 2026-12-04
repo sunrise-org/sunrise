@@ -763,7 +763,7 @@ fn a_victim_advancement_matches_the_displaced_killers_facts() {
         lp.common.pl.experience.level = 13;
         lp.common.pl.stats.loaded = true;
         lp.common.pl.stats.custom("jump", 37);
-        g.level.recipe_book.recipes.insert("minecraft:bread".into());
+        lp.pl.data.recipe_book.recipes.insert("minecraft:bread".into());
         kill(g, lp, Attacker::Player(id, name), "minecraft:player_attack");
     };
     match std::env::var(FRESH).unwrap().as_str() {

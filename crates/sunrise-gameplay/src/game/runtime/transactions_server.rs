@@ -663,7 +663,7 @@ impl crate::game::ServerGame<'_> {
         frame.keep_player(
             owner,
             &lp.pl.ender_items,
-            self.common.level.player_extra.as_ref(),
+            lp.pl.data.persistent.as_ref(),
             || kept_player(turn_view(&lp.common.pl, &lp.pl)),
         );
     }
@@ -808,7 +808,7 @@ impl crate::game::ServerGame<'_> {
         frame
             .player_extra
             .entry(owner)
-            .or_insert_with(|| self.common.level.player_extra.clone());
+            .or_insert_with(|| lp.pl.data.persistent.clone());
     }
 
     /// The same journal for a player resolved to their own parked record at `index`.
@@ -844,12 +844,7 @@ impl crate::game::ServerGame<'_> {
         frame
             .player_books
             .entry((owner, book.clone()))
-            .or_insert_with(|| {
-                (
-                    player,
-                    self.common.level.recipe_book.custom.stored(book.as_str()),
-                )
-            });
+            .or_insert_with(|| (player, lp.pl.data.recipe_book.custom.stored(book.as_str())));
         true
     }
 
@@ -2271,7 +2266,7 @@ impl crate::game::ServerGame<'_> {
         }
         for (owner, kept) in std::mem::take(&mut frame.player_extra) {
             match self.player_storage_home(owner) {
-                Some(PlayerStorageHome::Game) => self.common.level.player_extra = kept,
+                Some(PlayerStorageHome::Game) => lp.pl.data.persistent = kept,
                 Some(PlayerStorageHome::Guest(index)) => {
                     self.stored_data(lp, owner, index).persistent = kept;
                 }
@@ -2282,7 +2277,7 @@ impl crate::game::ServerGame<'_> {
             let key = book.as_str().to_owned();
             match self.player_storage_home(owner) {
                 Some(PlayerStorageHome::Game) => {
-                    self.common.level.recipe_book.custom.restore(key, kept);
+                    lp.pl.data.recipe_book.custom.restore(key, kept);
                 }
                 Some(PlayerStorageHome::Guest(index)) => {
                     self.stored_data(lp, owner, index)
@@ -2399,7 +2394,7 @@ impl crate::game::ServerGame<'_> {
             After::RecipeBookSettings(owner, player, book, before) => {
                 let key = book.as_str();
                 let flags = match self.player_storage_home(owner) {
-                    Some(PlayerStorageHome::Game) => self.common.level.recipe_book.custom.get(key),
+                    Some(PlayerStorageHome::Game) => lp.pl.data.recipe_book.custom.get(key),
                     Some(PlayerStorageHome::Guest(index)) => self
                         .stored_data(lp, owner, index)
                         .recipe_book

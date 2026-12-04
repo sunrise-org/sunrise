@@ -51,6 +51,7 @@ fn fixture(
 fn placement<'g>(
     host: &GameHost<'_, 'g, sunrise_gameplay::game::ServerGame<'g>>,
     menu: &EngineMenu,
+    book: &sunrise_sim::recipe_book::Settings,
 ) -> EnginePlan {
     use sunrise_gameplay_common::game::tables::GameItems as _;
     let mut preview = menu.clone();
@@ -70,7 +71,7 @@ fn placement<'g>(
         maps: None,
         limited_crafting: host.game.limited_crafting(),
         can_equip: None,
-        known_recipes: Some(&host.game.level.recipe_book),
+        known_recipes: Some(book),
         slot_rules: None,
         stacked: None,
     };
@@ -97,10 +98,17 @@ fn actual_menu_frozen_click_and_outer_abort_use_the_game_journal() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             let (target, identity) = fixture(game, lp);
+            let book = lp.pl.data.recipe_book.clone();
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |_, _| Reply::Allow),
+                    run(
+                        lp,
+                        &mut host,
+                        &target,
+                        |host, menu| placement(host, menu, &book),
+                        |_, _| Reply::Allow
+                    ),
                     Ok(Outcome::Applied)
                 );
                 let (_, menu) = target.read(host.game).unwrap();
@@ -127,26 +135,39 @@ fn actual_menu_cursor_aba_is_stale_and_undoes_a_nested_commit() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             let (target, identity) = fixture(game, lp);
+            let book = lp.pl.data.recipe_book.clone();
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |host, lp| {
-                        host.game.storage_scope(lp, |game, _, _| {
-                            target
-                                .edit(game, |menu| {
-                                    menu.carried = Some(ItemStack::new("minecraft:dirt", 3));
-                                    menu.carried = Some(ItemStack::new("minecraft:stone", 3));
-                                })
-                                .unwrap();
-                            ((), true)
-                        });
-                        Reply::Allow
-                    }),
+                    run(
+                        lp,
+                        &mut host,
+                        &target,
+                        |host, menu| placement(host, menu, &book),
+                        |host, lp| {
+                            host.game.storage_scope(lp, |game, _, _| {
+                                target
+                                    .edit(game, |menu| {
+                                        menu.carried = Some(ItemStack::new("minecraft:dirt", 3));
+                                        menu.carried = Some(ItemStack::new("minecraft:stone", 3));
+                                    })
+                                    .unwrap();
+                                ((), true)
+                            });
+                            Reply::Allow
+                        }
+                    ),
                     Ok(Outcome::Stale(StaleReason::MenuInstance))
                 );
                 initial(target, host.game);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |_, _| Reply::Allow),
+                    run(
+                        lp,
+                        &mut host,
+                        &target,
+                        |host, menu| placement(host, menu, &book),
+                        |_, _| Reply::Allow
+                    ),
                     Ok(Outcome::Applied)
                 );
                 ((), false)
@@ -169,46 +190,53 @@ fn actual_owner_replacement_is_stale_and_same_owner_reentry_is_busy() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             let (target, identity) = fixture(game, lp);
+            let book = lp.pl.data.recipe_book.clone();
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |host, lp| {
-                        assert_eq!(
-                            run(
-                                lp,
-                                host,
-                                &target,
-                                |_, _| panic!("busy planner"),
-                                |_, _| panic!("busy dispatch")
-                            ),
-                            Err(Admission::Busy)
-                        );
-                        let same_menu = host
-                            .game
-                            .server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .menus
-                            .get_mut(&12)
-                            .unwrap()
-                            .crafting
-                            .inventory
-                            .take();
-                        assert!(matches!(Target::admit(host.game, 12), Err(Admission::Busy)));
-                        *host
-                            .game
-                            .server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .menus
-                            .get_mut(&12)
-                            .unwrap()
-                            .crafting
-                            .inventory = same_menu;
-                        Reply::Allow
-                    }),
+                    run(
+                        lp,
+                        &mut host,
+                        &target,
+                        |host, menu| placement(host, menu, &book),
+                        |host, lp| {
+                            assert_eq!(
+                                run(
+                                    lp,
+                                    host,
+                                    &target,
+                                    |_, _| panic!("busy planner"),
+                                    |_, _| panic!("busy dispatch")
+                                ),
+                                Err(Admission::Busy)
+                            );
+                            let same_menu = host
+                                .game
+                                .server
+                                .lan
+                                .as_mut()
+                                .unwrap()
+                                .menus
+                                .get_mut(&12)
+                                .unwrap()
+                                .crafting
+                                .inventory
+                                .take();
+                            assert!(matches!(Target::admit(host.game, 12), Err(Admission::Busy)));
+                            *host
+                                .game
+                                .server
+                                .lan
+                                .as_mut()
+                                .unwrap()
+                                .menus
+                                .get_mut(&12)
+                                .unwrap()
+                                .crafting
+                                .inventory = same_menu;
+                            Reply::Allow
+                        }
+                    ),
                     Ok(Outcome::Stale(StaleReason::MenuInstance))
                 );
                 initial(target, host.game);
@@ -232,25 +260,38 @@ fn actual_owner_nested_edit_and_panic_roll_back_before_the_next_click() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             let (target, identity) = fixture(game, lp);
+            let book = lp.pl.data.recipe_book.clone();
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |host, lp| {
-                        host.game.storage_scope(lp, |game, _, _| {
-                            target
-                                .edit(game, |menu| {
-                                    menu.carried = Some(ItemStack::new("minecraft:dirt", 2))
-                                })
-                                .unwrap();
-                            ((), true)
-                        });
-                        panic!("recoverable listener failure");
-                    }),
+                    run(
+                        lp,
+                        &mut host,
+                        &target,
+                        |host, menu| placement(host, menu, &book),
+                        |host, lp| {
+                            host.game.storage_scope(lp, |game, _, _| {
+                                target
+                                    .edit(game, |menu| {
+                                        menu.carried = Some(ItemStack::new("minecraft:dirt", 2))
+                                    })
+                                    .unwrap();
+                                ((), true)
+                            });
+                            panic!("recoverable listener failure");
+                        }
+                    ),
                     Ok(Outcome::ListenerFailed)
                 );
                 initial(target, host.game);
                 assert_eq!(
-                    run(lp, &mut host, &target, placement, |_, _| Reply::Allow),
+                    run(
+                        lp,
+                        &mut host,
+                        &target,
+                        |host, menu| placement(host, menu, &book),
+                        |_, _| Reply::Allow
+                    ),
                     Ok(Outcome::Applied)
                 );
                 ((), false)

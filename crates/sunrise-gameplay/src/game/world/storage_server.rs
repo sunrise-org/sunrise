@@ -7,23 +7,15 @@ use sunrise_level::containers::{BlockEntity, is_chest_block};
 
 /// `close_ender_chest` for a player's own box, which a turn closes while another player's boxes are in place.
 pub(in crate::game) fn close_ender_chest_of(
-    world: &mut sunrise_level::world::World,
+    _world: &mut sunrise_level::world::World,
     player: &mut crate::game::server_side::ServerPlayer,
 ) {
-    let Some(key) = player.ender_open.take() else {
-        return;
-    };
-    // The items go back to the player: an `EnderChestBlockEntity` holds none, so
-    // nothing of theirs stays in the chunk or in `/data get block`.
-    if let Some(BlockEntity::Chest(items)) = world.block_entities.get_mut(&key) {
-        player.ender_items = std::mem::replace(items, vec![None; 27]);
-    }
+    player.ender_open = None;
 }
 
 impl ServerGame<'_> {
-    /// Closing it copies the items back and keeps the block entity, as vanilla's
-    /// `EnderChestBlockEntity` persists across open/close (`close_ender_chest`
-    /// must not remove it, or `/data get block` loses it after a use).
+    /// Closing it keeps the block entity, as vanilla's `EnderChestBlockEntity` persists across
+    /// open/close; the items never leave the player's record.
     pub fn close_ender_chest(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         close_ender_chest_of(&mut lp.common.lv.world, &mut lp.pl);
     }
@@ -33,11 +25,10 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32, i32),
     ) {
-        lp.common
-            .lv
-            .world
-            .block_entities
-            .insert(key, BlockEntity::Chest(lp.pl.ender_items.clone()));
+        let blocks = &mut lp.common.lv.world.block_entities;
+        if blocks.get(&key).is_none() {
+            blocks.insert(key, BlockEntity::Chest(vec![None; 27]));
+        }
         lp.common.pl.container = Some(key);
         lp.pl.ender_open = Some(key);
     }

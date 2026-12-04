@@ -46,7 +46,7 @@ mod mod_parrot_tests {
                     bird.extra.owner = Some(owner);
                     lp.common.lv.entities.mobs.push(bird);
                     game.parrot_to_shoulder(lp, mob);
-                    let extra = game.level.player_extra.as_ref();
+                    let extra = lp.pl.data.persistent.as_ref();
                     let left = extra.and_then(|e| e.get("ShoulderEntityLeft"));
                     assert_eq!(
                         left.and_then(|t| t.get("id")).cloned(),
@@ -71,7 +71,7 @@ mod mod_parrot_tests {
                             "{id}"
                         );
                     }
-                    game.level.player_extra = None;
+                    lp.pl.data.persistent = None;
                     lp.common.lv.entities.mobs.clear();
                 }
             })

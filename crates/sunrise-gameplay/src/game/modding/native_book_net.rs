@@ -50,7 +50,7 @@ impl ServerGame<'_> {
             &lp.pl,
         );
         let custom = if lp.pl.lan_acting == Some(guest.conn) {
-            &self.common.level.recipe_book.custom
+            &lp.pl.data.recipe_book.custom
         } else {
             let Some(progress) = players.progress_view(guest.player) else {
                 return;
@@ -161,14 +161,15 @@ impl ServerGame<'_> {
             return;
         };
         let acting = lp.pl.lan_acting == Some(conn);
-        let mut players = crate::game::server_side::players::ServerPlayers::new(
-            &mut self.server.players,
-            &mut lp.common.pl,
-            &mut lp.pl,
-        );
+        let mut players = None;
         let custom = if acting {
-            &mut self.common.level.recipe_book.custom
+            &mut lp.pl.data.recipe_book.custom
         } else {
+            let players = players.insert(crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            ));
             let Some(progress) = players.progress_parts(key) else {
                 return;
             };

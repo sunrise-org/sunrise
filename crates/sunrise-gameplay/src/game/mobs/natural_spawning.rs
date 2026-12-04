@@ -1259,13 +1259,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
         if self.lp.common.lv.dim() != Dim::Overworld {
             return None;
         }
-        self.game.level.spawn.map(|s| {
-            [
-                s[0].floor() as i32,
-                s[1].floor() as i32,
-                s[2].floor() as i32,
-            ]
-        })
+        self.game.level.world_spawn
     }
     /// `ServerLevel.canSpawnEntitiesInChunk`: the whole chunk is inside the border.
     #[inline]

@@ -592,11 +592,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<EntityView> {
         let boxes = self.outer_boxes(depth)?;
         let body = self.outer_body(depth)?;
-        let recipes = if depth == 0 {
-            &lp.pl.data.recipe_book.recipes
-        } else {
-            &boxes.server.data.recipe_book.recipes
-        };
+        let recipes = &boxes.server.data.recipe_book.recipes;
         let (inventory, off_hand, armor, effects, progress) = (
             &boxes.common.inventory,
             boxes.common.offhand.as_ref(),
@@ -655,7 +651,7 @@ impl crate::game::ServerGame<'_> {
                 .pl
                 .adv_loaded
                 .then_some(&lp.common.pl.adv_progress),
-            &self.common.level.recipe_book.recipes,
+            &lp.pl.data.recipe_book.recipes,
         )
     }
     /// Only copy the records named by `PlayerPredicate`; unloaded records stay absent.
@@ -1085,7 +1081,7 @@ impl crate::game::ServerGame<'_> {
                     progress: &mut lp.common.pl.adv_progress,
                     changed: &mut lp.common.pl.adv_changed,
                     unlocked: &mut lp.common.pl.adv_unlocked,
-                    book: &mut self.common.level.recipe_book,
+                    book: &mut lp.pl.data.recipe_book,
                     disk_loaded: lp.pl.data.disk_loaded,
                 },
                 &mut self.server.players,
@@ -1215,9 +1211,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if !refused.is_empty() {
-                let removed = self
-                    .common
-                    .level
+                let removed = lp
+                    .pl
+                    .data
                     .recipe_book
                     .remove_recipes(&server_world_stations!(self).recipe_index, &refused);
                 taken_back = removed.len();
@@ -1258,7 +1254,7 @@ impl crate::game::ServerGame<'_> {
             return 0;
         }
         let index = &server_world_stations!(self).recipe_index;
-        let (count, unlocked) = self.common.level.recipe_book.add_recipes(index, recipes);
+        let (count, unlocked) = lp.pl.data.recipe_book.add_recipes(index, recipes);
         count.saturating_sub(self.recipe_unlocked(lp, &unlocked))
     }
 
@@ -1427,9 +1423,9 @@ impl crate::game::ServerGame<'_> {
             .filter(|r| world_stations!(self).recipe_index.contains(r))
             .cloned()
             .collect();
-        let (_, unlocked) = self
-            .common
-            .level
+        let (_, unlocked) = lp
+            .pl
+            .data
             .recipe_book
             .add_recipes(&server_world_stations!(self).recipe_index, &rewards);
         let tables = self.reward_loot_tables(&a.rewards);

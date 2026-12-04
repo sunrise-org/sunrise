@@ -186,6 +186,7 @@ impl crate::game::ServerGame<'_> {
                     .as_mut()
                     .ok_or(MoveWriteError::Unavailable)?
                     .position = v;
+                lp.pl.silent_position = Some(pos);
                 self.server
                     .lan
                     .as_ref()
@@ -903,6 +904,7 @@ impl crate::game::ServerGame<'_> {
                 .as_mut()
                 .ok_or(MoveWriteError::Unavailable)?
                 .position = target;
+            lp.pl.silent_position = Some(reached);
         } else {
             let mut players = crate::game::server_side::players::ServerPlayers::new(
                 &mut self.server.players,

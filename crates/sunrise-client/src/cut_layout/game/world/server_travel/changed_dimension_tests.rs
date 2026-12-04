@@ -960,13 +960,10 @@ fn ordinary_end_exit_with_configured_respawn_keeps_player_tick_count() {
                 .guest(CONN)
                 .unwrap()
                 .player;
-            *game
-                .server
-                .players
-                .get_mut(key)
-                .unwrap()
-                .mode_parts()
-                .respawn_saved = Some((Dim::Nether.id().to_owned(), [8, 70, 8], 0.0, 0.0, false));
+            crate::game::server_side::server_travel::credits_respawn_tests::set_respawn_point(
+                game.server.players.get_mut(key).unwrap(),
+                Some((Dim::Nether.id().to_owned(), [8, 70, 8], 0.0, 0.0, false)),
+            );
             game.as_player(lp, CONN, |_game, lp| {
                 lp.common.pl.player.as_mut().unwrap().health.tick_count = 41;
             })
@@ -1075,13 +1072,10 @@ fn credits_missing_respawn_point_resets_player_tick_count() {
                 .guest(CONN)
                 .unwrap()
                 .player;
-            *game
-                .server
-                .players
-                .get_mut(key)
-                .unwrap()
-                .mode_parts()
-                .respawn_saved = Some((Dim::Nether.id().to_owned(), [8, 70, 8], 0.0, 0.0, false));
+            crate::game::server_side::server_travel::credits_respawn_tests::set_respawn_point(
+                game.server.players.get_mut(key).unwrap(),
+                Some((Dim::Nether.id().to_owned(), [8, 70, 8], 0.0, 0.0, false)),
+            );
             game.as_player(lp, CONN, |_game, lp| {
                 lp.common.pl.player.as_mut().unwrap().health.tick_count = 41;
             })
@@ -1229,13 +1223,10 @@ fn credits_configured_respawn_keeps_permanent_player_attributes() {
                 .guest(CONN)
                 .unwrap()
                 .player;
-            *game
-                .server
-                .players
-                .get_mut(key)
-                .unwrap()
-                .mode_parts()
-                .respawn_saved = Some((Dim::Nether.id().to_owned(), [8, 70, 8], 0.0, 0.0, false));
+            crate::game::server_side::server_travel::credits_respawn_tests::set_respawn_point(
+                game.server.players.get_mut(key).unwrap(),
+                Some((Dim::Nether.id().to_owned(), [8, 70, 8], 0.0, 0.0, false)),
+            );
             game.as_player(lp, CONN, |_game, lp| {
                 let player = lp.common.pl.player.as_mut().unwrap();
                 let key = player.attributes.key("minecraft:step_height").unwrap();

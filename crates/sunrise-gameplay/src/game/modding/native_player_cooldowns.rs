@@ -158,9 +158,9 @@ impl ServerGame<'_> {
         {
             return false;
         }
-        self.native_as_player_handle(lp, player, |game, _lp| {
+        self.native_as_player_handle(lp, player, |game, lp| {
             // Loaded first, or the next tick's load would overwrite it.
-            game.load_warden_tracker();
+            game.load_warden_tracker(lp);
             game.server.sculk.tracker.cooldown_ticks = i32::try_from(ticks).unwrap_or(i32::MAX);
         })
     }

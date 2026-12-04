@@ -285,19 +285,14 @@ impl crate::game::ServerGame<'_> {
         let (ok, mut lines) =
             self.with_player_swap(lp, c.conn, lp.common.lv.dim(), |game, lp| {
                 game.server.chat_capture = Some(Vec::new());
-                let level = std::mem::replace(&mut game.ui.registries.permission, c.permission);
-                let ok = match game.perform_native_command(
-                    lp,
-                    c.conn,
-                    c.permission,
-                    &c.command,
-                    c.quiet,
-                ) {
-                    Some(ok) => ok,
-                    None if c.quiet => game.run_command_quietly(lp, &c.command),
-                    None => game.run_command(lp, &c.command),
-                };
-                game.ui.registries.permission = level;
+                let ok = game.with_source_permission(c.permission, |game| {
+                    match game.perform_native_command(lp, c.conn, c.permission, &c.command, c.quiet)
+                    {
+                        Some(ok) => ok,
+                        None if c.quiet => game.run_command_quietly(lp, &c.command),
+                        None => game.run_command(lp, &c.command),
+                    }
+                });
                 (ok, game.server.chat_capture.take().unwrap_or_default())
             })?;
         if std::mem::take(&mut self.server.save_after_guest_turn) {

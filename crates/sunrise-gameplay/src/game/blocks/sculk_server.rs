@@ -98,18 +98,6 @@ pub(in crate::game) struct MobSlots {
 }
 
 impl SculkState {
-    /// The table's player entry goes into `from_table`, the entry in `into_table` takes its place.
-    pub(in crate::game::server_side) fn exchange_player_mount(
-        &mut self,
-        into_table: &mut Option<(u32, [f64; 3])>,
-        from_table: &mut Option<(u32, [f64; 3])>,
-    ) {
-        *from_table = self.mounts.remove(&Who::Player);
-        if let Some(entry) = into_table.take() {
-            self.mounts.insert(Who::Player, entry);
-        }
-    }
-
     /// A state and the level half that used to sit between its `tables` and `known_revision`,
     /// built in that order: their hash sets draw thread-local RandomStates.
     pub(in crate::game) fn with_level() -> (Self, SculkLevelState) {
@@ -771,7 +759,7 @@ impl crate::game::ServerGame<'_> {
             .collect();
         self.server.sculk.damaged.retain(|id, _| alive.contains(id));
         self.server.sculk.mounts.retain(|who, _| match who {
-            Who::Player => true,
+            Who::Player => false,
             Who::Mob(id) => alive.contains(id),
         });
     }
@@ -1036,18 +1024,42 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `ServerPlayer`'s `warden_spawn_tracker` from the player data.
-    pub(in crate::game) fn load_warden_tracker(&mut self) {
+    pub(in crate::game) fn load_warden_tracker(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) {
         if self.server.sculk.tracker_loaded {
             return;
         }
         self.server.sculk.tracker_loaded = true;
-        if let Some(tag) = self
-            .common
-            .level
-            .player_extra
+        use sunrise_sim::lan::PlayerProgress as _;
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let owner_extra = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| {
+                let uuid = host.owner.as_ref()?.uuid;
+                host.hub.guests.iter().find(|g| g.uuid == uuid)
+            })
+            .and_then(|g| players.progress_view(g.player))
+            .map(|p| &p.data.persistent)
+            .unwrap_or(&lp.pl.data.persistent);
+        let tag = owner_extra
             .as_ref()
             .and_then(|p| p.get("warden_spawn_tracker"))
-        {
+            .or_else(|| {
+                self.common
+                    .level
+                    .player_extra
+                    .as_ref()
+                    .and_then(|p| p.get("warden_spawn_tracker"))
+            });
+        if let Some(tag) = tag {
             self.server.sculk.tracker = WardenSpawnTracker::from_nbt(tag);
         }
     }
@@ -1800,7 +1812,7 @@ impl crate::game::ServerGame<'_> {
         let mut laps = sunrise_level::spans::laps();
         self.sculk_prepare(lp);
         laps.lap("sculk_prepare");
-        self.load_warden_tracker();
+        self.load_warden_tracker(lp);
         // ServerPlayer.tick's wardenSpawnTracker: the owner's, which a mod's Pre that canceled
         // the owner's tick stops this tick (game/network/lan_actions/tick.rs).
         if !self.owner_tick_canceled() {
@@ -2694,7 +2706,10 @@ impl crate::game::ServerGame<'_> {
         vehicle: Option<u32>,
         announce: bool,
     ) {
-        let last = self.server.sculk.mounts.get(&who).copied();
+        let last = match who {
+            Who::Player => lp.pl.sculk_mount,
+            Who::Mob(_) => self.server.sculk.mounts.get(&who).copied(),
+        };
         // Riding nothing, as last tick: nothing to tell or keep.
         if vehicle.is_none() && last.is_none() {
             return;
@@ -2712,13 +2727,20 @@ impl crate::game::ServerGame<'_> {
         }
         // A vehicle that is gone keeps the spot it was last seen at.
         let kept = last.filter(|l| Some(l.0) == vehicle).map(|l| l.1);
-        match (vehicle, now.or(kept)) {
-            (Some(id), Some(at)) => {
-                self.server.sculk.mounts.insert(who, (id, at));
-            }
-            _ => {
-                self.server.sculk.mounts.remove(&who);
-            }
+        let entry = match (vehicle, now.or(kept)) {
+            (Some(id), Some(at)) => Some((id, at)),
+            _ => None,
+        };
+        match who {
+            Who::Player => lp.pl.sculk_mount = entry,
+            Who::Mob(_) => match entry {
+                Some(entry) => {
+                    self.server.sculk.mounts.insert(who, entry);
+                }
+                None => {
+                    self.server.sculk.mounts.remove(&who);
+                }
+            },
         }
     }
     pub(in crate::game) fn in_water_at(

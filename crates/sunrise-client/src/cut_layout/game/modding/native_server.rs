@@ -1749,7 +1749,7 @@ pub(crate) mod player_rule_tests {
                 );
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 assert_eq!(
-                    game.server.players.get(key).unwrap().server.respawn_saved,
+                    game.server.players.get(key).unwrap().server.respawn.saved,
                     Some((nether.into(), [1, 2, 3], -90.0, 0.0, true)),
                     "the record a respawn reads"
                 );
@@ -1762,7 +1762,7 @@ pub(crate) mod player_rule_tests {
                     "the other is untouched"
                 );
 
-                // The acting player reads the point swapped into place.
+                // The acting player reads the point in their own record.
                 let seen = game
                     .as_player(lp, 12, |game, lp| {
                         a.respawn_config(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1806,7 +1806,7 @@ pub(crate) mod player_rule_tests {
                 );
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 assert_eq!(
-                    game.server.players.get(key).unwrap().server.respawn_saved,
+                    game.server.players.get(key).unwrap().server.respawn.saved,
                     None
                 );
             });

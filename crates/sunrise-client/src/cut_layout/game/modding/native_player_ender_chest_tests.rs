@@ -82,7 +82,6 @@ fn ender_chest_slots_are_read_and_written() {
                 );
 
                 game.open_ender_chest(lp, (1, 64, 1));
-                lp.pl.ender_items[0] = None; // Only the open copy is authoritative now.
                 assert_eq!(
                     a.with_ender_chest(
                         &sunrise_gameplay::game::server_side::ServerAtRef {
@@ -352,8 +351,7 @@ fn a_written_slot_is_what_the_open_ender_chest_menu_shows_and_clicks() {
     });
 }
 
-/// The local player's open ender chest menu holds a copy that closing writes back over the
-/// chest: a write made while it is open goes into that copy and survives the close.
+/// A write made while the local ender chest is open lands in the player's items and survives the close.
 #[test]
 #[ignore = "daily"]
 fn a_write_while_the_local_ender_chest_is_open_survives_closing_it() {
@@ -371,13 +369,17 @@ fn a_write_while_the_local_ender_chest_is_open_survives_closing_it() {
                 &sunrise_gameplay::game::commands::items::Slot::Ender(3),
                 Some(new.clone())
             ));
-            let Some(BlockEntity::Chest(open)) = lp.common.lv.world.block_entities.get(&key) else {
-                panic!("the open copy")
-            };
             assert_eq!(
-                open[3],
+                lp.pl.ender_items[3],
                 Some(new.clone()),
-                "the menu shows the written stack"
+                "the write is in the player's items at once"
+            );
+            let Some(BlockEntity::Chest(open)) = lp.common.lv.world.block_entities.get(&key) else {
+                panic!("the open chest")
+            };
+            assert!(
+                open.iter().all(Option::is_none),
+                "the open chest holds no copy"
             );
             game.close_ender_chest(lp);
             assert_eq!(lp.pl.ender_items[3], Some(new), "closing keeps it");

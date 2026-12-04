@@ -162,9 +162,7 @@ impl crate::game::ServerGame<'_> {
         );
         let outer_exec = std::mem::take(&mut self.server.exec.0);
         let outer_results = self.server.cmds.0.results.take();
-        let level = std::mem::replace(&mut self.common.ui.registries.permission, permission);
-        let ok = self.run_command(lp, line);
-        self.common.ui.registries.permission = level;
+        let ok = self.with_source_permission(permission, |g| g.run_command(lp, line));
         self.server.exec.0 = outer_exec;
         self.server.cmds.0.results = outer_results;
         let lines = std::mem::replace(&mut self.server.chat_capture, capture).unwrap_or_default();

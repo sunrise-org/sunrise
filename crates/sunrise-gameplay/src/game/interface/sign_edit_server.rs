@@ -521,9 +521,7 @@ impl crate::game::ServerGame<'_> {
         let source = self.sign_command_source(lp, pos);
         let line = command.strip_prefix('/').unwrap_or(command);
         self.server.exec.0 = Default::default();
-        let permission = std::mem::replace(&mut self.common.ui.registries.permission, 2);
-        let _ = self.execute_line(lp, line, source);
-        self.common.ui.registries.permission = permission;
+        let _ = self.with_source_permission(2, |g| g.execute_line(lp, line, source));
         // InventoryChangeTrigger fires as slots change, not on the next tick.
         if lp.common.pl.player.is_some() {
             self.check_inventory_trigger(lp);

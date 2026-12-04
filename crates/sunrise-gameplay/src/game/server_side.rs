@@ -1379,9 +1379,8 @@ pub struct ServerPlayer {
     pub(in crate::game::server_side) applied_modifiers: Vec<(String, String)>,
     pub(in crate::game) xp_delay: u32,
     pub level_up_sound: sunrise_sim::entities::LevelUpSound,
-    /// The respawn point when it is not the world spawn or a bed: a respawn
-    /// anchor (`game/blocks/respawn_anchor.rs`).
-    pub respawn_config: Option<respawn_anchor::RespawnConfig>,
+    /// The respawn point: as loaded, as play changes it, and the legacy personal spawn column.
+    pub respawn: respawn_anchor::RespawnState,
     /// Worn armor as of the last equipment check (frost walker).
     pub(in crate::game::server_side) location_armor: [Option<ItemStack>; 4],
     /// The ender inventory (27 slots) and the ender chest showing it.
@@ -1408,8 +1407,6 @@ pub struct ServerPlayer {
     pub permission: u8,
     /// The bed they last woke from, until they sleep again.
     pub woke_from: Option<[i32; 3]>,
-    /// The saved respawn point; `respawn_config` is its live form during a turn.
-    pub respawn_saved: Option<sunrise_sim::lan::SavedRespawn>,
     /// The name of the guest `lan_acting` acts for (`Player.getName`).
     pub lan_acting_name: Option<String>,
     /// Their UUID (`Player.getUUID`).
@@ -1500,6 +1497,10 @@ pub struct ServerPlayer {
     pub(in crate::game) score_recorded: sunrise_gameplay_common::game::scoreboard_common::Recorded,
     /// The guest's player-mount entry of the sculk tables (`SculkState::mounts`), while it is out of them.
     pub(in crate::game) sculk_mount: Option<(u32, [f64; 3])>,
+    /// The pose the mods last heard for the player (`lan_guest_poses`).
+    pub(in crate::game) pose_heard: sunrise_sim::pose::Pose,
+    /// Resting position updated in place without sending a teleport packet during the turn.
+    pub(in crate::game) silent_position: Option<[f64; 3]>,
     /// The level the player's body was in when a nested turn put it aside.
     pub(in crate::game) parked_in: Option<sunrise_gameplay_common::game::Dim>,
 }
@@ -1622,7 +1623,7 @@ impl ServerState {
             applied_modifiers: Vec::new(),
             xp_delay: 0,
             level_up_sound,
-            respawn_config: None,
+            respawn: Default::default(),
             location_armor,
             ender_items,
             craft2: Default::default(),
@@ -1639,7 +1640,6 @@ impl ServerState {
             lan_acting: None,
             permission: 0,
             woke_from: None,
-            respawn_saved: None,
             lan_acting_name: None,
             lan_acting_uuid: None,
             lan_acting_spawn_protection: None,
@@ -1676,6 +1676,8 @@ impl ServerState {
             left_game: Default::default(),
             score_recorded: Default::default(),
             sculk_mount: Default::default(),
+            pose_heard: Default::default(),
+            silent_position: None,
             parked_in: None,
         });
         let server = Box::new(Self {

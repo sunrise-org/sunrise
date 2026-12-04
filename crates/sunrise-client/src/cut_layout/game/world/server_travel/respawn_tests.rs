@@ -14,7 +14,9 @@ use sunrise_level::chunk::Chunk;
 use sunrise_protocol::packets::play::{self, Clientbound as C, Serverbound as S};
 use sunrise_sim::lan::{Out, guest::InboxItem, hub::game_event};
 use {
-    crate::game::server_side::server_travel::credits_respawn_tests::server_with_a_nether_anchor,
+    crate::game::server_side::server_travel::credits_respawn_tests::{
+        respawn_point, server_with_a_nether_anchor, set_respawn_point,
+    },
     sunrise_gameplay::game::server_side::server_travel::credits_respawn_tests::charge_anchor,
     sunrise_gameplay::game::server_side::server_travel::credits_respawn_tests::light_spawn_chunks,
     sunrise_gameplay_common::game::Dim,
@@ -29,7 +31,7 @@ fn saved_respawn(
 ) -> Option<sunrise_sim::lan::SavedRespawn> {
     let host = game.server.lan.as_ref().unwrap();
     let record = game.server.players.by_conn(host, conn).unwrap();
-    record.mode_view().respawn_saved.cloned()
+    respawn_point(record)
 }
 
 fn put_guest_in_end_exit(
@@ -445,13 +447,9 @@ fn cold_legacy_end_exit(point: [f64; 3], floor: [i32; 3], landing: [f64; 3]) {
             assert!(!lp.lv.streaming.is_lit(0, 0));
             put_guest_in_end_exit(game, lp);
             let host = game.server.lan.as_ref().unwrap();
-            let mode = game
-                .server
-                .players
-                .by_conn_mut(host, 2)
-                .unwrap()
-                .mode_parts();
-            *mode.respawn_saved = None;
+            let record = game.server.players.by_conn_mut(host, 2).unwrap();
+            set_respawn_point(record, None);
+            let mode = record.mode_parts();
             *mode.spawn = Some(sunrise_core::geometry::Vec3::new(
                 point[0], point[1], point[2],
             ));
@@ -543,13 +541,10 @@ fn an_end_exit_to_a_point_in_the_end_sends_no_respawn_packet() {
                     .unwrap()
             );
             let host = game.server.lan.as_ref().unwrap();
-            *game
-                .server
-                .players
-                .by_conn_mut(host, 2)
-                .unwrap()
-                .mode_parts()
-                .respawn_saved = Some((Dim::End.id().to_owned(), [9, 100, 9], 0.0, 0.0, false));
+            set_respawn_point(
+                game.server.players.by_conn_mut(host, 2).unwrap(),
+                Some((Dim::End.id().to_owned(), [9, 100, 9], 0.0, 0.0, false)),
+            );
             game.handle_server_portal(lp, 2);
             assert!(!game.on_server_trip(2));
             game.command_guest(2).unwrap();
@@ -806,7 +801,7 @@ fn a_forced_spawnpoint_on_a_respawn_anchor_still_depletes_with_its_sound() {
             let guest = game.command_guest_read(&*lp, 2).unwrap();
             assert!(!guest.body.death.dead);
             assert_eq!(guest.dimension, Dim::Nether.id());
-            assert_eq!(guest.mode.respawn_saved, Some(&expected));
+            assert_eq!(saved_respawn(game, 2).as_ref(), Some(&expected));
             let sounds = anchor_sounds(&*game, &rx);
             assert_eq!(sounds.len(), 1);
             let sound = &sounds[0];

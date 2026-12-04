@@ -40,7 +40,7 @@ impl ServerGame<'_> {
         {
             return Some(SoundEntityState {
                 position: [player.position.x, player.position.y, player.position.z],
-                silent: saved_silent(self.common.level.player_extra.as_ref()),
+                silent: saved_silent(lp.pl.data.persistent.as_ref()),
                 removed: false,
             });
         }

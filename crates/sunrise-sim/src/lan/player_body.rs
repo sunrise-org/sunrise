@@ -22,6 +22,10 @@ pub struct Bodyless {
     pub health: f32,
     pub food: i32,
     pub saturation: f32,
+    /// `Level.player_impulse_grace`: the body's `impulse.reset_grace_time` as of its last settle.
+    pub impulse_grace: Option<i32>,
+    /// `Level.player_fall_particles`: the body's `spawn_extra_particles_on_fall` as of its last settle.
+    pub fall_particles: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +47,8 @@ impl Bodyless {
             health: 20.0,
             food: 20,
             saturation: 5.0,
+            impulse_grace: None,
+            fall_particles: None,
         }
     }
 
@@ -57,6 +63,8 @@ impl Bodyless {
             health: body.health.health(),
             food: body.health.food.food,
             saturation: body.health.food.saturation,
+            impulse_grace: Some(body.impulse.reset_grace_time),
+            fall_particles: Some(body.spawn_extra_particles_on_fall),
         }
     }
 
@@ -367,6 +375,22 @@ impl<'a> BodyRef<'a> {
             (Some(held), _) => held.saturation,
             (None, Some(body)) => body.health.food.saturation,
             (None, None) => panic!("{NO_BODY}"),
+        }
+    }
+
+    /// The live body's `impulse.reset_grace_time`, else what the record kept for it.
+    pub fn impulse_grace(&self) -> Option<i32> {
+        match self.body {
+            Some(body) => Some(body.impulse.reset_grace_time),
+            None => self.bodyless.and_then(|held| held.impulse_grace),
+        }
+    }
+
+    /// The live body's `spawn_extra_particles_on_fall`, else what the record kept for it.
+    pub fn fall_particles(&self) -> Option<bool> {
+        match self.body {
+            Some(body) => Some(body.spawn_extra_particles_on_fall),
+            None => self.bodyless.and_then(|held| held.fall_particles),
         }
     }
 }

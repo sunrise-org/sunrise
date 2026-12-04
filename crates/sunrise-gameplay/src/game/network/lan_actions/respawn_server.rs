@@ -370,7 +370,7 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.destroy_delay = 0;
                 lp.common.pl.using = None;
                 lp.common.pl.hook.discard();
-                self.common.level.last_death = last_death;
+                lp.pl.data.last_death = last_death;
                 lp.common.pl.death_cause.take()
             } else {
                 self.guest_forget_digging(lp, conn);
@@ -654,6 +654,17 @@ impl crate::game::ServerGame<'_> {
             sunrise_gameplay_common::game::transactions::After::PlayerRespawn(conn),
         );
     }
+    /// A clone starts with no respawn point of its own; the copy puts the old one back.
+    fn clear_respawn_state(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+        let Some(key) = self.command_guest(conn).map(|g| g.player) else {
+            return;
+        };
+        if self.server.players.actor() == Some(key) {
+            lp.pl.respawn = Default::default();
+        } else if let Some(record) = self.server.players.get_mut(key) {
+            record.server.respawn = Default::default();
+        }
+    }
     /// PlayerList.respawn, after its TeleportTransition and NeoForge's redirect are final.
     pub(in crate::game::server_side) fn place_cloned_player(
         &mut self,
@@ -667,14 +678,13 @@ impl crate::game::ServerGame<'_> {
         let Some(key) = self.command_guest(conn).map(|g| g.player) else {
             return;
         };
-        let (old_spawn, old_saved) = {
+        let (old_spawn, old_saved, old_config) = {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-            let Some(old) = players.mode_view(key) else {
+            let (Some(old), Some(state)) = (players.mode_view(key), players.respawn(key)) else {
                 return;
             };
-            (old.spawn, old.respawn_saved.cloned())
+            (old.spawn, state.to_saved(), state.live)
         };
-        let old_config = old_saved.as_ref().and_then(RespawnConfig::from_saved);
         if let Some(host) = self.server.lan.as_ref()
             && let Some(play) = self.server.players.by_conn_mut(host, conn)
         {
@@ -761,6 +771,7 @@ impl crate::game::ServerGame<'_> {
                 }
             },
             |game, lp| {
+                game.clear_respawn_state(lp, conn);
                 if !copy_spawn {
                     return;
                 }
@@ -784,11 +795,11 @@ impl crate::game::ServerGame<'_> {
                     // Keep the save's legacy point as a literal position, not a block lookup.
                     if let Some(at) = legacy {
                         lp.common.pl.spawn = Some(at);
-                        lp.pl.respawn_config = None;
+                        lp.pl.respawn.set_live(None);
                     }
                     // A config in a missing dimension is preserved in the save.
                     if config.is_none() {
-                        lp.pl.respawn_saved = old_saved;
+                        lp.pl.respawn.saved = old_saved;
                     }
                 });
             },
@@ -872,9 +883,8 @@ impl crate::game::ServerGame<'_> {
         } else {
             if let Some(config) = self.command_guest(conn).and_then(|g| {
                 ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
-                    .mode_view(g.player)?
-                    .respawn_saved
-                    .and_then(RespawnConfig::from_saved)
+                    .respawn(g.player)?
+                    .live
             }) {
                 // PlayerList.respawn uses Level.getBlockState, which loads the saved point's
                 // column to FULL (unless it is outside the level's addressable bounds).

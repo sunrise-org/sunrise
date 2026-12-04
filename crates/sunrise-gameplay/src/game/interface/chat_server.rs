@@ -25,10 +25,21 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> T {
-        let level = std::mem::replace(&mut self.common.ui.registries.permission, 4);
-        let out = f(self, lp);
-        self.common.ui.registries.permission = level;
-        out
+        self.with_source_permission(4, |g| f(g, lp))
+    }
+    /// Runs `f` with the command-source permission at `level`, restoring the previous level on return and unwind.
+    pub(in crate::game) fn with_source_permission<T>(
+        &mut self,
+        level: u8,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = std::mem::replace(&mut self.common.ui.registries.permission, level);
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut *self)));
+        self.common.ui.registries.permission = previous;
+        match out {
+            Ok(value) => value,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
     /// `ServerClockManager.ServerClockInstance.loadFrom`: restore the existing
     /// Overworld state when a world opens; clear the other command-state cache.

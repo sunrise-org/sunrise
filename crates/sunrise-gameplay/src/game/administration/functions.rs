@@ -851,32 +851,29 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.exec.0.functions.push(f.id.clone());
         let outer = self.server.exec.0.returned.take();
-        let level = std::mem::replace(
-            &mut self.common.ui.registries.permission,
-            self.server.fns.0.command_level(),
-        );
+        let level = self.server.fns.0.command_level();
         let inner = Source {
             silent: true,
             store: None,
             ..source
         };
-        for line in lines {
-            let _ = self.execute_line(lp, &line, inner.clone());
-            if self.server.exec.0.returned.is_some() {
-                break;
+        self.with_source_permission(level, |g| {
+            for line in lines {
+                let _ = g.execute_line(lp, &line, inner.clone());
+                if g.server.exec.0.returned.is_some() {
+                    break;
+                }
+                if g.server.exec.0.commands
+                    > g.common
+                        .ui
+                        .rules
+                        .int_at(sunrise_game_data::gamerules::vanilla::MAX_COMMAND_SEQUENCE_LENGTH)
+                        .max(1) as u32
+                {
+                    break;
+                }
             }
-            if self.server.exec.0.commands
-                > self
-                    .common
-                    .ui
-                    .rules
-                    .int_at(sunrise_game_data::gamerules::vanilla::MAX_COMMAND_SEQUENCE_LENGTH)
-                    .max(1) as u32
-            {
-                break;
-            }
-        }
-        self.common.ui.registries.permission = level;
+        });
         let returned = std::mem::replace(&mut self.server.exec.0.returned, outer);
         self.server.exec.0.functions.pop();
         Ok(match returned {
@@ -897,25 +894,23 @@ impl crate::game::ServerGame<'_> {
         if !f.is_macro() {
             return Ok(());
         }
-        let level = std::mem::replace(
-            &mut self.common.ui.registries.permission,
-            self.server.fns.0.command_level(),
-        );
+        let level = self.server.fns.0.command_level();
         let d = self.function_dispatcher();
-        let mut out = Ok(());
-        for (line, entry) in lines.iter().zip(&f.lines) {
-            if matches!(entry, datapack::FunctionLine::Macro(_))
-                && let Err(error) = d.parse(line, &self.common.ui.registries).executable()
-            {
-                out = Err((
-                    "commands.function.error.parse".into(),
-                    vec![f.id.clone(), line.clone(), error.message.plain()],
-                ));
-                break;
+        self.with_source_permission(level, |g| {
+            let mut out = Ok(());
+            for (line, entry) in lines.iter().zip(&f.lines) {
+                if matches!(entry, datapack::FunctionLine::Macro(_))
+                    && let Err(error) = d.parse(line, &g.common.ui.registries).executable()
+                {
+                    out = Err((
+                        "commands.function.error.parse".into(),
+                        vec![f.id.clone(), line.clone(), error.message.plain()],
+                    ));
+                    break;
+                }
             }
-        }
-        self.common.ui.registries.permission = level;
-        out
+            out
+        })
     }
     /// The tree every function line is checked against, a plain line at load and a macro line
     /// after substitution: the session's (live rules, enabled features and the mods' commands,

@@ -916,8 +916,17 @@ mod tests {
                             let record = game.server.players.get_mut(key).unwrap();
                             record.common.spawn = (!missing)
                                 .then(|| sunrise_core::geometry::Vec3::new(7.5, 64.0, 5.5));
-                            record.server.respawn_saved = missing.then(|| {
+                            record.server.respawn.saved = missing.then(|| {
                                 (Dim::Nether.id().to_owned(), [0, 100, 0], 0.0, 0.0, false)
+                            });
+                            record.server.respawn.live = missing.then(|| {
+                                sunrise_gameplay::game::respawn_anchor::RespawnConfig {
+                                    dim: Dim::Nether,
+                                    pos: [0, 100, 0],
+                                    yaw: 0.0,
+                                    pitch: 0.0,
+                                    forced: false,
+                                }
                             });
                             game.enter_level(lp, Dim::End).unwrap();
                             let player = game.player(lp, 12).unwrap();

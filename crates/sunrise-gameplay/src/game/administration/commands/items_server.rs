@@ -923,16 +923,7 @@ impl crate::game::ServerGame<'_> {
             }
             Slot::Ender(i) => match lp.pl.ender_items.get_mut(*i) {
                 Some(slot) => {
-                    *slot = stack.clone();
-                    // An open ender chest menu shows a copy, which closing copies back
-                    // over `ender_items`: the write goes into the copy as well.
-                    if let Some(key) = lp.pl.ender_open
-                        && let Some(BlockEntity::Chest(items)) =
-                            lp.common.lv.world.block_entities.get_mut(&key)
-                        && let Some(open) = items.get_mut(*i)
-                    {
-                        *open = stack;
-                    }
+                    *slot = stack;
                     true
                 }
                 None => false,

@@ -1901,11 +1901,11 @@ impl crate::game::ServerGame<'_> {
         let Some(uuid) = self.server.pending_vehicle else {
             return;
         };
-        let raw = self.common.level.player_extra.clone();
+        let raw = lp.pl.data.persistent.clone();
         let Some(id) = self.restore_saved_vehicle(lp, uuid, raw.as_ref()) else {
             return;
         };
-        if let Some(Tag::Compound(p)) = &mut self.common.level.player_extra {
+        if let Some(Tag::Compound(p)) = &mut lp.pl.data.persistent {
             p.remove(&"RootVehicle".into());
         }
         self.server.pending_vehicle = None;

@@ -1491,7 +1491,10 @@ fn players(
         row.component("carried", |h| {
             stack(h, lp.common.pl.carried.as_ref(), items)
         });
-        row.value("score_seed", (lp.common.pl.player_score, c.level.xp_seed));
+        row.value(
+            "score_seed",
+            (lp.common.pl.player_score, lp.pl.data.xp_seed),
+        );
         row.value("sleep", (lp.common.pl.sleeping, lp.common.pl.sleep_timer));
         row.value(
             "spawn",
@@ -1509,7 +1512,7 @@ fn players(
             "attack_shield_xp_delay",
             (lp.pl.attack_ticks, lp.pl.shield_cooldown, lp.pl.xp_delay),
         );
-        row.component("respawn", |h| respawn(h, lp.pl.respawn_config.as_ref()));
+        row.component("respawn", |h| respawn(h, lp.pl.respawn.live.as_ref()));
         row.component("cooldowns", |h| cooldowns(h, &lp.common.pl.cooldowns));
         row.statistics(&lp.common.pl.stats.values);
         row.component("body", |h| player_body(h, p));

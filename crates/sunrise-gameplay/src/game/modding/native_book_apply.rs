@@ -103,7 +103,7 @@ impl ServerGame<'_> {
             .ok_or(R::Unavailable)?;
         let recipe = display.recipe.as_str();
         let knows = if lp.pl.lan_acting == Some(conn) {
-            self.common.level.recipe_book.knows(recipe)
+            lp.pl.data.recipe_book.knows(recipe)
         } else {
             use sunrise_sim::lan::PlayerProgress as _;
             let players = crate::game::server_side::players::ServerPlayersRef::new(

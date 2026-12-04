@@ -67,6 +67,18 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_apply_equipment(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_apply_equipment(lp)
     }
+    fn side_recipe_book<'a>(
+        lp: &'a crate::game::ClientTurn,
+        game: &'a Self::Game<'_>,
+    ) -> &'a sunrise_sim::recipe_book::Settings {
+        &game.common.level.recipe_book
+    }
+    fn side_recipe_book_mut<'a>(
+        lp: &'a mut crate::game::ClientTurn,
+        game: &'a mut Self::Game<'_>,
+    ) -> &'a mut sunrise_sim::recipe_book::Settings {
+        &mut game.common.level.recipe_book
+    }
     fn side_may_build(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> bool {
         game.client_may_build(lp)
     }

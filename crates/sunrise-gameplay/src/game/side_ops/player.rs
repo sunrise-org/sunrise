@@ -115,6 +115,18 @@ impl SideOps for crate::game::server_side::ServerState {
     ) {
         game.server_apply_equipment(lp)
     }
+    fn side_recipe_book<'a>(
+        lp: &'a crate::game::server_side::ServerTurn,
+        game: &'a Self::Game<'_>,
+    ) -> &'a sunrise_sim::recipe_book::Settings {
+        &lp.pl.data.recipe_book
+    }
+    fn side_recipe_book_mut<'a>(
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        game: &'a mut Self::Game<'_>,
+    ) -> &'a mut sunrise_sim::recipe_book::Settings {
+        &mut lp.pl.data.recipe_book
+    }
     fn side_may_build(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> bool {
         game.server_may_build(lp)
     }

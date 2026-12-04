@@ -3203,7 +3203,7 @@ pub(crate) mod tests {
                         *game.stack_in_mut(&mut lp.common, slot) = Some(book.clone());
                         assert!(game.use_knowledge_book(lp, &book));
                         assert!(game.stack_in(&lp.common, slot).is_none());
-                        assert_eq!(game.level.recipe_book.knows("minecraft:stick"), learns);
+                        assert_eq!(lp.pl.data.recipe_book.knows("minecraft:stick"), learns);
                     })
                     .unwrap();
                 }

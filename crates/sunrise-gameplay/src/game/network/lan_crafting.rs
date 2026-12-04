@@ -239,7 +239,7 @@ fn place_back(menu: &mut Menu, items: &Items, stacks: impl IntoIterator<Item = I
 impl<'g> crate::game::ServerGame<'g> {
     pub(in crate::game) fn guest_slot_env<'s>(
         &'s self,
-        lp: &crate::game::server_side::ServerTurn,
+        lp: &'s crate::game::server_side::ServerTurn,
         at: &'s crate::game::server_side::ServerAtRef<'s, 'g>,
         guest: &'s Guest,
         parts: &'s dyn sunrise_sim::mobs::equip::CanEquip,
@@ -250,7 +250,7 @@ impl<'g> crate::game::ServerGame<'g> {
             limited_crafting: self.server.lan.as_ref().unwrap().hub.limited_crafting,
             can_equip: Some(parts),
             known_recipes: Some(if lp.pl.lan_acting == Some(guest.conn) {
-                &self.common.level.recipe_book
+                &lp.pl.data.recipe_book
             } else {
                 &self
                     .server

@@ -1290,7 +1290,17 @@ impl crate::game::ServerGame<'_> {
         let source = Dim::from_id(&guest.dimension);
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let mode = players.mode_view(guest.player).expect(NO_RECORD);
-        let config = mode.respawn_saved.and_then(RespawnConfig::from_saved);
+        let config = if self.server.players.actor() == Some(guest.player) {
+            lp.pl.respawn.live
+        } else {
+            self.server
+                .players
+                .get(guest.player)
+                .expect(NO_RECORD)
+                .server
+                .respawn
+                .live
+        };
         let (dim, target, world_spawn, legacy_personal_point) = if let Some(c) = config {
             let [x, y, z] = c.pos.map(f64::from);
             (c.dim, Vec3::new(x + 0.5, y, z + 0.5), false, false)

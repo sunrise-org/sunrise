@@ -904,8 +904,8 @@ pub fn store_with_context(
         None
     };
     let motion = body.body.motion();
-    level.player_impulse_grace = motion.map(|p| p.impulse.reset_grace_time);
-    level.player_fall_particles = motion.map(|p| p.spawn_extra_particles_on_fall);
+    level.player_impulse_grace = body.body.impulse_grace();
+    level.player_fall_particles = body.body.fall_particles();
     level.position = Some(body.body.position());
     level.dimension = guest.dimension.clone();
     level.rotation = [body.yaw, body.pitch];

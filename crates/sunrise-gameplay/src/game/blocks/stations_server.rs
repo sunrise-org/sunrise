@@ -29,7 +29,7 @@ impl ServerGame<'_> {
                 s.offers = stations::enchant_offers(
                     &enchantments,
                     items,
-                    self.common.level.xp_seed,
+                    lp.pl.data.xp_seed,
                     s.bookcases,
                     s.inputs[0].as_ref(),
                 );

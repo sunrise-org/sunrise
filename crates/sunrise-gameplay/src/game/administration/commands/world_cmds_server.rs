@@ -25,7 +25,7 @@ impl crate::game::ServerGame<'_> {
         give: bool,
         recipes: &[String],
     ) -> i32 {
-        let (recipes, custom_count) = self.change_mod_crafting_recipes(give, recipes);
+        let (recipes, custom_count) = self.change_mod_crafting_recipes(lp, give, recipes);
         if give {
             if custom_count != 0 {
                 self.invalidate_mod_book_placement_knowledge(lp);
@@ -33,11 +33,7 @@ impl crate::game::ServerGame<'_> {
             return custom_count + self.award_recipes(lp, &recipes) as i32;
         }
         let index = &server_world_stations!(self).recipe_index;
-        let removed = self
-            .common
-            .level
-            .recipe_book
-            .remove_recipes(index, &recipes);
+        let removed = lp.pl.data.recipe_book.remove_recipes(index, &recipes);
         let count = custom_count + removed.len() as i32;
         if count != 0 {
             self.invalidate_mod_book_placement_knowledge(lp);

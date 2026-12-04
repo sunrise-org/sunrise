@@ -369,7 +369,7 @@ impl crate::game::ServerGame<'_> {
         let id = namespaced(recipe);
         Some(match self.native_player_resting(lp, player) {
             Some(g) => g.progress.data.recipe_book.recipes.contains(&id),
-            None => self.common.level.recipe_book.recipes.contains(&id),
+            None => lp.pl.data.recipe_book.recipes.contains(&id),
         })
     }
     /// `ServerPlayer.awardRecipes`, as `/recipe give` does: the recipes
@@ -460,7 +460,7 @@ impl crate::game::ServerGame<'_> {
             .ok_or(EntityReadError::Stale)?
         {
             PlayerRead::Guest(guest) => &guest.progress.data.recipe_book.recipes,
-            PlayerRead::Acting { .. } => &self.common.level.recipe_book.recipes,
+            PlayerRead::Acting { .. } => &lp.pl.data.recipe_book.recipes,
         };
         Ok(book.iter().map(String::as_str).try_for_each(visit))
     }

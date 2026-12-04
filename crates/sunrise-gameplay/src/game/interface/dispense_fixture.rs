@@ -218,7 +218,7 @@ impl crate::game::ServerGame<'_> {
         // Hopper cooldowns of an earlier case.
         lp.lv.hoppers.clear();
         self.common.ui.rules = Default::default();
-        lp.pl.respawn_config = None;
+        lp.pl.respawn.set_live(None);
         // The oracle level plays on normal difficulty.
         self.common.ui.difficulty = 2;
         // The oracle level has world seed 0 and fresh random sequences.
@@ -820,13 +820,15 @@ impl crate::game::ServerGame<'_> {
         );
         if let Some(r) = op["respawn"].as_array() {
             let p = |i: usize| r.get(i).and_then(Value::as_i64).unwrap_or(0) as i32;
-            lp.pl.respawn_config = Some(super::respawn_anchor::RespawnConfig {
-                dim: lp.common.lv.dim(),
-                pos: [p(0), p(1), p(2)],
-                yaw: 0.0,
-                pitch: 0.0,
-                forced: false,
-            });
+            lp.pl
+                .respawn
+                .set_live(Some(super::respawn_anchor::RespawnConfig {
+                    dim: lp.common.lv.dim(),
+                    pos: [p(0), p(1), p(2)],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    forced: false,
+                }));
         }
         player.health.food.food = op["food"].as_i64().unwrap_or(20) as i32;
         let console_body = Box::new(player);
@@ -875,12 +877,16 @@ impl crate::game::ServerGame<'_> {
             game.server.chat_capture = Some(Vec::new());
             game.server.use_failed = false;
             // A case's `game_master`: the oracle's player is an operator at game master level, or none.
-            let permission = game.common.ui.registries.permission;
-            if let Some(game_master) = op["game_master"].as_bool() {
-                game.common.ui.registries.permission = if game_master { 2 } else { 0 };
-            }
-            let used = game.use_item_as_player(lp);
-            game.common.ui.registries.permission = permission;
+            let record_level = lp.pl.permission;
+            let level = match op["game_master"].as_bool() {
+                Some(game_master) => {
+                    lp.pl.permission = u8::from(game_master) * 2;
+                    lp.pl.permission
+                }
+                None => game.common.ui.registries.permission,
+            };
+            let used = game.with_source_permission(level, |game| game.use_item_as_player(lp));
+            lp.pl.permission = record_level;
             game.server.forced_hit = None;
             let messages = game.server.chat_capture.take().unwrap_or_default();
             // The hand whose click ended `startUseItem` and whether it failed, which the
@@ -936,7 +942,7 @@ impl crate::game::ServerGame<'_> {
                 ),
                 canon_stack(lp.common.pl.offhand.as_ref(), game.res.items())
             ));
-            out.push(match lp.pl.respawn_config {
+            out.push(match lp.pl.respawn.live {
                 Some(c) => format!(
                     "respawn {} {},{},{}",
                     c.dim.id(),

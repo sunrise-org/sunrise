@@ -24,9 +24,9 @@ impl ServerGame<'_> {
         let id = ResourceId::from_registered_book(book);
         let mut publish = false;
         if !self.native_as_player_handle(lp, player, |game, lp| {
-            if game.common.level.recipe_book.custom.get(id.as_str()) != flags {
+            if lp.pl.data.recipe_book.custom.get(id.as_str()) != flags {
                 let deferred = game.journal_player_book(lp, player, book);
-                publish = game.common.level.recipe_book.custom.set(&id, flags) && !deferred;
+                publish = lp.pl.data.recipe_book.custom.set(&id, flags) && !deferred;
             }
         }) {
             return false;
@@ -70,7 +70,7 @@ impl ServerGame<'_> {
         }
         let settings = match self.native_player_resting(lp, player) {
             Some(guest) => &guest.progress.data.recipe_book,
-            None => &self.common.level.recipe_book,
+            None => &lp.pl.data.recipe_book,
         };
         let flags = settings.custom.get(book.as_str());
         Some(RecipeBookSettings {

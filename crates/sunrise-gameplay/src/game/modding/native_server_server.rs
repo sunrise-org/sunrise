@@ -102,7 +102,6 @@ impl crate::game::ServerGame<'_> {
             Err(Retire::Busy) => debug_assert!(false, "a fake's action is open at its cleanup"),
         }
         host.forget_menus(guest.conn);
-        host.poses.remove(&guest.conn);
         host.mob_players.retain(|_, conn| *conn != guest.conn);
     }
     pub(in crate::game) fn fake_action_actor(
@@ -575,7 +574,7 @@ impl crate::game::ServerGame<'_> {
             mode: Some(self.common.mode_id(&lp.common)),
             body: Some(self.native_live_acting_body(lp)?),
             abilities: lp.pl.lan_acting.is_some().then_some(lp.common.pl.abilities),
-            last_death: self.common.level.last_death.as_ref(),
+            last_death: lp.pl.data.last_death.as_ref(),
         })
     }
     /// A mod changed the commands it registers (`native_register_commands`):
@@ -667,13 +666,13 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         host.hub.guest(conn)?;
-        let previous = std::mem::replace(&mut self.common.ui.registries.permission, permission);
-        let ok = if quiet {
-            self.run_command_quietly(lp, line)
-        } else {
-            self.run_command(lp, line)
-        };
-        self.common.ui.registries.permission = previous;
+        let ok = self.with_source_permission(permission, |game| {
+            if quiet {
+                game.run_command_quietly(lp, line)
+            } else {
+                game.run_command(lp, line)
+            }
+        });
         Some(ok)
     }
     /// A console line for the mods: true when a mod registered its command
@@ -1022,7 +1021,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Option<Option<PlayerRespawnConfig>> {
         let saved = match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => lp.pl.respawn_config.map(|c| c.saved()),
+            PlayerRead::Acting { .. } => lp.pl.respawn.live.map(|c| c.saved()),
             PlayerRead::Guest(guest) => guest.mode.respawn_saved.cloned(),
         };
         let Some((dimension, [x, y, z], yaw, _pitch, forced)) = saved else {
@@ -2447,7 +2446,7 @@ impl crate::game::ServerGame<'_> {
                 mode: Some(self.common.mode_id(&lp.common)),
                 body: lp.common.pl.player.as_deref(),
                 abilities: Some(lp.common.pl.abilities),
-                last_death: self.common.level.last_death.as_ref(),
+                last_death: lp.pl.data.last_death.as_ref(),
             });
         }
         if let Some((read, id)) = self.player_lookup(lp, player.fields().uuid)
@@ -2481,7 +2480,7 @@ impl crate::game::ServerGame<'_> {
                     mode: Some(self.common.mode_id(&lp.common)),
                     body: lp.common.pl.player.as_deref(),
                     abilities: Some(lp.common.pl.abilities),
-                    last_death: self.common.level.last_death.as_ref(),
+                    last_death: lp.pl.data.last_death.as_ref(),
                 },
                 sunrise_gameplay_common::game::Side::lan_acting_entity(&self.server, lp)?,
             ));
@@ -2516,7 +2515,7 @@ impl crate::game::ServerGame<'_> {
                     mode: Some(self.common.mode_id(&lp.common)),
                     body: Some(body),
                     abilities: None,
-                    last_death: self.common.level.last_death.as_ref(),
+                    last_death: lp.pl.data.last_death.as_ref(),
                 },
                 body.entity_id as u32,
             ));
@@ -2548,7 +2547,7 @@ fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {
     std::mem::swap(&mut a.common.sleep_timer, &mut b.common.sleep_timer);
     std::mem::swap(&mut a.server.woke_from, &mut b.server.woke_from);
     std::mem::swap(&mut a.common.spawn, &mut b.common.spawn);
-    std::mem::swap(&mut a.server.respawn_saved, &mut b.server.respawn_saved);
+    std::mem::swap(&mut a.server.respawn, &mut b.server.respawn);
     std::mem::swap(&mut a.common.experience, &mut b.common.experience);
     std::mem::swap(&mut a.common.player_score, &mut b.common.player_score);
     std::mem::swap(&mut a.common.adv_progress, &mut b.common.adv_progress);

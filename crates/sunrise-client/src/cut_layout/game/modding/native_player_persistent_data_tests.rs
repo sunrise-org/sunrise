@@ -73,12 +73,8 @@ fn persistent_data_is_kept_in_the_players_record() {
                     .unwrap();
                 b.set_persistent_data_key(&mut ServerAt { g: game, lp }, &key, None)
                     .unwrap();
-                let Some(Tag::Compound(resident)) = game
-                    .level
-                    .player_extra
-                    .as_ref()
-                    .unwrap()
-                    .get("NeoForgeData")
+                let Some(Tag::Compound(resident)) =
+                    lp.pl.data.persistent.as_ref().unwrap().get("NeoForgeData")
                 else {
                     panic!("acting player's compound did not reach the save record");
                 };

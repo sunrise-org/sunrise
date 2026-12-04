@@ -495,18 +495,13 @@ pub(in crate::game) fn rollback_trade_journal(
                 play.common.stats = stats;
             }
             if let Some(key) = host.hub.guest(conn).map(|g| g.player) {
-                let acting = lp.pl.lan_acting == Some(conn);
                 let mut players =
                     ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl);
                 let kept = players.progress_parts(key).expect(NO_RECORD);
                 *kept.advancements = progress;
                 *kept.advancements_changed = changed;
                 *kept.recipes_unlocked = unlocked;
-                if acting {
-                    game.common.level.recipe_book = book;
-                } else {
-                    kept.data.recipe_book = book;
-                }
+                kept.data.recipe_book = book;
             }
         }
     }

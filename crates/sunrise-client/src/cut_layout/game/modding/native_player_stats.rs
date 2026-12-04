@@ -490,7 +490,7 @@ mod tests {
                 );
                 assert_eq!(recipes, ["minecraft:stick"]);
                 // In the guest's turn their state is in the game, not merged with the resting book.
-                game.level.recipe_book.recipes.clear();
+                lp.pl.data.recipe_book.recipes.clear();
                 lp.pl.lan_acting_uuid = Some(123);
                 lp.pl.lan_acting_entity = Some(20);
                 assert_eq!(jump(game, lp), Some(3));
@@ -501,7 +501,7 @@ mod tests {
                     ),
                     Ok(ControlFlow::Continue(()))
                 );
-                let book = &mut game.level.recipe_book.recipes;
+                let book = &mut lp.pl.data.recipe_book.recipes;
                 book.insert("minecraft:torch".into());
                 book.insert("minecraft:oak_planks".into());
                 let mut first = Vec::new();

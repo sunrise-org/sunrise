@@ -77,8 +77,8 @@ impl crate::game::ServerGame<'_> {
         player.load_saved_state_once(&mut self.server.restore_player_state, &self.common.level)?;
         // Player.readAdditionalSaveData: a saved player whose XpSeed is missing or 0 draws one
         // from its own random as it loads; a new player (no saved data) keeps 0 (#6705).
-        if loading && self.common.level.player_extra.is_some() && self.common.level.xp_seed == 0 {
-            self.common.level.xp_seed = player.random.next_int();
+        if loading && lp.pl.data.persistent.is_some() && lp.pl.data.xp_seed == 0 {
+            lp.pl.data.xp_seed = player.random.next_int();
         }
         let spectator = lp.common.pl.mode == sunrise_command::args::GameMode::Spectator;
         player.may_fly = lp.common.pl.creative || spectator;

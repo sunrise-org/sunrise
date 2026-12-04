@@ -898,6 +898,31 @@ pub(crate) mod transfer_lifetime_tests {
 #[cfg(test)]
 pub(crate) mod credits_respawn_tests {
 
+    /// Puts `point` in the record as a load does: its saved form and its live one.
+    pub(crate) fn set_respawn_point(
+        record: &mut sunrise_gameplay::game::server_side::PlayerRecord,
+        point: Option<sunrise_sim::lan::SavedRespawn>,
+    ) {
+        record.server.respawn.live = point.as_ref().map(|(dim, pos, yaw, pitch, forced)| {
+            sunrise_gameplay::game::respawn_anchor::RespawnConfig {
+                dim: sunrise_gameplay_common::game::Dim::from_id(dim),
+                pos: *pos,
+                yaw: *yaw,
+                pitch: *pitch,
+                forced: *forced,
+            }
+        });
+        record.server.respawn.saved = point;
+    }
+
+    /// The point play left in the record, in its saved form.
+    pub(crate) fn respawn_point(
+        record: &sunrise_gameplay::game::server_side::PlayerRecord,
+    ) -> Option<sunrise_sim::lan::SavedRespawn> {
+        let c = record.server.respawn.live?;
+        Some((c.dim.id().to_owned(), c.pos, c.yaw, c.pitch, c.forced))
+    }
+
     use sunrise_gameplay_common::game::GameGameExt1;
     use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2;
     use sunrise_gameplay_common::game::server_side::server_travel::credits_respawn_tests::ANCHOR;
@@ -932,9 +957,10 @@ pub(crate) mod credits_respawn_tests {
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
         let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-        let mode = game.server.players.get_mut(key).unwrap().mode_parts();
+        let record = game.server.players.get_mut(key).unwrap();
+        set_respawn_point(record, None);
+        let mode = record.mode_parts();
         *mode.spawn = Some(sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5));
-        *mode.respawn_saved = None;
         game.server.players.get_mut(key).unwrap().server.data.persistent =
             Some(sunrise_core::nbt::Tag::compound([(
                 "NeoForgeData",
@@ -1064,13 +1090,10 @@ pub(crate) mod credits_respawn_tests {
                 .unwrap()
                 .body_parts()
                 .seed([0.5, 100.0, 0.5]);
-            *game
-                .server
-                .players
-                .get_mut(player)
-                .unwrap()
-                .mode_parts()
-                .respawn_saved = Some((Dim::Nether.id().into(), ANCHOR, 0.0, 0.0, false));
+            set_respawn_point(
+                game.server.players.get_mut(player).unwrap(),
+                Some((Dim::Nether.id().into(), ANCHOR, 0.0, 0.0, false)),
+            );
             game.server
                 .lan
                 .as_mut()
@@ -1139,13 +1162,7 @@ pub(crate) mod credits_respawn_tests {
             assert_eq!(guest.dimension, "minecraft:the_nether");
             // PlayerList.respawn copies the point when its block resolved.
             assert_eq!(
-                game.server
-                    .players
-                    .get(guest.player)
-                    .unwrap()
-                    .mode_view()
-                    .respawn_saved
-                    .map(|r| r.1),
+                respawn_point(game.server.players.get(guest.player).unwrap()).map(|r| r.1),
                 Some(ANCHOR),
                 "the point stays the player's own"
             );

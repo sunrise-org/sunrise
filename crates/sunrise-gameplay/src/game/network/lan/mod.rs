@@ -68,9 +68,6 @@ pub struct LanHost {
     /// Hurt time, death and swing time (while swinging) of the mobs guests
     /// see; the players' hurt time by entity id.
     pub(in crate::game) mob_state: HashMap<super::Dim, HashMap<u32, (i32, bool, Option<i32>)>>,
-    /// Each placed guest's pose as the mods last heard it
-    /// (`native_entity_pose_change`), by connection.
-    pub poses: HashMap<u32, sunrise_sim::pose::Pose>,
     /// The guest each mob sees as its player, when not the host (game/network/lan_mobs.rs).
     /// Looked up per mob each tick: a fast hasher (never iterated).
     pub mob_players: sunrise_level::fast_hash::FxHashMap<u32, u32>,
@@ -460,7 +457,6 @@ impl crate::game::ServerGame<'_> {
             menus: HashMap::new(),
             broken: Vec::new(),
             mob_state: HashMap::new(),
-            poses: HashMap::new(),
             mob_players: Default::default(),
             owner: None,
             waypoints: Default::default(),
@@ -3123,6 +3119,11 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(play) = self.server.players.by_conn_mut(host, conn) {
             play.common.portal_player.cooldown = cooldown;
+            let legacy_spawn = play.common.spawn.map(|s| [s.x - 0.5, s.y, s.z - 0.5]);
+            play.server.respawn = crate::game::respawn_anchor::RespawnState::loaded(
+                play.server.respawn.saved.take(),
+                legacy_spawn,
+            );
         }
         self.refresh_parked_guest_protection(conn);
         self.native_player_load_from_file(lp, uuid, &name, &playerdata::directory(&root));
@@ -3669,26 +3670,39 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let Some(host) = self.server.lan.as_mut() else {
+        let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        if !mod_api::__private::listened(mod_api::HookId::EntityPoseChange) {
-            host.poses.clear();
-            return;
-        }
-        host.poses
-            .retain(|conn, _| host.hub.guest(*conn).is_some_and(|g| g.placed));
-        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let listened = mod_api::__private::listened(mod_api::HookId::EntityPoseChange);
+        let acting = self.server.players.actor();
         let mut changed = Vec::new();
-        for g in host.hub.guests.iter().filter(|g| g.placed) {
-            let body = players
-                .body_view(g.player)
-                .expect("a placed guest has a record");
-            let mode = players
-                .mode_view(g.player)
-                .expect("a placed guest has a record");
-            let to = g.pose(body, mode);
-            let from = host.poses.insert(g.conn, to).unwrap_or_default();
+        for g in host.hub.guests.iter() {
+            let to = (listened && g.placed).then(|| {
+                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+                let body = players
+                    .body_view(g.player)
+                    .expect("a placed guest has a record");
+                let mode = players
+                    .mode_view(g.player)
+                    .expect("a placed guest has a record");
+                g.pose(body, mode)
+            });
+            let heard = if acting == Some(g.player) {
+                Some(&mut lp.pl.pose_heard)
+            } else {
+                self.server
+                    .players
+                    .get_mut(g.player)
+                    .map(|record| &mut record.server.pose_heard)
+            };
+            let Some(heard) = heard else {
+                continue;
+            };
+            let Some(to) = to else {
+                *heard = Default::default();
+                continue;
+            };
+            let from = std::mem::replace(heard, to);
             if from != to {
                 changed.push((g.uuid, g.name.clone(), from, to));
             }
@@ -3879,7 +3893,6 @@ impl LanHost {
             menus: Default::default(),
             broken: Default::default(),
             mob_state: Default::default(),
-            poses: Default::default(),
             mob_players: Default::default(),
             owner: None,
             waypoints: Default::default(),
@@ -6585,7 +6598,6 @@ pub(in crate::game) mod merchant_packet_tests {
                     menus: Default::default(),
                     broken: Default::default(),
                     mob_state: Default::default(),
-                    poses: Default::default(),
                     mob_players: Default::default(),
                     owner: None,
                     waypoints: Default::default(),

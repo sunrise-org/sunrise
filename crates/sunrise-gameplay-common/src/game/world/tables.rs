@@ -200,7 +200,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
 
     fn menu_env<'s>(
         &'s self,
-        lp: &crate::game::Turn<Self::TurnSide>,
+        lp: &'s crate::game::Turn<Self::TurnSide>,
         at: &'s Self::AtRef<'s>,
     ) -> Env<'s>
     where
@@ -222,7 +222,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
             maps: None,
             limited_crafting: self.limited_crafting(),
             can_equip: None,
-            known_recipes: Some(&self.level.recipe_book),
+            known_recipes: Some(self.recipe_book(lp)),
             slot_rules: Some(at),
             stacked: None,
         }

@@ -408,7 +408,7 @@ impl crate::game::ServerGame<'_> {
             env.player_entity_id = Some(guest.entity_id);
             env.limited_crafting = host.hub.limited_crafting;
             env.known_recipes = if lp.pl.lan_acting == Some(guest.conn) {
-                Some(&self.common.level.recipe_book as &dyn sunrise_sim::menu::KnownRecipes)
+                Some(&lp.pl.data.recipe_book as &dyn sunrise_sim::menu::KnownRecipes)
             } else {
                 records.progress_view(guest.player).map(|progress| {
                     &progress.data.recipe_book as &dyn sunrise_sim::menu::KnownRecipes

@@ -58,16 +58,16 @@ impl ServerGame<'_> {
         {
             return;
         }
-        let extra = self
-            .common
-            .level
-            .player_extra
+        let extra = lp
+            .pl
+            .data
+            .persistent
             .get_or_insert_with(|| Tag::Compound(Default::default()));
         let Some(key) = KEYS.into_iter().find(|k| !occupied(extra, k)) else {
             return;
         };
         let tag = self.mob_tree_nbt(lp, i);
-        if let Some(Tag::Compound(map)) = self.common.level.player_extra.as_mut() {
+        if let Some(Tag::Compound(map)) = lp.pl.data.persistent.as_mut() {
             map.insert(key.into(), tag);
         }
         let (uuid, now) = (self.acting_uuid(lp), self.level_data.game_time);
@@ -88,10 +88,10 @@ impl ServerGame<'_> {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
-        let any = self
-            .common
-            .level
-            .player_extra
+        let any = lp
+            .pl
+            .data
+            .persistent
             .as_ref()
             .is_some_and(|e| KEYS.iter().any(|k| occupied(e, k)));
         if any
@@ -117,12 +117,7 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: &str,
     ) {
-        let Some(Tag::Compound(tag)) = self
-            .common
-            .level
-            .player_extra
-            .as_ref()
-            .and_then(|e| e.get(key))
+        let Some(Tag::Compound(tag)) = lp.pl.data.persistent.as_ref().and_then(|e| e.get(key))
         else {
             return;
         };
@@ -190,7 +185,7 @@ impl ServerGame<'_> {
         let Some(p) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return;
         };
-        let Some(Tag::Compound(map)) = self.common.level.player_extra.as_mut() else {
+        let Some(Tag::Compound(map)) = lp.pl.data.persistent.as_mut() else {
             return;
         };
         let tags: Vec<Tag> = KEYS

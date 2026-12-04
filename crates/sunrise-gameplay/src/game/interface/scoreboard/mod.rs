@@ -281,7 +281,7 @@ impl crate::game::ServerGame<'_> {
             | Target::Bolt(id)
             | Target::Hook(id) => lp.common.lv.persist.raw.get(&id),
             Target::DragonPart(_) => None,
-            Target::Player => self.common.level.player_extra.as_ref(),
+            Target::Player => lp.pl.data.persistent.as_ref(),
             // A server's player: the saved compound the guest's file is written from.
             Target::Guest(conn) => self
                 .command_guest_read(lp, conn)
