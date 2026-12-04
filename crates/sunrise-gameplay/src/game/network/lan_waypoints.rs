@@ -3,9 +3,112 @@
 use super::commands::Target;
 use super::lan_crafting::NO_RECORD;
 use crate::game::server_side::players::ServerPlayersRef;
+use std::collections::{HashMap, HashSet};
+use sunrise_protocol::packets::play::Clientbound;
 use sunrise_sim::lan::waypoints::{self, PLAYER_RANGE};
 use sunrise_sim::lan::{PlayerBodies as _, PlayerRecords as _};
 use sunrise_sim::motion::MotionEvent;
+
+/// Reusable per-tick buffers for [`crate::game::ServerGame::lan_update_waypoints`].
+#[derive(Default)]
+pub(in crate::game) struct WaypointScratch {
+    players: Vec<(String, bool, waypoints::Player)>,
+    n_players: usize,
+    respawned: Vec<u128>,
+    levels: Vec<String>,
+    n_levels: usize,
+    here: Vec<waypoints::Player>,
+    n_here: usize,
+    away: Vec<(u128, u32)>,
+    out: Vec<(u32, Clientbound)>,
+    sim: waypoints::TickScratch,
+}
+
+impl WaypointScratch {
+    fn push_level(&mut self, level: &str) {
+        if self.n_levels < self.levels.len() {
+            let slot = &mut self.levels[self.n_levels];
+            slot.clear();
+            slot.push_str(level);
+        } else {
+            self.levels.push(level.to_owned());
+        }
+        self.n_levels += 1;
+    }
+}
+
+fn tick_waypoint_levels(
+    waypoints: &mut HashMap<String, waypoints::Waypoints>,
+    waypoint_dead: &mut HashSet<u128>,
+    scratch: &mut WaypointScratch,
+    locator_bar: bool,
+) {
+    let players = &scratch.players[..scratch.n_players];
+    scratch.respawned.clear();
+    for (_, dead, p) in players {
+        // PlayerList.respawn makes a new ServerPlayer.
+        if *dead {
+            waypoint_dead.insert(p.uuid);
+        } else if waypoint_dead.remove(&p.uuid) {
+            scratch.respawned.push(p.uuid);
+        }
+    }
+    waypoint_dead.retain(|uuid| players.iter().any(|(_, _, p)| p.uuid == *uuid));
+    scratch.n_levels = 0;
+    for level in waypoints.keys() {
+        scratch.push_level(level);
+    }
+    for i in 0..scratch.n_players {
+        let level = scratch.players[i].0.as_str();
+        if !scratch.levels[..scratch.n_levels]
+            .iter()
+            .any(|l| l.as_str() == level)
+        {
+            if scratch.n_levels < scratch.levels.len() {
+                scratch.levels[scratch.n_levels].clone_from(&scratch.players[i].0);
+            } else {
+                scratch.levels.push(scratch.players[i].0.clone());
+            }
+            scratch.n_levels += 1;
+        }
+    }
+    scratch.levels[..scratch.n_levels].sort();
+    scratch.out.clear();
+    for li in 0..scratch.n_levels {
+        let level = scratch.levels[li].as_str();
+        scratch.n_here = 0;
+        scratch.away.clear();
+        for i in 0..scratch.n_players {
+            let (ref p_level, _, ref p) = scratch.players[i];
+            if p_level.as_str() == level {
+                if scratch.n_here < scratch.here.len() {
+                    scratch.here[scratch.n_here].copy_from(p);
+                } else {
+                    scratch.here.push(p.clone());
+                }
+                scratch.n_here += 1;
+            } else if let Some(conn) = p.conn {
+                scratch.away.push((p.uuid, conn));
+            }
+        }
+        if !waypoints.contains_key(level) {
+            waypoints.insert(level.to_owned(), waypoints::Waypoints::default());
+        }
+        let manager = waypoints.get_mut(level).expect("inserted above");
+        manager.tick_level_into(
+            &scratch.here[..scratch.n_here],
+            &scratch.away,
+            &scratch.respawned,
+            locator_bar,
+            &mut scratch.sim,
+            &mut scratch.out,
+        );
+        // Nobody left in the level: nothing to remember there.
+        if scratch.n_here == 0 {
+            waypoints.remove(level);
+        }
+    }
+}
 
 impl crate::game::ServerGame<'_> {
     /// `ServerLevel.EntityCallbacks.onTrackingStart`: register from the loaded
@@ -46,6 +149,62 @@ impl crate::game::ServerGame<'_> {
             if let MotionEvent::Waypoint { enabled, .. } = event {
                 self.set_waypoint_transmitter(lp, target, enabled);
             }
+        }
+    }
+
+    fn fill_waypoint_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        g: &sunrise_sim::lan::guest::Guest,
+        out: &mut waypoints::Player,
+    ) {
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let state = players.body_view(g.player).expect(NO_RECORD);
+        let body = state.body.motion();
+        out.uuid = g.uuid;
+        out.conn = Some(g.conn);
+        out.position = body.map_or(state.body.position(), |p| p.position.components());
+        out.spectator = players.mode_view(g.player).expect(NO_RECORD).spectator();
+        out.transmit_range = body.map_or(PLAYER_RANGE, |p| {
+            p.attributes
+                .computed_value_of("minecraft:waypoint_transmit_range")
+                .unwrap_or_default()
+        });
+        out.transmitting = self
+            .server
+            .cmds
+            .0
+            .waypoints
+            .as_ref()
+            .is_some_and(|tracked| tracked.contains(&Target::Guest(g.conn)));
+        out.receive_range = PLAYER_RANGE;
+        out.first_tick = g.ticks == 0;
+        out.view_distance = g.view_distance;
+        match (&mut out.team, self.common.score.board.players_team(&g.name)) {
+            (Some((dst_name, dst_color)), Some(team)) => {
+                dst_name.clone_from(&team.name);
+                *dst_color = team.color.as_deref().and_then(waypoints::team_rgb);
+            }
+            (dst, Some(team)) => {
+                *dst = Some((
+                    team.name.clone(),
+                    team.color.as_deref().and_then(waypoints::team_rgb),
+                ));
+            }
+            (dst, None) => *dst = None,
+        }
+        if let Some(icon) = self
+            .server
+            .cmds
+            .0
+            .waypoint_icons
+            .get(&Target::Guest(g.conn))
+        {
+            out.icon.style = icon.style.clone();
+            out.icon.color = icon.color;
+        } else {
+            out.icon.style = waypoints::Icon::default_style();
+            out.icon.color = None;
         }
     }
 
@@ -138,42 +297,94 @@ impl crate::game::ServerGame<'_> {
     /// (`ServerLevel.removePlayerImmediately`: untracked for everyone there)
     /// and joins the new one's (`addDuringTeleport`).
     pub fn lan_update_waypoints(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let mut scratch = {
+            let Some(host) = self.server.lan.as_mut() else {
+                return;
+            };
+            std::mem::take(&mut host.waypoint_scratch)
+        };
+        scratch.n_players = 0;
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let players: Vec<_> = host
-            .hub
-            .online_players()
-            .map(|g| {
-                let dead = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
-                    .body_view(g.player)
-                    .expect(NO_RECORD)
-                    .death
-                    .dead;
-                (g.dimension.clone(), dead, self.waypoint_player(lp, g))
-            })
-            .collect();
-        let Some(host) = self.server.lan.as_mut() else {
-            return;
-        };
-        let mut respawned = Vec::new();
-        for (_, dead, p) in &players {
-            // PlayerList.respawn makes a new ServerPlayer.
-            if *dead {
-                host.waypoint_dead.insert(p.uuid);
-            } else if host.waypoint_dead.remove(&p.uuid) {
-                respawned.push(p.uuid);
+        let players_ref = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        for g in host.hub.online_players() {
+            let dead = players_ref.body_view(g.player).expect(NO_RECORD).death.dead;
+            if scratch.n_players < scratch.players.len() {
+                let slot = &mut scratch.players[scratch.n_players];
+                slot.0.clone_from(&g.dimension);
+                slot.1 = dead;
+                self.fill_waypoint_player(lp, g, &mut slot.2);
+            } else {
+                scratch
+                    .players
+                    .push((g.dimension.clone(), dead, self.waypoint_player(lp, g)));
             }
+            scratch.n_players += 1;
         }
-        host.waypoint_dead
-            .retain(|uuid| players.iter().any(|(_, _, p)| p.uuid == *uuid));
         let locator_bar = self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::LOCATOR_BAR);
-        let mut levels: Vec<String> = host.waypoints.keys().cloned().collect();
-        for (level, _, _) in &players {
+        let Some(host) = self.server.lan.as_mut() else {
+            return;
+        };
+        tick_waypoint_levels(
+            &mut host.waypoints,
+            &mut host.waypoint_dead,
+            &mut scratch,
+            locator_bar,
+        );
+        for (conn, packet) in scratch.out.drain(..) {
+            if let Some(g) = host.hub.guest(conn) {
+                g.send(&packet);
+            }
+        }
+        host.waypoint_scratch = scratch;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WaypointScratch, tick_waypoint_levels};
+    use std::collections::{HashMap, HashSet};
+    use sunrise_protocol::packets::play::Clientbound;
+    use sunrise_sim::lan::waypoints::{self, Icon, PLAYER_RANGE};
+
+    fn make_player(uuid: u128, conn: u32, position: [f64; 3]) -> waypoints::Player {
+        waypoints::Player {
+            uuid,
+            conn: Some(conn),
+            position,
+            spectator: false,
+            transmit_range: PLAYER_RANGE,
+            transmitting: true,
+            receive_range: PLAYER_RANGE,
+            first_tick: false,
+            view_distance: 4,
+            team: None,
+            icon: Icon::default(),
+        }
+    }
+
+    fn reference_tick_levels(
+        waypoints: &mut HashMap<String, waypoints::Waypoints>,
+        waypoint_dead: &mut HashSet<u128>,
+        players: &[(String, bool, waypoints::Player)],
+        locator_bar: bool,
+    ) -> Vec<(u32, Clientbound)> {
+        let mut respawned = Vec::new();
+        for (_, dead, p) in players {
+            if *dead {
+                waypoint_dead.insert(p.uuid);
+            } else if waypoint_dead.remove(&p.uuid) {
+                respawned.push(p.uuid);
+            }
+        }
+        waypoint_dead.retain(|uuid| players.iter().any(|(_, _, p)| p.uuid == *uuid));
+        let mut levels: Vec<String> = waypoints.keys().cloned().collect();
+        for (level, _, _) in players {
             if !levels.iter().any(|l| l == level) {
                 levels.push(level.clone());
             }
@@ -191,17 +402,170 @@ impl crate::game::ServerGame<'_> {
                 .filter(|(l, _, _)| *l != level)
                 .filter_map(|(_, _, p)| Some((p.uuid, p.conn?)))
                 .collect();
-            let manager = host.waypoints.entry(level.clone()).or_default();
+            let manager = waypoints.entry(level.clone()).or_default();
             out.extend(manager.tick_level(&here, &away, &respawned, locator_bar));
-            // Nobody left in the level: nothing to remember there.
             if here.is_empty() {
-                host.waypoints.remove(&level);
+                waypoints.remove(&level);
             }
         }
-        for (conn, packet) in out {
-            if let Some(g) = host.hub.guest(conn) {
-                g.send(&packet);
+        out
+    }
+
+    fn encode(out: &[(u32, Clientbound)]) -> Vec<(u32, Vec<u8>)> {
+        out.iter().map(|(c, p)| (*c, p.encode())).collect()
+    }
+
+    fn load_scratch(scratch: &mut WaypointScratch, entries: &[(&str, bool, &waypoints::Player)]) {
+        scratch.n_players = 0;
+        for &(dim, dead, p) in entries {
+            if scratch.n_players < scratch.players.len() {
+                let slot = &mut scratch.players[scratch.n_players];
+                slot.0.clear();
+                slot.0.push_str(dim);
+                slot.1 = dead;
+                slot.2.copy_from(p);
+            } else {
+                scratch.players.push((dim.to_owned(), dead, p.clone()));
             }
+            scratch.n_players += 1;
         }
+    }
+
+    #[test]
+    fn waypoint_levels_preserve_packets_order_teardown_and_zero_steady_allocs() {
+        let mut ref_map: HashMap<String, waypoints::Waypoints> = HashMap::new();
+        let mut ref_dead: HashSet<u128> = HashSet::new();
+        let mut map: HashMap<String, waypoints::Waypoints> = HashMap::new();
+        let mut dead: HashSet<u128> = HashSet::new();
+        let mut scratch = WaypointScratch::default();
+
+        let a = make_player(1, 10, [0.5, 64.0, 0.5]);
+        let mut b = make_player(2, 20, [4.5, 64.0, 0.5]);
+        let mut c = make_player(3, 30, [8.5, 64.0, 0.5]);
+
+        let mut step =
+            |entries: &[(&str, bool, &waypoints::Player)], absent: Option<&str>| {
+                let owned: Vec<(String, bool, waypoints::Player)> = entries
+                    .iter()
+                    .map(|&(d, dead_flag, p)| (d.to_owned(), dead_flag, p.clone()))
+                    .collect();
+                let expected = reference_tick_levels(&mut ref_map, &mut ref_dead, &owned, true);
+                load_scratch(&mut scratch, entries);
+                tick_waypoint_levels(&mut map, &mut dead, &mut scratch, true);
+                assert_eq!(encode(&scratch.out), encode(&expected));
+                assert_eq!(map.len(), ref_map.len());
+                assert_eq!(dead, ref_dead);
+                if let Some(dim) = absent {
+                    assert!(!map.contains_key(dim));
+                }
+            };
+
+        // Join in overworld, add a third player in the_nether, then move and switch dimensions.
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:overworld", false, &b),
+            ],
+            None,
+        );
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:overworld", false, &b),
+                ("minecraft:the_nether", false, &c),
+            ],
+            None,
+        );
+        // B changes dimension to the_nether; C leaves the_nether to the_end (teardown when empty).
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:the_nether", false, &b),
+                ("minecraft:the_nether", false, &c),
+            ],
+            None,
+        );
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:the_end", false, &b),
+                ("minecraft:the_end", false, &c),
+            ],
+            Some("minecraft:the_nether"),
+        );
+
+        // Death + respawn in the_end, and player leaving completely.
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:the_end", true, &b),
+                ("minecraft:the_end", false, &c),
+            ],
+            None,
+        );
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:the_end", false, &b),
+                ("minecraft:the_end", false, &c),
+            ],
+            None,
+        );
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:the_end", false, &b),
+            ],
+            None,
+        );
+        // Duplicate UUID preserves last-entry-wins.
+        let mut b_dup = b.clone();
+        b_dup.position = [12.5, 64.0, 0.5];
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:the_end", false, &b),
+                ("minecraft:the_end", false, &b_dup),
+            ],
+            None,
+        );
+        b = b_dup;
+
+        // Warm steady-state multi-level tick allocates zero.
+        c.position = [10.5, 64.0, 0.5];
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:the_end", false, &b),
+                ("minecraft:the_end", false, &c),
+            ],
+            None,
+        );
+        b.position = [13.5, 64.0, 0.5];
+        step(
+            &[
+                ("minecraft:overworld", false, &a),
+                ("minecraft:the_end", false, &b),
+                ("minecraft:the_end", false, &c),
+            ],
+            None,
+        );
+        b.position = [14.5, 64.0, 0.5];
+        let entries = [
+            ("minecraft:overworld", false, &a),
+            ("minecraft:the_end", false, &b),
+            ("minecraft:the_end", false, &c),
+        ];
+        let owned: Vec<(String, bool, waypoints::Player)> = entries
+            .iter()
+            .map(|&(d, dead_flag, p)| (d.to_owned(), dead_flag, p.clone()))
+            .collect();
+        let expected = reference_tick_levels(&mut ref_map, &mut ref_dead, &owned, true);
+        let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+            load_scratch(&mut scratch, &entries);
+            tick_waypoint_levels(&mut map, &mut dead, &mut scratch, true);
+        });
+        assert_eq!(encode(&scratch.out), encode(&expected));
+        assert_eq!(allocs, 0);
     }
 }

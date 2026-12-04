@@ -1207,6 +1207,7 @@ pub struct ServerState {
     pub(in crate::game) item_pass_scratch: item_entities::ItemPassScratch,
     pub(in crate::game) cart_index: minecarts_server::CartIndex,
     pub(in crate::game) cart_push_scratch: minecarts_server::CartPushScratch,
+    pub(in crate::game) sync_riders_scratch: passengers::SyncRidersScratch,
     pub(in crate::game) menu_publications: HashMap<u32, lan_menus::MenuPublications>,
     /// Negative staged-open identity counter, separate from live protocol IDs.
     pub(in crate::game) staged_menu_open: i32,
@@ -1750,6 +1751,7 @@ impl ServerState {
             item_pass_scratch: item_entities::ItemPassScratch::default(),
             cart_index: minecarts_server::CartIndex::default(),
             cart_push_scratch: minecarts_server::CartPushScratch::default(),
+            sync_riders_scratch: passengers::SyncRidersScratch::default(),
             menu_publications,
             staged_menu_open: 0,
             link_scratch,

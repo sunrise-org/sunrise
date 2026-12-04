@@ -207,17 +207,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> (bool, i32) {
-        use sunrise_core::nbt::Tag;
-        match lp.common.lv.persist.raw.get(&id) {
-            Some(Tag::Compound(map)) => (
-                matches!(map.get(&"Invulnerable".into()), Some(Tag::Byte(1))),
-                match map.get(&"invulnerable_time".into()) {
-                    Some(Tag::Int(ticks)) => *ticks,
-                    _ => 0,
-                },
-            ),
-            _ => (false, 0),
-        }
+        saved_invulnerability_in(&lp.common.lv.persist.raw, id)
     }
     /// The saved `invulnerable_time` tag of a non-mob entity's data (#916):
     /// 0 where its entity data has none. None for a kind that keeps none.
@@ -330,18 +320,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) {
-        use sunrise_core::nbt::Tag;
-        let ticks = self.saved_invulnerability(lp, id).1;
-        if ticks <= 0 {
-            return;
-        }
-        let ticks = ticks - 1;
-        let mut compound = match lp.common.lv.persist.raw.get(&id) {
-            Some(Tag::Compound(map)) => map.clone(),
-            _ => sunrise_core::nbt::Compound::new(),
-        };
-        compound.insert("invulnerable_time".into(), Tag::Int(ticks));
-        lp.common.lv.persist.raw.insert(id, Tag::Compound(compound));
+        tick_saved_invulnerable_time_in(&mut lp.common.lv.persist.raw, id);
     }
 
     /// `Entity.hurtServer` of `amount` from a source of `damage_type`
@@ -589,3 +568,125 @@ use sunrise_gameplay_common::game::native_entity_refs_common::{
 };
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+
+fn saved_invulnerability_in(
+    raw: &std::collections::HashMap<u32, sunrise_core::nbt::Tag>,
+    id: u32,
+) -> (bool, i32) {
+    use sunrise_core::nbt::Tag;
+    match raw.get(&id) {
+        Some(Tag::Compound(map)) => (
+            matches!(map.get_str("Invulnerable"), Some(Tag::Byte(1))),
+            match map.get_str("invulnerable_time") {
+                Some(Tag::Int(ticks)) => *ticks,
+                _ => 0,
+            },
+        ),
+        _ => (false, 0),
+    }
+}
+
+fn tick_saved_invulnerable_time_in(
+    raw: &mut std::collections::HashMap<u32, sunrise_core::nbt::Tag>,
+    id: u32,
+) {
+    use sunrise_core::nbt::Tag;
+    if raw.is_empty() {
+        return;
+    }
+    if let Some(Tag::Compound(map)) = raw.get_mut(&id)
+        && let Some(Tag::Int(ticks)) = map.get_str_mut("invulnerable_time")
+        && *ticks > 0
+    {
+        *ticks -= 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{saved_invulnerability_in, tick_saved_invulnerable_time_in};
+    use std::collections::HashMap;
+    use sunrise_core::nbt::{Compound, JavaString, Tag};
+
+    fn oracle_saved_invulnerability(raw: &HashMap<u32, Tag>, id: u32) -> (bool, i32) {
+        let inv_key = JavaString::from("Invulnerable");
+        let time_key = JavaString::from("invulnerable_time");
+        match raw.get(&id) {
+            Some(Tag::Compound(map)) => (
+                matches!(map.get(&inv_key), Some(Tag::Byte(1))),
+                match map.get(&time_key) {
+                    Some(Tag::Int(ticks)) => *ticks,
+                    _ => 0,
+                },
+            ),
+            _ => (false, 0),
+        }
+    }
+
+    #[test]
+    fn saved_invulnerability_and_tick_allocate_nothing_after_warmup() {
+        let mut raw = HashMap::new();
+        assert_eq!(saved_invulnerability_in(&raw, 1), (false, 0));
+        tick_saved_invulnerable_time_in(&mut raw, 1);
+
+        let mut c1 = Compound::new();
+        c1.insert(JavaString::from("BB"), Tag::Int(1));
+        c1.insert(JavaString::from("Aa"), Tag::Int(2));
+        c1.insert(JavaString::from("Invulnerable"), Tag::Byte(1));
+        c1.insert(JavaString::from("invulnerable_time"), Tag::Int(4));
+        raw.insert(1, Tag::Compound(c1));
+
+        let mut c2 = Compound::new();
+        c2.insert(JavaString::from("Invulnerable"), Tag::Byte(0));
+        c2.insert(JavaString::from("invulnerable_time"), Tag::Int(0));
+        raw.insert(2, Tag::Compound(c2));
+
+        let mut c3 = Compound::new();
+        c3.insert(JavaString::from("invulnerable_time"), Tag::Int(-3));
+        raw.insert(3, Tag::Compound(c3));
+
+        let mut c4 = Compound::new();
+        c4.insert(JavaString::from("invulnerable_time"), Tag::Short(5));
+        raw.insert(4, Tag::Compound(c4));
+
+        for id in [1, 2, 3, 4, 99] {
+            assert_eq!(
+                saved_invulnerability_in(&raw, id),
+                oracle_saved_invulnerability(&raw, id)
+            );
+        }
+
+        // Warm up the per-thread UTF-16 lookup buffer once before measuring.
+        let _ = saved_invulnerability_in(&raw, 1);
+        tick_saved_invulnerable_time_in(&mut raw, 1);
+        assert_eq!(saved_invulnerability_in(&raw, 1), (true, 3));
+
+        let (read_val, read_allocs) =
+            sunrise_threads::allocation_count::measure(|| saved_invulnerability_in(&raw, 1));
+        assert_eq!(read_val, (true, 3));
+        assert_eq!(read_allocs, 0);
+
+        let ((), tick_allocs) = sunrise_threads::allocation_count::measure(|| {
+            tick_saved_invulnerable_time_in(&mut raw, 1)
+        });
+        assert_eq!(tick_allocs, 0);
+        assert_eq!(saved_invulnerability_in(&raw, 1), (true, 2));
+
+        // Zero, negative, non-Int, and missing entries are untouched and allocate nothing.
+        for id in [2, 3, 4, 99] {
+            let before = saved_invulnerability_in(&raw, id);
+            let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
+                tick_saved_invulnerable_time_in(&mut raw, id)
+            });
+            assert_eq!(allocs, 0);
+            assert_eq!(saved_invulnerability_in(&raw, id), before);
+        }
+
+        // In-place decrement preserves the compound's Java traversal order.
+        let Some(Tag::Compound(map)) = raw.get(&1) else {
+            panic!("compound")
+        };
+        let keys: Vec<String> = map.keys().map(|k| k.to_string().unwrap()).collect();
+        assert_eq!(keys, ["BB", "Aa", "Invulnerable", "invulnerable_time"]);
+    }
+}

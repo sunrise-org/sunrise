@@ -202,6 +202,8 @@ pub struct BlockEntities {
     /// Push-invalidated capability listeners notified whenever a block entity at `pos` is
     /// inserted (with new identity), removed, replaced, or cleared.
     capability_listeners: sunrise_mod_runtime::capability_generations::CapabilityListeners,
+    container_count: usize,
+    container_count_dirty: bool,
 }
 
 /// Split borrows used by a resident editor and its lazy before-image.
@@ -814,6 +816,18 @@ impl BlockEntities {
     pub fn get(&self, pos: &Pos) -> Option<&BlockEntity> {
         self.map.get(pos)
     }
+    /// Whether any resident block entity is a container or mod block entity.
+    pub fn has_container_candidates(&mut self) -> bool {
+        if self.container_count_dirty {
+            self.container_count = self.map.values().filter(|e| is_container_entity(e)).count();
+            self.container_count_dirty = false;
+        }
+        debug_assert_eq!(
+            self.container_count,
+            self.map.values().filter(|e| is_container_entity(e)).count()
+        );
+        self.container_count > 0
+    }
     pub fn get_mut(&mut self, pos: &Pos) -> Option<&mut BlockEntity> {
         self.get_mut_if(pos, |_| true)
     }
@@ -826,15 +840,18 @@ impl BlockEntities {
         if !accepts(self.map.get(pos)?) {
             return None;
         }
+        self.container_count_dirty = true;
         self.wake_at(pos);
         self.wake_below(pos);
         self.map.get_mut(pos)
     }
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Pos, &mut BlockEntity)> {
+        self.container_count_dirty = true;
         self.clear_asleep();
         self.map.iter_mut()
     }
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut BlockEntity> {
+        self.container_count_dirty = true;
         self.clear_asleep();
         self.map.values_mut()
     }
@@ -943,10 +960,19 @@ impl BlockEntities {
         }
         self.replace_taken(pos);
         let new_box = shows_box(&entity);
+        let new_is_container = is_container_entity(&entity);
         self.note_sign_editor(pos, &entity);
         self.wake_at(&pos);
         self.wake_below(&pos);
         let old = self.map.insert(pos, entity);
+        if !self.container_count_dirty {
+            if old.as_ref().is_some_and(is_container_entity) {
+                self.container_count -= 1;
+            }
+            if new_is_container {
+                self.container_count += 1;
+            }
+        }
         list(&mut self.columns, pos);
         if self.on_load_enabled && new_identity && new_is_mod {
             self.on_load.push_back((pos, self.generations[&pos]));
@@ -977,6 +1003,7 @@ impl BlockEntities {
         pos: Pos,
         make: impl FnOnce() -> BlockEntity,
     ) -> &mut BlockEntity {
+        self.container_count_dirty = true;
         let absent = !self.map.contains_key(&pos);
         if absent {
             self.replace_taken(pos);
@@ -1009,6 +1036,9 @@ impl BlockEntities {
         self.wake_at(pos);
         self.cancel(pos);
         let removed = self.map.remove(pos);
+        if !self.container_count_dirty && removed.as_ref().is_some_and(is_container_entity) {
+            self.container_count -= 1;
+        }
         unlist(&mut self.mods, *pos);
         unlist(&mut self.columns, *pos);
         self.boxes.remove(pos);
@@ -1020,6 +1050,9 @@ impl BlockEntities {
     pub fn take(&mut self, pos: &Pos) -> Option<(BlockEntityLease, BlockEntity)> {
         self.wake_at(pos);
         let entity = self.map.remove(pos)?;
+        if !self.container_count_dirty && is_container_entity(&entity) {
+            self.container_count -= 1;
+        }
         let token = next_token();
         let kind = match &entity {
             BlockEntity::Mod(entity) => TakenType::Mod(entity.kind()),
@@ -1099,10 +1132,17 @@ impl BlockEntities {
         }
         self.note_box(pos, Some(&entity));
         self.note_sign_editor(pos, &entity);
-        if self.map.insert(pos, entity).is_none()
-            && !self.live.contains_key(&pos)
-            && !self.pending.contains_key(&pos)
-        {
+        let new_is_container = is_container_entity(&entity);
+        let old = self.map.insert(pos, entity);
+        if !self.container_count_dirty {
+            if old.as_ref().is_some_and(is_container_entity) {
+                self.container_count -= 1;
+            }
+            if new_is_container {
+                self.container_count += 1;
+            }
+        }
+        if old.is_none() && !self.live.contains_key(&pos) && !self.pending.contains_key(&pos) {
             self.add(pos);
         }
         true
@@ -1160,7 +1200,10 @@ impl BlockEntities {
         self.column_unload_entries += listed.len() as u64;
         let doomed: Vec<Pos> = listed.iter().filter(|p| gone(p)).copied().collect();
         for pos in doomed {
-            if self.map.remove(&pos).is_some() {
+            if let Some(removed) = self.map.remove(&pos) {
+                if !self.container_count_dirty && is_container_entity(&removed) {
+                    self.container_count -= 1;
+                }
                 self.unloaded(pos);
             } else {
                 // Taken out: its lease goes, as `retire_taken` drops it.
@@ -1177,6 +1220,9 @@ impl BlockEntities {
     /// Removes the block entities `keep` refuses, and their slots
     /// (`clearAllBlockEntities` of unloaded chunks).
     pub fn retain(&mut self, mut keep: impl FnMut(&Pos, &mut BlockEntity) -> bool) {
+        if !self.map.is_empty() {
+            self.container_count_dirty = true;
+        }
         self.clear_asleep();
         let mut gone = Vec::new();
         self.map.retain(|p, e| {
@@ -1233,6 +1279,8 @@ impl BlockEntities {
         self.client_snapshots.clear();
         self.capability_listeners.invalidate_all();
         self.freed = false;
+        self.container_count = 0;
+        self.container_count_dirty = false;
     }
     /// Invalidates every capability listener in this level (level close and world reset).
     pub fn invalidate_capability_listeners(&mut self) {
@@ -1263,9 +1311,18 @@ impl BlockEntities {
             self.new_generation(p);
             self.wake_at(&p);
             let new_is_mod = matches!(e, BlockEntity::Mod(_));
+            let new_is_container = is_container_entity(&e);
             self.note_box(p, Some(&e));
             self.note_sign_editor(p, &e);
             let old = self.map.insert(p, e);
+            if !self.container_count_dirty {
+                if old.as_ref().is_some_and(is_container_entity) {
+                    self.container_count -= 1;
+                }
+                if new_is_container {
+                    self.container_count += 1;
+                }
+            }
             list(&mut self.columns, p);
             if old.is_some() {
                 self.replaced.insert(p);
@@ -2036,6 +2093,133 @@ mod tests {
             "bulk edit_blocks must leave untouched position valid"
         );
     }
+
+    #[test]
+    fn container_candidates_summary_matches_full_scan_across_all_mutations_and_loans() {
+        let sign = || BlockEntity::Sign(crate::signs_data::SignData::default());
+        let mod_be = || {
+            BlockEntity::Mod(Box::new(crate::chunk::block_entity::ModBlockEntity::new(
+                "test:container".into(),
+                Default::default(),
+            )))
+        };
+        let check = |b: &mut BlockEntities, label: &str| {
+            let expected = b.iter().any(|(_, e)| is_container_entity(e));
+            assert_eq!(b.has_container_candidates(), expected, "{label}");
+        };
+
+        let mut b = level();
+        let (p, q, r) = ((1, 64, 1), (2, 64, 1), (17, 64, 1));
+        check(&mut b, "empty");
+
+        b.insert(p, sign());
+        check(&mut b, "insert sign");
+        b.set_sign_editor(p, Some(7));
+        check(&mut b, "set_sign_editor subfield loan");
+        b.insert(q, BlockEntity::Chest(Vec::new()));
+        check(&mut b, "insert 0-slot chest");
+        b.replace(q, BlockEntity::Chest(vec![None; 1]));
+        check(&mut b, "replace with non-5-slot container");
+        b.replace(q, sign());
+        check(&mut b, "replace container with sign");
+
+        // get_mut_if rejected keeps summary clean and exact; accepted dirties before loan.
+        assert!(b.get_mut_if(&p, |_| false).is_none());
+        check(&mut b, "get_mut_if rejected");
+        if let Some(slot) = b.get_mut_if(&p, |e| matches!(e, BlockEntity::Sign(_))) {
+            *slot = BlockEntity::Chest(vec![None; 2]);
+        }
+        check(&mut b, "get_mut_if accepted sign->chest");
+
+        if let Some(BlockEntity::Chest(slots)) = b.get_mut(&p) {
+            slots.clear();
+        }
+        check(&mut b, "get_mut emptied chest slots");
+
+        for (_, entity) in b.iter_mut() {
+            if let BlockEntity::Chest(slots) = entity {
+                slots.push(None);
+            }
+        }
+        check(&mut b, "iter_mut refilled chest slots");
+
+        for entity in b.values_mut() {
+            *entity = sign();
+        }
+        check(&mut b, "values_mut turned all into signs");
+
+        *b.get_or_insert_with(r, sign) = hopper();
+        check(&mut b, "get_or_insert_with absent mutated into hopper");
+        *b.get_or_insert_with(r, sign) = sign();
+        check(&mut b, "get_or_insert_with present mutated into sign");
+
+        // retain: mutate a kept row into a container while dropping another row.
+        b.retain(|pos, entity| {
+            if *pos == p {
+                *entity = BlockEntity::Chest(vec![None; 1]);
+                true
+            } else {
+                *pos != q
+            }
+        });
+        check(&mut b, "retain kept sign->chest");
+
+        // retain: mutate a kept chest from 1 slot to 0 slots.
+        b.retain(|pos, entity| {
+            if *pos == p
+                && let BlockEntity::Chest(slots) = entity
+            {
+                slots.clear();
+            }
+            true
+        });
+        check(&mut b, "retain kept chest 1->0 slots");
+
+        // retain: panic after mutating a kept row still leaves summary dirty and exact.
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            b.retain(|pos, entity| {
+                if *pos == p {
+                    *entity = hopper();
+                    panic!("retain unwind after mutation");
+                }
+                true
+            });
+        }));
+        assert!(panicked.is_err());
+        check(&mut b, "retain unwind after mutation");
+
+        let (lease, taken) = b.take(&p).unwrap();
+        check(&mut b, "take hopper");
+        assert!(b.put(lease, taken));
+        check(&mut b, "put hopper back");
+
+        b.insert(p, mod_be());
+        check(&mut b, "insert mod block entity");
+        let generation = b.generation(&p).unwrap();
+        assert!(b.loan_mod_entity(p, generation).is_some());
+        check(&mut b, "loan_mod_entity subfield loan");
+        let (mod_lease, mod_taken) = b.take(&p).unwrap();
+        check(&mut b, "take mod block entity");
+        assert!(b.put(mod_lease, mod_taken));
+        check(&mut b, "put mod block entity back");
+
+        b.remove(&p);
+        check(&mut b, "remove mod block entity");
+
+        b.load_chunk(vec![(r, hopper()), (q, sign())]);
+        check(&mut b, "load_chunk with hopper and sign");
+        b.unload_column_where((1, 0), |pos| *pos == r);
+        check(&mut b, "unload_column_where hopper");
+
+        b.insert(p, hopper());
+        check(&mut b, "insert hopper before clear");
+        b.clear();
+        check(&mut b, "clear");
+    }
+}
+
+fn is_container_entity(entity: &BlockEntity) -> bool {
+    matches!(entity, BlockEntity::Mod(_)) || !entity.slots().is_empty()
 }
 
 #[cfg(test)]

@@ -160,8 +160,14 @@ impl Compound {
     pub fn get(&self, key: &JavaString) -> Option<&Tag> {
         self.0.as_deref()?.get(key)
     }
+    pub fn get_str(&self, key: &str) -> Option<&Tag> {
+        with_key(key, |k| self.get(k))
+    }
     pub fn get_mut(&mut self, key: &JavaString) -> Option<&mut Tag> {
         self.0.as_deref_mut()?.get_mut(key)
+    }
+    pub fn get_str_mut(&mut self, key: &str) -> Option<&mut Tag> {
+        with_key(key, |k| self.get_mut(k))
     }
     pub fn contains_key(&self, key: &JavaString) -> bool {
         self.get(key).is_some()
@@ -173,6 +179,9 @@ impl Compound {
     }
     pub fn remove(&mut self, key: &JavaString) -> Option<Tag> {
         self.0.as_deref_mut()?.remove(key)
+    }
+    pub fn remove_str(&mut self, key: &str) -> Option<Tag> {
+        with_key(key, |k| self.remove(k))
     }
     pub fn clear(&mut self) {
         if let Some(map) = self.0.as_deref_mut() {
@@ -354,13 +363,13 @@ impl Tag {
     }
     pub fn get(&self, key: &str) -> Option<&Tag> {
         match self {
-            Self::Compound(map) => with_key(key, |key| map.get(key)),
+            Self::Compound(map) => map.get_str(key),
             _ => None,
         }
     }
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Tag> {
         match self {
-            Self::Compound(map) => with_key(key, |key| map.get_mut(key)),
+            Self::Compound(map) => map.get_str_mut(key),
             _ => None,
         }
     }
@@ -2567,5 +2576,75 @@ mod tests {
             map.into_iter().collect::<Vec<_>>(),
             [(JavaString::from("Aa"), Tag::Int(15))],
         );
+    }
+
+    #[test]
+    fn compound_get_str_family_matches_java_string_and_non_nesting_with_key() {
+        let mut empty = Compound::new();
+        let mut empty_java = Compound::new();
+        assert_eq!(empty.get_str("missing"), empty_java.get(&"missing".into()));
+        assert_eq!(
+            empty.get_str_mut("missing"),
+            empty_java.get_mut(&"missing".into())
+        );
+        assert_eq!(
+            empty.remove_str("missing"),
+            empty_java.remove(&"missing".into())
+        );
+
+        let inner = Compound::from([("deep".into(), Tag::Int(99))]);
+        let mut by_str = Compound::from([
+            ("".into(), Tag::Byte(1)),
+            ("BB".into(), Tag::Int(10)),
+            ("Aa".into(), Tag::Int(20)),
+            ("🦀".into(), Tag::Short(7)),
+            ("nested".into(), Tag::Compound(inner)),
+        ]);
+        let mut by_java = by_str.clone();
+
+        for key in [
+            "",
+            "BB",
+            "Aa",
+            "🦀",
+            "nested",
+            "absent",
+            "invulnerable_time",
+        ] {
+            assert_eq!(by_str.get_str(key), by_java.get(&key.into()), "key={key}");
+        }
+        assert_eq!(
+            by_str.get_str("nested").and_then(|tag| match tag {
+                Tag::Compound(child) => child.get_str("deep"),
+                _ => None,
+            }),
+            Some(&Tag::Int(99))
+        );
+        if let Some(Tag::Int(v)) = by_str.get_str_mut("BB") {
+            *v = 11;
+        }
+        if let Some(Tag::Int(v)) = by_java.get_mut(&"BB".into()) {
+            *v = 11;
+        }
+        let order = |m: &Compound| {
+            m.iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(&by_str), order(&by_java));
+
+        for key in ["absent", "🦀", "BB"] {
+            assert_eq!(
+                by_str.remove_str(key),
+                by_java.remove(&key.into()),
+                "remove key={key}"
+            );
+            assert_eq!(order(&by_str), order(&by_java));
+        }
+
+        // Nesting with_key directly must panic on BorrowMutError and recover cleanly after unwind.
+        let nested = std::panic::catch_unwind(|| with_key("outer", |_| with_key("inner", |_| ())));
+        assert!(nested.is_err());
+        assert_eq!(by_str.get_str("Aa"), Some(&Tag::Int(20)));
     }
 }

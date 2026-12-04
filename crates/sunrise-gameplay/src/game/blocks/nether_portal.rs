@@ -18,7 +18,7 @@ use sunrise_core::{
     position::BlockPos,
 };
 use sunrise_gameplay_common::game::entity::{Entity as _, entity_lists_of, for_each_entity};
-use sunrise_level::fast_hash::FxHashMap;
+use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_level::world::PendingEntity;
 use sunrise_sim::mobs::{Species, spawn_rules};
 use sunrise_sim::nether_portal::{ENTITY_DELAY, PLAYER_DELAY, PortalState};
@@ -165,6 +165,10 @@ pub struct Portals {
     pub(in crate::game) carried_at: HashMap<u32, Vec3>,
     pub(in crate::game) loaded: bool,
     pub(in crate::game) dirty: bool,
+    pub(in crate::game) present: FxHashSet<u32>,
+    pub(in crate::game) removed_before_portal: FxHashSet<u32>,
+    pub(in crate::game) ids: Vec<(u32, bool, i32)>,
+    pub(in crate::game) leaving: Vec<(u32, BlockPos)>,
 }
 
 pub(in crate::game::server_side) fn rotate_y(v: Vec3, degrees: f32) -> Vec3 {
@@ -844,7 +848,6 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.load_portal_arrivals();
-        let mut leaving: Vec<(u32, BlockPos)> = Vec::new();
         // Positions before the entities move, and (only for an entity in a
         // portal, or cooling down from one, which has a state here) whether it
         // can use one: asking every entity on every tick is not worth it. The
@@ -854,13 +857,36 @@ impl crate::game::ServerGame<'_> {
         if vehicles {
             before.clear();
         }
-        let mut ids: Vec<(u32, bool, i32)> = Vec::new();
         // Portal handling runs only in entity-ticking chunks; retain frozen
         // states while their entities are outside the simulation distance.
         let entity_ticking = self.entity_ticking_area(lp);
         let frozen = self.mobs_below_off_level(lp);
+        if lp.lv.portal_states.entities.is_empty() {
+            for_each_entity!(entity_lists_of!(lp.common), entity => {
+                let can_sweep = entity.sweeps_portals();
+                if entity.is_vehicle() == vehicles
+                    && entity.portal_after_move() == after_move
+                    && can_sweep
+                {
+                    let at = entity.position();
+                    if frozen.contains(&entity.id())
+                        || !entity_ticking(at.x.floor() as i32, at.z.floor() as i32)
+                    {
+                        continue;
+                    }
+                    if entity.portal_from().is_none() {
+                        before.insert(entity.id(), entity.position());
+                    }
+                }
+            });
+            self.server.portals.before = before;
+            return;
+        }
+        let mut ids = std::mem::take(&mut self.server.portals.ids);
+        ids.clear();
+        let mut present = std::mem::take(&mut self.server.portals.present);
+        present.clear();
         let tracked = &lp.lv.portal_states.entities;
-        let mut present = std::collections::HashSet::new();
         for_each_entity!(entity_lists_of!(lp.common), entity => {
             let can_sweep = entity.sweeps_portals();
             let has_portal_state = tracked.contains_key(&entity.id());
@@ -894,19 +920,27 @@ impl crate::game::ServerGame<'_> {
             .portal_states
             .entities
             .retain(|id, _| present.contains(id));
+        present.clear();
+        self.server.portals.present = present;
         // SulfurCube.tickFuse runs before Entity.handlePortal. A cube removed
         // there must neither decrement its cooldown nor travel before its blast.
-        let removed_before_portal: std::collections::HashSet<u32> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|_| !vehicles)
-            .filter(|m| sunrise_sim::mobs::sulfur_cube::removes_before_portal_tick(m))
-            .map(|m| m.core.id)
-            .collect();
-        for (id, allowed, delay) in ids {
+        let mut removed_before_portal =
+            std::mem::take(&mut self.server.portals.removed_before_portal);
+        removed_before_portal.clear();
+        if !vehicles && !ids.is_empty() {
+            removed_before_portal.extend(
+                lp.common
+                    .lv
+                    .entities
+                    .mobs
+                    .iter()
+                    .filter(|m| sunrise_sim::mobs::sulfur_cube::removes_before_portal_tick(m))
+                    .map(|m| m.core.id),
+            );
+        }
+        let mut leaving = std::mem::take(&mut self.server.portals.leaving);
+        leaving.clear();
+        for &(id, allowed, delay) in &ids {
             if removed_before_portal.contains(&id) {
                 continue;
             }
@@ -920,7 +954,11 @@ impl crate::game::ServerGame<'_> {
                 lp.lv.portal_states.entities.remove(&id);
             }
         }
-        for (id, entry) in leaving {
+        ids.clear();
+        self.server.portals.ids = ids;
+        removed_before_portal.clear();
+        self.server.portals.removed_before_portal = removed_before_portal;
+        for (id, entry) in leaving.drain(..) {
             // `Entity.teleportCrossDimension` carries the passengers: a
             // vehicle server players ride takes them along.
             if self.server.lan.as_ref().is_some_and(|host| {
@@ -968,6 +1006,7 @@ impl crate::game::ServerGame<'_> {
                 self.send_through_portal(lp, id, entry);
             }
         }
+        self.server.portals.leaving = leaving;
     }
     /// `Entity.load`: the saved `PortalCooldown` (an entity that just came
     /// through stands in its exit portal for 300 ticks without going back).

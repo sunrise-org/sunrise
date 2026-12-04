@@ -9,7 +9,30 @@ use sunrise_core::{
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::passengers_common::{Riders, player_box_top};
+use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_sim::mobs::{Species, riders};
+
+/// Reusable lookup sets and maps for [`ServerGame::sync_riders`].
+#[derive(Default)]
+pub(in crate::game) struct SyncRidersScratch {
+    boats: FxHashSet<u32>,
+    carts: FxHashSet<u32>,
+    cushions: FxHashSet<u32>,
+    tnts: FxHashSet<u32>,
+    index: FxHashMap<u32, usize>,
+    riding: FxHashMap<u32, (i64, u32)>,
+}
+
+impl SyncRidersScratch {
+    fn clear(&mut self) {
+        self.boats.clear();
+        self.carts.clear();
+        self.cushions.clear();
+        self.tnts.clear();
+        self.index.clear();
+        self.riding.clear();
+    }
+}
 
 /// The seconds a skeleton horse trap waits for a player: 15 minutes.
 pub(in crate::game) const TRAP_LIFETIME: i32 = 18000;
@@ -192,49 +215,46 @@ impl ServerGame<'_> {
                 m.extra.boarding_cooldown -= 1;
             }
         }
-        let boats: std::collections::HashSet<u32> = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .map(|b| b.core.id)
-            .collect();
-        let carts: std::collections::HashSet<u32> = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .map(|c| c.core.id)
-            .collect();
-        let cushions: std::collections::HashSet<u32> = lp
-            .common
-            .lv
-            .entities
-            .cushions
-            .iter()
-            .map(|c| c.id)
-            .collect();
-        let tnts: std::collections::HashSet<u32> = lp
-            .common
-            .lv
-            .entities
-            .tnts
-            .iter()
-            .map(|t| t.core.id)
-            .filter(|&id| id != 0)
-            .collect();
-        let index: HashMap<u32, usize> = lp
+        let any_mob_riding = lp
             .common
             .lv
             .entities
             .mobs
             .iter()
-            .enumerate()
-            .map(|(i, m)| (m.core.id, i))
-            .collect();
-        let mut riding: HashMap<u32, (i64, u32)> = HashMap::new();
+            .any(|m| m.extra.mount.is_some() || m.extra.rider.is_some());
+        if !any_mob_riding {
+            self.position_riders(lp);
+            return;
+        }
+        let mut scratch = std::mem::take(&mut self.server.sync_riders_scratch);
+        scratch.clear();
+        scratch
+            .boats
+            .extend(lp.common.lv.entities.boats.iter().map(|b| b.core.id));
+        scratch
+            .carts
+            .extend(lp.common.lv.entities.carts.iter().map(|c| c.core.id));
+        scratch
+            .cushions
+            .extend(lp.common.lv.entities.cushions.iter().map(|c| c.id));
+        scratch.tnts.extend(
+            lp.common
+                .lv
+                .entities
+                .tnts
+                .iter()
+                .map(|t| t.core.id)
+                .filter(|&id| id != 0),
+        );
+        scratch.index.extend(
+            lp.common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .enumerate()
+                .map(|(i, m)| (m.core.id, i)),
+        );
         for i in 0..lp.common.lv.entities.mobs.len() {
             let Some(v) = lp.common.lv.entities.mobs[i].extra.mount else {
                 continue;
@@ -242,12 +262,13 @@ impl ServerGame<'_> {
             // Not a text display: a server's display mounts come through
             // `remote_set_passengers`, which seats them in `position_riders`.
             let valid = !lp.common.lv.entities.mobs[i].removed
-                && (boats.contains(&v)
-                    || carts.contains(&v)
-                    || tnts.contains(&v)
-                    || cushions.contains(&v)
+                && (scratch.boats.contains(&v)
+                    || scratch.carts.contains(&v)
+                    || scratch.tnts.contains(&v)
+                    || scratch.cushions.contains(&v)
                     || self.seat(lp, v).is_some()
-                    || index
+                    || scratch
+                        .index
                         .get(&v)
                         .is_some_and(|&j| !lp.common.lv.entities.mobs[j].removed)
                     || self.player_vehicle(lp, v).is_some());
@@ -256,7 +277,8 @@ impl ServerGame<'_> {
                     lp.common.lv.entities.mobs[i].extra.vehicle_order,
                     lp.common.lv.entities.mobs[i].core.id,
                 );
-                riding
+                scratch
+                    .riding
                     .entry(v)
                     .and_modify(|first| *first = (*first).min(place))
                     .or_insert(place);
@@ -267,8 +289,10 @@ impl ServerGame<'_> {
             }
         }
         for m in &mut lp.common.lv.entities.mobs {
-            m.extra.rider = riding.get(&m.core.id).map(|&(_, id)| id);
+            m.extra.rider = scratch.riding.get(&m.core.id).map(|&(_, id)| id);
         }
+        scratch.clear();
+        self.server.sync_riders_scratch = scratch;
         self.position_riders(lp);
     }
     pub(in crate::game::server_side) fn sync_retained_riders(

@@ -64,8 +64,14 @@ pub struct SculkState {
     /// The vehicle each rider had last tick and where it stood.
     pub(in crate::game) mounts: FxHashMap<Who, (u32, [f64; 3])>,
     pub damaged: FxHashMap<u32, i64>,
-    /// Set while the mobs' events are posted (`tick_mob_sculk_events`).
-    pub(in crate::game) mob_slots: Option<MobSlots>,
+    /// Published mob slot lookup while `tick_mob_sculk_events` runs.
+    pub(in crate::game) active: Option<MobSlots>,
+    /// Recyclable buffers for `active`, kept separate from the published scope.
+    pub(in crate::game) pool: MobSlots,
+    pub(in crate::game) present_scratch: FxHashSet<u32>,
+    pub(in crate::game) ore_items_scratch: Vec<[f64; 3]>,
+    pub(in crate::game) mob_snapshot_scratch: Vec<MobSculkSnapshot>,
+    pub(in crate::game) standing_scratch: Vec<(Who, [f64; 3])>,
     /// Who causes the block changes being processed (the player's actions).
     pub actor: Option<Who>,
     pub(in crate::game) ticks: u32,
@@ -86,8 +92,23 @@ pub(in crate::game) fn dist_sqr_f(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]) * (a[i] - b[i])).sum()
 }
 
+/// Snapshot of one alive mob for `tick_mob_sculk_events`.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct MobSculkSnapshot {
+    id: u32,
+    at: [f64; 3],
+    on_ground: bool,
+    in_water: bool,
+    species: Species,
+    damaged: Option<i64>,
+    vehicle: Option<u32>,
+    age: u32,
+    resting: bool,
+}
+
 /// Where each mob is in `Game::mobs` while the mobs' events are posted, for
 /// the thousands of lookups by id they make, and whether any mob listens.
+#[derive(Default)]
 pub(in crate::game) struct MobSlots {
     /// The first slot of each id, as a scan would find.
     pub(in crate::game) by_id: FxHashMap<u32, usize>,
@@ -95,6 +116,14 @@ pub(in crate::game) struct MobSlots {
     pub(in crate::game) listeners: Vec<(usize, u32)>,
     /// `Game::next_entity` when they were taken: unchanged, no mob joined.
     pub(in crate::game) next_entity: u32,
+}
+
+impl MobSlots {
+    fn clear(&mut self) {
+        self.by_id.clear();
+        self.listeners.clear();
+        self.next_entity = 0;
+    }
 }
 
 impl SculkState {
@@ -108,7 +137,12 @@ impl SculkState {
         let falling_items = Default::default();
         let mounts = Default::default();
         let damaged = Default::default();
-        let mob_slots = Default::default();
+        let active = Default::default();
+        let pool = Default::default();
+        let present_scratch = Default::default();
+        let ore_items_scratch = Default::default();
+        let mob_snapshot_scratch = Default::default();
+        let standing_scratch = Default::default();
         let actor = Default::default();
         let ticks = Default::default();
         let tracker_loaded = Default::default();
@@ -122,7 +156,12 @@ impl SculkState {
                 falling_items,
                 mounts,
                 damaged,
-                mob_slots,
+                active,
+                pool,
+                present_scratch,
+                ore_items_scratch,
+                mob_snapshot_scratch,
+                standing_scratch,
                 actor,
                 ticks,
                 tracker_loaded,
@@ -150,6 +189,9 @@ pub(in crate::game::server_side) fn index_cell(key: (i32, i32, i32)) -> (i32, i3
     (key.0 >> 5, key.1 >> 5, key.2 >> 5)
 }
 impl Index {
+    pub(in crate::game::server_side) fn is_empty(&self) -> bool {
+        self.set.is_empty()
+    }
     pub(in crate::game::server_side) fn insert(&mut self, key: (i32, i32, i32)) {
         if self.set.insert(key) {
             self.order.push(key);
@@ -535,7 +577,7 @@ impl crate::game::ServerGame<'_> {
         let near = lp.lv.sculk.index.within(at, radius);
         // The wardens and allays that may hear it, in the mobs' order, while
         // the slots taken for the mobs' events hold; else every mob is asked.
-        let mobs = self.server.sculk.mob_slots.as_ref().and_then(|s| {
+        let mobs = self.server.sculk.active.as_ref().and_then(|s| {
             let mut near = Vec::new();
             for &(i, id) in &s.listeners {
                 let mob = lp.common.lv.entities.mobs.get(i)?;
@@ -625,174 +667,189 @@ impl crate::game::ServerGame<'_> {
         self.tick_player_sculk_events(lp);
         self.tick_mob_sculk_events(lp);
         if !self.server.sculk.falling_items.is_empty() {
-            let present: std::collections::HashSet<u32> = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .map(|item| item.core.id)
-                .collect();
+            let mut present = std::mem::take(&mut self.server.sculk.present_scratch);
+            present.clear();
+            present.extend(
+                lp.common
+                    .lv
+                    .entities
+                    .dropped
+                    .iter()
+                    .map(|item| item.core.id),
+            );
             self.server
                 .sculk
                 .falling_items
                 .retain(|id| present.contains(id));
+            present.clear();
+            self.server.sculk.present_scratch = present;
         }
         // Dropped items are entities too: Entity.applyEffectsFromBlocks, from
         // ItemEntity.tick, so only for the items in entity-ticking chunks.
         let ticking = self.entity_ticking_area(lp);
-        let items: Vec<[f64; 3]> = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .filter(|i| {
-                i.ground.on_ground
-                    && ticking(
-                        i.core.position.x.floor() as i32,
-                        i.core.position.z.floor() as i32,
-                    )
-            })
-            .map(|i| [i.core.position.x, i.core.position.y, i.core.position.z])
-            .collect();
-        for at in items {
+        let mut items = std::mem::take(&mut self.server.sculk.ore_items_scratch);
+        items.clear();
+        items.extend(
+            lp.common
+                .lv
+                .entities
+                .dropped
+                .iter()
+                .filter(|i| {
+                    i.ground.on_ground
+                        && ticking(
+                            i.core.position.x.floor() as i32,
+                            i.core.position.z.floor() as i32,
+                        )
+                })
+                .map(|i| [i.core.position.x, i.core.position.y, i.core.position.z]),
+        );
+        for &at in &items {
             self.step_on_redstone_ore(lp, at, false);
+        }
+        items.clear();
+        self.server.sculk.ore_items_scratch = items;
+    }
+    pub(in crate::game::server_side) fn with_mob_sculk_slots<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        body: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> R {
+        let prev_active = self.server.sculk.active.take();
+        let mut slots = std::mem::take(&mut self.server.sculk.pool);
+        slots.clear();
+        for (i, m) in lp.common.lv.entities.mobs.iter().enumerate() {
+            slots.by_id.entry(m.core.id).or_insert(i);
+            if matches!(m.species(), Species::Warden | Species::Allay) {
+                slots.listeners.push((i, m.core.id));
+            }
+        }
+        slots.next_entity = self.server.next_entity;
+        self.server.sculk.active = Some(slots);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(self, lp)));
+        if let Some(mut finished) = self.server.sculk.active.take() {
+            finished.clear();
+            self.server.sculk.pool = finished;
+        }
+        self.server.sculk.active = prev_active;
+        match result {
+            Ok(out) => out,
+            Err(payload) => std::panic::resume_unwind(payload),
         }
     }
     pub fn tick_mob_sculk_events(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let snapshot: Vec<(
-            u32,
-            [f64; 3],
-            bool,
-            bool,
-            Species,
-            Option<i64>,
-            Option<u32>,
-            u32,
-            bool,
-        )> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|m| m.alive())
-            .map(|m| {
-                (
-                    m.core.id,
-                    [m.core.position.x, m.core.position.y, m.core.position.z],
-                    m.ground.on_ground,
-                    m.fluids.in_water,
-                    m.species(),
-                    m.last_damage.map(|(_, t)| t),
-                    m.extra.mount,
-                    m.age,
-                    m.species() == Species::Bat && sunrise_sim::mobs::bat::resting(m),
-                )
-            })
-            .collect();
-        let mut by_id = FxHashMap::default();
-        for (i, m) in lp.common.lv.entities.mobs.iter().enumerate() {
-            by_id.entry(m.core.id).or_insert(i);
-        }
-        let listeners = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| matches!(m.species(), Species::Warden | Species::Allay))
-            .map(|(i, m)| (i, m.core.id))
-            .collect();
-        self.server.sculk.mob_slots = Some(MobSlots {
-            by_id,
-            listeners,
-            next_entity: self.server.next_entity,
-        });
-        // Steps, landings, splashes, flaps and stepping on redstone ore come
-        // from the mob's own tick (Entity.move, LivingEntity.aiStep's
-        // applyEffectsFromBlocks), which ServerLevel.tick runs only in
-        // entity-ticking chunks: for the mobs `tick_creature_entities` ticked,
-        // and those standing in that area (the sculk fixture posts before the
-        // mobs tick). Damage and mounting are raised by `hurt` and
-        // `startRiding`, ticking or not.
-        let ticking = self.entity_ticking_area(lp);
-        for (id, at, on_ground, in_water, species, damaged, vehicle, age, resting) in snapshot {
-            let ticked = self.common.creatures.ticked.contains(&id)
-                || ticking(at[0].floor() as i32, at[2].floor() as i32);
-            if on_ground && ticked {
-                self.step_on_redstone_ore(lp, at, false);
-            }
-            // A mob first seen already riding raised its event when it spawned.
-            let seen = self
-                .mob_slot(lp, id)
-                .is_some_and(|i| lp.common.lv.entities.mobs[i].movement_emission.is_some());
-            self.mount_events(lp, Who::Mob(id), vehicle, seen);
-            let emits = !matches!(species, Species::Shulker);
-            if emits && !ticked {
-                // Where it is now, without a move: a mob put elsewhere while
-                // it did not tick (a command) walked nowhere.
-                if let Some(slot) = self.motion_steps_mut(lp, Who::Mob(id)) {
-                    let entry = slot.get_or_insert(Steps {
-                        move_dist: 0.0,
-                        next_step: 1.0,
-                        last: at,
+        let mut snapshot = std::mem::take(&mut self.server.sculk.mob_snapshot_scratch);
+        snapshot.clear();
+        snapshot.extend(
+            lp.common
+                .lv
+                .entities
+                .mobs
+                .iter()
+                .filter(|m| m.alive())
+                .map(|m| MobSculkSnapshot {
+                    id: m.core.id,
+                    at: [m.core.position.x, m.core.position.y, m.core.position.z],
+                    on_ground: m.ground.on_ground,
+                    in_water: m.fluids.in_water,
+                    species: m.species(),
+                    damaged: m.last_damage.map(|(_, t)| t),
+                    vehicle: m.extra.mount,
+                    age: m.age,
+                    resting: m.species() == Species::Bat && sunrise_sim::mobs::bat::resting(m),
+                }),
+        );
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.with_mob_sculk_slots(lp, |game, lp| {
+                // Tick-scoped mob motion and ore checks only apply to ticking mobs.
+                let ticking = game.entity_ticking_area(lp);
+                for entry in &snapshot {
+                    let MobSculkSnapshot {
+                        id,
+                        at,
                         on_ground,
                         in_water,
-                    });
-                    entry.last = at;
-                    entry.on_ground = on_ground;
-                    entry.in_water = in_water;
-                }
-            } else if emits {
-                let warden = species == Species::Warden;
-                self.entity_motion_events(
-                    lp,
-                    Who::Mob(id),
-                    at,
-                    on_ground,
-                    in_water,
-                    false,
-                    false,
-                    warden,
-                );
-                // Entity.processFlappingMovement: what flaps this move flaps
-                // over air only (the mob's own `MobEvent::GameEvent` is not
-                // read here).
-                if flaps(species, resting, on_ground, age) {
-                    let below = lp.common.lv.world.block(
-                        at[0].floor() as i32,
-                        (at[1] - 1.0e-5).floor() as i32,
-                        at[2].floor() as i32,
-                    );
-                    if self.common.res.facts().is_air(below) {
-                        self.post_entity_event(lp, "minecraft:flap", Who::Mob(id));
+                        species,
+                        damaged,
+                        vehicle,
+                        age,
+                        resting,
+                    } = *entry;
+                    let ticked = game.common.creatures.ticked.contains(&id)
+                        || ticking(at[0].floor() as i32, at[2].floor() as i32);
+                    if on_ground && ticked {
+                        game.step_on_redstone_ore(lp, at, false);
+                    }
+                    // A mob first seen already riding raised its event when it spawned.
+                    let seen = game
+                        .mob_slot(lp, id)
+                        .is_some_and(|i| lp.common.lv.entities.mobs[i].movement_emission.is_some());
+                    game.mount_events(lp, Who::Mob(id), vehicle, seen);
+                    let emits = !matches!(species, Species::Shulker);
+                    if emits && !ticked {
+                        // Track non-ticking mob placement without emitting walk steps.
+                        if let Some(slot) = game.motion_steps_mut(lp, Who::Mob(id)) {
+                            let entry = slot.get_or_insert(Steps {
+                                move_dist: 0.0,
+                                next_step: 1.0,
+                                last: at,
+                                on_ground,
+                                in_water,
+                            });
+                            entry.last = at;
+                            entry.on_ground = on_ground;
+                            entry.in_water = in_water;
+                        }
+                    } else if emits {
+                        let warden = species == Species::Warden;
+                        game.entity_motion_events(
+                            lp,
+                            Who::Mob(id),
+                            at,
+                            on_ground,
+                            in_water,
+                            false,
+                            false,
+                            warden,
+                        );
+                        // Flapping mobs emit flap events only when above air.
+                        if flaps(species, resting, on_ground, age) {
+                            let below = lp.common.lv.world.block(
+                                at[0].floor() as i32,
+                                (at[1] - 1.0e-5).floor() as i32,
+                                at[2].floor() as i32,
+                            );
+                            if game.common.res.facts().is_air(below) {
+                                game.post_entity_event(lp, "minecraft:flap", Who::Mob(id));
+                            }
+                        }
+                    }
+                    if let Some(t) = damaged
+                        && game.server.sculk.damaged.get(&id) != Some(&t)
+                    {
+                        game.server.sculk.damaged.insert(id, t);
+                        game.post_entity_event(lp, "minecraft:entity_damage", Who::Mob(id));
                     }
                 }
-            }
-            if let Some(t) = damaged
-                && self.server.sculk.damaged.get(&id) != Some(&t)
-            {
-                self.server.sculk.damaged.insert(id, t);
-                self.post_entity_event(lp, "minecraft:entity_damage", Who::Mob(id));
-            }
+            });
+        }));
+        snapshot.clear();
+        self.server.sculk.mob_snapshot_scratch = snapshot;
+        if let Err(payload) = result {
+            std::panic::resume_unwind(payload);
         }
-        self.server.sculk.mob_slots = None;
-        let alive: FxHashSet<u32> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .map(|m| m.core.id)
-            .collect();
-        self.server.sculk.damaged.retain(|id, _| alive.contains(id));
-        self.server.sculk.mounts.retain(|who, _| match who {
-            Who::Player => false,
-            Who::Mob(id) => alive.contains(id),
-        });
+        if !self.server.sculk.damaged.is_empty() || !self.server.sculk.mounts.is_empty() {
+            let mut alive = std::mem::take(&mut self.server.sculk.present_scratch);
+            alive.clear();
+            alive.extend(lp.common.lv.entities.mobs.iter().map(|m| m.core.id));
+            self.server.sculk.damaged.retain(|id, _| alive.contains(id));
+            self.server.sculk.mounts.retain(|who, _| match who {
+                Who::Player => false,
+                Who::Mob(id) => alive.contains(id),
+            });
+            alive.clear();
+            self.server.sculk.present_scratch = alive;
+        }
     }
     /// Entity.move emits on the authoritative server too, for each ServerPlayer.
     pub(in crate::game) fn tick_player_sculk_events(
@@ -1393,7 +1450,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<usize> {
-        if let Some(slots) = &self.server.sculk.mob_slots
+        if let Some(slots) = &self.server.sculk.active
             && let Some(&i) = slots.by_id.get(&id)
             && lp
                 .common
@@ -2038,17 +2095,37 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
+        if lp.lv.sculk.index.is_empty() {
+            return;
+        }
         self.sculk_step_on_player(lp);
-        let mut standing: Vec<(Who, [f64; 3])> = Vec::new();
+        if lp.lv.sculk.index.is_empty() {
+            return;
+        }
+        let prefilter = mod_api::__private::mods().is_empty();
+        let mut standing = std::mem::take(&mut self.server.sculk.standing_scratch);
+        standing.clear();
         for m in &lp.common.lv.entities.mobs {
             if m.alive() && m.ground.on_ground {
-                standing.push((
-                    Who::Mob(m.core.id),
-                    [m.core.position.x, m.core.position.y, m.core.position.z],
-                ));
+                let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+                if prefilter {
+                    let key = (
+                        at[0].floor() as i32,
+                        (at[1] - 0.2).floor() as i32,
+                        at[2].floor() as i32,
+                    );
+                    if !lp.lv.sculk.index.contains(&key) {
+                        continue;
+                    }
+                }
+                standing.push((Who::Mob(m.core.id), at));
             }
         }
-        self.sculk_stand_on(lp, standing);
+        if !standing.is_empty() {
+            self.sculk_stand_on(lp, &standing);
+        }
+        standing.clear();
+        self.server.sculk.standing_scratch = standing;
     }
     /// `stepOn` for the player in place: the host, or a guest swapped in
     /// (`guest_server_tick`), as a server has no player of its own.
@@ -2056,19 +2133,29 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
+        if lp.lv.sculk.index.is_empty() {
+            return;
+        }
         if let Some(p) = lp.common.pl.player.as_ref()
             && p.ground.on_ground
         {
             let at = [p.position.x, p.position.y, p.position.z];
-            self.sculk_stand_on(lp, vec![(Who::Player, at)]);
+            let key = (
+                at[0].floor() as i32,
+                (at[1] - 0.2).floor() as i32,
+                at[2].floor() as i32,
+            );
+            if lp.lv.sculk.index.contains(&key) {
+                self.sculk_stand_on(lp, &[(Who::Player, at)]);
+            }
         }
     }
     pub(in crate::game::server_side) fn sculk_stand_on(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        standing: Vec<(Who, [f64; 3])>,
+        standing: &[(Who, [f64; 3])],
     ) {
-        for (who, at) in standing {
+        for &(who, at) in standing {
             // getOnPosLegacy: 0.2 below the feet.
             let key = (
                 at[0].floor() as i32,
@@ -3318,6 +3405,83 @@ pub(in crate::game) mod tests {
         assert_eq!(center((1, 2, 3)), [1.5, 2.5, 3.5]);
         assert_eq!(block_of([1.5, 2.5, -0.5]), [1, 2, -1]);
         assert_eq!(dist_sqr([0, 0, 0], (3, 4, 0)), 25);
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn mob_slots_unwind_restores_active_top_level_and_nested() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use sunrise_sim::mobs::{Damage, DamageKind};
+
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let mob_id = game
+                    .spawn_mob_raw(lp, "minecraft:pig", [0.5, 64.0, 0.5], true)
+                    .expect("pig spawns");
+                assert!(game.server.sculk.active.is_none());
+
+                // Top-level unwind clears active and returns backing to pool.
+                let top = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.with_mob_sculk_slots(lp, |game, _lp| {
+                        assert_eq!(
+                            game.server
+                                .sculk
+                                .active
+                                .as_ref()
+                                .and_then(|s| s.by_id.get(&mob_id)),
+                            Some(&0)
+                        );
+                        panic!("intentional unwind inside tick_mob_sculk_events");
+                    });
+                }));
+                assert!(top.is_err());
+                assert!(game.server.sculk.active.is_none());
+                assert!(game.server.sculk.pool.by_id.is_empty());
+                assert!(game.server.sculk.pool.listeners.is_empty());
+                assert_eq!(game.server.sculk.pool.next_entity, 0);
+                assert!(game.server.sculk.pool.by_id.capacity() > 0);
+
+                // Nested unwind restores the saved outer active scope intact.
+                let mut outer = MobSlots::default();
+                outer.by_id.insert(mob_id, 0);
+                outer.listeners.push((0, mob_id));
+                outer.next_entity = 777;
+                game.server.sculk.active = Some(outer);
+                let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.with_mob_sculk_slots(lp, |game, _lp| {
+                        assert_ne!(
+                            game.server.sculk.active.as_ref().map(|s| s.next_entity),
+                            Some(777)
+                        );
+                        panic!("intentional nested unwind inside tick_mob_sculk_events");
+                    });
+                }));
+                assert!(nested.is_err());
+                let restored = game
+                    .server
+                    .sculk
+                    .active
+                    .as_ref()
+                    .expect("outer scope restored on unwind");
+                assert_eq!(restored.next_entity, 777);
+                assert_eq!(restored.by_id.get(&mob_id), Some(&0));
+                assert_eq!(restored.listeners, vec![(0, mob_id)]);
+
+                // Normal nested exit also preserves the outer scope; top-level returns to None.
+                lp.common.lv.entities.mobs[0].last_damage =
+                    Some((Damage::of(DamageKind::Generic), 3));
+                game.tick_mob_sculk_events(lp);
+                assert_eq!(
+                    game.server.sculk.active.as_ref().map(|s| s.next_entity),
+                    Some(777)
+                );
+                game.server.sculk.active = None;
+                lp.common.lv.entities.mobs[0].last_damage =
+                    Some((Damage::of(DamageKind::Generic), 4));
+                game.tick_mob_sculk_events(lp);
+                assert!(game.server.sculk.active.is_none());
+            });
+        });
     }
 }
 

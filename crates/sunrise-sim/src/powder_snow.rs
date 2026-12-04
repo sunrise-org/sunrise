@@ -19,13 +19,12 @@ pub fn contacts(
     }
     let epsilon = f64::from(1.0e-5_f32);
     let bounds = bounds.deflate(Vec3::new(epsilon, epsilon, epsilon));
-    let mut visited = std::collections::HashSet::new();
     let mut contacts = Vec::new();
     let _ = sweep_intersected_blocks(from, to, bounds, 1_000_000, |p, step| {
         if step >= 16 {
             return false;
         }
-        if visited.insert(p) && is_snow(p) {
+        if is_snow(p) {
             contacts.push(p);
         }
         true
@@ -57,5 +56,55 @@ mod tests {
         assert!(contacts(from, to, bounds, true, |p| p == snow).is_empty());
         let feet = BlockPos::new(3, 0, 0);
         assert_eq!(contacts(to, to, bounds, true, |p| p == feet), vec![feet]);
+    }
+
+    #[test]
+    fn single_dedup_matches_oracle_for_wide_boxes_and_allocates_nothing_without_snow() {
+        let oracle = |from: Vec3,
+                      to: Vec3,
+                      bounds: Aabb,
+                      living: bool,
+                      is_snow: fn(BlockPos) -> bool| {
+            if living && !is_snow(BlockPos::containing(to)) {
+                return Vec::new();
+            }
+            let epsilon = f64::from(1.0e-5_f32);
+            let bounds = bounds.deflate(Vec3::new(epsilon, epsilon, epsilon));
+            let mut seen = std::collections::HashSet::new();
+            let mut out = Vec::new();
+            let _ = sweep_intersected_blocks(from, to, bounds, 1_000_000, |p, step| {
+                if step >= 16 {
+                    return false;
+                }
+                if seen.insert(p) && is_snow(p) {
+                    out.push(p);
+                }
+                true
+            });
+            out
+        };
+        let all_snow: fn(BlockPos) -> bool = |_| true;
+        let checker_snow: fn(BlockPos) -> bool = |p| (p.x + p.z) & 1 == 0;
+        let wide_from = Vec3::new(0.25, 0.0, 0.25);
+        let wide_to = Vec3::new(2.75, 0.0, 1.75);
+        let wide_bounds = Aabb::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 1.0, 2.0));
+        for living in [false, true] {
+            for pred in [all_snow, checker_snow] {
+                let got = contacts(wide_from, wide_to, wide_bounds, living, pred);
+                let expected = oracle(wide_from, wide_to, wide_bounds, living, pred);
+                assert_eq!(got, expected, "living={living}");
+                let unique: std::collections::HashSet<_> = got.iter().copied().collect();
+                assert_eq!(got.len(), unique.len(), "no duplicate contacts");
+            }
+        }
+        // Short non-snow sweep (<= 16 unique cells) allocates nothing.
+        let from = Vec3::new(0.5, 0.0, 0.5);
+        let to = Vec3::new(1.5, 0.0, 0.5);
+        let bounds = Aabb::new(Vec3::new(1.25, 0.0, 0.25), Vec3::new(1.75, 0.5, 0.75));
+        let (found, counts) = sunrise_threads::allocation_probe::measure(|| {
+            contacts(from, to, bounds, false, |_| false)
+        });
+        assert!(found.is_empty());
+        assert_eq!(counts.calls, 0, "unexpected allocations: {counts:?}");
     }
 }

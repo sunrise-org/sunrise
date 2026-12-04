@@ -894,6 +894,9 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
+        if !lp.common.lv.world.block_entities.has_container_candidates() {
+            return;
+        }
         let mut i = 0;
         while i < lp.common.lv.entities.dropped.len() {
             let item = &lp.common.lv.entities.dropped[i];

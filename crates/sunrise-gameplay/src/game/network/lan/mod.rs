@@ -67,7 +67,12 @@ pub struct LanHost {
     pub broken: Vec<[f64; 3]>,
     /// Hurt time, death and swing time (while swinging) of the mobs guests
     /// see; the players' hurt time by entity id.
-    pub(in crate::game) mob_state: HashMap<super::Dim, HashMap<u32, (i32, bool, Option<i32>)>>,
+    pub(in crate::game) mob_state: sunrise_level::fast_hash::FxHashMap<
+        super::Dim,
+        sunrise_level::fast_hash::FxHashMap<u32, (i32, bool, Option<i32>)>,
+    >,
+    pub(in crate::game) mob_state_scratch:
+        sunrise_level::fast_hash::FxHashMap<u32, (i32, bool, Option<i32>)>,
     /// The guest each mob sees as its player, when not the host (game/network/lan_mobs.rs).
     /// Looked up per mob each tick: a fast hasher (never iterated).
     pub mob_players: sunrise_level::fast_hash::FxHashMap<u32, u32>,
@@ -80,6 +85,7 @@ pub struct LanHost {
     /// whose respawn replaces their waypoint.
     pub waypoints: std::collections::HashMap<String, lan::waypoints::Waypoints>,
     pub waypoint_dead: std::collections::HashSet<u128>,
+    pub(in crate::game) waypoint_scratch: super::lan_waypoints::WaypointScratch,
     /// Guests' commands waiting for the hub to be back in `self.lan`, where
     /// a command can reach every player (game/network/lan_actions/commands.rs).
     pub commands: Vec<sunrise_gameplay_common::game::lan_actions::GuestCommand>,
@@ -474,12 +480,14 @@ impl crate::game::ServerGame<'_> {
             settings: LanSettings { port, ..settings },
             menus: HashMap::new(),
             broken: Vec::new(),
-            mob_state: HashMap::new(),
+            mob_state: Default::default(),
+            mob_state_scratch: Default::default(),
             mob_players: Default::default(),
             pose_listeners_active: false,
             owner: None,
             waypoints: Default::default(),
             waypoint_dead: Default::default(),
+            waypoint_scratch: Default::default(),
             commands: Vec::new(),
             quiet: std::collections::VecDeque::new(),
             native_commands_sent: None,
@@ -3580,17 +3588,21 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if host.hub.guests.is_empty() {
-            host.mob_state.clear();
+            for state in host.mob_state.values_mut() {
+                state.clear();
+            }
             return;
         }
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let dim = lp.common.lv.dim();
         // Hurt and death animations of mobs.
-        let mut seen = HashMap::new();
+        let mut seen = std::mem::take(&mut host.mob_state_scratch);
+        seen.clear();
         for m in &lp.common.lv.entities.mobs {
             let dead = !m.alive();
             let old = host
                 .mob_state
-                .get(&lp.common.lv.dim())
+                .get(&dim)
                 .and_then(|s| s.get(&m.core.id))
                 .copied();
             let at = [m.core.position.x, m.core.position.y, m.core.position.z];
@@ -3649,11 +3661,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(d) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id != 0) {
             let id = d.id;
             let dead = !d.alive();
-            let old = host
-                .mob_state
-                .get(&lp.common.lv.dim())
-                .and_then(|s| s.get(&id))
-                .copied();
+            let old = host.mob_state.get(&dim).and_then(|s| s.get(&id)).copied();
             let at = [d.position.x, d.position.y, d.position.z];
             if d.hurt_time > old.map_or(0, |o| o.0) && !dead {
                 let (kind, cause, direct) =
@@ -3663,7 +3671,10 @@ impl crate::game::ServerGame<'_> {
             }
             seen.insert(id, (d.hurt_time, dead, None));
         }
-        host.mob_state.insert(lp.common.lv.dim(), seen);
+        let slot = host.mob_state.entry(dim).or_default();
+        std::mem::swap(slot, &mut seen);
+        seen.clear();
+        host.mob_state_scratch = seen;
         // Level.broadcastEntityEvent(player, 2) of a spear's stab.
         for attacker in kinetic_hits {
             if let Some(g) = attacker.and_then(|conn| host.hub.guest(conn)) {
@@ -3993,11 +4004,13 @@ impl LanHost {
             menus: Default::default(),
             broken: Default::default(),
             mob_state: Default::default(),
+            mob_state_scratch: Default::default(),
             mob_players: Default::default(),
             pose_listeners_active: false,
             owner: None,
             waypoints: Default::default(),
             waypoint_dead: Default::default(),
+            waypoint_scratch: Default::default(),
             commands: Default::default(),
             quiet: Default::default(),
             native_commands_sent: None,
@@ -7428,11 +7441,13 @@ pub(in crate::game) mod merchant_packet_tests {
                     menus: Default::default(),
                     broken: Default::default(),
                     mob_state: Default::default(),
+                    mob_state_scratch: Default::default(),
                     mob_players: Default::default(),
-            pose_listeners_active: false,
+                    pose_listeners_active: false,
                     owner: None,
                     waypoints: Default::default(),
                     waypoint_dead: Default::default(),
+                    waypoint_scratch: Default::default(),
                     commands: Default::default(),
                     quiet: Default::default(),
                     native_commands_sent: None,
