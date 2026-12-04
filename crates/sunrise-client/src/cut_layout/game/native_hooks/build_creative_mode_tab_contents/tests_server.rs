@@ -1,6 +1,5 @@
 use crate::game::native_hooks::build_creative_mode_tab_contents::tests::definition;
 use std::sync::Arc;
-use sunrise_gameplay::game::lan::LanHost;
 use sunrise_sim::lan::{
     Lan, NetConfig,
     chunks::ChunkEncoder,
@@ -53,13 +52,10 @@ pub(crate) fn install_dedicated_holders(
         levels: game.server.level_shapes.clone(),
         level_seeds: game.server.levels.0.runtime.seeds(),
     };
-    game.server.lan = Some(LanHost::for_test(Hub::new(
-        lan,
-        sync,
-        encoder,
-        config,
-        game.loop_context.clone(),
-    )));
+    game.install_test_hub(
+        lp,
+        Hub::new(lan, sync, encoder, config, game.loop_context.clone()),
+    );
     game.native_lifecycle_open_started(lp);
     game.native_lifecycle.world_open_ready();
 }

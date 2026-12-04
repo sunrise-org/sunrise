@@ -2198,6 +2198,10 @@ impl crate::game::ServerGame<'_> {
                 sunrise_level::spans::note(burst.ms, || describe_burst(host, &burst));
             }
         }
+        #[cfg(test)]
+        if DROP_LAN_IN_TICK.with(|drop_once| drop_once.replace(false)) {
+            let _ = self.server.lan.take();
+        }
         self.server.lan.take()
     }
 
@@ -2938,10 +2942,6 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 this.wake_woken_guests(lp);
-                #[cfg(test)]
-                if DROP_LAN_IN_TICK.with(|drop_once| drop_once.replace(false)) {
-                    let _ = this.server.lan.take();
-                }
                 let Some(host) = this.server.lan.take() else {
                     return false;
                 };
@@ -4009,7 +4009,7 @@ mod admission_tests;
 #[cfg(any(test, feature = "parity-fixtures"))]
 pub(in crate::game) mod tests {
     #[cfg(test)]
-    use super::{EventTimings, Hub, LanHost, OFFHAND_SLOT, living_flags};
+    use super::{EventTimings, Hub, OFFHAND_SLOT, living_flags};
     #[cfg(test)]
     use sunrise_gameplay_common::game::lan_mob_metadata::{mob_freeze_meta, mob_meta};
     #[cfg(test)]
@@ -4179,11 +4179,8 @@ pub(in crate::game) mod tests {
                         &[],
                         Default::default(),
                     );
-                    let mut hub = Hub::new(lan, sync, encoder, config, game.loop_context.clone());
-                    lp.lv.set_hub_level(Some(
-                        hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD),
-                    ));
-                    game.server.lan = Some(LanHost::for_test(hub));
+                    let hub = Hub::new(lan, sync, encoder, config, game.loop_context.clone());
+                    game.install_test_hub(lp, hub);
                     let tcp = || {
                         let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
                         let connection =

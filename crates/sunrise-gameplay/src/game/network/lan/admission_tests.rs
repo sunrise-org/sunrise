@@ -60,7 +60,12 @@ impl Transport {
         client
     }
 
-    fn setup(self, game: &mut ServerGame<'_>, allow: Arc<AtomicBool>) {
+    fn setup(
+        self,
+        game: &mut ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        allow: Arc<AtomicBool>,
+    ) {
         let sync = Arc::new(SyncData::empty());
         let net = NetConfig {
             listen: matches!(self, Self::Tcp),
@@ -91,13 +96,10 @@ impl Transport {
             levels: Default::default(),
             level_seeds: Default::default(),
         };
-        game.server.lan = Some(LanHost::for_test(Hub::new(
-            lan,
-            sync,
-            encoder,
-            config,
-            game.loop_context.clone(),
-        )));
+        game.install_test_hub(
+            lp,
+            Hub::new(lan, sync, encoder, config, game.loop_context.clone()),
+        );
     }
 
     fn compression(self, client: &mut Connection) {
@@ -243,7 +245,7 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 let world = tempfile::tempdir().unwrap();
                 game.server.world_root = world.path().into();
                 let file = playerdata::path(world.path(), offline_uuid(NAME));
-                transport.setup(game, Arc::new(AtomicBool::new(true)));
+                transport.setup(game, lp, Arc::new(AtomicBool::new(true)));
                 let (old, old_conn) = place(game, lp, transport);
                 if fail_save {
                     std::fs::create_dir_all(file.with_extension("dat_new")).unwrap();
@@ -303,7 +305,7 @@ fn configuration_finish_rechecks_admission_on_tcp_and_pipe() {
                 let world = tempfile::tempdir().unwrap();
                 game.server.world_root = world.path().into();
                 for reverse in [false, true] {
-                    transport.setup(game, Arc::new(AtomicBool::new(true)));
+                    transport.setup(game, lp, Arc::new(AtomicBool::new(true)));
                     let mut first = transport.configure(game);
                     let mut second = transport.configure(game);
                     assert_eq!(lan(game).shared.online(), 0);
@@ -321,7 +323,7 @@ fn configuration_finish_rechecks_admission_on_tcp_and_pipe() {
                 }
 
                 let allow = Arc::new(AtomicBool::new(true));
-                transport.setup(game, allow.clone());
+                transport.setup(game, lp, allow.clone());
                 let mut refused = transport.configure(game);
                 allow.store(false, Ordering::Relaxed);
                 finish(game, &mut refused);
@@ -330,7 +332,7 @@ fn configuration_finish_rechecks_admission_on_tcp_and_pipe() {
                 assert_eq!(lan(game).shared.online(), 0);
 
                 for acknowledge_before_stop in [false, true] {
-                    transport.setup(game, Arc::new(AtomicBool::new(true)));
+                    transport.setup(game, lp, Arc::new(AtomicBool::new(true)));
                     let mut stopping = transport.configure(game);
                     if acknowledge_before_stop {
                         finish(game, &mut stopping);
@@ -345,7 +347,7 @@ fn configuration_finish_rechecks_admission_on_tcp_and_pipe() {
                     assert_eq!(lan(game).shared.online(), 0);
                 }
 
-                transport.setup(game, Arc::new(AtomicBool::new(true)));
+                transport.setup(game, lp, Arc::new(AtomicBool::new(true)));
                 let (_old, conn) = place(game, lp, transport);
                 let mut waiter = transport.hello(game);
                 transport.compression(&mut waiter);
