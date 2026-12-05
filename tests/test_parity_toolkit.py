@@ -1,0 +1,1052 @@
+"""Unit tests for the parity-turbo toolkit: typed results, one executor, isolation and quarantine."""
+import ast
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from tools import mega_harness_driver as driver  # noqa: E402
+from tools import parity_case_executor  # noqa: E402
+from tools import parity_paths  # noqa: E402
+
+
+def record(text, result=True, style=None):
+    return {'cmd': '/data get entity @e[...] Foo',
+            'messages': [[[text, [style, False, False, False, False, False]]]],
+            'results': [[result, 1 if result else 0]]}
+
+
+def base_record(op, text=None, results=None):
+    return {'cmd': op.get('cmd') or f'#{op["op"]}',
+            'messages': [[[text if text is not None else str(op.get('label') or 'ok'),
+                           [None, False, False, False, False, False]]]],
+            'results': results if results is not None else [[True, 1]]}
+
+
+def fake_process(render=None, exit_code=None):
+    """Stand in for the executor: project the data document into a report and two transcripts."""
+    def run(command, cwd, env, timeout):
+        data_path = Path(command[2])
+        run_dir = Path(command[command.index('--work-dir') + 1])
+        run_dir.mkdir(parents=True, exist_ok=True)
+        data = json.loads(data_path.read_text(encoding='utf-8'))
+        groups = data['groups']
+        spans = [{'group': 'setup', 'commands': 0}]
+        vanilla, rust = [], []
+        for name, ops in groups:
+            count = 0
+            for op in ops:
+                if not driver._recorded(op):
+                    continue
+                if render is None:
+                    left = right = base_record(op)
+                else:
+                    left, right = render(op, name)
+                vanilla.append(left)
+                rust.append(right)
+                count += 1
+            spans.append({'group': name, 'commands': count})
+        report = {'schema': 1, 'commands': len(vanilla), 'mismatches': 0, 'groups': spans}
+        (run_dir / 'report.json').write_text(json.dumps(report))
+        (run_dir / 'vanilla.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in vanilla))
+        (run_dir / 'rust.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in rust))
+        differing = any(left != right for left, right in zip(vanilla, rust))
+        code = (1 if differing else 0) if exit_code is None else exit_code
+        return SimpleNamespace(returncode=code, stdout='', stderr='', timed_out=False)
+    return run
+
+
+def make_result(case, mismatch_ids=(), changed=(), setup=(), setup_clean=True, error=None):
+    rows, observations = [], []
+    for op in driver._recorded_ops(case):
+        left, right = base_record(op), base_record(op)
+        if op['__id'] in mismatch_ids:
+            left, right = base_record(op, '1b'), base_record(op, '1L')
+            rows.append({'op_id': op['__id'], 'kind': 'messages',
+                         'signature': driver.failure_signature('messages', left, right,
+                                                               op_id=op['__id']),
+                         'vanilla': left, 'rust': right})
+        observations.append(driver.Observation(op['__id'], left, right,
+                                               'messages' if op['__id'] in mismatch_ids else None))
+    return driver.CaseResult(
+        case=case['id'], isolation=case['isolation'], op_ids=tuple(case['op_ids']),
+        observations=tuple(observations), mismatches=tuple(rows),
+        setup_mismatches=tuple(setup), setup_clean=setup_clean,
+        witness={'suspect': False, 'changed': list(changed), 'advances': bool(changed)},
+        exit_code=1 if rows else 0, error=error)
+
+
+class StableIdTests(unittest.TestCase):
+    def case(self):
+        return {'id': 'entity:Test', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/summon test', 'label': 'summon', 'record': False},
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'},
+            {'op': 'cmd', 'cmd': '/data get B', 'label': 'b'},
+            {'op': 'cmd', 'cmd': '/data get C', 'label': 'a'},
+            {'op': 'cmd', 'cmd': '/data get D', 'label': 'd'},
+        ]}
+
+    def test_ids_are_case_scoped_and_unique_for_repeated_labels(self):
+        case = driver.prepare_case(self.case())
+        self.assertEqual(case['op_ids'], ['entity:Test/a', 'entity:Test/b',
+                                          'entity:Test/a#2', 'entity:Test/d'])
+        self.assertEqual([op['__id'] for op in driver._recorded_ops(case)], case['op_ids'])
+
+    def test_ids_survive_serialization_and_reduction(self):
+        case = driver.prepare_case(self.case())
+        self.assertEqual(driver.prepare_case(driver.public_case(case))['op_ids'],
+                         case['op_ids'])
+        reduced = driver.subgroup(case, [case['ops'][1], case['ops'][4]])
+        self.assertEqual(reduced['op_ids'], ['entity:Test/a', 'entity:Test/d'])
+        self.assertEqual(driver.prepare_case(driver.public_case(reduced))['op_ids'],
+                         reduced['op_ids'])
+
+    def test_minimized_case_keeps_the_original_op_ids(self):
+        case = driver.prepare_case(self.case())
+        target = make_result(case, {'entity:Test/a'}).signatures
+
+        def run_subset(probe):
+            ids = {op['__id'] for op in driver._recorded_ops(probe)}
+            return make_result(probe, {'entity:Test/a'} if {'entity:Test/a',
+                                                            'entity:Test/d'} <= ids else ())
+        reduced, stats = driver.minimize_case(case, run_subset, target, max_runs=24)
+        self.assertEqual([op['__id'] for op in driver._recorded_ops(reduced)],
+                         ['entity:Test/a', 'entity:Test/d'])
+        self.assertTrue(stats['verified'])
+        self.assertNotIn('entity:Test/b', reduced['op_ids'])
+
+
+class ComparatorTests(unittest.TestCase):
+    """The exit verdict is the strict contract; canonical() is diagnostics only."""
+
+    def assert_strict_but_canonical_equal(self, vanilla, rust):
+        self.assertEqual(driver.canonical(vanilla), driver.canonical(rust),
+                         'the canonical view must still look equal (diagnostics only)')
+        self.assertTrue(driver.strict_mismatches([vanilla], [rust], [{}]),
+                        'strict verdict must fail on a typed/bit-exact difference')
+
+    def test_nbt_suffixes_are_typed(self):
+        for left, right in (('1b', '1L'), ('1b', '1'), ('1L', '1')):
+            with self.subTest(left=left, right=right):
+                self.assert_strict_but_canonical_equal(record(left), record(right))
+
+    def test_longs_above_2_53_keep_every_bit(self):
+        self.assert_strict_but_canonical_equal(record('9007199254740993'),
+                                               record('9007199254740992'))
+
+    def test_signed_zero_float_and_double(self):
+        self.assert_strict_but_canonical_equal(record('-0.0f'), record('0.0f'))
+        self.assert_strict_but_canonical_equal(record('-0.0d'), record('0.0d'))
+
+    def test_leading_zero_integer_is_not_a_number(self):
+        self.assert_strict_but_canonical_equal(record('"001"'), record('1'))
+
+    def test_boolean_and_integer_results_are_distinct(self):
+        vanilla = {'cmd': '/x', 'messages': [], 'results': [[False, 0]]}
+        rust = {'cmd': '/x', 'messages': [], 'results': [[0, 0]]}
+        self.assert_strict_but_canonical_equal(vanilla, rust)
+
+    def test_int_and_float_results_are_distinct(self):
+        vanilla = {'cmd': '/x', 'messages': [], 'results': [[True, 1]]}
+        rust = {'cmd': '/x', 'messages': [], 'results': [[True, 1.0]]}
+        self.assert_strict_but_canonical_equal(vanilla, rust)
+
+    def test_chat_styles_are_strict(self):
+        self.assert_strict_but_canonical_equal(record('Health: 1', style=None),
+                                               record('Health: 1', style=16755200))
+
+    def test_equal_records_pass(self):
+        left = record('1b')
+        right = json.loads(json.dumps(left))
+        self.assertEqual(driver.strict_mismatches([left], [right], [{}]), [])
+
+    def test_presence_only_comparison_exempts_raw_counts(self):
+        op = [{'comparison': 'positive_result'}]
+        vanilla = record('/x', result=True)
+        vanilla['results'] = [[True, 1]]
+        rust = record('/x', result=True)
+        rust['results'] = [[True, 7]]
+        self.assertEqual(driver.strict_mismatches([vanilla], [rust], op), [])
+        absent = dict(vanilla)
+        absent['results'] = [[False, 0]]
+        rows = driver.strict_mismatches([vanilla], [absent], op)
+        self.assertEqual([row['kind'] for row in rows], ['positive_result'])
+
+    def test_debug_stop_exempts_only_result_counts(self):
+        vanilla = {'cmd': '/debug stop', 'messages': [], 'results': [[True, 123]]}
+        rust = {'cmd': '/debug stop', 'messages': [], 'results': [[True, 456]]}
+        self.assertEqual(driver.strict_mismatches([vanilla], [rust], [{}]), [])
+        styled = record('done', style=16755200)
+        plain = record('done')
+        rows = driver.strict_mismatches([plain], [styled], [{}])
+        self.assertEqual([row['kind'] for row in rows], ['messages'])
+        vanilla_state = dict(vanilla)
+        vanilla_state['state'] = {'x': -0.0}
+        other_state = dict(vanilla)
+        other_state['state'] = {'x': 0.0}
+        rows = driver.strict_mismatches([vanilla_state], [other_state], [{}])
+        self.assertEqual([row['kind'] for row in rows], ['state'])
+
+    def test_one_projection_decides_strict_matches_and_the_failure_predicate(self):
+        case = driver.prepare_case({'id': 'c', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/x', 'label': 'a'}]})
+        left, right = base_record(case['ops'][0], '1b'), base_record(case['ops'][0], '1L')
+        rows = driver.strict_mismatches([left], [right], driver._recorded_ops(case))
+        result = driver.build_case_result(
+            case, (driver.Observation(case['op_ids'][0], left, right, 'messages'),),
+            rows, (), True, 1)
+        self.assertTrue(driver.case_failed(result))
+        self.assertEqual(result.signatures,
+                         {tuple(driver.failure_signature('messages', left, right,
+                                                         op_id=case['op_ids'][0]))})
+        clean = driver.build_case_result(
+            case, (driver.Observation(case['op_ids'][0], left, left),), (), (), True, 0)
+        self.assertFalse(driver.case_failed(clean))
+
+    def test_recorded_kinds_mirror_the_command_runner(self):
+        runner = driver.runner_module()
+        source = Path(runner.__file__).read_text(encoding='utf-8')
+        match = re.search(r"recorded_ops = \[op for op in script if op\['op'\] in \((.*?)\)",
+                          source, re.S)
+        self.assertIsNotNone(match, 'the command runner recorded-op set moved')
+        kinds = frozenset(re.findall(r"'([a-z_]+)'", match.group(1)))
+        self.assertEqual(driver.RECORDED_KINDS, kinds)
+
+    def test_random_tick_records_only_when_flagged(self):
+        cluster = {'id': 'c', 'plot': 0, 'ops': [
+            {'op': 'random_tick'},
+            {'op': 'random_tick', 'record': False},
+            {'op': 'random_tick', 'record': True},
+            {'op': 'tick', 'record': True},
+        ]}
+        self.assertEqual(driver._recorded_ops(cluster),
+                         [cluster['ops'][2], cluster['ops'][3]])
+        self.assertEqual(driver._label_map(cluster), ['#random_tick', '#tick'])
+
+    def test_diff_is_one_line_per_field(self):
+        vanilla = {'results': [[True, 1]], 'messages': []}
+        rust = {'results': [[False, 0]], 'messages': []}
+        lines = driver.diff_fields(vanilla, rust)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all(': vanilla=' in line and ' rust=' in line for line in lines))
+
+
+class ExecutorTests(unittest.TestCase):
+    def session(self, tmp):
+        binary = Path(tmp) / 'sunrise-client'
+        binary.write_text('stand-in')
+        return driver.Session(Path(driver.ROOT), binary, timeout=5)
+
+    def test_every_run_is_one_data_document_through_the_checked_in_executor(self):
+        case = driver.prepare_case({'id': 'c', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.session(tmp) as session, \
+                    mock.patch.object(driver, '_run_process', side_effect=fake_process()) as run:
+                result = driver.execute_case(session, case)
+                command = run.call_args.args[0]
+                data_path = Path(command[2])
+                payload = json.loads(data_path.read_text(encoding='utf-8'))
+                scratch = session.scratch
+            self.assertFalse(driver.case_failed(result))
+            self.assertEqual(data_path.suffix, '.json')
+            self.assertEqual(data_path.name, 'case-0001.json')
+            self.assertIn('parity_case_executor.py', command[1])
+            self.assertNotIn('.py', data_path.name)
+            self.assertTrue(scratch.name.startswith('parity-'))
+            self.assertEqual(payload['case']['op_ids'], ['c/a'])
+
+    def test_one_scratch_directory_serves_every_run(self):
+        case = driver.prepare_case({'id': 'c', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.session(tmp) as session, \
+                    mock.patch.object(driver, '_run_process', side_effect=fake_process()):
+                scratch = session.scratch
+                driver.execute_case(session, case)
+                driver.execute_case(session, case)
+                self.assertEqual({path.name for path in scratch.iterdir()},
+                                 {'case-0001.json', 'run-0002', 'case-0003.json', 'run-0004'})
+
+    def test_repro_is_json_data_and_never_a_python_wrapper(self):
+        case = driver.prepare_case({'id': 'entity:Test', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'repro' / 'case.json'
+            driver.write_repro(case, path)
+            payload = json.loads(path.read_text(encoding='utf-8'))
+            self.assertEqual(payload['schema'], parity_case_executor.SCHEMA)
+            self.assertEqual(payload['case']['id'], 'entity:Test')
+            self.assertIn('groups', payload)
+            self.assertEqual(list(Path(tmp).rglob('*.py')), [])
+            with self.assertRaises(ValueError):
+                driver.write_repro(case, Path(tmp) / 'repro.py')
+
+    def test_repro_paths_are_collision_free_and_stable(self):
+        first = driver.prepare_case({'id': 'a', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]})
+        second = driver.prepare_case({'id': 'b', 'plot': 1, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get B', 'label': 'b'}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            one, _ = driver._unique_path(tmp, 'repro', driver.repro_payload(first))
+            again, _ = driver._unique_path(tmp, 'repro', driver.repro_payload(first))
+            other, _ = driver._unique_path(tmp, 'repro', driver.repro_payload(second))
+            self.assertEqual(one, again)
+            self.assertNotEqual(one, other)
+
+    def test_a_stored_repro_runs_through_the_executor_and_returns_a_typed_result(self):
+        case = driver.prepare_case({'id': 'entity:Test', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'case.json'
+            payload = driver.repro_payload(case)
+            path.write_text(json.dumps(payload))
+            with self.session(tmp) as session, \
+                    mock.patch.object(driver, '_run_process', side_effect=fake_process()) as run:
+                result = driver.execute_case_data(session, path)
+            self.assertEqual(result.case, 'entity:Test')
+            self.assertEqual(result.op_ids, ('entity:Test/a',))
+            self.assertEqual(Path(run.call_args.args[0][2]), path.resolve())
+
+    def test_a_reduced_repro_that_does_not_verify_falls_back_to_the_full_case(self):
+        case = driver.prepare_case({'id': 'c', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'},
+            {'op': 'cmd', 'cmd': '/data get B', 'label': 'b'}]})
+        reduced = driver.subgroup(case, [case['ops'][0]])
+        full = make_result(case, {'c/a'})
+        target = full.signatures
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            full_path = tmp / 'full.json'
+            with mock.patch.object(driver, 'execute_case', return_value=full), \
+                    mock.patch.object(driver, 'minimize_case',
+                                      return_value=(reduced, {'runs': 2, 'minimal': True,
+                                                              'verified': True})), \
+                    mock.patch.object(driver, '_materialise_repro',
+                                      side_effect=[(None, None), (full_path, full)]) as materialise:
+                outcome = driver.choose_repro(object(), case, target, tmp, {})
+            self.assertTrue(outcome['verified'])
+            self.assertFalse(outcome['reduced'])
+            self.assertEqual(outcome['repro'], str(full_path))
+            self.assertIs(materialise.call_args_list[1].args[1], case)
+
+
+class IsolationTests(unittest.TestCase):
+    def cluster(self, cid='a', plot=0, ops=None, **extra):
+        return {'id': cid, 'plot': plot,
+                'ops': ops if ops is not None else [{'op': 'cmd', 'cmd': '/data get A',
+                                                     'label': 'a'}], **extra}
+
+    def test_plot_relative_bounded_fixture_is_batchable(self):
+        case = self.cluster(ops=[
+            {'op': 'cmd', 'cmd': '/fill 0 199 0 3 199 3 stone', 'label': 'floor'},
+            {'op': 'cmd', 'cmd': '/execute if block 1 200 1 air', 'label': 'check',
+             'expect_result': 1}])
+        self.assertEqual(driver.classify_case(case), driver.BATCHABLE)
+
+    def test_absolute_write_outside_the_plot_is_refused_when_claimed(self):
+        case = self.cluster(isolation=driver.BATCHABLE, ops=[
+            {'op': 'cmd', 'cmd': '/fill 500 200 0 502 200 2 stone', 'label': 'far'}])
+        with self.assertRaises(SystemExit) as raised:
+            driver.classify_case(case)
+        self.assertIn('leaves the plot', str(raised.exception))
+
+    def test_global_writes_make_a_fixture_unrestricted(self):
+        case = self.cluster(ops=[{'op': 'cmd', 'cmd': '/gamerule keep_inventory true',
+                                  'label': 'rule'}])
+        self.assertEqual(driver.classify_case(case), driver.UNRESTRICTED)
+
+    def test_a_draw_before_its_own_random_seed_is_unrestricted_or_refused(self):
+        case = self.cluster(ops=[{'op': 'tick', 'n': 1, 'record': True}])
+        self.assertEqual(driver.classify_case(case), driver.UNRESTRICTED)
+        claimed = dict(case, isolation=driver.BATCHABLE)
+        with self.assertRaises(SystemExit) as raised:
+            driver.classify_case(claimed)
+        self.assertIn('sync_randoms', str(raised.exception))
+        seeded = self.cluster(ops=[{'op': 'sync_randoms', 'keys': {}},
+                                   {'op': 'tick', 'n': 1, 'record': True}])
+        self.assertEqual(driver.classify_case(seeded), driver.BATCHABLE)
+
+    def test_unbounded_tick_effects_are_refused_when_claimed(self):
+        case = self.cluster(isolation=driver.BATCHABLE, ops=[
+            {'op': 'sync_randoms', 'keys': {}},
+            {'op': 'tick', 'n': driver.MAX_BATCH_TICKS + 1, 'record': True}])
+        with self.assertRaises(SystemExit) as raised:
+            driver.classify_case(case)
+        self.assertIn('ticks', str(raised.exception))
+
+    def test_missing_or_unasserted_postconditions_are_refused(self):
+        case = self.cluster(isolation=driver.BATCHABLE, postconditions=['check'],
+                            ops=[{'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}])
+        with self.assertRaises(SystemExit) as raised:
+            driver.classify_case(case)
+        self.assertIn('missing postcondition', str(raised.exception))
+        unasserted = self.cluster(isolation=driver.BATCHABLE, postconditions=['check'],
+                                  ops=[{'op': 'cmd', 'cmd': '/data get A', 'label': 'check'}])
+        with self.assertRaises(SystemExit) as raised:
+            driver.classify_case(unasserted)
+        self.assertIn('no expected value', str(raised.exception))
+
+    def test_batchable_cases_share_one_run_and_unrestricted_cases_get_their_own(self):
+        batchable = [driver.prepare_case(self.cluster('a', 0)),
+                     driver.prepare_case(self.cluster('b', 1))]
+        unrestricted = driver.prepare_case(self.cluster(
+            'c', 2, ops=[{'op': 'cmd', 'cmd': '/gamerule x y', 'label': 'g'}]))
+        self.assertEqual(driver.case_batches(batchable + [unrestricted]),
+                         [batchable, [unrestricted]])
+
+
+class DdminTests(unittest.TestCase):
+    def case(self):
+        return driver.prepare_case({'id': 'entity:Test', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/summon test', 'label': 'summon', 'record': False},
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'},
+            {'op': 'cmd', 'cmd': '/data get B', 'label': 'b'},
+            {'op': 'cmd', 'cmd': '/data get C', 'label': 'c'},
+            {'op': 'cmd', 'cmd': '/data get D', 'label': 'd'},
+        ]})
+
+    def test_ddmin_returns_a_1_minimal_failing_subset(self):
+        calls = []
+
+        def fails(subset):
+            calls.append(list(subset))
+            return 'a' in subset and 'c' in subset
+
+        self.assertEqual(driver.ddmin(list('abcdef'), fails), ['a', 'c'])
+        self.assertGreater(len(calls), 1)
+
+    def test_probes_keep_original_order_and_prerequisites(self):
+        case = self.case()
+        original = [op.get('__id') for op in case['ops']]
+        target = make_result(case, {'entity:Test/a'}).signatures
+        probes = []
+
+        def runner(probe):
+            ids = [op.get('__id') for op in probe['ops']]
+            probes.append(ids)
+            self.assertEqual(ids, [op for op in original if op in ids])
+            return make_result(probe, {'entity:Test/a'} if
+                               {'entity:Test/a', 'entity:Test/d'} <= set(ids) else ())
+        minimized, stats = driver.minimize_case(case, runner, target, max_runs=24)
+        self.assertEqual([op['__id'] for op in driver._recorded_ops(minimized)],
+                         ['entity:Test/a', 'entity:Test/d'])
+        self.assertTrue(stats['minimal'])
+        self.assertTrue(stats['verified'])
+        self.assertGreater(stats['runs'], 0)
+
+    def test_a_different_failure_is_not_accepted(self):
+        case = self.case()
+        target = {tuple(driver.failure_signature('messages', record('1'), record('2'),
+                                                 op_id='entity:Test/a'))}
+
+        def runner(probe):
+            ids = {op['__id'] for op in driver._recorded_ops(probe)}
+            return make_result(probe, {'entity:Test/b'} if
+                               {'entity:Test/a', 'entity:Test/d'} <= ids else ())
+        minimized, stats = driver.minimize_case(case, runner, target, max_runs=24)
+        self.assertEqual(len(driver._recorded_ops(minimized)), 4)
+        self.assertFalse(stats['minimal'])
+        self.assertFalse(stats['verified'])
+
+    def test_a_budget_hit_is_not_called_minimal(self):
+        case = self.case()
+        target = {tuple(driver.failure_signature('messages', record('1'), record('2'),
+                                                 op_id='entity:Test/a'))}
+
+        def runner(probe):
+            return make_result(probe, {'entity:Test/a'})
+        minimized, stats = driver.minimize_case(case, runner, target, max_runs=1)
+        self.assertEqual(len(driver._recorded_ops(minimized)), 4)
+        self.assertFalse(stats['minimal'])
+        self.assertFalse(stats['verified'])
+        self.assertEqual(stats['runs'], 1)
+
+    def test_a_case_that_does_not_reproduce_standalone_is_not_reduced(self):
+        case = self.case()
+        target = {tuple(driver.failure_signature('messages', record('1'), record('2'),
+                                                 op_id='entity:Test/a'))}
+
+        def runner(probe):
+            return make_result(probe)
+        minimized, stats = driver.minimize_case(case, runner, target, max_runs=24)
+        self.assertEqual(len(driver._recorded_ops(minimized)), 4)
+        self.assertEqual(stats['runs'], 1)
+        self.assertFalse(stats['verified'])
+
+
+class PreambleTests(unittest.TestCase):
+    def force_commands(self, count):
+        return [(op.get('label'), op.get('cmd')) for op in driver.preamble(count)
+                if str(op.get('label', '')).endswith('-force')]
+
+    def test_each_forceload_request_stays_under_the_chunk_limit(self):
+        for plots in ([0], list(range(84)), list(range(97)), list(range(104))):
+            with self.subTest(plots=(plots[0], len(plots))):
+                requests = self.force_commands(plots)
+                self.assertEqual(len(requests), len(plots) + 1)
+                for _, command in requests:
+                    self.assertIsNotNone(re.fullmatch(r'/forceload add (-?\d+) (-?\d+)',
+                                                      command), command)
+                self.assertEqual(driver.plot_chunk_count(), 1)
+                self.assertLessEqual(driver.plot_chunk_count(), driver.MAX_FORCELOAD_CHUNKS)
+
+    def test_tickets_are_requested_before_any_fill(self):
+        ops = driver.preamble([0, 1, 2])
+        labels = [op.get('label') for op in ops]
+        last_force = max(i for i, label in enumerate(labels) if str(label).endswith('-force'))
+        first_fill = min(i for i, label in enumerate(labels) if str(label).endswith('-floor'))
+        self.assertLess(last_force, first_fill)
+
+    def test_settle_waits_for_every_plot_and_control_chunk(self):
+        ops = driver.preamble([0, 2, 5])
+        settle = next(op for op in ops if op['op'] == 'settle')
+        self.assertEqual(sorted(settle['required_chunks']), [[-1, 0], [0, 0], [2, 0], [5, 0]])
+
+    def test_control_plot_does_not_follow_the_highest_selected_plot(self):
+        controls = []
+        for count in (1, 4, 9):
+            ops = driver.preamble(list(range(count)))
+            controls.append([op.get('cmd') for op in ops
+                             if op.get('label') in ('control-force', 'control-floor',
+                                                    'owner-position')])
+        self.assertEqual(controls[0], controls[1])
+        self.assertEqual(controls[1], controls[2])
+
+    def test_preamble_state_is_verified_on_both_engines(self):
+        ops = driver.preamble([0])
+        recorded = [op['label'] for op in ops if driver._recorded(op)]
+        for label in ('check-spawn_mobs', 'check-mob_drops', 'check-entity_drops',
+                      'check-advance-time', 'check-advance-weather',
+                      'check-spawn_wandering_traders', 'check-spawn-patrols',
+                      'check-spawn_phantoms', 'check-spawn_wardens',
+                      'check-show-advancement-messages', 'check-fire-spread-radius',
+                      'check-difficulty', 'check-time', 'check-weather'):
+            self.assertIn(label, recorded)
+        time_probe = next(op for op in ops if op.get('label') == 'check-time')
+        self.assertEqual(time_probe['cmd'], '/time query time')
+        self.assertEqual(time_probe['expect_result'], 1000)
+
+    def test_reset_ops_cover_the_isolation_contract_fields(self):
+        ops = driver.reset_ops()
+        labels = [op.get('label') for op in ops]
+        for label in ('reset-time', 'reset-weather', 'reset-difficulty', 'reset-entities',
+                      'reset-gamemode', 'reset-owner-position', 'reset-tick-state',
+                      'reset-worldborder-center', 'reset-worldborder-size',
+                      'reset-scoreboard-players'):
+            self.assertIn(label, labels)
+        self.assertFalse(any(op.get('record', True) for op in ops))
+
+    def test_random_tick_is_not_admitted_until_the_runner_executes_it(self):
+        cluster = {'id': 'random_tick:wheat', 'plot': 0, 'kind': 'random_tick',
+                   'ops': [{'op': 'sync_randoms', 'keys': {}},
+                           {'op': 'tick', 'n': 1, 'record': True}]}
+        with self.assertRaises(SystemExit):
+            driver.check_isolation(cluster)
+        cluster['kind'] = 'tick'
+        cluster['ops'] = [{'op': 'tick'}, {'op': 'sync_randoms', 'keys': {}}]
+        with self.assertRaises(SystemExit):
+            driver.check_isolation(cluster)
+        cluster['ops'] = [{'op': 'sync_randoms', 'keys': {}}, {'op': 'tick'}]
+        driver.check_isolation(cluster)
+
+
+class QuarantineTests(unittest.TestCase):
+    def case(self, cid='entity:Fixed'):
+        return driver.prepare_case({'id': cid, 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]})
+
+    def entry(self, case, **extra):
+        result = make_result(case, changed=['health'])
+        full = driver.failure_signature('messages', record('1b'), record('1L'),
+                                        op_id=case['op_ids'][0])
+        payload = {'id': case['id'], 'reason': 'r', 'issue': 7115,
+                   'observations': list(result.op_ids), 'witness': [full]}
+        payload.update(extra)
+        return payload
+
+    def run_recheck(self, tmp, entries, result, matrix=None, **kwargs):
+        path = Path(tmp) / 'quarantine.json'
+        path.write_text(json.dumps(entries))
+        if matrix is None:
+            matrix = {'domain': 'test', 'clusters': [
+                {'id': entry['id'], 'plot': index, 'ops': [
+                    {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]}
+                for index, entry in enumerate(entries) if not entry.get('repro')]}
+        report_path = Path(tmp) / 'recheck.json'
+        with mock.patch.object(driver, 'QUARANTINE', path), \
+                mock.patch.object(driver, 'RECHECK_REPORT', report_path), \
+                mock.patch.object(driver, 'execute_case', return_value=result), \
+                mock.patch.object(driver, 'execute_case_data',
+                                  return_value=result) as data_run:
+            report = driver.recheck_quarantine(
+                matrix or {'domain': 'test', 'clusters': []},
+                binary=Path(tmp) / 'sunrise-client', work_dir=Path(tmp) / 'work',
+                quiet=True, **kwargs)
+        return report, path, data_run
+
+    def binary(self, tmp):
+        binary = Path(tmp) / 'sunrise-client'
+        binary.write_text('stand-in')
+        return binary
+
+    def test_promotion_needs_case_and_observation_ids(self):
+        case = self.case()
+        entries = [{'id': case['id'], 'reason': 'r'}]
+        with tempfile.TemporaryDirectory() as tmp:
+            self.binary(tmp)
+            report, path, _ = self.run_recheck(
+                tmp, entries, make_result(case, changed=['health']))
+            self.assertEqual(report['missing_observations'], [case['id']])
+            self.assertEqual(report['missing_witness'], [case['id']])
+            self.assertEqual(report['fixed'], [])
+            self.assertFalse(report['ok'])
+            self.assertEqual(json.loads(path.read_text())[0]['reason'], 'r')
+
+    def test_promotion_needs_clean_setup_strict_parity_and_a_state_witness(self):
+        case = self.case()
+        base = self.entry(case)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.binary(tmp)
+            dirty = make_result(case, changed=['health'], setup=[{
+                'signature': ['', 'messages', '/preamble', 'a', 'b', '[]', '[]'],
+                'kind': 'messages', 'position': 0}])
+            report, _, _ = self.run_recheck(tmp, [base], dirty)
+            self.assertEqual(report['still_failing'], [case['id']])
+            self.assertEqual(report['fixed'], [])
+            failing = make_result(case, {'entity:Fixed/a'}, changed=['health'])
+            report, _, _ = self.run_recheck(tmp, [base], failing)
+            self.assertEqual(report['still_failing'], [case['id']])
+            report, _, _ = self.run_recheck(tmp, [base], make_result(case))
+            self.assertEqual(report['noop_suspects'], [case['id']])
+            self.assertEqual(report['fixed'], [])
+
+    def test_a_verified_case_is_promoted_under_the_lock_and_keeps_metadata(self):
+        case = self.case()
+        entries = [self.entry(case), {'id': 'entity:Other', 'reason': 'keep', 'issue': 1}]
+        other = {'id': 'entity:Other', 'plot': 1, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]}
+        fixed_cluster = {'id': case['id'], 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]}
+        matrix = {'domain': 'test', 'clusters': [fixed_cluster, other]}
+        with tempfile.TemporaryDirectory() as tmp:
+            self.binary(tmp)
+            with mock.patch.object(driver.file_lock, 'lock',
+                                   wraps=driver.file_lock.lock) as lock:
+                report, path, _ = self.run_recheck(
+                    tmp, entries, make_result(case, changed=['health']), matrix=matrix,
+                    auto_unquarantine=True)
+            self.assertEqual(report['fixed'], [case['id']])
+            remaining = json.loads(path.read_text())
+            self.assertEqual([item['id'] for item in remaining], ['entity:Other'])
+            self.assertEqual(remaining[0]['issue'], 1)
+            self.assertGreaterEqual(lock.call_count, 2)
+            self.assertFalse((Path(tmp) / 'recheck.json').is_symlink())
+
+    def test_a_stale_entry_is_not_promoted(self):
+        case = self.case()
+        entry = self.entry(case)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.binary(tmp)
+            path = Path(tmp) / 'quarantine.json'
+            path.write_text(json.dumps([entry]))
+
+            def mutate(*_, **__):
+                current = json.loads(path.read_text())
+                current[0]['reason'] = 'concurrent edit'
+                path.write_text(json.dumps(current))
+                return make_result(case, changed=['health'])
+            with mock.patch.object(driver, 'QUARANTINE', path), \
+                    mock.patch.object(driver, 'RECHECK_REPORT', Path(tmp) / 'r.json'), \
+                    mock.patch.object(driver, 'execute_case', side_effect=mutate):
+                report = driver.recheck_quarantine(
+                    {'domain': 'test', 'clusters': [
+                        {'id': case['id'], 'plot': 0, 'ops': [
+                            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]}]},
+                    binary=self.binary(tmp), work_dir=Path(tmp) / 'work',
+                    auto_unquarantine=True, quiet=True)
+            self.assertEqual(report['stale_entries'], [case['id']])
+            self.assertEqual(report['fixed'], [])
+            self.assertFalse(report['ok'])
+            self.assertEqual(json.loads(path.read_text())[0]['reason'], 'concurrent edit')
+
+    def test_a_failed_atomic_replace_keeps_the_old_entry(self):
+        case = self.case()
+        entry = self.entry(case)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.binary(tmp)
+            path = Path(tmp) / 'quarantine.json'
+            path.write_text(json.dumps([entry]))
+            real_replace = os.replace
+
+            def replace(source, destination):
+                if Path(destination).name == 'quarantine.json':
+                    raise OSError('busy')
+                return real_replace(source, destination)
+            with mock.patch.object(driver, 'QUARANTINE', path), \
+                    mock.patch.object(driver, 'RECHECK_REPORT', Path(tmp) / 'r.json'), \
+                    mock.patch.object(driver, 'execute_case',
+                                      return_value=make_result(case, changed=['health'])), \
+                    mock.patch.object(driver.os, 'replace', side_effect=replace):
+                report = driver.recheck_quarantine(
+                    {'domain': 'test', 'clusters': [
+                        {'id': case['id'], 'plot': 0, 'ops': [
+                            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'}]}]},
+                    binary=self.binary(tmp), work_dir=Path(tmp) / 'work',
+                    auto_unquarantine=True, quiet=True)
+            self.assertEqual(report['fixed'], [])
+            self.assertEqual(report['stale_entries'], [case['id']])
+            self.assertEqual(json.loads(path.read_text())[0]['id'], case['id'])
+            self.assertEqual([item.name for item in Path(tmp).iterdir()
+                              if item.name.startswith('.quarantine')], [])
+
+    def test_a_data_backed_repro_is_used_and_must_match_the_case_id(self):
+        case = self.case()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.binary(tmp)
+            repro = Path(tmp) / 'repro.json'
+            repro.write_text(json.dumps(driver.repro_payload(case)))
+            entry = self.entry(case, repro=str(repro))
+            report, _, data_run = self.run_recheck(
+                tmp, [entry], make_result(case, changed=['health']),
+                auto_unquarantine=True)
+            self.assertEqual(report['fixed'], [case['id']])
+            data_run.assert_called_once()
+            self.assertEqual(Path(data_run.call_args.args[1]), repro.resolve())
+
+    def test_a_non_json_repro_is_refused(self):
+        case = self.case()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.binary(tmp)
+            path = Path(tmp) / 'quarantine.json'
+            path.write_text(json.dumps([self.entry(case, repro=str(Path(tmp) / 'repro.py'))]))
+            with mock.patch.object(driver, 'QUARANTINE', path):
+                with self.assertRaises(SystemExit) as raised:
+                    driver.recheck_quarantine({'domain': 'test', 'clusters': []},
+                                              binary=self.binary(tmp), quiet=True)
+            self.assertIn('not JSON data', str(raised.exception))
+
+    def test_malformed_quarantine_json_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'quarantine.json'
+            path.write_text('{not json')
+            with mock.patch.object(driver, 'QUARANTINE', path):
+                with self.assertRaises(SystemExit) as raised:
+                    driver.quarantine_entries()
+            self.assertIn('malformed quarantine', str(raised.exception))
+            path.write_text('{"id": "x"}')
+            with mock.patch.object(driver, 'QUARANTINE', path):
+                with self.assertRaises(SystemExit) as raised:
+                    driver.quarantine_entries()
+            self.assertIn('expected a list', str(raised.exception))
+
+    def test_recheck_cli_exits_non_zero_when_checks_are_incomplete(self):
+        with mock.patch.object(driver, 'recheck_quarantine', return_value={'ok': False}):
+            with self.assertRaises(SystemExit) as raised:
+                driver.main(['--recheck-quarantine', '--inline', '{"clusters": []}'])
+        self.assertEqual(raised.exception.code, 1)
+
+
+class OrderIndependenceTests(unittest.TestCase):
+    def result(self, ids, failed=(), preamble=(), records=True):
+        return {'results': [{'cluster': cid, 'observations': [],
+                             'op_ids': ['x'] if records else []} for cid in ids],
+                'failed_clusters': list(failed),
+                'preamble': {'mismatches': list(preamble)},
+                'unattributed': [], 'repro_unverified': [], 'records': len(ids)}
+
+    def check(self, forwards, backwards):
+        matrix = {'domain': 'test', 'clusters': [
+            {'id': 'a', 'plot': 0, 'ops': [{'op': 'cmd', 'cmd': '/x', 'label': 'x'}]},
+            {'id': 'b', 'plot': 1, 'ops': [{'op': 'cmd', 'cmd': '/y', 'label': 'y'}]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(driver, 'run_matrix', side_effect=[forwards, backwards]), \
+                    mock.patch.object(driver, 'order_differences', return_value=[]):
+                return driver.check_order_independence(matrix, work_dir=Path(tmp) / 'order',
+                                                       quiet=True)
+
+    def test_both_runs_must_pass_and_the_permutation_must_change(self):
+        report = self.check(self.result(['a', 'b']), self.result(['b', 'a']))
+        self.assertTrue(report['ok'])
+        self.assertTrue(report['forward_ok'] and report['reverse_ok'])
+        self.assertTrue(report['permutation_changed'])
+
+    def test_a_failing_forward_run_is_not_order_independent(self):
+        report = self.check(self.result(['a', 'b'], failed=['a']), self.result(['b', 'a']))
+        self.assertFalse(report['ok'])
+        self.assertFalse(report['forward_ok'])
+
+    def test_a_failing_reverse_run_is_not_order_independent(self):
+        report = self.check(self.result(['a', 'b']),
+                            self.result(['b', 'a'], preamble=[{'label': 'x'}]))
+        self.assertFalse(report['ok'])
+        self.assertFalse(report['reverse_ok'])
+
+    def test_a_case_without_records_is_not_order_independent(self):
+        report = self.check(self.result(['a', 'b']), self.result(['b', 'a'], records=False))
+        self.assertIn('b', report['missing_records'])
+        self.assertFalse(report['ok'])
+
+    def test_records_are_compared_by_stable_id_not_position(self):
+        case = driver.prepare_case({'id': 'c', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get A', 'label': 'a'},
+            {'op': 'cmd', 'cmd': '/data get B', 'label': 'b'}]})
+        left = driver.Observation(case['op_ids'][0], record('ok'), record('ok'))
+        right = driver.Observation(case['op_ids'][0], record('ok'), record('ok'))
+        other = driver.Observation(case['op_ids'][1], record('ok'), record('ok'))
+        forward = SimpleNamespace(observations=(left, other))
+        reverse = SimpleNamespace(observations=(other, left))
+        module = driver.runner_module()
+        self.assertEqual(driver.order_differences(forward, reverse, case, module), [])
+        changed = driver.Observation(case['op_ids'][0], record('ok'), record('ok'))
+        typed = driver.Observation(case['op_ids'][0], record('ok'), record('1b'))
+        differences = driver.order_differences(SimpleNamespace(observations=(changed,)),
+                                               SimpleNamespace(observations=(typed,)),
+                                               case, module)
+        self.assertTrue(differences)
+        self.assertEqual(differences[0]['op_id'], case['op_ids'][0])
+
+
+class AtomicWriteTests(unittest.TestCase):
+    def test_a_failed_replace_keeps_the_old_file_and_leaves_no_temp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'quarantine.json'
+            path.write_text('old')
+            with mock.patch.object(driver.os, 'replace', side_effect=OSError('busy')):
+                with self.assertRaises(OSError):
+                    driver._atomic_write(path, 'new')
+            self.assertEqual(path.read_text(), 'old')
+            self.assertEqual([entry.name for entry in Path(tmp).iterdir()], ['quarantine.json'])
+            driver._atomic_write(path, 'new')
+            self.assertEqual(path.read_text(), 'new')
+
+
+class PathProvenanceTests(unittest.TestCase):
+    def test_binary_comes_from_the_requested_checkout_not_a_sibling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / 'checkout'
+            sibling = Path(tmp) / 'target' / 'fast' / 'sunrise-client'
+            sibling.parent.mkdir(parents=True)
+            sibling.write_text('sibling')
+            own = base / 'target' / 'fast' / 'sunrise-client'
+            own.parent.mkdir(parents=True)
+            own.write_text('own')
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ('TURBO_BINARY', 'CARGO_TARGET_DIR', 'SUNRISE_ROOT')}
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(parity_paths.binary(base), own.resolve())
+
+    def test_cargo_target_dir_binds_the_binary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'shared-target'
+            binary = target / 'fast' / 'sunrise-client'
+            binary.parent.mkdir(parents=True)
+            binary.write_text('x')
+            env = {k: v for k, v in os.environ.items() if k not in ('TURBO_BINARY', 'SUNRISE_ROOT')}
+            env['CARGO_TARGET_DIR'] = str(target)
+            with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(parity_paths.cargo_target(Path(tmp) / 'checkout'), target.resolve())
+                self.assertEqual(parity_paths.binary(Path(tmp) / 'checkout'), binary.resolve())
+
+    def test_provenance_records_root_head_binary_and_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / 'target' / 'fast' / 'sunrise-client'
+            binary.parent.mkdir(parents=True)
+            binary.write_text('binary')
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ('TURBO_BINARY', 'CARGO_TARGET_DIR', 'SUNRISE_ROOT')}
+            with mock.patch.dict(os.environ, env, clear=True):
+                info = parity_paths.provenance(root)
+                explicit = parity_paths.provenance(root, binary / 'explicit')
+                missing = parity_paths.provenance(root, root / 'gone')
+            self.assertEqual(Path(info['root']), root.resolve())
+            self.assertEqual(Path(info['binary']), binary.resolve())
+            self.assertTrue(info['binary_present'])
+            self.assertFalse(info['binary_override'])
+            self.assertTrue(explicit['binary_present'] is False)
+            self.assertFalse(missing['binary_present'])
+            self.assertIsNone(missing['binary_sha256'])
+
+    def test_unique_work_directories_use_the_parity_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            first = driver._prepare_work(base, None)
+            second = driver._prepare_work(base, None)
+            self.assertNotEqual(first, second)
+            self.assertTrue(first.is_absolute() and second.is_absolute())
+            self.assertTrue(first.name.startswith('parity-'))
+            self.assertTrue(second.name.startswith('parity-'))
+            explicit = base / 'explicit'
+            self.assertEqual(driver._prepare_work(base, explicit), explicit.resolve())
+            explicit.joinpath('busy').write_text('x')
+            with self.assertRaises(SystemExit):
+                driver._prepare_work(base, explicit)
+
+    def test_child_exit_1_without_a_report_surfaces_its_own_failure(self):
+        proc = mock.Mock(returncode=1, stdout='child out', stderr='child failed: java missing',
+                         timed_out=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / 'binary'
+            binary.write_text('x')
+            with self.assertRaises(SystemExit) as raised, \
+                    mock.patch.object(driver, '_run_process', return_value=proc):
+                with driver.Session(Path(driver.ROOT), binary, timeout=5) as session:
+                    session.execute([['case', [{'op': 'cmd', 'cmd': '/x', 'label': 'x'}]]])
+            self.assertIn('java missing', str(raised.exception))
+            self.assertIn('exited 1', str(raised.exception))
+
+    def test_a_timeout_is_reported_distinctly_and_keeps_its_log(self):
+        proc = mock.Mock(returncode=None, stdout='partial', stderr='', timed_out=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / 'binary'
+            binary.write_text('x')
+            with mock.patch.object(driver, '_run_process', return_value=proc):
+                with driver.Session(Path(driver.ROOT), binary, timeout=5) as session:
+                    with self.assertRaises(SystemExit) as raised:
+                        session.execute([['case', [{'op': 'cmd', 'cmd': '/x', 'label': 'x'}]]])
+            self.assertIn('timed out after 5s', str(raised.exception))
+
+    def test_supervision_kills_the_whole_child_group_on_timeout(self):
+        process = mock.Mock(returncode=None)
+        process.wait.side_effect = lambda: setattr(process, 'returncode', -9)
+        with mock.patch.object(driver.process_tree, 'popen', return_value=process), \
+                mock.patch.object(driver.process_tree, 'ended', return_value=False), \
+                mock.patch.object(driver.process_tree, 'kill') as kill, \
+                mock.patch.object(driver.time, 'monotonic', side_effect=[0.0, 0.0, 10.0]), \
+                mock.patch.object(driver.time, 'sleep'):
+            result = driver._run_process(['child'], '.', {}, 5)
+        self.assertTrue(result.timed_out)
+        kill.assert_called_once_with(process)
+
+    def test_root_binds_the_invoked_executor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'checkout'
+            (root / 'tools').mkdir(parents=True)
+            (root / 'tools' / 'parity_case_executor.py').write_text('')
+            binary = Path(tmp) / 'binary'
+            binary.write_text('x')
+            with mock.patch.object(driver, '_run_process',
+                                   side_effect=fake_process()) as run:
+                with driver.Session(root, binary, timeout=5) as session:
+                    session.execute([['case', [{'op': 'cmd', 'cmd': '/x', 'label': 'x'}]]])
+            command, cwd = run.call_args.args[:2]
+            self.assertEqual(command[1], str(root / 'tools' / 'parity_case_executor.py'))
+            self.assertEqual(cwd, str(root.resolve()))
+
+    def test_comparator_is_loaded_from_the_requested_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'tools').mkdir()
+            (root / 'tools' / 'test_command_exec_parity.py').write_text(
+                'def masked(value):\n    return repr(value)\n\n'
+                'def compare(v, r, comparison=None):\n    return "from-root"\n')
+            module = driver.runner_module(root)
+            self.assertEqual(module.compare({}, {}), 'from-root')
+            self.assertEqual(driver.runner_module(), driver.runner_module(driver.ROOT))
+            self.assertIsNot(module, driver.runner_module())
+
+    def test_no_absolute_build_paths_in_committed_files(self):
+        for name in ('mega_harness_driver.py', 'parity_case_executor.py', 'parity_paths.py'):
+            text = (ROOT / 'tools' / name).read_text(encoding='utf-8')
+            self.assertNotIn('/srv/build/', text, name)
+
+    def test_cli_documents_precedence_flags_and_the_seeded_permutation(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            driver.main(['--help'])
+        text = out.getvalue()
+        for flag in ('--recheck-quarantine', '--auto-unquarantine', '--verify-non-noop',
+                     '--minimize', '--no-minimize', '--root', '--check-order-independence',
+                     '--matrix', '--order-seed'):
+            self.assertIn(flag, text)
+        self.assertIn('SUNRISE_ROOT', text)
+        self.assertIn('seeded permutation', text)
+        self.assertIn('TURBO_BINARY', text)
+
+
+class ValidateMatrixTests(unittest.TestCase):
+    def cluster(self, cid='a', plot=0, ops=None):
+        return {'id': cid, 'plot': plot,
+                'ops': ops if ops is not None else [{'op': 'cmd', 'cmd': '/x', 'label': 'x'}]}
+
+    def test_a_case_without_a_recorded_witness_is_refused(self):
+        with self.assertRaises(SystemExit) as raised:
+            driver.validate_matrix([self.cluster(
+                ops=[{'op': 'cmd', 'cmd': '/x', 'record': False}])])
+        self.assertIn('no recorded op', str(raised.exception))
+
+    def test_duplicate_and_reserved_group_ids_are_refused(self):
+        with self.assertRaises(SystemExit) as raised:
+            driver.validate_matrix([self.cluster('a', 0), self.cluster('a', 1)])
+        self.assertIn('duplicate group id', str(raised.exception))
+        with self.assertRaises(SystemExit) as raised:
+            driver.validate_matrix([self.cluster(driver.PREAMBLE_GROUP, 0)])
+        self.assertIn('reserved', str(raised.exception))
+
+    def test_unknown_only_ids_are_refused(self):
+        matrix = {'domain': 'test', 'clusters': [self.cluster()]}
+        with self.assertRaises(SystemExit) as raised:
+            driver.run_matrix(matrix, only=['missing'], root=Path(driver.ROOT))
+        self.assertIn('unknown case', str(raised.exception))
+
+
+class RunVerdictTests(unittest.TestCase):
+    def test_a_typed_mismatch_fails_the_run_and_emits_a_json_repro(self):
+        cluster = {'id': 'entity:Typed', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get a', 'label': 'typed-a'},
+            {'op': 'cmd', 'cmd': '/data get b', 'label': 'typed-b'},
+        ]}
+
+        def render(op, group):
+            if op.get('label') == 'typed-a':
+                return base_record(op, '1b'), base_record(op, '1L')
+            return base_record(op), base_record(op)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            binary = tmp / 'sunrise-client'
+            binary.write_text('binary')
+            with mock.patch.object(driver, '_run_process', side_effect=fake_process(render)):
+                result = driver.run_matrix({'domain': 'test', 'clusters': [cluster]},
+                                           binary=binary, work_dir=tmp / 'work',
+                                           minimize=False, root=Path(driver.ROOT),
+                                           write_last=False, quiet=True)
+            self.assertTrue(driver.run_failed(result))
+            self.assertEqual(result['failed_clusters'], ['entity:Typed'])
+            row = result['results'][0]
+            self.assertTrue(row['repro_verified'])
+            self.assertTrue(row['repro'].endswith('.json'))
+            self.assertEqual(list((tmp / 'work').rglob('*.py')), [])
+            self.assertTrue((tmp / 'work' / row['repro']).is_file())
+            self.assertEqual(result['isolation']['entity:Typed'], driver.BATCHABLE)
+
+    def test_a_passing_case_emits_no_repro(self):
+        cluster = {'id': 'entity:Clean', 'plot': 0, 'ops': [
+            {'op': 'cmd', 'cmd': '/data get a', 'label': 'a'}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            binary = tmp / 'sunrise-client'
+            binary.write_text('binary')
+            with mock.patch.object(driver, '_run_process', side_effect=fake_process()):
+                result = driver.run_matrix({'domain': 'test', 'clusters': [cluster]},
+                                           binary=binary, work_dir=tmp / 'work',
+                                           minimize=False, root=Path(driver.ROOT),
+                                           write_last=False, quiet=True)
+            self.assertFalse(driver.run_failed(result))
+            self.assertEqual(result['repros'], [])
+            self.assertEqual(result['results'][0]['mismatches'], [])
+
+
+if __name__ == '__main__':
+    unittest.main()
