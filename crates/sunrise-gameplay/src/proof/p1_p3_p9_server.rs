@@ -6,10 +6,10 @@ mod tests {
     use super::super::transfer::{
         CommitStep, CommittedNode, CommittedTransfer, DRAGON_PART_COUNT, NodeKind, OpenScopes,
         PlanNode, PlayerRecordHome, PlayerRecordHomes, PlayerRecordTransit, PlayerTransitTicket,
-        PublishQueue, RelativePose, StagedTransitPackets, TransferBoundary, TransferCause,
-        TransferCommitOperand, TransferIntent, TransferOutcome, TransferOuterSteps, TransferPlan,
-        TransferPublisher, TransferRefusal, TransferVetoResult, TransitPacket, admit_and_commit,
-        rebuild_tags_for_restore_from,
+        PlayerTransitUndo, PublishQueue, RelativePose, StagedTransitPackets, TransferBoundary,
+        TransferCause, TransferCommitOperand, TransferIntent, TransferOutcome, TransferOuterSteps,
+        TransferPlan, TransferPublicationLedger, TransferPublisher, TransferRefusal,
+        TransferVetoResult, TransitPacket, admit_and_commit, rebuild_tags_for_restore_from,
     };
     use crate::teleport_transition::{Pose, Transition};
     use mod_api::__private::entity_types as vt;
@@ -426,10 +426,12 @@ mod tests {
 
     impl TransferPublishSink<'_, '_> {
         fn record_phase(&mut self, phase: PublishPhase) {
-            self.phases.push(phase);
-            let from_close = self.lives.close(self.from.instance);
-            let to_close = self.lives.close(self.to.instance);
-            self.close_probes.push((phase, from_close, to_close));
+            if self.phases.last() != Some(&phase) {
+                self.phases.push(phase);
+                let from_close = self.lives.close(self.from.instance);
+                let to_close = self.lives.close(self.to.instance);
+                self.close_probes.push((phase, from_close, to_close));
+            }
         }
     }
 
@@ -456,22 +458,24 @@ mod tests {
 
         fn post_teleport(&mut self, committed: &[CommittedNode]) {
             self.record_phase(PublishPhase::PostTeleport);
-            self.included = committed.iter().map(|n| n.plan_index).collect();
-            self.dest_occupants = committed.iter().map(|n| n.dest_occupant).collect();
-            self.dest_ids = committed.iter().map(|n| n.dest_id).collect();
-            self.dest_part_ids = committed.iter().map(|n| n.dest_part_ids.clone()).collect();
-            self.uuids = committed.iter().map(|n| n.uuid).collect();
-            self.dest_poses = committed.iter().map(|n| n.dest_pose).collect();
-            self.relative_poses = committed.iter().map(|n| n.relative_pose).collect();
-            if let Some(root) = committed.first() {
-                self.saved_health = root.state.saved().get(&js("Health")).and_then(|tag| {
-                    if let Tag::Float(h) = tag {
-                        Some(f32::from_bits(*h))
-                    } else {
-                        None
-                    }
-                });
-                self.root_tags = root.state.tags().clone();
+            for node in committed {
+                self.included.push(node.plan_index);
+                self.dest_occupants.push(node.dest_occupant);
+                self.dest_ids.push(node.dest_id);
+                self.dest_part_ids.push(node.dest_part_ids.clone());
+                self.uuids.push(node.uuid);
+                self.dest_poses.push(node.dest_pose);
+                self.relative_poses.push(node.relative_pose);
+                if node.plan_index == 0 {
+                    self.saved_health = node.state.saved().get(&js("Health")).and_then(|tag| {
+                        if let Tag::Float(h) = tag {
+                            Some(f32::from_bits(*h))
+                        } else {
+                            None
+                        }
+                    });
+                    self.root_tags = node.state.tags().clone();
+                }
             }
             if let Some(next) = self.publish_raises.take() {
                 self.queue.raise(next);
@@ -549,8 +553,12 @@ mod tests {
                 .admit_player_transit(source_body, from, to, dest_pose)
         }
 
-        fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) {
-            self.homes.settle_player_transit(ticket);
+        fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) -> PlayerTransitUndo {
+            self.homes.settle_player_transit(ticket)
+        }
+
+        fn rollback_player_transit(&mut self, undo: PlayerTransitUndo) {
+            self.homes.rollback_player_transit(undo);
         }
 
         fn take_staged_transit_outbox(&mut self) -> Vec<StagedTransitPackets> {
@@ -975,7 +983,7 @@ mod tests {
             ))
         }
 
-        fn publish(&mut self, committed: CommittedTransfer, queue: &mut PublishQueue<'_>) {
+        fn publish(&mut self, committed: &mut CommittedTransfer, queue: &mut PublishQueue<'_>) {
             self.events.push(Event::Publish);
             let from = committed.from();
             let to = committed.to();
@@ -2356,7 +2364,7 @@ mod tests {
             at(),
         )
         .expect("stage tree");
-        let committed = {
+        let mut committed = {
             let mut operand = TransferCommitOperand::new(
                 &mut src,
                 &mut dst,
@@ -2384,10 +2392,12 @@ mod tests {
 
         impl DirectSink<'_> {
             fn probe(&mut self, phase: PublishPhase) {
-                self.phases.push(phase);
-                let f = self.lives.close(self.from);
-                let t = self.lives.close(self.to);
-                self.close_probes.push((phase, f, t));
+                if self.phases.last() != Some(&phase) {
+                    self.phases.push(phase);
+                    let f = self.lives.close(self.from);
+                    let t = self.lives.close(self.to);
+                    self.close_probes.push((phase, f, t));
+                }
             }
         }
 
@@ -2414,7 +2424,8 @@ mod tests {
 
             fn post_teleport(&mut self, committed: &[CommittedNode]) {
                 self.probe(PublishPhase::PostTeleport);
-                self.dest_occupants = committed.iter().map(|n| n.dest_occupant).collect();
+                self.dest_occupants
+                    .extend(committed.iter().map(|n| n.dest_occupant));
             }
         }
 
@@ -2501,6 +2512,366 @@ mod tests {
         );
         assert!(src.departures_mut().drain_released().next().is_none());
         assert!(dst.departures_mut().drain_released().next().is_none());
+    }
+
+    #[test]
+    fn a_commit_unwind_rolls_back_player_record_home_outbox_and_both_stores_together() {
+        let mut lives = LevelLives::default();
+        let ow = lives.open(LevelKey::OVERWORLD);
+        let nether = lives.open(LevelKey::NETHER);
+        let mut dir = ServerDirectory::default();
+        let mut src = Store::new(ow);
+        let mut dst = Store::new(nether);
+        let mut next_id = 300;
+
+        let pb_a = body(11, 1);
+        let pb_b = body(12, 1);
+        let home_a = PlayerRecordHome {
+            level: ow.instance,
+            body: pb_a,
+            uuid: uuid_of(41),
+            conn: ConnIncarnation::from_u64(311).unwrap(),
+        };
+        let home_b = PlayerRecordHome {
+            level: ow.instance,
+            body: pb_b,
+            uuid: uuid_of(42),
+            conn: ConnIncarnation::from_u64(312).unwrap(),
+        };
+
+        let boat_bounds = Aabb::new(
+            default_pose().position,
+            default_pose().position.add_vector(Vec3::new(1.0, 1.0, 1.0)),
+        );
+        let boat = {
+            let mut edit = src.edit_server(&mut dir, lives.pin(ow).unwrap());
+            let b = edit
+                .spawn(
+                    EntityBase::new(
+                        EntityId::new(20).unwrap(),
+                        vt::OAK_BOAT,
+                        sunrise_sim::store::base::u128_to_uuid(uuid_of(20)),
+                        default_pose().position,
+                        DEFAULT_MAX_AIR,
+                    ),
+                    ColdBase::new(),
+                    boat_bounds,
+                    true,
+                )
+                .unwrap();
+            edit.register_player_body(pb_a, PlayerSyncedBody::with_health(20.0))
+                .unwrap();
+            edit.register_player_body(pb_b, PlayerSyncedBody::with_health(18.0))
+                .unwrap();
+            edit.start_riding(
+                ServerOccupant::Player(pb_a),
+                ServerOccupant::Entity(b),
+                true,
+                &rules(Side::Server),
+            )
+            .unwrap();
+            edit.start_riding(
+                ServerOccupant::Player(pb_b),
+                ServerOccupant::Entity(b),
+                true,
+                &rules(Side::Server),
+            )
+            .unwrap();
+            edit.commit();
+            b
+        };
+
+        struct FaultingSecondSettle {
+            homes: PlayerRecordHomes,
+            settled: usize,
+        }
+
+        impl PlayerRecordTransit for FaultingSecondSettle {
+            fn record_home(&self, key: PlayerKey) -> Option<PlayerRecordHome> {
+                self.homes.record_home(key)
+            }
+
+            fn admit_player_transit(
+                &mut self,
+                source_body: PlayerBody,
+                from: LevelLifetime,
+                to: LevelLifetime,
+                dest_pose: Pose,
+            ) -> Option<PlayerTransitTicket> {
+                self.homes
+                    .admit_player_transit(source_body, from, to, dest_pose)
+            }
+
+            fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) -> PlayerTransitUndo {
+                self.settled += 1;
+                if self.settled == 2 {
+                    panic!("simulated mid-commit fault after first player settlement");
+                }
+                self.homes.settle_player_transit(ticket)
+            }
+
+            fn rollback_player_transit(&mut self, undo: PlayerTransitUndo) {
+                self.homes.rollback_player_transit(undo);
+            }
+
+            fn take_staged_transit_outbox(&mut self) -> Vec<StagedTransitPackets> {
+                self.homes.take_staged_transit_outbox()
+            }
+        }
+
+        let mut transit = FaultingSecondSettle {
+            homes: PlayerRecordHomes::default(),
+            settled: 0,
+        };
+        transit.homes.register(home_a);
+        transit.homes.register(home_b);
+
+        let plan = TransferPlan::stage_tree(
+            lives.pin(ow).unwrap(),
+            lives.pin(nether).unwrap(),
+            &src,
+            actor(20),
+            ServerOccupant::Entity(boat),
+            at(),
+        )
+        .expect("stage boat + two players");
+
+        let panic_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut operand = TransferCommitOperand::new(
+                &mut src,
+                &mut dst,
+                &mut dir,
+                &lives,
+                &mut transit,
+                &mut next_id,
+            );
+            let _ = admit_and_commit(&mut operand, plan);
+        }));
+        assert!(panic_res.is_err());
+
+        assert_eq!(transit.homes.home(pb_a.key), Some(home_a));
+        assert_eq!(transit.homes.home(pb_b.key), Some(home_b));
+        assert!(transit.homes.staged_outbox().is_empty());
+        assert_eq!(src.len(), 1);
+        assert_eq!(dst.len(), 0);
+        assert!(src.player_body(pb_a).is_some());
+        assert!(src.player_body(pb_b).is_some());
+        assert_eq!(
+            src.riding().passengers_of(ServerOccupant::Entity(boat)),
+            [ServerOccupant::Player(pb_a), ServerOccupant::Player(pb_b)]
+        );
+        assert!(
+            dir.resolve_in(ow.instance, EntityId::new(20).unwrap())
+                .is_some()
+        );
+        assert_eq!(dir.len(), 1);
+    }
+
+    #[test]
+    fn a_publish_unwind_preserves_owed_departures_under_exact_lifetime_and_resumes_without_duplicates()
+     {
+        let mut lives = LevelLives::default();
+        let ow = lives.open(LevelKey::OVERWORLD);
+        let other_ow = lives.open(LevelKey::OVERWORLD);
+        let nether = lives.open(LevelKey::NETHER);
+        let mut dir = ServerDirectory::default();
+        let mut src = Store::new(ow);
+        let mut dst = Store::new(nether);
+        let mut homes = PlayerRecordHomes::default();
+        let mut next_id = 400;
+
+        let old_pb = body(21, 1);
+        let conn = ConnIncarnation::from_u64(321).unwrap();
+        homes.register(PlayerRecordHome {
+            level: ow.instance,
+            body: old_pb,
+            uuid: uuid_of(51),
+            conn,
+        });
+
+        let boat_bounds = Aabb::new(
+            default_pose().position,
+            default_pose().position.add_vector(Vec3::new(1.0, 1.0, 1.0)),
+        );
+        let boat = {
+            let mut edit = src.edit_server(&mut dir, lives.pin(ow).unwrap());
+            let b = edit
+                .spawn(
+                    EntityBase::new(
+                        EntityId::new(30).unwrap(),
+                        vt::OAK_BOAT,
+                        sunrise_sim::store::base::u128_to_uuid(uuid_of(30)),
+                        default_pose().position,
+                        DEFAULT_MAX_AIR,
+                    ),
+                    ColdBase::new(),
+                    boat_bounds,
+                    true,
+                )
+                .unwrap();
+            edit.register_player_body(old_pb, PlayerSyncedBody::with_health(20.0))
+                .unwrap();
+            edit.start_riding(
+                ServerOccupant::Player(old_pb),
+                ServerOccupant::Entity(b),
+                true,
+                &rules(Side::Server),
+            )
+            .unwrap();
+            edit.commit();
+            b
+        };
+        src.notices_mut().drain_released().for_each(drop);
+        src.departures_mut().drain_released().for_each(drop);
+
+        let mut ledger = TransferPublicationLedger::default();
+        {
+            let plan = TransferPlan::stage_tree(
+                lives.pin(ow).unwrap(),
+                lives.pin(nether).unwrap(),
+                &src,
+                actor(30),
+                ServerOccupant::Entity(boat),
+                at(),
+            )
+            .expect("stage boat + player");
+            let mut operand = TransferCommitOperand::new(
+                &mut src,
+                &mut dst,
+                &mut dir,
+                &lives,
+                &mut homes,
+                &mut next_id,
+            );
+            let committed = admit_and_commit(&mut operand, plan)
+                .unwrap_or_else(|(_, why)| panic!("admit and commit refused: {why:?}"));
+            ledger.push(committed);
+        }
+
+        struct FaultThenResumeSink<'a> {
+            lives: &'a mut LevelLives,
+            from: LevelInstance,
+            to: LevelInstance,
+            panic_on_first_notice: bool,
+            packets: Vec<StagedTransitPackets>,
+            source_notices: Vec<Notice<ServerOccupant>>,
+            dest_notices: Vec<Notice<ServerOccupant>>,
+            departures: Vec<DepartureEvent>,
+            post_nodes: Vec<u16>,
+            pins_busy_on_resume: bool,
+        }
+
+        impl TransferPublisher for FaultThenResumeSink<'_> {
+            fn deliver_transit_packets(&mut self, packets: &[StagedTransitPackets]) {
+                self.packets.extend_from_slice(packets);
+            }
+
+            fn deliver_notices(
+                &mut self,
+                source: &[Notice<ServerOccupant>],
+                dest: &[Notice<ServerOccupant>],
+            ) {
+                if self.panic_on_first_notice {
+                    self.panic_on_first_notice = false;
+                    panic!("simulated notice dispatch unwind");
+                }
+                self.source_notices.extend_from_slice(source);
+                self.dest_notices.extend_from_slice(dest);
+            }
+
+            fn deliver_departures(&mut self, departures: &[DepartureEvent]) {
+                assert_eq!(
+                    self.lives.close(self.from),
+                    Err(CloseRefused::Busy { pins: 1 })
+                );
+                assert_eq!(
+                    self.lives.close(self.to),
+                    Err(CloseRefused::Busy { pins: 1 })
+                );
+                self.pins_busy_on_resume = true;
+                self.departures.extend_from_slice(departures);
+            }
+
+            fn post_teleport(&mut self, committed: &[CommittedNode]) {
+                assert_eq!(
+                    self.lives.close(self.from),
+                    Err(CloseRefused::Busy { pins: 1 })
+                );
+                assert_eq!(
+                    self.lives.close(self.to),
+                    Err(CloseRefused::Busy { pins: 1 })
+                );
+                self.post_nodes
+                    .extend(committed.iter().map(|n| n.plan_index));
+            }
+        }
+
+        let mut packets_delivered = Vec::new();
+        let fault = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut sink = FaultThenResumeSink {
+                lives: &mut lives,
+                from: ow.instance,
+                to: nether.instance,
+                panic_on_first_notice: true,
+                packets: Vec::new(),
+                source_notices: Vec::new(),
+                dest_notices: Vec::new(),
+                departures: Vec::new(),
+                post_nodes: Vec::new(),
+                pins_busy_on_resume: false,
+            };
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                ledger.publish_all(&mut sink);
+            }));
+            packets_delivered = sink.packets;
+            assert!(res.is_err());
+            panic!("propagate");
+        }));
+        assert!(fault.is_err());
+
+        assert_eq!(packets_delivered.len(), 1);
+        assert_eq!(ledger.len(), 1);
+        assert_eq!(
+            lives.close(ow.instance),
+            Err(CloseRefused::Busy { pins: 1 })
+        );
+        assert_eq!(
+            lives.close(nether.instance),
+            Err(CloseRefused::Busy { pins: 1 })
+        );
+        let owed = ledger.owed_departures_for(ow);
+        assert_eq!(owed.len(), 1);
+        assert!(matches!(
+            owed[0],
+            DepartureEvent::Transferred(rec) if rec.id == EntityId::new(30).unwrap()
+        ));
+        assert!(ledger.owed_departures_for(other_ow).is_empty());
+
+        let mut recovery = FaultThenResumeSink {
+            lives: &mut lives,
+            from: ow.instance,
+            to: nether.instance,
+            panic_on_first_notice: false,
+            packets: Vec::new(),
+            source_notices: Vec::new(),
+            dest_notices: Vec::new(),
+            departures: Vec::new(),
+            post_nodes: Vec::new(),
+            pins_busy_on_resume: false,
+        };
+        ledger.publish_all(&mut recovery);
+
+        assert!(recovery.packets.is_empty());
+        assert!(recovery.pins_busy_on_resume);
+        assert_eq!(recovery.departures.len(), 1);
+        assert!(matches!(
+            recovery.departures[0],
+            DepartureEvent::Transferred(rec) if rec.id == EntityId::new(30).unwrap()
+        ));
+        assert_eq!(recovery.post_nodes, [0, 1]);
+        assert!(ledger.is_empty());
+        assert_eq!(lives.close(ow.instance), Ok(ow));
+        assert_eq!(lives.close(nether.instance), Ok(nether));
     }
 
     #[test]
