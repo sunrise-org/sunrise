@@ -2573,6 +2573,7 @@ impl MacroCall {
                         array_index: comps.array_index,
                         fun: kind.function(compare),
                         value,
+                        result: None,
                     },
                     meta,
                 );

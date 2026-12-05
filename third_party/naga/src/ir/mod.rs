@@ -83,8 +83,8 @@ Naga's rules for when `Expression`s are evaluated are as follows:
     is executed.
 
 -   Similarly, an [`AtomicResult`] expression that is the `result` of an
-    [`Atomic`] statement, representing the result of the atomic operation, is
-    evaluated when the `Atomic` statement is executed.
+    [`Atomic`] or [`ImageAtomic`] statement, representing the result of the
+    atomic operation, is evaluated when that statement is executed.
 
 -   A [`RayQueryProceedResult`] expression, which is a boolean
     indicating if the ray query is finished, is evaluated when the
@@ -2286,6 +2286,17 @@ pub enum Statement {
 
         /// The value with which to perform the atomic operation.
         value: Handle<Expression>,
+
+        /// [`AtomicResult`] expression representing this function's result.
+        ///
+        /// If [`fun`] is [`Exchange { compare: None }`], this must be `Some`.
+        /// Otherwise, this may be `None` if the return value of the operation is not needed.
+        /// For 64-bit storage formats (`R64Uint`), this must be `None`.
+        ///
+        /// [`AtomicResult`]: crate::Expression::AtomicResult
+        /// [`fun`]: Statement::ImageAtomic::fun
+        /// [`Exchange { compare: None }`]: AtomicFunction::Exchange
+        result: Option<Handle<Expression>>,
     },
     /// Load uniformly from a uniform pointer in the workgroup address space.
     ///

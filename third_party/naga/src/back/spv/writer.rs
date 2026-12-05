@@ -6,7 +6,10 @@ use spirv::Word;
 
 use super::{
     block::DebugInfoInner,
-    helpers::{contains_builtin, global_needs_wrapper, map_storage_class},
+    helpers::{
+        address_space_needs_explicit_layout, contains_builtin, global_needs_wrapper,
+        map_storage_class, storage_class_needs_explicit_layout,
+    },
     Block, BlockContext, CachedConstant, CachedExpressions, CooperativeType, DebugInfo,
     EntryPointContext, Error, Function, FunctionArgument, GlobalVariable, IdGenerator, Instruction,
     LocalImageType, LocalType, LocalVariable, LogicalLayout, LookupFunctionType, LookupType,
@@ -14,7 +17,7 @@ use super::{
     BITS_PER_BYTE,
 };
 use crate::{
-    arena::{Handle, HandleVec, UniqueArena},
+    arena::{Handle, HandleSet, HandleVec, UniqueArena},
     back::spv::{
         helpers::{is_uniform_matcx2_struct_member_access, BindingDecorations},
         BindingInfo, Std140CompatTypeInfo, WrappedFunction,
@@ -107,6 +110,7 @@ impl Writer {
             cached_constants: crate::FastHashMap::default(),
             global_variables: HandleVec::new(),
             std140_compat_uniform_types: crate::FastHashMap::default(),
+            explicit_layout_types: crate::FastHashMap::default(),
             fake_missing_bindings: options.fake_missing_bindings,
             binding_map: options.binding_map.clone(),
             saved_cached: CachedExpressions::default(),
@@ -206,6 +210,7 @@ impl Writer {
             cached_constants: take(&mut self.cached_constants).reclaim(),
             global_variables: take(&mut self.global_variables).reclaim(),
             std140_compat_uniform_types: take(&mut self.std140_compat_uniform_types).reclaim(),
+            explicit_layout_types: take(&mut self.explicit_layout_types).reclaim(),
             saved_cached: take(&mut self.saved_cached).reclaim(),
             temp_list: take(&mut self.temp_list).reclaim(),
             ray_query_functions: take(&mut self.ray_query_functions).reclaim(),
@@ -328,6 +333,14 @@ impl Writer {
         self.get_type_id(LookupType::Handle(handle))
     }
 
+    pub(super) fn get_explicit_layout_type_id(&mut self, handle: Handle<crate::Type>) -> Word {
+        if let Some(&id) = self.explicit_layout_types.get(&handle) {
+            id
+        } else {
+            self.get_handle_type_id(handle)
+        }
+    }
+
     pub(super) fn get_expression_lookup_type(&mut self, tr: &TypeResolution) -> LookupType {
         match *tr {
             TypeResolution::Handle(ty_handle) => LookupType::Handle(ty_handle),
@@ -356,7 +369,11 @@ impl Writer {
         base: Handle<crate::Type>,
         class: spirv::StorageClass,
     ) -> Word {
-        let base_id = self.get_handle_type_id(base);
+        let base_id = if storage_class_needs_explicit_layout(class) {
+            self.get_explicit_layout_type_id(base)
+        } else {
+            self.get_handle_type_id(base)
+        };
         self.get_pointer_type_id(base_id, class)
     }
 
@@ -485,7 +502,11 @@ impl Writer {
                 LocalType::Cooperative(CooperativeType::from_inner(inner).unwrap())
             }
             crate::TypeInner::Pointer { base, space } => {
-                let base_type_id = self.get_handle_type_id(base);
+                let base_type_id = if address_space_needs_explicit_layout(space) {
+                    self.get_explicit_layout_type_id(base)
+                } else {
+                    self.get_handle_type_id(base)
+                };
                 LocalType::Pointer {
                     base: base_type_id,
                     class: map_storage_class(space),
@@ -1072,12 +1093,32 @@ impl Writer {
                                     next_index += 1;
                                 }
                                 None => {
-                                    block.body.push(Instruction::composite_extract(
-                                        member_type_id,
-                                        member_id,
-                                        param_id,
-                                        &[next_index],
-                                    ));
+                                    if self.explicit_layout_types.contains_key(&member.ty) {
+                                        let explicit_member_type_id =
+                                            self.get_explicit_layout_type_id(member.ty);
+                                        let explicit_member_id = self.id_gen.next();
+                                        block.body.push(Instruction::composite_extract(
+                                            explicit_member_type_id,
+                                            explicit_member_id,
+                                            param_id,
+                                            &[next_index],
+                                        ));
+                                        self.write_convert_layout(
+                                            ir_module,
+                                            member.ty,
+                                            false,
+                                            explicit_member_id,
+                                            member_id,
+                                            &mut block.body,
+                                        )?;
+                                    } else {
+                                        block.body.push(Instruction::composite_extract(
+                                            member_type_id,
+                                            member_id,
+                                            param_id,
+                                            &[next_index],
+                                        ));
+                                    }
                                     next_index += 1;
                                 }
                             }
@@ -1099,6 +1140,215 @@ impl Writer {
         function.consume(block, Instruction::return_value(result_id));
         function.to_words(&mut self.logical_layout.function_definitions);
         Ok(())
+    }
+
+    /// Convert a dual-use `Array`/`Struct` value between its logical (layout-free)
+    /// and explicit-layout SPIR-V types.
+    pub(super) fn write_convert_layout(
+        &mut self,
+        ir_module: &crate::Module,
+        ty_handle: Handle<crate::Type>,
+        to_explicit: bool,
+        src_id: Word,
+        dst_id: Word,
+        body: &mut Vec<Instruction>,
+    ) -> Result<(), Error> {
+        let dst_type_id = if to_explicit {
+            self.get_explicit_layout_type_id(ty_handle)
+        } else {
+            self.get_handle_type_id(ty_handle)
+        };
+        if self.physical_layout.version >= 0x10400 {
+            body.push(Instruction::unary(
+                spirv::Op::CopyLogical,
+                dst_type_id,
+                dst_id,
+                src_id,
+            ));
+        } else {
+            let function_id =
+                self.write_wrapped_convert_layout(ir_module, ty_handle, to_explicit)?;
+            body.push(Instruction::function_call(
+                dst_type_id,
+                dst_id,
+                function_id,
+                &[src_id],
+            ));
+        }
+        Ok(())
+    }
+
+    fn write_wrapped_convert_layout(
+        &mut self,
+        ir_module: &crate::Module,
+        r#type: Handle<crate::Type>,
+        to_explicit: bool,
+    ) -> Result<Word, Error> {
+        let wrapped = WrappedFunction::ConvertLayout {
+            r#type,
+            to_explicit,
+        };
+        let function_id = match self.wrapped_functions.entry(wrapped) {
+            Entry::Occupied(e) => return Ok(*e.get()),
+            Entry::Vacant(e) => *e.insert(self.id_gen.next()),
+        };
+        if self.flags.contains(WriterFlags::DEBUG) {
+            let suffix = if to_explicit {
+                "to_explicit"
+            } else {
+                "from_explicit"
+            };
+            self.debugs.push(Instruction::name(
+                function_id,
+                &format!("{:?}_{suffix}", r#type.for_debug(&ir_module.types)),
+            ));
+        }
+
+        let (param_type_id, return_type_id) = if to_explicit {
+            (
+                self.get_handle_type_id(r#type),
+                self.get_explicit_layout_type_id(r#type),
+            )
+        } else {
+            (
+                self.get_explicit_layout_type_id(r#type),
+                self.get_handle_type_id(r#type),
+            )
+        };
+
+        let mut function = Function::default();
+        let function_type_id = self.get_function_type(LookupFunctionType {
+            parameter_type_ids: vec![param_type_id],
+            return_type_id,
+        });
+        function.signature = Some(Instruction::function(
+            return_type_id,
+            function_id,
+            spirv::FunctionControl::empty(),
+            function_type_id,
+        ));
+        let param_id = self.id_gen.next();
+        function.parameters.push(FunctionArgument {
+            instruction: Instruction::function_parameter(param_type_id, param_id),
+            handle_id: 0,
+        });
+
+        let label_id = self.id_gen.next();
+        let mut block = Block::new(label_id);
+
+        let result_id = match ir_module.types[r#type].inner {
+            crate::TypeInner::Array { base, size, .. } => {
+                let child_fn_id = if self.explicit_layout_types.contains_key(&base) {
+                    Some(self.write_wrapped_convert_layout(ir_module, base, to_explicit)?)
+                } else {
+                    None
+                };
+                let (src_elem_ty, dst_elem_ty) = if to_explicit {
+                    (
+                        self.get_handle_type_id(base),
+                        self.get_explicit_layout_type_id(base),
+                    )
+                } else {
+                    (
+                        self.get_explicit_layout_type_id(base),
+                        self.get_handle_type_id(base),
+                    )
+                };
+                let len = match size.resolve(ir_module.to_ctx())? {
+                    crate::proc::IndexableLength::Known(len) => len,
+                    crate::proc::IndexableLength::Dynamic => {
+                        return Err(Error::Validation("Cannot copy dynamic array by value"));
+                    }
+                };
+                let mut element_ids = Vec::with_capacity(len as usize);
+                for i in 0..len {
+                    let elem_id = self.id_gen.next();
+                    block.body.push(Instruction::composite_extract(
+                        src_elem_ty,
+                        elem_id,
+                        param_id,
+                        &[i],
+                    ));
+                    let final_id = if let Some(fn_id) = child_fn_id {
+                        let converted_id = self.id_gen.next();
+                        block.body.push(Instruction::function_call(
+                            dst_elem_ty,
+                            converted_id,
+                            fn_id,
+                            &[elem_id],
+                        ));
+                        converted_id
+                    } else {
+                        elem_id
+                    };
+                    element_ids.push(final_id);
+                }
+                let result_id = self.id_gen.next();
+                block.body.push(Instruction::composite_construct(
+                    return_type_id,
+                    result_id,
+                    &element_ids,
+                ));
+                result_id
+            }
+            crate::TypeInner::Struct { ref members, .. } => {
+                let mut member_ids = Vec::with_capacity(members.len());
+                for (index, member) in members.iter().enumerate() {
+                    let child_fn_id = if self.explicit_layout_types.contains_key(&member.ty) {
+                        Some(self.write_wrapped_convert_layout(
+                            ir_module,
+                            member.ty,
+                            to_explicit,
+                        )?)
+                    } else {
+                        None
+                    };
+                    let (src_member_ty, dst_member_ty) = if to_explicit {
+                        (
+                            self.get_handle_type_id(member.ty),
+                            self.get_explicit_layout_type_id(member.ty),
+                        )
+                    } else {
+                        (
+                            self.get_explicit_layout_type_id(member.ty),
+                            self.get_handle_type_id(member.ty),
+                        )
+                    };
+                    let member_id = self.id_gen.next();
+                    block.body.push(Instruction::composite_extract(
+                        src_member_ty,
+                        member_id,
+                        param_id,
+                        &[index as u32],
+                    ));
+                    let final_id = if let Some(fn_id) = child_fn_id {
+                        let converted_id = self.id_gen.next();
+                        block.body.push(Instruction::function_call(
+                            dst_member_ty,
+                            converted_id,
+                            fn_id,
+                            &[member_id],
+                        ));
+                        converted_id
+                    } else {
+                        member_id
+                    };
+                    member_ids.push(final_id);
+                }
+                let result_id = self.id_gen.next();
+                block.body.push(Instruction::composite_construct(
+                    return_type_id,
+                    result_id,
+                    &member_ids,
+                ));
+                result_id
+            }
+            _ => unreachable!(),
+        };
+
+        function.consume(block, Instruction::return_value(result_id));
+        function.to_words(&mut self.logical_layout.function_definitions);
+        Ok(function_id)
     }
 
     /// Writes a wrapper function to get an `OpTypeVector` column from an
@@ -2177,7 +2427,7 @@ impl Writer {
                 Instruction::type_sampled_image(id, image_type_id)
             }
             LocalType::BindingArray { base, size } => {
-                let inner_ty = self.get_handle_type_id(base);
+                let inner_ty = self.get_explicit_layout_type_id(base);
                 let scalar_id = self.get_constant_scalar(crate::Literal::U32(size));
                 Instruction::type_array(id, inner_ty, scalar_id)
             }
@@ -2188,10 +2438,303 @@ impl Writer {
         instruction.to_words(&mut self.logical_layout.declarations);
     }
 
+    fn collect_type_layout_usage(
+        ir_module: &crate::Module,
+        mod_info: &ModuleInfo,
+    ) -> (HandleSet<crate::Type>, HandleSet<crate::Type>) {
+        fn mark_type(
+            types: &UniqueArena<crate::Type>,
+            handle: Handle<crate::Type>,
+            explicit: bool,
+            explicit_needed: &mut HandleSet<crate::Type>,
+            logical_needed: &mut HandleSet<crate::Type>,
+        ) {
+            let target = if explicit {
+                &mut *explicit_needed
+            } else {
+                &mut *logical_needed
+            };
+            if !target.insert(handle) {
+                return;
+            }
+            match types[handle].inner {
+                crate::TypeInner::Array { base, .. }
+                | crate::TypeInner::BindingArray { base, .. } => {
+                    mark_type(types, base, explicit, explicit_needed, logical_needed);
+                }
+                crate::TypeInner::Struct { ref members, .. } => {
+                    for member in members {
+                        mark_type(types, member.ty, explicit, explicit_needed, logical_needed);
+                    }
+                }
+                crate::TypeInner::Pointer { base, space } => {
+                    let base_explicit = address_space_needs_explicit_layout(space);
+                    mark_type(types, base, base_explicit, explicit_needed, logical_needed);
+                }
+                _ => {}
+            }
+        }
+
+        fn mark_function(
+            types: &UniqueArena<crate::Type>,
+            func: &crate::Function,
+            fun_info: &FunctionInfo,
+            explicit_needed: &mut HandleSet<crate::Type>,
+            logical_needed: &mut HandleSet<crate::Type>,
+        ) {
+            for arg in &func.arguments {
+                match types[arg.ty].inner {
+                    crate::TypeInner::Pointer { base, space } => {
+                        let base_explicit = address_space_needs_explicit_layout(space);
+                        mark_type(types, base, base_explicit, explicit_needed, logical_needed);
+                    }
+                    _ => mark_type(types, arg.ty, false, explicit_needed, logical_needed),
+                }
+            }
+            if let Some(ref res) = func.result {
+                mark_type(types, res.ty, false, explicit_needed, logical_needed);
+            }
+            for (_, var) in func.local_variables.iter() {
+                mark_type(types, var.ty, false, explicit_needed, logical_needed);
+            }
+            for (eh, expr) in func.expressions.iter() {
+                match *expr {
+                    crate::Expression::ZeroValue(ty) | crate::Expression::Compose { ty, .. } => {
+                        mark_type(types, ty, false, explicit_needed, logical_needed);
+                    }
+                    _ => {}
+                }
+                match fun_info[eh].ty {
+                    TypeResolution::Handle(th) => match types[th].inner {
+                        crate::TypeInner::Pointer { base, space } => {
+                            let base_explicit = address_space_needs_explicit_layout(space);
+                            mark_type(types, base, base_explicit, explicit_needed, logical_needed);
+                        }
+                        _ => mark_type(types, th, false, explicit_needed, logical_needed),
+                    },
+                    TypeResolution::Value(crate::TypeInner::Pointer { base, space }) => {
+                        let base_explicit = address_space_needs_explicit_layout(space);
+                        mark_type(types, base, base_explicit, explicit_needed, logical_needed);
+                    }
+                    TypeResolution::Value(_) => {}
+                }
+            }
+        }
+
+        let types = &ir_module.types;
+        let mut explicit_needed = HandleSet::for_arena(types);
+        let mut logical_needed = HandleSet::for_arena(types);
+
+        for (handle, ty) in types.iter() {
+            match ty.inner {
+                crate::TypeInner::Pointer { base, space } => {
+                    let base_explicit = address_space_needs_explicit_layout(space);
+                    mark_type(
+                        types,
+                        base,
+                        base_explicit,
+                        &mut explicit_needed,
+                        &mut logical_needed,
+                    );
+                }
+                crate::TypeInner::Array {
+                    size: crate::ArraySize::Dynamic,
+                    ..
+                } => {
+                    mark_type(
+                        types,
+                        handle,
+                        true,
+                        &mut explicit_needed,
+                        &mut logical_needed,
+                    );
+                }
+                crate::TypeInner::Struct { ref members, .. } => {
+                    if let Some(last) = members.last() {
+                        if matches!(
+                            types[last.ty].inner,
+                            crate::TypeInner::Array {
+                                size: crate::ArraySize::Dynamic,
+                                ..
+                            }
+                        ) {
+                            mark_type(
+                                types,
+                                handle,
+                                true,
+                                &mut explicit_needed,
+                                &mut logical_needed,
+                            );
+                        }
+                    }
+                }
+                crate::TypeInner::BindingArray { base, .. } => {
+                    if matches!(
+                        types[base].inner,
+                        crate::TypeInner::Struct { .. } | crate::TypeInner::Array { .. }
+                    ) {
+                        mark_type(types, base, true, &mut explicit_needed, &mut logical_needed);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        for (_, var) in ir_module.global_variables.iter() {
+            let explicit = address_space_needs_explicit_layout(var.space);
+            mark_type(
+                types,
+                var.ty,
+                explicit,
+                &mut explicit_needed,
+                &mut logical_needed,
+            );
+        }
+        for (_, constant) in ir_module.constants.iter() {
+            mark_type(
+                types,
+                constant.ty,
+                false,
+                &mut explicit_needed,
+                &mut logical_needed,
+            );
+        }
+        for (_, ov) in ir_module.overrides.iter() {
+            mark_type(
+                types,
+                ov.ty,
+                false,
+                &mut explicit_needed,
+                &mut logical_needed,
+            );
+        }
+        for (_, expr) in ir_module.global_expressions.iter() {
+            match *expr {
+                crate::Expression::ZeroValue(ty) | crate::Expression::Compose { ty, .. } => {
+                    mark_type(types, ty, false, &mut explicit_needed, &mut logical_needed);
+                }
+                _ => {}
+            }
+        }
+        let st = &ir_module.special_types;
+        for ty in [
+            st.ray_desc,
+            st.ray_intersection,
+            st.ray_vertex_return,
+            st.external_texture_params,
+            st.external_texture_transfer_function,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(st.predeclared_types.values().copied())
+        {
+            mark_type(types, ty, false, &mut explicit_needed, &mut logical_needed);
+        }
+
+        for (handle, func) in ir_module.functions.iter() {
+            mark_function(
+                types,
+                func,
+                &mod_info[handle],
+                &mut explicit_needed,
+                &mut logical_needed,
+            );
+        }
+        for (index, ep) in ir_module.entry_points.iter().enumerate() {
+            mark_function(
+                types,
+                &ep.function,
+                mod_info.get_entry_point(index),
+                &mut explicit_needed,
+                &mut logical_needed,
+            );
+        }
+
+        (explicit_needed, logical_needed)
+    }
+
+    fn write_composite_type_declaration(
+        &mut self,
+        module: &crate::Module,
+        handle: Handle<crate::Type>,
+        explicit_layout: bool,
+    ) -> Result<Word, Error> {
+        use spirv::Decoration;
+
+        let ty = &module.types[handle];
+        let id = self.id_gen.next();
+        let instruction = match ty.inner {
+            crate::TypeInner::Array { base, size, stride } => {
+                if explicit_layout {
+                    self.decorate(id, Decoration::ArrayStride, &[stride]);
+                }
+
+                let type_id = if explicit_layout {
+                    self.get_explicit_layout_type_id(base)
+                } else {
+                    self.get_handle_type_id(base)
+                };
+                match size.resolve(module.to_ctx())? {
+                    crate::proc::IndexableLength::Known(length) => {
+                        let length_id = self.get_index_constant(length);
+                        Instruction::type_array(id, type_id, length_id)
+                    }
+                    crate::proc::IndexableLength::Dynamic => {
+                        Instruction::type_runtime_array(id, type_id)
+                    }
+                }
+            }
+            crate::TypeInner::Struct {
+                ref members,
+                span: _,
+            } => {
+                let mut has_runtime_array = false;
+                let mut member_ids = Vec::with_capacity(members.len());
+                for (index, member) in members.iter().enumerate() {
+                    let member_ty = &module.types[member.ty];
+                    match member_ty.inner {
+                        crate::TypeInner::Array {
+                            base: _,
+                            size: crate::ArraySize::Dynamic,
+                            stride: _,
+                        } => {
+                            has_runtime_array = true;
+                        }
+                        _ => (),
+                    }
+                    if explicit_layout {
+                        self.decorate_struct_member(id, index, member, &module.types)?;
+                    } else if self.flags.contains(WriterFlags::DEBUG) {
+                        if let Some(ref name) = member.name {
+                            self.debugs
+                                .push(Instruction::member_name(id, index as u32, name));
+                        }
+                    }
+                    let member_id = if explicit_layout {
+                        self.get_explicit_layout_type_id(member.ty)
+                    } else {
+                        self.get_handle_type_id(member.ty)
+                    };
+                    member_ids.push(member_id);
+                }
+                if has_runtime_array && explicit_layout {
+                    self.decorate(id, Decoration::Block, &[]);
+                }
+                Instruction::type_struct(id, member_ids.as_slice())
+            }
+            _ => unreachable!(),
+        };
+
+        instruction.to_words(&mut self.logical_layout.declarations);
+        Ok(id)
+    }
+
     fn write_type_declaration_arena(
         &mut self,
         module: &crate::Module,
         handle: Handle<crate::Type>,
+        explicit_needed: &HandleSet<crate::Type>,
+        logical_needed: &HandleSet<crate::Type>,
     ) -> Result<Word, Error> {
         let ty = &module.types[handle];
         // If it's a type that needs SPIR-V capabilities, request them now.
@@ -2218,27 +2761,52 @@ impl Writer {
                 }
             }
         } else {
-            use spirv::Decoration;
-
-            let id = self.id_gen.next();
-            let instruction = match ty.inner {
-                crate::TypeInner::Array { base, size, stride } => {
-                    self.decorate(id, Decoration::ArrayStride, &[stride]);
-
-                    let type_id = self.get_handle_type_id(base);
-                    match size.resolve(module.to_ctx())? {
-                        crate::proc::IndexableLength::Known(length) => {
-                            let length_id = self.get_index_constant(length);
-                            Instruction::type_array(id, type_id, length_id)
+            match ty.inner {
+                crate::TypeInner::Array { .. } | crate::TypeInner::Struct { .. } => {
+                    let is_dynamic = match ty.inner {
+                        crate::TypeInner::Array {
+                            size: crate::ArraySize::Dynamic,
+                            ..
+                        } => true,
+                        crate::TypeInner::Struct { ref members, .. } => {
+                            members.last().is_some_and(|m| {
+                                matches!(
+                                    module.types[m.ty].inner,
+                                    crate::TypeInner::Array {
+                                        size: crate::ArraySize::Dynamic,
+                                        ..
+                                    }
+                                )
+                            })
                         }
-                        crate::proc::IndexableLength::Dynamic => {
-                            Instruction::type_runtime_array(id, type_id)
+                        _ => false,
+                    };
+                    let needs_explicit = is_dynamic || explicit_needed.contains(handle);
+                    let needs_logical = !is_dynamic && logical_needed.contains(handle);
+
+                    if needs_explicit && needs_logical {
+                        let logical_id =
+                            self.write_composite_type_declaration(module, handle, false)?;
+                        let explicit_id =
+                            self.write_composite_type_declaration(module, handle, true)?;
+                        self.explicit_layout_types.insert(handle, explicit_id);
+                        if self.flags.contains(WriterFlags::DEBUG) {
+                            if let Some(ref name) = ty.name {
+                                self.debugs.push(Instruction::name(
+                                    explicit_id,
+                                    &format!("{name}_explicit"),
+                                ));
+                            }
                         }
+                        logical_id
+                    } else {
+                        self.write_composite_type_declaration(module, handle, needs_explicit)?
                     }
                 }
                 crate::TypeInner::BindingArray { base, size } => {
-                    let type_id = self.get_handle_type_id(base);
-                    match size.resolve(module.to_ctx())? {
+                    let id = self.id_gen.next();
+                    let type_id = self.get_explicit_layout_type_id(base);
+                    let instruction = match size.resolve(module.to_ctx())? {
                         crate::proc::IndexableLength::Known(length) => {
                             let length_id = self.get_index_constant(length);
                             Instruction::type_array(id, type_id, length_id)
@@ -2246,34 +2814,9 @@ impl Writer {
                         crate::proc::IndexableLength::Dynamic => {
                             Instruction::type_runtime_array(id, type_id)
                         }
-                    }
-                }
-                crate::TypeInner::Struct {
-                    ref members,
-                    span: _,
-                } => {
-                    let mut has_runtime_array = false;
-                    let mut member_ids = Vec::with_capacity(members.len());
-                    for (index, member) in members.iter().enumerate() {
-                        let member_ty = &module.types[member.ty];
-                        match member_ty.inner {
-                            crate::TypeInner::Array {
-                                base: _,
-                                size: crate::ArraySize::Dynamic,
-                                stride: _,
-                            } => {
-                                has_runtime_array = true;
-                            }
-                            _ => (),
-                        }
-                        self.decorate_struct_member(id, index, member, &module.types)?;
-                        let member_id = self.get_handle_type_id(member.ty);
-                        member_ids.push(member_id);
-                    }
-                    if has_runtime_array {
-                        self.decorate(id, Decoration::Block, &[]);
-                    }
-                    Instruction::type_struct(id, member_ids.as_slice())
+                    };
+                    instruction.to_words(&mut self.logical_layout.declarations);
+                    id
                 }
 
                 // These all have TypeLocal representations, so they should have been
@@ -2289,10 +2832,7 @@ impl Writer {
                 | crate::TypeInner::Sampler { .. }
                 | crate::TypeInner::AccelerationStructure { .. }
                 | crate::TypeInner::RayQuery { .. } => unreachable!(),
-            };
-
-            instruction.to_words(&mut self.logical_layout.declarations);
-            id
+            }
         };
 
         // Add this handle as a new alias for that type.
@@ -2431,10 +2971,8 @@ impl Writer {
                             rows: crate::VectorSize::Bi,
                             ..
                         } => needs_std140_type = true,
-                        // If an array member needs a std140 type, because it is an array
-                        // (of an array, etc) of `matCx2`s, then the struct also needs
-                        // a std140 type which uses the std140 type for this member.
-                        crate::TypeInner::Array { .. }
+                        // If an array or struct member needs a std140 type, the enclosing struct needs one too.
+                        crate::TypeInner::Array { .. } | crate::TypeInner::Struct { .. }
                             if self
                                 .write_std140_compat_type_declaration(module, member.ty)?
                                 .is_some() =>
@@ -2513,7 +3051,7 @@ impl Writer {
                                                 member,
                                                 &module.types,
                                             )?;
-                                            self.get_handle_type_id(member.ty)
+                                            self.get_explicit_layout_type_id(member.ty)
                                         }
                                     };
                                 member_ids.push(member_id);
@@ -3487,9 +4025,13 @@ impl Writer {
         let init_word = global_variable
             .init
             .map(|constant| self.constant_ids[constant]);
-        let inner_type_id = self.get_type_id(
-            substitute_inner_type_lookup.unwrap_or(LookupType::Handle(global_variable.ty)),
-        );
+        let inner_type_id = match substitute_inner_type_lookup {
+            Some(lookup) => self.get_type_id(lookup),
+            None if address_space_needs_explicit_layout(global_variable.space) => {
+                self.get_explicit_layout_type_id(global_variable.ty)
+            }
+            None => self.get_handle_type_id(global_variable.ty),
+        };
 
         // generate the wrapping structure if needed
         let pointer_type_id = if global_needs_wrapper(ir_module, global_variable) {
@@ -3554,7 +4096,7 @@ impl Writer {
                             }
                         }
                         if should_decorate {
-                            let decorated_id = self.get_handle_type_id(base);
+                            let decorated_id = self.get_explicit_layout_type_id(base);
                             self.decorate(decorated_id, Decoration::Block, &[]);
                         }
                     }
@@ -3757,8 +4299,15 @@ impl Writer {
         }
 
         // write all types
+        let (explicit_needed, logical_needed) =
+            Self::collect_type_layout_usage(ir_module, mod_info);
         for (handle, _) in ir_module.types.iter() {
-            self.write_type_declaration_arena(ir_module, handle)?;
+            self.write_type_declaration_arena(
+                ir_module,
+                handle,
+                &explicit_needed,
+                &logical_needed,
+            )?;
         }
 
         // write std140 layout compatible types required by uniforms
