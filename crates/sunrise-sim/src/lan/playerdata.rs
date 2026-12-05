@@ -8,8 +8,10 @@ use super::{
 use crate::{
     items::ItemStack,
     save::{
-        Level, back_up_unreadable_player, put, read_dat, read_doubles, uuid_from_tag, uuid_tag,
-        write_dat,
+        Level, back_up_unreadable_player,
+        ownership::{Obligations, SaveFile, WriteOutcome, WriterFailed},
+        ownership_log::{Published, SharedOwnership, WorldOwnership},
+        put, read_dat, read_doubles, uuid_from_tag, uuid_tag, write_dat,
     },
 };
 use std::{
@@ -91,6 +93,113 @@ fn read_saved(world: &Path, uuid: u128) -> Option<Tag> {
     let mut tag = read_dat(&file).or_else(|| read_dat(&file.with_extension("dat_old")))?;
     crate::save::adopt_horizon_player(&mut tag);
     Some(tag)
+}
+
+fn dat_name(file: &Path) -> &str {
+    file.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("data.dat")
+}
+
+/// The prepared file of publication `id`, pinned as `<name>.dat.tmp.<id>` until its decision.
+pub fn dat_tmp_path(file: &Path, id: u64) -> PathBuf {
+    file.with_file_name(format!("{}.tmp.{id}", dat_name(file)))
+}
+
+/// The old file of publication `id`, pinned as `<name>.dat.prev.<id>` until its decision.
+pub fn dat_prev_path(file: &Path, id: u64) -> PathBuf {
+    file.with_file_name(format!("{}.prev.{id}", dat_name(file)))
+}
+
+/// The non-destructive `<name>.dat.install.<id>.<attempt>` link that is renamed onto the file.
+pub fn dat_install_path(file: &Path, id: u64, attempt: u32) -> PathBuf {
+    file.with_file_name(format!("{}.install.{id}.{attempt}", dat_name(file)))
+}
+
+/// The file-name prefix shared by every install attempt of publication `id`.
+pub fn dat_install_prefix(file: &Path, id: u64) -> String {
+    format!("{}.install.{id}.", dat_name(file))
+}
+
+/// Vanilla's backup name (`Util.safeReplaceFile`): `<stem>.dat_old`, else `<name>_old`.
+pub fn dat_old_path(file: &Path) -> PathBuf {
+    let name = dat_name(file);
+    match name.strip_suffix(".dat") {
+        Some(stem) => file.with_file_name(format!("{stem}.dat_old")),
+        None => file.with_file_name(format!("{name}_old")),
+    }
+}
+
+/// Rewrites the backup from the pinned previous file; only after the publication's `Decided`, never a recovery source.
+pub fn rewrite_dat_old(file: &Path, previous: &Path) -> std::io::Result<()> {
+    let old = dat_old_path(file);
+    let staging = old.with_file_name(format!("{}.new", dat_name(&old)));
+    let _ = std::fs::remove_file(&staging);
+    let copied = std::fs::copy(previous, &staging).and_then(|_| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&staging)?
+            .sync_all()
+    });
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(&staging);
+        return Err(e);
+    }
+    std::fs::rename(&staging, &old)?;
+    sunrise_world::region::sync_parent(&old)
+}
+
+/// A player compound as the gzip NBT bytes `write_dat` stores.
+pub fn encode_dat(tag: Tag) -> std::io::Result<Vec<u8>> {
+    use sunrise_core::nbt::{DISK_WRITE_NESTING_GUARD, Limits, NamedTag, write_named};
+    let limits = Limits {
+        max_depth: DISK_WRITE_NESTING_GUARD.max(Limits::saved().max_depth),
+        ..Limits::saved()
+    };
+    let bytes = write_named(
+        &NamedTag {
+            name: "".into(),
+            tag,
+        },
+        limits,
+    )
+    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
+    sunrise_world::compression::Compression::Gzip.encode(&bytes)
+}
+
+/// Publishes a player file through the ownership log: pinned `.tmp`/`.prev`, install, force, verify, `Decided`, then cleanup.
+pub fn publish_player(
+    ownership: &mut WorldOwnership,
+    uuid: u128,
+    tag: Tag,
+    obligations: Obligations,
+) -> std::io::Result<Published> {
+    let bytes = encode_dat(tag)?;
+    Ok(ownership.publish_file(
+        &SaveFile::Player(uuid_ints(uuid)),
+        Some(bytes.as_slice()),
+        obligations,
+        None,
+    ))
+}
+
+/// Login reads a player file only after every publication for that player is decided.
+pub fn settle_for_read(ownership: &mut WorldOwnership, uuid: u128) -> std::io::Result<()> {
+    let file = SaveFile::Player(uuid_ints(uuid));
+    for id in ownership.authority().reconcile_order() {
+        let named = ownership
+            .authority()
+            .publications()
+            .intent(id)
+            .is_some_and(|intent| intent.target.file == file);
+        if named {
+            ownership.reconcile(id)?;
+        }
+    }
+    if ownership.blocks_readers(&file) {
+        return Err(std::io::Error::other("a player publication is undecided"));
+    }
+    Ok(())
 }
 
 /// `ServerPlayer.SavedPosition`: each field can be absent independently.
@@ -674,6 +783,7 @@ struct Snapshot {
     name: String,
     file: PathBuf,
     tag: Tag,
+    ownership: Option<SharedOwnership>,
 }
 
 pub struct SavedPlayer {
@@ -681,14 +791,37 @@ pub struct SavedPlayer {
     pub name: String,
 }
 
+fn publish_snapshot(ownership: &SharedOwnership, uuid: u128, tag: Tag) -> Result<(), String> {
+    let mut world = ownership
+        .lock()
+        .map_err(|_| "the ownership log is poisoned".to_string())?;
+    let published =
+        publish_player(&mut world, uuid, tag, Obligations::default()).map_err(|e| e.to_string())?;
+    match published.outcome {
+        WriteOutcome::Durable { .. } => Ok(()),
+        WriteOutcome::RolledBack { error, .. } => Err(format!("rolled back: {error}")),
+        WriteOutcome::Uncertain { commit, .. } => {
+            Err(format!("publication {} is undecided", commit.0))
+        }
+    }
+}
+
 fn write_snapshot(snapshot: Snapshot) -> Result<SavedPlayer, String> {
-    back_up_unreadable_player(&snapshot.file);
-    write_dat(&snapshot.file, snapshot.tag)
-        .map(|()| SavedPlayer {
-            uuid: snapshot.uuid,
-            name: snapshot.name,
-        })
-        .map_err(|e| format!("{} is not saved: {e}", snapshot.file.display()))
+    let Snapshot {
+        uuid,
+        name,
+        file,
+        tag,
+        ownership,
+    } = snapshot;
+    back_up_unreadable_player(&file);
+    let written = match ownership {
+        Some(ownership) => publish_snapshot(&ownership, uuid, tag),
+        None => write_dat(&file, tag).map_err(|e| e.to_string()),
+    };
+    written
+        .map(|()| SavedPlayer { uuid, name })
+        .map_err(|e| format!("{} is not saved: {e}", file.display()))
 }
 
 struct PlayerWriter {
@@ -705,9 +838,15 @@ pub struct Autosaves {
     pending: usize,
     error: Option<String>,
     ready: Vec<SavedPlayer>,
+    ownership: Option<SharedOwnership>,
 }
 
 impl Autosaves {
+    /// Later autosaves publish through this world's ownership log instead of writing in place.
+    pub fn bind_ownership(&mut self, ownership: SharedOwnership) {
+        self.ownership = Some(ownership);
+    }
+
     pub fn enqueue(
         &mut self,
         guest: &Guest,
@@ -749,6 +888,7 @@ impl Autosaves {
             name: guest.name.clone(),
             file,
             tag,
+            ownership: self.ownership.clone(),
         };
         if self.writer.is_none() {
             let (send, receive) = std::sync::mpsc::channel::<Snapshot>();
@@ -841,23 +981,50 @@ impl Autosaves {
 
     /// Wait until the writer has written everything queued; completions stay for `completed`.
     pub fn join_writer(&mut self) {
-        let Some(writer) = self.writer.take() else {
-            return;
-        };
-        drop(writer.send);
-        while self.pending > 0 {
-            match writer.done.recv() {
-                Ok(Ok(player)) => self.ready.push(player),
-                Ok(Err(error)) => {
-                    log::warn!("Sunrise: {error}");
-                    self.error = Some(error);
-                }
-                Err(_) => break,
-            }
-            self.pending -= 1;
+        if let Err(failed) = self.try_join_writer() {
+            log::error!("Sunrise: the player writer failed: {:?}", failed.kind);
         }
-        self.pending = 0;
-        let _ = writer.thread.join();
+    }
+
+    /// `join_writer` reporting a gone or panicked writer, or a publication the close could not decide (Core B6).
+    pub fn try_join_writer(&mut self) -> Result<(), WriterFailed> {
+        let mut failed = None;
+        if let Some(writer) = self.writer.take() {
+            drop(writer.send);
+            while self.pending > 0 {
+                match writer.done.recv() {
+                    Ok(Ok(player)) => self.ready.push(player),
+                    Ok(Err(error)) => {
+                        log::warn!("Sunrise: {error}");
+                        self.error = Some(error);
+                    }
+                    Err(_) => {
+                        failed = Some(WriterFailed {
+                            kind: std::io::ErrorKind::BrokenPipe,
+                        });
+                        break;
+                    }
+                }
+                self.pending -= 1;
+            }
+            self.pending = 0;
+            if writer.thread.join().is_err() {
+                failed.get_or_insert(WriterFailed {
+                    kind: std::io::ErrorKind::Other,
+                });
+            }
+        }
+        if let Some(ownership) = &self.ownership {
+            let settled = ownership
+                .lock()
+                .is_ok_and(|mut world| world.close().is_empty());
+            if !settled {
+                failed.get_or_insert(WriterFailed {
+                    kind: std::io::ErrorKind::Interrupted,
+                });
+            }
+        }
+        failed.map_or(Ok(()), Err)
     }
 }
 

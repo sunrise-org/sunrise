@@ -17,6 +17,12 @@ impl LevelKey {
 
     /// Validates as `Identifier.parse` does; a missing namespace is `minecraft`.
     pub fn parse(id: &str) -> Result<Self, String> {
+        match id {
+            "minecraft:overworld" | "overworld" | ":overworld" => return Ok(Self::OVERWORLD),
+            "minecraft:the_nether" | "the_nether" | ":the_nether" => return Ok(Self::NETHER),
+            "minecraft:the_end" | "the_end" | ":the_end" => return Ok(Self::END),
+            _ => {}
+        }
         let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
         let namespace = if namespace.is_empty() {
             "minecraft"
@@ -31,11 +37,6 @@ impl LevelKey {
             return Err(format!("invalid path in level id {id:?}"));
         }
         let full = format!("{namespace}:{path}");
-        for builtin in [Self::OVERWORLD, Self::NETHER, Self::END] {
-            if builtin.0 == full {
-                return Ok(builtin);
-            }
-        }
         let mut interned = INTERNED.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(known) = interned.get(full.as_str()) {
             return Ok(Self(known));
@@ -105,11 +106,21 @@ mod tests {
 
     #[test]
     fn a_missing_namespace_is_minecraft() {
-        assert_eq!(LevelKey::parse("the_nether"), Ok(LevelKey::NETHER));
-        assert_eq!(
-            LevelKey::parse("minecraft:overworld"),
-            Ok(LevelKey::OVERWORLD)
-        );
+        for (input, expected) in [
+            ("minecraft:overworld", LevelKey::OVERWORLD),
+            ("overworld", LevelKey::OVERWORLD),
+            (":overworld", LevelKey::OVERWORLD),
+            ("minecraft:the_nether", LevelKey::NETHER),
+            ("the_nether", LevelKey::NETHER),
+            (":the_nether", LevelKey::NETHER),
+            ("minecraft:the_end", LevelKey::END),
+            ("the_end", LevelKey::END),
+            (":the_end", LevelKey::END),
+        ] {
+            let parsed = LevelKey::parse(input).unwrap();
+            assert_eq!(parsed, expected);
+            assert!(std::ptr::eq(parsed.id(), expected.id()));
+        }
     }
 
     #[test]

@@ -558,14 +558,14 @@ pub fn discover_folder_with(
                 crate::pack_meta::first_json(&bytes).map_err(std::io::Error::other)
             }) {
                 Ok(meta) => {
-                    if !accepted_overlays(&meta, &name) {
+                    if !has_description(&meta, &name) || !accepted_overlays(&meta, &name) {
                         continue;
                     }
                     filter_of(&meta)
                 }
                 Err(error) => {
-                    log::error!("Failed to read the filter section from data pack {name}: {error}");
-                    Vec::new()
+                    log::error!("Failed to read the metadata of data pack {name}: {error}");
+                    continue;
                 }
             };
             packs.push(
@@ -577,19 +577,23 @@ pub fn discover_folder_with(
     packs.sort_by(|a, b| compare_ids(&a.id, &b.id));
     packs
 }
-/// The resources root's built-in feature packs (`ServerPacksSource`
-/// scanning the game's `data/minecraft/datapacks`): every folder with a
-/// `Pack.readPackMetadata`: even its fallback codec requires a pack section
-/// and description. Keep this folder gate separate from format compatibility
-/// and the existing interpretation of the description component.
+/// The `pack.mcmeta` of a folder pack that `Pack.readPackMetadata` accepts: a pack section with a description and valid overlays.
 fn folder_metadata(path: &Path) -> Option<serde_json::Value> {
     let meta = std::fs::read(path.join("pack.mcmeta"))
         .ok()
         .and_then(|bytes| crate::pack_meta::parse_meta(&bytes))?;
-    if meta["pack"]["description"].is_null() {
+    if !has_description(&meta, &path.display().to_string()) {
         return None;
     }
     accepted_overlays(&meta, &path.display().to_string()).then_some(meta)
+}
+/// `PackMetadataSection` needs a `pack` section whose `description` decodes as a component; a pack without one is logged and not loaded.
+fn has_description(meta: &serde_json::Value, pack: &str) -> bool {
+    let present = crate::pack_meta::pack_description(meta).is_some();
+    if !present {
+        log::warn!("Failed to read pack {pack} metadata: no valid pack description");
+    }
+    present
 }
 /// `Pack.readPackMetadata` reads the `overlays` section through `OverlayMetadataSection`'s
 /// codec: one that fails refuses the pack, which is logged and not loaded.
@@ -618,9 +622,15 @@ pub fn feature_packs(resources: &Path) -> Vec<DataPack> {
                 ResourceSource::directory(path),
             );
             let meta = pack.mcmeta();
+            let Some((description, description_style)) = crate::pack_meta::pack_description(&meta)
+            else {
+                log::warn!(
+                    "Failed to read feature pack {} metadata: no valid pack description",
+                    pack.id
+                );
+                continue;
+            };
             pack.filter = filter_of(&meta);
-            let (description, description_style) =
-                crate::pack_meta::component_root(&meta["pack"]["description"]);
             let name = format!("dataPack.{}.name", pack.id);
             pack.selection = Some(crate::pack_meta::PackInfo {
                 id: pack.id.clone(),

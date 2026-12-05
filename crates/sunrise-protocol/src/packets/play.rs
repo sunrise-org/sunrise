@@ -257,12 +257,16 @@ impl Codec<PositionPath> for PositionPath {
         Ok(match r.varint()? {
             1 => {
                 let n = r.count(r.remaining() / 25)?;
+                if n == 0 {
+                    return Err(Error::new("a stepped position path has no steps"));
+                }
                 Self::Stepped(
                     (0..n)
                         .map(|_| Ok((Vec3d::read(r)?, r.varint()?)))
                         .collect::<Result<_>>()?,
                 )
             }
+            // `ByIdMap.continuous` with `OutOfBoundsStrategy.ZERO`: an unknown type is `Linear`.
             _ => Self::Linear(Vec3d::read(r)?),
         })
     }

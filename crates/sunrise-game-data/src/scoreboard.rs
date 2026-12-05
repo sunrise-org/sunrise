@@ -9,7 +9,8 @@ use crate::{
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
-use sunrise_core::nbt::Tag;
+use std::sync::OnceLock;
+use sunrise_core::{fast_hash::FxHashMap, nbt::Tag};
 
 /// A text component in its JSON form (what `ComponentSerialization` holds).
 pub type Comp = Value;
@@ -766,6 +767,41 @@ impl ScoreEntry {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct TeamRevision(u64);
+impl PartialEq for TeamRevision {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug)]
+struct TeamIndex {
+    revision: u64,
+    // LOOKUP
+    by_name: FxHashMap<String, usize>,
+    // LOOKUP
+    by_member: FxHashMap<String, usize>,
+}
+
+#[derive(Debug, Default)]
+struct TeamIndexCache(OnceLock<TeamIndex>);
+impl Clone for TeamIndexCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+impl PartialEq for TeamIndexCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl TeamIndexCache {
+    fn invalidate(&mut self) {
+        self.0.take();
+    }
+}
+
 /// `Scoreboard`: objectives, scores, display slots and teams, kept in the
 /// iteration orders of vanilla's hash maps.
 #[derive(Clone, Debug, PartialEq)]
@@ -780,10 +816,12 @@ pub struct Scoreboard {
     pub scores: BTreeMap<String, BTreeMap<String, Score>>,
     holder_order: OpenOrder,
     pub display: BTreeMap<String, String>,
-    /// `teamsByName` in its iterator order (`getPlayerTeams()`).
+    // Kept pub in W2 while external read sites migrate to `teams()`; W3 makes it private.
     pub teams: Vec<Team>,
     team_order: OpenOrder,
     team_of: BTreeMap<String, String>,
+    team_revision: TeamRevision,
+    team_index: TeamIndexCache,
     /// The identity the next added objective gets.
     next_identity: Identity,
 }
@@ -799,6 +837,8 @@ impl Default for Scoreboard {
             teams: Vec::new(),
             team_order: OpenOrder::default(),
             team_of: BTreeMap::new(),
+            team_revision: TeamRevision(0),
+            team_index: TeamIndexCache::default(),
             next_identity: Identity(1),
         }
     }
@@ -808,16 +848,60 @@ fn ranked<T>(items: &mut [T], order: &OpenOrder, name: impl Fn(&T) -> &str) {
     items.sort_by_key(|t| rank.get(name(t)).copied().unwrap_or(usize::MAX));
 }
 impl Scoreboard {
-    fn reorder(&mut self) {
+    fn reorder_objectives(&mut self) {
         ranked(&mut self.objectives, &self.objective_order, |o| &o.name);
+    }
+    fn reorder_teams(&mut self) {
         ranked(&mut self.teams, &self.team_order, |t| &t.name);
     }
-    /// Puts back a copy of this board taken earlier. Identities handed out since stay used: an
-    /// objective added and rolled back is never mistaken for one added after.
+    fn bump_team_revision(&mut self) {
+        self.team_revision.0 = self.team_revision.0.wrapping_add(1);
+        self.team_index.invalidate();
+    }
+    fn team_index(&self) -> &TeamIndex {
+        let index = self.team_index.0.get_or_init(|| {
+            let mut by_name = FxHashMap::default();
+            by_name.reserve(self.teams.len());
+            for (idx, team) in self.teams.iter().enumerate() {
+                by_name.insert(team.name.clone(), idx);
+            }
+            let mut by_member = FxHashMap::default();
+            by_member.reserve(self.team_of.len());
+            // ORDER-FREE: populates lookup-only FxHashMap.
+            for (member, team_name) in &self.team_of {
+                if let Some(&idx) = by_name.get(team_name) {
+                    by_member.insert(member.clone(), idx);
+                }
+            }
+            TeamIndex {
+                revision: self.team_revision.0,
+                by_name,
+                by_member,
+            }
+        });
+        debug_assert_eq!(index.revision, self.team_revision.0);
+        index
+    }
+    /// All defined teams in vanilla `teamsByName` iteration order.
+    pub fn teams(&self) -> &[Team] {
+        &self.teams
+    }
+    /// Monotonic revision bumped on every scoreboard-owned team definition or membership change.
+    pub fn team_revision(&self) -> u64 {
+        self.team_revision.0
+    }
+    /// Puts back a copy of this board taken earlier while keeping identities and team revision monotonic.
     pub fn restore(&mut self, saved: Scoreboard) {
         let next = self.next_identity.0.max(saved.next_identity.0);
+        let rev = self
+            .team_revision
+            .0
+            .max(saved.team_revision.0)
+            .wrapping_add(1);
         *self = saved;
         self.next_identity = Identity(next);
+        self.team_revision = TeamRevision(rev);
+        self.team_index.invalidate();
     }
     pub fn team_by_identity(&self, identity: u64) -> Option<&Team> {
         self.teams.iter().find(|t| t.identity.0 == identity)
@@ -866,7 +950,7 @@ impl Scoreboard {
             .entry(criteria.to_owned())
             .or_default()
             .push(name.to_owned());
-        self.reorder();
+        self.reorder_objectives();
         true
     }
     /// `removeObjective`: holders left without scores stay tracked.
@@ -877,7 +961,7 @@ impl Scoreboard {
         self.objectives.retain(|o| o.name != name);
         self.objective_order.remove(name);
         // Removing shifts the keys after it back.
-        self.reorder();
+        self.reorder_objectives();
         self.display.retain(|_, o| o != name);
         if let Some(list) = self.by_criteria.get_mut(&criteria) {
             list.retain(|n| n != name);
@@ -1017,18 +1101,24 @@ impl Scoreboard {
 
     // teams
     pub fn team(&self, name: &str) -> Option<&Team> {
-        self.teams.iter().find(|t| t.name == name)
+        if self.teams.is_empty() {
+            return None;
+        }
+        let idx = *self.team_index().by_name.get(name)?;
+        self.teams.get(idx)
     }
     pub fn team_mut(&mut self, name: &str) -> Option<&mut Team> {
-        self.teams.iter_mut().find(|t| t.name == name)
+        let pos = self.teams.iter().position(|t| t.name == name)?;
+        self.bump_team_revision();
+        Some(&mut self.teams[pos])
     }
     pub fn add_team(&mut self, name: &str) -> &mut Team {
-        if self.team(name).is_none() {
+        if !self.teams.iter().any(|t| t.name == name) {
             let identity = self.next_identity;
             self.next_identity = Identity(identity.0 + 1);
             self.teams.push(Team::new(name, identity));
             self.team_order.insert(name);
-            self.reorder();
+            self.reorder_teams();
         }
         self.team_mut(name).expect("just added")
     }
@@ -1049,28 +1139,35 @@ impl Scoreboard {
             self.team_of.remove(p);
         }
         self.team_order.remove(name);
-        self.reorder();
+        self.reorder_teams();
+        self.bump_team_revision();
     }
     pub fn players_team(&self, player: &str) -> Option<&Team> {
-        self.team(self.team_of.get(player)?)
+        if self.teams.is_empty() || self.team_of.is_empty() {
+            return None;
+        }
+        let idx = *self.team_index().by_member.get(player)?;
+        self.teams.get(idx)
     }
-    /// `addPlayerToTeam`: leaves the old team first (even when it is the
-    /// same one); false when the team already listed the player.
+    /// `addPlayerToTeam`: leaves the old team first; false when already listed.
     pub fn add_to_team(&mut self, player: &str, team: &str) -> bool {
         self.remove_from_team(player);
         self.team_of.insert(player.to_owned(), team.to_owned());
-        match self.team_mut(team) {
+        let added = match self.teams.iter_mut().find(|t| t.name == team) {
             Some(t) => t.players.insert(player),
             None => false,
-        }
+        };
+        self.bump_team_revision();
+        added
     }
     pub fn remove_from_team(&mut self, player: &str) -> bool {
         let Some(team) = self.team_of.remove(player) else {
             return false;
         };
-        if let Some(t) = self.team_mut(&team) {
+        if let Some(t) = self.teams.iter_mut().find(|t| t.name == team) {
             t.players.remove(player);
         }
+        self.bump_team_revision();
         true
     }
     /// `Team.isAlliedTo` for two score holder names.
@@ -1698,6 +1795,69 @@ mod tests {
         assert!(!sb.remove_from_team("Alex"));
         sb.remove_team("blue");
         assert!(sb.players_team("Steve").is_none());
+    }
+
+    #[test]
+    fn team_revision_and_lazy_membership_cache() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Scoreboard>();
+
+        let mut sb = Scoreboard::default();
+        assert_eq!(sb.team_revision(), 0);
+        assert!(sb.teams().is_empty());
+        assert!(sb.players_team("Steve").is_none());
+
+        sb.add_objective(
+            "kills",
+            "dummy",
+            literal("Kills"),
+            RenderType::Integer,
+            false,
+            None,
+        );
+        sb.set("Steve", "kills", 4);
+        assert_eq!(sb.team_revision(), 0);
+
+        sb.add_team("red");
+        let rev_after_add = sb.team_revision();
+        assert!(rev_after_add > 0);
+        assert_eq!(sb.teams().len(), 1);
+        assert_eq!(sb.team("red").map(|t| t.name.as_str()), Some("red"));
+
+        sb.add_to_team("Steve", "red");
+        let rev_after_join = sb.team_revision();
+        assert!(rev_after_join > rev_after_add);
+        assert_eq!(
+            sb.players_team("Steve").map(|t| t.name.as_str()),
+            Some("red")
+        );
+
+        sb.team_mut("red").unwrap().allow_friendly_fire = false;
+        let rev_after_edit = sb.team_revision();
+        assert!(rev_after_edit > rev_after_join);
+        assert_eq!(
+            sb.players_team("Steve").map(|t| t.allow_friendly_fire),
+            Some(false)
+        );
+
+        let saved = sb.clone();
+        assert_eq!(saved, sb);
+
+        sb.add_team("blue");
+        sb.add_to_team("Steve", "blue");
+        assert_eq!(
+            sb.players_team("Steve").map(|t| t.name.as_str()),
+            Some("blue")
+        );
+        let rev_before_restore = sb.team_revision();
+
+        sb.restore(saved);
+        assert!(sb.team_revision() > rev_before_restore);
+        assert_eq!(
+            sb.players_team("Steve").map(|t| t.name.as_str()),
+            Some("red")
+        );
+        assert!(sb.team("blue").is_none());
     }
 
     #[test]

@@ -1,9 +1,16 @@
 //! The server's tags on this client (`ClientPacketListener.handleUpdateTags`, and configuration's
 //! `RegistryDataCollector`): install gameplay tags, then notify native mods.
 use crate::game::ClientGame;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
+use sunrise_core::identifier::Identifier;
+use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
 use sunrise_items::items::{Items, TagRegistry};
-use sunrise_protocol::{item::Names, packets::configuration::UpdateTags, registry::SyncedNames};
+use sunrise_protocol::{
+    item::Names,
+    packets::configuration::UpdateTags,
+    registry::{Builtin, Dynamic, SyncedNames},
+};
+use sunrise_world::rows::{RegistryRows, RowRegistry};
 
 /// The registries whose tags the tag helpers read.
 pub(in crate::game) const READ_REGISTRIES: [(&str, TagRegistry); 9] = [
@@ -19,6 +26,81 @@ pub(in crate::game) const READ_REGISTRIES: [(&str, TagRegistry); 9] = [
 ];
 /// The synced registry whose tags `Tags::damage_type_in_tag` reads.
 pub(in crate::game) const DAMAGE_TYPE: &str = "minecraft:damage_type";
+
+/// The registries a tag generation binds, with the synced registry each one reads.
+const GENERATION_REGISTRIES: [(RowRegistry, &str); 4] = [
+    (RowRegistry::ENTITY_TYPE, "minecraft:entity_type"),
+    (RowRegistry::DAMAGE_TYPE, DAMAGE_TYPE),
+    (RowRegistry::BLOCK, "minecraft:block"),
+    (RowRegistry::ITEM, "minecraft:item"),
+];
+
+/// Rows of the synced registries: a row is the entry's network id.
+struct SyncedRows(HashMap<(RowRegistry, Box<str>), u32>);
+
+impl RegistryRows for SyncedRows {
+    fn row(&self, registry: RowRegistry, id: &Identifier) -> Option<u32> {
+        self.0.get(&(registry, Box::from(id.as_str()))).copied()
+    }
+
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+
+/// A registry's entry names by network id: the built-in table, else the one the server synced.
+fn synced_names<'a>(builtin: &'a Builtin, dynamic: &'a Dynamic, key: &str) -> Vec<&'a str> {
+    match builtin.get(key) {
+        Some(ids) => ids.names.iter().map(String::as_str).collect(),
+        None => dynamic
+            .registries
+            .get(key)
+            .map_or_else(Vec::new, |entries| {
+                entries.iter().map(|(name, _)| name.as_str()).collect()
+            }),
+    }
+}
+
+/// Binds a new tag generation from the received registries and their tags.
+pub(in crate::game) fn bind_synced_tag_generation(
+    builtin: &Builtin,
+    dynamic: &Dynamic,
+) -> TagGeneration {
+    let mut rows = HashMap::new();
+    let mut sources = TagSources::default();
+    for (registry, key) in GENERATION_REGISTRIES {
+        let names = synced_names(builtin, dynamic, key);
+        for (row, name) in names.iter().enumerate() {
+            rows.insert((registry, Box::from(*name)), row as u32);
+        }
+        let id_at = |id: i32| {
+            let name = names.get(usize::try_from(id).ok()?)?;
+            Identifier::parse(name).ok()
+        };
+        let tags = dynamic.tags.get(key).into_iter().flatten();
+        let source = RegistrySource {
+            ids: names
+                .iter()
+                .filter_map(|n| Identifier::parse(n).ok())
+                .collect(),
+            tags: tags
+                .filter_map(|(tag, ids)| {
+                    Some((
+                        Identifier::parse(tag).ok()?,
+                        ids.iter().filter_map(|&i| id_at(i)).collect(),
+                    ))
+                })
+                .collect(),
+        };
+        match registry {
+            RowRegistry::ENTITY_TYPE => sources.entity_type = source,
+            RowRegistry::DAMAGE_TYPE => sources.damage_type = source,
+            RowRegistry::BLOCK => sources.block = source,
+            _ => sources.item = source,
+        }
+    }
+    TagGeneration::bind(&SyncedRows(rows), &sources)
+}
 
 impl ClientGame<'_> {
     /// `ClientboundUpdateTagsPacket` in play.
@@ -196,6 +278,18 @@ impl ClientGame<'_> {
                     .collect(),
             );
         }
+        let generation = bind_synced_tag_generation(&r.builtin, &r.registries);
+        log::debug!(
+            "Sunrise: bound a tag generation over {} entity types and {} damage types",
+            generation
+                .rows()
+                .map(RowRegistry::ENTITY_TYPE)
+                .map_or(0, |rows| rows.len()),
+            generation
+                .rows()
+                .map(RowRegistry::DAMAGE_TYPE)
+                .map_or(0, |rows| rows.len()),
+        );
         super::class_tags::install(&mut items, self.common.res.facts());
         // Rebuild scoped parts against the received tags before refreshing state-only facts.
         let mut part_items = self.items().clone();

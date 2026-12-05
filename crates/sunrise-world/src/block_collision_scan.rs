@@ -190,8 +190,6 @@ pub struct BlockCollisionScan<'w, 'c, W: BlockCollisionWorld> {
     context: CollisionContext<'c>,
     bounds: Aabb,
     only_suffocating: bool,
-    /// Position, presence, and collider queries do not consume translated geometry.
-    skip_translation: bool,
     start: BlockPos,
     sizes: [usize; 3],
     index: usize,
@@ -235,7 +233,6 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
             context,
             bounds,
             only_suffocating,
-            skip_translation: false,
             start,
             sizes: sizes.map(|s| s as usize),
             index: 0,
@@ -251,13 +248,13 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
         })
     }
 
-    /// Advance until the first matching block, without translating its shape.
-    pub fn any_hit(&mut self) -> Result<bool, CollisionScanError<W::Error>> {
+    /// Advance to the next hit with its untranslated local block shape.
+    pub fn next_at(&mut self) -> Result<Option<BlockCollisionHit>, CollisionScanError<W::Error>> {
         if self.failed {
-            return Ok(false);
+            return Ok(None);
         }
         match self.find_next() {
-            Ok(hit) => Ok(hit.is_some()),
+            Ok(hit) => Ok(hit),
             Err(error) => {
                 self.failed = true;
                 Err(error)
@@ -265,8 +262,12 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
         }
     }
 
-    /// Boolean collision query with the same cursor, budget, and callback order
-    /// as the ordinary iterator, without constructing translated block geometry.
+    /// Advance until the first matching block, without translating its shape.
+    pub fn any_hit(&mut self) -> Result<bool, CollisionScanError<W::Error>> {
+        Ok(self.next_at()?.is_some())
+    }
+
+    /// Boolean collision query in scan order without translating block geometry.
     pub fn any_collision(
         world: &'w mut W,
         context: CollisionContext<'c>,
@@ -274,9 +275,7 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
         only_suffocating: bool,
         candidate_budget: usize,
     ) -> Result<bool, CollisionScanError<W::Error>> {
-        let mut scan = Self::new(world, context, bounds, only_suffocating, candidate_budget)?;
-        scan.skip_translation = true;
-        scan.any_hit()
+        Self::new(world, context, bounds, only_suffocating, candidate_budget)?.any_hit()
     }
 
     /// Walk the same accepted cells in scan order, without translating shapes.
@@ -290,13 +289,14 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
         CollisionScanError<W::Error>,
     > {
         let mut scan = Self::new(world, context, bounds, false, candidate_budget)?;
-        scan.skip_translation = true;
-        Ok(scan.map(|hit| hit.map(|hit| hit.position)))
+        Ok(std::iter::from_fn(move || {
+            scan.next_at()
+                .map(|hit| hit.map(|h| h.position))
+                .transpose()
+        }))
     }
 
-    /// Collect every accepted block into `out`, representing full 1×1×1 solid
-    /// blocks as [`sunrise_core::geometry::MovementCollider::UnitCube`] and
-    /// non-cube blocks as [`sunrise_core::geometry::MovementCollider::TranslatedVoxel`].
+    /// Collect accepted blocks into `out` as untranslated `UnitCube` or `TranslatedVoxel` colliders.
     pub fn collect_colliders(
         world: &'w mut W,
         context: CollisionContext<'c>,
@@ -305,8 +305,7 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
         out: &mut Vec<sunrise_core::geometry::MovementCollider>,
     ) -> Result<(), CollisionScanError<W::Error>> {
         let mut scan = Self::new(world, context, bounds, false, candidate_budget)?;
-        scan.skip_translation = true;
-        while let Some(hit) = scan.find_next()? {
+        while let Some(hit) = scan.next_at()? {
             if hit.shape.is_block() {
                 out.push(sunrise_core::geometry::MovementCollider::UnitCube(
                     hit.position,
@@ -551,26 +550,18 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
 impl<W: BlockCollisionWorld> Iterator for BlockCollisionScan<'_, '_, W> {
     type Item = Result<BlockCollisionHit, CollisionScanError<W::Error>>;
     fn next(&mut self) -> Option<Self::Item> {
-        if self.failed {
-            return None;
-        }
-        match self.find_next() {
+        match self.next_at() {
             Ok(Some(mut hit)) => {
-                if !self.skip_translation {
-                    let offset = Vec3::from_block(hit.position);
-                    hit.shape = if hit.shape.is_block() {
-                        moved_block(hit.position, offset, &hit.shape)
-                    } else {
-                        hit.shape.moved(offset)
-                    };
-                }
+                let offset = Vec3::from_block(hit.position);
+                hit.shape = if hit.shape.is_block() {
+                    moved_block(hit.position, offset, &hit.shape)
+                } else {
+                    hit.shape.moved(offset)
+                };
                 Some(Ok(hit))
             }
             Ok(None) => None,
-            Err(error) => {
-                self.failed = true;
-                Some(Err(error))
-            }
+            Err(error) => Some(Err(error)),
         }
     }
 }
@@ -685,5 +676,30 @@ mod tests {
             hits[0].shape.bounds(),
             slab.moved(Vec3::from_block(pos)).bounds()
         );
+        let mut scan = BlockCollisionScan::new(
+            &mut world,
+            CollisionContext::empty(false),
+            hitting,
+            false,
+            1000,
+        )
+        .unwrap();
+        let hit = scan.next_at().unwrap().unwrap();
+        assert_eq!(hit.position, pos);
+        assert!(hit.shape.same_identity(&slab));
+        assert!(scan.next_at().unwrap().is_none());
+        let mut limited = BlockCollisionScan::new(
+            &mut world,
+            CollisionContext::empty(false),
+            hitting,
+            false,
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            limited.next_at(),
+            Err(CollisionScanError::VisitBudget)
+        ));
+        assert!(limited.next_at().unwrap().is_none());
     }
 }

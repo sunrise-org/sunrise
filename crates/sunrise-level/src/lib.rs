@@ -40,6 +40,7 @@ pub mod bidi;
 pub mod biome;
 pub mod block_edit;
 pub mod block_entities;
+pub mod block_entity_tickers;
 pub mod block_entity_ticks;
 pub mod brewing;
 pub mod camera_math;

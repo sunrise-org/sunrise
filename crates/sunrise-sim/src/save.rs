@@ -30,6 +30,7 @@ mod lifecycle;
 #[cfg(test)]
 mod lifecycle_tests;
 pub mod ownership;
+pub mod ownership_log;
 mod respawn;
 use lifecycle::{Lifecycle, WriteTicket};
 pub use lifecycle::{RetireFailed, SaveClosed};

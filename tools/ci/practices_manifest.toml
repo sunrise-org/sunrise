@@ -1,0 +1,150 @@
+# Shared by tools/ci/{check_java_math,check_random_sources,check_hardcoded_data,check_iteration_order,check_java_strings,no_silent_fallback,vanilla_rule_owners}.py.
+version = 1
+
+[common]
+# A path containing one of these substrings is test code and is never scanned.
+test_path_markers = ["/tests/", "/proof/", "/benches/", "/examples/", "tests.rs", "_test.rs", "/test_support", "/target/"]
+
+[scopes.simulation]
+roots = [
+    "crates/sunrise-sim/src",
+    "crates/sunrise-world/src",
+    "crates/sunrise-gameplay/src",
+    "crates/sunrise-gameplay-common/src",
+    "crates/sunrise-items/src",
+    "crates/sunrise-level/src",
+    "crates/sunrise-core/src",
+    "crates/sunrise-command/src",
+    "crates/sunrise-entity-data/src",
+    "crates/sunrise-game-data/src",
+    "crates/sunrise-client-gameplay/src",
+    "crates/sunrise-client/src",
+]
+exclude = []
+
+[scopes.math]
+roots = [
+    "crates/sunrise-sim/src",
+    "crates/sunrise-world/src",
+    "crates/sunrise-gameplay/src",
+    "crates/sunrise-gameplay-common/src",
+    "crates/sunrise-items/src",
+    "crates/sunrise-level/src",
+    "crates/sunrise-core/src",
+    "crates/sunrise-client-gameplay/src",
+    "crates/sunrise-client/src/cut_layout",
+    "crates/sunrise-client/src/locator_bar.rs",
+    "crates/sunrise-client/src/first_person.rs",
+    "crates/sunrise-client/src/debug_overlay.rs",
+]
+# The Mth and Math ports themselves use the std functions they wrap.
+exclude = ["crates/sunrise-core/src/jmath", "crates/sunrise-core/src/mth.rs", "crates/sunrise-core/src/geometry/trig.rs"]
+
+[scopes.decoders]
+roots = [
+    "crates/sunrise-sim/src",
+    "crates/sunrise-world/src",
+    "crates/sunrise-items/src",
+    "crates/sunrise-level/src",
+    "crates/sunrise-command/src",
+    "crates/sunrise-game-data/src",
+    "crates/sunrise-protocol/src",
+    "crates/sunrise-server-files/src",
+    "crates/sunrise-client-render/src",
+    "crates/sunrise-client-gameplay/src",
+]
+exclude = []
+
+[scopes.owners]
+roots = ["crates"]
+exclude = ["/vendor/"]
+
+[java_math]
+# False until W5 start: run `python3 tools/ci/check_java_math.py --seed` once, then baselines only shrink.
+seeded = false
+scope = "math"
+annotation = "java-math:"
+
+[java_math.baseline]
+
+[random_sources]
+seeded = false
+scope = "simulation"
+# Paths that may call LegacyRandom::new directly (substring match).
+allow_new = [
+    "crates/sunrise-core/src/random",
+    "crates/sunrise-core/src/noise",
+    "crates/sunrise-core/src/density",
+    "crates/sunrise-core/src/carving",
+    "crates/sunrise-level/src/random_source.rs",
+    "crates/sunrise-sim/src/structure_blocks.rs",
+    "crates/sunrise-gameplay-common/src/structure_blocks.rs",
+    "crates/sunrise-gameplay-common/src/game/world/world_loading.rs",
+    "crates/sunrise-gameplay/src/game/world/world_loading.rs",
+    "crates/sunrise-world/src/worldgen/",
+]
+# The only paths that may seed with LegacyRandom::new(unique_seed()).
+unique_seed_paths = ["crates/sunrise-level/src/random_source.rs"]
+# The only paths that may call TagAuthority mutators or hold &mut .tags (R-B's record file joins when W2 names it).
+tag_write_allow = ["crates/sunrise-sim/src/store/tags.rs", "crates/sunrise-sim/src/store/cold.rs"]
+# Lines around a seeding call that must not read the clock.
+clock_window = 5
+
+[random_sources.baseline]
+
+[hardcoded_data]
+seeded = false
+scope = "simulation"
+annotation = "tag:"
+# matches!() with at least this many Species:: arms is a hardcoded tag.
+species_arms = 3
+# The only paths that may match on DamageKind:: directly.
+damage_kind_allow = ["crates/sunrise-entity-data/src/damage.rs"]
+
+[hardcoded_data.baseline]
+
+[collections]
+# Regex fragments naming the vanilla-order ports (class ORDER) and the lookup types (class LOOKUP).
+observed_types = [
+    "JavaHashMap", "JavaHashSet", "IndexMap", "IndexSet", "BTreeMap", "BTreeSet",
+    "LongOpenHashSet", "Long2ByteOpenHashMap", "ShortOpenHashSet", "ObjectOpen\\w+", "object_open_\\w+",
+]
+lookup_types = ["FxHashMap", "FxHashSet", "BTreeMap", "BTreeSet"]
+# Per-process RandomState types, banned outright in the scope.
+std_types = ["HashMap", "HashSet"]
+
+[iteration_order]
+seeded = false
+scope = "simulation"
+
+[iteration_order.baseline]
+
+[java_strings]
+seeded = false
+scope = "simulation"
+annotation = "java-string:"
+# serde_json::Map::new() is flagged only in files whose path contains one of these.
+map_new_path_markers = ["save"]
+
+[java_strings.baseline]
+
+[no_silent_fallback]
+seeded = false
+scope = "decoders"
+annotation = "fallback:"
+# Decoder paths for .as_*().unwrap_or(, .ok()? on decode, and palette unwrap_or(0).
+decoder_markers = ["/worldgen/", "/loot", "/text", "/pack", "/datafix/", "/save/", "/advancements", "/chunk.rs", "/user_lists.rs"]
+# Wire paths for .clamp( on ids and palette unwrap_or(0).
+wire_markers = ["/packets/", "sunrise-protocol/", "/remote_", "/network/remote"]
+
+[no_silent_fallback.baseline]
+
+[vanilla_rule_owners]
+seeded = false
+scope = "owners"
+# Rust and format names that look like Class.method in a doc line but are not vanilla attributions.
+ignore_classes = ["Vec", "String", "Option", "Result", "Self", "Box", "Arc", "Rc", "HashMap", "HashSet", "Rust", "JSON", "NBT", "UTF", "URL", "UUID", "GitHub", "Mojang", "Cargo", "Python", "README", "AGENTS", "CONTRIBUTING"]
+# Attributions that two files may share on purpose.
+allow_attributions = []
+
+[vanilla_rule_owners.baseline]

@@ -39,8 +39,9 @@ exported, fails naming the note and the sha.
 """
 
 from argparse import ArgumentParser
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+import difflib
 import json
 import os
 import re
@@ -64,6 +65,13 @@ SCHEMA_RESET = "tools/ci/surface-schema-3-reset.json"
 # GitHub refuses a step summary over 1 MiB; the full report stays in the step log.
 # Counted in bytes of UTF-8, frame included.
 SUMMARY_LIMIT = 200_000
+# The replacement ABI export `sunrise-stage surface ... --with-replaceable-abi` writes beside its surface document.
+ABI_FILE = "replaceable_abi.json"
+ABI_SCHEMA = 1
+ABI_FLAG = "--with-replaceable-abi"
+# Slots and changed-type diff lines the report spells out; the counts always cover all of them.
+ABI_SLOT_ROWS = 200
+ABI_DIFF_LINES = 8
 
 
 def gate(config: Path) -> bool:
@@ -198,6 +206,131 @@ def export_surface(tool: Sequence[str], tree: Path, output: Path, *flags: str) -
     return subprocess.run([*tool, "surface", str(tree), str(output), *flags], capture_output=True, text=True)
 
 
+def export_abi(tool: Sequence[str], tree: Path, work: Path, name: str) -> tuple[Path | None, str, bool]:
+    """(export path, why none, whether the tool predates the export) for one tree."""
+    folder = work / f"abi-{name}"
+    folder.mkdir(parents=True, exist_ok=True)
+    done = subprocess.run([*tool, "surface", str(tree), str(folder / "surface.json"), ABI_FLAG],
+                          capture_output=True, text=True)
+    if done.returncode != 0:
+        return None, last_line(done.stderr), "unknown option" in done.stderr
+    path = folder / ABI_FILE
+    if not path.is_file():
+        return None, f"it wrote no {ABI_FILE}", True
+    return path, "", False
+
+
+def read_abi(path: Path) -> dict:
+    document = json.loads(path.read_text())
+    if document.get("schema") != ABI_SCHEMA:
+        raise ValueError(f"{path}: replaceable ABI schema {document.get('schema')!r}, expected {ABI_SCHEMA}")
+    return document
+
+
+def abi_reachers(types: dict, targets: set[str]) -> set[str]:
+    """Every type whose closure contains one of `targets`, the targets included."""
+    parents: dict[str, list[str]] = {}
+    for path, entry in types.items():
+        for used in entry["uses"]:
+            parents.setdefault(used, []).append(path)
+    seen, stack = set(targets), list(targets)
+    while stack:
+        for parent in parents.get(stack.pop(), ()):
+            if parent not in seen:
+                seen.add(parent)
+                stack.append(parent)
+    return seen
+
+
+def abi_closure(types: dict, roots: Iterable[str]) -> set[str]:
+    """Every type reachable from `roots` through field types, the roots included."""
+    seen, stack = set(), list(roots)
+    while stack:
+        path = stack.pop()
+        if path not in seen:
+            seen.add(path)
+            stack.extend(types.get(path, {}).get("uses", ()))
+    return seen
+
+
+def abi_type_lines(path: str, old: dict | None, new: dict | None) -> list[str]:
+    kind = (new or old)["kind"]
+    if old is None or new is None:
+        return [f"  {path} ({kind}): {'removed' if new is None else 'added'}"]
+    diff = list(difflib.unified_diff(old["definition"].splitlines(), new["definition"].splitlines(),
+                                     lineterm="", n=0))[2:]
+    lines = [f"  {path} ({kind}): definition changed"]
+    lines += [f"    {line}" for line in diff if not line.startswith("@@")][:ABI_DIFF_LINES]
+    return lines
+
+
+def abi_diff_text(base: dict, head: dict) -> str:
+    """The comparison of two replaceable ABI exports as report text."""
+    old_types, new_types = base["types"], head["types"]
+    changed = {path for path in old_types.keys() | new_types.keys()
+               if old_types.get(path, {}).get("fingerprint") != new_types.get(path, {}).get("fingerprint")}
+    dirty_old, dirty_new = abi_reachers(old_types, changed), abi_reachers(new_types, changed)
+    counts = {"reach": 0, "signature": 0, "added": 0, "removed": 0}
+    rows: list[str] = []
+    for key in sorted(base["slots"].keys() | head["slots"].keys()):
+        old, new = base["slots"].get(key), head["slots"].get(key)
+        if old is None or new is None:
+            kind = "added" if old is None else "removed"
+            counts[kind] += 1
+            if len(rows) < ABI_SLOT_ROWS:
+                rows.append(f"  {kind}: {key}: {(new or old)['signature']}")
+            continue
+        reached = (any(used in dirty_old for used in old["uses"])
+                   or any(used in dirty_new for used in new["uses"]))
+        if old["signature"] == new["signature"] and not reached:
+            continue
+        kind = "signature" if old["signature"] != new["signature"] else "reach"
+        counts[kind] += 1
+        if len(rows) >= ABI_SLOT_ROWS:
+            continue
+        if kind == "signature":
+            rows.append(f"  signature: {key}: {old['signature']} -> {new['signature']}")
+        if reached:
+            hit = sorted(changed & (abi_closure(old_types, old["uses"]) | abi_closure(new_types, new["uses"])))
+            rows.append(f"  reach: {key} reaches {', '.join(hit)}")
+    unresolved = head.get("unresolved", [])
+    notes = (f"Replacement ABI: {len(unresolved)} paths could not be resolved and stay as written "
+             f"({', '.join(unresolved[:5])}{', ...' if len(unresolved) > 5 else ''}).\n") if unresolved else ""
+    if not changed and not any(counts.values()):
+        return f"Replacement ABI: {len(head['slots'])} slots, no signature or reachable type changed.\n" + notes
+    total = len(base["slots"].keys() | head["slots"].keys())
+    text = (f"Replacement ABI: {len(changed)} types changed; of {total} slots, {counts['reach']} reach one, "
+            f"{counts['signature']} changed signature, {counts['added']} added, {counts['removed']} removed.\n")
+    if changed:
+        text += "Changed types:\n"
+        for path in sorted(changed):
+            text += "\n".join(abi_type_lines(path, old_types.get(path), new_types.get(path))) + "\n"
+    if rows:
+        text += "Slots:\n" + "\n".join(rows) + "\n"
+    if sum(counts.values()) > ABI_SLOT_ROWS:
+        text += f"  ... and more slots; the counts above cover all {sum(counts.values())} of them.\n"
+    return text + notes
+
+
+def abi_report(tool: Sequence[str], base: Path, head: Path, work: Path, *, base_tool: Sequence[str] | None = None,
+               head_tool: Sequence[str] | None = None, strict: bool = False) -> tuple[int, str]:
+    """Compare both trees' replaceable ABI; `strict` fails on a missing export, else an old tool is skipped."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [pool.submit(export_abi, base_tool or tool, base, work, "base"),
+                pool.submit(export_abi, head_tool or tool, head, work, "head")]
+        exports = [job.result() for job in jobs]
+    for side, (path, why, old) in zip(("base", "head"), exports):
+        if path is None:
+            if strict or not old:
+                return 1, f"Replacement ABI: the {side}'s sunrise-stage could not export it ({why}).\n"
+            return 0, (f"Replacement ABI not compared: the {side}'s sunrise-stage cannot export it ({why}); "
+                       "--abi-head-tool compares with the head's analyzer.\n")
+    try:
+        return 0, abi_diff_text(read_abi(exports[0][0]), read_abi(exports[1][0]))
+    except (OSError, ValueError, KeyError) as error:
+        return 1, f"Replacement ABI: the exports could not be compared: {error}.\n"
+
+
 def audited_checkpoint(reset_path: Path, work: Path, old_hash: str) -> tuple[Path | None, str, str | None]:
     """Verify the one-time transition using both plain SDK exports, before adding any engine catalogs."""
     reset = json.loads(reset_path.read_text())
@@ -225,11 +358,13 @@ def audited_checkpoint(reset_path: Path, work: Path, old_hash: str) -> tuple[Pat
                         "Checking all subsequent changes against that checkpoint.\n"), tool
 
 
+# `abi` adds the replacement ABI comparison, each tree by its own tool unless `abi_head_tool` uses the head's.
 def report(tool: Sequence[str], base: Path, head: Path, work: Path, gate_on: bool, *,
            with_internals: bool = False, own_base_tool: Callable[[], Sequence[str]] | None = None,
            own_head_tool: Callable[[], Sequence[str]] | None = None,
            notes: tuple[Path, Path] | None = None, landed: str | None = None,
-           covered: tuple[Path, Path] | None = None) -> tuple[int, str]:
+           covered: tuple[Path, Path] | None = None, abi: bool = False,
+           abi_head_tool: bool = False) -> tuple[int, str]:
     """Export and compare the trees; return (exit code, report text).
 
     When given, `own_base_tool` supplies the base's exporter. Landed comparisons require their own on both sides.
@@ -243,6 +378,7 @@ def report(tool: Sequence[str], base: Path, head: Path, work: Path, gate_on: boo
             return tree_tool(base, work, work / "base-target")
 
     own_exports = []
+    abi_tools: dict[str, Sequence[str]] = {}
     if own_base_tool is not None or landed is not None:
         own_exports.append(("base", base, own_base_tool))
     if landed is not None:
@@ -272,6 +408,7 @@ def report(tool: Sequence[str], base: Path, head: Path, work: Path, gate_on: boo
         try:
             output = work / f"{name}.json"
             endpoint_tool = own_tool()
+            abi_tools[name] = endpoint_tool
             own = export_surface(endpoint_tool, tree, output)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
             return 1, f"No surface report: the {name}'s own sunrise-stage could not be used: {error}.\n"
@@ -305,6 +442,11 @@ def report(tool: Sequence[str], base: Path, head: Path, work: Path, gate_on: boo
             return 1, f"No surface report: could not audit the {name} catalogs ({last_line(audited.stderr)}).\n"
     code, text = compare(diff_tool, base, head, work, gate_on, with_internals=with_internals, notes=notes, landed=landed,
                          covered=covered)
+    if abi and landed is None:
+        abi_code, abi_text = abi_report(tool, base, head, work,
+                                        base_tool=None if abi_head_tool else abi_tools.get("base"),
+                                        head_tool=None if abi_head_tool else abi_tools.get("head"))
+        return code or abi_code, note + text + abi_text
     return code, note + text
 
 
@@ -423,7 +565,16 @@ def main(argv=None) -> int:
     parser.add_argument("--build-base-tool", action="store_true",
                         help="with --trees: always build and use BASE's own sunrise-stage "
                              "(runs BASE's code; a whole, trusted checkout only)")
+    parser.add_argument("--abi-head-tool", action="store_true",
+                        help="export the replacement ABI of both trees with the head's sunrise-stage, "
+                             "not each tree's own (the W5 comparison against a tree whose tool cannot export it)")
+    parser.add_argument("--abi-only", action="store_true",
+                        help="with --trees or --base: compare only the replacement ABI, exporting both trees "
+                             "with the head's sunrise-stage")
     args = parser.parse_args(argv)
+    if args.abi_only and (args.build_tool or args.build_base_tool or args.with_internals):
+        parser.error("--abi-only compares the replacement ABI alone; it goes with none of "
+                     "--build-tool, --build-base-tool and --with-internals")
     if args.build_base_tool and not args.trees:
         parser.error("--build-base-tool goes with --trees; CI builds the base commit's own tool by itself")
     if args.base and args.trees:
@@ -448,8 +599,11 @@ def main(argv=None) -> int:
         if args.trees:
             base, head = args.trees
             own = (lambda: tree_tool(base, work, work / "base-target")) if args.build_base_tool else None
-            code, text = report(tool, base, head, work, gate_on, with_internals=args.with_internals,
-                                own_base_tool=own)
+            if args.abi_only:
+                code, text = abi_report(tool, base, head, work, strict=True)
+            else:
+                code, text = report(tool, base, head, work, gate_on, with_internals=args.with_internals,
+                                    own_base_tool=own, abi=True, abi_head_tool=args.abi_head_tool)
         else:
             base = work / "base"
             try:
@@ -472,9 +626,12 @@ def main(argv=None) -> int:
                         built[commit] = base_tool(commit, work)
                     return built[commit]
 
-                code, text = report(tool, base, ROOT, work, gate_on, with_internals=args.with_internals,
-                                    own_base_tool=lambda: own(sha))
-                if shas := landed_notes(ROOT, base):
+                if args.abi_only:
+                    code, text = abi_report(tool, base, ROOT, work, strict=True)
+                else:
+                    code, text = report(tool, base, ROOT, work, gate_on, with_internals=args.with_internals,
+                                        own_base_tool=lambda: own(sha), abi=True, abi_head_tool=args.abi_head_tool)
+                if not args.abi_only and (shas := landed_notes(ROOT, base)):
                     landed_code, landed_text = landed_check(tool, ROOT, base, work, shas, own_tool=own)
                     code, text = code or landed_code, text + landed_text
                 text += f"Base {sha}; fetch {fetched:.1f}s, total {time.monotonic() - started:.1f}s\n"

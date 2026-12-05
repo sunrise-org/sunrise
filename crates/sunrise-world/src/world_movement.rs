@@ -8,7 +8,7 @@ use crate::{
     entity_obstruction::EntityIdentity,
 };
 use sunrise_core::geometry::{
-    Aabb, Axis, MovementCollider, ShapeOp, Vec3, VoxelShape, entity_collision_bounds,
+    Aabb, Axis, MovementCollider, Vec3, VoxelShape, entity_collision_bounds,
     oriented::OrientedCollider, try_resolve_step_movement_colliders_into,
 };
 
@@ -228,9 +228,8 @@ where
         .movement_border(request.entity, request.bounds)
         .map_err(CollisionScanError::World)?
     {
-        let entity = VoxelShape::from_box(request.bounds).map_err(CollisionScanError::Shape)?;
         return border
-            .join_is_not_empty(&entity, ShapeOp::AND)
+            .intersects_aabb(request.bounds)
             .map(|overlap| !overlap)
             .map_err(CollisionScanError::Shape);
     }

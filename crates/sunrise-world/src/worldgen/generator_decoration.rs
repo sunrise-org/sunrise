@@ -1322,11 +1322,6 @@ impl PlacementContext for World<'_> {
         position: [i32; 3],
         direction: Direction,
     ) -> Result<bool, PlacementQueryError> {
-        // Without the exported support tables, fall back to the gameplay
-        // behaviour's empty-level sturdiness cache.
-        if let (None, Some(behaviours)) = (self.blocks, self.behaviours) {
-            return Ok(behaviours.is_face_sturdy(state, direction));
-        }
         let support = self.blocks()?.support.clone();
         support
             .is_face_sturdy(self, state, position, direction, SupportType::Full)
@@ -1339,9 +1334,6 @@ impl PlacementContext for World<'_> {
         direction: Direction,
     ) -> Result<bool, PlacementQueryError> {
         let state = self.read_block(position)?;
-        if let (None, Some(behaviours)) = (self.blocks, self.behaviours) {
-            return Ok(behaviours.is_face_sturdy_center(state, direction));
-        }
         let support = self.blocks()?.support.clone();
         support
             .is_face_sturdy(self, state, position, direction, SupportType::Center)

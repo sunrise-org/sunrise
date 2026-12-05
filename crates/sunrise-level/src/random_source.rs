@@ -3,7 +3,7 @@
 //! (`Entity.random`). Each is seeded from one shared counter and the clock, as
 //! `RandomSupport.generateUniqueSeed` does. Kept out of `sunrise_core::random`,
 //! whose streams are only ever seeded explicitly.
-use sunrise_core::random::LegacyRandom;
+use sunrise_core::random::{EntityRandom, LegacyRandom};
 
 /// `RandomSource.create()`.
 pub fn create() -> LegacyRandom {
@@ -14,6 +14,11 @@ pub fn create() -> LegacyRandom {
 /// vanilla's is. Draws from an entity's own random never touch the level's.
 pub fn entity() -> LegacyRandom {
     create()
+}
+
+/// A new entity's random, `RandomSource.create()` as `Entity.random` is; the one fresh-entity constructor.
+pub fn fresh_entity_random() -> EntityRandom {
+    EntityRandom::own(LegacyRandom::new(unique_seed()))
 }
 
 /// `RandomSupport.SEED_UNIQUIFIER`'s start and step.
@@ -190,5 +195,18 @@ mod tests {
         assert!(caught.is_err());
         let (fresh, fresh_tape) = record_seeds(unique_seed);
         replay_seeds(fresh_tape, || assert_eq!(unique_seed(), fresh));
+    }
+
+    #[test]
+    fn fresh_entity_random_takes_one_seed_and_replays() {
+        let (drawn, tape) = record_seeds(|| fresh_entity_random().next_long());
+        replay_seeds(std::sync::Arc::clone(&tape), || {
+            assert_eq!(fresh_entity_random().next_long(), drawn);
+        });
+        assert!(tape.complete());
+        assert_eq!(
+            drawn,
+            EntityRandom::own(LegacyRandom::new(tape.seeds[0])).next_long()
+        );
     }
 }

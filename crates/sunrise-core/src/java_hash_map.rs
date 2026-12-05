@@ -602,6 +602,10 @@ impl<K, V> JavaHashMap<K, V> {
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
+    /// Java's `table.length`: zero until the first insertion allocates the table.
+    pub fn bucket_count(&self) -> usize {
+        if self.mask == 0 { 0 } else { self.mask + 1 }
+    }
     /// Requested heap storage, excluding the keys' and values' own allocations.
     pub fn storage_bytes(&self) -> usize {
         let slab = if self.cap == 0 {

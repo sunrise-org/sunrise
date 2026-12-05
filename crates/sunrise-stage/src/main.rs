@@ -43,13 +43,16 @@ use sunrise_mod_package::native_route;
 
 fn surface(args: &[PathBuf]) {
     let [root, out, flags @ ..] = args else {
-        fail("usage: sunrise-stage surface ROOT OUT [--with-loops] [--with-internals]")
+        fail(
+            "usage: sunrise-stage surface ROOT OUT [--with-loops] [--with-internals] [--with-replaceable-abi]",
+        )
     };
     let mut options = ExportOptions::default();
     for flag in flags {
         match flag.to_str() {
             Some("--with-loops") => options.with_loops = true,
             Some("--with-internals") => options.with_internals = true,
+            Some("--with-replaceable-abi") => options.with_replaceable_abi = true,
             _ => fail(format!("unknown option {}", flag.display())),
         }
     }
@@ -73,6 +76,10 @@ fn surface(args: &[PathBuf]) {
     };
     if let Err(error) = std::fs::write(out, export.surface.to_json()) {
         eprintln!("sunrise-stage surface: {}: {error}", out.display());
+        std::process::exit(1);
+    }
+    if let Err(error) = export.write_replaceable_abi(out) {
+        eprintln!("sunrise-stage surface: {error}");
         std::process::exit(1);
     }
     for note in &export.notes {

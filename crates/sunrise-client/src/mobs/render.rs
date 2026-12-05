@@ -12,6 +12,9 @@ use crate::mesher::Vertex;
 use crate::mobs_render::{ClientMobData, ClientMobModels, ClientMobRender, ClientMobVisuals};
 use std::borrow::Cow;
 use std::f32::consts::PI;
+use sunrise_client_render::equipment_layer::{
+    LayerType, SADDLE_ASSET, VanillaSprite, WOLF_ARMOR_ASSET,
+};
 use sunrise_core::geometry::trig::Mth;
 
 mod frame_model;
@@ -315,17 +318,22 @@ pub fn jeb_wool_rgb(age: f32) -> u32 {
     mix(16) | mix(8) | mix(0)
 }
 pub use super::villager::VILLAGER_TYPES;
-/// The saddle layer texture.
-fn saddle_texture(s: Species) -> &'static str {
+/// The saddle equipment layer type of a species.
+fn saddle_layer_type(s: Species) -> LayerType {
     match s {
-        Species::Donkey => "entity/equipment/donkey_saddle/saddle",
-        Species::Mule => "entity/equipment/mule_saddle/saddle",
-        Species::SkeletonHorse => "entity/equipment/skeleton_horse_saddle/saddle",
-        Species::ZombieHorse => "entity/equipment/zombie_horse_saddle/saddle",
-        Species::Camel => "entity/equipment/camel_saddle/saddle",
-        Species::CamelHusk => "entity/equipment/camel_husk_saddle/saddle",
-        _ => "entity/equipment/horse_saddle/saddle",
+        Species::Donkey => LayerType::DonkeySaddle,
+        Species::Mule => LayerType::MuleSaddle,
+        Species::SkeletonHorse => LayerType::SkeletonHorseSaddle,
+        Species::ZombieHorse => LayerType::ZombieHorseSaddle,
+        Species::Camel => LayerType::CamelSaddle,
+        Species::CamelHusk => LayerType::CamelHuskSaddle,
+        _ => LayerType::HorseSaddle,
     }
+}
+
+/// The saddle asset's texture on a layer type.
+fn saddle_sprite(layer: LayerType) -> Cow<'static, str> {
+    interned(format_args!("{}", VanillaSprite(layer, SADDLE_ASSET)))
 }
 
 fn baby_or<'a>(
@@ -809,7 +817,10 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
                 push(
                     &mut v,
                     "wolf_armor#main",
-                    "entity/equipment/wolf_body/armadillo_scute",
+                    interned(format_args!(
+                        "{}",
+                        VanillaSprite(LayerType::WolfBody, WOLF_ARMOR_ASSET)
+                    )),
                     white,
                     false,
                 );
@@ -912,7 +923,7 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
                 push(
                     &mut v,
                     interned(format_args!("{name}#saddle")),
-                    saddle_texture(s),
+                    saddle_sprite(saddle_layer_type(s)),
                     white,
                     false,
                 );
@@ -922,14 +933,14 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
         S::Pig if m.extra.saddled() && !m.is_baby() => push(
             &mut v,
             "pig#saddle",
-            "entity/equipment/pig_saddle/saddle",
+            saddle_sprite(LayerType::PigSaddle),
             white,
             false,
         ),
         S::Strider if m.extra.saddled() && !m.is_baby() => push(
             &mut v,
             "strider#saddle",
-            "entity/equipment/strider_saddle/saddle",
+            saddle_sprite(LayerType::StriderSaddle),
             white,
             false,
         ),
@@ -960,7 +971,7 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
                 push(
                     &mut v,
                     "nautilus#saddle",
-                    "entity/equipment/nautilus_saddle/saddle",
+                    saddle_sprite(LayerType::NautilusSaddle),
                     white,
                     false,
                 );

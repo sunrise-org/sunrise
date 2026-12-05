@@ -461,9 +461,15 @@ impl VoxelShape {
         let p_start = self.find_index(p, aabb.min(p) + COLLISION_EPSILON).max(0);
         let p_end = (self.find_index(p, aabb.max(p) - COLLISION_EPSILON) + 1)
             .min(self.sizes[p as usize] as i32);
+        if p_start >= p_end {
+            return amount;
+        }
         let q_start = self.find_index(q, aabb.min(q) + COLLISION_EPSILON).max(0);
         let q_end = (self.find_index(q, aabb.max(q) - COLLISION_EPSILON) + 1)
             .min(self.sizes[q as usize] as i32);
+        if q_start >= q_end {
+            return amount;
+        }
         let occupied_layer = |layer| {
             (p_start..p_end).any(|u| {
                 (q_start..q_end).any(|v| {
@@ -548,11 +554,17 @@ impl VoxelShape {
             .max(0);
         let p_end = (self.find_index_at(p, p_off, aabb.max(p) - COLLISION_EPSILON) + 1)
             .min(self.sizes[p as usize] as i32);
+        if p_start >= p_end {
+            return amount;
+        }
         let q_start = self
             .find_index_at(q, q_off, aabb.min(q) + COLLISION_EPSILON)
             .max(0);
         let q_end = (self.find_index_at(q, q_off, aabb.max(q) - COLLISION_EPSILON) + 1)
             .min(self.sizes[q as usize] as i32);
+        if q_start >= q_end {
+            return amount;
+        }
         let occupied_layer = |layer| {
             (p_start..p_end).any(|u| {
                 (q_start..q_end).any(|v| {

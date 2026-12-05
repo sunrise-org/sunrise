@@ -1,3 +1,4 @@
+use mod_api::EntityTags;
 use sunrise_core::{java_hash_set::JavaHashSet, nbt::JavaString};
 
 /// Vanilla `Entity.addTag` refuses a tag once the set holds this many.
@@ -46,32 +47,83 @@ impl<'a> LiveTagsMut<'a> {
         }
     }
 
-    /// Vanilla `addTag`: false at the cap or when already present.
+    /// Vanilla `addTag`: false at the cap or when already present, with no snapshot taken.
     pub fn add(&mut self, tag: JavaString) -> bool {
-        if self.set.len() >= MAX_ENTITY_TAGS || self.set.contains(&tag) {
+        if !TagAuthority::would_add(self.set, &tag) {
             return false;
         }
         self.save();
-        self.set.insert(tag)
+        TagAuthority::add(self.set, tag)
     }
 
-    /// Vanilla `removeTag`: false when absent.
+    /// Vanilla `removeTag`: false when absent, with no snapshot taken.
     pub fn remove(&mut self, tag: &JavaString) -> bool {
         if !self.set.contains(tag) {
             return false;
         }
         self.save();
-        self.set.remove(tag)
+        TagAuthority::remove(self.set, tag)
     }
 
     /// `Entity.load` on a live set: `clear()` keeps the bucket count, then insert in NBT order, no cap.
     pub fn reload_in_place(&mut self, nbt_order: impl IntoIterator<Item = JavaString>) {
         self.save();
-        self.set.clear();
-        self.set.extend(nbt_order);
+        TagAuthority::reload(self.set, nbt_order);
     }
 
     pub fn set(&self) -> &TagSet {
         self.set
+    }
+
+    /// The read-only mod view of the live set, in set traversal order.
+    pub fn view(&self) -> EntityTags<'_> {
+        TagAuthority::view(self.set)
+    }
+}
+
+/// The pure vanilla tag rules; the mutators are private so only `LiveTagsMut` writes a live set.
+pub struct TagAuthority;
+
+impl TagAuthority {
+    pub const MAX: usize = MAX_ENTITY_TAGS;
+
+    /// `Entity.load` on a fresh entity: a default set, tags inserted in NBT order, no cap.
+    pub fn load_fresh(nbt_order: impl IntoIterator<Item = JavaString>) -> TagSet {
+        let mut set = TagSet::default();
+        set.extend(nbt_order);
+        set
+    }
+
+    /// Respawn and conversion: `addTag` per source tag in traversal order, so the cap truncates.
+    pub fn copy_by_add(from: &TagSet, to: &mut TagSet) {
+        for tag in from.iter() {
+            Self::add(to, tag.clone());
+        }
+    }
+
+    /// `saveWithoutId`: the tags in set traversal order, ready to write as the NBT list.
+    pub fn encode_in_order(set: &TagSet) -> Vec<JavaString> {
+        set.iter().cloned().collect()
+    }
+
+    pub fn view(set: &TagSet) -> EntityTags<'_> {
+        EntityTags::from_set(set)
+    }
+
+    fn would_add(set: &TagSet, tag: &JavaString) -> bool {
+        set.len() < Self::MAX && !set.contains(tag)
+    }
+
+    fn add(set: &mut TagSet, tag: JavaString) -> bool {
+        Self::would_add(set, &tag) && set.insert(tag)
+    }
+
+    fn remove(set: &mut TagSet, tag: &JavaString) -> bool {
+        set.remove(tag)
+    }
+
+    fn reload(set: &mut TagSet, nbt_order: impl IntoIterator<Item = JavaString>) {
+        set.clear();
+        set.extend(nbt_order);
     }
 }

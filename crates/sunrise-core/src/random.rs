@@ -6,7 +6,11 @@ mod owner;
 mod positional;
 mod worldgen;
 pub use hash::{seed_from_hash, seed_from_hash_utf16};
-pub use owner::{EntityPositional, EntityRandom, LevelPositional, LevelRandom};
+pub use owner::{
+    ClientPositional, ClientRandom, EntityPositional, EntityRandom, HookSyncPositional,
+    HookSyncRandom, LevelPositional, LevelRandom, SeededLootPositional, SeededLootRandom,
+    SpawnerPositional, SpawnerRandom,
+};
 pub use positional::{
     LegacyPositionalRandom, PositionalRandom, XoroshiroPositionalRandom, java_string_hash,
     position_seed,

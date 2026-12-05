@@ -1,0 +1,169 @@
+//! PR-3 W2: the pure K-TAG authority, its live write borrow and the exact UTF-16 tag view.
+#[cfg(test)]
+mod tests {
+    use crate::store::tags::{
+        BodyUndoTags, LiveTagsMut, MAX_ENTITY_TAGS, TagAuthority, TagSet, TagUndoSlot,
+    };
+    use sunrise_core::nbt::JavaString;
+
+    fn js(text: &str) -> JavaString {
+        JavaString::from(text)
+    }
+
+    fn order(set: &TagSet) -> Vec<String> {
+        set.iter().map(JavaString::to_string_lossy).collect()
+    }
+
+    fn numbered(count: usize) -> Vec<JavaString> {
+        (0..count).map(|i| js(&format!("t{i}"))).collect()
+    }
+
+    fn fillers() -> Vec<JavaString> {
+        (0..11).map(|i| js(&format!("filler{i}"))).collect()
+    }
+
+    fn with_slot<R>(
+        set: &mut TagSet,
+        f: impl FnOnce(&mut LiveTagsMut<'_>) -> R,
+    ) -> (R, Vec<BodyUndoTags>) {
+        let mut taken = false;
+        let mut saved = Vec::new();
+        let mut sink = |undo: BodyUndoTags| saved.push(undo);
+        let out = {
+            let mut live = LiveTagsMut::new(set, Some(TagUndoSlot::new(&mut taken, &mut sink)));
+            f(&mut live)
+        };
+        (out, saved)
+    }
+
+    fn grown_a_and_p() -> TagSet {
+        let mut set = TagAuthority::load_fresh(["a", "p"].map(js));
+        let fillers = fillers();
+        let mut live = LiveTagsMut::new(&mut set, None);
+        for filler in &fillers {
+            assert!(live.add(filler.clone()));
+        }
+        for filler in &fillers {
+            assert!(live.remove(filler));
+        }
+        set
+    }
+
+    #[test]
+    fn load_fresh_inserts_in_nbt_order_with_no_cap_and_collapses_duplicates() {
+        let loaded = TagAuthority::load_fresh(numbered(MAX_ENTITY_TAGS + 76));
+        assert_eq!(loaded.len(), MAX_ENTITY_TAGS + 76);
+        let twice = TagAuthority::load_fresh(["a", "p", "a"].map(js));
+        assert_eq!(twice.len(), 2);
+        assert_eq!(order(&twice), ["p", "a"]);
+    }
+
+    #[test]
+    fn a_lone_surrogate_tag_stays_distinct_and_round_trips_through_save_order() {
+        let set = TagAuthority::load_fresh([JavaString(vec![0xFFFD]), JavaString(vec![0xD800])]);
+        assert_eq!(set.len(), 2);
+        let view = TagAuthority::view(&set);
+        let expected: [&[u16]; 2] = [&[0xD800], &[0xFFFD]];
+        assert!(view.iter_utf16().eq(expected));
+        assert!(view.contains_utf16(&[0xD800]) && view.contains_utf16(&[0xFFFD]));
+        let saved = TagAuthority::encode_in_order(&set);
+        assert_eq!(saved, [JavaString(vec![0xD800]), JavaString(vec![0xFFFD])]);
+        assert_eq!(TagAuthority::load_fresh(saved), set);
+        let lone = TagAuthority::load_fresh([JavaString(vec![0xD800])]);
+        let lone_view = TagAuthority::view(&lone);
+        assert!(!lone_view.contains("\u{fffd}") && !lone_view.contains_utf16(&[0xFFFD]));
+    }
+
+    #[test]
+    fn respawn_copy_adds_in_traversal_order_and_truncates_at_the_cap() {
+        let loaded = TagAuthority::load_fresh(numbered(MAX_ENTITY_TAGS + 76));
+        let mut respawned = TagSet::default();
+        TagAuthority::copy_by_add(&loaded, &mut respawned);
+        assert_eq!(respawned.len(), MAX_ENTITY_TAGS);
+        let mut expected = TagSet::default();
+        expected.extend(loaded.iter().take(MAX_ENTITY_TAGS).cloned());
+        assert_eq!(respawned, expected);
+        assert!(
+            loaded
+                .iter()
+                .skip(MAX_ENTITY_TAGS)
+                .all(|tag| !respawned.contains(tag))
+        );
+    }
+
+    #[test]
+    fn a_tag_add_that_resized_the_set_rolls_back_to_the_exact_pre_frame_buckets() {
+        let mut set = TagAuthority::load_fresh(["a", "p"].map(js));
+        assert_eq!(order(&set), ["p", "a"]);
+        let pre = set.clone();
+        let fillers = fillers();
+        let (_, mut saved) = with_slot(&mut set, |live| {
+            for filler in &fillers {
+                assert!(live.add(filler.clone()));
+            }
+            for filler in &fillers {
+                assert!(live.remove(filler));
+            }
+        });
+        assert_eq!(saved.len(), 1);
+        assert_eq!(set.len(), 2);
+        assert_eq!(order(&set), ["a", "p"]);
+        assert_ne!(set, pre);
+        let restored = saved.remove(0).0;
+        assert_eq!(restored, pre);
+        assert_eq!(order(&restored), ["p", "a"]);
+    }
+
+    #[test]
+    fn a_refused_add_takes_no_snapshot_and_a_reload_ignores_the_cap() {
+        let mut set = TagAuthority::load_fresh(numbered(MAX_ENTITY_TAGS));
+        let pre = set.clone();
+        let (refusals, saved) = with_slot(&mut set, |live| {
+            let at_cap = live.add(js("overflow"));
+            live.reload_in_place(numbered(MAX_ENTITY_TAGS + 76));
+            (at_cap, live.add(js("overflow-after-reload")))
+        });
+        assert_eq!(refusals, (false, false));
+        assert_eq!(set.len(), MAX_ENTITY_TAGS + 76);
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].0, pre);
+    }
+
+    #[test]
+    fn two_borrows_in_one_frame_share_the_snapshot_flag() {
+        let mut set = TagAuthority::load_fresh([js("x")]);
+        let pre = set.clone();
+        let mut taken = false;
+        let mut saved = Vec::new();
+        let mut sink = |undo: BodyUndoTags| saved.push(undo);
+        {
+            let slot = TagUndoSlot::new(&mut taken, &mut sink);
+            assert!(LiveTagsMut::new(&mut set, Some(slot)).add(js("a")));
+        }
+        {
+            let slot = TagUndoSlot::new(&mut taken, &mut sink);
+            assert!(LiveTagsMut::new(&mut set, Some(slot)).add(js("b")));
+        }
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].0, pre);
+        assert_eq!(set.len(), 3);
+    }
+
+    #[test]
+    fn the_view_compares_by_membership_and_iterates_in_set_traversal_order() {
+        let fresh = TagAuthority::load_fresh(["a", "p"].map(js));
+        let grown = grown_a_and_p();
+        assert_ne!(fresh, grown);
+        let (fresh_view, grown_view) = (TagAuthority::view(&fresh), TagAuthority::view(&grown));
+        assert_eq!(fresh_view, grown_view);
+        assert!(!fresh_view.iter_utf16().eq(grown_view.iter_utf16()));
+        let mut live_set = fresh.clone();
+        let mut live = LiveTagsMut::new(&mut live_set, None);
+        assert!(live.add(js("z")));
+        assert!(live.view().contains("z") && live.view().contains_utf16(&[0x7A]));
+        let viewed: Vec<Vec<u16>> = live.view().iter_utf16().map(<[u16]>::to_vec).collect();
+        let traversal: Vec<Vec<u16>> = live.set().iter().map(|tag| tag.0.clone()).collect();
+        assert_eq!(viewed, traversal);
+        assert_ne!(live.view(), fresh_view);
+    }
+}

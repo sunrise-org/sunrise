@@ -898,15 +898,29 @@ impl Progress {
     }
     pub fn to_json(&self, tree: &Tree, data_version: i32) -> Value {
         let mut o = serde_json::Map::new();
-        for (adv, m) in &self.criteria {
-            if m.is_empty() {
+        let known = tree.list.iter().map(|a| &a.id);
+        let unknown = self
+            .criteria
+            .keys()
+            .filter(|id| !tree.by_id.contains_key(*id));
+        // ORDER: `PlayerAdvancements.save` writes its `LinkedHashMap` in load order, each advancement's criteria in `HashMap` order.
+        for adv in known.chain(unknown) {
+            let Some(m) = self.criteria.get(adv).filter(|m| !m.is_empty()) else {
                 continue;
+            };
+            let mut hashed = sunrise_core::java_hash_map::JavaHashMap::default();
+            for (criterion, date) in m {
+                hashed.put(criterion.clone(), date);
             }
+            let criteria: serde_json::Map<String, Value> = hashed
+                .entries()
+                .map(|(criterion, date)| (criterion.clone(), Value::from(date.as_str())))
+                .collect();
             let done = tree.get(adv).is_some_and(|a| self.done(a));
-            o.insert(
-                adv.clone(),
-                serde_json::json!({ "criteria": m, "done": done }),
-            );
+            let mut entry = serde_json::Map::new();
+            entry.insert("criteria".into(), Value::Object(criteria));
+            entry.insert("done".into(), Value::Bool(done));
+            o.insert(adv.clone(), Value::Object(entry));
         }
         o.insert("DataVersion".into(), data_version.into());
         Value::Object(o)
