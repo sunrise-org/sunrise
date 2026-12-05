@@ -22,20 +22,39 @@ fn important_interaction(m: &Mob, stack: Option<&ItemStack>) -> bool {
         || item.strip_suffix("_spawn_egg") == Some(m.kind.id.as_str())
 }
 
+/// What took a right click on a mob in `Player.interactOn`: the mob's own `Mob.interact`, or,
+/// when that passes, the held stack's `Equippable.equipOnTarget`
+/// (`ItemStack.interactLivingEntity`). The swing follows the one that answered.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MobAnswer {
+    Mob,
+    Equip,
+}
+
 impl ClientGame<'_> {
-    /// Whether mob `i` takes a right click with `hand`'s item on this
-    /// client (`Mob.interact`'s result consumes the action).
-    pub fn remote_mob_takes(&mut self, i: usize, hand: Hand) -> bool {
+    /// What takes a right click on mob `i` with `hand`'s item on this client, if anything
+    /// does (`Player.interactOn`'s result consumes the action).
+    pub fn remote_mob_takes(&mut self, i: usize, hand: Hand) -> Option<MobAnswer> {
         self.remote_mob_answers(i, hand, true)
     }
 
-    /// The same answer, changing nothing: an allay's and a dyed sheep's answer is the
+    /// Whether anything takes it, changing nothing: an allay's and a dyed sheep's answer is the
     /// interaction itself, and the controller's guide asks every frame.
     pub fn remote_mob_would_take(&mut self, i: usize, hand: Hand) -> bool {
-        self.remote_mob_answers(i, hand, false)
+        self.remote_mob_answers(i, hand, false).is_some()
     }
 
-    fn remote_mob_answers(&mut self, i: usize, hand: Hand, act: bool) -> bool {
+    fn remote_mob_answers(&mut self, i: usize, hand: Hand, act: bool) -> Option<MobAnswer> {
+        if self.remote_mob_interacts(i, hand, act) {
+            return Some(MobAnswer::Mob);
+        }
+        // Player.interactOn: when the mob passes, ItemStack.interactLivingEntity puts an
+        // equip_on_interact item (a saddle, horse or wolf armour, a harness) on it.
+        self.equips_on_interact(i, hand).then_some(MobAnswer::Equip)
+    }
+
+    /// `Mob.interact` on this client's copy: whether its result consumes the action.
+    fn remote_mob_interacts(&mut self, i: usize, hand: Hand, act: bool) -> bool {
         let Some(m) = self.common.entities.mobs.get(i).filter(|m| m.alive()) else {
             return false;
         };
@@ -114,7 +133,9 @@ impl ClientGame<'_> {
             // HappyGhast.mobInteract: a harnessed adult is ridden.
             Species::HappyGhast => !baby && m.extra.body_id().is_some(),
             // TamableAnimal (wolf, cat, parrot) on a client: CONSUME once tame.
-            Species::Wolf | Species::Cat | Species::Parrot => m.extra.tame,
+            Species::Wolf | Species::Cat => m.extra.tame,
+            // Parrot.mobInteract: its poisonous food (a cookie) is SUCCESS, tame or not.
+            Species::Parrot => m.extra.tame || self.parrot_poisonous(item),
             // Allay.mobInteract: gives an item or takes it back.
             Species::Allay if !act => self.allay_would_take(i, hand, stack.cloned()),
             Species::Allay => self.predict_allay_interaction(i, hand, stack.cloned()),
@@ -213,8 +234,17 @@ impl ClientGame<'_> {
     /// food (`Animal.mobInteract`), a zombie villager's golden apple and a
     /// sheep's shears (the server alone checks `readyForShearing`) answer
     /// CONSUME on a client, and a horse's or panda's food SUCCESS_SERVER
-    /// (#9437). A tame wolf, cat or parrot sitting down is SUCCESS.
-    pub(in crate::game::client_side) fn remote_mob_swings(&self, i: usize, hand: Hand) -> bool {
+    /// (#9437). A tame wolf, cat or parrot sitting down is SUCCESS, and so is an item
+    /// `Equippable.equipOnTarget` puts on the mob: `answer` says which of the two took the click.
+    pub(in crate::game::client_side) fn remote_mob_swings(
+        &self,
+        i: usize,
+        hand: Hand,
+        answer: MobAnswer,
+    ) -> bool {
+        if answer == MobAnswer::Equip {
+            return true;
+        }
         let Some(m) = self.common.entities.mobs.get(i).filter(|m| m.alive()) else {
             return false;
         };
@@ -244,7 +274,50 @@ impl ClientGame<'_> {
         {
             return false;
         }
+        // Parrot.mobInteract's poisonous food answers SUCCESS.
+        if m.species() == Species::Parrot && self.parrot_poisonous(item) {
+            return true;
+        }
         mob_swings(m, item)
+    }
+    /// `Equippable.equipOnTarget` on a client, for the held stack's own `equippable` (a server's
+    /// patch may add, replace or remove it) when its `equip_on_interact` is set: SUCCESS when the
+    /// mob can wear it in its slot (`isEquippableInSlot`: the slot usable, the type allowed under
+    /// the server's entity type tags, `SulfurCube`'s own body rule), the slot is empty and the mob
+    /// is alive.
+    fn equips_on_interact(&self, i: usize, hand: Hand) -> bool {
+        use sunrise_sim::mobs::equipment_slot::{Slot, mob_equippable_in_slot, mob_slot_item};
+        let Some(m) = self.common.entities.mobs.get(i) else {
+            return false;
+        };
+        let stack = match hand {
+            Hand::Main => self.common.stack_in(self.common.selected),
+            Hand::Off => self.common.offhand.as_ref(),
+        };
+        let Some(equippable) = stack
+            .and_then(|s| sunrise_sim::mobs::equip::equippable(self.items(), s))
+            .filter(|e| e.equip_on_interact)
+        else {
+            return false;
+        };
+        let Some(slot) = Slot::from_name(equippable.slot) else {
+            return false;
+        };
+        m.alive()
+            && mob_equippable_in_slot(
+                m,
+                slot,
+                stack.map_or("", |s| &*s.item),
+                equippable.allows(m.kind.id.as_str()),
+            )
+            && mob_slot_item(m, slot).is_none()
+    }
+    /// `#minecraft:parrot_poisonous_food`, as the server's item tags have it.
+    fn parrot_poisonous(&self, item: &str) -> bool {
+        self.items()
+            .item_tags
+            .get("minecraft:parrot_poisonous_food")
+            .is_some_and(|tag| tag.contains(item))
     }
     /// `AbstractHorse.handleEating` (`Llama`'s and `Camel`'s too) on this
     /// client's copy: a baby fed something that ages it draws one happy

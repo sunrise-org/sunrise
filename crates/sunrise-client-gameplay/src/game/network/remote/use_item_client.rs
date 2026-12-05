@@ -215,6 +215,11 @@ impl crate::game::ClientGame<'_> {
         if self.with_hand(hand, |g| g.use_finds_no_target(&held)) {
             return false;
         }
+        // EnderEyeItem.use PASSes while its own ray (getPlayerPOVHitResult, no fluids) meets an
+        // end portal frame: nothing starts, and the other hand gets its turn.
+        if &*held.item == "minecraft:ender_eye" && self.aims_at_end_portal_frame() {
+            return false;
+        }
         let instant_cooldown = !info.consumable.as_ref().is_some_and(|c| c.ticks() > 0);
         if self.with_hand(hand, |g| g.remote_use_book(&held)) {
             if instant_cooldown {
@@ -265,3 +270,5 @@ use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
+
+use sunrise_gameplay_common::game::end_common::EndGameExt as _;

@@ -819,6 +819,69 @@ pub fn java_degrees(y: f64, x: f64) -> f64 {
     sunrise_core::jmath::atan2(y, x) * 180.0 / std::f64::consts::PI
 }
 
+/// `NewMinecartBehavior.isDecending`: the movement goes down the shape's rise.
+pub fn is_descending(movement: Vec3, shape: Shape) -> bool {
+    match shape {
+        Shape::AscendingEast => movement.x < 0.0,
+        Shape::AscendingWest => movement.x > 0.0,
+        Shape::AscendingNorth => movement.z > 0.0,
+        Shape::AscendingSouth => movement.z < 0.0,
+        _ => false,
+    }
+}
+
+/// `NewMinecartBehavior.adjustToRails`: the position, yaw and pitch a cart at `position` moving
+/// at `velocity` snaps to on the rail at `pos`; curves project onto the segment between exits.
+pub fn adjust_to_rails(
+    position: Vec3,
+    velocity: Vec3,
+    flipped: bool,
+    pos: [i32; 3],
+    shape: Shape,
+) -> (Vec3, f32, f32) {
+    let (e0, e1) = shape.exits();
+    let exit =
+        |e: [i32; 3]| Vec3::new(f64::from(e[0]), f64::from(e[1]), f64::from(e[2])).scale(0.5);
+    let (exit0, exit1) = (exit(e0), exit(e1));
+    let center = Vec3::new(
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]),
+        f64::from(pos[2]) + 0.5,
+    );
+    let mut out = Vec3::new(exit0.x, 0.0, exit0.z);
+    let mut into = Vec3::new(exit1.x, 0.0, exit1.z);
+    if velocity.length() > f64::from(1.0e-5_f32) && velocity.dot(out) < velocity.dot(into)
+        || is_descending(into, shape)
+    {
+        std::mem::swap(&mut out, &mut into);
+    }
+    let mut yaw = 180.0 - java_degrees(out.z, out.x) as f32;
+    let mut snapped = position;
+    if exit0.x != exit1.x && exit0.z != exit1.z {
+        let along = exit1.subtract(exit0);
+        let from = position.subtract(center).subtract(exit0);
+        let projected = along.scale(along.dot(from) / along.dot(along));
+        snapped = center.add_vector(exit0).add_vector(projected);
+        yaw = 180.0 - java_degrees(projected.z, projected.x) as f32;
+    } else {
+        if exit0.z != exit1.z {
+            snapped.x = center.x;
+        }
+        if exit0.x != exit1.x {
+            snapped.z = center.z;
+        }
+        snapped.y = center.y;
+    }
+    let pitch = if shape.is_slope() {
+        snapped.y += center.add_vector(into).distance(snapped) + 0.1;
+        if flipped { 45.0 } else { -45.0 }
+    } else {
+        snapped.y += 0.1;
+        0.0
+    };
+    (snapped, yaw + if flipped { 180.0 } else { 0.0 }, pitch)
+}
+
 /// `MinecartFurnace.addFuel`: Java int arithmetic, so a fuel a mod set near
 /// `i32::MAX` wraps negative and takes more.
 pub fn furnace_fuel_after(fuel: i32) -> Option<i32> {
@@ -944,6 +1007,37 @@ pub trait MinecartRailGameExt<'g>: crate::game::SideGame<'g> {
         self.enabled_feature_ids()
             .iter()
             .any(|f| f == "minecraft:minecart_improvements")
+    }
+
+    /// `MinecartItem.useOn` on either side: where the cart spawns on the rail at `pos`, or None
+    /// when vanilla answers FAIL (no swing): no rail there, or, with `minecart_improvements`
+    /// (`AbstractMinecart.useExperimentalMovement`), another cart already in the new cart's box
+    /// once `createMinecart` snapped it to the rail.
+    fn minecart_spawn_at(&self, pos: [i32; 3]) -> Option<Vec3> {
+        let rail = self.rail(None, pos[0], pos[1], pos[2])?;
+        let offset = if rail.shape.is_slope() { 0.5 } else { 0.0 };
+        let at = Vec3::new(
+            f64::from(pos[0]) + 0.5,
+            f64::from(pos[1]) + 0.0625 + offset,
+            f64::from(pos[2]) + 0.5,
+        );
+        if self.minecart_improvements() {
+            let (snapped, ..) = adjust_to_rails(at, Vec3::ZERO, false, pos, rail.shape);
+            let w = WIDTH / 2.0;
+            let spawned = Aabb::new(
+                Vec3::new(snapped.x - w, snapped.y, snapped.z - w),
+                Vec3::new(snapped.x + w, snapped.y + HEIGHT, snapped.z + w),
+            );
+            if self
+                .entities
+                .carts
+                .iter()
+                .any(|c| c.bounds().intersects(spawned))
+            {
+                return None;
+            }
+        }
+        Some(at)
     }
 }
 impl<'g, G: crate::game::SideGame<'g>> MinecartRailGameExt<'g> for G {}

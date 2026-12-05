@@ -29,10 +29,10 @@ pub trait EndGameExt<'__sg>: crate::game::SideGame<'__sg> {
         })
     }
 
-    /// EnderEyeItem.use's `getPlayerPOVHitResult`: whether the block aimed
-    /// at is an End portal frame (the use passes there).
+    /// EnderEyeItem.use's `getPlayerPOVHitResult` (the item's own ray, no fluids, not the
+    /// frame's cached crosshair): whether it meets an End portal frame (the use passes there).
     fn aims_at_end_portal_frame(&self) -> bool {
-        self.pick()
+        self.side_item_pick()
             .is_some_and(|hit| &*self.block_name(hit.pos) == "minecraft:end_portal_frame")
     }
 }
@@ -42,4 +42,4 @@ use crate::game::tables::WorldTablesExt as _;
 
 use crate::game::GameGameExt1 as _;
 
-use crate::game::pick_ray::PickRayGameExt1 as _;
+use crate::game::side_ops::items::ItemsSideGameExt as _;

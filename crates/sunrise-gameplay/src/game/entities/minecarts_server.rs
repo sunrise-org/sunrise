@@ -14,12 +14,14 @@ use sunrise_gameplay_common::game::minecarts::CartKind;
 use sunrise_gameplay_common::game::minecarts::Minecart;
 use sunrise_gameplay_common::game::minecarts::Rail;
 use sunrise_gameplay_common::game::minecarts::Shape;
+use sunrise_gameplay_common::game::minecarts::adjust_to_rails;
 use sunrise_gameplay_common::game::minecarts::can_ride_cart;
 use sunrise_gameplay_common::game::minecarts::cart_at;
 use sunrise_gameplay_common::game::minecarts::cart_push_from;
 use sunrise_gameplay_common::game::minecarts::container_keep;
 use sunrise_gameplay_common::game::minecarts::furnace_fuel_after;
 use sunrise_gameplay_common::game::minecarts::furnace_speed;
+use sunrise_gameplay_common::game::minecarts::is_descending;
 use sunrise_gameplay_common::game::minecarts::java_degrees;
 use sunrise_gameplay_common::game::minecarts::offered_pickup;
 use sunrise_gameplay_common::game::minecarts::pickup_instead_of_push;
@@ -271,54 +273,16 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `NewMinecartBehavior.adjustToRails`: snap only on the first tick or
-    /// when entering rails; curves project onto the segment between exits.
+    /// when entering rails.
     pub(in crate::game::server_side) fn adjust_cart_to_rails(
         c: &mut Minecart,
         pos: [i32; 3],
         shape: Shape,
     ) {
-        let (e0, e1) = shape.exits();
-        let exit =
-            |e: [i32; 3]| Vec3::new(f64::from(e[0]), f64::from(e[1]), f64::from(e[2])).scale(0.5);
         let old = c.core.position;
-        let (exit0, exit1) = (exit(e0), exit(e1));
-        let center = Vec3::new(
-            f64::from(pos[0]) + 0.5,
-            f64::from(pos[1]),
-            f64::from(pos[2]) + 0.5,
-        );
-        let mut out = Vec3::new(exit0.x, 0.0, exit0.z);
-        let mut into = Vec3::new(exit1.x, 0.0, exit1.z);
-        if c.core.velocity.length() > f64::from(1.0e-5_f32)
-            && c.core.velocity.dot(out) < c.core.velocity.dot(into)
-            || Self::is_descending(into, shape)
-        {
-            std::mem::swap(&mut out, &mut into);
-        }
-        let mut yaw = 180.0 - java_degrees(out.z, out.x) as f32;
-        if exit0.x != exit1.x && exit0.z != exit1.z {
-            let along = exit1.subtract(exit0);
-            let from = c.core.position.subtract(center).subtract(exit0);
-            let projected = along.scale(along.dot(from) / along.dot(along));
-            c.core.position = center.add_vector(exit0).add_vector(projected);
-            yaw = 180.0 - java_degrees(projected.z, projected.x) as f32;
-        } else {
-            if exit0.z != exit1.z {
-                c.core.position.x = center.x;
-            }
-            if exit0.x != exit1.x {
-                c.core.position.z = center.z;
-            }
-            c.core.position.y = center.y;
-        }
-        let pitch = if shape.is_slope() {
-            c.core.position.y += center.add_vector(into).distance(c.core.position) + 0.1;
-            if c.flipped { 45.0 } else { -45.0 }
-        } else {
-            c.core.position.y += 0.1;
-            0.0
-        };
-        Self::set_cart_rotation(c, yaw + if c.flipped { 180.0 } else { 0.0 }, pitch);
+        let (position, yaw, pitch) = adjust_to_rails(old, c.core.velocity, c.flipped, pos, shape);
+        c.core.position = position;
+        Self::set_cart_rotation(c, yaw, pitch);
         let distance = old.distance(c.core.position);
         if distance > 0.0 {
             Self::record_cart_step(c, if c.first_tick { 0.0 } else { distance as f32 });
@@ -628,17 +592,6 @@ impl crate::game::ServerGame<'_> {
         }
         self.swing_arm();
         true
-    }
-    /// `NewMinecartBehavior.isDecending`: the movement goes down the
-    /// shape's rise.
-    pub(in crate::game) fn is_descending(movement: Vec3, shape: Shape) -> bool {
-        match shape {
-            Shape::AscendingEast => movement.x < 0.0,
-            Shape::AscendingWest => movement.x > 0.0,
-            Shape::AscendingNorth => movement.z > 0.0,
-            Shape::AscendingSouth => movement.z < 0.0,
-            _ => false,
-        }
     }
     pub(in crate::game) fn max_speed(&self, c: &Minecart) -> f64 {
         let base = if c.in_water { 0.2 } else { 0.4 };
@@ -1000,7 +953,7 @@ impl crate::game::ServerGame<'_> {
             f64::from(pos[1]) + 0.1,
             f64::from(pos[2]) + 0.5 + out_dir.z + out_dir.z / out_len * f64::from(1.0e-5_f32),
         );
-        if in_hill && !Self::is_descending(c.core.velocity, rail.shape) {
+        if in_hill && !is_descending(c.core.velocity, rail.shape) {
             out_pos.y += 1.0;
         }
         let towards_out = c.core.position.vector_to(out_pos).normalize();
@@ -1039,8 +992,8 @@ impl crate::game::ServerGame<'_> {
                 // restAtVShape: opposing slopes rest a slow cart.
                 if c.core.velocity.length_squared() < 0.005
                     && new_rail.shape.is_slope()
-                    && Self::is_descending(c.core.velocity, rail.shape)
-                    && !Self::is_descending(c.core.velocity, new_rail.shape)
+                    && is_descending(c.core.velocity, rail.shape)
+                    && !is_descending(c.core.velocity, new_rail.shape)
                 {
                     c.core.velocity = Vec3::ZERO;
                     return Some(0.0);
@@ -1051,7 +1004,7 @@ impl crate::game::ServerGame<'_> {
                 out_pos.z - c.core.position.z,
             );
             let project = out_pos.y
-                + if Self::is_descending(movement, rail.shape) {
+                + if is_descending(movement, rail.shape) {
                     h_dist
                 } else {
                     -h_dist
@@ -1217,15 +1170,9 @@ impl crate::game::ServerGame<'_> {
         let Some(kind) = CartKind::from_id(&stack.item) else {
             return false;
         };
-        let Some(rail) = self.rail(None, hit.pos[0], hit.pos[1], hit.pos[2]) else {
+        let Some(at) = self.minecart_spawn_at(hit.pos) else {
             return false;
         };
-        let offset = if rail.shape.is_slope() { 0.5 } else { 0.0 };
-        let at = Vec3::new(
-            f64::from(hit.pos[0]) + 0.5,
-            f64::from(hit.pos[1]) + 0.0625 + offset,
-            f64::from(hit.pos[2]) + 0.5,
-        );
         advance_entity_id_counter(&mut self.server.next_entity);
         let cart = Minecart::new(self.server.next_entity, kind, at);
         self.common
