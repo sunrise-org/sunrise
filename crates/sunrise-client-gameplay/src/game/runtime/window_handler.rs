@@ -14,6 +14,18 @@ use sunrise_client::window::PointerSample;
 #[cfg(feature = "client")]
 use winit::event::WindowEvent;
 
+/// A window key's parts, without winit's `KeyEvent` (it carries a `pub(crate)` platform field, so no test can build one): `physical` is the raw key, `active` the logical key as the OS resolved it with modifiers (the remap for dispatch), `logical` the key without modifiers (hook payload and layout learning only).
+#[cfg(feature = "client")]
+pub(in crate::game::client_side) struct WindowKeyParts<'a> {
+    pub physical: winit::keyboard::PhysicalKey,
+    pub logical: winit::keyboard::Key,
+    pub active: winit::keyboard::Key,
+    pub state: winit::event::ElementState,
+    pub repeat: bool,
+    pub is_synthetic: bool,
+    pub text: Option<&'a str>,
+}
+
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// A run that a person's stray key, click or mouse move would spoil: a screenshot sequence, a
@@ -192,7 +204,40 @@ impl crate::game::ClientGame<'_> {
             Unclaimed::Dropped => return,
             Unclaimed::Passes => {}
         }
-        follow_keymap(&mut event);
+        // A window key goes through the key seam; everything else keeps the generic path below, and the seam remaps the raw identity the same way `follow_keymap` does.
+        if let WindowEvent::KeyboardInput {
+            event: key_event,
+            is_synthetic,
+            ..
+        } = &event
+        {
+            use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+            let raw_physical = key_event.physical_key;
+            let is_synthetic = *is_synthetic;
+            // The layout key, without modifiers: a Shift+2 is still the 2 key for the hook payload and layout learning.
+            let logical = key_event.key_without_modifiers();
+            // The active logical key, as the OS resolved it with modifiers: the one identity the prepare step and the seam both remap from.
+            let active = key_event.logical_key.clone();
+            let state = key_event.state;
+            let repeat = key_event.repeat;
+            let text = key_event.text.clone();
+            // No borrow of the event is held now, so the remap can run.
+            follow_keymap(&mut event);
+            let parts = WindowKeyParts {
+                physical: raw_physical,
+                logical,
+                active,
+                state,
+                repeat,
+                is_synthetic,
+                text: text.as_deref(),
+            };
+            // The prepare step reads the remapped event, as it does today; a key carries no pointer sample.
+            let before_screen =
+                |game: &mut Self| game.prepare_window_event(event_loop, &event, None);
+            self.route_window_key(event_loop, parts, origin, before_screen);
+            return;
+        }
         // MacosUtil.setCtrlClickEmulatesRightClick: Control + left click is a right click.
         if let WindowEvent::MouseInput { state, button, .. } = &mut event
             && *button == MouseButton::Left
@@ -220,22 +265,6 @@ impl crate::game::ClientGame<'_> {
         // Who caused it, before the event is handled: the trace wants the
         // window's own keys, never the ones the socket made up.
         self.trace_window_event(origin, &event, cursor_sample);
-        if let WindowEvent::KeyboardInput { event, .. } = &event
-            && let PhysicalKey::Code(key) = event.physical_key
-        {
-            if event.state == ElementState::Pressed {
-                self.client.physical_keys.insert(key);
-                sunrise_client::keybinds::learn_layout(event);
-            } else if !self
-                .client
-                .screen_state
-                .0
-                .context_menu_input
-                .holds_other_source(sunrise_client::held::Source::Keyboard, key)
-            {
-                self.client.physical_keys.remove(&key);
-            }
-        }
         if let WindowEvent::MouseInput { state, button, .. } = &event {
             if *state == ElementState::Pressed {
                 self.client.physical_buttons.insert(*button);
@@ -297,6 +326,176 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some((button, pressed, modifiers)) = mouse {
             self.native_mouse_button_post(button, pressed, modifiers);
+        }
+    }
+
+    /// Drive one window key through the full path (keymap, `key_pre`, trace, screens, mappings, `input_key`); `before_screen` is the window's prepare step, which reads the remapped event the caller holds.
+    pub(in crate::game::client_side) fn route_window_key(
+        &mut self,
+        event_loop: &dyn EventLoopCtl,
+        parts: WindowKeyParts<'_>,
+        origin: input_trace::InputOrigin,
+        before_screen: impl FnOnce(&mut Self) -> bool,
+    ) {
+        // A real window key, not a synthetic one, the socket's, a replay's, or the pad's: only these reach `key_pre` and `input_key`.
+        let real_key = origin == input_trace::InputOrigin::User
+            && !self.scripted_run()
+            && !self.client.unclaimed_window
+            && !parts.is_synthetic;
+        // The keymap remaps the physical key for dispatch from the active logical key, the same one `follow_keymap` used on the window event, so the prepare step and the seam agree on one identity; the raw identity stays with `key_pre` and `input_key`.
+        let mut physical = parts.physical;
+        crate::game::client_side::key_codes::follow_named_keymap(&parts.active, &mut physical);
+        // The raw name is the identity `key_pre` and `input_key` carry; only a real key registers a native mapping under it.
+        let raw_name = match parts.physical {
+            PhysicalKey::Code(code) => sunrise_client::keybinds::key_name(code),
+            PhysicalKey::Unidentified(_) => None,
+        };
+        let mut key_input_payload = None;
+        if real_key {
+            let name = raw_name;
+            let layout_key =
+                sunrise_client::keybinds::layout_key_name(parts.physical, &parts.logical);
+            let raw_code = sunrise_client::keybinds::raw_key_code(parts.physical);
+            let action = match (parts.state, parts.repeat) {
+                (ElementState::Released, _) => mod_api::KeyAction::Release,
+                (_, false) => mod_api::KeyAction::Press,
+                (_, true) => mod_api::KeyAction::Repeat,
+            };
+            let modifiers = glfw_modifiers(self.client.modifiers);
+            let mut canceled = false;
+            self.native_key_pre(
+                name.unwrap_or("key.keyboard.unknown"),
+                layout_key,
+                raw_code,
+                action,
+                modifiers,
+                &mut canceled,
+            );
+            if canceled {
+                if action == mod_api::KeyAction::Release {
+                    // The accepted press left a hold; retire exactly what it acquired, not the release edge's remap, then record it so a replay retires the same hold. A release with no hold behind it retires nothing.
+                    if let Some(hold) = self.client.held_keys.remove(&parts.physical) {
+                        let dispatch_names: Vec<&str> = hold
+                            .identities
+                            .iter()
+                            .filter_map(|identity| {
+                                sunrise_client::keybinds::key_name(identity.dispatch)
+                            })
+                            .collect();
+                        if let Some((first, rest)) = dispatch_names.split_first() {
+                            let retired: Vec<String> =
+                                rest.iter().map(|name| (*name).to_owned()).collect();
+                            self.trace_vetoed_key_release(origin, first, name, &retired);
+                        }
+                        if let Err(error) = self.cancelled_key_release(&hold) {
+                            self.common.error = Some(error);
+                            event_loop.exit();
+                        }
+                    }
+                }
+                return;
+            }
+            key_input_payload = Some((name, layout_key, raw_code, action, modifiers));
+        }
+        // Who caused it, before the event is handled: the trace wants the window's own keys, never the ones the socket made up.
+        self.trace_window_key(
+            origin,
+            physical,
+            parts.state,
+            parts.repeat,
+            parts.is_synthetic,
+        );
+        self.track_physical_key(physical, parts.state);
+        if parts.state == ElementState::Pressed {
+            // The accepted press's identities, kept for the raw hold: a vetoed release retires these, not the release edge's remap. A repeat adds a dispatch identity when the level changed since the press; only a real key registers a native mapping, under the raw name.
+            if let PhysicalKey::Code(dispatch) = physical {
+                let identity = HeldKeyIdentity {
+                    dispatch,
+                    mapping: if real_key { raw_name } else { None },
+                };
+                if parts.repeat {
+                    let hold = self
+                        .client
+                        .held_keys
+                        .entry(parts.physical)
+                        .or_insert_with(|| HeldKey {
+                            identities: Vec::new(),
+                            source: sunrise_client::held::Source::Keyboard,
+                        });
+                    if let Some(existing) = hold
+                        .identities
+                        .iter_mut()
+                        .find(|identity| identity.dispatch == dispatch)
+                    {
+                        // A real repeat upgrades a synthetic press's mapping: the repeat acquired the native mapping in `key_input`, so the hold must own it or a later vetoed release misses it.
+                        if existing.mapping.is_none() && real_key {
+                            existing.mapping = raw_name;
+                        }
+                    } else {
+                        hold.identities.push(identity);
+                    }
+                } else {
+                    self.client.held_keys.insert(
+                        parts.physical,
+                        HeldKey {
+                            identities: vec![identity],
+                            source: sunrise_client::held::Source::Keyboard,
+                        },
+                    );
+                }
+            }
+            // Layout learning runs only on the accepted path: a vetoed press must not mutate the layout's display state.
+            sunrise_client::keybinds::learn_layout_from_parts(physical, &parts.logical);
+        }
+        if parts.state == ElementState::Released {
+            // The hold is over: retire the identities dispatch won't cover (the release edge's own code is dispatched below), so a changed symbol doesn't leave state latched.
+            if let Some(hold) = self.client.held_keys.remove(&parts.physical) {
+                let edge_dispatch = match physical {
+                    PhysicalKey::Code(code) => Some(code),
+                    PhysicalKey::Unidentified(_) => None,
+                };
+                let extra: Vec<HeldKeyIdentity> = hold
+                    .identities
+                    .iter()
+                    .filter(|identity| Some(identity.dispatch) != edge_dispatch)
+                    .cloned()
+                    .collect();
+                if !extra.is_empty() {
+                    let extra_hold = HeldKey {
+                        identities: extra,
+                        source: hold.source,
+                    };
+                    if let Err(error) = self.cancelled_key_release(&extra_hold) {
+                        self.common.error = Some(error);
+                        event_loop.exit();
+                    }
+                }
+            }
+        }
+        // The screens and mappings, through the same dispatch the window path reaches; the prepare step runs first (fullscreen, screenshot, debug).
+        let shortcut = if parts.state == ElementState::Pressed {
+            self.edit_shortcut_for_letter(sunrise_client::clipboard::shortcut_letter(
+                &parts.active,
+                physical,
+            ))
+        } else {
+            None
+        };
+        self.dispatch_window_key(
+            event_loop,
+            crate::game::WindowKeyInput {
+                physical,
+                state: parts.state,
+                repeat: parts.repeat,
+                text: parts.text,
+                shortcut,
+            },
+            before_screen,
+        );
+        self.settle_title_mode();
+        // `input_key` follows dispatch, as `mouse_button_post` does; a cancelled key never reaches here, so it never fires for one.
+        if let Some((name, layout_key, raw_code, action, modifiers)) = key_input_payload {
+            self.key_input(name, layout_key, raw_code, action, modifiers);
         }
     }
 
@@ -557,39 +756,9 @@ impl ApplicationHandler for crate::game::ClientGame<'_> {
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         self.apply_pointer_grab_request();
-        let key = if self.client.window.0.as_ref().is_some_and(|w| w.id() == id)
-            && !self.scripted_run()
-            && !self.client.unclaimed_window
-            && let WindowEvent::KeyboardInput {
-                event,
-                is_synthetic: false,
-                ..
-            } = &event
-        {
-            Some((event.clone(), glfw_modifiers(self.client.modifiers)))
-        } else {
-            None
-        };
         self.handle_window_event(event_loop, id, event, input_trace::InputOrigin::User);
-        if let Some((event, modifiers)) = key {
-            use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
-            let name = match event.physical_key {
-                PhysicalKey::Code(code) => sunrise_client::keybinds::key_name(code),
-                PhysicalKey::Unidentified(_) => None,
-            };
-            let layout_key = sunrise_client::keybinds::layout_key_name(
-                event.physical_key,
-                &event.key_without_modifiers(),
-            );
-            let raw_code = sunrise_client::keybinds::raw_key_code(event.physical_key);
-            let action = match (event.state, event.repeat) {
-                (winit::event::ElementState::Released, _) => mod_api::KeyAction::Release,
-                (_, false) => mod_api::KeyAction::Press,
-                (_, true) => mod_api::KeyAction::Repeat,
-            };
-            self.key_input(name, layout_key, raw_code, action, modifiers);
-        }
     }
+
     fn device_event(&mut self, _event_loop: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         self.apply_pointer_grab_request();
         // Offscreen runs do not use native pointer motion.
@@ -617,6 +786,106 @@ impl ApplicationHandler for crate::game::ClientGame<'_> {
     /// window turns it into a window close, so Minecraft.stop saves the world.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.shut_down();
+    }
+}
+
+#[cfg(feature = "client")]
+impl crate::game::ClientGame<'_> {
+    /// Record a physical key's edge in the set the screens and gameplay read: a press joins it, a release leaves it, unless another source still holds the key (the context menu's keys are the case the guard exists for).
+    fn track_physical_key(&mut self, physical: PhysicalKey, state: ElementState) {
+        if let PhysicalKey::Code(key) = physical {
+            if state == ElementState::Pressed {
+                self.client.physical_keys.insert(key);
+            } else if !self
+                .client
+                .screen_state
+                .0
+                .context_menu_input
+                .holds_other_source(sunrise_client::held::Source::Keyboard, key)
+            {
+                self.client.physical_keys.remove(&key);
+            }
+        }
+    }
+
+    /// Whether another active hold still owns this dispatch code. Callers remove the releasing hold from `held_keys` first, so every entry here is another owner.
+    fn dispatch_owned_by_other_hold(&self, dispatch: winit::keyboard::KeyCode) -> bool {
+        self.client.held_keys.values().any(|hold| {
+            hold.identities
+                .iter()
+                .any(|identity| identity.dispatch == dispatch)
+        })
+    }
+    /// Whether another active hold with this source still owns this dispatch code.
+    fn dispatch_owned_by_other_hold_with_source(
+        &self,
+        dispatch: winit::keyboard::KeyCode,
+        source: sunrise_client::held::Source,
+    ) -> bool {
+        self.client.held_keys.values().any(|hold| {
+            hold.source == source
+                && hold
+                    .identities
+                    .iter()
+                    .any(|identity| identity.dispatch == dispatch)
+        })
+    }
+    /// Whether another active hold still owns this native mapping name.
+    fn mapping_owned_by_other_hold(&self, name: &str) -> bool {
+        self.client.held_keys.values().any(|hold| {
+            hold.identities
+                .iter()
+                .any(|identity| identity.mapping == Some(name))
+        })
+    }
+
+    /// Retire every hold a `key_pre`-cancelled release leaves behind, without dispatching it. `hold` is the exact dispatch identities, native-mapping names and source the accepted press and its repeats acquired; the release edge's own remap is never used. Shared dispatch and mapping state retires only when no other active hold still owns it, so a vetoed release of one physical key never drops state another physical key still holds.
+    pub(in crate::game::client_side) fn cancelled_key_release(
+        &mut self,
+        hold: &HeldKey,
+    ) -> sunrise_game_data::Result<()> {
+        for identity in &hold.identities {
+            let key = identity.dispatch;
+            if !self.dispatch_owned_by_other_hold(key) {
+                if !self
+                    .client
+                    .screen_state
+                    .0
+                    .context_menu_input
+                    .holds_other_source(hold.source, key)
+                {
+                    self.client.physical_keys.remove(&key);
+                }
+                self.client.held_key_text.released(key);
+                // The debug modifier and crash countdown are latched by the press's `prepare_window_event` path, so the release must clear them here.
+                self.debug_key_release_cleanup(key);
+                // The context menu owns the key while it is down; a release drops it, and when it owned the key the screen never saw the press, so it holds no state for the release.
+                let swallowed = self.context_menu_key_event(hold.source, key, false, false);
+                if !swallowed {
+                    self.screen_key_release_cleanup(key)?;
+                }
+            }
+            if !self.dispatch_owned_by_other_hold_with_source(key, hold.source) {
+                // The screen-cancelled release retires a hold the same way: device keys and movement go, without dispatching the release to a screen.
+                self.mapped_key_event_from(key, false, false, hold.source)?;
+            }
+        }
+        // The mouse path retires a cancelled release's mod mapping the same way (`mod_mappings_button`); a key's mapping must not stay down either. Each identity releases the name its own edge registered, once, and only when no other hold still owns it.
+        let mut released: Vec<&str> = Vec::new();
+        for identity in &hold.identities {
+            if let Some(name) = identity.mapping
+                && !released.contains(&name)
+                && !self.mapping_owned_by_other_hold(name)
+            {
+                released.push(name);
+                self.mod_mappings_input(
+                    name,
+                    sunrise_client::keymapping::KeyAction::Release,
+                    false,
+                );
+            }
+        }
+        Ok(())
     }
 }
 

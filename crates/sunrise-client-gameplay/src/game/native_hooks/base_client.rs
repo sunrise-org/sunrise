@@ -710,6 +710,18 @@ impl crate::game::ClientGame<'_> {
     ) {
         self.fire_mouse_button_pre(button, pressed, modifiers, canceled);
     }
+    /// A key event before handling; cancel skips dispatch and `input_key`.
+    pub(crate) fn native_key_pre(
+        &mut self,
+        key: &str,
+        layout_key: Option<&str>,
+        raw_code: u32,
+        action: mod_api::KeyAction,
+        modifiers: u32,
+        canceled: &mut bool,
+    ) {
+        self.fire_key_pre(key, layout_key, raw_code, action, modifiers, canceled);
+    }
     /// Gameplay scrolling after accumulation, before hotbar/spectator handling.
     /// `scroll` is scaled x/y, `accumulated` whole x/y steps, `buttons` left/middle/right,
     /// and `cursor` the GUI position. Cancel skips gameplay scrolling.

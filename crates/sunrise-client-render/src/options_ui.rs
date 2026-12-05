@@ -4111,6 +4111,12 @@ impl OptionsUi {
         }
         Vec::new()
     }
+    /// Retire a pending modifier-only mod binding for a release that never reaches the screen (a `key_pre` veto): the modifier is no longer held, so it is no longer pending, but no binding is committed.
+    pub fn clear_pending_mod_key(&mut self, key: winit::keyboard::KeyCode) {
+        if self.pending_mod_key == Some(key) {
+            self.pending_mod_key = None;
+        }
+    }
     /// Keys while the options are open. Returns events; `handled` false lets
     /// Escape fall through.
     pub fn key(
