@@ -5,8 +5,9 @@
 //! and two mods' scenes of the same id.
 use glam::Vec3;
 use mod_api::{
-    Compound, GuiEntity, SCENE_CATCH_UP, SCENE_MAX_ANIMATING, SCENE_MAX_ENTITIES,
-    SCENE_MAX_PARTICLES, Scene, SceneClock, SceneEntity, SceneError, SceneParticle, SceneView,
+    Compound, GuiEntity, SCENE_CATCH_UP, SCENE_MAX_ANIMATING, SCENE_MAX_BOXES, SCENE_MAX_ENTITIES,
+    SCENE_MAX_LINES, SCENE_MAX_PARTICLES, Scene, SceneBox, SceneClock, SceneEntity, SceneError,
+    SceneLine, SceneParticle, SceneView,
 };
 use sunrise_world::registry::BlockStateId;
 use {
@@ -61,6 +62,8 @@ fn a_particle_faces_the_viewer_upright_through_any_turn() {
 fn the_caps_and_mod_input_are_refused_whole_and_named() {
     assert_eq!(SCENE_MAX_ENTITIES, 16);
     assert_eq!(SCENE_MAX_PARTICLES, 512);
+    assert_eq!(SCENE_MAX_LINES, 4096);
+    assert_eq!(SCENE_MAX_BOXES, 4096);
     assert_eq!(SCENE_MAX_ANIMATING, 4);
     assert_eq!(mod_api::SCENE_ANIMATE_PICKS, 64);
     let clock = SceneClock::new(1, 0, 0.0);
@@ -654,5 +657,159 @@ fn two_mods_scenes_of_the_same_id_keep_their_own_state() {
         assert_eq!(game.scene_tick("ponder", 1), Some(0));
         assert!(!game.scene_particles("guide", 1).is_empty());
         assert!(game.scene_particles("ponder", 1).is_empty());
+    });
+}
+
+/// A scene of blocks, lines and boxes alone draws its annotations with the blocks and
+/// keeps no state, as a scene of blocks alone does (#6045).
+#[test]
+#[ignore = "daily"]
+fn a_scene_of_blocks_lines_and_boxes_alone_keeps_no_state() {
+    crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
+        let blocks = vec![mod_api::SceneBlock::new([0, 0, 0], lit_furnace(game), None)];
+        let (bare_result, bare) = draw(game, &Scene::new(blocks.clone()), view());
+        assert_eq!(bare_result, Ok(()));
+        assert!(bare > 0, "the furnace draws");
+        let with_annotations = Scene::new(blocks)
+            .with_lines(vec![
+                SceneLine::new([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 0xFFFF_FFFF, 2.0),
+                SceneLine::new([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 0xFFFF_0000, 2.0)
+                    .always_on_top(true),
+            ])
+            .with_boxes(vec![
+                SceneBox::filled([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 0x4000_FF00),
+                SceneBox::outline([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 0xFF00_00FF, 2.0),
+            ]);
+        let (result, drawn) = draw(game, &with_annotations, view());
+        assert_eq!(result, Ok(()));
+        assert!(drawn > bare, "the lines and boxes draw beyond the blocks");
+        assert_eq!(
+            game.client.live_scenes.0.borrow().len(),
+            0,
+            "no live scene slot"
+        );
+    });
+}
+
+/// A depth-tested line is drawn inside the scene's depth pass, alongside its blocks; an
+/// `always_on_top` line is drawn after that pass, over the scene, clipped to its box (#6045).
+#[test]
+#[ignore = "daily"]
+fn always_on_top_primitives_draw_over_the_scenes_depth_and_clip_to_its_box() {
+    crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
+        let (depth_argb, top_argb) = (0xFFFF_0000, 0xFF00_FF00);
+        let scene = Scene::new(Vec::new()).with_lines(vec![
+            SceneLine::new([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], depth_argb, 2.0),
+            SceneLine::new([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], top_argb, 2.0).always_on_top(true),
+        ]);
+        let mut batch = sunrise_client::hud::HudBatch::scratch([320, 240]);
+        let prepared =
+            sunrise_client_gameplay::game::client_side::api_values_client::aggregates::scene_blocks(
+                &scene.blocks,
+            )
+            .unwrap();
+        assert_eq!(
+            game.native_draw_scene(&mut batch, RECT, &prepared, &scene, view()),
+            Ok(())
+        );
+        let at = |color: u32| -> Vec<usize> {
+            batch
+                .vertices
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.color == color)
+                .map(|(i, _)| i)
+                .collect()
+        };
+        let depth_at = at(sunrise_client::hud_layout::abgr(depth_argb));
+        let top_at = at(sunrise_client::hud_layout::abgr(top_argb));
+        assert_eq!(depth_at.len(), 6, "the depth-tested line's quad");
+        assert_eq!(top_at.len(), 6, "the always-on-top line's quad");
+        let runs = batch.runs();
+        let (range, _) = runs
+            .iter()
+            .find(|(_, b)| matches!(b, sunrise_client::hud::Blend::Depth(_)))
+            .expect("the scene's depth pass");
+        assert!(
+            (range.start as usize..range.end as usize).contains(&depth_at[0]),
+            "the depth-tested line is inside the depth pass"
+        );
+        assert!(
+            top_at.iter().all(|&i| i as u32 >= range.end),
+            "the always-on-top line follows the depth pass"
+        );
+        let clip = batch
+            .scissors_in(top_at[0] as u32..top_at[5] as u32 + 1)
+            .next()
+            .unwrap()
+            .1;
+        assert_eq!(clip, Some(RECT), "clipped to the scene's box");
+    });
+}
+
+/// A stateless scene's bad lines and boxes are refused by name, and a bad view still wins
+/// over a bad primitive; nothing is drawn and no scene is kept (#6045).
+#[test]
+#[ignore = "daily"]
+fn a_stateless_scenes_bad_lines_and_boxes_are_refused_by_name_without_drawing() {
+    crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
+        let blocks = vec![mod_api::SceneBlock::new([0, 0, 0], lit_furnace(game), None)];
+        let ok = Scene::new(blocks);
+        let draw_scene = |scene: Scene| {
+            let mut batch = sunrise_client::hud::HudBatch::scratch([320, 240]);
+            let prepared = sunrise_client_gameplay::game::client_side::api_values_client::aggregates::scene_blocks(&scene.blocks).unwrap();
+            let result = game.native_draw_scene(&mut batch, RECT, &prepared, &scene, view());
+            (result, batch.vertices.len())
+        };
+        let too_many_lines = vec![SceneLine::new([0.0; 3], [1.0, 0.0, 0.0], 0xFF, 2.0); 4097];
+        assert_eq!(
+            draw_scene(ok.clone().with_lines(too_many_lines)),
+            (Err(SceneError::TooManyLines), 0)
+        );
+        let too_many_boxes = vec![SceneBox::filled([0.0; 3], [1.0; 3], 0xFF); 4097];
+        assert_eq!(
+            draw_scene(ok.clone().with_boxes(too_many_boxes)),
+            (Err(SceneError::TooManyBoxes), 0)
+        );
+        assert_eq!(
+            draw_scene(ok.clone().with_lines(vec![SceneLine::new(
+                [f32::NAN, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                0xFF,
+                2.0
+            )])),
+            (Err(SceneError::BadLine { index: 0 }), 0)
+        );
+        assert_eq!(
+            draw_scene(ok.clone().with_boxes(vec![SceneBox::filled(
+                [0.0, 2.0, 0.0],
+                [1.0, 1.0, 1.0],
+                0xFF
+            )])),
+            (Err(SceneError::BadBox { index: 0 }), 0)
+        );
+        // A bad view is `BadView` before a bad primitive, and draws nothing.
+        let bad_line = SceneLine::new([f32::NAN, 0.0, 0.0], [1.0, 0.0, 0.0], 0xFF, 2.0);
+        let bad_scene = ok.with_lines(vec![bad_line]);
+        let mut batch = sunrise_client::hud::HudBatch::scratch([320, 240]);
+        let prepared = sunrise_client_gameplay::game::client_side::api_values_client::aggregates::scene_blocks(&bad_scene.blocks).unwrap();
+        let zero = SceneView::new([0.5, 0.5, 0.5], 30.0, 25.0, 0.0);
+        assert_eq!(
+            game.native_draw_scene(&mut batch, RECT, &prepared, &bad_scene, zero),
+            Err(SceneError::BadView)
+        );
+        assert_eq!(batch.vertices.len(), 0);
+        assert_eq!(game.client.live_scenes.0.borrow().len(), 0);
+        // An overflowing `always_on_top` line alongside valid blocks refuses whole with no
+        // depth-pass vertices left behind in `batch`.
+        let overflowing_top = Scene::new(vec![mod_api::SceneBlock::new(
+            [0, 0, 0],
+            lit_furnace(game),
+            None,
+        )])
+        .with_lines(vec![
+            SceneLine::new([0.0, 0.0, 0.0], [f32::MAX, 0.0, 0.0], 0xFF, 2.0).always_on_top(true),
+        ]);
+        assert_eq!(draw_scene(overflowing_top), (Err(SceneError::BadView), 0));
     });
 }

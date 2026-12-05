@@ -182,6 +182,113 @@ impl SceneParticle {
     }
 }
 
+/// A line a mod draws in a scene, in the scene's own 3D coordinates: the
+/// in-world annotations GuideME and AE2 annotate their guide structures with.
+/// It is drawn as a screen-space quad `width` GUI pixels across, depth-tested
+/// against the scene's blocks, block entities, entities and particles, so a line
+/// behind a block is occluded by it. With [`always_on_top`](Self::always_on_top)
+/// it is drawn over the scene instead (an X-ray highlight), still clipped to the
+/// scene's box. A line whose ends project to the same point (zero length, or
+/// along the view axis) draws nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct SceneLine {
+    /// One end, in the scene's blocks (a block at `[0, 0, 0]` spans 0 to 1).
+    pub from: [f32; 3],
+    /// The other end, in the same coordinates.
+    pub to: [f32; 3],
+    /// The line's colour, `0xAARRGGBB` as [`DrawContext::fill`](crate::DrawContext::fill)
+    /// takes it. A translucent line blends with what it is drawn over.
+    pub argb: u32,
+    /// Its width in GUI pixels; a nonpositive or nonfinite width refuses the
+    /// whole scene with [`SceneError::BadLine`].
+    pub width: f32,
+    /// Draw it over the scene rather than depth-tested against it.
+    pub always_on_top: bool,
+}
+
+impl SceneLine {
+    /// A line `from` to `to` `width` GUI pixels across, `argb`, depth-tested
+    /// against the scene. Add [`always_on_top`](Self::always_on_top) to draw it
+    /// over the scene instead.
+    pub fn new(from: [f32; 3], to: [f32; 3], argb: u32, width: f32) -> Self {
+        Self {
+            from,
+            to,
+            argb,
+            width,
+            always_on_top: false,
+        }
+    }
+    /// The same line drawn over the scene (an X-ray highlight) when `on`.
+    pub fn always_on_top(mut self, on: bool) -> Self {
+        self.always_on_top = on;
+        self
+    }
+}
+
+/// A box a mod draws in a scene, in the scene's own 3D coordinates: GuideME's
+/// `InWorldBoxAnnotation`. A filled box draws its six faces flat in `argb`
+/// (translucent faces show the scene through), depth-tested against the scene
+/// unless [`always_on_top`](Self::always_on_top); an outline box draws the twelve
+/// edges as [`SceneLine`]s `width` GUI pixels across, depth-tested the same way.
+/// `min` is any corner and `max` lies at or beyond it on every axis (a box whose
+/// `min` lies beyond its `max` on an axis refuses the whole scene with
+/// [`SceneError::BadBox`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct SceneBox {
+    /// One corner, in the scene's blocks (a block at `[0, 0, 0]` spans 0 to 1).
+    pub min: [f32; 3],
+    /// The opposite corner, at or beyond `min` on every axis.
+    pub max: [f32; 3],
+    /// The box's colour, `0xAARRGGBB` as [`DrawContext::fill`](crate::DrawContext::fill)
+    /// takes it. A translucent box blends with what it is drawn over.
+    pub argb: u32,
+    /// Whether the box is a wireframe of twelve edges rather than six filled faces.
+    pub outline: bool,
+    /// The edges' width in GUI pixels when `outline`, ignored when filled; a
+    /// nonpositive or nonfinite width refuses the whole scene with
+    /// [`SceneError::BadBox`].
+    pub width: f32,
+    /// Draw the box over the scene rather than depth-tested against it.
+    pub always_on_top: bool,
+}
+
+impl SceneBox {
+    /// A box `min` to `max` with its six faces filled in `argb`, depth-tested
+    /// against the scene. Add [`always_on_top`](Self::always_on_top) to draw it
+    /// over the scene instead.
+    pub fn filled(min: [f32; 3], max: [f32; 3], argb: u32) -> Self {
+        Self {
+            min,
+            max,
+            argb,
+            outline: false,
+            width: 1.0,
+            always_on_top: false,
+        }
+    }
+    /// The same box as a wireframe of twelve edges `width` GUI pixels across.
+    pub fn outline(min: [f32; 3], max: [f32; 3], argb: u32, width: f32) -> Self {
+        Self {
+            min,
+            max,
+            argb,
+            outline: true,
+            width,
+            always_on_top: false,
+        }
+    }
+    /// The same box drawn over the scene (an X-ray highlight) when `on`.
+    pub fn always_on_top(mut self, on: bool) -> Self {
+        self.always_on_top = on;
+        self
+    }
+}
+
 /// A scene's own clock. The scene keeps its live particles from one draw to the next
 /// under `id` and the calling mod (one id per scene a mod's screens show; two mods'
 /// id 1 are two scenes). When `tick` is ahead of the tick the scene last ran, it runs
@@ -234,6 +341,10 @@ pub const SCENE_ANIMATE_PICKS: u32 = 64;
 pub const SCENE_MAX_BLOCKS: usize = 4096;
 /// The most entities one scene takes ([`SceneError::TooManyEntities`]).
 pub const SCENE_MAX_ENTITIES: usize = 16;
+/// The most lines one scene takes ([`SceneError::TooManyLines`]).
+pub const SCENE_MAX_LINES: usize = 4096;
+/// The most boxes one scene takes ([`SceneError::TooManyBoxes`]).
+pub const SCENE_MAX_BOXES: usize = 4096;
 /// The most live particles one scene holds, the blocks' own emissions and the mod's
 /// together: past it no new particle is added, and more than this many to add at once
 /// is [`SceneError::TooManyParticles`].
@@ -242,16 +353,22 @@ pub const SCENE_MAX_PARTICLES: usize = 512;
 /// ([`SceneError::TooManyScenes`]).
 pub const SCENE_MAX_ANIMATING: usize = 4;
 
-/// A scene `DrawContext::draw_scene` draws: its blocks, and optionally the entities
-/// standing in it, the particles the mod adds and the clock that ticks them. A scene of
-/// blocks alone (no entities, no particles, and no clock or one with `animate_blocks`
-/// off) keeps no state and reads no clock. Keep one and change its clock each frame.
+/// A scene `DrawContext::draw_scene` draws: its blocks, the lines and boxes a mod
+/// annotates it with in the same coordinates, and optionally the entities standing
+/// in it, the particles the mod adds and the clock that ticks them. A scene of
+/// blocks, lines and boxes alone (no entities, no particles, and no clock or one
+/// with `animate_blocks` off) keeps no state and reads no clock. Keep one and change
+/// its clock each frame.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 // no wire: scene-local requests can contain erased particle options.
 pub struct Scene {
     /// The blocks.
     pub blocks: Vec<SceneBlock>,
+    /// Lines drawn in the scene's coordinates, depth-tested against it.
+    pub lines: Vec<SceneLine>,
+    /// Boxes drawn in the scene's coordinates, depth-tested against it.
+    pub boxes: Vec<SceneBox>,
     /// Entities standing in the scene; they need a clock.
     pub entities: Vec<SceneEntity>,
     /// Particles to add at the clock's next tick; they need a clock.
@@ -261,10 +378,12 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// A scene of `blocks` alone: no entities, particles or clock.
+    /// A scene of `blocks` alone: no lines, boxes, entities, particles or clock.
     pub fn new(blocks: Vec<SceneBlock>) -> Self {
         Self {
             blocks,
+            lines: Vec::new(),
+            boxes: Vec::new(),
             entities: Vec::new(),
             particles: Vec::new(),
             clock: None,
@@ -273,6 +392,16 @@ impl Scene {
     /// The same scene on `clock`.
     pub fn with_clock(mut self, clock: SceneClock) -> Self {
         self.clock = Some(clock);
+        self
+    }
+    /// The same scene with `lines` drawn in it.
+    pub fn with_lines(mut self, lines: Vec<SceneLine>) -> Self {
+        self.lines = lines;
+        self
+    }
+    /// The same scene with `boxes` drawn in it.
+    pub fn with_boxes(mut self, boxes: Vec<SceneBox>) -> Self {
+        self.boxes = boxes;
         self
     }
     /// The same scene with `entities` standing in it.
@@ -305,6 +434,10 @@ pub enum SceneError {
     TooManyEntities,
     /// More than [`SCENE_MAX_PARTICLES`] particles to add at once.
     TooManyParticles,
+    /// More than [`SCENE_MAX_LINES`] lines.
+    TooManyLines,
+    /// More than [`SCENE_MAX_BOXES`] boxes.
+    TooManyBoxes,
     /// [`SCENE_MAX_ANIMATING`] other scenes already animated this frame: this one drew its
     /// blocks and its last state, and its clock did not advance.
     TooManyScenes,
@@ -338,6 +471,17 @@ pub enum SceneError {
     /// A particle's options, position or velocity aren't finite, or name a stack.
     BadParticle {
         /// The particle's index in `particles`.
+        index: u32,
+    },
+    /// A line's endpoints or width aren't finite, or its width isn't positive.
+    BadLine {
+        /// The line's index in `lines`.
+        index: u32,
+    },
+    /// A box's corners or width aren't finite, its width isn't positive, or its
+    /// `min` lies beyond its `max` on an axis.
+    BadBox {
+        /// The box's index in `boxes`.
         index: u32,
     },
     /// The clock's `partial` isn't finite.
