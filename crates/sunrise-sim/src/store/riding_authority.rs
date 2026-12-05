@@ -1,3 +1,4 @@
+use super::classes_generated::kind_spec;
 use mod_api::__private::entity_types as vt;
 use mod_api::EntityTypeKey;
 
@@ -95,8 +96,14 @@ pub trait MoveFacts<O: Copy + Eq>: ControlFacts<O> {
     fn dead_or_dying(&self, o: O) -> bool;
 
     fn move_sim_rule(&self, o: O) -> MoveSimRule {
-        default_move_sim_rule(self.kind(o))
+        generated_move_sim_rule(self.kind(o))
     }
+}
+
+pub fn generated_move_sim_rule(kind: EntityTypeKey) -> MoveSimRule {
+    kind_spec(kind).map_or(MoveSimRule::Fixed(MoveSim::AuthoritativeSide), |spec| {
+        spec.traits.move_sim
+    })
 }
 
 pub trait TickFacts<O: Copy + Eq>: MoveFacts<O> {
@@ -132,40 +139,6 @@ pub const fn is_boat_kind(kind: EntityTypeKey) -> bool {
             | vt::SPRUCE_BOAT
             | vt::SPRUCE_CHEST_BOAT
     )
-}
-
-pub const fn default_move_sim_rule(kind: EntityTypeKey) -> MoveSimRule {
-    match kind {
-        vt::EXPERIENCE_ORB
-        | vt::TNT
-        | vt::ITEM
-        | vt::FALLING_BLOCK
-        | vt::ARROW
-        | vt::SPECTRAL_ARROW
-        | vt::TRIDENT
-        | vt::SNOWBALL
-        | vt::EGG
-        | vt::ENDER_PEARL
-        | vt::EXPERIENCE_BOTTLE
-        | vt::SPLASH_POTION
-        | vt::LINGERING_POTION
-        | vt::FIREBALL
-        | vt::SMALL_FIREBALL
-        | vt::DRAGON_FIREBALL
-        | vt::WITHER_SKULL
-        | vt::WIND_CHARGE
-        | vt::BREEZE_WIND_CHARGE
-        | vt::FIREWORK_ROCKET
-        | vt::FISHING_BOBBER
-        | vt::LLAMA_SPIT
-        | vt::SHULKER_BULLET => MoveSimRule::Fixed(MoveSim::ServerAndClient),
-        vt::PLAYER => MoveSimRule::Fixed(MoveSim::AuthoritativeSideAndServer),
-        vt::ENDER_DRAGON => MoveSimRule::IfDeadOrDying {
-            then: MoveSim::ServerAndClient,
-            otherwise: MoveSim::AuthoritativeSide,
-        },
-        _ => MoveSimRule::Fixed(MoveSim::AuthoritativeSide),
-    }
 }
 
 pub fn root_vehicle<O: Copy + Eq>(g: &dyn RidingView<O>, mut o: O) -> O {

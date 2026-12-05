@@ -1,7 +1,7 @@
 use mod_api::{EntityId, PlayerRecord};
-use sunrise_core::LevelKey;
 use sunrise_sim::{
-    lan::PlayerKey, lan::player_record::PlayerBody, store::occupant::ServerOccupant,
+    lan::{PlayerKey, player_record::PlayerBody},
+    store::{level_lifetime::LevelInstance, occupant::ServerOccupant},
 };
 
 /// An exact server actor: it resolves only while the same incarnation still holds it.
@@ -12,10 +12,10 @@ pub enum ActorRef {
     Part { dragon: EntityId, part: u8 },
 }
 
-/// Where an exact actor lives now.
+/// Where an exact actor lives now, bound to the exact opened level storage instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Located {
-    pub level: LevelKey,
+    pub level: LevelInstance,
     pub at: ServerOccupant,
     pub part: Option<u8>,
 }
@@ -37,7 +37,7 @@ pub trait Actors {
     fn mint_by_wire(&self, id: EntityId) -> Option<ActorRef>;
 
     /// The exact handle of the entity or player body in `level` with this UUID.
-    fn mint_by_uuid(&self, level: LevelKey, uuid: u128) -> Option<ActorRef>;
+    fn mint_by_uuid(&self, level: LevelInstance, uuid: u128) -> Option<ActorRef>;
 
     /// `Err` for a removed entity (tentative included), a body with another guard, or a closed level.
     fn resolve_exact(&self, actor: ActorRef) -> Result<Located, ActorResolveError>;

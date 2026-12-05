@@ -10,6 +10,7 @@ pub mod entity_store;
 pub mod family;
 pub mod journal;
 pub mod key;
+pub mod level_lifetime;
 pub mod move_gate;
 pub mod occupant;
 pub mod owner;

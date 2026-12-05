@@ -6,9 +6,13 @@ mod tests {
     use crate::store::classes_generated::{FAMILY_OF, KIND_COUNT, KINDS, kind_spec};
     use crate::store::family::Family;
     use crate::store::key::EntityKey;
+    use crate::store::level_lifetime::{
+        CloseRefused, LevelInstance, LevelLifetime, LevelLives, LevelRegistryPin, PinMiss,
+    };
     use crate::store::occupant::ServerOccupant;
     use crate::store::owner::{
-        DirectoryClash, DirectoryRow, EntityDirectory, EntityOwner, OwnerHit, OwnerLookup,
+        DirectoryClash, DirectoryEntry, DirectoryRow, EntityDirectory, EntityOwner, OwnerHit,
+        OwnerLookup, PartAlias, ServerClash, ServerDirectory, ServerTarget,
     };
     use crate::store::tags::{BodyUndoTags, LiveTagsMut, MAX_ENTITY_TAGS, TagSet, TagUndoSlot};
     use mod_api::__private::entity_types as vt;
@@ -54,10 +58,22 @@ mod tests {
         assert!(PlayerRecord::new(0).is_none());
         assert!(ReplicaSerial::new(0).is_none());
         assert_eq!(EntityId::from_wire(0), None);
-        assert_eq!(EntityId::from_wire(-1), None);
         assert_eq!(EntityId::from_wire(7), Some(id(7)));
         assert_eq!(id(7).wire(), 7);
         assert_eq!(u32::from(id(7)), 7);
+        let high = EntityId::from_wire(i32::MIN + 7).expect("a high-bit wire id is valid");
+        assert_eq!(high.wire(), i32::MIN + 7);
+        assert_eq!(high.get(), (i32::MIN + 7) as u32);
+        assert_eq!(EntityId::from_wire(high.wire()), Some(high));
+        assert_eq!(EntityId::from_wire(-1).map(EntityId::wire), Some(-1));
+        assert_eq!(
+            EntityId::from_wire(i32::MIN).map(EntityId::wire),
+            Some(i32::MIN)
+        );
+        assert_eq!(
+            EntityRef::new(WorldEpoch::new(1), high, inc(1)).wire_id(),
+            i32::MIN + 7
+        );
         assert_eq!(Incarnation::ENTITY.get(), 1);
         assert_eq!(ReplicaSerial::FIRST.next().unwrap().get(), 2);
         assert_eq!(ReplicaSerial::new(u64::MAX).unwrap().next(), None);
@@ -94,8 +110,8 @@ mod tests {
         let epoch = WorldEpoch::new(1);
         let record = PlayerRecordMint::mint(key(3, 1));
         let player = PlayerRef::new(epoch, record, UUID);
-        let first = PlayerBodyRef::new(epoch, record, id(9), inc(1));
-        let second = PlayerBodyRef::new(epoch, record, id(9), inc(2));
+        let first = PlayerBodyRef::new(player, id(9), inc(1));
+        let second = PlayerBodyRef::new(player, id(9), inc(2));
         assert_ne!(first, second);
         assert_eq!(first.entity(), EntityRef::new(epoch, id(9), inc(1)));
         assert_ne!(first.entity(), second.entity());
@@ -104,6 +120,10 @@ mod tests {
             (player.record(), player.record())
         );
         assert_eq!(first.epoch(), epoch);
+        assert_eq!((first.player(), second.player()), (player, player));
+        assert_eq!((first.player().uuid(), first.uuid()), (UUID, UUID));
+        assert_eq!(first.player().record(), record);
+        assert_eq!((first.id(), first.incarnation()), (id(9), inc(1)));
     }
 
     #[test]
@@ -169,20 +189,23 @@ mod tests {
     }
 
     impl OwnerLookup for Lookup {
-        fn still_holds(&self, _level: LevelKey, _hit: OwnerHit) -> bool {
+        fn still_holds(&self, _hit: OwnerHit) -> bool {
             self.holds
         }
 
-        fn mint_by_uuid(&self, _level: LevelKey, uuid: u128) -> Option<OwnerHit> {
-            self.mint.filter(|_| uuid == UUID)
+        fn mint_by_uuid(&self, level: LevelInstance, uuid: u128) -> Option<OwnerHit> {
+            self.mint.filter(|hit| uuid == UUID && hit.level == level)
         }
     }
 
     #[test]
     fn an_owner_resolves_a_player_and_an_entity_through_one_uuid() {
+        let mut lives = LevelLives::default();
+        let level = lives.open(LevelKey::OVERWORLD).instance;
         let entity_hit = OwnerHit {
             at: slot(4, 1),
             id: id(40),
+            level,
         };
         let body = PlayerBody {
             key: key(0, 1),
@@ -191,10 +214,10 @@ mod tests {
         let player_hit = OwnerHit {
             at: ServerOccupant::Player(body),
             id: id(41),
+            level,
         };
         let mut owner = EntityOwner::new(UUID);
         assert_eq!((owner.uuid(), owner.cached()), (UUID, None));
-        let level = LevelKey::OVERWORLD;
         assert_eq!(
             owner.resolve(
                 &Lookup {
@@ -238,6 +261,199 @@ mod tests {
             None
         );
         assert_eq!(owner.cached(), None);
+    }
+
+    #[test]
+    fn an_owner_hit_cached_in_a_closed_instance_is_never_reused_by_the_reopened_one() {
+        let mut lives = LevelLives::default();
+        let old = lives.open(LevelKey::NETHER);
+        assert_eq!(lives.close(old.instance), Ok(old));
+        let reopened = lives.open(LevelKey::NETHER);
+        assert_eq!(old.key, reopened.key);
+        assert_ne!(old.instance, reopened.instance);
+        let stale = OwnerHit {
+            at: slot(4, 1),
+            id: id(40),
+            level: old.instance,
+        };
+        let fresh = OwnerHit {
+            at: slot(7, 1),
+            id: id(70),
+            level: reopened.instance,
+        };
+        let mut owner = EntityOwner::new(UUID);
+        let lookup = Lookup {
+            holds: true,
+            mint: Some(stale),
+        };
+        assert_eq!(owner.resolve(&lookup, old.instance), Some(stale));
+        assert_eq!(owner.resolve(&lookup, old.instance), Some(stale));
+        assert_eq!(owner.resolve(&lookup, reopened.instance), None);
+        assert_eq!(owner.cached(), None);
+        let lookup = Lookup {
+            holds: true,
+            mint: Some(fresh),
+        };
+        assert_eq!(owner.resolve(&lookup, reopened.instance), Some(fresh));
+        assert_eq!(owner.resolve(&lookup, old.instance), None);
+    }
+
+    fn row(raw: u32, uuid: u128, at: ServerOccupant) -> DirectoryRow {
+        DirectoryRow {
+            id: id(raw),
+            uuid,
+            at,
+        }
+    }
+
+    #[test]
+    fn the_server_directory_binds_ids_and_part_aliases_to_the_exact_level_instance() {
+        let mut lives = LevelLives::default();
+        let overworld = lives.open(LevelKey::OVERWORLD).instance;
+        let nether = lives.open(LevelKey::NETHER).instance;
+        assert_ne!(overworld, nether);
+        let mut dir = ServerDirectory::default();
+        assert!(dir.is_empty());
+        let dragon = row(1, 10, slot(0, 1));
+        assert_eq!(dir.insert(nether, dragon), Ok(()));
+        let entry = DirectoryEntry {
+            level: nether,
+            occupant: dragon.at,
+        };
+        assert_eq!(dir.entry(id(1)), Some(entry));
+        assert_eq!(dir.resolve(id(1)), Some(ServerTarget::Entity(entry)));
+        assert_eq!(
+            dir.resolve_in(nether, id(1)),
+            Some(ServerTarget::Entity(entry))
+        );
+        assert_eq!(dir.resolve_in(overworld, id(1)), None);
+
+        let same_id = row(1, 11, slot(1, 1));
+        assert_eq!(dir.insert(overworld, same_id), Err(ServerClash::Id(entry)));
+        assert_eq!(dir.by_uuid(overworld, 11), None);
+        let same_uuid_elsewhere = row(2, 10, slot(2, 1));
+        assert_eq!(dir.insert(overworld, same_uuid_elsewhere), Ok(()));
+        assert_eq!(dir.by_uuid(nether, 10), Some(dragon.at));
+        assert_eq!(dir.by_uuid(overworld, 10), Some(same_uuid_elsewhere.at));
+        let same_uuid_here = row(3, 10, slot(3, 1));
+        assert_eq!(
+            dir.insert(nether, same_uuid_here),
+            Err(ServerClash::Uuid(dragon.at))
+        );
+        assert_eq!(dir.entry(id(3)), None);
+
+        let alias = PartAlias {
+            level: nether,
+            dragon: id(1),
+            dragon_occupant: dragon.at,
+            part: 3,
+        };
+        assert_eq!(dir.insert_part(id(9), alias), Ok(()));
+        assert_eq!(dir.part(id(9)), Some(alias));
+        assert_eq!(dir.resolve(id(9)), Some(ServerTarget::Part(alias)));
+        assert_eq!(
+            dir.resolve_in(nether, id(9)),
+            Some(ServerTarget::Part(alias))
+        );
+        assert_eq!(dir.resolve_in(overworld, id(9)), None);
+        assert_eq!((dir.len(), dir.part_len()), (2, 1));
+        assert_eq!(dir.insert_part(id(9), alias), Err(ServerClash::Part(alias)));
+        assert_eq!(dir.insert_part(id(1), alias), Err(ServerClash::Id(entry)));
+        assert_eq!(
+            dir.insert(overworld, row(9, 90, slot(9, 1))),
+            Err(ServerClash::Part(alias))
+        );
+        let wrong_level = PartAlias {
+            level: overworld,
+            ..alias
+        };
+        assert_eq!(
+            dir.insert_part(id(10), wrong_level),
+            Err(ServerClash::DragonAbsent)
+        );
+        let wrong_occupant = PartAlias {
+            dragon_occupant: slot(0, 2),
+            ..alias
+        };
+        assert_eq!(
+            dir.insert_part(id(10), wrong_occupant),
+            Err(ServerClash::DragonAbsent)
+        );
+        assert_eq!(dir.part_len(), 1);
+
+        assert!(!dir.remove_exact(nether, dragon));
+        assert!(!dir.remove_exact(overworld, dragon));
+        assert!(!dir.remove_part_exact(id(9), wrong_level));
+        assert!(dir.remove_part_exact(id(9), alias));
+        assert!(dir.remove_exact(nether, dragon));
+        assert_eq!(dir.entry(id(1)), None);
+        assert_eq!(dir.by_uuid(nether, 10), None);
+        assert_eq!(dir.restore(nether, dragon), Ok(()));
+        assert_eq!(dir.retire_level(nether), 1);
+        assert_eq!(dir.rows().count(), 1);
+        assert_eq!(dir.entry(id(2)).map(|e| e.level), Some(overworld));
+    }
+
+    #[test]
+    fn a_reopened_level_never_resolves_an_id_through_its_closed_instance() {
+        let mut lives = LevelLives::default();
+        let old = lives.open(LevelKey::NETHER);
+        let pin = lives.pin(old).expect("the instance is open");
+        assert_eq!(lives.pins(old.instance), Some(1));
+        assert_eq!(
+            lives.close(old.instance),
+            Err(CloseRefused::Busy { pins: 1 })
+        );
+        assert!(lives.is_open(old.instance));
+        drop(pin);
+        assert_eq!(lives.pins(old.instance), Some(0));
+
+        let mut dir = ServerDirectory::default();
+        let body = row(5, 50, slot(0, 1));
+        assert_eq!(dir.insert(old.instance, body), Ok(()));
+        assert_eq!(lives.close(old.instance), Ok(old));
+        assert_eq!(lives.close(old.instance), Err(CloseRefused::NotOpen));
+        assert_eq!(dir.retire_level(old.instance), 1);
+
+        let reopened = lives.open(LevelKey::NETHER);
+        assert_eq!(reopened.key, old.key);
+        assert_ne!(reopened.instance, old.instance);
+        let successor = row(5, 50, slot(0, 2));
+        assert_eq!(dir.insert(reopened.instance, successor), Ok(()));
+        assert_eq!(dir.resolve_in(old.instance, id(5)), None);
+        assert_eq!(dir.by_uuid(old.instance, 50), None);
+        assert_eq!(
+            dir.resolve_in(reopened.instance, id(5)),
+            Some(ServerTarget::Entity(DirectoryEntry {
+                level: reopened.instance,
+                occupant: successor.at,
+            }))
+        );
+        assert!(!dir.remove_exact(old.instance, successor));
+        assert_eq!(dir.by_uuid(reopened.instance, 50), Some(successor.at));
+
+        assert_eq!(lives.pin(old).unwrap_err(), PinMiss::Retired);
+        assert_eq!(lives.lifetime(old.instance), None);
+        let renamed = LevelLifetime {
+            key: LevelKey::OVERWORLD,
+            instance: reopened.instance,
+        };
+        assert_eq!(
+            lives.pin(renamed).unwrap_err(),
+            PinMiss::KeyMismatch {
+                open: LevelKey::NETHER
+            }
+        );
+        let never = LevelLifetime {
+            key: LevelKey::NETHER,
+            instance: LevelInstance::new(99).expect("nonzero"),
+        };
+        assert_eq!(lives.pin(never).unwrap_err(), PinMiss::Unknown);
+        let held = lives.pin(reopened).expect("the reopened instance is open");
+        assert_eq!(
+            (held.lifetime(), held.instance(), held.key()),
+            (reopened, reopened.instance, LevelKey::NETHER)
+        );
     }
 
     #[test]

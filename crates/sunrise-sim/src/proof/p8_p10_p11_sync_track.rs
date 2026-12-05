@@ -1,17 +1,26 @@
-//! P8 receive order, P10 tracker order and handoff, P11 identity slots, over a local synced host.
+//! P8 receive order, P10 tracker order and handoff, P11 identity slots through the real entity store.
 #[cfg(test)]
 mod tests {
+    use crate::lan::player_record::PlayerBody;
     use crate::lan::track::{
         Audience, ConnIncarnation, DataEntry, Delivery, LevelAtRest, PairingInputs,
-        PairingSnapshot, ScopeSegment, SeenBy, SentState, TrackClock, TrackKey, TrackOrder,
-        TrackOutput, TrackTag, TrackedRow, TrackerMap, TrackerMapUndo, TrackerUndo, TrackingView,
-        ViewerCaps, data_needs_split, project_data_entries,
+        PairingSnapshot, ScopeSegment, SentState, TrackClock, TrackKey, TrackOrder, TrackOutput,
+        TrackTag, TrackedRow, TrackerMap, TrackerMapUndo, TrackerUndo, TrackingView, ViewerCaps,
+        data_needs_split, project_data_entries,
     };
+    use crate::store::base::{DEFAULT_MAX_AIR, EntityBase};
     use crate::store::classes_generated::{
-        CanonicalId, ClassId, Consumer, DisplayC, EffectId, FireballC, ItemEntityC, LivingEntityC,
-        class_spec,
+        CanonicalId, ClassId, Consumer, DefaultExpr, DisplayC, EffectId, ItemEntityC,
+        LivingEntityC, class_spec,
     };
+    use crate::store::cold::ColdBase;
+    use crate::store::entity_store::{
+        DISPLAY_LATCH_START_TICK, Edit, EntityStore, FamilyBody, ItemBody,
+    };
+    use crate::store::journal::{CommitOutcome, Inverse};
     use crate::store::key::EntityKey;
+    use crate::store::level_lifetime::LevelLives;
+    use crate::store::occupant::ServerOccupant;
     use crate::store::synced::identity::{IdentityAssign, IdentitySlotValue, SlotIdentity};
     use crate::store::synced::receive::{
         ReceiveCallbacks, ReceiveError, SyncedPackSource, SyncedReceiveTarget, SyncedWireValue,
@@ -19,117 +28,88 @@ mod tests {
         pack_non_default,
     };
     use crate::store::synced::types::{
-        Changed, Identified, SlotItemStack, SlotParticle, SlotParticles,
+        Changed, Identified, SlotItemStack, SlotParticle, SlotParticles, SyncedHeader,
     };
-    use crate::store::synced::write::{
-        SyncedHost, SyncedJournalSink, SyncedMut, SyncedUndoEntry, identified_ref,
-    };
+    use crate::store::synced::write::SyncedSnapshotValue;
+    use mod_api::__private::entity_types as vt;
+    use mod_api::{EntityId, EntityTypeKey};
     use smallvec::SmallVec;
-    use std::any::Any;
-    use std::collections::{BTreeMap, BTreeSet, HashSet};
+    use std::collections::HashSet;
     use std::sync::Arc;
+    use sunrise_core::LevelKey;
+    use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_protocol::entity_data::{Particle, ParticleData, Particles, Value};
     use sunrise_protocol::packets::play::{
         AddEntity, AttributeSnapshot, Clientbound, SetEntityMotion,
     };
 
-    const KEY: EntityKey = EntityKey::from_parts(0, 1);
+    type Occ = ServerOccupant;
+    type Store = EntityStore<Occ>;
 
-    #[derive(Default)]
-    struct Journal {
-        open: bool,
-        captured: HashSet<(EntityKey, u8)>,
-        entries: Vec<SyncedUndoEntry<EntityKey>>,
+    fn store() -> Store {
+        let mut lives = LevelLives::default();
+        Store::new(lives.open(LevelKey::OVERWORLD))
     }
 
-    impl SyncedJournalSink<EntityKey> for Journal {
-        fn is_open(&self) -> bool {
-            self.open
-        }
-
-        fn already_captured(&self, occupant: EntityKey, slot: u8) -> bool {
-            self.captured.contains(&(occupant, slot))
-        }
-
-        fn record_undo(&mut self, entry: SyncedUndoEntry<EntityKey>) {
-            self.captured.insert((entry.occupant, entry.slot));
-            self.entries.push(entry);
-        }
+    fn pos() -> Vec3 {
+        Vec3::new(1.0, 64.0, 1.0)
     }
 
-    struct Host {
-        lineage: Vec<ClassId>,
-        slots: BTreeMap<u8, Box<dyn Any>>,
-        dirty: BTreeSet<u8>,
-        journal: Journal,
-        on_set: Vec<u8>,
+    fn base_of(id: u32, kind: EntityTypeKey) -> EntityBase {
+        EntityBase::new(
+            EntityId::new(id).expect("nonzero entity id"),
+            kind,
+            [0, 0, 0, id as i32],
+            pos(),
+            DEFAULT_MAX_AIR,
+        )
     }
 
-    impl Host {
-        fn new(lineage: &[ClassId], slots: Vec<(u8, Box<dyn Any>)>) -> Self {
-            Self {
-                lineage: lineage.to_vec(),
-                slots: slots.into_iter().collect(),
-                dirty: BTreeSet::new(),
-                journal: Journal::default(),
-                on_set: Vec::new(),
-            }
-        }
-
-        fn open_journal(&mut self) {
-            self.journal.open = true;
-        }
-
-        fn abort(&mut self) {
-            let entries = std::mem::take(&mut self.journal.entries);
-            self.journal.captured.clear();
-            self.journal.open = false;
-            for entry in entries.into_iter().rev() {
-                entry.undo(&mut *self);
-            }
-        }
-
-        fn is_clean(&self, index: u8) -> bool {
-            !self.dirty.contains(&index)
-        }
-
-        fn held<T: IdentitySlotValue>(&self, index: u8) -> &Identified<T> {
-            identified_ref::<EntityKey, T>(self, KEY, index)
-        }
+    fn bounds() -> Aabb {
+        Aabb::new(pos(), pos().add_vector(Vec3::new(0.5, 0.5, 0.5)))
     }
 
-    impl SyncedHost<EntityKey> for Host {
-        fn has_class(&self, _occupant: EntityKey, class: ClassId) -> Option<bool> {
-            Some(self.lineage.contains(&class))
-        }
+    fn spawn(store: &mut Store, id: u32, kind: EntityTypeKey) -> EntityKey {
+        store
+            .edit()
+            .spawn(base_of(id, kind), ColdBase::new(), bounds(), false)
+            .expect("spawn")
+    }
 
-        fn slot(&self, _occupant: EntityKey, index: u8) -> Option<&dyn Any> {
-            self.slots.get(&index).map(|slot| &**slot)
-        }
+    fn spawn_with(store: &mut Store, id: u32, kind: EntityTypeKey, body: FamilyBody) -> EntityKey {
+        store
+            .edit()
+            .spawn_with_body(base_of(id, kind), ColdBase::new(), bounds(), body, false)
+            .expect("spawn")
+    }
 
-        fn slot_mut(&mut self, _occupant: EntityKey, index: u8) -> Option<&mut dyn Any> {
-            self.slots.get_mut(&index).map(|slot| &mut **slot)
-        }
+    fn spawn_item_holding(store: &mut Store, id: u32, stack: SlotItemStack) -> EntityKey {
+        let body = FamilyBody::Item(ItemBody::with_item(Identified::fresh(stack)));
+        spawn_with(store, id, vt::ITEM, body)
+    }
 
-        fn is_dirty(&self, _occupant: EntityKey, index: u8) -> bool {
-            self.dirty.contains(&index)
-        }
+    fn item_of(store: &Store, key: EntityKey) -> &Identified<SlotItemStack> {
+        &store
+            .body(key)
+            .and_then(FamilyBody::item)
+            .expect("item slots")
+            .data_item
+    }
 
-        fn set_dirty(&mut self, _occupant: EntityKey, index: u8, dirty: bool) {
-            if dirty {
-                self.dirty.insert(index);
-            } else {
-                self.dirty.remove(&index);
-            }
-        }
+    fn particles_of(store: &Store, key: EntityKey) -> &Identified<SlotParticles> {
+        &store
+            .body(key)
+            .and_then(FamilyBody::living)
+            .expect("living slots")
+            .data_effect_particles
+    }
 
-        fn journal(&mut self) -> Option<&mut dyn SyncedJournalSink<EntityKey>> {
-            Some(&mut self.journal)
-        }
-
-        fn run_on_set(&mut self, _occupant: EntityKey, index: u8) {
-            self.on_set.push(index);
-        }
+    fn slot_dirty(store: &Store, key: EntityKey, index: u8) -> bool {
+        store
+            .body(key)
+            .expect("body")
+            .header()
+            .is_dirty(SyncedHeader::bit_of(index))
     }
 
     struct OneSlot<'a, T: IdentitySlotValue> {
@@ -170,133 +150,223 @@ mod tests {
         out
     }
 
-    fn boxed<T: Any>(value: T) -> Box<dyn Any> {
-        Box::new(value)
+    fn item_packed(store: &Store, key: EntityKey) -> Vec<WireSyncedEntry> {
+        packed(8, 7, item_of(store, key), SlotItemStack::empty())
     }
 
-    fn item_host() -> Host {
-        Host::new(
-            &[ClassId::Entity, ClassId::ItemEntity],
-            vec![(8, boxed(Identified::<SlotItemStack>::canonical()))],
-        )
+    fn particles_packed(store: &Store, key: EntityKey) -> Vec<WireSyncedEntry> {
+        packed(10, 17, particles_of(store, key), SlotParticles::new())
     }
 
-    fn assign_item(host: &mut Host, assign: IdentityAssign<SlotItemStack>) -> Changed {
-        let mut synced = SyncedMut::new(host, KEY).unwrap();
-        let mut view = synced.view::<ItemEntityC>().unwrap();
+    fn assign_item_in(
+        edit: &mut Edit<'_, Occ>,
+        key: EntityKey,
+        assign: IdentityAssign<SlotItemStack>,
+    ) -> Changed {
+        let mut synced = edit
+            .synced(ServerOccupant::Entity(key))
+            .expect("live entity");
+        let mut view = synced.view::<ItemEntityC>().expect("item class");
         view.assign(ItemEntityC::DATA_ITEM, assign)
     }
 
-    fn item_packed(host: &Host) -> Vec<WireSyncedEntry> {
-        packed(8, 7, host.held::<SlotItemStack>(8), SlotItemStack::empty())
+    fn assign_item(
+        store: &mut Store,
+        key: EntityKey,
+        assign: IdentityAssign<SlotItemStack>,
+    ) -> Changed {
+        assign_item_in(&mut store.edit(), key, assign)
+    }
+
+    fn shrink_in(edit: &mut Edit<'_, Occ>, key: EntityKey, count: i32) {
+        let mut synced = edit
+            .synced(ServerOccupant::Entity(key))
+            .expect("live entity");
+        let mut view = synced.view::<ItemEntityC>().expect("item class");
+        view.mutate_held(ItemEntityC::DATA_ITEM, |stack| stack.shrink(count));
+    }
+
+    fn assign_particles(store: &mut Store, key: EntityKey, list: SlotParticles) -> Changed {
+        let mut edit = store.edit();
+        let mut synced = edit
+            .synced(ServerOccupant::Entity(key))
+            .expect("live entity");
+        let mut view = synced.view::<LivingEntityC>().expect("living class");
+        view.assign(
+            LivingEntityC::DATA_EFFECT_PARTICLES,
+            IdentityAssign::Distinct(list),
+        )
     }
 
     #[test]
     fn an_absent_item_assigns_the_canonical_default_and_stays_clean() {
-        let mut host = item_host();
-        host.open_journal();
+        let mut store = store();
+        let key = spawn(&mut store, 1, vt::ITEM);
+        store.begin_scope();
         assert_eq!(
-            assign_item(&mut host, IdentityAssign::CanonicalDefault),
+            assign_item(&mut store, key, IdentityAssign::CanonicalDefault),
             Changed::Unchanged
         );
-        assert!(host.is_clean(8) && host.on_set.is_empty());
-        assert!(item_packed(&host).is_empty());
+        assert!(!slot_dirty(&store, key, 8));
+        assert!(item_packed(&store, key).is_empty());
         assert_eq!(
-            assign_item(&mut host, IdentityAssign::ReuseCurrent),
+            assign_item(&mut store, key, IdentityAssign::ReuseCurrent),
             Changed::Unchanged
         );
-        assert!(host.is_clean(8) && item_packed(&host).is_empty());
-        assert!(host.journal.entries.is_empty());
+        assert!(!slot_dirty(&store, key, 8) && item_packed(&store, key).is_empty());
+        assert!(store.journal().inverse().is_empty());
+        assert!(store.edit().abort_scope());
     }
 
     #[test]
     fn a_distinct_equal_content_stack_changes_dirties_and_packs() {
-        let mut host = item_host();
-        host.open_journal();
-        let changed = assign_item(&mut host, IdentityAssign::Distinct(SlotItemStack::empty()));
+        let mut store = store();
+        let key = spawn(&mut store, 1, vt::ITEM);
+        store.begin_scope();
+        let changed = assign_item(
+            &mut store,
+            key,
+            IdentityAssign::Distinct(SlotItemStack::empty()),
+        );
         assert_eq!(changed, Changed::Changed);
-        assert!(!host.is_clean(8));
-        assert_eq!(host.on_set, [8]);
+        assert!(slot_dirty(&store, key, 8));
         assert!(matches!(
-            host.held::<SlotItemStack>(8).identity(),
+            item_of(&store, key).identity(),
             SlotIdentity::Instance(_)
         ));
-        let entries = item_packed(&host);
+        let entries = item_packed(&store, key);
         assert_eq!(entries.len(), 1);
         assert_eq!(
             (entries[0].index, entries[0].serializer, &entries[0].value),
             (8, 7, &Value::Item(None))
         );
+        assert_eq!(store.journal().inverse().len(), 1);
+        assert!(store.edit().abort_scope());
     }
 
     #[test]
     fn aborting_a_distinct_assignment_restores_the_canonical_empty_stack() {
-        let mut host = item_host();
-        host.open_journal();
-        assign_item(&mut host, IdentityAssign::Distinct(SlotItemStack::empty()));
-        host.abort();
-        assert_eq!(
-            host.held::<SlotItemStack>(8).identity(),
-            SlotIdentity::Canonical(CanonicalId::EmptyStack)
+        let mut store = store();
+        let key = spawn(&mut store, 1, vt::ITEM);
+        let canonical = SlotIdentity::Canonical(CanonicalId::EmptyStack);
+        store.begin_scope();
+        assign_item(
+            &mut store,
+            key,
+            IdentityAssign::Distinct(SlotItemStack::empty()),
         );
-        assert!(host.is_clean(8));
-        assert!(item_packed(&host).is_empty());
+        assert!(store.edit().abort_scope());
+        assert_eq!(item_of(&store, key).identity(), canonical);
+        assert!(!slot_dirty(&store, key, 8));
+        assert!(item_packed(&store, key).is_empty());
+
+        {
+            let mut edit = store.edit_scoped();
+            assert_eq!(
+                assign_item_in(
+                    &mut edit,
+                    key,
+                    IdentityAssign::Distinct(SlotItemStack::new(3, 2))
+                ),
+                Changed::Changed
+            );
+            assert_eq!(
+                edit.view()
+                    .body(key)
+                    .and_then(FamilyBody::item)
+                    .map(|slots| slots.data_item.value().count()),
+                Some(2)
+            );
+        }
+        assert_eq!(item_of(&store, key).identity(), canonical);
+        assert!(item_of(&store, key).value().is_empty());
+        assert!(!slot_dirty(&store, key, 8));
+        assert!(store.journal().is_empty());
+        assert_eq!(store.barrier().journals(), 0);
     }
 
     #[test]
     fn aborting_the_first_in_place_shrink_restores_count_identity_and_clean_state() {
-        let mut host = item_host();
-        assign_item(
-            &mut host,
-            IdentityAssign::Distinct(SlotItemStack::new(3, 5)),
-        );
-        host.dirty.clear();
-        let identity = host.held::<SlotItemStack>(8).identity();
-        host.open_journal();
+        let mut store = store();
+        let key = spawn_item_holding(&mut store, 1, SlotItemStack::new(3, 5));
+        let identity = item_of(&store, key).identity();
+        assert!(matches!(identity, SlotIdentity::Instance(_)));
+        assert!(!slot_dirty(&store, key, 8));
+
+        store.begin_scope();
         {
-            let mut synced = SyncedMut::new(&mut host, KEY).unwrap();
-            let mut view = synced.view::<ItemEntityC>().unwrap();
-            view.mutate_held(ItemEntityC::DATA_ITEM, |stack| stack.shrink(2));
-            view.mutate_held(ItemEntityC::DATA_ITEM, |stack| stack.shrink(1));
+            let mut edit = store.edit();
+            shrink_in(&mut edit, key, 2);
+            shrink_in(&mut edit, key, 1);
         }
-        assert_eq!(host.held::<SlotItemStack>(8).value().count(), 2);
-        assert_eq!(host.held::<SlotItemStack>(8).identity(), identity);
-        assert!(host.is_clean(8));
-        assert_eq!(host.journal.entries.len(), 1);
-        host.abort();
-        assert_eq!(host.held::<SlotItemStack>(8).value().count(), 5);
-        assert_eq!(host.held::<SlotItemStack>(8).identity(), identity);
-        assert!(host.is_clean(8));
+        assert_eq!(item_of(&store, key).value().count(), 2);
+        assert_eq!(item_of(&store, key).identity(), identity);
+        assert!(!slot_dirty(&store, key, 8));
+        assert_eq!(store.journal().inverse().len(), 1);
+        assert!(matches!(
+            &store.journal().inverse()[0],
+            Inverse::Synced {
+                slot: 8,
+                was: SyncedSnapshotValue::Identified { .. },
+                was_dirty: false,
+                ..
+            }
+        ));
+        assert!(store.edit().abort_scope());
+        assert_eq!(item_of(&store, key).value().count(), 5);
+        assert_eq!(item_of(&store, key).identity(), identity);
+        assert!(!slot_dirty(&store, key, 8));
+        assert!(store.journal().is_empty());
+
+        {
+            let mut edit = store.edit_scoped();
+            shrink_in(&mut edit, key, 4);
+            assert_eq!(edit.journal_depth(), 1);
+            assert_eq!(
+                edit.view()
+                    .body(key)
+                    .and_then(FamilyBody::item)
+                    .map(|slots| slots.data_item.value().count()),
+                Some(1)
+            );
+        }
+        assert_eq!(item_of(&store, key).value().count(), 5);
+        assert_eq!(item_of(&store, key).identity(), identity);
+        assert!(!slot_dirty(&store, key, 8));
+        assert!(store.journal().is_empty());
+        assert_eq!(store.barrier().journals(), 0);
+        assert!(store.level_at_rest().is_some());
     }
 
     #[test]
     fn a_distinct_empty_particle_list_equals_the_empty_default() {
-        let mut host = Host::new(
-            &[ClassId::Entity, ClassId::LivingEntity],
-            vec![(10, boxed(Identified::<SlotParticles>::canonical()))],
-        );
-        let assign = |host: &mut Host, list: SlotParticles| {
-            let mut synced = SyncedMut::new(host, KEY).unwrap();
-            let mut view = synced.view::<LivingEntityC>().unwrap();
-            view.assign(
-                LivingEntityC::DATA_EFFECT_PARTICLES,
-                IdentityAssign::Distinct(list),
-            )
-        };
-        assert_eq!(assign(&mut host, SlotParticles::new()), Changed::Unchanged);
-        assert!(host.is_clean(10));
-        assert!(packed(10, 17, host.held::<SlotParticles>(10), SlotParticles::new()).is_empty());
-        let one = SlotParticles(vec![Identified::fresh(SlotParticle::default())]);
-        assert_eq!(assign(&mut host, one), Changed::Changed);
-        assert!(!host.is_clean(10));
+        let mut store = store();
+        let key = spawn(&mut store, 1, vt::ZOMBIE);
         assert_eq!(
-            packed(10, 17, host.held::<SlotParticles>(10), SlotParticles::new()).len(),
-            1
+            assign_particles(&mut store, key, SlotParticles::new()),
+            Changed::Unchanged
         );
+        assert!(!slot_dirty(&store, key, 10));
+        assert!(particles_packed(&store, key).is_empty());
+        let one = SlotParticles(vec![Identified::fresh(SlotParticle::default())]);
+        assert_eq!(assign_particles(&mut store, key, one), Changed::Changed);
+        assert!(slot_dirty(&store, key, 10));
+        assert_eq!(particles_packed(&store, key).len(), 1);
+
+        assert_eq!(
+            assign_particles(&mut store, key, SlotParticles::new()),
+            Changed::Changed
+        );
+        assert!(matches!(
+            particles_of(&store, key).identity(),
+            SlotIdentity::Instance(_)
+        ));
+        assert!(particles_of(&store, key).value().is_empty());
+        assert!(particles_packed(&store, key).is_empty());
     }
 
     #[test]
-    fn copy_of_an_empty_stack_is_canonical_and_a_fresh_default_dirties() {
+    fn copy_of_an_empty_stack_is_canonical_and_the_fireball_default_is_virtual() {
         assert!(matches!(
             IdentityAssign::copy_of(&SlotItemStack::empty()),
             IdentityAssign::CanonicalDefault
@@ -306,42 +376,9 @@ mod tests {
             IdentityAssign::Distinct(copy) => assert_eq!(copy, stack),
             other => panic!("a non-empty copy is distinct, got {other:?}"),
         }
-        let mut host = Host::new(
-            &[
-                ClassId::Entity,
-                ClassId::Projectile,
-                ClassId::AbstractHurtingProjectile,
-                ClassId::Fireball,
-            ],
-            vec![(8, boxed(Identified::fresh(SlotItemStack::new(1, 1))))],
-        );
-        assert!(
-            packed(
-                8,
-                7,
-                host.held::<SlotItemStack>(8),
-                SlotItemStack::new(1, 1)
-            )
-            .is_empty()
-        );
-        let mut synced = SyncedMut::new(&mut host, KEY).unwrap();
-        let mut view = synced.view::<FireballC>().unwrap();
-        let changed = view.assign(
-            FireballC::DATA_ITEM_STACK,
-            IdentityAssign::Distinct(SlotItemStack::new(1, 1)),
-        );
-        assert_eq!(changed, Changed::Changed);
-        assert!(!host.is_clean(8));
-        assert_eq!(
-            packed(
-                8,
-                7,
-                host.held::<SlotItemStack>(8),
-                SlotItemStack::new(1, 1)
-            )
-            .len(),
-            1
-        );
+        let slot = &class_spec(ClassId::Fireball).slots[0];
+        assert_eq!(slot.index, 8);
+        assert_eq!(slot.default, DefaultExpr::VirtualDefaultItem);
     }
 
     struct Wire {
@@ -373,11 +410,13 @@ mod tests {
     struct Calls {
         assigned: Vec<u8>,
         effects: Vec<EffectId>,
+        culling_reads: Vec<(f32, f32)>,
         batch_ends: u32,
+        final_dimensions: Option<(f32, f32)>,
     }
 
-    impl ReceiveCallbacks for Calls {
-        fn on_assign(&mut self, index: u8) {
+    impl ReceiveCallbacks<Wire> for Calls {
+        fn on_assign(&mut self, target: &mut Wire, index: u8) {
             self.assigned.push(index);
             let spec = class_spec(ClassId::Display)
                 .slots
@@ -385,10 +424,14 @@ mod tests {
                 .find(|slot| slot.index == index)
                 .unwrap();
             self.effects.extend_from_slice(spec.on_assign);
+            if spec.on_assign.contains(&EffectId::DisplayUpdateCulling) {
+                self.culling_reads.push((target.width, target.height));
+            }
         }
 
-        fn on_batch_end(&mut self) {
+        fn on_batch_end(&mut self, target: &mut Wire) {
             self.batch_ends += 1;
+            self.final_dimensions = Some((target.width, target.height));
         }
     }
 
@@ -421,8 +464,37 @@ mod tests {
                 EffectId::DisplayUpdateCulling
             ]
         );
+        assert_eq!(calls.culling_reads, [(1.0, 2.0), (1.0, 2.0)]);
         assert_eq!(calls.batch_ends, 1);
         assert_eq!((wire.width, wire.height), (1.0, 2.0));
+    }
+
+    #[test]
+    fn a_culling_hook_observes_the_width_before_the_height_arrives() {
+        let mut wire = Wire {
+            width: 1.0,
+            height: 2.0,
+            glow: -1,
+        };
+        let mut calls = Calls::default();
+        let packet = vec![
+            entry(20, 3, Value::Float(5.0)),
+            entry(21, 3, Value::Float(7.0)),
+        ];
+        assert_eq!(apply_entity_data(&mut wire, packet, &mut calls), Ok(()));
+        assert_eq!(calls.assigned, [20, 21]);
+        assert_eq!(calls.culling_reads, [(5.0, 2.0), (5.0, 7.0)]);
+        assert_eq!(calls.final_dimensions, Some((5.0, 7.0)));
+        assert_eq!(calls.batch_ends, 1);
+
+        let mut reversed = Calls::default();
+        let packet = vec![
+            entry(21, 3, Value::Float(9.0)),
+            entry(20, 3, Value::Float(8.0)),
+        ];
+        assert_eq!(apply_entity_data(&mut wire, packet, &mut reversed), Ok(()));
+        assert_eq!(reversed.assigned, [21, 20]);
+        assert_eq!(reversed.culling_reads, [(5.0, 9.0), (8.0, 9.0)]);
     }
 
     #[test]
@@ -450,9 +522,10 @@ mod tests {
             (
                 wire.glow,
                 calls.assigned.as_slice(),
-                calls.effects.is_empty()
+                calls.effects.is_empty(),
+                calls.culling_reads.is_empty()
             ),
-            (0xFF00, [22].as_slice(), true)
+            (0xFF00, [22].as_slice(), true, true)
         );
     }
 
@@ -492,28 +565,36 @@ mod tests {
 
     #[test]
     fn a_forced_start_delta_dirties_on_an_equal_value_and_a_plain_set_does_not() {
-        let mut host = Host::new(
-            &[ClassId::Entity, ClassId::Display],
-            vec![(8, boxed(0i32)), (20, boxed(0.0f32))],
-        );
-        let mut synced = SyncedMut::new(&mut host, KEY).unwrap();
-        let mut view = synced.view::<DisplayC>().unwrap();
-        view.set_forced(
-            DisplayC::DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID,
-            0,
-        );
-        assert_eq!(view.set(DisplayC::DATA_WIDTH_ID, 0.0), Changed::Unchanged);
-        assert_eq!(view.set(DisplayC::DATA_WIDTH_ID, -0.0), Changed::Changed);
-        assert_eq!(
-            view.set(DisplayC::DATA_WIDTH_ID, f32::NAN),
-            Changed::Changed
-        );
-        assert_eq!(
-            view.set(DisplayC::DATA_WIDTH_ID, f32::NAN),
-            Changed::Unchanged
-        );
-        assert_eq!(host.on_set, [8, 20, 20]);
-        assert!(!host.is_clean(8) && !host.is_clean(20));
+        let mut store = store();
+        let key = spawn(&mut store, 1, vt::TEXT_DISPLAY);
+        {
+            let mut edit = store.edit();
+            let mut synced = edit
+                .synced(ServerOccupant::Entity(key))
+                .expect("live entity");
+            let mut view = synced.view::<DisplayC>().expect("display class");
+            view.set_forced(
+                DisplayC::DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID,
+                0,
+            );
+            assert_eq!(view.set(DisplayC::DATA_WIDTH_ID, 0.0), Changed::Unchanged);
+            assert_eq!(view.set(DisplayC::DATA_WIDTH_ID, -0.0), Changed::Changed);
+            assert_eq!(
+                view.set(DisplayC::DATA_WIDTH_ID, f32::NAN),
+                Changed::Changed
+            );
+            assert_eq!(
+                view.set(DisplayC::DATA_WIDTH_ID, f32::NAN),
+                Changed::Unchanged
+            );
+        }
+        assert!(slot_dirty(&store, key, 8) && slot_dirty(&store, key, 20));
+        assert!(!slot_dirty(&store, key, 21));
+        let display = store
+            .body(key)
+            .and_then(FamilyBody::display_body)
+            .expect("display body");
+        assert_eq!(display.latch_flags, DISPLAY_LATCH_START_TICK);
     }
 
     fn conn(raw: u64) -> ConnIncarnation {
@@ -550,30 +631,20 @@ mod tests {
         })
     }
 
-    fn row(id: u32) -> TrackedRow<u64> {
-        TrackedRow {
-            key: TrackKey::Entity(TrackTag { id }),
-            seen_by: SeenBy::new(),
-            last_sent: SentState::default(),
-            clock: TrackClock::default(),
-            delivery: Delivery::Trackers,
-            pairing: PairingSnapshot::default(),
-            last_section: 0,
-        }
-    }
-
-    fn seen_by(row_id: u32, viewers: &[(ConnIncarnation, ViewerCaps)]) -> TrackedRow<u64> {
-        let mut tracked = row(row_id);
-        for &(conn, caps) in viewers {
-            tracked.seen_by.insert(conn, caps);
-        }
-        tracked
+    fn row<P>(id: u32) -> TrackedRow<P> {
+        TrackedRow::new(
+            TrackKey::Entity(TrackTag { id }),
+            SentState::default(),
+            TrackClock::default(),
+            Delivery::Trackers,
+            PairingSnapshot::default(),
+            0,
+        )
     }
 
     struct Rig {
         order: TrackOrder<u64>,
         scope: ScopeSegment,
-        stream: Vec<TrackOutput>,
         undo: Vec<TrackerUndo<u64>>,
     }
 
@@ -582,18 +653,12 @@ mod tests {
             Self {
                 order: TrackOrder::new(),
                 scope: ScopeSegment::new(),
-                stream: Vec::new(),
                 undo: Vec::new(),
             }
         }
 
         fn view(&mut self) -> TrackingView<'_, u64> {
-            TrackingView::scoped(
-                &mut self.order,
-                &mut self.scope,
-                &mut self.stream,
-                &mut self.undo,
-            )
+            TrackingView::scoped(&mut self.order, &mut self.scope, &mut self.undo)
         }
     }
 
@@ -611,12 +676,8 @@ mod tests {
         let admitted = inputs(1, [1.0, 64.0, 1.0], vec![byte_entry(0, 0)]);
         let mut audience = Audience::single(first, ViewerCaps::SUNRISE);
         audience.push(leaver, ViewerCaps::VANILLA);
-        let tracked = seen_by(
-            1,
-            &[(first, ViewerCaps::SUNRISE), (leaver, ViewerCaps::VANILLA)],
-        );
-        rig.view()
-            .admit(tracked, audience.clone(), admitted.clone());
+        rig.view().admit(row(1), audience.clone(), admitted.clone());
+        assert_eq!(rig.order.get(1).unwrap().seen_by().to_audience(), audience);
         assert!(
             rig.view()
                 .set_pairing(1, PairingSnapshot::new(vec![byte_entry(0, 9)]))
@@ -635,7 +696,7 @@ mod tests {
         assert!(rig.view().remove_viewer(1, leaver));
         assert!(rig.view().retire(1));
         assert!(!rig.view().retire(1));
-        assert!(rig.order.is_empty() && rig.stream.is_empty());
+        assert!(rig.order.is_empty());
         let out = rig.scope.outputs();
         assert_eq!(out.len(), 4);
         assert!(Arc::ptr_eq(pair_inputs(&out[0]), &admitted));
@@ -661,12 +722,51 @@ mod tests {
     }
 
     #[test]
+    fn admit_is_the_single_audience_input_for_the_row_the_pair_and_the_retirement() {
+        let (a, b) = (conn(1), conn(2));
+        let mut rig = Rig::new();
+        let mut audience = Audience::single(a, ViewerCaps::SUNRISE);
+        audience.push(b, ViewerCaps::VANILLA);
+        rig.view()
+            .admit(row(5), audience.clone(), inputs(5, [0.0; 3], Vec::new()));
+        let seen = rig.order.get(5).unwrap().seen_by();
+        assert_eq!(seen.len(), 2);
+        assert!(seen.contains(a) && seen.contains(b));
+        assert_eq!(seen.to_audience(), audience);
+        assert_eq!(rig.scope.outputs()[0].audience(), &audience);
+        assert!(rig.view().retire(5));
+        assert_eq!(
+            rig.scope.outputs()[1],
+            TrackOutput::Unpair {
+                id: 5,
+                to: audience
+            }
+        );
+
+        let mut dup = Audience::single(a, ViewerCaps::VANILLA);
+        dup.push(a, ViewerCaps::SUNRISE);
+        rig.view()
+            .admit(row(6), dup, inputs(6, [0.0; 3], Vec::new()));
+        assert_eq!(rig.order.get(6).unwrap().seen_by().len(), 1);
+        assert_eq!(
+            rig.scope.outputs()[2].audience(),
+            &Audience::single(a, ViewerCaps::VANILLA)
+        );
+
+        let before = rig.scope.len();
+        rig.view()
+            .admit(row(7), Audience::new(), inputs(7, [0.0; 3], Vec::new()));
+        assert!(rig.order.get(7).unwrap().seen_by().is_empty());
+        assert!(rig.view().retire(7));
+        assert_eq!(rig.scope.len(), before);
+    }
+
+    #[test]
     fn a_same_tick_pair_then_unpair_leaves_both_outputs_in_order() {
         let first = conn(1);
         let mut rig = Rig::new();
-        let tracked = seen_by(7, &[(first, ViewerCaps::VANILLA)]);
         rig.view().admit(
-            tracked,
+            row(7),
             Audience::single(first, ViewerCaps::VANILLA),
             inputs(7, [0.0; 3], Vec::new()),
         );
@@ -687,7 +787,6 @@ mod tests {
     fn a_broadcast_before_and_after_a_pair_has_a_different_audience() {
         let (first, second) = (conn(1), conn(2));
         let mut rig = Rig::new();
-        let tracked = seen_by(3, &[(first, ViewerCaps::VANILLA)]);
         let motion = || {
             Clientbound::SetEntityMotion(SetEntityMotion {
                 id: 3,
@@ -695,11 +794,11 @@ mod tests {
             })
         };
         rig.view().admit(
-            tracked,
+            row(3),
             Audience::single(first, ViewerCaps::VANILLA),
             inputs(3, [0.0; 3], Vec::new()),
         );
-        let before = rig.order.get(3).unwrap().seen_by.to_audience();
+        let before = rig.order.get(3).unwrap().seen_by().to_audience();
         rig.view().emit(TrackOutput::Broadcast {
             id: 3,
             to: before.clone(),
@@ -711,7 +810,7 @@ mod tests {
             ViewerCaps::VANILLA,
             inputs(3, [0.0; 3], Vec::new())
         ));
-        let after = rig.order.get(3).unwrap().seen_by.to_audience();
+        let after = rig.order.get(3).unwrap().seen_by().to_audience();
         rig.view().emit(TrackOutput::Broadcast {
             id: 3,
             to: after.clone(),
@@ -733,9 +832,11 @@ mod tests {
         assert!(ConnIncarnation::from_u64(0).is_none());
         assert_ne!(old, new);
         let mut rig = Rig::new();
-        let tracked = seen_by(2, &[(old, ViewerCaps::SUNRISE)]);
-        rig.view()
-            .admit(tracked, Audience::new(), inputs(2, [0.0; 3], Vec::new()));
+        rig.view().admit(
+            row(2),
+            Audience::single(old, ViewerCaps::SUNRISE),
+            inputs(2, [0.0; 3], Vec::new()),
+        );
         assert!(rig.view().remove_viewer(2, old));
         assert!(rig.view().add_viewer(
             2,
@@ -743,18 +844,19 @@ mod tests {
             ViewerCaps::SUNRISE,
             inputs(2, [0.0; 3], Vec::new())
         ));
-        assert!(!rig.order.get(2).unwrap().seen_by.contains(old));
+        assert!(!rig.order.get(2).unwrap().seen_by().contains(old));
         assert!(rig.view().retire(2));
         let out = rig.scope.outputs();
+        assert_eq!(out.len(), 4);
         assert_eq!(
-            out[0],
+            out[1],
             TrackOutput::Unpair {
                 id: 2,
                 to: Audience::single(old, ViewerCaps::SUNRISE)
             }
         );
         assert_eq!(
-            out[2],
+            out[3],
             TrackOutput::Unpair {
                 id: 2,
                 to: Audience::single(new, ViewerCaps::SUNRISE)
@@ -762,8 +864,7 @@ mod tests {
         );
     }
 
-    fn filled(count: u32) -> TrackOrder<u64> {
-        let mut order = TrackOrder::<u64>::new();
+    fn filled_in(mut order: TrackOrder<u64>, count: u32) -> TrackOrder<u64> {
         let mut stream = Vec::new();
         let mut view = TrackingView::unscoped(&mut order, &mut stream);
         for id in 1..=count {
@@ -778,26 +879,33 @@ mod tests {
 
     #[test]
     fn an_aborted_admission_restores_the_arrays_across_a_grow() {
-        let mut order = filled(12);
-        let before = order.clone();
-        assert_eq!(order.map().table_len(), 16);
-        let (mut scope, mut undo, mut stream) = (ScopeSegment::new(), Vec::new(), Vec::new());
-        TrackingView::scoped(&mut order, &mut scope, &mut stream, &mut undo).admit(
-            row(13),
-            Audience::single(conn(1), ViewerCaps::VANILLA),
-            inputs(13, [0.0; 3], Vec::new()),
-        );
-        assert_eq!((order.map().table_len(), scope.len()), (32, 1));
-        order.unwind(&mut undo, 0);
-        scope.truncate(0);
-        assert_eq!(order, before);
-        assert_eq!(order.map().table_len(), 16);
-        assert!(scope.is_empty() && undo.is_empty() && stream.is_empty());
+        for (start, grow_at, grown) in [(16, 12, 32), (32, 24, 64)] {
+            let order = if start == 16 {
+                TrackOrder::with_expected(8, 0.75)
+            } else {
+                TrackOrder::new()
+            };
+            let mut order = filled_in(order, grow_at);
+            let before = order.clone();
+            assert_eq!(order.map().table_len(), start);
+            let (mut scope, mut undo) = (ScopeSegment::new(), Vec::new());
+            TrackingView::scoped(&mut order, &mut scope, &mut undo).admit(
+                row(grow_at + 1),
+                Audience::single(conn(1), ViewerCaps::VANILLA),
+                inputs(grow_at as i32 + 1, [0.0; 3], Vec::new()),
+            );
+            assert_eq!((order.map().table_len(), scope.len()), (grown, 1));
+            order.unwind(&mut undo, 0);
+            scope.truncate(0);
+            assert_eq!(order, before);
+            assert_eq!(order.map().table_len(), start);
+            assert!(scope.is_empty() && undo.is_empty());
+        }
     }
 
     #[test]
     fn an_aborted_retirement_restores_the_arrays_across_a_shrink() {
-        let mut order = filled(49);
+        let mut order = filled_in(TrackOrder::new(), 49);
         assert_eq!(order.map().table_len(), 128);
         let mut stream = Vec::new();
         for id in 1..=25 {
@@ -806,7 +914,7 @@ mod tests {
         assert_eq!((order.len(), order.map().table_len()), (24, 128));
         let before = order.clone();
         let (mut scope, mut undo) = (ScopeSegment::new(), Vec::new());
-        assert!(TrackingView::scoped(&mut order, &mut scope, &mut stream, &mut undo).retire(26));
+        assert!(TrackingView::scoped(&mut order, &mut scope, &mut undo).retire(26));
         assert_eq!((order.len(), order.map().table_len()), (23, 64));
         order.unwind(&mut undo, 0);
         assert_eq!(order, before);
@@ -819,14 +927,14 @@ mod tests {
         let mut order = TrackOrder::<u64>::new();
         let mut stream = Vec::new();
         TrackingView::unscoped(&mut order, &mut stream).admit(
-            seen_by(1, &[(a, ViewerCaps::SUNRISE)]),
-            Audience::new(),
+            row(1),
+            Audience::single(a, ViewerCaps::SUNRISE),
             inputs(1, [0.0; 3], Vec::new()),
         );
         let before = order.clone();
         let (mut scope, mut undo) = (ScopeSegment::new(), Vec::new());
         {
-            let mut view = TrackingView::scoped(&mut order, &mut scope, &mut stream, &mut undo);
+            let mut view = TrackingView::scoped(&mut order, &mut scope, &mut undo);
             assert!(view.add_viewer(1, b, ViewerCaps::VANILLA, inputs(1, [0.0; 3], Vec::new())));
             assert!(view.remove_viewer(1, a));
             assert!(view.set_pairing(1, PairingSnapshot::new(vec![byte_entry(0, 1)])));
@@ -946,34 +1054,127 @@ mod tests {
         assert!(!pair.needs_capability_split());
     }
 
-    #[test]
-    fn an_attribute_only_change_sends_attributes_and_no_entity_data() {
-        let mut rig = Rig::new();
-        let viewer = conn(1);
-        let snapshot = AttributeSnapshot {
+    fn admitted_store(viewer: ConnIncarnation) -> Store {
+        let mut store = store();
+        store.at_rest_tracking().expect("at rest").admit(
+            row(1),
+            Audience::single(viewer, ViewerCaps::VANILLA),
+            inputs(1, [0.0; 3], vec![byte_entry(0, 1)]),
+        );
+        assert!(matches!(
+            store.tracker_stream(),
+            [TrackOutput::Pair { id: 1, .. }]
+        ));
+        assert_eq!(store.drain_tracker_stream().count(), 1);
+        store
+    }
+
+    fn attribute() -> AttributeSnapshot {
+        AttributeSnapshot {
             attribute: 3,
             base: 20.0,
             modifiers: Vec::new(),
-        };
-        rig.view().admit(
-            seen_by(1, &[(viewer, ViewerCaps::VANILLA)]),
-            Audience::new(),
-            inputs(1, [0.0; 3], vec![byte_entry(0, 1)]),
-        );
-        let clean_before = rig.order.get(1).unwrap().pairing.clone();
-        let to = rig.order.get(1).unwrap().seen_by.to_audience();
-        rig.view().emit(TrackOutput::DirtyAttributes {
-            id: 1,
-            to,
-            attributes: vec![snapshot.clone()],
-        });
-        let out = rig.scope.outputs();
+        }
+    }
+
+    #[test]
+    fn an_attribute_only_change_sends_attributes_and_no_entity_data() {
+        let viewer = conn(1);
+        let mut store = admitted_store(viewer);
+        let snapshot = attribute();
+        let clean_before = store.tracker().get(1).unwrap().pairing.clone();
+        let to = Audience::single(viewer, ViewerCaps::VANILLA);
+
+        let sent = store
+            .at_rest_tracking()
+            .expect("at rest")
+            .send_dirty_entity_data(
+                1,
+                None,
+                Vec::new(),
+                |_entries| unreachable!("no entity data is dirty"),
+                vec![snapshot.clone()],
+            );
+        assert!(sent);
+        let out: Vec<TrackOutput> = store.drain_tracker_stream().collect();
         assert_eq!(out.len(), 1);
         assert!(
-            matches!(&out[0], TrackOutput::DirtyAttributes { attributes, .. } if *attributes == [snapshot.clone()])
+            matches!(&out[0], TrackOutput::DirtyAttributes { id: 1, to: audience, attributes }
+                if *audience == to && *attributes == [snapshot.clone()])
         );
         assert!(!out[0].needs_capability_split());
-        assert_eq!(rig.order.get(1).unwrap().pairing, clean_before);
+        assert_eq!(store.tracker().get(1).unwrap().pairing, clean_before);
+
+        assert!(
+            !store
+                .at_rest_tracking()
+                .expect("at rest")
+                .send_dirty_entity_data(99, None, Vec::new(), |_| {}, vec![snapshot.clone()])
+        );
+        assert!(store.tracker_stream().is_empty());
+
+        assert!(
+            store
+                .at_rest_tracking()
+                .expect("at rest")
+                .send_dirty_entity_data(
+                    1,
+                    None,
+                    vec![byte_entry(0, 2)],
+                    |entries| entries.push(byte_entry(0, 2)),
+                    vec![snapshot.clone()],
+                )
+        );
+        let out: Vec<TrackOutput> = store.drain_tracker_stream().collect();
+        assert!(matches!(
+            out.as_slice(),
+            [
+                TrackOutput::DirtyData { .. },
+                TrackOutput::DirtyAttributes { .. }
+            ]
+        ));
+        assert_eq!(
+            store.tracker().get(1).unwrap().pairing.as_slice(),
+            [byte_entry(0, 2)]
+        );
+    }
+
+    #[test]
+    fn a_scoped_attribute_send_reaches_the_stream_only_when_the_scope_commits() {
+        let viewer = conn(1);
+        let mut store = admitted_store(viewer);
+        let snapshot = attribute();
+        {
+            let mut edit = store.edit_scoped();
+            assert!(edit.tracking().send_dirty_entity_data(
+                1,
+                None,
+                Vec::new(),
+                |_entries| unreachable!("no entity data is dirty"),
+                vec![snapshot.clone()],
+            ));
+        }
+        assert!(store.tracker_stream().is_empty());
+        assert!(store.journal().track_outputs().is_empty());
+
+        let mut edit = store.edit_scoped();
+        assert!(edit.tracking().send_dirty_entity_data(
+            1,
+            None,
+            Vec::new(),
+            |_entries| unreachable!("no entity data is dirty"),
+            vec![snapshot.clone()],
+        ));
+        assert!(matches!(
+            edit.commit_scope(),
+            Some(CommitOutcome::Root { .. })
+        ));
+        drop(edit);
+        let out: Vec<TrackOutput> = store.drain_tracker_stream().collect();
+        assert!(matches!(
+            out.as_slice(),
+            [TrackOutput::DirtyAttributes { id: 1, attributes, .. }] if *attributes == [snapshot]
+        ));
     }
 
     #[test]
@@ -988,7 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sync_position_advance_lands_on_the_next_interval_and_requests_a_sync() {
+    fn a_sync_position_advance_lands_on_the_next_interval_and_leaves_needs_sync_alone() {
         let mut clock = TrackClock {
             tick_count: 4,
             update_interval: 3,
@@ -998,10 +1199,32 @@ mod tests {
         clock.advance_sync_position();
         assert_eq!(
             (clock.tick_count, clock.needs_sync, clock.interval_due()),
-            (6, true, true)
+            (6, false, true)
         );
+        clock.advance_sync_position();
+        assert_eq!(clock.tick_count, 9);
         assert!(LevelAtRest::assert_at_rest(0).is_some());
         assert!(LevelAtRest::assert_at_rest(1).is_none());
+    }
+
+    #[test]
+    fn a_never_updating_row_resets_its_clock_and_keeps_needs_sync_as_it_was() {
+        for interval in [TrackClock::NEVER_INTERVAL, 0] {
+            for needs_sync in [false, true] {
+                let mut clock = TrackClock {
+                    tick_count: 17,
+                    update_interval: interval,
+                    needs_sync,
+                    ..TrackClock::default()
+                };
+                assert!(clock.is_never() && !clock.interval_due());
+                clock.advance_sync_position();
+                assert_eq!(clock.tick_count, 0);
+                assert_eq!(clock.needs_sync, needs_sync);
+                assert!(!clock.interval_due());
+                assert_eq!(clock.should_send(false), needs_sync);
+            }
+        }
     }
 
     fn mix(key: u32) -> usize {
@@ -1026,11 +1249,11 @@ mod tests {
     }
 
     impl Reference {
-        fn new() -> Self {
+        fn new(buckets: usize) -> Self {
             Self {
-                key: vec![0; 16],
+                key: vec![0; buckets],
                 size: 0,
-                max_fill: 12,
+                max_fill: max_fill(buckets),
             }
         }
 
@@ -1070,38 +1293,78 @@ mod tests {
         }
     }
 
-    fn map_of(count: u32) -> TrackerMap<u32> {
-        let mut map = TrackerMap::new();
+    fn sixteen_buckets() -> TrackerMap<u32> {
+        TrackerMap::with_expected(8, 0.75)
+    }
+
+    fn map_in(mut map: TrackerMap<u32>, count: u32) -> TrackerMap<u32> {
         for key in 1..=count {
             assert_eq!(map.insert(key, key * 10), None);
         }
         map
     }
 
-    #[test]
-    fn the_tracker_map_grows_and_iterates_like_fastutil() {
-        let mut map = TrackerMap::new();
-        let mut reference = Reference::new();
-        let mut sizes = Vec::new();
+    fn assert_grows_like_fastutil(mut map: TrackerMap<u32>, start: usize, sizes: &[usize]) {
+        let mut reference = Reference::new(start);
+        let mut seen = vec![map.table_len()];
         for key in 1..=49u32 {
             map.insert(key, key * 10);
             reference.insert(key);
             assert_eq!(&map.raw_keys()[..map.table_len()], reference.key.as_slice());
             assert_eq!(map.keys().collect::<Vec<_>>(), reference.descending());
-            if sizes.last() != Some(&map.table_len()) {
-                sizes.push(map.table_len());
+            if seen.last() != Some(&map.table_len()) {
+                seen.push(map.table_len());
             }
         }
-        assert_eq!(sizes, [16, 32, 64, 128]);
-        assert_eq!(map_of(12).table_len(), 16);
-        assert_eq!(map_of(13).table_len(), 32);
+        assert_eq!(seen, sizes);
         assert_eq!(map.get(30), Some(&300));
         assert_eq!(map.insert(30, 1), Some(300));
     }
 
     #[test]
-    fn the_tracker_map_shrinks_at_a_quarter_of_the_fill_and_never_below_its_start() {
-        let mut map = map_of(49);
+    fn the_tracker_map_grows_and_iterates_like_fastutil() {
+        assert_grows_like_fastutil(TrackerMap::new(), 32, &[32, 64, 128]);
+        assert_grows_like_fastutil(sixteen_buckets(), 16, &[16, 32, 64, 128]);
+    }
+
+    #[test]
+    fn the_default_map_starts_at_32_buckets_and_grows_at_the_25th_insert() {
+        let map = TrackerMap::<u32>::new();
+        assert_eq!(
+            (map.table_len(), map.max_fill(), map.min_table_len()),
+            (32, 24, 32)
+        );
+        let mut map = map_in(map, 24);
+        assert_eq!(map.table_len(), 32);
+        assert_eq!(map.insert(25, 250), None);
+        assert_eq!((map.table_len(), map.max_fill()), (64, 48));
+
+        let small = sixteen_buckets();
+        assert_eq!(
+            (small.table_len(), small.max_fill(), small.min_table_len()),
+            (16, 12, 16)
+        );
+        assert_eq!(map_in(sixteen_buckets(), 12).table_len(), 16);
+        assert_eq!(map_in(sixteen_buckets(), 13).table_len(), 32);
+    }
+
+    #[test]
+    fn the_default_map_shrinks_from_64_back_to_its_32_bucket_floor_and_no_lower() {
+        let mut map = map_in(TrackerMap::new(), 25);
+        assert_eq!(map.table_len(), 64);
+        for key in 1..=13 {
+            assert_eq!(map.remove(key), Some(key * 10));
+        }
+        assert_eq!((map.len(), map.table_len()), (12, 64));
+        assert_eq!(map.remove(14), Some(140));
+        assert_eq!((map.len(), map.table_len()), (11, 32));
+        for key in 15..=25 {
+            map.remove(key);
+        }
+        assert_eq!((map.len(), map.table_len()), (0, 32));
+    }
+
+    fn assert_shrinks_to_floor(mut map: TrackerMap<u32>, floor: usize) {
         for key in 1..=25 {
             assert_eq!(map.remove(key), Some(key * 10));
         }
@@ -1115,13 +1378,19 @@ mod tests {
         for key in 39..=44 {
             map.remove(key);
         }
-        assert_eq!((map.len(), map.table_len()), (5, 16));
+        assert_eq!((map.len(), map.table_len()), (5, floor));
         assert_eq!(map.remove(45), Some(450));
-        assert_eq!(map.table_len(), 16);
+        assert_eq!(map.table_len(), floor);
         let mut left: Vec<u32> = map.keys().collect();
         left.sort_unstable();
         assert_eq!(left, [46, 47, 48, 49]);
         assert!(left.iter().all(|&k| map.get(k) == Some(&(k * 10))));
+    }
+
+    #[test]
+    fn the_tracker_map_shrinks_at_a_quarter_of_the_fill_and_never_below_its_start() {
+        assert_shrinks_to_floor(map_in(TrackerMap::new(), 49), 32);
+        assert_shrinks_to_floor(map_in(sixteen_buckets(), 49), 16);
     }
 
     fn colliding(home: usize, count: usize) -> Vec<u32> {
@@ -1134,7 +1403,7 @@ mod tests {
     #[test]
     fn a_removal_shifts_its_cluster_back_and_the_undo_returns_the_exact_slots() {
         let keys = colliding(3, 4);
-        let mut map = TrackerMap::new();
+        let mut map = sixteen_buckets();
         for &key in &keys {
             map.insert(key, key);
         }
@@ -1154,7 +1423,7 @@ mod tests {
 
     #[test]
     fn journaled_inserts_and_removes_undo_across_grow_shrink_replace_and_null() {
-        let mut map = map_of(12);
+        let mut map = map_in(sixteen_buckets(), 12);
         let before = map.clone();
         let undo = map.insert_journaled(13, 130);
         assert!(matches!(undo, TrackerMapUndo::InsertedWithGrow { .. }));
@@ -1167,7 +1436,16 @@ mod tests {
         assert_eq!(map, before);
         assert_eq!(map.remove_journaled(500), None);
 
-        let mut small = map_of(3);
+        let mut default = map_in(TrackerMap::new(), 24);
+        let default_before = default.clone();
+        let undo = default.insert_journaled(25, 250);
+        assert!(matches!(undo, TrackerMapUndo::InsertedWithGrow { .. }));
+        assert_eq!(default.table_len(), 64);
+        default.apply_undo(undo);
+        assert_eq!(default, default_before);
+        assert_eq!(default.table_len(), 32);
+
+        let mut small = map_in(TrackerMap::new(), 3);
         let small_before = small.clone();
         let undo = small.insert_journaled(0, 7);
         assert!(matches!(undo, TrackerMapUndo::Inserted { key: 0, .. }));
@@ -1179,7 +1457,7 @@ mod tests {
         small.apply_undo(undo);
         assert_eq!(small, small_before);
 
-        let mut big = map_of(49);
+        let mut big = map_in(TrackerMap::new(), 49);
         for key in 1..=25 {
             big.remove(key);
         }
@@ -1191,5 +1469,14 @@ mod tests {
         big.apply_undo(undo);
         assert_eq!(big, snapshot);
         assert_eq!(big.table_len(), 128);
+    }
+
+    #[test]
+    fn a_tracker_row_for_a_player_body_keys_the_store_tracker() {
+        let viewer = conn(1);
+        let store = admitted_store(viewer);
+        let tracked: &TrackedRow<PlayerBody> = store.tracker().get(1).expect("admitted row");
+        assert!(tracked.seen_by().contains(viewer));
+        assert_eq!(tracked.key.id(), 1);
     }
 }

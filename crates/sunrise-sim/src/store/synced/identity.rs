@@ -3,6 +3,7 @@ use super::types::{
     Identified, SCULK_CHARGE_PARTICLE_ID, SlotItemStack, SlotParticle, SlotParticles, SlotValue,
     java_f32_eq,
 };
+use super::write::SyncedSnapshotValue;
 use std::mem;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,6 +48,58 @@ impl<T: IdentitySlotValue> IdentityAssign<T> {
     }
 }
 
+/// Read-only view of an unpacked identity slot inside class storage.
+#[derive(Clone, Copy, Debug)]
+pub enum IdentifiedSlotRef<'a> {
+    ItemStack(&'a Identified<SlotItemStack>),
+    Particle(&'a Identified<SlotParticle>),
+    Particles(&'a Identified<SlotParticles>),
+}
+
+impl<'a> From<&'a Identified<SlotItemStack>> for IdentifiedSlotRef<'a> {
+    fn from(slot: &'a Identified<SlotItemStack>) -> Self {
+        Self::ItemStack(slot)
+    }
+}
+
+impl<'a> From<&'a Identified<SlotParticle>> for IdentifiedSlotRef<'a> {
+    fn from(slot: &'a Identified<SlotParticle>) -> Self {
+        Self::Particle(slot)
+    }
+}
+
+impl<'a> From<&'a Identified<SlotParticles>> for IdentifiedSlotRef<'a> {
+    fn from(slot: &'a Identified<SlotParticles>) -> Self {
+        Self::Particles(slot)
+    }
+}
+
+/// Mutable view of an unpacked identity slot inside class storage.
+#[derive(Debug)]
+pub enum IdentifiedSlotMut<'a> {
+    ItemStack(&'a mut Identified<SlotItemStack>),
+    Particle(&'a mut Identified<SlotParticle>),
+    Particles(&'a mut Identified<SlotParticles>),
+}
+
+impl<'a> From<&'a mut Identified<SlotItemStack>> for IdentifiedSlotMut<'a> {
+    fn from(slot: &'a mut Identified<SlotItemStack>) -> Self {
+        Self::ItemStack(slot)
+    }
+}
+
+impl<'a> From<&'a mut Identified<SlotParticle>> for IdentifiedSlotMut<'a> {
+    fn from(slot: &'a mut Identified<SlotParticle>) -> Self {
+        Self::Particle(slot)
+    }
+}
+
+impl<'a> From<&'a mut Identified<SlotParticles>> for IdentifiedSlotMut<'a> {
+    fn from(slot: &'a mut Identified<SlotParticles>) -> Self {
+        Self::Particles(slot)
+    }
+}
+
 pub trait IdentitySlotValue: SlotValue {
     const CANONICAL: CanonicalId;
 
@@ -57,6 +110,14 @@ pub trait IdentitySlotValue: SlotValue {
 
     /// `Some(equals)` when the Java class overrides `equals`; `None` is reference identity.
     fn java_eq_structural(a: &Self, b: &Self) -> Option<bool>;
+
+    fn from_slot_ref(slot: IdentifiedSlotRef<'_>) -> Option<&Identified<Self>>;
+
+    fn from_slot_mut(slot: IdentifiedSlotMut<'_>) -> Option<&mut Identified<Self>>;
+
+    fn into_snapshot(self, identity: SlotIdentity) -> SyncedSnapshotValue;
+
+    fn to_snapshot(&self, identity: SlotIdentity) -> SyncedSnapshotValue;
 }
 
 /// The one Java equality rule behind `assign`, `pack_non_default` and list equality; `None` is a not-yet-allocated object.
@@ -105,6 +166,10 @@ impl<T: IdentitySlotValue> Identified<T> {
 
     pub fn value(&self) -> &T {
         &self.value
+    }
+
+    pub fn into_value(self) -> T {
+        self.value
     }
 
     pub fn identity(&self) -> SlotIdentity {
@@ -157,7 +222,7 @@ impl<T: IdentitySlotValue> Identified<T> {
     }
 
     /// Abort path: puts back a captured value and identity; `initial` never changes.
-    pub(super) fn restore(&mut self, value: T, identity: SlotIdentity) {
+    pub fn restore(&mut self, value: T, identity: SlotIdentity) {
         self.value = value;
         self.identity = identity;
     }
@@ -181,6 +246,34 @@ impl IdentitySlotValue for SlotItemStack {
 
     fn java_eq_structural(_: &Self, _: &Self) -> Option<bool> {
         None
+    }
+
+    fn from_slot_ref(slot: IdentifiedSlotRef<'_>) -> Option<&Identified<Self>> {
+        match slot {
+            IdentifiedSlotRef::ItemStack(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn from_slot_mut(slot: IdentifiedSlotMut<'_>) -> Option<&mut Identified<Self>> {
+        match slot {
+            IdentifiedSlotMut::ItemStack(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn into_snapshot(self, identity: SlotIdentity) -> SyncedSnapshotValue {
+        SyncedSnapshotValue::Identified {
+            value: self.into_wire(),
+            identity,
+        }
+    }
+
+    fn to_snapshot(&self, identity: SlotIdentity) -> SyncedSnapshotValue {
+        SyncedSnapshotValue::Identified {
+            value: self.to_wire(),
+            identity,
+        }
     }
 }
 
@@ -243,6 +336,34 @@ impl IdentitySlotValue for SlotParticle {
             (Instance, _) | (_, Instance) => None,
         }
     }
+
+    fn from_slot_ref(slot: IdentifiedSlotRef<'_>) -> Option<&Identified<Self>> {
+        match slot {
+            IdentifiedSlotRef::Particle(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn from_slot_mut(slot: IdentifiedSlotMut<'_>) -> Option<&mut Identified<Self>> {
+        match slot {
+            IdentifiedSlotMut::Particle(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn into_snapshot(self, identity: SlotIdentity) -> SyncedSnapshotValue {
+        SyncedSnapshotValue::Identified {
+            value: self.into_wire(),
+            identity,
+        }
+    }
+
+    fn to_snapshot(&self, identity: SlotIdentity) -> SyncedSnapshotValue {
+        SyncedSnapshotValue::Identified {
+            value: self.to_wire(),
+            identity,
+        }
+    }
 }
 
 impl IdentitySlotValue for SlotParticles {
@@ -259,5 +380,33 @@ impl IdentitySlotValue for SlotParticles {
     /// `List.equals`: same length and per-element Java equality.
     fn java_eq_structural(a: &Self, b: &Self) -> Option<bool> {
         Some(a == b)
+    }
+
+    fn from_slot_ref(slot: IdentifiedSlotRef<'_>) -> Option<&Identified<Self>> {
+        match slot {
+            IdentifiedSlotRef::Particles(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn from_slot_mut(slot: IdentifiedSlotMut<'_>) -> Option<&mut Identified<Self>> {
+        match slot {
+            IdentifiedSlotMut::Particles(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn into_snapshot(self, identity: SlotIdentity) -> SyncedSnapshotValue {
+        SyncedSnapshotValue::IdentifiedParticles {
+            value: self,
+            identity,
+        }
+    }
+
+    fn to_snapshot(&self, identity: SlotIdentity) -> SyncedSnapshotValue {
+        SyncedSnapshotValue::IdentifiedParticles {
+            value: self.clone(),
+            identity,
+        }
     }
 }

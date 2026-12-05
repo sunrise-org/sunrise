@@ -1,5 +1,4 @@
 use std::{
-    any::Any,
     fmt,
     sync::{Arc, Mutex},
 };
@@ -7,132 +6,30 @@ use std::{
 use sunrise_core::{
     LevelKey,
     geometry::{Aabb, Vec3},
-    nbt::Tag,
 };
-use sunrise_items::items::ItemStack;
 
 use super::{
     base::RemovalReason,
     departures::DepartureMark,
     key::{EntityKey, Occupant},
+    level_lifetime::{LevelInstance, LevelLifetime, LevelPin},
     owner::DirectoryRow,
+    riding::{RideState, RideUndo},
     section_index::SectionSeat,
+    synced::write::{SyncedJournalSink, SyncedSnapshotValue, SyncedUndoEntry},
     tags::{BodyUndoTags, TagUndoSlot},
 };
 use crate::{
     fast_hash::FxHashSet,
-    lan::track::{LevelAtRest, ScopeSegment, TrackOutput, TrackerUndo},
+    lan::{
+        player_record::PlayerBody,
+        track::{LevelAtRest, ScopeSegment, TrackOutput, TrackerUndo, lifecycle::TrackerScopeSink},
+    },
 };
 
 pub use super::synced::identity::{CanonicalId, SlotIdentity};
 
 pub const CAPTURE_SCAN_THRESHOLD: usize = 32;
-
-pub enum HeapValue {
-    String(String),
-    OptString(Option<String>),
-    Tag(Tag),
-    OptTag(Option<Tag>),
-    ItemStack(Box<ItemStack>),
-    Value(Box<sunrise_protocol::entity_data::Value>),
-    Any(Box<dyn Any + Send + Sync>),
-}
-
-impl HeapValue {
-    pub fn into_any<T: 'static>(self) -> Result<Box<T>, Self> {
-        match self {
-            Self::Any(boxed) => boxed.downcast::<T>().map_err(Self::Any),
-            other => Err(other),
-        }
-    }
-
-    pub fn downcast_ref<T: 'static>(&self) -> Option<&T> {
-        match self {
-            Self::Any(boxed) => boxed.downcast_ref::<T>(),
-            _ => None,
-        }
-    }
-}
-
-impl fmt::Debug for HeapValue {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::String(s) => f.debug_tuple("String").field(s).finish(),
-            Self::OptString(s) => f.debug_tuple("OptString").field(s).finish(),
-            Self::Tag(t) => f.debug_tuple("Tag").field(t).finish(),
-            Self::OptTag(t) => f.debug_tuple("OptTag").field(t).finish(),
-            Self::ItemStack(s) => f.debug_tuple("ItemStack").field(s).finish(),
-            Self::Value(v) => f.debug_tuple("Value").field(v).finish(),
-            Self::Any(_) => f.write_str("Any(..)"),
-        }
-    }
-}
-
-#[derive(Debug)]
-pub enum SlotSnapshot {
-    Inline([u8; 16]),
-    Heap(HeapValue),
-    Identified {
-        value: HeapValue,
-        identity: SlotIdentity,
-    },
-}
-
-impl SlotSnapshot {
-    #[inline]
-    pub const fn from_bytes(bytes: [u8; 16]) -> Self {
-        Self::Inline(bytes)
-    }
-
-    #[inline]
-    pub const fn from_u8(v: u8) -> Self {
-        let mut buf = [0u8; 16];
-        buf[0] = v;
-        Self::Inline(buf)
-    }
-
-    #[inline]
-    pub const fn from_i8(v: i8) -> Self {
-        Self::from_u8(v as u8)
-    }
-
-    #[inline]
-    pub const fn from_bool(v: bool) -> Self {
-        Self::from_u8(v as u8)
-    }
-
-    #[inline]
-    pub const fn from_i32(v: i32) -> Self {
-        let b = v.to_le_bytes();
-        let mut buf = [0u8; 16];
-        buf[0] = b[0];
-        buf[1] = b[1];
-        buf[2] = b[2];
-        buf[3] = b[3];
-        Self::Inline(buf)
-    }
-
-    #[inline]
-    pub const fn from_f32(v: f32) -> Self {
-        Self::from_i32(v.to_bits() as i32)
-    }
-
-    #[inline]
-    pub const fn as_inline(&self) -> Option<&[u8; 16]> {
-        match self {
-            Self::Inline(bytes) => Some(bytes),
-            Self::Heap(_) | Self::Identified { .. } => None,
-        }
-    }
-
-    #[inline]
-    pub const fn identity(&self) -> Option<SlotIdentity> {
-        match self {
-            Self::Identified { identity, .. } => Some(*identity),
-            Self::Inline(_) | Self::Heap(_) => None,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DerivedUndo {
@@ -167,8 +64,6 @@ pub enum Inverse<O: Occupant> {
         directory: Option<DirectoryRow>,
         seat: Option<SectionSeat>,
         tick: Option<u32>,
-        vehicle: Option<(O, u16)>,
-        passengers: Vec<O>,
     },
     Moved {
         at: O,
@@ -176,9 +71,10 @@ pub enum Inverse<O: Occupant> {
         from_seat: Option<SectionSeat>,
         to_seat: Option<SectionSeat>,
     },
-    Rode {
-        rider: O,
-        was: Option<(O, u16)>,
+    Rode(RideUndo<O>),
+    RideState {
+        vehicle: O,
+        was: Option<RideState>,
     },
     Ticking {
         o: O,
@@ -187,14 +83,14 @@ pub enum Inverse<O: Occupant> {
     Synced {
         at: O,
         slot: u8,
-        was: SlotSnapshot,
+        was: SyncedSnapshotValue,
         was_dirty: bool,
     },
     Derived {
         at: O,
         undo: DerivedUndo,
     },
-    Tracker(TrackerUndo),
+    Tracker(TrackerUndo<PlayerBody>),
     BodyTags {
         at: O,
         was: BodyUndoTags,
@@ -217,7 +113,8 @@ impl<O: Occupant> Inverse<O> {
             Self::Spawned { .. }
             | Self::Removed { .. }
             | Self::Moved { .. }
-            | Self::Rode { .. }
+            | Self::Rode(_)
+            | Self::RideState { .. }
             | Self::Ticking { .. }
             | Self::Derived { .. }
             | Self::Tracker(_)
@@ -247,6 +144,7 @@ pub enum CommitOutcome {
 pub struct AbortedScope<O: Occupant> {
     pub frame: ScopeFrame,
     pub reversed: Vec<Inverse<O>>,
+    pub released_pin: Option<LevelPin>,
 }
 
 struct TagCaptureScratch<O> {
@@ -273,7 +171,8 @@ impl<O> TagCaptureScratch<O> {
 }
 
 pub struct LevelJournal<O: Occupant> {
-    level: LevelKey,
+    level: LevelLifetime,
+    pin: Option<LevelPin>,
     inverse: Vec<Inverse<O>>,
     scopes: Vec<ScopeFrame>,
     active_sets: Vec<Option<FxHashSet<CaptureKey<O>>>>,
@@ -283,9 +182,10 @@ pub struct LevelJournal<O: Occupant> {
 }
 
 impl<O: Occupant> LevelJournal<O> {
-    pub fn new(level: LevelKey) -> Self {
+    pub fn new(level: LevelLifetime) -> Self {
         Self {
             level,
+            pin: None,
             inverse: Vec::new(),
             scopes: Vec::new(),
             active_sets: Vec::new(),
@@ -296,8 +196,28 @@ impl<O: Occupant> LevelJournal<O> {
     }
 
     #[inline]
-    pub const fn level(&self) -> LevelKey {
+    pub const fn lifetime(&self) -> LevelLifetime {
         self.level
+    }
+
+    #[inline]
+    pub const fn instance(&self) -> LevelInstance {
+        self.level.instance
+    }
+
+    #[inline]
+    pub const fn level(&self) -> LevelKey {
+        self.level.key
+    }
+
+    #[inline]
+    pub fn held_pin(&self) -> Option<&LevelPin> {
+        self.pin.as_ref()
+    }
+
+    #[inline]
+    pub fn is_pinned(&self) -> bool {
+        self.pin.is_some()
     }
 
     #[inline]
@@ -355,7 +275,37 @@ impl<O: Occupant> LevelJournal<O> {
         departures_mark: DepartureMark,
         removals_start: usize,
     ) -> usize {
+        self.begin_scope_with_pin(notices_start, departures_mark, removals_start, None)
+    }
+
+    pub fn begin_scope_pinned(
+        &mut self,
+        notices_start: usize,
+        departures_mark: DepartureMark,
+        removals_start: usize,
+        pin: LevelPin,
+    ) -> usize {
+        self.begin_scope_with_pin(notices_start, departures_mark, removals_start, Some(pin))
+    }
+
+    pub fn begin_scope_with_pin(
+        &mut self,
+        notices_start: usize,
+        departures_mark: DepartureMark,
+        removals_start: usize,
+        pin: Option<LevelPin>,
+    ) -> usize {
         self.flush_pending_tag_undo();
+        if let Some(pin) = pin {
+            assert_eq!(
+                pin.lifetime(),
+                self.level,
+                "journal pin must match exact level lifetime"
+            );
+            if self.pin.is_none() {
+                self.pin = Some(pin);
+            }
+        }
         let frame = ScopeFrame {
             inverse_start: self.inverse.len(),
             notices_start,
@@ -397,7 +347,13 @@ impl<O: Occupant> LevelJournal<O> {
         }
     }
 
-    pub fn record_synced(&mut self, at: O, slot: u8, was: SlotSnapshot, was_dirty: bool) -> bool {
+    pub fn record_synced(
+        &mut self,
+        at: O,
+        slot: u8,
+        was: SyncedSnapshotValue,
+        was_dirty: bool,
+    ) -> bool {
         self.flush_pending_tag_undo();
         let Some(scope_idx) = self.scopes.len().checked_sub(1) else {
             return false;
@@ -421,7 +377,15 @@ impl<O: Occupant> LevelJournal<O> {
         self.push_inverse(Inverse::Derived { at, undo });
     }
 
-    pub fn record_tracker(&mut self, undo: TrackerUndo) {
+    pub fn record_rode(&mut self, undo: RideUndo<O>) {
+        self.push_inverse(Inverse::Rode(undo));
+    }
+
+    pub fn record_ride_state(&mut self, vehicle: O, was: Option<RideState>) {
+        self.push_inverse(Inverse::RideState { vehicle, was });
+    }
+
+    pub fn record_tracker(&mut self, undo: TrackerUndo<PlayerBody>) {
         self.push_inverse(Inverse::Tracker(undo));
     }
 
@@ -456,6 +420,11 @@ impl<O: Occupant> LevelJournal<O> {
     }
 
     pub fn commit_scope(&mut self) -> Option<CommitOutcome> {
+        let (outcome, _released_pin) = self.commit_scope_keep_pin()?;
+        Some(outcome)
+    }
+
+    pub(super) fn commit_scope_keep_pin(&mut self) -> Option<(CommitOutcome, Option<LevelPin>)> {
         self.flush_pending_tag_undo();
         let child = self.scopes.pop()?;
         if let Some(mut set) = self.active_sets.pop().flatten() {
@@ -465,10 +434,11 @@ impl<O: Occupant> LevelJournal<O> {
         if self.scopes.is_empty() {
             self.inverse.clear();
             let track_outputs = std::mem::take(&mut self.track_outputs);
-            return Some(CommitOutcome::Root { track_outputs });
+            let released_pin = self.pin.take();
+            return Some((CommitOutcome::Root { track_outputs }, released_pin));
         }
         if child.capture_count == 0 {
-            return Some(CommitOutcome::Nested);
+            return Some((CommitOutcome::Nested, None));
         }
         let parent_idx = self.scopes.len() - 1;
         let parent_start = self.scopes[parent_idx].inverse_start;
@@ -484,7 +454,7 @@ impl<O: Occupant> LevelJournal<O> {
                 self.inverse.push(record);
             }
         }
-        Some(CommitOutcome::Nested)
+        Some((CommitOutcome::Nested, None))
     }
 
     pub fn abort_scope(&mut self) -> Option<AbortedScope<O>> {
@@ -496,7 +466,12 @@ impl<O: Occupant> LevelJournal<O> {
         }
         self.track_outputs.truncate(frame.track_output_start);
         let reversed: Vec<Inverse<O>> = self.inverse.drain(frame.inverse_start..).rev().collect();
-        Some(AbortedScope { frame, reversed })
+        let released_pin = self.scopes.is_empty().then(|| self.pin.take()).flatten();
+        Some(AbortedScope {
+            frame,
+            reversed,
+            released_pin,
+        })
     }
 
     pub(super) fn prepare_tag_slot(&mut self, at: O) -> Option<TagUndoSlot<'_>> {
@@ -560,10 +535,35 @@ impl<O: Occupant> LevelJournal<O> {
     }
 }
 
+impl<O: Occupant> SyncedJournalSink<O> for LevelJournal<O> {
+    fn is_open(&self) -> bool {
+        LevelJournal::is_open(self)
+    }
+
+    fn already_captured(&mut self, occupant: O, slot: u8) -> bool {
+        self.is_captured_in_current(CaptureKey::Synced { at: occupant, slot })
+    }
+
+    fn record_undo(&mut self, entry: SyncedUndoEntry<O>) {
+        self.record_synced(entry.occupant, entry.slot, entry.was, entry.was_dirty);
+    }
+}
+
+impl<O: Occupant> TrackerScopeSink<PlayerBody> for LevelJournal<O> {
+    fn record_tracker_undo(&mut self, undo: TrackerUndo<PlayerBody>) {
+        self.record_tracker(undo);
+    }
+
+    fn push_track_output(&mut self, output: TrackOutput) {
+        LevelJournal::push_track_output(self, output);
+    }
+}
+
 impl<O: Occupant> fmt::Debug for LevelJournal<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LevelJournal")
             .field("level", &self.level)
+            .field("pinned", &self.pin.is_some())
             .field("depth", &self.scopes.len())
             .field("inverse_len", &self.inverse.len())
             .field("track_outputs_len", &self.track_outputs.len())

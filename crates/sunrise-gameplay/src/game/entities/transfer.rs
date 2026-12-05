@@ -1,12 +1,12 @@
 use super::actors::ActorRef;
 use std::{collections::VecDeque, marker::PhantomData};
 use sunrise_core::{
-    LevelKey,
     geometry::Vec3,
     java_hash_set::JavaHashSet,
     nbt::{Compound, JavaString},
 };
 use sunrise_gameplay::teleport_transition::{Pose, Transition, absolute_pitch};
+use sunrise_sim::store::level_lifetime::{LevelLifetime, LevelPin};
 
 /// Why an actor asked to change level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -18,11 +18,11 @@ pub(in crate::game) enum TransferCause {
     Respawn,
 }
 
-/// A request raised inside a turn; it stages and admits nothing until the outer boundary drains it.
+/// A request raised inside a turn targeting an exact destination storage lifetime.
 #[derive(Clone, Copy)]
 pub(in crate::game) struct TransferIntent {
     pub(in crate::game) root: ActorRef,
-    pub(in crate::game) to: LevelKey,
+    pub(in crate::game) to: LevelLifetime,
     pub(in crate::game) at: Transition,
     pub(in crate::game) cause: TransferCause,
 }
@@ -36,6 +36,7 @@ pub(in crate::game) enum TransferVetoResult {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in crate::game) enum TransferRefusal {
     StaleRoot,
+    LevelRetired,
     Vetoed,
     Canceled,
     UuidOccupied,
@@ -56,7 +57,7 @@ impl OpenScopes {
     }
 }
 
-/// Proof that every veto has fired; it holds no `Host`, so admission and commit cannot call back.
+/// Proof that every veto has fired; it holds no callback host, so admission and commit cannot reenter.
 pub(in crate::game) struct AdmissionScope<'a> {
     _callback_free: PhantomData<&'a mut ()>,
 }
@@ -112,7 +113,7 @@ impl RelativePose {
     }
 }
 
-/// Vanilla `Entity.restoreFrom` on the tag set: the source's traversal order loaded into a fresh 16-bucket set, never a clone.
+/// Vanilla `Entity.restoreFrom` on the tag set: source traversal order loaded into a fresh 16-bucket set.
 pub(in crate::game) fn rebuild_tags_for_restore_from(
     src: &JavaHashSet<JavaString>,
 ) -> JavaHashSet<JavaString> {
@@ -121,7 +122,7 @@ pub(in crate::game) fn rebuild_tags_for_restore_from(
     fresh
 }
 
-/// One entity's `saveWithoutId` payload and rebuilt tag set, taken only from the post-veto state.
+/// One entity's `saveWithoutId` payload and rebuilt tag set, taken only from post-veto state.
 pub(in crate::game) struct TransferredState {
     saved: Compound,
     tags: JavaHashSet<JavaString>,
@@ -219,6 +220,73 @@ impl<P, T> TransferPlan<P, T> {
     }
 }
 
+/// One revalidated node ready for infallible commit, carrying its post-veto capture and reservation.
+pub(in crate::game) struct AdmittedNode<T, R> {
+    pub(in crate::game) plan_index: u16,
+    pub(in crate::game) actor: ActorRef,
+    pub(in crate::game) parent: Option<u16>,
+    pub(in crate::game) seat: u16,
+    pub(in crate::game) transition: Transition,
+    pub(in crate::game) relative_pose: Option<RelativePose>,
+    pub(in crate::game) state: Option<TransferredState>,
+    pub(in crate::game) reservation: R,
+    pub(in crate::game) kind: NodeKind<T>,
+}
+
+/// Owned post-veto admission holding exact level pins, captures and reservations; consumed by `commit`.
+pub(in crate::game) struct AdmittedTransfer<T, R> {
+    from: LevelPin,
+    to: LevelPin,
+    nodes: Vec<AdmittedNode<T, R>>,
+    excluded: Vec<(u16, TransferRefusal)>,
+}
+
+impl<T, R> AdmittedTransfer<T, R> {
+    pub(in crate::game) fn new(
+        _scope: &AdmissionScope<'_>,
+        from: LevelPin,
+        to: LevelPin,
+        nodes: Vec<AdmittedNode<T, R>>,
+        excluded: Vec<(u16, TransferRefusal)>,
+    ) -> Self {
+        Self {
+            from,
+            to,
+            nodes,
+            excluded,
+        }
+    }
+
+    #[allow(clippy::wrong_self_convention)]
+    pub(in crate::game) fn from_pin(&self) -> &LevelPin {
+        &self.from
+    }
+
+    pub(in crate::game) fn to_pin(&self) -> &LevelPin {
+        &self.to
+    }
+
+    pub(in crate::game) fn nodes(&self) -> &[AdmittedNode<T, R>] {
+        &self.nodes
+    }
+
+    pub(in crate::game) fn excluded(&self) -> &[(u16, TransferRefusal)] {
+        &self.excluded
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub(in crate::game) fn into_parts(
+        self,
+    ) -> (
+        LevelPin,
+        LevelPin,
+        Vec<AdmittedNode<T, R>>,
+        Vec<(u16, TransferRefusal)>,
+    ) {
+        (self.from, self.to, self.nodes, self.excluded)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) enum TransferOutcome {
     Dropped {
@@ -233,71 +301,139 @@ pub(in crate::game) enum TransferOutcome {
     },
 }
 
-/// The five steps of one transfer; the boundary calls them in this order and never from inside a scope.
-pub(in crate::game) trait TransferSteps {
-    type Pin;
-    type Transit;
-    type Admission;
-    type Committed;
-
-    fn open_scopes(&self) -> OpenScopes;
-
-    /// Resolves the root exactly and walks its tree; `None` drops a stale root. No effects, no captured state.
-    fn stage(&mut self, intent: &TransferIntent) -> Option<TransferPlan<Self::Pin, Self::Transit>>;
-
-    /// Fires every veto with no borrows; a refused descendant is excluded in `plan`, a refused root returns `Vetoed`.
-    fn veto(
-        &mut self,
-        plan: &mut TransferPlan<Self::Pin, Self::Transit>,
-        boundary: &mut TransferBoundary,
-    ) -> TransferVetoResult;
-
-    /// Revalidates, captures post-veto state, reserves and constructs; after `Ok` nothing can refuse.
-    fn admit(
-        &mut self,
-        scope: &AdmissionScope<'_>,
-        plan: &mut TransferPlan<Self::Pin, Self::Transit>,
-    ) -> Result<Self::Admission, TransferRefusal>;
-
-    fn commit(
-        &mut self,
-        scope: &AdmissionScope<'_>,
-        plan: TransferPlan<Self::Pin, Self::Transit>,
-        admission: Self::Admission,
-    ) -> Self::Committed;
-
-    /// Transit packets, notices and departures; intents it raises wait for the next drain.
-    fn publish(&mut self, committed: Self::Committed, boundary: &mut TransferBoundary);
-
-    /// A refused or dropped plan: the source stays untouched and the pins and reservations release.
-    fn release(&mut self, plan: TransferPlan<Self::Pin, Self::Transit>, why: TransferRefusal);
+/// Queue handle for intents raised during veto or publication; writes strictly to `next_drain`.
+pub(in crate::game) struct PublishQueue<'a> {
+    next_drain: &'a mut VecDeque<TransferIntent>,
 }
 
-/// The outermost turn's queue of transfer intents.
-#[derive(Default)]
-pub(in crate::game) struct TransferBoundary {
-    pending: VecDeque<TransferIntent>,
-}
-
-impl TransferBoundary {
-    /// Appends an intent; a pending intent for the same root is replaced in place, as the last teleport of a tick wins.
+impl PublishQueue<'_> {
     pub(in crate::game) fn raise(&mut self, intent: TransferIntent) {
-        match self.pending.iter_mut().find(|p| p.root == intent.root) {
-            Some(slot) => *slot = intent,
-            None => self.pending.push_back(intent),
-        }
-    }
-
-    pub(in crate::game) fn is_empty(&self) -> bool {
-        self.pending.is_empty()
+        push_intent(self.next_drain, intent);
     }
 
     pub(in crate::game) fn len(&self) -> usize {
-        self.pending.len()
+        self.next_drain.len()
     }
 
-    /// Drains every intent, including those raised by vetoes and publication, once no scope is open.
-    pub(in crate::game) fn drain_at_outer_boundary<S: TransferSteps>(
+    pub(in crate::game) fn is_empty(&self) -> bool {
+        self.next_drain.is_empty()
+    }
+}
+
+/// Callback-free host over only the pinned source and destination edits; never implements veto or publish.
+pub(in crate::game) trait TransferCommitHost {
+    type Transit;
+    type Reservation;
+    type Committed;
+
+    /// Revalidates exact pins, captures post-veto state, and reserves destination entries in `AdmittedTransfer`.
+    #[allow(clippy::type_complexity)]
+    fn admit(
+        &mut self,
+        scope: &AdmissionScope<'_>,
+        plan: TransferPlan<LevelPin, Self::Transit>,
+    ) -> Result<
+        AdmittedTransfer<Self::Transit, Self::Reservation>,
+        (TransferPlan<LevelPin, Self::Transit>, TransferRefusal),
+    >;
+
+    /// Consumes `AdmittedTransfer` by value; infallible and callback-free.
+    fn commit(
+        &mut self,
+        scope: &AdmissionScope<'_>,
+        admitted: AdmittedTransfer<Self::Transit, Self::Reservation>,
+    ) -> Self::Committed;
+}
+
+/// Executes admission and commit inside one callback-free scope with no intervening callbacks.
+#[allow(clippy::type_complexity)]
+pub(in crate::game) fn admit_and_commit<H: TransferCommitHost>(
+    host: &mut H,
+    plan: TransferPlan<LevelPin, H::Transit>,
+) -> Result<H::Committed, (TransferPlan<LevelPin, H::Transit>, TransferRefusal)> {
+    let scope = AdmissionScope::open();
+    let admitted = host.admit(&scope, plan)?;
+    Ok(host.commit(&scope, admitted))
+}
+
+/// Outer turn host: stages, runs vetoes, lends a callback-free commit host, and publishes.
+pub(in crate::game) trait TransferOuterSteps {
+    type Transit;
+    type Reservation;
+    type Committed;
+    type CommitHost<'h>: TransferCommitHost<
+            Transit = Self::Transit,
+            Reservation = Self::Reservation,
+            Committed = Self::Committed,
+        >
+    where
+        Self: 'h;
+
+    fn open_scopes(&self) -> OpenScopes;
+
+    /// Resolves the root exactly and pins both exact level lifetimes; `None` drops a stale root or retired level.
+    fn stage(&mut self, intent: &TransferIntent) -> Option<TransferPlan<LevelPin, Self::Transit>>;
+
+    /// Fires every veto with no borrows; intents raised here wait for the next drain pass.
+    fn veto(
+        &mut self,
+        plan: &mut TransferPlan<LevelPin, Self::Transit>,
+        queue: &mut PublishQueue<'_>,
+    ) -> TransferVetoResult;
+
+    /// Lends a callback-free commit host holding only the pinned source and destination edits.
+    fn commit_host(&mut self, from: LevelLifetime, to: LevelLifetime) -> Self::CommitHost<'_>;
+
+    /// Transit packets, notices and departures; intents raised here go strictly to `next_drain`.
+    fn publish(&mut self, committed: Self::Committed, queue: &mut PublishQueue<'_>);
+
+    /// A refused plan: source stays untouched and pins release.
+    fn release(&mut self, plan: TransferPlan<LevelPin, Self::Transit>, why: TransferRefusal);
+}
+
+fn push_intent(queue: &mut VecDeque<TransferIntent>, intent: TransferIntent) {
+    match queue.iter_mut().find(|p| p.root == intent.root) {
+        Some(slot) => *slot = intent,
+        None => queue.push_back(intent),
+    }
+}
+
+/// The outermost turn's split transfer queue: `current_drain` runs now, `next_drain` waits for the next pass.
+#[derive(Default)]
+pub(in crate::game) struct TransferBoundary {
+    current_drain: VecDeque<TransferIntent>,
+    next_drain: VecDeque<TransferIntent>,
+}
+
+impl TransferBoundary {
+    /// Appends an intent for the current drain; a pending intent for the same root is replaced in place.
+    pub(in crate::game) fn raise(&mut self, intent: TransferIntent) {
+        push_intent(&mut self.current_drain, intent);
+    }
+
+    /// Appends an intent strictly for the next drain pass.
+    pub(in crate::game) fn raise_for_next_drain(&mut self, intent: TransferIntent) {
+        push_intent(&mut self.next_drain, intent);
+    }
+
+    pub(in crate::game) fn is_empty(&self) -> bool {
+        self.current_drain.is_empty() && self.next_drain.is_empty()
+    }
+
+    pub(in crate::game) fn len(&self) -> usize {
+        self.current_drain.len() + self.next_drain.len()
+    }
+
+    pub(in crate::game) fn current_len(&self) -> usize {
+        self.current_drain.len()
+    }
+
+    pub(in crate::game) fn next_len(&self) -> usize {
+        self.next_drain.len()
+    }
+
+    /// Drains only the pending batch once no scope is open; intents raised during veto or publish wait in `next_drain`.
+    pub(in crate::game) fn drain_at_outer_boundary<S: TransferOuterSteps>(
         &mut self,
         steps: &mut S,
     ) -> Vec<TransferOutcome> {
@@ -305,14 +441,18 @@ impl TransferBoundary {
             steps.open_scopes().is_closed(),
             "transfers drain only with no ActorScope or Edit open"
         );
+        let mut active = std::mem::take(&mut self.next_drain);
+        for intent in self.current_drain.drain(..) {
+            push_intent(&mut active, intent);
+        }
         let mut outcomes = Vec::new();
-        while let Some(intent) = self.pending.pop_front() {
+        while let Some(intent) = active.pop_front() {
             outcomes.push(self.drain_one(intent, steps));
         }
         outcomes
     }
 
-    fn drain_one<S: TransferSteps>(
+    fn drain_one<S: TransferOuterSteps>(
         &mut self,
         intent: TransferIntent,
         steps: &mut S,
@@ -321,25 +461,35 @@ impl TransferBoundary {
         let Some(mut plan) = steps.stage(&intent) else {
             return TransferOutcome::Dropped { root };
         };
-        if steps.veto(&mut plan, self) == TransferVetoResult::Vetoed {
-            steps.release(plan, TransferRefusal::Vetoed);
-            return TransferOutcome::Refused {
-                root,
-                why: TransferRefusal::Vetoed,
+        {
+            let mut queue = PublishQueue {
+                next_drain: &mut self.next_drain,
             };
+            if steps.veto(&mut plan, &mut queue) == TransferVetoResult::Vetoed {
+                steps.release(plan, TransferRefusal::Vetoed);
+                return TransferOutcome::Refused {
+                    root,
+                    why: TransferRefusal::Vetoed,
+                };
+            }
         }
-        let committed = {
-            let scope = AdmissionScope::open();
-            let admission = match steps.admit(&scope, &mut plan) {
-                Ok(admission) => admission,
-                Err(why) => {
-                    steps.release(plan, why);
-                    return TransferOutcome::Refused { root, why };
-                }
-            };
-            steps.commit(&scope, plan, admission)
+        let from = plan.from.lifetime();
+        let to = plan.to.lifetime();
+        let result = {
+            let mut host = steps.commit_host(from, to);
+            admit_and_commit(&mut host, plan)
         };
-        steps.publish(committed, self);
+        let committed = match result {
+            Ok(committed) => committed,
+            Err((plan, why)) => {
+                steps.release(plan, why);
+                return TransferOutcome::Refused { root, why };
+            }
+        };
+        let mut queue = PublishQueue {
+            next_drain: &mut self.next_drain,
+        };
+        steps.publish(committed, &mut queue);
         TransferOutcome::Completed { root }
     }
 }

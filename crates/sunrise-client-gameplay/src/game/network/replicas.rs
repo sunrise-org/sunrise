@@ -1,85 +1,16 @@
 use mod_api::{EntityId, ReplicaSerial};
-use sunrise_sim::{fast_hash::FxHashMap, store::key::EntityKey};
+use std::fmt;
+use sunrise_sim::{
+    fast_hash::FxHashMap,
+    lan::view_transition::{InvalidTransition, RoleBinding, ViewEpoch, ViewRole, ViewTransition},
+    store::key::EntityKey,
+};
 
 /// An exact client replica: one wire id held by one replica, never a later one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ReplicaId {
     pub wire: EntityId,
     pub serial: ReplicaSerial,
-}
-
-/// The open view a registry is bound to: the own level or one of the viewed levels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum ViewRole {
-    Active,
-    Viewed(u8),
-}
-
-/// A set of view roles; the own level and up to 31 viewed ones.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct RoleSet(u32);
-
-impl RoleSet {
-    pub const EMPTY: Self = Self(0);
-
-    const fn bit(role: ViewRole) -> u32 {
-        match role {
-            ViewRole::Active => 1,
-            ViewRole::Viewed(slot) => {
-                assert!(slot < 31);
-                1 << (slot as u32 + 1)
-            }
-        }
-    }
-
-    pub const fn of(roles: &[ViewRole]) -> Self {
-        let mut bits = 0;
-        let mut i = 0;
-        while i < roles.len() {
-            bits |= Self::bit(roles[i]);
-            i += 1;
-        }
-        Self(bits)
-    }
-
-    pub const fn contains(self, role: ViewRole) -> bool {
-        self.0 & Self::bit(role) != 0
-    }
-
-    pub const fn with(self, role: ViewRole) -> Self {
-        Self(self.0 | Self::bit(role))
-    }
-
-    pub const fn intersect(self, other: Self) -> Self {
-        Self(self.0 & other.0)
-    }
-
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-}
-
-/// The one tagged transition both sides derive scope from: retirement here, resend scope on the server.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ViewTransition {
-    Swap { a: ViewRole, b: ViewRole },
-    Reset,
-    ReplaceSingle(ViewRole),
-}
-
-impl ViewTransition {
-    /// The roles whose registries retire and rebuild; `open` bounds a `Reset`, and any other open view is kept.
-    pub const fn rebuilt_roles(self, open: RoleSet) -> RoleSet {
-        match self {
-            Self::Swap { a, b } => RoleSet::of(&[a, b]).intersect(open),
-            Self::Reset => open,
-            Self::ReplaceSingle(role) => RoleSet::of(&[role]).intersect(open),
-        }
-    }
-
-    pub const fn retires(self, role: ViewRole, open: RoleSet) -> bool {
-        self.rebuilt_roles(open).contains(role)
-    }
 }
 
 /// The session counter of replica serials; it outlives every registry.
@@ -107,25 +38,61 @@ impl ReplicaSerials {
     }
 }
 
+/// Why a registry refused a transition; a refusal leaves the registry untouched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransitionRefused {
+    Invalid(InvalidTransition),
+    /// The incoming binding of this registry's role is not later than the one it holds.
+    Stale {
+        role: ViewRole,
+        held: ViewEpoch,
+        incoming: ViewEpoch,
+    },
+}
+
+impl fmt::Display for TransitionRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(invalid) => fmt::Display::fmt(invalid, f),
+            Self::Stale {
+                role,
+                held,
+                incoming,
+            } => write!(
+                f,
+                "view role {role:?} holds epoch {} and cannot rebind to epoch {}",
+                held.get(),
+                incoming.get()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TransitionRefused {}
+
 /// The identity half of one view role's replica registry: wire id to exact replica.
 #[derive(Debug)]
 pub struct ReplicaRegistry {
-    role: ViewRole,
+    binding: RoleBinding,
     by_wire: FxHashMap<EntityId, (EntityKey, ReplicaSerial)>,
     local: Option<(EntityKey, ReplicaSerial)>,
 }
 
 impl ReplicaRegistry {
-    pub fn new(role: ViewRole) -> Self {
+    pub fn new(binding: RoleBinding) -> Self {
         Self {
-            role,
+            binding,
             by_wire: FxHashMap::default(),
             local: None,
         }
     }
 
+    pub const fn binding(&self) -> RoleBinding {
+        self.binding
+    }
+
     pub const fn role(&self) -> ViewRole {
-        self.role
+        self.binding.role
     }
 
     /// The exact handle of whatever replica holds `wire` now.
@@ -185,13 +152,24 @@ impl ReplicaRegistry {
         self.local = None;
     }
 
-    /// Retires everything when this registry's role is rebuilt by `transition`; any other registry is untouched.
-    pub fn apply(&mut self, transition: ViewTransition, open: RoleSet) -> bool {
-        let retires = transition.retires(self.role, open);
-        if retires {
-            self.retire_all();
+    /// Retires and rebinds when `transition` rebuilds this registry's role; any other registry is untouched.
+    pub fn apply(&mut self, transition: &ViewTransition) -> Result<bool, TransitionRefused> {
+        transition.validate().map_err(TransitionRefused::Invalid)?;
+        if !transition.retires(self.binding.role) {
+            return Ok(false);
         }
-        retires
+        if let Some(incoming) = transition.binding_for(self.binding.role) {
+            if incoming.epoch <= self.binding.epoch {
+                return Err(TransitionRefused::Stale {
+                    role: self.binding.role,
+                    held: self.binding.epoch,
+                    incoming: incoming.epoch,
+                });
+            }
+            self.binding = incoming;
+        }
+        self.retire_all();
+        Ok(true)
     }
 
     pub fn len(&self) -> usize {

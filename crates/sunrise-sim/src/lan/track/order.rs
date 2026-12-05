@@ -206,7 +206,7 @@ impl<V> TrackerMap<V> {
             self.shift_keys(pos, None);
             old
         };
-        if self.n > self.min_n && self.size < self.max_fill / 4 && self.n > 16 {
+        if self.n > self.min_n && self.size < self.max_fill / 4 && self.n > DEFAULT_INITIAL_SIZE {
             self.rehash_returning_old_key(self.n / 2);
         }
         old
@@ -261,7 +261,9 @@ impl<V> TrackerMap<V> {
 
     pub fn remove_journaled(&mut self, key: u32) -> Option<TrackerMapUndo<V>> {
         let pos = self.find_slot(key)?;
-        let will_shrink = self.n > self.min_n && (self.size - 1) < self.max_fill / 4 && self.n > 16;
+        let will_shrink = self.n > self.min_n
+            && (self.size - 1) < self.max_fill / 4
+            && self.n > DEFAULT_INITIAL_SIZE;
         if will_shrink {
             let backup = RehashBackup {
                 old_key: self.key.clone(),

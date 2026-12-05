@@ -90,9 +90,9 @@ nonzero_token!(
 );
 
 impl EntityId {
-    /// The id for a Java `int` read off the wire; `None` for zero or a negative value.
-    pub fn from_wire(wire: i32) -> Option<Self> {
-        u32::try_from(wire).ok().and_then(Self::new)
+    /// The id for a Java `int` read off the wire, keeping all 32 bits; `None` only for zero.
+    pub const fn from_wire(wire: i32) -> Option<Self> {
+        Self::new(wire as u32)
     }
 
     /// The id as the Java `int` the wire carries.

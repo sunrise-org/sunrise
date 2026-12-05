@@ -7,14 +7,65 @@ pub use sunrise_level::chunk::block_entity::Uuid;
 
 pub type OccPath = SmallVec<[u16; 4]>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegionFolder {
+    Terrain,
+    Entities,
+    Poi,
+}
+
+/// Logical record key: one chunk record of one region folder, never the whole region file.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SaveFile {
     Region {
         dimension: Box<str>,
+        folder: RegionFolder,
+        chunk_x: i32,
+        chunk_z: i32,
+    },
+    Player(Uuid),
+    Data(Box<str>),
+}
+
+/// The file I/O serializes on; many logical records of a region share one.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PhysicalSaveFile {
+    Region {
+        dimension: Box<str>,
+        folder: RegionFolder,
         region: [i32; 2],
     },
     Player(Uuid),
     Data(Box<str>),
+}
+
+impl SaveFile {
+    pub fn physical_file(&self) -> PhysicalSaveFile {
+        match self {
+            Self::Region {
+                dimension,
+                folder,
+                chunk_x,
+                chunk_z,
+            } => PhysicalSaveFile::Region {
+                dimension: dimension.clone(),
+                folder: *folder,
+                region: [chunk_x >> 5, chunk_z >> 5],
+            },
+            Self::Player(uuid) => PhysicalSaveFile::Player(*uuid),
+            Self::Data(name) => PhysicalSaveFile::Data(name.clone()),
+        }
+    }
+
+    /// The region header slot of this chunk record, `None` for a whole-file record.
+    pub fn region_slot(&self) -> Option<usize> {
+        match self {
+            Self::Region {
+                chunk_x, chunk_z, ..
+            } => Some(((*chunk_x & 31) + (*chunk_z & 31) * 32) as usize),
+            Self::Player(_) | Self::Data(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -63,6 +114,7 @@ pub struct PreservedPath(pub PathBuf);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Location {
+    /// The header slot is the owning intent target's `region_slot()`.
     Region {
         raw_entry: u32,
         timestamp: u32,
@@ -214,6 +266,52 @@ pub enum DecideRefusal {
     AlreadyDecided,
     TargetMismatch,
     Superseded { last_decided_seq: u64 },
+    NotPrepared,
+}
+
+/// A validated decision whose `Decided` entry is not yet durable; it changes no ownership, fence or cleanup state.
+#[derive(Debug)]
+#[must_use = "append and force `entry()`, then `forced()`, or abort it"]
+pub struct PreparedDecision {
+    id: CommitId,
+    outcome: Decision,
+}
+
+impl PreparedDecision {
+    pub const fn id(&self) -> CommitId {
+        self.id
+    }
+
+    pub const fn outcome(&self) -> &Decision {
+        &self.outcome
+    }
+
+    /// The `Decided` entry to append and force to the ownership log.
+    pub fn entry(&self) -> LogEntry {
+        LogEntry::Decided {
+            id: self.id,
+            outcome: self.outcome.clone(),
+        }
+    }
+
+    /// Call only after `entry()` is durable in the log.
+    pub fn forced(self) -> ForcedDecision {
+        ForcedDecision(self)
+    }
+}
+
+/// A decision whose log entry is durable; the only input that advances lineage, fences and cleanup.
+#[derive(Debug)]
+pub struct ForcedDecision(PreparedDecision);
+
+impl ForcedDecision {
+    pub const fn id(&self) -> CommitId {
+        self.0.id
+    }
+
+    pub const fn outcome(&self) -> &Decision {
+        &self.0.outcome
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -242,6 +340,7 @@ struct FileEntry {
 struct OpenIntent {
     intent: PublishIntent,
     decision: Option<Decision>,
+    pending: Option<Decision>,
 }
 
 /// Pure per-file publication state: fences, decided sequence, open intents and their pinned generations.
@@ -321,6 +420,7 @@ impl OwnershipState {
             OpenIntent {
                 intent,
                 decision: None,
+                pending: None,
             },
         );
         Ok(())
@@ -351,6 +451,7 @@ impl OwnershipState {
             OpenIntent {
                 intent,
                 decision: None,
+                pending: None,
             },
         );
         self.advance_fence(id);
@@ -408,19 +509,15 @@ impl OwnershipState {
         })
     }
 
-    pub fn decide(
-        &mut self,
-        id: CommitId,
-        decision: Decision,
-    ) -> Result<PublishIntent, DecideRefusal> {
+    fn validate_decision(&self, id: CommitId, decision: &Decision) -> Result<(), DecideRefusal> {
         let open = self.intents.get(&id).ok_or(DecideRefusal::UnknownCommit)?;
         if open.decision.is_some() {
             return Err(DecideRefusal::AlreadyDecided);
         }
-        let target = open.intent.target.clone();
-        match &decision {
+        let target = &open.intent.target;
+        match decision {
             Decision::Durable(done) => {
-                if *done != target {
+                if done != target {
                     return Err(DecideRefusal::TargetMismatch);
                 }
                 if let Some(last_decided_seq) = self.last_decided_seq(&target.file)
@@ -435,8 +532,50 @@ impl OwnershipState {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Validates a decision and marks it awaiting its log force; fence, cleanup and sequence stay untouched.
+    pub fn prepare_decision(
+        &mut self,
+        id: CommitId,
+        outcome: Decision,
+    ) -> Result<PreparedDecision, DecideRefusal> {
+        self.validate_decision(id, &outcome)?;
+        let open = self
+            .intents
+            .get_mut(&id)
+            .ok_or(DecideRefusal::UnknownCommit)?;
+        open.pending = Some(outcome.clone());
+        Ok(PreparedDecision { id, outcome })
+    }
+
+    /// A failed log force: the intent stays fenced and undecided, and this decision can no longer be forced.
+    pub fn abort_decision(&mut self, prepared: PreparedDecision) {
+        if let Some(open) = self.intents.get_mut(&prepared.id)
+            && open.pending.as_ref() == Some(&prepared.outcome)
+        {
+            open.pending = None;
+        }
+    }
+
+    /// Applies a decision already durable in the log: advances the sequence and releases the fence.
+    pub(super) fn commit_decision(
+        &mut self,
+        id: CommitId,
+        decision: Decision,
+    ) -> Result<PublishIntent, DecideRefusal> {
+        self.validate_decision(id, &decision)?;
+        let file = self
+            .intents
+            .get(&id)
+            .ok_or(DecideRefusal::UnknownCommit)?
+            .intent
+            .target
+            .file
+            .clone();
         if let Decision::Durable(done) = &decision {
-            let entry = self.files.entry(target.file.clone()).or_default();
+            let entry = self.files.entry(file).or_default();
             entry.last_decided_seq = Some(done.seq);
         }
         let open = self
@@ -444,9 +583,26 @@ impl OwnershipState {
             .get_mut(&id)
             .ok_or(DecideRefusal::UnknownCommit)?;
         open.decision = Some(decision);
+        open.pending = None;
         let intent = open.intent.clone();
         self.advance_fence(id);
         Ok(intent)
+    }
+
+    /// Commits only a decision that was prepared and not aborted or replaced since.
+    pub(super) fn commit_forced(
+        &mut self,
+        forced: ForcedDecision,
+    ) -> Result<PublishIntent, DecideRefusal> {
+        let PreparedDecision { id, outcome } = forced.0;
+        let open = self.intents.get(&id).ok_or(DecideRefusal::UnknownCommit)?;
+        if open.decision.is_some() {
+            return Err(DecideRefusal::AlreadyDecided);
+        }
+        if open.pending.as_ref() != Some(&outcome) {
+            return Err(DecideRefusal::NotPrepared);
+        }
+        self.commit_decision(id, outcome)
     }
 
     /// Pinned `.prev`/`.next`/`.tmp`/`install` files and old sectors may go only after `Decided`.
@@ -655,6 +811,19 @@ impl OwnershipAuthority {
 
     pub fn mark_uncertain(&mut self, id: CommitId) -> bool {
         self.publications.mark_uncertain(id)
+    }
+
+    /// Step one of a decision: nothing changes until `apply_forced_decision` receives the forced entry.
+    pub fn prepare_decision(
+        &mut self,
+        id: CommitId,
+        outcome: Decision,
+    ) -> Result<PreparedDecision, DecideRefusal> {
+        self.publications.prepare_decision(id, outcome)
+    }
+
+    pub fn abort_decision(&mut self, prepared: PreparedDecision) {
+        self.publications.abort_decision(prepared);
     }
 
     pub fn reconcile_order(&self) -> Vec<CommitId> {

@@ -44,10 +44,10 @@ pub enum ReceiveError {
     ValueMismatch(u8),
 }
 
-/// Vanilla `assignValues` hooks: `on_assign` per entry in packet order, then `on_batch_end` once.
-pub trait ReceiveCallbacks {
-    fn on_assign(&mut self, index: u8);
-    fn on_batch_end(&mut self);
+/// Vanilla `assignValues` hooks: `on_assign` per entry in packet order with access to the just-written target, then `on_batch_end` once.
+pub trait ReceiveCallbacks<T: SyncedReceiveTarget + ?Sized> {
+    fn on_assign(&mut self, target: &mut T, index: u8);
+    fn on_batch_end(&mut self, target: &mut T);
 }
 
 /// The replica a packet writes into; the layout answers for the index and serializer.
@@ -94,7 +94,7 @@ pub fn apply_entity_data<R, C>(
 ) -> Result<(), ReceiveError>
 where
     R: SyncedReceiveTarget + ?Sized,
-    C: ReceiveCallbacks + ?Sized,
+    C: ReceiveCallbacks<R> + ?Sized,
 {
     for entry in entries {
         let index = entry.index;
@@ -111,9 +111,9 @@ where
         if !target.assign_wire(index, entry.value) {
             return Err(ReceiveError::ValueMismatch(index));
         }
-        callbacks.on_assign(index);
+        callbacks.on_assign(target, index);
     }
-    callbacks.on_batch_end();
+    callbacks.on_batch_end(target);
     Ok(())
 }
 

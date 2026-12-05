@@ -1,85 +1,251 @@
+use super::super::base::{
+    BASE_SLOT_AIR_SUPPLY, BASE_SLOT_CUSTOM_NAME, BASE_SLOT_CUSTOM_NAME_VISIBLE,
+    BASE_SLOT_NO_GRAVITY, BASE_SLOT_POSE, BASE_SLOT_SHARED_FLAGS, BASE_SLOT_SILENT,
+    BASE_SLOT_TICKS_FROZEN, EntityPose, SYNCED_BIT_CUSTOM_NAME_VISIBLE, SYNCED_BIT_NO_GRAVITY,
+    SYNCED_BIT_SILENT, SyncedBase,
+};
 use super::super::classes_generated::ClassId;
+use super::super::cold::ColdBase;
 use super::super::key::Occupant;
-use super::identity::{IdentityAssign, IdentitySlotValue, SlotIdentity};
+use super::identity::{
+    IdentifiedSlotMut, IdentifiedSlotRef, IdentityAssign, IdentitySlotValue, SlotIdentity,
+};
+use super::receive::SyncedWireValue;
 use super::types::{
-    Accessor, Ancestor, Changed, Class, ForcedAccessor, Identified, IdentityAccessor, SlotValue,
+    Accessor, Ancestor, Changed, Class, ForcedAccessor, Identified, IdentityAccessor,
+    SlotItemStack, SlotParticle, SlotParticles, SlotValue,
 };
 use core::marker::PhantomData;
-use std::any::Any;
-use std::fmt;
 use std::mem;
+use sunrise_protocol::entity_data::Value;
 
-/// A type-erased before-image that writes itself back into the slot it was taken from.
-pub struct SyncedValueSnapshot {
-    restore: Box<dyn FnOnce(&mut dyn Any) + Send>,
+/// Canonical synced-slot before-image stored directly in `Inverse::Synced`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SyncedSnapshotValue {
+    Plain(SyncedWireValue),
+    Identified {
+        value: SyncedWireValue,
+        identity: SlotIdentity,
+    },
+    IdentifiedParticles {
+        value: SlotParticles,
+        identity: SlotIdentity,
+    },
 }
 
-impl SyncedValueSnapshot {
-    pub fn of_value<T: SlotValue>(was: T) -> Self {
-        Self {
-            restore: Box::new(move |slot: &mut dyn Any| {
-                *slot
-                    .downcast_mut::<T>()
-                    .expect("snapshot restored into a slot of another type") = was;
-            }),
+impl SyncedSnapshotValue {
+    pub fn of_plain<T: SlotValue>(value: T) -> Self {
+        Self::Plain(value.into_wire())
+    }
+
+    pub fn of_identified<T: IdentitySlotValue>(value: T, identity: SlotIdentity) -> Self {
+        value.into_snapshot(identity)
+    }
+
+    pub const fn identity(&self) -> Option<SlotIdentity> {
+        match self {
+            Self::Plain(_) => None,
+            Self::Identified { identity, .. } | Self::IdentifiedParticles { identity, .. } => {
+                Some(*identity)
+            }
         }
     }
 
-    pub fn of_identified<T: IdentitySlotValue>(was: T, identity: SlotIdentity) -> Self {
-        Self {
-            restore: Box::new(move |slot: &mut dyn Any| {
-                slot.downcast_mut::<Identified<T>>()
-                    .expect("snapshot restored into a slot of another type")
-                    .restore(was, identity);
-            }),
+    pub const fn as_plain(&self) -> Option<&SyncedWireValue> {
+        match self {
+            Self::Plain(value) => Some(value),
+            Self::Identified { .. } | Self::IdentifiedParticles { .. } => None,
         }
     }
 
-    pub fn restore_into(self, slot: &mut dyn Any) {
-        (self.restore)(slot);
+    pub fn to_wire(&self) -> SyncedWireValue {
+        match self {
+            Self::Plain(value) | Self::Identified { value, .. } => value.clone(),
+            Self::IdentifiedParticles { value, .. } => value.to_wire(),
+        }
     }
 }
 
-impl fmt::Debug for SyncedValueSnapshot {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("SyncedValueSnapshot")
+/// Projects one packed base or cold slot (`0..8`) into its canonical wire value.
+pub fn read_base_slot(
+    base: &SyncedBase,
+    cold: Option<&ColdBase>,
+    index: u8,
+) -> Option<SyncedWireValue> {
+    match index {
+        BASE_SLOT_SHARED_FLAGS => Some(Value::Byte(base.shared_flags as i8)),
+        BASE_SLOT_AIR_SUPPLY => Some(Value::Int(base.air)),
+        BASE_SLOT_CUSTOM_NAME => Some(Value::OptText(cold.and_then(|c| c.custom_name().cloned()))),
+        BASE_SLOT_CUSTOM_NAME_VISIBLE => Some(Value::Bool(base.custom_name_visible())),
+        BASE_SLOT_SILENT => Some(Value::Bool(base.silent())),
+        BASE_SLOT_NO_GRAVITY => Some(Value::Bool(base.no_gravity())),
+        BASE_SLOT_POSE => Some(Value::Id(base.pose.id())),
+        BASE_SLOT_TICKS_FROZEN => Some(Value::Int(base.ticks_frozen)),
+        _ => None,
     }
+}
+
+/// Writes one packed base or cold slot (`0..8`), returning the previous value by move/copy.
+pub fn write_base_slot(
+    base: &mut SyncedBase,
+    cold: Option<&mut ColdBase>,
+    index: u8,
+    value: SyncedWireValue,
+) -> Option<SyncedWireValue> {
+    match (index, value) {
+        (BASE_SLOT_SHARED_FLAGS, Value::Byte(next)) => {
+            let prev = mem::replace(&mut base.shared_flags, next as u8);
+            Some(Value::Byte(prev as i8))
+        }
+        (BASE_SLOT_AIR_SUPPLY, Value::Int(next)) => {
+            Some(Value::Int(mem::replace(&mut base.air, next)))
+        }
+        (BASE_SLOT_CUSTOM_NAME, Value::OptText(next)) => {
+            let cold = cold?;
+            let prev = cold.set_custom_name_raw(next.map(Box::new));
+            Some(Value::OptText(prev.map(|b| *b)))
+        }
+        (BASE_SLOT_CUSTOM_NAME_VISIBLE, Value::Bool(next)) => {
+            let prev = base.custom_name_visible();
+            base.set_bit_raw(SYNCED_BIT_CUSTOM_NAME_VISIBLE, next);
+            Some(Value::Bool(prev))
+        }
+        (BASE_SLOT_SILENT, Value::Bool(next)) => {
+            let prev = base.silent();
+            base.set_bit_raw(SYNCED_BIT_SILENT, next);
+            Some(Value::Bool(prev))
+        }
+        (BASE_SLOT_NO_GRAVITY, Value::Bool(next)) => {
+            let prev = base.no_gravity();
+            base.set_bit_raw(SYNCED_BIT_NO_GRAVITY, next);
+            Some(Value::Bool(prev))
+        }
+        (BASE_SLOT_POSE, Value::Id(next)) => {
+            let prev = mem::replace(&mut base.pose, EntityPose::from_id(next));
+            Some(Value::Id(prev.id()))
+        }
+        (BASE_SLOT_TICKS_FROZEN, Value::Int(next)) => {
+            Some(Value::Int(mem::replace(&mut base.ticks_frozen, next)))
+        }
+        _ => None,
+    }
+}
+
+/// Reads an unpacked plain class slot as its canonical wire value.
+pub fn read_plain_slot<T: SlotValue>(slot: &T) -> SyncedWireValue {
+    slot.to_wire()
+}
+
+/// Writes an unpacked plain class slot from a wire value, returning the previous value uncloned.
+pub fn write_plain_slot<T: SlotValue>(
+    slot: &mut T,
+    value: SyncedWireValue,
+) -> Option<SyncedWireValue> {
+    let decoded = T::from_wire(value)?;
+    Some(mem::replace(slot, decoded).into_wire())
+}
+
+/// Restores an identity slot snapshot without running effects or dirtying.
+pub fn restore_identified_slot(target: IdentifiedSlotMut<'_>, was: SyncedSnapshotValue) {
+    match (target, was) {
+        (
+            IdentifiedSlotMut::ItemStack(held),
+            SyncedSnapshotValue::Identified { value, identity },
+        ) => {
+            let decoded = SlotItemStack::from_wire(value)
+                .expect("snapshot wire value must match SlotItemStack");
+            held.restore(decoded, identity);
+        }
+        (
+            IdentifiedSlotMut::Particle(held),
+            SyncedSnapshotValue::Identified { value, identity },
+        ) => {
+            let decoded = SlotParticle::from_wire(value)
+                .expect("snapshot wire value must match SlotParticle");
+            held.restore(decoded, identity);
+        }
+        (
+            IdentifiedSlotMut::Particles(held),
+            SyncedSnapshotValue::Identified { value, identity },
+        ) => {
+            let decoded = SlotParticles::from_wire(value)
+                .expect("snapshot wire value must match SlotParticles");
+            held.restore(decoded, identity);
+        }
+        (
+            IdentifiedSlotMut::Particles(held),
+            SyncedSnapshotValue::IdentifiedParticles { value, identity },
+        ) => {
+            held.restore(value, identity);
+        }
+        _ => panic!("synced snapshot variant does not match identity slot type"),
+    }
+}
+
+/// Abort path: restores a slot's value, identity and dirty flag with no equality check or effects.
+pub fn restore_synced_slot<O: Occupant>(
+    host: &mut dyn SyncedHost<O>,
+    occupant: O,
+    slot: u8,
+    was: SyncedSnapshotValue,
+    was_dirty: bool,
+) {
+    match was {
+        SyncedSnapshotValue::Plain(value) => {
+            host.write_plain(occupant, slot, value)
+                .unwrap_or_else(|| missing_slot(slot));
+        }
+        other @ (SyncedSnapshotValue::Identified { .. }
+        | SyncedSnapshotValue::IdentifiedParticles { .. }) => {
+            let target = host
+                .identified_slot_mut(occupant, slot)
+                .unwrap_or_else(|| missing_slot(slot));
+            restore_identified_slot(target, other);
+        }
+    }
+    host.set_dirty(occupant, slot, was_dirty);
 }
 
 /// One `Inverse::Synced` record: the slot's value, identity and dirt before the scope's first write.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SyncedUndoEntry<O: Occupant> {
     pub occupant: O,
     pub slot: u8,
     pub was_dirty: bool,
-    pub was: SyncedValueSnapshot,
+    pub was: SyncedSnapshotValue,
 }
 
 impl<O: Occupant> SyncedUndoEntry<O> {
     /// Abort: no equality check, no effect, no dirty marking.
     pub fn undo(self, host: &mut dyn SyncedHost<O>) {
-        let slot = host
-            .slot_mut(self.occupant, self.slot)
-            .unwrap_or_else(|| missing_slot(self.slot));
-        self.was.restore_into(slot);
-        host.set_dirty(self.occupant, self.slot, self.was_dirty);
+        restore_synced_slot(host, self.occupant, self.slot, self.was, self.was_dirty);
     }
 }
 
-/// What the level journal gives the writer; implemented on the journal by the store.
+/// What the level journal gives the writer; implemented on `LevelJournal` by the store.
 pub trait SyncedJournalSink<O: Occupant> {
     fn is_open(&self) -> bool;
-    fn already_captured(&self, occupant: O, slot: u8) -> bool;
+    fn already_captured(&mut self, occupant: O, slot: u8) -> bool;
     fn record_undo(&mut self, entry: SyncedUndoEntry<O>);
 }
 
-/// Object-safe slot storage; slot indices are unique per concrete kind, so `(occupant, index)` names one slot.
+/// Object-safe typed slot projection over packed base, cold fields and unpacked class slots.
 pub trait SyncedHost<O: Occupant> {
     /// `Some(true)` iff the occupant's kind lineage contains `class`; `None` when the occupant is gone.
     fn has_class(&self, occupant: O, class: ClassId) -> Option<bool>;
-    /// The slot as its stored type: `T`, or `Identified<T>` for an identity slot.
-    fn slot(&self, occupant: O, index: u8) -> Option<&dyn Any>;
-    fn slot_mut(&mut self, occupant: O, index: u8) -> Option<&mut dyn Any>;
+    /// Projects a plain slot (`EqRule::Equals`) by value without requiring an addressable `T`.
+    fn read_plain(&self, occupant: O, index: u8) -> Option<SyncedWireValue>;
+    /// Writes a plain slot by value, returning the previous wire value by move/copy.
+    fn write_plain(
+        &mut self,
+        occupant: O,
+        index: u8,
+        value: SyncedWireValue,
+    ) -> Option<SyncedWireValue>;
+    /// Borrows an unpacked identity slot (`EqRule::Identity`) from class storage.
+    fn identified_slot(&self, occupant: O, index: u8) -> Option<IdentifiedSlotRef<'_>>;
+    /// Mutably borrows an unpacked identity slot (`EqRule::Identity`) from class storage.
+    fn identified_slot_mut(&mut self, occupant: O, index: u8) -> Option<IdentifiedSlotMut<'_>>;
     fn is_dirty(&self, occupant: O, index: u8) -> bool;
     fn set_dirty(&mut self, occupant: O, index: u8, dirty: bool);
     fn journal(&mut self) -> Option<&mut dyn SyncedJournalSink<O>>;
@@ -91,19 +257,9 @@ fn missing_slot(index: u8) -> ! {
     panic!("synced slot {index} is missing or holds another type")
 }
 
-pub fn slot_ref<O: Occupant, T: SlotValue>(host: &dyn SyncedHost<O>, at: O, index: u8) -> &T {
-    host.slot(at, index)
-        .and_then(|s| s.downcast_ref::<T>())
-        .unwrap_or_else(|| missing_slot(index))
-}
-
-pub fn slot_mut<O: Occupant, T: SlotValue>(
-    host: &mut dyn SyncedHost<O>,
-    at: O,
-    index: u8,
-) -> &mut T {
-    host.slot_mut(at, index)
-        .and_then(|s| s.downcast_mut::<T>())
+pub fn slot_value<O: Occupant, T: SlotValue>(host: &dyn SyncedHost<O>, at: O, index: u8) -> T {
+    host.read_plain(at, index)
+        .and_then(T::from_wire)
         .unwrap_or_else(|| missing_slot(index))
 }
 
@@ -112,8 +268,8 @@ pub fn identified_ref<O: Occupant, T: IdentitySlotValue>(
     at: O,
     index: u8,
 ) -> &Identified<T> {
-    host.slot(at, index)
-        .and_then(|s| s.downcast_ref::<Identified<T>>())
+    host.identified_slot(at, index)
+        .and_then(T::from_slot_ref)
         .unwrap_or_else(|| missing_slot(index))
 }
 
@@ -122,8 +278,8 @@ pub fn identified_mut<O: Occupant, T: IdentitySlotValue>(
     at: O,
     index: u8,
 ) -> &mut Identified<T> {
-    host.slot_mut(at, index)
-        .and_then(|s| s.downcast_mut::<Identified<T>>())
+    host.identified_slot_mut(at, index)
+        .and_then(T::from_slot_mut)
         .unwrap_or_else(|| missing_slot(index))
 }
 
@@ -164,8 +320,12 @@ pub struct ViewMut<'a, O: Occupant, C: Class> {
 }
 
 impl<O: Occupant, C: Class> ViewMut<'_, O, C> {
-    pub fn get<T: SlotValue, D: Ancestor<C>>(&self, a: Accessor<T, D>) -> &T {
-        slot_ref::<O, T>(&*self.host, self.at, a.index())
+    pub fn get<T: SlotValue, D: Ancestor<C>>(&self, a: Accessor<T, D>) -> T {
+        slot_value::<O, T>(&*self.host, self.at, a.index())
+    }
+
+    pub fn get_forced<T: SlotValue, D: Ancestor<C>>(&self, a: ForcedAccessor<T, D>) -> T {
+        slot_value::<O, T>(&*self.host, self.at, a.index())
     }
 
     /// Vanilla `set(a, v)`: `Unchanged` when `v` equals the current value by Java `equals`.
@@ -198,11 +358,7 @@ impl<O: Occupant, C: Class> ViewMut<'_, O, C> {
         let capture = self.begin_capture(index);
         let replaced = identified_mut::<O, T>(&mut *self.host, self.at, index).replace_with(m);
         if let (Some(was_dirty), Some((value, identity))) = (capture, replaced) {
-            self.record(
-                index,
-                was_dirty,
-                SyncedValueSnapshot::of_identified(value, identity),
-            );
+            self.record(index, was_dirty, value.into_snapshot(identity));
         }
         self.finish(index);
         Changed::Changed
@@ -217,20 +373,26 @@ impl<O: Occupant, C: Class> ViewMut<'_, O, C> {
         let index = a.index();
         if let Some(was_dirty) = self.begin_capture(index) {
             let held = identified_ref::<O, T>(&*self.host, self.at, index);
-            let was = SyncedValueSnapshot::of_identified(held.value().clone(), held.identity());
+            let was = held.value().to_snapshot(held.identity());
             self.record(index, was_dirty, was);
         }
         f(identified_mut::<O, T>(&mut *self.host, self.at, index).value_mut())
     }
 
     fn write<T: SlotValue>(&mut self, index: u8, value: T, forced: bool) -> Changed {
-        if !forced && T::java_eq(&value, slot_ref::<O, T>(&*self.host, self.at, index)) {
-            return Changed::Unchanged;
+        if !forced {
+            let current = slot_value::<O, T>(&*self.host, self.at, index);
+            if T::java_eq(&value, &current) {
+                return Changed::Unchanged;
+            }
         }
         let capture = self.begin_capture(index);
-        let old = mem::replace(slot_mut::<O, T>(&mut *self.host, self.at, index), value);
+        let old = self
+            .host
+            .write_plain(self.at, index, value.into_wire())
+            .unwrap_or_else(|| missing_slot(index));
         if let Some(was_dirty) = capture {
-            self.record(index, was_dirty, SyncedValueSnapshot::of_value(old));
+            self.record(index, was_dirty, SyncedSnapshotValue::Plain(old));
         }
         self.finish(index);
         Changed::Changed
@@ -244,7 +406,7 @@ impl<O: Occupant, C: Class> ViewMut<'_, O, C> {
         (journal.is_open() && !journal.already_captured(at, index)).then_some(was_dirty)
     }
 
-    fn record(&mut self, index: u8, was_dirty: bool, was: SyncedValueSnapshot) {
+    fn record(&mut self, index: u8, was_dirty: bool, was: SyncedSnapshotValue) {
         let at = self.at;
         let journal = self
             .host

@@ -1,12 +1,23 @@
-use super::replicas::{ReplicaRegistry, ViewRole};
-use mod_api::EntityTypeKey;
+use super::replicas::{ReplicaId, ReplicaRegistry};
+use mod_api::{__private::entity_types as vt, EntityId, EntityTypeKey};
 use sunrise_sim::{
     fast_hash::FxHashMap,
+    lan::view_transition::ViewRole,
     store::{
+        classes_generated::kind_spec,
+        entity_store::{FamilyBody, StoreView},
         key::EntityKey,
+        occupant::ClientOccupant,
         riding_authority::{BodyAvailability, ControlFacts, Membership, MoveFacts, TickFacts},
     },
 };
+
+/// How a replica key proves admission in `ReplicaRegistry`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ReplicaWitness {
+    Exact(ReplicaId),
+    Wire(EntityId),
+}
 
 /// Everything the resolvers ask of one replica, fed by packets so it exists before a motion body does.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,14 +64,16 @@ impl EndpointFact {
 
 /// The per-replica facts behind `ReplicaFacts`; the registry's identity half holds none of them.
 pub trait ReplicaFactSource {
+    /// The registry witness proving `key` is admitted; `None` when unadmitted.
+    fn witness(&self, key: EntityKey) -> Option<ReplicaWitness>;
     /// `None` for a key no replica holds now.
     fn endpoint(&self, key: EntityKey) -> Option<EndpointFact>;
 }
 
-/// A packet-fed table of endpoint facts keyed by replica storage key.
+/// A packet-fed table of endpoint facts keyed by replica storage key and bound to a registry witness.
 #[derive(Default)]
 pub struct EndpointFactTable {
-    by_key: FxHashMap<EntityKey, EndpointFact>,
+    by_key: FxHashMap<EntityKey, (ReplicaWitness, EndpointFact)>,
 }
 
 impl EndpointFactTable {
@@ -68,16 +81,34 @@ impl EndpointFactTable {
         Self::default()
     }
 
-    pub fn insert(&mut self, key: EntityKey, fact: EndpointFact) -> Option<EndpointFact> {
-        self.by_key.insert(key, fact)
+    pub fn insert(
+        &mut self,
+        replica: ReplicaId,
+        key: EntityKey,
+        fact: EndpointFact,
+    ) -> Option<EndpointFact> {
+        self.by_key
+            .insert(key, (ReplicaWitness::Exact(replica), fact))
+            .map(|(_, prev)| prev)
+    }
+
+    pub fn insert_wire(
+        &mut self,
+        wire: EntityId,
+        key: EntityKey,
+        fact: EndpointFact,
+    ) -> Option<EndpointFact> {
+        self.by_key
+            .insert(key, (ReplicaWitness::Wire(wire), fact))
+            .map(|(_, prev)| prev)
     }
 
     pub fn remove(&mut self, key: EntityKey) -> Option<EndpointFact> {
-        self.by_key.remove(&key)
+        self.by_key.remove(&key).map(|(_, prev)| prev)
     }
 
     pub fn get_mut(&mut self, key: EntityKey) -> Option<&mut EndpointFact> {
-        self.by_key.get_mut(&key)
+        self.by_key.get_mut(&key).map(|(_, fact)| fact)
     }
 
     pub fn len(&self) -> usize {
@@ -90,12 +121,65 @@ impl EndpointFactTable {
 }
 
 impl ReplicaFactSource for EndpointFactTable {
+    fn witness(&self, key: EntityKey) -> Option<ReplicaWitness> {
+        self.by_key.get(&key).map(|&(witness, _)| witness)
+    }
+
     fn endpoint(&self, key: EntityKey) -> Option<EndpointFact> {
-        self.by_key.get(&key).copied()
+        self.by_key.get(&key).map(|&(_, fact)| fact)
     }
 }
 
-/// The client's facts over one view role's registry; every answer is for the one replica asked about.
+/// Reads replica facts directly from a client `StoreView` (`EntityBase` + `FamilyBody`).
+pub struct ClientStoreFactSource<'a> {
+    store: StoreView<'a, ClientOccupant>,
+}
+
+impl<'a> ClientStoreFactSource<'a> {
+    pub const fn new(store: StoreView<'a, ClientOccupant>) -> Self {
+        Self { store }
+    }
+}
+
+impl ReplicaFactSource for ClientStoreFactSource<'_> {
+    fn witness(&self, key: EntityKey) -> Option<ReplicaWitness> {
+        self.store
+            .base(key)
+            .map(|base| ReplicaWitness::Wire(base.id))
+    }
+
+    fn endpoint(&self, key: EntityKey) -> Option<EndpointFact> {
+        let base = self.store.base(key)?;
+        let spec = kind_spec(base.kind);
+        let body = self.store.body(key);
+        let membership = if base.is_removed() {
+            Membership::Gone
+        } else if self.store.is_ticking(ClientOccupant(key)) {
+            Membership::Ticking
+        } else {
+            Membership::Listed
+        };
+        Some(EndpointFact {
+            kind: base.kind,
+            is_player: base.kind == vt::PLAYER,
+            is_mob: spec.is_some_and(|s| s.traits.is_mob),
+            saddled: false,
+            no_ai: body.is_some_and(FamilyBody::no_ai),
+            dead_or_dying: body.is_some_and(FamilyBody::is_dead_or_dying),
+            can_control_vehicle: true,
+            holding_carrot_on_a_stick: false,
+            holding_warped_fungus_on_a_stick: false,
+            wearing_body_armor: false,
+            on_still_timeout: false,
+            membership,
+            body: BodyAvailability::Body,
+            removed: base.is_removed(),
+            frozen: false,
+        })
+    }
+}
+
+/// The client's facts over one view role's registry; unadmitted keys always read as gone and removed.
 pub struct ReplicaFacts<'a> {
     reg: &'a ReplicaRegistry,
     local: Option<EntityKey>,
@@ -111,7 +195,29 @@ impl<'a> ReplicaFacts<'a> {
         }
     }
 
+    fn check_admitted(&self, o: EntityKey, witness: ReplicaWitness) -> bool {
+        match witness {
+            ReplicaWitness::Exact(replica) => self.reg.resolve_exact(replica) == Some(o),
+            ReplicaWitness::Wire(wire) => {
+                self.reg
+                    .mint_by_wire(wire)
+                    .and_then(|replica| self.reg.resolve_exact(replica))
+                    == Some(o)
+            }
+        }
+    }
+
+    pub fn is_admitted(&self, o: EntityKey) -> bool {
+        self.source
+            .witness(o)
+            .is_some_and(|witness| self.check_admitted(o, witness))
+    }
+
     fn fact(&self, o: EntityKey) -> Option<EndpointFact> {
+        let witness = self.source.witness(o)?;
+        if !self.check_admitted(o, witness) {
+            return None;
+        }
         self.source.endpoint(o)
     }
 
@@ -123,7 +229,7 @@ impl<'a> ReplicaFacts<'a> {
 impl ControlFacts<EntityKey> for ReplicaFacts<'_> {
     fn kind(&self, o: EntityKey) -> EntityTypeKey {
         self.fact(o)
-            .expect("kind is asked only about a replica the registry holds")
+            .expect("kind is asked only about a replica admitted in the registry")
             .kind
     }
 
@@ -132,7 +238,7 @@ impl ControlFacts<EntityKey> for ReplicaFacts<'_> {
     }
 
     fn is_local_player(&self, o: EntityKey) -> bool {
-        self.local == Some(o)
+        self.local == Some(o) && self.is_admitted(o)
     }
 
     fn is_mob(&self, o: EntityKey) -> bool {

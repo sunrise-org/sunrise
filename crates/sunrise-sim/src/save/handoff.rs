@@ -1,8 +1,8 @@
 use super::ownership::{
-    AssignmentToken, DecideRefusal, Decision, HandoffGen, HandoffPhase, HandoffRecord,
-    HeldOccurrence, IntentRefusal, LineageState, LogEntry, MissingRemap, Obligations,
-    OccurrenceRef, OwnershipAuthority, PublishIntent, Receipt, RetireRefusal, Retirement, SaveFile,
-    TreeState, Uuid,
+    AssignmentToken, DecideRefusal, Decision, ForcedDecision, HandoffGen, HandoffPhase,
+    HandoffRecord, HeldOccurrence, IntentRefusal, LineageState, LogEntry, MissingRemap,
+    Obligations, OccurrenceRef, OwnershipAuthority, PublishIntent, Receipt, RetireRefusal,
+    Retirement, SaveFile, TreeState, Uuid,
 };
 use smallvec::SmallVec;
 use std::collections::BTreeMap;
@@ -158,12 +158,7 @@ fn check_hold(trees: &TreeState, held: &HeldOccurrence) -> Result<(), HoldRefusa
             active: record.active,
         });
     }
-    if *file == record.dest
-        && matches!(
-            record.phase,
-            HandoffPhase::Retired | HandoffPhase::Cancelled
-        )
-    {
+    if *file == record.dest && record.phase == HandoffPhase::Cancelled {
         return Err(HoldRefusal::Closed);
     }
     Ok(())
@@ -429,7 +424,7 @@ impl<'a> HandoffTracker<'a> {
                 .insert(old, LineageState::Stale { handoff });
         }
         let state = match record.phase {
-            HandoffPhase::Received(_) => LineageState::Durable { handoff },
+            HandoffPhase::Received(_) | HandoffPhase::Retired => LineageState::Durable { handoff },
             _ => LineageState::Pending {
                 handoff,
                 assign: held.assign,
@@ -440,7 +435,7 @@ impl<'a> HandoffTracker<'a> {
         Ok(())
     }
 
-    /// The tree effects of a `Decided(Durable)` intent: retirements, then holds, then receipts.
+    /// The tree effects of a `Decided(Durable)` intent: retirements, then holds, then receipts; a rejected receipt's landed copy becomes `Stale`.
     pub fn apply_durable(&mut self, intent: &PublishIntent) -> DecidedEffects {
         let mut effects = DecidedEffects::default();
         for retire in &intent.retires {
@@ -458,7 +453,15 @@ impl<'a> HandoffTracker<'a> {
         for receipt in &intent.receives {
             match self.record_receipt(receipt.clone()) {
                 Ok(()) => effects.received.push(receipt.clone()),
-                Err(why) => effects.rejected_receipts.push((receipt.clone(), why)),
+                Err(why) => {
+                    self.trees
+                        .lineage
+                        .entry(receipt.dest_occurrence.clone())
+                        .or_insert(LineageState::Stale {
+                            handoff: receipt.handoff,
+                        });
+                    effects.rejected_receipts.push((receipt.clone(), why));
+                }
             }
         }
         effects
@@ -496,19 +499,6 @@ impl OwnershipAuthority {
         to: SaveFile,
     ) -> Result<(AssignmentToken, HandoffTransition), RetargetRefusal> {
         self.tracker().retarget(handoff, to)
-    }
-
-    pub fn record_receipt(&mut self, receipt: Receipt) -> Result<(), ReceiptRefusal> {
-        self.tracker().record_receipt(receipt)
-    }
-
-    pub fn try_retire(
-        &mut self,
-        handoff: HandoffGen,
-        assign: AssignmentToken,
-        superseded: &OccurrenceRef,
-    ) -> Result<(), RetirementRefusal> {
-        self.tracker().try_retire(handoff, assign, superseded)
     }
 
     pub fn owner_of_occurrence(&self, occ: &OccurrenceRef) -> OccurrenceOwner {
@@ -580,19 +570,17 @@ impl OwnershipAuthority {
         Ok(())
     }
 
-    /// Records the decision; a durable one also advances the lineage in the same step.
-    pub fn decide(
+    /// The only path that advances lineage, releases the fence and authorizes cleanup; its `Decided` entry is already durable.
+    pub fn apply_forced_decision(
         &mut self,
-        id: super::ownership::CommitId,
-        outcome: Decision,
+        forced: ForcedDecision,
     ) -> Result<DecidedEffects, DecideRefusal> {
-        let intent = self.publications.decide(id, outcome.clone())?;
-        let effects = match outcome {
+        let outcome = forced.outcome().clone();
+        let intent = self.publications.commit_forced(forced)?;
+        Ok(match outcome {
             Decision::Durable(_) => self.tracker().apply_durable(&intent),
             Decision::RolledBack(_) => DecidedEffects::default(),
-        };
-        self.pending_log.push(LogEntry::Decided { id, outcome });
-        Ok(effects)
+        })
     }
 
     pub fn retire_commit(&mut self, id: super::ownership::CommitId) -> Result<(), RetireRefusal> {
@@ -611,7 +599,7 @@ impl OwnershipAuthority {
             LogEntry::Decided { id, outcome } => {
                 let intent = self
                     .publications
-                    .decide(*id, outcome.clone())
+                    .commit_decision(*id, outcome.clone())
                     .map_err(ReplayError::Decide)?;
                 if matches!(outcome, Decision::Durable(_)) {
                     let mut scratch = Vec::new();

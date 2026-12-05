@@ -16,7 +16,7 @@ pub fn fresh_entity_random() -> EntityRandom {
 }
 
 pub struct ColdBase {
-    pub tags: JavaHashSet<JavaString>,
+    tags: JavaHashSet<JavaString>,
     pub custom_name: Option<Box<CustomName>>,
     pub unknown_nbt: Vec<(String, Tag)>,
     pub retained: Vec<RetainedBranch<EntityId>>,
@@ -35,13 +35,51 @@ impl ColdBase {
     }
 
     pub fn with_random(random: EntityRandom) -> Self {
+        Self::with_random_and_tags(random, JavaHashSet::default())
+    }
+
+    pub fn with_tags(tags: JavaHashSet<JavaString>) -> Self {
+        Self::with_random_and_tags(fresh_entity_random(), tags)
+    }
+
+    pub fn with_random_and_tags(random: EntityRandom, tags: JavaHashSet<JavaString>) -> Self {
         Self {
-            tags: JavaHashSet::default(),
+            tags,
             custom_name: None,
             unknown_nbt: Vec::new(),
             retained: Vec::new(),
             random,
         }
+    }
+
+    /// Builds an unpublished cold body loading tags into a fresh 16-bucket set in NBT order.
+    pub fn load_fresh(nbt_order: impl IntoIterator<Item = JavaString>) -> Self {
+        let mut tags = JavaHashSet::default();
+        tags.extend(nbt_order);
+        Self::with_tags(tags)
+    }
+
+    pub fn tags(&self) -> &JavaHashSet<JavaString> {
+        &self.tags
+    }
+
+    /// Initializes tags on an unpublished body; live store entities have no `&mut ColdBase` borrow.
+    pub fn set_initial_tags(&mut self, tags: JavaHashSet<JavaString>) {
+        self.tags = tags;
+    }
+
+    /// Loads tags in NBT order into an unpublished body's tag set.
+    pub fn load_initial_tags(&mut self, nbt_order: impl IntoIterator<Item = JavaString>) {
+        self.tags.clear();
+        self.tags.extend(nbt_order);
+    }
+
+    pub(super) fn tags_mut_raw(&mut self) -> &mut JavaHashSet<JavaString> {
+        &mut self.tags
+    }
+
+    pub(super) fn restore_tags_raw(&mut self, tags: JavaHashSet<JavaString>) {
+        self.tags = tags;
     }
 
     pub fn custom_name(&self) -> Option<&CustomName> {

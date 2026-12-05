@@ -65,17 +65,48 @@ pub struct RideState {
 }
 
 impl RideState {
+    pub const fn new(pending_jump: Option<u8>) -> Self {
+        Self { pending_jump }
+    }
+
     pub const fn pending_jump(self) -> Option<u8> {
         self.pending_jump
     }
 }
 
-/// The exact inverse of one ride edit: the rider's previous vehicle and seat, and the latch an emptied vehicle dropped.
+/// The exact inverse of one ride edit: the rider's previous vehicle and seat, and any latch cleared by a controller change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RideUndo<O> {
     pub rider: O,
     pub was: Option<(O, u16)>,
     pub state: Option<RideState>,
+}
+
+impl<O> RideUndo<O> {
+    pub const fn was_state(&self) -> Option<RideState> {
+        self.state
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct UpSlot<O> {
+    owner: O,
+    vehicle: O,
+}
+
+#[derive(Clone, Debug)]
+struct DownSlot<O> {
+    owner: Option<O>,
+    passengers: Vec<O>,
+}
+
+impl<O> Default for DownSlot<O> {
+    fn default() -> Self {
+        Self {
+            owner: None,
+            passengers: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -93,11 +124,11 @@ impl<O> Default for Links<O> {
     }
 }
 
-/// Who rides whom in one level: ordered seats per vehicle, one vehicle per rider, no cycles.
+/// Who rides whom in one level: ordered seats per vehicle, one vehicle per rider, exact key generation checked.
 #[derive(Clone, Debug)]
 pub struct RidingGraph<O: RideAddress> {
-    up: Vec<Option<O>>,
-    down: Vec<Vec<O>>,
+    up: Vec<Option<UpSlot<O>>>,
+    down: Vec<DownSlot<O>>,
     other: FxHashMap<O, Links<O>>,
     state: FxHashMap<O, RideState>,
 }
@@ -120,7 +151,13 @@ impl<O: RideAddress> RidingGraph<O> {
 
     fn up_of(&self, o: O) -> Option<O> {
         match o.entity_slot() {
-            Some(slot) => self.up.get(slot as usize).copied().flatten(),
+            Some(slot) => self
+                .up
+                .get(slot as usize)
+                .copied()
+                .flatten()
+                .filter(|entry| entry.owner == o)
+                .map(|entry| entry.vehicle),
             None => self.other.get(&o).and_then(|links| links.vehicle),
         }
     }
@@ -130,7 +167,8 @@ impl<O: RideAddress> RidingGraph<O> {
             Some(slot) => self
                 .down
                 .get(slot as usize)
-                .map_or_else(no_passengers, Vec::as_slice),
+                .filter(|entry| entry.owner == Some(o))
+                .map_or_else(no_passengers, |entry| entry.passengers.as_slice()),
             None => self
                 .other
                 .get(&o)
@@ -142,13 +180,16 @@ impl<O: RideAddress> RidingGraph<O> {
         match o.entity_slot() {
             Some(slot) => {
                 let slot = slot as usize;
-                if vehicle.is_none() && slot >= self.up.len() {
-                    return;
+                if let Some(vehicle) = vehicle {
+                    if slot >= self.up.len() {
+                        self.up.resize(slot + 1, None);
+                    }
+                    self.up[slot] = Some(UpSlot { owner: o, vehicle });
+                } else if let Some(entry) = self.up.get_mut(slot)
+                    && entry.is_some_and(|u| u.owner == o)
+                {
+                    *entry = None;
                 }
-                if slot >= self.up.len() {
-                    self.up.resize(slot + 1, None);
-                }
-                self.up[slot] = vehicle;
             }
             None => {
                 if vehicle.is_none() && !self.other.contains_key(&o) {
@@ -165,22 +206,38 @@ impl<O: RideAddress> RidingGraph<O> {
             Some(slot) => {
                 let slot = slot as usize;
                 if slot >= self.down.len() {
-                    self.down.resize_with(slot + 1, Vec::new);
+                    self.down.resize_with(slot + 1, DownSlot::default);
                 }
-                &mut self.down[slot]
+                let entry = &mut self.down[slot];
+                if entry.owner != Some(o) {
+                    entry.passengers.clear();
+                    entry.owner = Some(o);
+                }
+                &mut entry.passengers
             }
             None => &mut self.other.entry(o).or_default().passengers,
         }
     }
 
     fn prune(&mut self, o: O) {
-        if o.entity_slot().is_none()
-            && self
-                .other
-                .get(&o)
-                .is_some_and(|links| links.vehicle.is_none() && links.passengers.is_empty())
-        {
-            self.other.remove(&o);
+        match o.entity_slot() {
+            Some(slot) => {
+                if let Some(entry) = self.down.get_mut(slot as usize)
+                    && entry.owner == Some(o)
+                    && entry.passengers.is_empty()
+                {
+                    entry.owner = None;
+                }
+            }
+            None => {
+                if self
+                    .other
+                    .get(&o)
+                    .is_some_and(|links| links.vehicle.is_none() && links.passengers.is_empty())
+                {
+                    self.other.remove(&o);
+                }
+            }
         }
     }
 
@@ -287,14 +344,19 @@ impl<O: RideAddress> RidingGraph<O> {
             seats.push(rider);
         }
         self.set_up(rider, Some(vehicle));
+        let state = if ahead {
+            self.state.remove(&vehicle)
+        } else {
+            None
+        };
         Ok(RideUndo {
             rider,
             was: None,
-            state: None,
+            state,
         })
     }
 
-    /// Vanilla `stopRiding`: `None` when `rider` rides nothing.
+    /// Vanilla `stopRiding`: `None` when `rider` rides nothing; clears pending jump latch when seat 0 leaves or vehicle empties.
     pub fn stop_riding(&mut self, rider: O) -> Option<RideUndo<O>> {
         let vehicle = self.up_of(rider)?;
         let seat = self.seat_of(rider);
@@ -304,7 +366,8 @@ impl<O: RideAddress> RidingGraph<O> {
         }
         self.set_up(rider, None);
         self.prune(vehicle);
-        let state = if self.down_of(vehicle).is_empty() {
+        let controller_changed = seat == Some(0) || self.down_of(vehicle).is_empty();
+        let state = if controller_changed {
             self.state.remove(&vehicle)
         } else {
             None
@@ -337,21 +400,43 @@ impl<O: RideAddress> RidingGraph<O> {
 
     /// Applies the inverse of one edit; a journal applies its entries newest first.
     pub fn undo(&mut self, undo: RideUndo<O>) {
+        let prev_vehicle = self.up_of(undo.rider);
         self.stop_riding(undo.rider);
-        let Some((vehicle, seat)) = undo.was else {
-            return;
-        };
-        let seats = self.passengers_mut(vehicle);
-        let at = usize::from(seat).min(seats.len());
-        seats.insert(at, undo.rider);
-        self.set_up(undo.rider, Some(vehicle));
-        if let Some(state) = undo.state {
-            self.state.insert(vehicle, state);
+        match undo.was {
+            Some((vehicle, seat)) => {
+                let seats = self.passengers_mut(vehicle);
+                let at = usize::from(seat).min(seats.len());
+                seats.insert(at, undo.rider);
+                self.set_up(undo.rider, Some(vehicle));
+                if let Some(state) = undo.state {
+                    self.state.insert(vehicle, state);
+                }
+            }
+            None => {
+                if let (Some(vehicle), Some(state)) = (prev_vehicle, undo.state) {
+                    self.state.insert(vehicle, state);
+                }
+            }
         }
     }
 
     pub fn ride_state(&self, vehicle: O) -> RideState {
         self.state.get(&vehicle).copied().unwrap_or_default()
+    }
+
+    pub fn ride_state_raw(&self, vehicle: O) -> Option<RideState> {
+        self.state.get(&vehicle).copied()
+    }
+
+    pub fn restore_ride_state(&mut self, vehicle: O, was: Option<RideState>) {
+        match was {
+            Some(state) => {
+                self.state.insert(vehicle, state);
+            }
+            None => {
+                self.state.remove(&vehicle);
+            }
+        }
     }
 
     /// Latches a jump power from an input turn; false for zero power or a vehicle with no rider.

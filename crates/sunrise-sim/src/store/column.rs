@@ -1,15 +1,21 @@
 use std::cmp::Ordering;
 
+use crate::lan::player_record::PlayerBody;
+
 use super::{
     barrier::{BarrierActive, StoreBarrier},
     key::{EntityKey, Occupant},
     occupant::{ClientOccupant, ServerOccupant},
+    riding::RideAddress,
 };
 
-pub trait OccupantKey: Occupant {
+const NOT_DENSE: u32 = u32::MAX;
+
+pub trait OccupantKey: Occupant + RideAddress {
     fn entity_key(self) -> Option<EntityKey>;
     fn from_entity_key(key: EntityKey) -> Self;
     fn as_server_occupant(self) -> Option<ServerOccupant>;
+    fn player_body(self) -> Option<PlayerBody>;
 }
 
 impl OccupantKey for EntityKey {
@@ -25,6 +31,11 @@ impl OccupantKey for EntityKey {
 
     #[inline]
     fn as_server_occupant(self) -> Option<ServerOccupant> {
+        None
+    }
+
+    #[inline]
+    fn player_body(self) -> Option<PlayerBody> {
         None
     }
 }
@@ -44,6 +55,11 @@ impl OccupantKey for ClientOccupant {
     fn as_server_occupant(self) -> Option<ServerOccupant> {
         None
     }
+
+    #[inline]
+    fn player_body(self) -> Option<PlayerBody> {
+        None
+    }
 }
 
 impl OccupantKey for ServerOccupant {
@@ -61,24 +77,31 @@ impl OccupantKey for ServerOccupant {
     fn as_server_occupant(self) -> Option<ServerOccupant> {
         Some(self)
     }
+
+    #[inline]
+    fn player_body(self) -> Option<PlayerBody> {
+        ServerOccupant::player(self)
+    }
 }
 
-#[derive(Clone, Debug)]
-enum SlotState<T> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SparseState {
     Vacant,
-    Occupied(T),
+    Occupied(u32),
     PendingFree,
 }
 
-#[derive(Clone, Debug)]
-struct Slot<T> {
+#[derive(Clone, Copy, Debug)]
+struct SparseSlot {
     r#gen: u32,
-    state: SlotState<T>,
+    state: SparseState,
 }
 
 #[derive(Clone, Debug)]
 pub struct Column<T> {
-    slots: Vec<Slot<T>>,
+    sparse: Vec<SparseSlot>,
+    values: Vec<T>,
+    dense_keys: Vec<EntityKey>,
     free_list: Vec<u32>,
     pending_free: Vec<u32>,
     len: usize,
@@ -93,7 +116,9 @@ impl<T> Default for Column<T> {
 impl<T> Column<T> {
     pub const fn new() -> Self {
         Self {
-            slots: Vec::new(),
+            sparse: Vec::new(),
+            values: Vec::new(),
+            dense_keys: Vec::new(),
             free_list: Vec::new(),
             pending_free: Vec::new(),
             len: 0,
@@ -102,7 +127,9 @@ impl<T> Column<T> {
 
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
-            slots: Vec::with_capacity(capacity),
+            sparse: Vec::with_capacity(capacity),
+            values: Vec::with_capacity(capacity),
+            dense_keys: Vec::with_capacity(capacity),
             free_list: Vec::new(),
             pending_free: Vec::new(),
             len: 0,
@@ -121,7 +148,7 @@ impl<T> Column<T> {
 
     #[inline]
     pub fn slot_count(&self) -> usize {
-        self.slots.len()
+        self.sparse.len()
     }
 
     #[inline]
@@ -129,98 +156,112 @@ impl<T> Column<T> {
         self.pending_free.len()
     }
 
+    #[inline]
+    pub fn values(&self) -> &[T] {
+        &self.values
+    }
+
+    #[inline]
+    pub fn values_mut(&mut self) -> &mut [T] {
+        &mut self.values
+    }
+
     pub fn alloc(&mut self, value: T) -> EntityKey {
+        let dense_idx = u32::try_from(self.values.len()).expect("Column dense index overflow");
         if let Some(slot_idx) = self.free_list.pop() {
-            let slot = &mut self.slots[slot_idx as usize];
-            debug_assert!(matches!(slot.state, SlotState::Vacant));
-            slot.state = SlotState::Occupied(value);
+            let slot = &mut self.sparse[slot_idx as usize];
+            debug_assert_eq!(slot.state, SparseState::Vacant);
+            let key = EntityKey::from_parts(slot_idx, slot.r#gen);
+            slot.state = SparseState::Occupied(dense_idx);
+            self.values.push(value);
+            self.dense_keys.push(key);
             self.len += 1;
-            return EntityKey::from_parts(slot_idx, slot.r#gen);
+            return key;
         }
-        let slot_idx = u32::try_from(self.slots.len()).expect("Column slot index overflow");
+        let slot_idx = u32::try_from(self.sparse.len()).expect("Column slot index overflow");
         let r#gen = 1;
-        self.slots.push(Slot {
+        let key = EntityKey::from_parts(slot_idx, r#gen);
+        self.sparse.push(SparseSlot {
             r#gen,
-            state: SlotState::Occupied(value),
+            state: SparseState::Occupied(dense_idx),
         });
+        self.values.push(value);
+        self.dense_keys.push(key);
         self.len += 1;
-        EntityKey::from_parts(slot_idx, r#gen)
+        key
+    }
+
+    #[inline]
+    fn dense_index(&self, key: EntityKey) -> Option<usize> {
+        let slot = self.sparse.get(key.slot() as usize)?;
+        if slot.r#gen != key.r#gen() {
+            return None;
+        }
+        match slot.state {
+            SparseState::Occupied(dense_idx) => Some(dense_idx as usize),
+            SparseState::Vacant | SparseState::PendingFree => None,
+        }
     }
 
     #[inline]
     pub fn contains(&self, key: EntityKey) -> bool {
-        let Some(slot) = self.slots.get(key.slot() as usize) else {
-            return false;
-        };
-        slot.r#gen == key.r#gen() && matches!(slot.state, SlotState::Occupied(_))
+        self.dense_index(key).is_some()
     }
 
     #[inline]
     pub fn get(&self, key: EntityKey) -> Option<&T> {
-        let slot = self.slots.get(key.slot() as usize)?;
-        if slot.r#gen != key.r#gen() {
-            return None;
-        }
-        match &slot.state {
-            SlotState::Occupied(val) => Some(val),
-            SlotState::Vacant | SlotState::PendingFree => None,
-        }
+        let dense_idx = self.dense_index(key)?;
+        self.values.get(dense_idx)
     }
 
     #[inline]
     pub fn get_mut(&mut self, key: EntityKey) -> Option<&mut T> {
-        let slot = self.slots.get_mut(key.slot() as usize)?;
-        if slot.r#gen != key.r#gen() {
-            return None;
-        }
-        match &mut slot.state {
-            SlotState::Occupied(val) => Some(val),
-            SlotState::Vacant | SlotState::PendingFree => None,
-        }
+        let dense_idx = self.dense_index(key)?;
+        self.values.get_mut(dense_idx)
     }
 
     pub fn get_pair_mut(&mut self, a: EntityKey, b: EntityKey) -> Option<(&mut T, &mut T)> {
         if a.slot() == b.slot() {
             return None;
         }
-        let ia = a.slot() as usize;
-        let ib = b.slot() as usize;
-        if ia >= self.slots.len() || ib >= self.slots.len() {
-            return None;
-        }
-        let (sa, sb) = match ia.cmp(&ib) {
+        let da = self.dense_index(a)?;
+        let db = self.dense_index(b)?;
+        match da.cmp(&db) {
             Ordering::Less => {
-                let (left, right) = self.slots.split_at_mut(ib);
-                (&mut left[ia], &mut right[0])
+                let (left, right) = self.values.split_at_mut(db);
+                Some((&mut left[da], &mut right[0]))
             }
             Ordering::Greater => {
-                let (left, right) = self.slots.split_at_mut(ia);
-                (&mut right[0], &mut left[ib])
+                let (left, right) = self.values.split_at_mut(da);
+                Some((&mut right[0], &mut left[db]))
             }
-            Ordering::Equal => return None,
-        };
-        if sa.r#gen != a.r#gen() || sb.r#gen != b.r#gen() {
-            return None;
-        }
-        match (&mut sa.state, &mut sb.state) {
-            (SlotState::Occupied(va), SlotState::Occupied(vb)) => Some((va, vb)),
-            _ => None,
+            Ordering::Equal => None,
         }
     }
 
     pub fn remove(&mut self, key: EntityKey, barrier: &StoreBarrier) -> Option<T> {
         let idx = key.slot() as usize;
-        let slot = self.slots.get_mut(idx)?;
-        if slot.r#gen != key.r#gen() || !matches!(slot.state, SlotState::Occupied(_)) {
+        let slot = self.sparse.get(idx)?;
+        if slot.r#gen != key.r#gen() {
             return None;
         }
-        let can_compact = barrier.can_compact();
-        let next_state = if can_compact {
-            SlotState::Vacant
-        } else {
-            SlotState::PendingFree
+        let SparseState::Occupied(dense_idx) = slot.state else {
+            return None;
         };
-        let prev = std::mem::replace(&mut slot.state, next_state);
+        let pos = dense_idx as usize;
+        let removed = self.values.swap_remove(pos);
+        self.dense_keys.swap_remove(pos);
+        if pos < self.dense_keys.len() {
+            let moved_key = self.dense_keys[pos];
+            self.sparse[moved_key.slot() as usize].state = SparseState::Occupied(dense_idx);
+        }
+        let can_compact = barrier.can_compact();
+        let slot = &mut self.sparse[idx];
+        slot.state = if can_compact {
+            SparseState::Vacant
+        } else {
+            SparseState::PendingFree
+        };
         self.len -= 1;
         if can_compact {
             if let Some(next_gen) = slot.r#gen.checked_add(1) {
@@ -230,20 +271,20 @@ impl<T> Column<T> {
         } else {
             self.pending_free.push(key.slot());
         }
-        match prev {
-            SlotState::Occupied(val) => Some(val),
-            SlotState::Vacant | SlotState::PendingFree => None,
-        }
+        Some(removed)
     }
 
     pub fn restore(&mut self, key: EntityKey, value: T) -> bool {
-        let Some(slot) = self.slots.get_mut(key.slot() as usize) else {
+        let Some(slot) = self.sparse.get_mut(key.slot() as usize) else {
             return false;
         };
-        if slot.r#gen != key.r#gen() || !matches!(slot.state, SlotState::PendingFree) {
+        if slot.r#gen != key.r#gen() || slot.state != SparseState::PendingFree {
             return false;
         }
-        slot.state = SlotState::Occupied(value);
+        let dense_idx = u32::try_from(self.values.len()).expect("Column dense index overflow");
+        slot.state = SparseState::Occupied(dense_idx);
+        self.values.push(value);
+        self.dense_keys.push(key);
         self.len += 1;
         true
     }
@@ -252,9 +293,9 @@ impl<T> Column<T> {
         barrier.check_compact()?;
         let mut reclaimed = 0;
         for slot_idx in self.pending_free.drain(..) {
-            let slot = &mut self.slots[slot_idx as usize];
-            if matches!(slot.state, SlotState::PendingFree) {
-                slot.state = SlotState::Vacant;
+            let slot = &mut self.sparse[slot_idx as usize];
+            if slot.state == SparseState::PendingFree {
+                slot.state = SparseState::Vacant;
                 if let Some(next_gen) = slot.r#gen.checked_add(1) {
                     slot.r#gen = next_gen;
                     self.free_list.push(slot_idx);
@@ -266,38 +307,28 @@ impl<T> Column<T> {
     }
 
     pub fn slot_gen(&self, slot: u32) -> Option<u32> {
-        self.slots.get(slot as usize).map(|s| s.r#gen)
+        self.sparse.get(slot as usize).map(|s| s.r#gen)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (EntityKey, &T)> {
-        self.slots
-            .iter()
-            .enumerate()
-            .filter_map(|(i, s)| match &s.state {
-                SlotState::Occupied(val) => Some((EntityKey::from_parts(i as u32, s.r#gen), val)),
-                SlotState::Vacant | SlotState::PendingFree => None,
-            })
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (EntityKey, &T)> {
+        self.dense_keys.iter().copied().zip(self.values.iter())
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (EntityKey, &mut T)> {
-        self.slots
-            .iter_mut()
-            .enumerate()
-            .filter_map(|(i, s)| match &mut s.state {
-                SlotState::Occupied(val) => Some((EntityKey::from_parts(i as u32, s.r#gen), val)),
-                SlotState::Vacant | SlotState::PendingFree => None,
-            })
+    pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = (EntityKey, &mut T)> {
+        self.dense_keys.iter().copied().zip(self.values.iter_mut())
     }
 
-    pub fn keys(&self) -> impl Iterator<Item = EntityKey> + '_ {
-        self.iter().map(|(key, _)| key)
+    pub fn keys(&self) -> impl ExactSizeIterator<Item = EntityKey> + '_ {
+        self.dense_keys.iter().copied()
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct SlotColumn<T> {
-    entries: Vec<Option<T>>,
-    gens: Vec<u32>,
+    sparse_dense: Vec<u32>,
+    sparse_gen: Vec<u32>,
+    values: Vec<T>,
+    dense_keys: Vec<EntityKey>,
     len: usize,
 }
 
@@ -310,16 +341,20 @@ impl<T> Default for SlotColumn<T> {
 impl<T> SlotColumn<T> {
     pub const fn new() -> Self {
         Self {
-            entries: Vec::new(),
-            gens: Vec::new(),
+            sparse_dense: Vec::new(),
+            sparse_gen: Vec::new(),
+            values: Vec::new(),
+            dense_keys: Vec::new(),
             len: 0,
         }
     }
 
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
-            entries: Vec::with_capacity(capacity),
-            gens: Vec::with_capacity(capacity),
+            sparse_dense: Vec::with_capacity(capacity),
+            sparse_gen: Vec::with_capacity(capacity),
+            values: Vec::with_capacity(capacity),
+            dense_keys: Vec::with_capacity(capacity),
             len: 0,
         }
     }
@@ -336,132 +371,133 @@ impl<T> SlotColumn<T> {
 
     #[inline]
     pub fn slot_capacity(&self) -> usize {
-        self.entries.len()
+        self.sparse_dense.len()
+    }
+
+    #[inline]
+    fn dense_index(&self, key: EntityKey) -> Option<usize> {
+        let idx = key.slot() as usize;
+        if self.sparse_gen.get(idx) != Some(&key.r#gen()) {
+            return None;
+        }
+        let &dense = self.sparse_dense.get(idx)?;
+        (dense != NOT_DENSE).then_some(dense as usize)
     }
 
     pub fn insert(&mut self, key: EntityKey, value: T) -> Option<T> {
         let idx = key.slot() as usize;
-        if idx >= self.entries.len() {
-            self.entries.resize_with(idx + 1, || None);
-            self.gens.resize(idx + 1, 0);
+        if idx >= self.sparse_dense.len() {
+            self.sparse_dense.resize(idx + 1, NOT_DENSE);
+            self.sparse_gen.resize(idx + 1, 0);
         }
-        let prev_same_gen = self.gens[idx] == key.r#gen();
-        self.gens[idx] = key.r#gen();
-        let prev = self.entries[idx].replace(value);
-        if prev.is_none() {
-            self.len += 1;
-            None
-        } else if prev_same_gen {
-            prev
+        let existing_dense = self.sparse_dense[idx];
+        if existing_dense != NOT_DENSE {
+            let pos = existing_dense as usize;
+            let prev_same_gen = self.sparse_gen[idx] == key.r#gen();
+            self.sparse_gen[idx] = key.r#gen();
+            self.dense_keys[pos] = key;
+            let prev = std::mem::replace(&mut self.values[pos], value);
+            if prev_same_gen { Some(prev) } else { None }
         } else {
+            let dense_idx =
+                u32::try_from(self.values.len()).expect("SlotColumn dense index overflow");
+            self.sparse_dense[idx] = dense_idx;
+            self.sparse_gen[idx] = key.r#gen();
+            self.values.push(value);
+            self.dense_keys.push(key);
+            self.len += 1;
             None
         }
     }
 
     #[inline]
     pub fn contains(&self, key: EntityKey) -> bool {
-        let idx = key.slot() as usize;
-        self.gens.get(idx) == Some(&key.r#gen())
-            && self.entries.get(idx).is_some_and(Option::is_some)
+        self.dense_index(key).is_some()
     }
 
     #[inline]
     pub fn get(&self, key: EntityKey) -> Option<&T> {
-        let idx = key.slot() as usize;
-        if self.gens.get(idx) != Some(&key.r#gen()) {
-            return None;
-        }
-        self.entries.get(idx)?.as_ref()
+        let pos = self.dense_index(key)?;
+        self.values.get(pos)
     }
 
     #[inline]
     pub fn get_mut(&mut self, key: EntityKey) -> Option<&mut T> {
-        let idx = key.slot() as usize;
-        if self.gens.get(idx) != Some(&key.r#gen()) {
-            return None;
-        }
-        self.entries.get_mut(idx)?.as_mut()
+        let pos = self.dense_index(key)?;
+        self.values.get_mut(pos)
     }
 
     #[inline]
     pub fn get_by_slot(&self, slot: u32) -> Option<&T> {
-        self.entries.get(slot as usize)?.as_ref()
+        let &dense = self.sparse_dense.get(slot as usize)?;
+        (dense != NOT_DENSE)
+            .then(|| self.values.get(dense as usize))
+            .flatten()
     }
 
     #[inline]
     pub fn get_by_slot_mut(&mut self, slot: u32) -> Option<&mut T> {
-        self.entries.get_mut(slot as usize)?.as_mut()
+        let &dense = self.sparse_dense.get(slot as usize)?;
+        (dense != NOT_DENSE)
+            .then(|| self.values.get_mut(dense as usize))
+            .flatten()
     }
 
     pub fn get_pair_mut(&mut self, a: EntityKey, b: EntityKey) -> Option<(&mut T, &mut T)> {
         if a.slot() == b.slot() {
             return None;
         }
-        let ia = a.slot() as usize;
-        let ib = b.slot() as usize;
-        if self.gens.get(ia) != Some(&a.r#gen()) || self.gens.get(ib) != Some(&b.r#gen()) {
-            return None;
-        }
-        let (ea, eb) = match ia.cmp(&ib) {
+        let da = self.dense_index(a)?;
+        let db = self.dense_index(b)?;
+        match da.cmp(&db) {
             Ordering::Less => {
-                let (left, right) = self.entries.split_at_mut(ib);
-                (&mut left[ia], &mut right[0])
+                let (left, right) = self.values.split_at_mut(db);
+                Some((&mut left[da], &mut right[0]))
             }
             Ordering::Greater => {
-                let (left, right) = self.entries.split_at_mut(ia);
-                (&mut right[0], &mut left[ib])
+                let (left, right) = self.values.split_at_mut(da);
+                Some((&mut right[0], &mut left[db]))
             }
-            Ordering::Equal => return None,
-        };
-        match (ea.as_mut(), eb.as_mut()) {
-            (Some(va), Some(vb)) => Some((va, vb)),
-            _ => None,
+            Ordering::Equal => None,
         }
     }
 
     pub fn remove(&mut self, key: EntityKey) -> Option<T> {
         let idx = key.slot() as usize;
-        if self.gens.get(idx) != Some(&key.r#gen()) {
+        if self.sparse_gen.get(idx) != Some(&key.r#gen()) {
             return None;
         }
-        let prev = self.entries.get_mut(idx)?.take();
-        if prev.is_some() {
-            self.len -= 1;
+        let dense = *self.sparse_dense.get(idx)?;
+        if dense == NOT_DENSE {
+            return None;
         }
-        prev
+        let pos = dense as usize;
+        let removed = self.values.swap_remove(pos);
+        self.dense_keys.swap_remove(pos);
+        if pos < self.dense_keys.len() {
+            let moved_key = self.dense_keys[pos];
+            self.sparse_dense[moved_key.slot() as usize] = dense;
+        }
+        self.sparse_dense[idx] = NOT_DENSE;
+        self.len -= 1;
+        Some(removed)
     }
 
     pub fn compact(&mut self, barrier: &StoreBarrier) -> Result<usize, BarrierActive> {
         barrier.check_compact()?;
-        let before = self.entries.len();
-        while self.entries.last().is_some_and(Option::is_none) {
-            self.entries.pop();
-            self.gens.pop();
+        let before = self.sparse_dense.len();
+        while self.sparse_dense.last() == Some(&NOT_DENSE) {
+            self.sparse_dense.pop();
+            self.sparse_gen.pop();
         }
-        Ok(before - self.entries.len())
+        Ok(before - self.sparse_dense.len())
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (EntityKey, &T)> {
-        self.entries
-            .iter()
-            .zip(self.gens.iter())
-            .enumerate()
-            .filter_map(|(i, (entry, &g))| {
-                entry
-                    .as_ref()
-                    .map(|val| (EntityKey::from_parts(i as u32, g), val))
-            })
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (EntityKey, &T)> {
+        self.dense_keys.iter().copied().zip(self.values.iter())
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (EntityKey, &mut T)> {
-        self.entries
-            .iter_mut()
-            .zip(self.gens.iter())
-            .enumerate()
-            .filter_map(|(i, (entry, &g))| {
-                entry
-                    .as_mut()
-                    .map(|val| (EntityKey::from_parts(i as u32, g), val))
-            })
+    pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = (EntityKey, &mut T)> {
+        self.dense_keys.iter().copied().zip(self.values.iter_mut())
     }
 }

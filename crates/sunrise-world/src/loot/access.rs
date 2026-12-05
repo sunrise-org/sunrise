@@ -1,8 +1,8 @@
 //! World-owned loot capabilities: items, level reads, sequences and effects are supplied by their owners.
 use super::roll_random::{InvalidBound, RollRandom};
-use super::types::BoundFunction;
 use super::{LootStackAccess, LootStackEditAccess, LootToolAccess};
 use crate::rows::{BlockRow, DamageTypeRow, EntityTypeRow, ItemRow, RegistryRows};
+use std::collections::BTreeMap;
 use std::num::NonZeroI64;
 use std::sync::Arc;
 use sunrise_core::{
@@ -18,10 +18,30 @@ pub struct ParamSet(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HolderSetRef(pub u32);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The named-clock totals a roll reads (K8): one `i64` per clock name, borrowed through `LootLevelReads`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClockValues {
-    pub game_time: i64,
-    pub day_time: i64,
+    totals: BTreeMap<Identifier, i64>,
+}
+
+impl ClockValues {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns the total this name held before, if any.
+    pub fn insert(&mut self, name: Identifier, total: i64) -> Option<i64> {
+        self.totals.insert(name, total)
+    }
+
+    pub fn total_by_name(&self, name: &Identifier) -> Option<i64> {
+        self.totals.get(name).copied()
+    }
+
+    /// `None` for an unparsable or unknown name.
+    pub fn get(&self, name: &str) -> Option<i64> {
+        self.total_by_name(&Identifier::parse(name).ok()?)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -156,7 +176,31 @@ pub trait LootItems {
     fn split(&self, c: Self::Candidate, at: i32) -> (Self::Candidate, Self::Candidate);
     #[allow(clippy::wrong_self_convention)]
     fn into_stack(&self, c: Self::Candidate) -> Self::Stack;
-    fn global_modifiers(&self) -> &[Arc<dyn BoundFunction>];
+    /// The installed root modifiers in application order; single-stack `BoundFunction`s stay in their own role.
+    fn root_modifiers(&self) -> &[Arc<dyn LootRootModifier<Self>>]
+    where
+        Self: Sized;
+}
+
+/// A list-level root modifier: it sees the whole post-split candidate list and draws from the active roll.
+pub trait LootRootModifier<I: LootItems> {
+    fn apply(
+        &self,
+        list: &mut Vec<I::Candidate>,
+        cx: &mut LootCx<'_, '_, I>,
+    ) -> Result<(), LootError>;
+}
+
+/// Applies every installed root modifier in order; an error keeps the earlier edits and draws.
+pub fn apply_root_modifiers<I: LootItems>(
+    list: &mut Vec<I::Candidate>,
+    cx: &mut LootCx<'_, '_, I>,
+) -> Result<(), LootError> {
+    let items = cx.ops.items;
+    for modifier in items.root_modifiers() {
+        modifier.apply(list, cx)?;
+    }
+    Ok(())
 }
 
 /// Shared `&self` reads only: no method reaches a random stream.

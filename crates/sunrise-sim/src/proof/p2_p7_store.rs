@@ -1,33 +1,51 @@
-//! P2 mutation, store, barrier and tag-reload proofs; P7 synced transactional scope proofs.
+//! P2 mutation, store, barrier and tag-reload proofs; P7 synced transactional scope and drop-rollback proofs.
 #[cfg(test)]
 mod tests {
     use std::mem::{align_of, offset_of, size_of};
     use std::num::NonZeroU32;
+    use std::sync::Arc;
 
     use mod_api::__private::entity_types as vt;
-    use mod_api::EntityId;
+    use mod_api::{EntityId, EntityTypeKey};
+    use smallvec::SmallVec;
     use sunrise_core::LevelKey;
     use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_core::java_hash_map::JavaKey;
     use sunrise_core::nbt::{JavaString, Tag};
+    use sunrise_protocol::entity_data::Value;
+    use sunrise_protocol::packets::play::AddEntity;
     use sunrise_world::entity_move::MoverType;
 
     use crate::lan::PlayerKey;
     use crate::lan::player_record::{BodyGuard, PlayerBody};
+    use crate::lan::track::{
+        Audience, ConnIncarnation, Delivery, PairingInputs, PairingSnapshot, SentState, TrackClock,
+        TrackKey, TrackOutput, TrackTag, TrackedRow, ViewerCaps,
+    };
     use crate::store::barrier::BarrierActive;
     use crate::store::base::{
-        BASE_SLOT_AIR_SUPPLY, BASE_SLOT_CUSTOM_NAME, BASE_SLOT_POSE, BASE_SLOT_TICKS_FROZEN,
-        DEFAULT_MAX_AIR, EntityBase, EntityPose, RemovalReason, SyncedBase,
+        BASE_SLOT_AIR_SUPPLY, BASE_SLOT_CUSTOM_NAME, BASE_SLOT_CUSTOM_NAME_VISIBLE,
+        BASE_SLOT_NO_GRAVITY, BASE_SLOT_POSE, BASE_SLOT_SILENT, BASE_SLOT_TICKS_FROZEN,
+        DEFAULT_MAX_AIR, EntityBase, EntityPose, RemovalReason, SYNCED_BIT_CUSTOM_NAME_VISIBLE,
+        SYNCED_BIT_NO_GRAVITY, SYNCED_BIT_SILENT, SyncedBase,
     };
+    use crate::store::classes_generated::{EntityC, ItemEntityC, LivingEntityC};
     use crate::store::cold::ColdBase;
-    use crate::store::entity_store::{EntityStore, Notice};
-    use crate::store::journal::{CommitOutcome, DerivedUndo, HeapValue, Inverse, SlotSnapshot};
+    use crate::store::entity_store::{Edit, EntityStore, FamilyBody, Notice, PlayerSyncedBody};
+    use crate::store::journal::{CommitOutcome, DerivedUndo, Inverse};
     use crate::store::key::EntityKey;
+    use crate::store::level_lifetime::{CloseRefused, LevelLives, LevelRegistryPin};
     use crate::store::move_gate::{MoveGate, MoveOutcome};
     use crate::store::occupant::ServerOccupant;
+    use crate::store::riding::{RideRules, RideState, RidingGraph};
+    use crate::store::riding_authority::Side;
     use crate::store::section_index::{SectionSeat, section_for_position};
+    use crate::store::synced::identity::{CanonicalId, IdentityAssign, SlotIdentity};
     use crate::store::synced::receive::{SyncedPackSource, WireSyncedEntry, pack_dirty};
-    use crate::store::synced::types::{SlotPose, SyncedHeader};
+    use crate::store::synced::types::{
+        Changed, SlotComponent, SlotItemStack, SlotPose, SyncedHeader,
+    };
+    use crate::store::synced::write::{SyncedHost, SyncedSnapshotValue};
     use crate::store::tags::TagSet;
 
     type Occ = ServerOccupant;
@@ -44,6 +62,10 @@ mod tests {
 
     fn js(text: &str) -> JavaString {
         JavaString::from(text)
+    }
+
+    fn body_of(id: u32, kind: EntityTypeKey, pos: Vec3) -> EntityBase {
+        EntityBase::new(eid(id), kind, [0, 0, 0, id as i32], pos, DEFAULT_MAX_AIR)
     }
 
     fn body(id: u32, uuid: i32, pos: Vec3) -> EntityBase {
@@ -72,8 +94,26 @@ mod tests {
             .expect("spawn")
     }
 
+    fn spawn_kind(store: &mut Store, id: u32, kind: EntityTypeKey, pos: Vec3) -> EntityKey {
+        store
+            .edit()
+            .spawn(
+                body_of(id, kind, pos),
+                ColdBase::new(),
+                bounds_at(pos),
+                false,
+            )
+            .expect("spawn")
+    }
+
+    fn open_store() -> (LevelLives, Store) {
+        let mut lives = LevelLives::default();
+        let lifetime = lives.open(LevelKey::OVERWORLD);
+        (lives, Store::new(lifetime))
+    }
+
     fn new_store() -> Store {
-        Store::new(LevelKey::OVERWORLD)
+        open_store().1
     }
 
     fn order(store: &Store, section: u64) -> Vec<Occ> {
@@ -106,113 +146,37 @@ mod tests {
         *store.base(key).expect("live base").synced()
     }
 
-    fn int_slot(base: &mut SyncedBase, slot: u8) -> &mut i32 {
-        match slot {
-            BASE_SLOT_AIR_SUPPLY => &mut base.air,
-            BASE_SLOT_TICKS_FROZEN => &mut base.ticks_frozen,
-            other => panic!("not an int slot: {other}"),
-        }
-    }
-
     fn write_int(store: &mut Store, key: EntityKey, slot: u8, value: i32) -> bool {
         let mut edit = store.edit();
-        let mut was = *edit.synced_base(key).expect("live base");
-        let old = *int_slot(&mut was, slot);
-        if old == value {
-            return false;
-        }
-        let was_dirty = was.is_slot_dirty(slot);
-        edit.record_synced_inverse(occ(key), slot, SlotSnapshot::from_i32(old), was_dirty);
-        let synced = edit.synced_base_mut(key).expect("live base");
-        *int_slot(synced, slot) = value;
-        synced.mark_dirty(slot);
-        true
-    }
-
-    fn write_pose(store: &mut Store, key: EntityKey, pose: EntityPose) {
-        let mut edit = store.edit();
-        let was = *edit.synced_base(key).expect("live base");
-        if was.pose == pose {
-            return;
-        }
-        edit.record_synced_inverse(
-            occ(key),
-            BASE_SLOT_POSE,
-            SlotSnapshot::from_i32(was.pose.id()),
-            was.is_slot_dirty(BASE_SLOT_POSE),
-        );
-        let synced = edit.synced_base_mut(key).expect("live base");
-        synced.pose = pose;
-        synced.mark_dirty(BASE_SLOT_POSE);
-    }
-
-    fn write_custom_name(store: &mut Store, key: EntityKey, name: Option<&str>) {
-        let mut edit = store.edit();
-        let (was_dirty, was) = {
-            let (synced, cold) = edit
-                .synced_base_and_cold_mut(key)
-                .expect("live base and cold");
-            (
-                synced.is_slot_dirty(BASE_SLOT_CUSTOM_NAME),
-                cold.custom_name().cloned(),
-            )
+        let mut synced = edit.synced(occ(key)).expect("live entity");
+        let mut view = synced.view::<EntityC>().expect("entity class");
+        let changed = match slot {
+            BASE_SLOT_AIR_SUPPLY => view.set(EntityC::DATA_AIR_SUPPLY_ID, value),
+            BASE_SLOT_TICKS_FROZEN => view.set(EntityC::DATA_TICKS_FROZEN, value),
+            other => panic!("not an int slot: {other}"),
         };
-        let next = name.map(|n| Tag::String(js(n)));
-        if was == next {
-            return;
-        }
-        edit.record_synced_inverse(
-            occ(key),
-            BASE_SLOT_CUSTOM_NAME,
-            SlotSnapshot::Heap(HeapValue::OptTag(was)),
-            was_dirty,
-        );
-        let (synced, cold) = edit
-            .synced_base_and_cold_mut(key)
-            .expect("live base and cold");
-        cold.set_custom_name_raw(next.map(Box::new));
-        synced.mark_dirty(BASE_SLOT_CUSTOM_NAME);
+        changed == Changed::Changed
     }
 
-    fn snap_i32(snapshot: &SlotSnapshot) -> i32 {
-        let bytes = snapshot.as_inline().expect("inline snapshot");
-        i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+    fn write_pose(store: &mut Store, key: EntityKey, pose: EntityPose) -> Changed {
+        let mut edit = store.edit();
+        let mut synced = edit.synced(occ(key)).expect("live entity");
+        let mut view = synced.view::<EntityC>().expect("entity class");
+        view.set(EntityC::DATA_POSE, SlotPose(pose.id()))
     }
 
-    fn apply_external(store: &mut Store, externals: Vec<Inverse<Occ>>) {
-        for inverse in externals {
-            let Inverse::Synced {
-                at: ServerOccupant::Entity(key),
-                slot,
-                was,
-                was_dirty,
-            } = inverse
-            else {
-                panic!("only entity-slot synced inverses are external here");
-            };
-            let mut edit = store.edit();
-            match slot {
-                BASE_SLOT_AIR_SUPPLY | BASE_SLOT_TICKS_FROZEN => {
-                    *int_slot(edit.synced_base_mut(key).expect("live base"), slot) = snap_i32(&was);
-                }
-                BASE_SLOT_POSE => {
-                    edit.synced_base_mut(key).expect("live base").pose =
-                        EntityPose::from_id(snap_i32(&was));
-                }
-                BASE_SLOT_CUSTOM_NAME => {
-                    let SlotSnapshot::Heap(HeapValue::OptTag(prev)) = was else {
-                        panic!("custom name snapshot is an OptTag");
-                    };
-                    edit.cold_mut(key)
-                        .expect("live cold")
-                        .set_custom_name_raw(prev.map(Box::new));
-                }
-                other => panic!("unexpected synced slot {other}"),
-            }
-            edit.synced_base_mut(key)
-                .expect("live base")
-                .set_slot_dirty(slot, was_dirty);
-        }
+    fn write_custom_name(store: &mut Store, key: EntityKey, name: Option<&str>) -> Changed {
+        let next = name.map(|n| SlotComponent(Tag::String(js(n))));
+        let mut edit = store.edit();
+        let mut synced = edit.synced(occ(key)).expect("live entity");
+        let mut view = synced.view::<EntityC>().expect("entity class");
+        view.set(EntityC::DATA_CUSTOM_NAME, next)
+    }
+
+    fn set_air_of(edit: &mut Edit<'_, Occ>, at: Occ, value: i32) -> Changed {
+        let mut synced = edit.synced(at).expect("registered occupant");
+        let mut view = synced.view::<EntityC>().expect("entity class");
+        view.set(EntityC::DATA_AIR_SUPPLY_ID, value)
     }
 
     struct BaseSource<'a>(&'a SyncedBase);
@@ -241,6 +205,122 @@ mod tests {
             &mut out,
         );
         out
+    }
+
+    struct OpenRules;
+
+    impl RideRules<Occ> for OpenRules {
+        fn side(&self) -> Side {
+            Side::Server
+        }
+
+        fn is_player(&self, o: Occ) -> bool {
+            o.player().is_some()
+        }
+
+        fn same_level(&self, _rider: Occ, _vehicle: Occ) -> bool {
+            true
+        }
+
+        fn accepts_passengers(&self, _vehicle: Occ) -> bool {
+            true
+        }
+
+        fn can_ride(&self, _rider: Occ, _vehicle: Occ) -> bool {
+            true
+        }
+
+        fn can_add_passenger(&self, _graph: &RidingGraph<Occ>, _vehicle: Occ, _rider: Occ) -> bool {
+            true
+        }
+    }
+
+    fn conn(raw: u64) -> ConnIncarnation {
+        ConnIncarnation::from_u64(raw).expect("nonzero connection incarnation")
+    }
+
+    fn pair_inputs(id: u32) -> Arc<PairingInputs> {
+        Arc::new(PairingInputs {
+            add: AddEntity {
+                id: id as i32,
+                uuid: u128::from(id),
+                kind: 100,
+                position: [0.0; 3],
+                velocity: [0.0; 3],
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            },
+            data: PairingSnapshot::default(),
+            attributes: Vec::new(),
+            equipment: SmallVec::new(),
+            passengers: SmallVec::new(),
+            vehicle: None,
+            leash_holder: None,
+        })
+    }
+
+    fn track_row(id: u32) -> TrackedRow<PlayerBody> {
+        TrackedRow::new(
+            TrackKey::Entity(TrackTag { id }),
+            SentState::default(),
+            TrackClock::default(),
+            Delivery::Trackers,
+            PairingSnapshot::default(),
+            0,
+        )
+    }
+
+    struct World {
+        lives: LevelLives,
+        store: Store,
+        boat: EntityKey,
+        rider: EntityKey,
+        item: EntityKey,
+    }
+
+    fn world() -> World {
+        let (lives, mut store) = open_store();
+        let pos = Vec3::new(1.0, 64.0, 1.0);
+        let boat = spawn_kind(&mut store, 1, vt::OAK_BOAT, pos);
+        let rider = spawn_kind(&mut store, 2, vt::ZOMBIE, pos);
+        let item = spawn_kind(&mut store, 3, vt::ITEM, pos);
+        store
+            .edit()
+            .start_riding(occ(rider), occ(boat), false, &OpenRules)
+            .expect("seated");
+        assert!(store.edit().latch_jump(occ(boat), 50));
+        store.at_rest_tracking().expect("at rest").admit(
+            track_row(1),
+            Audience::single(conn(1), ViewerCaps::VANILLA),
+            pair_inputs(1),
+        );
+        assert_eq!(store.drain_tracker_stream().count(), 1);
+        World {
+            lives,
+            store,
+            boat,
+            rider,
+            item,
+        }
+    }
+
+    fn latched() -> Option<RideState> {
+        Some(RideState::new(Some(50)))
+    }
+
+    fn assert_unwound(lives: &LevelLives, store: &Store) {
+        assert_eq!(lives.pins(store.instance()), Some(0));
+        assert_eq!(store.barrier().journals(), 0);
+        assert!(store.barrier().can_compact());
+        assert!(store.level_at_rest().is_some());
+        assert!(store.journal().is_empty());
+        assert!(!store.journal().is_pinned());
+        assert!(store.journal().track_outputs().is_empty());
+        assert!(store.notices().staged().is_empty());
+        assert!(store.departures().staged().is_empty());
+        assert!(store.tracker_stream().is_empty());
     }
 
     fn spread(tag: &JavaString) -> u32 {
@@ -275,14 +355,14 @@ mod tests {
     }
 
     fn tags_of(store: &Store, key: EntityKey) -> TagSet {
-        store.cold(key).expect("cold row").tags.clone()
+        store.cold(key).expect("cold row").tags().clone()
     }
 
     fn tag_order(store: &Store, key: EntityKey) -> Vec<String> {
         store
             .cold(key)
             .expect("cold row")
-            .tags
+            .tags()
             .iter()
             .map(JavaString::to_string_lossy)
             .collect()
@@ -421,8 +501,7 @@ mod tests {
         assert!(store.edit().set_position(occ(a), far).section_changed());
         assert_eq!(order(&store, s_far), vec![occ(a)]);
         assert_eq!(order(&store, s_home), vec![occ(b)]);
-        let external = store.abort_scope().expect("open scope");
-        assert!(external.is_empty());
+        assert!(store.abort_scope());
         assert_eq!(order(&store, s_home), vec![occ(b), occ(a)]);
         assert!(order(&store, s_far).is_empty());
         assert_eq!(store.section_of(occ(a)), Some(seat_back));
@@ -450,7 +529,7 @@ mod tests {
                 .is_some()
         );
         assert!(!store.view().is_ticking(c));
-        store.abort_scope().expect("open scope");
+        assert!(store.abort_scope());
         assert!(store.view().is_ticking(c));
         let mut rest = Vec::new();
         while let Some(o) = store.next_tick_occupant(&mut walk) {
@@ -497,7 +576,7 @@ mod tests {
         store.begin_scope();
         assert!(store.edit().set_ticking(b, false));
         assert!(store.edit().set_ticking(b, true));
-        store.abort_scope().expect("open scope");
+        assert!(store.abort_scope());
         assert_eq!(walk_all(&mut store), vec![a, d, b]);
         assert_eq!(store.tick_list().index_of(b), Some(3));
         assert_eq!(store.tick_list().len(), 3);
@@ -533,8 +612,8 @@ mod tests {
         );
         store.begin_scope();
         assert_eq!(store.barrier().journals(), 2);
-        store.abort_scope().expect("inner scope");
-        store.abort_scope().expect("outer scope");
+        assert!(store.abort_scope());
+        assert!(store.abort_scope());
         assert_eq!(
             store.compact().unwrap_err(),
             BarrierActive {
@@ -598,8 +677,7 @@ mod tests {
             }
         );
         assert_ne!(offsets(&store, live), before);
-        let external = store.abort_scope().expect("open scope");
-        assert!(external.is_empty());
+        assert!(store.abort_scope());
 
         assert_eq!(offsets(&store, live), before);
         assert_eq!(store.sections().tombstone_count(), tombstones);
@@ -651,7 +729,7 @@ mod tests {
             }]
         );
         assert!(store.level_at_rest().is_none());
-        store.abort_scope().expect("open scope");
+        assert!(store.abort_scope());
 
         assert_eq!(store.directory().by_id(eid(7)), None);
         assert_eq!(store.directory().by_uuid(uuid), None);
@@ -680,7 +758,7 @@ mod tests {
             .expect("removed in the same scope");
         assert_eq!(store.departures().staged().len(), 1);
         assert_eq!(store.notices().staged().len(), 2);
-        store.abort_scope().expect("open scope");
+        assert!(store.abort_scope());
         assert!(store.departures().staged().is_empty());
         assert!(store.notices().staged().is_empty());
         assert!(store.notices().released().is_empty());
@@ -718,8 +796,7 @@ mod tests {
             Inverse::BodyTags { .. }
         ));
         assert_ne!(tags_of(&store, key), pre);
-        let external = store.abort_scope().expect("open scope");
-        assert!(external.is_empty());
+        assert!(store.abort_scope());
 
         assert_eq!(tag_order(&store, key), pre_order);
         assert_same_bucket_state(&tags_of(&store, key), &pre);
@@ -743,8 +820,7 @@ mod tests {
         let reloaded = tags_of(&store, key);
         assert_eq!(reloaded.len(), 20);
         assert_ne!(reloaded, pre);
-        let external = store.abort_scope().expect("open scope");
-        assert!(external.is_empty());
+        assert!(store.abort_scope());
         assert_eq!(tag_order(&store, key), pre_order);
         assert_same_bucket_state(&tags_of(&store, key), &pre);
 
@@ -757,7 +833,7 @@ mod tests {
             assert!(tags.remove(&js("bulk0")));
         }
         assert_eq!(store.journal().inverse().len(), 1);
-        store.abort_scope().expect("open scope");
+        assert!(store.abort_scope());
         assert_same_bucket_state(&tags_of(&store, key), &pre);
 
         store.begin_scope();
@@ -774,6 +850,40 @@ mod tests {
         control.extend([low, high]);
         assert_eq!(tags_of(&store, key), control);
         assert_eq!(tags_of(&store, key).len(), 2);
+    }
+
+    #[test]
+    fn p2_unpublished_cold_bodies_load_tags_in_nbt_order_and_publish_them_unchanged() {
+        let nbt: Vec<JavaString> = ["b", "a", "c", "d"].map(js).into();
+        let mut expected = TagSet::default();
+        expected.extend(nbt.clone());
+        let loaded = ColdBase::load_fresh(nbt.clone());
+        assert_eq!(loaded.tags(), &expected);
+        let built = ColdBase::with_tags(expected.clone());
+        assert_eq!(built.tags(), &expected);
+        let expected_order: Vec<String> =
+            expected.iter().map(JavaString::to_string_lossy).collect();
+
+        let mut store = new_store();
+        let pos = Vec3::new(1.0, 64.0, 1.0);
+        let key = store
+            .edit()
+            .spawn(body(1, 1, pos), loaded, bounds_at(pos), false)
+            .expect("spawn");
+        assert_eq!(tag_order(&store, key), expected_order);
+        assert_eq!(tags_of(&store, key), expected);
+
+        store.begin_scope();
+        {
+            let mut edit = store.edit();
+            let mut tags = edit.tags(occ(key)).expect("live body");
+            assert!(tags.add(js("e")));
+            assert!(tags.remove(&js("b")));
+        }
+        assert_eq!(store.journal().inverse().len(), 1);
+        assert!(store.abort_scope());
+        assert_eq!(tag_order(&store, key), expected_order);
+        assert_same_bucket_state(&tags_of(&store, key), &expected);
     }
 
     #[test]
@@ -799,9 +909,7 @@ mod tests {
             &store.journal().inverse()[1],
             Inverse::Synced { slot, was_dirty: false, .. } if *slot == BASE_SLOT_TICKS_FROZEN
         ));
-        let external = store.abort_scope().expect("open scope");
-        assert_eq!(external.len(), 2);
-        apply_external(&mut store, external);
+        assert!(store.abort_scope());
 
         let after = synced_of(&store, key);
         assert_eq!(after, before);
@@ -823,9 +931,7 @@ mod tests {
         assert!(write_int(&mut store, key, BASE_SLOT_AIR_SUPPLY, 200));
         assert!(write_int(&mut store, key, BASE_SLOT_TICKS_FROZEN, 40));
         assert_eq!(store.journal().inverse().len(), 3);
-        let external = store.abort_scope().expect("child scope");
-        assert_eq!(external.len(), 2);
-        apply_external(&mut store, external);
+        assert!(store.abort_scope());
         let mid = synced_of(&store, key);
         assert_eq!(mid.air, 250);
         assert_eq!(mid.ticks_frozen, 0);
@@ -848,9 +954,7 @@ mod tests {
         assert!(write_int(&mut store, key, BASE_SLOT_TICKS_FROZEN, 9));
         assert!(matches!(store.commit_scope(), Some(CommitOutcome::Nested)));
         assert_eq!(store.journal().inverse().len(), 2);
-        let external = store.abort_scope().expect("parent scope");
-        assert_eq!(external.len(), 2);
-        apply_external(&mut store, external);
+        assert!(store.abort_scope());
         assert_eq!(synced_of(&store, key), committed);
     }
 
@@ -895,15 +999,16 @@ mod tests {
         let key = spawn_at(&mut store, 1, Vec3::new(1.0, 64.0, 1.0), false);
 
         store.begin_scope();
-        write_custom_name(&mut store, key, Some("Bob"));
+        assert_eq!(
+            write_custom_name(&mut store, key, Some("Bob")),
+            Changed::Changed
+        );
         assert_eq!(
             store.cold(key).expect("cold").custom_name(),
             Some(&Tag::String(js("Bob")))
         );
         assert!(synced_of(&store, key).is_slot_dirty(BASE_SLOT_CUSTOM_NAME));
-        let external = store.abort_scope().expect("open scope");
-        assert_eq!(external.len(), 1);
-        apply_external(&mut store, external);
+        assert!(store.abort_scope());
         assert!(store.cold(key).expect("cold").custom_name().is_none());
         assert_eq!(synced_of(&store, key).dirty, 0);
 
@@ -913,8 +1018,7 @@ mod tests {
         write_custom_name(&mut store, key, Some("Bob"));
         write_custom_name(&mut store, key, None);
         assert_eq!(store.journal().inverse().len(), 1);
-        let external = store.abort_scope().expect("open scope");
-        apply_external(&mut store, external);
+        assert!(store.abort_scope());
         assert_eq!(
             store.cold(key).expect("cold").custom_name(),
             Some(&Tag::String(js("Ann")))
@@ -940,7 +1044,10 @@ mod tests {
         let swim_home = Aabb::new(home, home.add_vector(Vec3::new(0.6, 0.6, 0.6)));
         let swim_next = Aabb::new(next, next.add_vector(Vec3::new(0.6, 0.6, 0.6)));
         store.begin_scope();
-        write_pose(&mut store, key, EntityPose::Swimming);
+        assert_eq!(
+            write_pose(&mut store, key, EntityPose::Swimming),
+            Changed::Changed
+        );
         assert_eq!(
             store.edit().set_bounds(o, 0.6, 0.6, 0.4, swim_home),
             Some(bounds_before)
@@ -988,9 +1095,7 @@ mod tests {
             vec![WireSyncedEntry::of(BASE_SLOT_POSE, 20, &SlotPose(3))]
         );
 
-        let external = store.abort_scope().expect("open scope");
-        assert_eq!(external.len(), 1);
-        apply_external(&mut store, external);
+        assert!(store.abort_scope());
         assert_eq!(synced_of(&store, key), synced_before);
         assert_eq!(store.bounds(key), Some(bounds_before));
         assert_eq!(store.base(key).expect("base").position(), home);
@@ -998,6 +1103,197 @@ mod tests {
         assert_eq!(order(&store, s_home), vec![o]);
         assert_eq!(store.sections().section_len(s_next), 0);
         assert!(store.level_at_rest().is_some());
+    }
+
+    #[test]
+    fn p7_packed_base_bits_and_the_one_byte_pose_write_through_the_real_edit_and_abort() {
+        let mut store = new_store();
+        let key = spawn_at(&mut store, 1, Vec3::new(1.0, 64.0, 1.0), false);
+        let o = occ(key);
+        let before = synced_of(&store, key);
+        assert_eq!(size_of::<EntityPose>(), 1);
+        assert_eq!((before.bits, before.dirty), (0, 0));
+
+        store.begin_scope();
+        {
+            let mut edit = store.edit();
+            let mut synced = edit.synced(o).expect("live entity");
+            let mut view = synced.view::<EntityC>().expect("entity class");
+            assert_eq!(view.set(EntityC::DATA_SILENT, true), Changed::Changed);
+            assert_eq!(view.set(EntityC::DATA_SILENT, true), Changed::Unchanged);
+            assert_eq!(view.set(EntityC::DATA_NO_GRAVITY, true), Changed::Changed);
+            assert_eq!(
+                view.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, true),
+                Changed::Changed
+            );
+            assert_eq!(
+                view.set(EntityC::DATA_POSE, SlotPose(EntityPose::Crouching.id())),
+                Changed::Changed
+            );
+            assert!(view.get(EntityC::DATA_SILENT));
+            assert!(view.get(EntityC::DATA_NO_GRAVITY));
+            assert!(view.get(EntityC::DATA_CUSTOM_NAME_VISIBLE));
+            assert_eq!(view.get(EntityC::DATA_POSE), SlotPose(5));
+        }
+        let during = synced_of(&store, key);
+        assert_eq!(
+            during.bits,
+            SYNCED_BIT_SILENT | SYNCED_BIT_NO_GRAVITY | SYNCED_BIT_CUSTOM_NAME_VISIBLE
+        );
+        assert!(during.silent() && during.no_gravity() && during.custom_name_visible());
+        assert_eq!(during.pose, EntityPose::Crouching);
+        assert_eq!(during.pose as u8, 5);
+        assert_eq!(
+            during.dirty,
+            (1 << BASE_SLOT_SILENT)
+                | (1 << BASE_SLOT_NO_GRAVITY)
+                | (1 << BASE_SLOT_CUSTOM_NAME_VISIBLE)
+                | (1 << BASE_SLOT_POSE)
+        );
+        assert_eq!(
+            SyncedHost::read_plain(&store, o, BASE_SLOT_SILENT),
+            Some(Value::Bool(true))
+        );
+        assert_eq!(
+            SyncedHost::read_plain(&store, o, BASE_SLOT_POSE),
+            Some(Value::Id(5))
+        );
+        let slots: Vec<u8> = store
+            .journal()
+            .inverse()
+            .iter()
+            .map(|inverse| match inverse {
+                Inverse::Synced {
+                    slot, was_dirty, ..
+                } => {
+                    assert!(!was_dirty);
+                    *slot
+                }
+                other => panic!("unexpected inverse {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            slots,
+            [
+                BASE_SLOT_SILENT,
+                BASE_SLOT_NO_GRAVITY,
+                BASE_SLOT_CUSTOM_NAME_VISIBLE,
+                BASE_SLOT_POSE
+            ]
+        );
+        assert!(matches!(
+            &store.journal().inverse()[3],
+            Inverse::Synced {
+                was: SyncedSnapshotValue::Plain(Value::Id(0)),
+                ..
+            }
+        ));
+
+        assert!(store.abort_scope());
+        assert_eq!(synced_of(&store, key), before);
+        assert_eq!(
+            SyncedHost::read_plain(&store, o, BASE_SLOT_NO_GRAVITY),
+            Some(Value::Bool(false))
+        );
+        assert!(store.level_at_rest().is_some());
+    }
+
+    #[test]
+    fn p7_typed_family_bodies_edit_singly_in_pairs_and_beside_the_base() {
+        let mut store = new_store();
+        let pos = Vec3::new(1.0, 64.0, 1.0);
+        let zombie = spawn_kind(&mut store, 1, vt::ZOMBIE, pos);
+        let dragon = spawn_kind(&mut store, 2, vt::ENDER_DRAGON, pos);
+        let item = spawn_kind(&mut store, 3, vt::ITEM, pos);
+        assert!(matches!(store.body(zombie), Some(FamilyBody::Mob(_))));
+        assert!(matches!(store.body(dragon), Some(FamilyBody::Dragon(_))));
+        assert!(matches!(store.body(item), Some(FamilyBody::Item(_))));
+        assert_eq!(store.body(zombie).expect("body").health(), Some(1.0));
+        {
+            let mut edit = store.edit();
+            let family = edit.body_mut(zombie).expect("live body");
+            family.living_mut().expect("living slots").data_health_id = 6.0;
+            family.mob_mut().expect("mob slots").data_mob_flags_id = 1;
+            assert!(family.dragon_mut().is_none() && family.item_mut().is_none());
+        }
+        let mob = store.body(zombie).expect("body");
+        assert_eq!(
+            (mob.health(), mob.no_ai(), mob.is_dead_or_dying()),
+            (Some(6.0), true, false)
+        );
+        {
+            let mut edit = store.edit();
+            let (z, d) = edit.body_pair_mut(zombie, dragon).expect("two live bodies");
+            z.living_mut().expect("living slots").data_health_id = 0.0;
+            d.living_mut().expect("living slots").data_health_id = 200.0;
+            d.dragon_mut().expect("dragon slots").data_phase = 4;
+            assert!(edit.body_pair_mut(zombie, zombie).is_none());
+            let (head, base) = edit.turn_body(dragon).expect("turn operand");
+            head.dragon_mut().expect("dragon slots").data_phase = 5;
+            assert_eq!(base.position(), pos);
+        }
+        assert!(store.body(zombie).expect("body").is_dead_or_dying());
+        assert_eq!(store.body(dragon).expect("body").health(), Some(200.0));
+        assert_eq!(
+            store
+                .body(dragon)
+                .expect("body")
+                .dragon()
+                .expect("dragon")
+                .data_phase,
+            5
+        );
+
+        store.begin_scope();
+        {
+            let mut edit = store.edit();
+            edit.remove(zombie, RemovalReason::Killed).expect("removed");
+            assert!(edit.body_mut(zombie).is_none() && edit.body(zombie).is_none());
+            assert!(edit.body_pair_mut(zombie, dragon).is_none());
+            assert!(edit.turn_body(zombie).is_none());
+        }
+        assert!(store.abort_scope());
+        assert!(store.edit().body_mut(zombie).is_some());
+
+        let player = PlayerBody {
+            key: PlayerKey::from_parts(0, NonZeroU32::MIN),
+            guard: BodyGuard::FIRST,
+        };
+        let at = ServerOccupant::Player(player);
+        assert!(
+            store
+                .register_player_body(player, PlayerSyncedBody::with_health(20.0))
+                .is_none()
+        );
+        {
+            let mut edit = store.edit();
+            let cell = edit.player_body_mut(player).expect("registered body");
+            cell.synced.player.data_score_id = 12;
+            cell.synced.living.data_health_id = 0.0;
+        }
+        let cell = store.player_body(player).expect("registered body");
+        assert!(cell.is_dead_or_dying());
+        assert_eq!(cell.synced.player.data_score_id, 12);
+
+        store.begin_scope();
+        {
+            let mut edit = store.edit();
+            let mut synced = edit.synced(at).expect("player occupant");
+            let mut view = synced.view::<LivingEntityC>().expect("living class");
+            assert_eq!(
+                view.set(LivingEntityC::DATA_HEALTH_ID, 15.0),
+                Changed::Changed
+            );
+        }
+        let cell = store.player_body(player).expect("registered body");
+        assert_eq!(cell.health(), 15.0);
+        assert!(cell.synced.header.is_dirty(SyncedHeader::bit_of(9)));
+        assert!(store.abort_scope());
+        let cell = store.player_body(player).expect("registered body");
+        assert_eq!(cell.health(), 0.0);
+        assert!(!cell.synced.header.any_dirty());
+        assert!(store.unregister_player_body(player).is_some());
+        assert!(store.edit().synced(at).is_none());
     }
 
     #[test]
@@ -1016,9 +1312,19 @@ mod tests {
             ServerOccupant::Player(second),
         );
         assert_ne!(p1, p2);
-        let mut base1 = SyncedBase::default();
-        let mut base2 = SyncedBase::default();
         let mut store = new_store();
+        assert!(
+            store
+                .register_player_body(first, PlayerSyncedBody::new())
+                .is_none()
+        );
+        assert!(
+            store
+                .register_player_body(second, PlayerSyncedBody::new())
+                .is_none()
+        );
+        let base_of = |store: &Store, body| store.player_body(body).expect("registered").base;
+        assert_eq!(base_of(&store, first), SyncedBase::default());
         assert!(store.level_at_rest().is_some());
 
         store.begin_scope();
@@ -1027,81 +1333,353 @@ mod tests {
         {
             let mut edit = store.edit();
             assert!(edit.is_journal_open());
-            let was1 = base1;
-            assert!(edit.record_synced_inverse(
-                p1,
-                BASE_SLOT_AIR_SUPPLY,
-                SlotSnapshot::from_i32(was1.air),
-                was1.is_slot_dirty(BASE_SLOT_AIR_SUPPLY),
-            ));
-            base1.air = 120;
-            base1.mark_dirty(BASE_SLOT_AIR_SUPPLY);
-            assert!(!edit.record_synced_inverse(
-                p1,
-                BASE_SLOT_AIR_SUPPLY,
-                SlotSnapshot::from_i32(120),
-                true,
-            ));
+            assert_eq!(set_air_of(&mut edit, p1, 120), Changed::Changed);
             assert!(edit.is_synced_captured(p1, BASE_SLOT_AIR_SUPPLY));
             assert!(!edit.is_synced_captured(p2, BASE_SLOT_AIR_SUPPLY));
-            let was2 = base2;
-            assert!(edit.record_synced_inverse(
-                p2,
-                BASE_SLOT_AIR_SUPPLY,
-                SlotSnapshot::from_i32(was2.air),
-                was2.is_slot_dirty(BASE_SLOT_AIR_SUPPLY),
-            ));
-            base2.air = 80;
-            base2.mark_dirty(BASE_SLOT_AIR_SUPPLY);
+            assert_eq!(set_air_of(&mut edit, p1, 110), Changed::Changed);
+            assert_eq!(set_air_of(&mut edit, p2, 80), Changed::Changed);
         }
         assert_eq!(store.journal().inverse().len(), 2);
+        assert_eq!(base_of(&store, first).air, 110);
+        assert_eq!(base_of(&store, second).air, 80);
         assert!(store.level_at_rest().is_none());
 
-        let mut applied = 0;
-        assert!(store.abort_scope_with(|inverse| match inverse {
-            Inverse::Synced {
-                at: target,
-                slot,
-                was,
-                was_dirty,
-            } => {
-                let base = if target == p1 {
-                    &mut base1
-                } else if target == p2 {
-                    &mut base2
-                } else {
-                    panic!("external inverse names an unknown body");
-                };
-                base.air = snap_i32(&was);
-                base.set_slot_dirty(slot, was_dirty);
-                applied += 1;
-            }
-            other => panic!("unexpected external inverse {other:?}"),
-        }));
-        assert_eq!(applied, 2);
-        assert_eq!(base1, SyncedBase::default());
-        assert_eq!(base2, SyncedBase::default());
+        assert!(store.abort_scope());
+        assert_eq!(base_of(&store, first), SyncedBase::default());
+        assert_eq!(base_of(&store, second), SyncedBase::default());
         assert!(store.level_at_rest().is_some());
         assert_eq!(store.barrier().journals(), 0);
         assert!(store.journal().is_empty());
 
         store.begin_scope();
         assert!(store.level_at_rest().is_none());
-        assert!(store.edit().record_synced_inverse(
-            p1,
-            BASE_SLOT_AIR_SUPPLY,
-            SlotSnapshot::from_i32(base1.air),
-            false,
-        ));
-        base1.air = 60;
-        base1.mark_dirty(BASE_SLOT_AIR_SUPPLY);
+        {
+            let mut edit = store.edit();
+            assert_eq!(set_air_of(&mut edit, p1, 60), Changed::Changed);
+        }
         assert!(matches!(
             store.commit_scope(),
             Some(CommitOutcome::Root { .. })
         ));
         assert!(store.level_at_rest().is_some());
         assert!(store.journal().is_empty());
-        assert_eq!(base1.air, 60);
-        assert!(base1.is_slot_dirty(BASE_SLOT_AIR_SUPPLY));
+        let committed = base_of(&store, first);
+        assert_eq!(committed.air, 60);
+        assert!(committed.is_slot_dirty(BASE_SLOT_AIR_SUPPLY));
+    }
+
+    #[test]
+    fn p7_a_pinned_scope_holds_the_level_until_commit_and_a_dropped_edit_releases_it() {
+        let World {
+            mut lives,
+            mut store,
+            item,
+            ..
+        } = world();
+        let instance = store.instance();
+        assert_eq!(lives.pins(instance), Some(0));
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_scoped_pinned(pin);
+            assert_eq!(lives.pins(instance), Some(1));
+            assert_eq!(edit.journal_depth(), 1);
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+            edit.remove(item, RemovalReason::Killed).expect("removed");
+            assert_eq!(edit.view().barrier().journals(), 1);
+        }
+        assert_unwound(&lives, &store);
+        assert!(store.base(item).expect("restored").removal().is_none());
+
+        let pin = lives.pin(store.lifetime()).expect("open instance");
+        let mut edit = store.edit_scoped_pinned(pin);
+        edit.remove(item, RemovalReason::Killed).expect("removed");
+        assert!(matches!(
+            edit.commit_scope(),
+            Some(CommitOutcome::Root { .. })
+        ));
+        drop(edit);
+        assert_unwound(&lives, &store);
+        assert!(store.base(item).is_none());
+        assert_eq!(lives.close(instance).map(|l| l.instance), Ok(instance));
+    }
+
+    #[test]
+    fn p7_a_dropped_edit_unwinds_an_entity_removal_and_its_ride_edges() {
+        let World {
+            lives,
+            mut store,
+            boat,
+            rider,
+            ..
+        } = world();
+        let (vehicle, passenger) = (occ(boat), occ(rider));
+        assert_eq!(store.riding().vehicle_of(passenger), Some(vehicle));
+        assert_eq!(store.riding().ride_state_raw(vehicle), latched());
+        let seat = store.section_of(passenger);
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_scoped_pinned(pin);
+            edit.remove(rider, RemovalReason::Killed).expect("removed");
+            assert!(edit.base(rider).is_none());
+            assert_eq!(edit.view().riding().vehicle_of(passenger), None);
+            assert_eq!(edit.view().riding().ride_state_raw(vehicle), None);
+            assert!(edit.view().riding().passengers_of(vehicle).is_empty());
+        }
+        assert_unwound(&lives, &store);
+        assert_eq!(store.base(rider).expect("restored").removal(), None);
+        assert_eq!(store.riding().vehicle_of(passenger), Some(vehicle));
+        assert_eq!(store.riding().passengers_of(vehicle), [passenger]);
+        assert_eq!(store.riding().ride_state_raw(vehicle), latched());
+        assert_eq!(store.section_of(passenger), seat);
+        assert_eq!(store.directory().by_id(eid(2)), Some(passenger));
+    }
+
+    #[test]
+    fn p7_a_dropped_edit_restores_the_replaced_rider_and_the_jump_latch() {
+        let World {
+            lives,
+            mut store,
+            boat,
+            rider,
+            ..
+        } = world();
+        let (vehicle, first) = (occ(boat), occ(rider));
+        let pos = Vec3::new(1.0, 64.0, 1.0);
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_scoped_pinned(pin);
+            edit.remove(rider, RemovalReason::Killed).expect("removed");
+            let second = occ(edit
+                .spawn(
+                    body_of(4, vt::ZOMBIE, pos),
+                    ColdBase::new(),
+                    bounds_at(pos),
+                    false,
+                )
+                .expect("spawn"));
+            edit.start_riding(second, vehicle, false, &OpenRules)
+                .expect("seated");
+            assert!(edit.latch_jump(vehicle, 77));
+            assert_eq!(edit.view().riding().passengers_of(vehicle), [second]);
+            assert_eq!(edit.view().riding().vehicle_of(first), None);
+            assert_eq!(
+                edit.view().riding().ride_state_raw(vehicle),
+                Some(RideState::new(Some(77)))
+            );
+        }
+        assert_unwound(&lives, &store);
+        assert_eq!(store.riding().passengers_of(vehicle), [first]);
+        assert_eq!(store.riding().vehicle_of(first), Some(vehicle));
+        assert_eq!(store.riding().ride_state_raw(vehicle), latched());
+        assert_eq!(store.directory().by_id(eid(4)), None);
+        assert_eq!(store.len(), 3);
+    }
+
+    #[test]
+    fn p7_a_replacement_slot_generation_never_inherits_a_left_behind_ride_edge() {
+        let pos = Vec3::new(1.0, 64.0, 1.0);
+        let mut store = new_store();
+        let boat = spawn_kind(&mut store, 1, vt::OAK_BOAT, pos);
+        let old = spawn_kind(&mut store, 2, vt::ZOMBIE, pos);
+        let (vehicle, rider) = (occ(boat), occ(old));
+        let successor = occ(EntityKey::from_parts(old.slot(), old.r#gen() + 1));
+        let successor_boat = occ(EntityKey::from_parts(boat.slot(), boat.r#gen() + 1));
+        assert_ne!(rider, successor);
+
+        let mut graph = RidingGraph::<Occ>::new();
+        graph
+            .start_riding(rider, vehicle, false, &OpenRules)
+            .expect("seated");
+        assert_eq!(graph.vehicle_of(rider), Some(vehicle));
+        assert_eq!(graph.vehicle_of(successor), None);
+        assert!(!graph.is_passenger(successor));
+        assert_eq!(graph.seat_of(successor), None);
+        assert!(graph.passengers_of(successor_boat).is_empty());
+        assert!(!graph.has_passengers(successor_boat));
+        assert!(!graph.has_indirect_passenger(successor_boat, rider));
+        assert!(graph.stop_riding(successor).is_none());
+        assert!(graph.detach_all(successor).is_empty());
+        assert_eq!(graph.vehicle_of(rider), Some(vehicle));
+        assert_eq!(graph.passengers_of(vehicle), [rider]);
+
+        store
+            .edit()
+            .start_riding(rider, vehicle, false, &OpenRules)
+            .expect("seated");
+        assert!(store.edit().remove(old, RemovalReason::Killed).is_some());
+        assert!(store.base(old).is_none());
+        assert_eq!(store.riding().vehicle_of(rider), None);
+        assert_eq!(store.riding().vehicle_of(successor), None);
+        assert!(store.riding().passengers_of(vehicle).is_empty());
+        let reborn = occ(spawn_kind(&mut store, 5, vt::ZOMBIE, pos));
+        assert_eq!(store.riding().vehicle_of(reborn), None);
+        assert!(!store.riding().is_passenger(reborn));
+    }
+
+    #[test]
+    fn p7_a_dropped_edit_unwinds_a_synced_slot_write_and_an_identity_assignment() {
+        let World {
+            lives,
+            mut store,
+            item,
+            ..
+        } = world();
+        let o = occ(item);
+        let before = synced_of(&store, item);
+        let canonical = SlotIdentity::Canonical(CanonicalId::EmptyStack);
+        {
+            let held = store
+                .body(item)
+                .and_then(FamilyBody::item)
+                .expect("item slots");
+            assert_eq!(held.data_item.identity(), canonical);
+        }
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_scoped_pinned(pin);
+            {
+                let mut synced = edit.synced(o).expect("live entity");
+                let mut view = synced.view::<EntityC>().expect("entity class");
+                assert_eq!(view.set(EntityC::DATA_SILENT, true), Changed::Changed);
+                assert_eq!(
+                    view.set(EntityC::DATA_POSE, SlotPose(EntityPose::Sleeping.id())),
+                    Changed::Changed
+                );
+                assert_eq!(view.set(EntityC::DATA_AIR_SUPPLY_ID, 7), Changed::Changed);
+            }
+            {
+                let mut synced = edit.synced(o).expect("live entity");
+                let mut view = synced.view::<ItemEntityC>().expect("item class");
+                assert_eq!(
+                    view.assign(
+                        ItemEntityC::DATA_ITEM,
+                        IdentityAssign::Distinct(SlotItemStack::new(3, 5))
+                    ),
+                    Changed::Changed
+                );
+                assert_eq!(
+                    view.get_identified(ItemEntityC::DATA_ITEM).value().count(),
+                    5
+                );
+            }
+            assert_eq!(edit.journal_depth(), 1);
+            assert_eq!(lives.pins(edit.lifetime().instance), Some(1));
+        }
+        assert_unwound(&lives, &store);
+        assert_eq!(synced_of(&store, item), before);
+        let held = store
+            .body(item)
+            .and_then(FamilyBody::item)
+            .expect("item slots");
+        assert_eq!(held.data_item.identity(), canonical);
+        assert!(held.data_item.value().is_empty());
+        assert!(!store.body(item).expect("body").header().any_dirty());
+    }
+
+    #[test]
+    fn p7_a_dropped_edit_unwinds_a_tracker_admission_and_retirement_with_their_outputs() {
+        let World {
+            lives, mut store, ..
+        } = world();
+        let before = store.tracker().clone();
+        assert_eq!(before.len(), 1);
+        let audience = Audience::single(conn(2), ViewerCaps::SUNRISE);
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_scoped_pinned(pin);
+            {
+                let mut tracking = edit.tracking();
+                tracking.admit(track_row(2), audience.clone(), pair_inputs(2));
+                let admitted = tracking.order().get(2).expect("admitted row");
+                assert!(admitted.seen_by().contains(conn(2)));
+                assert_eq!(admitted.seen_by().to_audience(), audience);
+                assert!(tracking.retire(1));
+                assert!(!tracking.order().contains(1));
+            }
+            assert_eq!(edit.view().tracker().len(), 1);
+            assert!(edit.view().tracker().contains(2));
+        }
+        assert_unwound(&lives, &store);
+        assert_eq!(*store.tracker(), before);
+        assert!(store.tracker().contains(1) && !store.tracker().contains(2));
+        assert!(
+            store
+                .tracker()
+                .get(1)
+                .expect("restored row")
+                .seen_by()
+                .contains(conn(1))
+        );
+
+        let pin = lives.pin(store.lifetime()).expect("open instance");
+        let mut edit = store.edit_scoped_pinned(pin);
+        edit.tracking()
+            .admit(track_row(2), audience.clone(), pair_inputs(2));
+        assert!(matches!(
+            edit.commit_scope(),
+            Some(CommitOutcome::Root { .. })
+        ));
+        drop(edit);
+        assert_eq!(lives.pins(store.instance()), Some(0));
+        let out = store.drain_tracker_stream().collect::<Vec<_>>();
+        assert_eq!(out.len(), 1);
+        assert!(matches!(&out[0], TrackOutput::Pair { id: 2, to, .. } if *to == audience));
+        assert!(store.tracker().contains(2));
+    }
+
+    #[test]
+    fn p7_one_dropped_edit_unwinds_removal_rider_replacement_slot_write_and_admission_together() {
+        let World {
+            lives,
+            mut store,
+            boat,
+            rider,
+            item,
+        } = world();
+        let (vehicle, first) = (occ(boat), occ(rider));
+        let pos = Vec3::new(1.0, 64.0, 1.0);
+        let synced_before = synced_of(&store, item);
+        let tracker_before = store.tracker().clone();
+        let len_before = store.len();
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_scoped_pinned(pin);
+            assert_eq!(lives.pins(edit.lifetime().instance), Some(1));
+            edit.remove(rider, RemovalReason::Killed).expect("removed");
+            let second = occ(edit
+                .spawn(
+                    body_of(4, vt::ZOMBIE, pos),
+                    ColdBase::new(),
+                    bounds_at(pos),
+                    false,
+                )
+                .expect("spawn"));
+            edit.start_riding(second, vehicle, false, &OpenRules)
+                .expect("seated");
+            assert!(edit.latch_jump(vehicle, 77));
+            {
+                let mut synced = edit.synced(occ(item)).expect("live entity");
+                let mut view = synced.view::<EntityC>().expect("entity class");
+                assert_eq!(view.set(EntityC::DATA_NO_GRAVITY, true), Changed::Changed);
+            }
+            {
+                let mut tracking = edit.tracking();
+                tracking.admit(
+                    track_row(2),
+                    Audience::single(conn(2), ViewerCaps::VANILLA),
+                    pair_inputs(2),
+                );
+                assert!(tracking.retire(1));
+            }
+            assert_eq!(edit.view().barrier().journals(), 1);
+        }
+        assert_unwound(&lives, &store);
+        assert_eq!(store.len(), len_before);
+        assert_eq!(store.base(rider).expect("restored").removal(), None);
+        assert_eq!(store.riding().passengers_of(vehicle), [first]);
+        assert_eq!(store.riding().ride_state_raw(vehicle), latched());
+        assert_eq!(synced_of(&store, item), synced_before);
+        assert_eq!(*store.tracker(), tracker_before);
+        assert_eq!(store.directory().by_id(eid(4)), None);
     }
 }

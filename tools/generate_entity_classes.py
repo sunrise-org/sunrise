@@ -673,58 +673,157 @@ def parse_handle_entity_event_classes(all_cls):
     return found
 
 
+def extract_call_args(text, open_paren_end):
+    depth = 1
+    args = []
+    cur = []
+    i = open_paren_end
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in "([{":
+            depth += 1
+            cur.append(ch)
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                tail = "".join(cur).strip()
+                if tail:
+                    args.append(tail)
+                return args, i
+            cur.append(ch)
+        elif ch == "," and depth == 1:
+            args.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    fail(f"unmatched '(' at offset {open_paren_end}")
+
+
 def verify_forced_sets(roots):
     seen_forced = set()
+    forced_calls = 0
+    total_set_calls = 0
+    set_re = re.compile(
+        r"(?:\bthis\s*\.\s*entityData|\bentityData|(?:\b[\w$]+\s*\.\s*)*\bgetEntityData\s*\(\s*\))\s*\.\s*set\s*\("
+    )
+    class_re = re.compile(
+        r"\bclass\s+(\w+)(?:\s*<[^>{}]*>)?(?:\s+extends\s+[\w.]+(?:\s*<[^>{}]*>)?)?"
+        r"(?:\s+implements\s+[^{]+)?\s*\{"
+    )
     for root in roots:
         for path in sorted(root.rglob("*.java")):
             text = path.read_text()
-            if "entityData.set(" not in text:
+            if "entityData.set(" not in text and "getEntityData().set(" not in text:
                 continue
             raw = clean_java(text, mask_literals=False)
+            masked = clean_java(text, mask_literals=True)
             pkg_m = re.search(r"package\s+([\w.]+);", raw)
             if not pkg_m:
                 continue
             pkg = pkg_m.group(1)
-            cls_m = re.search(r"\bclass\s+(\w+)\b", raw)
-            cls_name = cls_m.group(1) if cls_m else path.stem
-            fq = f"{pkg}.{cls_name}"
-            for m in re.finditer(r"entityData\.set\(([^;]+)\);", raw, re.S):
-                args_raw = re.sub(r"\s+", " ", m.group(1).strip())
-                # Split top-level comma arguments so nested calls do not confuse arity.
-                args = []
-                depth = 0
-                cur = []
-                for ch in args_raw:
-                    if ch in "([{":
-                        depth += 1
-                    elif ch in ")]}":
-                        depth -= 1
-                    if ch == "," and depth == 0:
-                        args.append("".join(cur).strip())
-                        cur = []
-                    else:
-                        cur.append(ch)
-                if cur:
-                    args.append("".join(cur).strip())
-                if len(args) == 3 and args[2] == "true":
-                    key = (fq, args[0])
+            spans = []
+            for cm in class_re.finditer(masked):
+                sb = cm.end() - 1
+                eb = find_matching_brace(masked, sb)
+                spans.append((sb, eb, cm.group(1)))
+            spans.sort(key=lambda x: x[0])
+            for m in set_re.finditer(raw):
+                total_set_calls += 1
+                args, _ = extract_call_args(raw, m.end())
+                if len(args) not in (2, 3):
+                    fail(f"unexpected entityData.set arity ({len(args)}) in {path}: {args}")
+                if len(args) == 3 and args[2] != "false":
+                    enclosing = [s[2] for s in spans if s[0] < m.start() < s[1]]
+                    cls_qual = ".".join(enclosing) if enclosing else path.stem
+                    fq = f"{pkg}.{cls_qual}"
+                    acc_name = args[0].split(".")[-1]
+                    key = (fq, acc_name)
                     if key not in FORCED_ACCESSORS:
-                        fail(f"unmarked forced entityData.set(..., true) at {fq}: {args_raw}")
+                        fail(f"unmarked forced entityData/getEntityData().set(..., {args[2]}) at {fq}: {args}")
                     seen_forced.add(key)
+                    forced_calls += 1
     missing = FORCED_ACCESSORS - seen_forced
     if missing:
         fail(f"allowlisted forced accessor(s) not found in sources: {sorted(missing)}")
+    return {"forced_accessors": len(seen_forced), "forced_calls": forced_calls, "scanned_set_calls": total_set_calls}
+
+
+def parse_class_int_sets(own_body):
+    sets = {}
+    for m in re.finditer(r"\b([A-Z][A-Z0-9_]*)\s*=\s*IntSet\.of\s*\(", own_body):
+        name = m.group(1)
+        items, _ = extract_call_args(own_body, m.end())
+        accs = []
+        for item in items:
+            im = re.fullmatch(r"(?:[\w.]+\.)?([A-Z][A-Z0-9_]*)\s*\.\s*id\s*\(\s*\)", item)
+            if not im:
+                accs = None
+                break
+            accs.append(im.group(1))
+        if accs is not None:
+            sets[name] = accs
+    return sets
+
+
+def extract_hook_accessors(label, fq, param, mbody, int_sets):
+    found = set()
+    p = re.escape(param)
+    patterns = [
+        (re.compile(rf"(?:[\w.]+\.)?([A-Z][A-Z0-9_]*)\s*\.\s*equals\s*\(\s*{p}\s*\)"), "direct"),
+        (re.compile(rf"\b{p}\s*\.\s*equals\s*\(\s*(?:[\w.]+\.)?([A-Z][A-Z0-9_]*)\s*\)"), "direct"),
+        (re.compile(rf"(?:[\w.]+\.)?([A-Z][A-Z0-9_]*)\s*==\s*{p}\b"), "direct"),
+        (re.compile(rf"\b{p}\s*==\s*(?:[\w.]+\.)?([A-Z][A-Z0-9_]*)"), "direct"),
+        (re.compile(rf"\b([A-Z][A-Z0-9_]*)\s*\.\s*contains\s*\(\s*{p}\s*\.\s*id\s*\(\s*\)\s*\)"), "set"),
+    ]
+    remainder = re.sub(rf"\bsuper\s*\.\s*onSyncedDataUpdated\s*\(\s*{p}\s*\)", " ", mbody)
+    for pat, kind in patterns:
+        def repl(match, k=kind):
+            ident = match.group(1)
+            if k == "direct":
+                found.add(ident)
+            else:
+                if ident not in int_sets or not int_sets[ident]:
+                    fail(f"{label} {fq}: unparseable IntSet '{ident}' in onSyncedDataUpdated")
+                found.update(int_sets[ident])
+            return " "
+        remainder = pat.sub(repl, remainder)
+    if re.search(rf"\b{p}\b", remainder):
+        fail(f"{label} {fq}: unparsed '{param}' usage in onSyncedDataUpdated body: {remainder.strip()}")
+    return found
 
 
 def verify_on_synced_data_updated(client_root, server_root):
     seen_single = set()
+    verified_hooks = 0
+    verified_pairs = set()
+    valid_effects = set(EFFECT_VARIANTS)
+    valid_latches = set(LATCH_VARIANTS)
+    for fq, entries in ON_SYNCED_DATA_UPDATED_MAP.items():
+        if not entries:
+            fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}] is empty")
+        for slot_name, on_set, on_assign, consumer in entries:
+            if not on_set and not on_assign:
+                fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} emits no effects")
+            for eff in list(on_set) + list(on_assign):
+                if eff not in valid_effects:
+                    fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} references unknown EffectId '{eff}'")
+            ckind, cval = consumer
+            if ckind == "Immediate" and cval not in valid_effects:
+                fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} references unknown immediate consumer '{cval}'")
+            elif ckind == "Latched" and cval not in valid_latches:
+                fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} references unknown latch consumer '{cval}'")
+            elif ckind not in ("Immediate", "Latched"):
+                fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} has invalid consumer kind '{ckind}'")
     for label, root in [("client", client_root), ("server", server_root)]:
         all_root_cls = parse_java_classes(root, required_substr="onSyncedDataUpdated")
         for fq, info in all_root_cls.items():
             if fq.endswith(".SyncedDataHolder") or fq.endswith(".SynchedEntityData"):
                 continue
             body = info["own_body"]
-            for m in re.finditer(r"\bvoid\s+onSyncedDataUpdated\s*\(([^)]*)\)", body):
+            int_sets = parse_class_int_sets(body)
+            for m in re.finditer(r"\bvoid\s+onSyncedDataUpdated\s*\(([^)]*)\)\s*\{", body):
                 sig = re.sub(r"\s+", " ", m.group(1).strip())
                 if "List<" in sig:
                     if fq != "net.minecraft.world.entity.Entity":
@@ -732,12 +831,28 @@ def verify_on_synced_data_updated(client_root, server_root):
                 elif "EntityDataAccessor" in sig:
                     if fq not in ON_SYNCED_DATA_UPDATED_MAP:
                         fail(f"{label} {fq} has unmapped onSyncedDataUpdated(EntityDataAccessor)")
+                    param_m = re.search(r"(\w+)\s*$", sig)
+                    if not param_m:
+                        fail(f"{label} {fq}: cannot parse parameter name from '{sig}'")
+                    sb = m.end() - 1
+                    eb = find_matching_brace(body, sb)
+                    mbody = body[sb : eb + 1]
+                    parsed_slots = extract_hook_accessors(label, fq, param_m.group(1), mbody, int_sets)
+                    mapped_slots = {entry[0] for entry in ON_SYNCED_DATA_UPDATED_MAP[fq]}
+                    if parsed_slots != mapped_slots:
+                        unmapped = sorted(parsed_slots - mapped_slots)
+                        stale = sorted(mapped_slots - parsed_slots)
+                        fail(f"{label} {fq}: onSyncedDataUpdated accessor mismatch: unmapped={unmapped} stale={stale}")
                     seen_single.add(fq)
+                    verified_hooks += 1
+                    for sname in parsed_slots:
+                        verified_pairs.add((fq, sname))
                 else:
                     fail(f"{label} {fq} has unexpected onSyncedDataUpdated signature: {sig}")
     missing = set(ON_SYNCED_DATA_UPDATED_MAP) - seen_single
     if missing:
         fail(f"ON_SYNCED_DATA_UPDATED_MAP entries missing from 26.3 sources: {sorted(missing)}")
+    return {"hook_classes": len(seen_single), "hook_bodies_checked": verified_hooks, "mapped_accessors": len(verified_pairs)}
 
 
 def eval_default_expr(fq, slot_name, ser_name, expr):
@@ -1657,8 +1772,8 @@ def main():
 
     kinds = parse_entity_types(args.client_sources, resolve_type)
     verify_vanilla_types_order(kinds)
-    verify_forced_sets([args.client_sources, args.server_sources])
-    verify_on_synced_data_updated(args.client_sources, args.server_sources)
+    forced_stats = verify_forced_sets([args.client_sources, args.server_sources])
+    hook_stats = verify_on_synced_data_updated(args.client_sources, args.server_sources)
 
     slots_by_cls = parse_define_ids(all_cls, serializers)
     defines_by_cls = parse_define_calls(all_cls)
@@ -1723,7 +1838,11 @@ def main():
         f"generated {args.out}: kinds={stats['kinds']} classes={stats['classes']} "
         f"(slot_classes={stats['slot_classes']}) slots={stats['slots']} "
         f"max_index={stats['max_index']} forced={stats['forced_slots']} "
-        f"identity={stats['identity_slots']}"
+        f"identity={stats['identity_slots']} "
+        f"hooks={hook_stats['hook_classes']}({hook_stats['hook_bodies_checked']} bodies, "
+        f"{hook_stats['mapped_accessors']} accessors) "
+        f"forced_scan={forced_stats['forced_accessors']}({forced_stats['forced_calls']} calls/"
+        f"{forced_stats['scanned_set_calls']} total set calls)"
     )
 
 

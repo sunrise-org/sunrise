@@ -131,6 +131,9 @@ pub fn java_f32_eq(a: f32, b: f32) -> bool {
 pub trait SlotValue: Clone + Debug + Send + 'static {
     fn java_eq(a: &Self, b: &Self) -> bool;
     fn to_wire(&self) -> Value;
+    fn into_wire(self) -> Value {
+        self.to_wire()
+    }
     fn from_wire(value: Value) -> Option<Self>;
 }
 
@@ -178,6 +181,10 @@ impl SlotValue for String {
 
     fn to_wire(&self) -> Value {
         Value::String(self.clone())
+    }
+
+    fn into_wire(self) -> Value {
+        Value::String(self)
     }
 
     fn from_wire(value: Value) -> Option<Self> {
@@ -330,6 +337,10 @@ impl SlotValue for SlotComponent {
         Value::Text(self.0.clone())
     }
 
+    fn into_wire(self) -> Value {
+        Value::Text(self.0)
+    }
+
     fn from_wire(value: Value) -> Option<Self> {
         match value {
             Value::Text(tag) => Some(Self(tag)),
@@ -345,6 +356,10 @@ impl SlotValue for Option<SlotComponent> {
 
     fn to_wire(&self) -> Value {
         Value::OptText(self.as_ref().map(|c| c.0.clone()))
+    }
+
+    fn into_wire(self) -> Value {
+        Value::OptText(self.map(|c| c.0))
     }
 
     fn from_wire(value: Value) -> Option<Self> {
@@ -410,6 +425,10 @@ impl SlotValue for SlotPaintingVariant {
         Value::PaintingVariant(self.0.clone())
     }
 
+    fn into_wire(self) -> Value {
+        Value::PaintingVariant(self.0)
+    }
+
     fn from_wire(value: Value) -> Option<Self> {
         match value {
             Value::PaintingVariant(holder) => Some(Self(holder)),
@@ -428,6 +447,10 @@ impl SlotValue for SlotResolvableProfile {
 
     fn to_wire(&self) -> Value {
         Value::Profile(self.0.clone())
+    }
+
+    fn into_wire(self) -> Value {
+        Value::Profile(self.0)
     }
 
     fn from_wire(value: Value) -> Option<Self> {
@@ -491,6 +514,10 @@ impl SlotValue for SlotItemStack {
         Value::Item(self.stack().cloned())
     }
 
+    fn into_wire(self) -> Value {
+        Value::Item(self.stack.filter(|s| s.count > 0))
+    }
+
     fn from_wire(value: Value) -> Option<Self> {
         match value {
             Value::Item(stack) => Some(Self {
@@ -521,6 +548,10 @@ impl SlotValue for SlotParticle {
 
     fn to_wire(&self) -> Value {
         Value::Particle(self.0.clone())
+    }
+
+    fn into_wire(self) -> Value {
+        Value::Particle(self.0)
     }
 
     fn from_wire(value: Value) -> Option<Self> {
@@ -556,6 +587,11 @@ impl SlotValue for SlotParticles {
 
     fn to_wire(&self) -> Value {
         let list: Vec<Particle> = self.0.iter().map(|e| e.value().0.clone()).collect();
+        Value::Particles(Particles::from(list))
+    }
+
+    fn into_wire(self) -> Value {
+        let list: Vec<Particle> = self.0.into_iter().map(|e| e.into_value().0).collect();
         Value::Particles(Particles::from(list))
     }
 
