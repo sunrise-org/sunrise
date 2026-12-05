@@ -91,7 +91,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `read` with `dim` in place, then the level `back` again; None for no level. Refused with
     /// `InPlayerHook` when `dim` is not in place and a player's state is swapped in, and with
-    /// `Stale` when a level cannot be put in place.
+    /// `Stale` when it is not loaded or cannot be entered.
     fn in_level_for_read<T>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -114,9 +114,13 @@ impl crate::game::ServerGame<'_> {
             back,
             "the caller's `back` is the level in place"
         );
-        match self.run_in_level_opening(lp, dim, read) {
+        let Some(id) = crate::game::server_side::levels::LevelId::loaded(lp, self, dim) else {
+            log::warn!("{} is not loaded for a respawn target", dim.id());
+            return Some(Err(RespawnTargetUnavailable::Stale));
+        };
+        match self.run_in_level_exact(lp, id, read) {
             Err(e) => {
-                log::error!("could not open {} for a respawn target: {e}", dim.id());
+                log::error!("could not enter {} for a respawn target: {e:?}", dim.id());
                 Some(Err(RespawnTargetUnavailable::Stale))
             }
             Ok(answer) => Some(answer),

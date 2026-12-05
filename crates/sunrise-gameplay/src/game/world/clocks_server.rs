@@ -1,8 +1,15 @@
+use sunrise_core::nbt::Tag;
 use sunrise_gameplay::world_clock::WorldClock;
-use sunrise_gameplay_common::game::clocks::{ClockId, ClocksGameExt1 as _, WorldClocks};
+use sunrise_gameplay_common::game::clocks::{
+    ClockId, ClocksGameExt1 as _, SavedClock, WorldClocks,
+};
+use sunrise_sim::lan::hub::clock_sync::ClockSyncKey;
+use sunrise_sim::save::root::RelPath;
+
+const WORLD_CLOCKS_DAT: &str = "data/minecraft/world_clocks.dat";
 
 impl crate::game::ServerGame<'_> {
-    /// Registers `dim`'s hub row and binds its resolved clock so ticked and view-only levels share one owner.
+    /// Registers `dim`'s hub row and binds its clock so ticked and view-only levels share one owner.
     pub(in crate::game) fn hub_register_level(
         hub: &mut sunrise_sim::lan::hub::Hub,
         clocks: &WorldClocks,
@@ -12,112 +19,160 @@ impl crate::game::ServerGame<'_> {
         let id = hub.register_level(sunrise_core::level_key::LevelKey::from_interned_id(
             dim.id(),
         ));
-        hub.set_level_clock(
-            id,
-            (clock != ClockId::OVERWORLD).then(|| clocks.name(clock)),
-        );
+        if let Err(error) = hub.resolve_clock_map(clocks.layout()) {
+            log::error!("the negotiated world clock ids cannot be resolved: {error:?}");
+        }
+        let binding = (clock != ClockId::NONE).then_some(clock);
+        if let Err(error) = hub.bind_level_clock(id, binding) {
+            log::error!("level {} follows no clock: {error:?}", dim.id());
+        }
         id
     }
 
-    pub(in crate::game) fn server_sync_hub_clocks(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) {
+    /// Rewrites the hub's clock rows when anything they depend on changed; false when no hub runs or it refused.
+    fn publish_hub_clocks(&mut self) -> bool {
         let Some(host) = self.server.lan.as_mut() else {
-            return;
+            return false;
         };
         let common = &self.common;
         let clocks = &common.ui.clocks;
-        let level_clock = lp.common.lv.clock();
         let advancing = common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME);
-        let guest_rate = |state: &WorldClock| {
-            if advancing && !state.paused {
+        let key = ClockSyncKey {
+            hub: host.hub.identity(),
+            world: common
+                .native_lifecycle
+                .epoch()
+                .map_or(0, |epoch| epoch.get()),
+            layout: clocks.layout_id(),
+            clocks: clocks.epoch(),
+            advance_time: advancing,
+            wire: host.hub.sync_generation(),
+        };
+        let published = host.hub.publish_clocks(key, clocks.layout(), |id| {
+            let state = clocks.state(id);
+            let rate = if advancing && !state.paused {
                 state.rate
             } else {
                 0.0
-            }
-        };
-        host.hub.overworld_day = clocks.total(ClockId::OVERWORLD);
-        for (id, name, total, state) in clocks.iter() {
-            if id != ClockId::OVERWORLD {
-                host.hub.set_clock_state(name, total, guest_rate(state));
+            };
+            (clocks.total(id), state.partial, rate)
+        });
+        match published {
+            Ok(_) => true,
+            Err(error) => {
+                log::error!("the world clocks were not published: {error:?}");
+                false
             }
         }
-        host.hub.set_level_clock(
-            lp.lv.hub_level(),
-            (level_clock != ClockId::OVERWORLD).then(|| clocks.name(level_clock)),
-        );
+    }
+
+    /// Publishes the clock rows, then tells every player and viewer of a modification made since the last tell.
+    pub(in crate::game) fn server_sync_hub_clocks(
+        &mut self,
+        _lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        if !self.publish_hub_clocks() {
+            return;
+        }
+        let changes = self.common.ui.clocks.changes();
+        let game_time = self.common.level_data.game_time;
+        if let Some(host) = self.server.lan.as_mut() {
+            host.hub.announce_clock_changes(changes, game_time);
+        }
+    }
+
+    /// `ADVANCE_TIME` flipped: one full sync now, with this tick's game time, even under `/tick freeze`.
+    pub(in crate::game) fn clocks_rule_changed(
+        &mut self,
+        _lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        if !self.publish_hub_clocks() {
+            return;
+        }
+        let changes = self.common.ui.clocks.changes();
+        let game_time = self.common.level_data.game_time;
+        if let Some(host) = self.server.lan.as_mut() {
+            host.hub.broadcast_clock_change(changes, game_time);
+        }
     }
 
     pub(in crate::game) fn load_world_clocks(
         &mut self,
         _lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        self.common.ui.clocks.reset_states_for_load();
-        self.common
-            .ui
-            .clocks
-            .set_total(ClockId::OVERWORLD, self.common.level.day_time);
-        self.common.ui.clocks.set_total(
+        let registry: Vec<Box<str>> = self.server_world_tables().map_or_else(Vec::new, |tables| {
+            tables
+                .packed_registries
+                .entries()
+                .filter(|(registry, _, admitted)| *registry == "minecraft:world_clock" && *admitted)
+                .map(|(_, id, _)| Box::<str>::from(id))
+                .collect()
+        });
+        let mut clocks = WorldClocks::new(self.common.frozen_clock_layout(registry));
+        clocks.set_total(ClockId::OVERWORLD, self.common.level.day_time);
+        clocks.set_total(
             ClockId::END,
             self.common
                 .level
                 .end_clock
                 .unwrap_or(self.common.level.time),
         );
-        if let Ok(bytes) = std::fs::read(
-            self.server
-                .world_root
-                .join("data/minecraft/world_clocks.dat"),
-        ) && let Ok(raw) = sunrise_world::compression::Compression::Gzip.decode(&bytes, 1 << 20)
-            && let Ok((root, _)) =
-                sunrise_core::nbt::read_named(&raw, sunrise_core::nbt::Limits::default())
-            && let Some(sunrise_core::nbt::Tag::Compound(clocks)) = root.tag.get("data")
-        {
-            use sunrise_core::nbt::Tag;
-            // Built-in totals were already applied through `level.dat`'s decode.
-            for (name, c) in clocks {
-                let mut state = WorldClock::default();
-                if let Some(Tag::Float(r)) = c.get("rate") {
-                    state.rate = f32::from_bits(*r);
-                }
-                if let Some(Tag::Float(p)) = c.get("partial_tick") {
-                    state.partial = f32::from_bits(*p);
-                }
-                if let Some(Tag::Byte(p)) = c.get("paused") {
-                    state.paused = *p != 0;
-                }
-                let total = match c.get("total_ticks") {
-                    Some(Tag::Long(t)) => *t,
-                    _ => 0,
-                };
-                let name = name.to_string_lossy();
-                self.common.ui.clocks.ensure([name.as_str()]);
-                if let Some(id) = self.common.ui.clocks.resolve(&name) {
-                    *self.common.ui.clocks.state_mut(id) = state;
+        match self.read_world_clocks_dat() {
+            Ok(Some(Tag::Compound(saved))) => {
+                // Built-in totals were already applied through `level.dat`'s decode.
+                for (name, c) in &saved {
+                    let name = name.to_string_lossy();
+                    let Some(id) = clocks.resolve(&name) else {
+                        log::warn!(
+                            "world_clocks.dat names {name}, which no clock registry, mod or dimension defines; it is kept unchanged"
+                        );
+                        clocks.keep_unknown_saved(name.as_str().into(), SavedClock(c.clone()));
+                        continue;
+                    };
+                    let mut state = WorldClock::default();
+                    if let Some(Tag::Float(r)) = c.get("rate") {
+                        state.rate = f32::from_bits(*r);
+                    }
+                    if let Some(Tag::Float(p)) = c.get("partial_tick") {
+                        state.partial = f32::from_bits(*p);
+                    }
+                    if let Some(Tag::Byte(p)) = c.get("paused") {
+                        state.paused = *p != 0;
+                    }
+                    *clocks.state_mut(id) = state;
                     if id != ClockId::OVERWORLD && id != ClockId::END {
-                        self.common.ui.clocks.set_total(id, total);
+                        let total = match c.get("total_ticks") {
+                            Some(Tag::Long(t)) => *t,
+                            _ => 0,
+                        };
+                        clocks.set_total(id, total);
                     }
                 }
             }
+            Ok(_) => {}
+            Err(error) => log::error!("the world clocks were not read: {error}"),
         }
-        self.common.ensure_known_clocks();
+        self.common.ui.clocks = clocks;
+    }
+
+    /// The `data` compound of `world_clocks.dat`; `None` when the file or the compound is missing.
+    fn read_world_clocks_dat(&self) -> sunrise_game_data::Result<Option<Tag>> {
+        let root = self.server.session.0.root()?;
+        let saved = root.read_dat(&RelPath::new(WORLD_CLOCKS_DAT)?)?;
+        Ok(saved.and_then(|root| root.get("data").cloned()))
     }
 
     /// Save the clock beside level.dat (Level.write saves the game rules).
-    pub fn save_world_state(&mut self, _lp: &mut crate::game::server_side::ServerTurn) {
-        if self.server.world_root.as_os_str().is_empty() {
-            return;
-        }
-        use sunrise_core::nbt::Tag;
-        let path = self
-            .server
-            .world_root
-            .join("data/minecraft/world_clocks.dat");
-        let existing = sunrise_sim::save::read_dat(&path);
+    pub fn save_world_state(
+        &mut self,
+        _lp: &mut crate::game::server_side::ServerTurn,
+    ) -> sunrise_game_data::Result<()> {
+        let root = self.server.session.0.root()?.clone();
+        let rel = RelPath::new(WORLD_CLOCKS_DAT)?;
+        let existing = root.read_dat(&rel)?;
         let mut data = match existing.as_ref().and_then(|r| r.get("data")) {
             Some(d @ Tag::Compound(_)) => d.clone(),
             _ => Tag::Compound(Default::default()),
@@ -149,13 +204,17 @@ impl crate::game::ServerGame<'_> {
                 map.insert(name.into(), clock);
             }
         }
-        let root = Tag::compound([
+        if let Tag::Compound(map) = &mut data {
+            for (name, saved) in self.common.ui.clocks.unknown_saved() {
+                map.insert((&**name).into(), saved.0.clone());
+            }
+        }
+        let root_tag = Tag::compound([
             ("data", data),
             ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
         ]);
-        if let Err(e) = sunrise_sim::save::write_dat(&path, root) {
-            log::warn!("the world clocks were not written: {e}");
-        }
+        root.write_dat(&rel, root_tag)?;
+        Ok(())
     }
 
     pub(in crate::game) fn write_level_dat_clocks(
@@ -168,17 +227,14 @@ impl crate::game::ServerGame<'_> {
 
     /// Advance every world clock (`ServerClockManager.tick`) when `advance_time` allows it.
     pub fn advance_clock(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if !self
+        if self
             .common
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME)
         {
-            // The rule may have just been turned off: tell the guests the clock stopped.
-            self.sync_hub_clocks(lp);
-            return;
+            self.common.ui.clocks.advance();
         }
-        self.common.ui.clocks.advance();
         self.sync_hub_clocks(lp);
     }
 

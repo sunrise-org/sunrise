@@ -270,7 +270,6 @@ fn drain_packets(
 #[test]
 #[ignore = "daily"]
 fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
-    use sunrise_gameplay::game::server_side::server_travel::LevelTeleport;
     use sunrise_protocol::packets::play::{self, Serverbound as S};
     use sunrise_sim::lan::guest::InboxItem;
 
@@ -289,14 +288,16 @@ fn a_command_arrival_holds_movement_until_lit_then_ticks_damage_again() {
             }
         }
         // Exercise the queued command arrival without opening a second saved level.
-        game.server.level_teleports.push(LevelTeleport {
-            conn: CONN,
-            dim: lp.common.lv.dim(),
+        let tp = game.test_level_teleport(
+            lp,
+            CONN,
+            lp.common.lv.dim(),
             at,
-            rotation: None,
-            motion: sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
-            vehicle: None,
-        });
+            None,
+            sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
+            None,
+        );
+        game.server.level_teleports.push(tp);
         game.run_level_teleports(lp);
         game.tick_server_travel(lp);
         assert!(game.on_server_trip(CONN));

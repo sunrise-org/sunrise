@@ -67,7 +67,7 @@ pub(crate) fn breathing_tick(meddle: bool) -> (Vec<i32>, i32, i32) {
         || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.server.world_root = scratch.0.clone();
+                    game.server.session.install_fixture_root(scratch.0.clone());
                     game.set_root_dim(lp, Dim::Overworld).unwrap();
                     game.options.dedicated = Some(Vec::new());
                     lp.common
@@ -127,7 +127,7 @@ fn retained_breathing_tail() {
         || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.server.world_root = scratch.0.clone();
+                    game.server.session.install_fixture_root(scratch.0.clone());
                     game.set_root_dim(lp, Dim::Overworld).unwrap();
                     game.options.dedicated = Some(Vec::new());
                     lp.common
@@ -195,7 +195,7 @@ fn retained_stale_push_target() {
         Scratch(std::env::temp_dir().join(format!("sunrise-stale-push-{}", std::process::id())));
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.with_turn(|game, lp| {
-            game.server.world_root = scratch.0.clone();
+            game.server.session.install_fixture_root(scratch.0.clone());
             game.options.dedicated = Some(Vec::new());
             lp.common
                 .lv
@@ -276,7 +276,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
         sunrise_gameplay_common::game::api_values::install_parts(&entries()).unwrap();
         fixture_game(output, |game| {
             game.with_turn(|game, lp| {
-            game.server.world_root = scratch.path().to_path_buf();
+            game.server.session.install_fixture_root(scratch.path().to_path_buf());
             game.set_root_dim(lp, dim).unwrap();
             game.options.dedicated = Some(Vec::new());
             if output != Output::Quiet {
@@ -712,7 +712,9 @@ pub(crate) fn with_consumer_game(
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = scratch.path().to_path_buf();
+                game.server
+                    .session
+                    .install_fixture_root(scratch.path().to_path_buf());
                 game.set_root_dim(lp, dim).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 game.load_server_loot();

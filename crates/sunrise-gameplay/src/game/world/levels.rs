@@ -1,7 +1,9 @@
 //! A server's levels (`MinecraftServer.levels`), kept in deterministic slots while resting and swapped into the active turn one at a time.
 
 use super::entity_residency;
-use super::level_life::{LevelLife, LevelPin, LifePhase, MarkOutcome, PinMiss, SlotFault};
+use super::level_life::{
+    CloseProgress, CloseStep, LevelLife, LevelPin, LifePhase, MarkOutcome, PinMiss, SlotFault,
+};
 #[cfg(any(test, feature = "state-digest"))]
 use super::resident_walk::MembershipSources;
 use super::{
@@ -15,6 +17,7 @@ use super::{
     sculk_server::{SculkLevelState, SculkState},
 };
 use mod_api::{DimensionKey, WorldEpoch};
+use std::rc::Rc;
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -68,7 +71,8 @@ impl LevelScopeTestExt for crate::game::ServerGame<'_> {
         dim: Dim,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        crate::game::ServerGame::run_in_level_opening(self, lp, dim, f).ok()
+        let id = self.test_admit(lp, super::admission::LevelChoice::fixture(dim));
+        Some(self.run_in_level_exact(lp, id, f).expect("fixture level"))
     }
 }
 
@@ -494,7 +498,7 @@ impl crate::game::ServerGame<'_> {
             .any(|g| {
                 g.placed
                     && !g.released
-                    && Dim::from_id_unchecked(&g.dimension) == lp.common.lv.dim()
+                    && Dim::try_from_id(&g.dimension) == Some(lp.common.lv.dim())
                     && sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == uuid
             })
     }
@@ -720,12 +724,95 @@ enum SlotState {
     Home {
         generation: u32,
         record: LevelRecord,
+        life: Rc<LevelLife>,
     },
-    /// The turn holds the boxes; `instance` is their `CommonLevel::instance_id`.
-    InTurn { generation: u32, instance: u64 },
+    /// The turn holds the boxes; `life` may carry a fault while the turn still owns them.
+    InTurn {
+        generation: u32,
+        instance: u64,
+        life: Rc<LevelLife>,
+    },
+    /// Produced only by stop's root path; `None` while the turn holds the root's boxes.
+    Shell {
+        generation: u32,
+        life: Rc<LevelLife>,
+        record: Option<LevelRecord>,
+    },
+    /// Parked after a fault: the record and close progress stay until stop finishes them once.
+    Faulted {
+        generation: u32,
+        life: Rc<LevelLife>,
+        record: Option<LevelRecord>,
+    },
+}
+
+impl SlotState {
+    fn generation(&self) -> u32 {
+        match self {
+            Self::Vacant { generation, .. }
+            | Self::Home { generation, .. }
+            | Self::InTurn { generation, .. }
+            | Self::Shell { generation, .. }
+            | Self::Faulted { generation, .. } => *generation,
+        }
+    }
+
+    fn life(&self) -> Option<&Rc<LevelLife>> {
+        match self {
+            Self::Vacant { .. } => None,
+            Self::Home { life, .. }
+            | Self::InTurn { life, .. }
+            | Self::Shell { life, .. }
+            | Self::Faulted { life, .. } => Some(life),
+        }
+    }
+
+    fn instance(&self) -> Option<u64> {
+        self.life().map(|life| life.key.instance)
+    }
+
+    fn is_home(&self) -> bool {
+        matches!(self, Self::Home { .. })
+    }
+
+    /// The slot the turn's boxes belong to: in turn, or the root shell while the turn holds it.
+    fn holds_turn_boxes(&self) -> bool {
+        matches!(self, Self::InTurn { .. } | Self::Shell { record: None, .. })
+    }
+
+    fn with_generation(self, generation: u32) -> Self {
+        match self {
+            Self::Vacant { next_free, .. } => Self::Vacant {
+                generation,
+                next_free,
+            },
+            Self::Home { record, life, .. } => Self::Home {
+                generation,
+                record,
+                life,
+            },
+            Self::InTurn { instance, life, .. } => Self::InTurn {
+                generation,
+                instance,
+                life,
+            },
+            Self::Shell { life, record, .. } => Self::Shell {
+                generation,
+                life,
+                record,
+            },
+            Self::Faulted { life, record, .. } => Self::Faulted {
+                generation,
+                life,
+                record,
+            },
+        }
+    }
 }
 
 struct LevelSlot {
+    /// The stable index its `LevelSlotId`s name; the slot itself moves to keep `slots` in rank order.
+    index: u32,
     dim: Dim,
     state: SlotState,
     /// Open `run_in_level` scopes that return to this slot.
@@ -766,12 +853,12 @@ impl std::fmt::Display for NotEntered {
 
 impl std::error::Error for NotEntered {}
 
-/// Why a scope that may open its level did not run.
+/// Why an admission did not give a level.
 #[derive(Debug)]
 pub(in crate::game) enum EnterFailure {
-    /// The level is open but cannot be entered from here (stale id, the closing shell, a client).
+    /// The registry refused (stale id, the root shell, a faulted or poisoned registry, a client).
     Refused(NotEntered),
-    /// The level was closed and opening it failed.
+    /// The level was not open and opening it failed.
     Open(Box<dyn std::error::Error>),
 }
 
@@ -797,16 +884,64 @@ pub(in crate::game) struct Busy;
 
 pub(in crate::game) struct Occupied(pub LevelRecord);
 
-/// Every open level of the server, in a generation-checked slab in `MinecraftServer.levels` order.
+/// A rest invariant that failed: one slot's, which faults only that slot, or the registry's, which poisons it.
+#[derive(Clone, Debug)]
+pub(in crate::game) enum RestFault {
+    Slot { key: LevelKey, why: String },
+    Registry(&'static str),
+}
+
+impl std::fmt::Display for RestFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Slot { key, why } => write!(f, "level {}#{}: {why}", key.dim.id(), key.instance),
+            Self::Registry(why) => write!(f, "level registry: {why}"),
+        }
+    }
+}
+
+/// What `rest_root` could not do; it never panics, so a record it cannot park comes back here.
+#[must_use]
+pub(in crate::game) struct ReleaseReport {
+    pub(in crate::game) fault: Option<RestFault>,
+    pub(in crate::game) orphan: Option<LevelRecord>,
+}
+
+impl ReleaseReport {
+    fn clean() -> Self {
+        Self {
+            fault: None,
+            orphan: None,
+        }
+    }
+
+    pub(in crate::game) fn into_result(self) -> std::result::Result<(), RestFault> {
+        self.fault.map_or(Ok(()), Err)
+    }
+}
+
+/// Which lifecycle step may enter a lifetime that is not `Live`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum EntryTicket {
+    Opening,
+    Closing,
+}
+
+/// Held only by stop: the one key that reaches a faulted slot's parts.
+pub(in crate::game) struct StopTicket(());
+
+/// Every open level of the server, in a generation-checked slab kept in `MinecraftServer.levels` order.
 #[derive(Default)]
 pub struct Levels {
+    /// Slots in rank order, unannounced ones after announced ones in insertion order, vacant ones last.
     slots: Vec<LevelSlot>,
+    /// `positions[index]` is where the slot `index` names sits in `slots`.
+    positions: Vec<u32>,
     free: Option<u32>,
     base_generation: u32,
     slot_of: sunrise_core::fast_hash::FxHashMap<Dim, LevelSlotId>,
+    by_instance: sunrise_core::fast_hash::FxHashMap<u64, LevelSlotId>,
     builtin_slots: [Option<LevelSlotId>; 3],
-    /// Occupied slot indices in `order` rank, unannounced ones after in insertion order; `reorder` rebuilds it, records never move.
-    ranked: Vec<u32>,
     root: Option<LevelSlotId>,
     turn: Option<LevelSlotId>,
     depth: u32,
@@ -815,19 +950,27 @@ pub struct Levels {
     incarnations: Vec<LevelIncarnation>,
     scope: LevelRegistryScope,
     reset_generation: u64,
-    closed_shell: Option<Dim>,
+    /// The lifecycle step allowed into one lifetime that is opening or closing.
+    ticket: Option<(u64, EntryTicket)>,
     /// Levels mods asked to save (`level_request_save`), each once, at the start of the next server tick.
     pub requested_saves: Vec<Dim>,
     /// Levels mods opened while the server runs, and pending open/unload requests.
     pub runtime: super::runtime_levels::RuntimeTable,
     /// Recent cross-level entity transfers (`from -> (to, tick)`) for kill-credit lookup.
     travels: HashMap<u32, (u32, i64)>,
-    /// A panic was caught around or inside a turn's teardown: rest checks are off for this registry's life.
-    unwound: bool,
-    /// Every lifetime a pin, a watch or a fault has named, by instance (I-LVL.1).
-    lives: sunrise_core::fast_hash::FxHashMap<u64, std::rc::Rc<LevelLife>>,
     /// A registry fault: every entry refuses with `Poisoned` from here on.
     poisoned: Option<&'static str>,
+    /// What the hub's clocks were last synced against; entering the same level with nothing changed skips the sync.
+    clock_synced: Option<ClockSyncMark>,
+}
+
+/// Every input of the hub clock sync, with the level it was entered for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ClockSyncMark {
+    level: LevelKey,
+    clocks: u64,
+    advancing: bool,
+    wire: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -863,22 +1006,75 @@ struct LevelIncarnation {
     open: bool,
 }
 
+/// The slots that hold no record yet in the iteration order of `Levels::iter_home_mut`.
+const VACANT_RANK: usize = usize::MAX;
+
 impl Levels {
+    #[inline(always)]
+    fn at(&self, index: u32) -> Option<&LevelSlot> {
+        self.slots
+            .get(*self.positions.get(index as usize)? as usize)
+    }
+
+    #[inline(always)]
+    fn at_mut(&mut self, index: u32) -> Option<&mut LevelSlot> {
+        let position = *self.positions.get(index as usize)? as usize;
+        self.slots.get_mut(position)
+    }
+
+    /// The slot `id` names, only while its generation is current.
+    #[inline(always)]
+    fn live(&self, id: LevelSlotId) -> Option<&LevelSlot> {
+        self.at(id.index)
+            .filter(|slot| slot.state.generation() == id.generation)
+    }
+
+    #[inline(always)]
+    fn live_mut(&mut self, id: LevelSlotId) -> Option<&mut LevelSlot> {
+        self.at_mut(id.index)
+            .filter(|slot| slot.state.generation() == id.generation)
+    }
+
+    /// Whether `life` may be entered now: `Live`, or opening or closing under that step's ticket.
+    fn admits(&self, life: &LevelLife) -> std::result::Result<(), NotEntered> {
+        if life.is_faulted() {
+            return Err(NotEntered::Faulted);
+        }
+        let ticket = self
+            .ticket
+            .filter(|&(instance, _)| instance == life.key.instance)
+            .map(|(_, ticket)| ticket);
+        match life.phase() {
+            LifePhase::Live => Ok(()),
+            LifePhase::Opening if ticket == Some(EntryTicket::Opening) => Ok(()),
+            LifePhase::Opening => Err(NotEntered::Opening),
+            LifePhase::Closing(_) if ticket == Some(EntryTicket::Closing) => Ok(()),
+            LifePhase::Closing(_) => Err(NotEntered::Closing),
+            LifePhase::Retired => Err(NotEntered::Stale),
+        }
+    }
+
+    /// The loaded-only lookup behind `LevelId::loaded`: never opens, and skips opening, closing, faulted and shell slots.
     pub(in crate::game) fn locate_open(
         &self,
         dim: Dim,
         epoch: Option<WorldEpoch>,
         installed: LevelKey,
     ) -> Option<LevelId> {
-        if self.closed_shell == Some(dim) || (dim != installed.dim && !self.is_home(dim)) {
+        if self.poisoned.is_some() {
             return None;
         }
         let slot = self.slot(dim)?;
-        let instance = if dim == installed.dim {
-            installed.instance
-        } else {
-            self.slot_instance(slot)?
+        let (instance, life) = match &self.live(slot)?.state {
+            SlotState::Home { life, .. } => (life.key.instance, life),
+            SlotState::InTurn { instance, life, .. } if *instance == installed.instance => {
+                (*instance, life)
+            }
+            _ => return None,
         };
+        if life.phase() != LifePhase::Live || life.is_faulted() {
+            return None;
+        }
         Some(LevelId {
             key: LevelKey { dim, instance },
             slot,
@@ -888,18 +1084,9 @@ impl Levels {
         })
     }
 
-    /// The storage lifetime a slot holds now, at home or in a turn.
+    /// The storage lifetime a slot holds now, in any non-vacant state.
     fn slot_instance(&self, slot: LevelSlotId) -> Option<u64> {
-        match &self.slots.get(slot.index as usize)?.state {
-            SlotState::Home { generation, record } if *generation == slot.generation => {
-                Some(record.common.instance_id())
-            }
-            SlotState::InTurn {
-                generation,
-                instance,
-            } if *generation == slot.generation => Some(*instance),
-            _ => None,
-        }
+        self.live(slot)?.state.instance()
     }
 
     pub(in crate::game) fn locate_exact(
@@ -911,7 +1098,7 @@ impl Levels {
         if id.scope != self.scope || self.locate_open(id.key.dim, epoch, installed)? != id {
             return None;
         }
-        Some(if id.key.dim == installed.dim {
+        Some(if id.key.instance == installed.instance {
             LevelResidence::Installed
         } else {
             LevelResidence::Home(id.key.dim)
@@ -1000,7 +1187,7 @@ impl Levels {
         !self.order.is_empty()
     }
 
-    /// Clear every resting level and announced order, preserving an active turn's slot if one is running.
+    /// Clear every resting level and announced order, keeping an active turn's slot if one is running.
     pub fn clear(&mut self) {
         assert_eq!(
             self.depth, 0,
@@ -1010,39 +1197,45 @@ impl Levels {
             self.turn.is_some() || self.root.is_none(),
             "Levels::clear at rest would leave root naming a dropped level"
         );
-        let active_turn = self.turn.map(|turn_id| {
-            let slot = &self.slots[turn_id.index as usize];
-            let SlotState::InTurn {
-                generation,
-                instance,
-            } = slot.state
-            else {
-                unreachable!("turn slot is not InTurn");
-            };
-            debug_assert_eq!(generation, turn_id.generation);
-            (slot.dim, instance)
+        let active_turn = self.turn.and_then(|turn_id| {
+            let slot = self.live_mut(turn_id)?;
+            debug_assert!(slot.state.holds_turn_boxes(), "turn slot is not in turn");
+            let state = std::mem::replace(
+                &mut slot.state,
+                SlotState::Vacant {
+                    generation: turn_id.generation,
+                    next_free: None,
+                },
+            );
+            Some((slot.dim, state))
         });
         let max_gen = self
             .slots
             .iter()
-            .map(|slot| match slot.state {
-                SlotState::Vacant { generation, .. }
-                | SlotState::Home { generation, .. }
-                | SlotState::InTurn { generation, .. } => generation,
-            })
+            .map(|slot| slot.state.generation())
             .fold(self.base_generation, u32::max);
         let next_base = max_gen
             .checked_add(1)
             .expect("level slot generations exhausted");
         let detached = std::mem::take(&mut self.slots);
+        for slot in &detached {
+            if let Some(life) = slot.state.life()
+                && life.phase() != LifePhase::Retired
+            {
+                life.set_phase(LifePhase::Retired);
+            }
+        }
+        self.positions.clear();
         self.free = None;
         self.base_generation = next_base;
         self.slot_of.clear();
+        self.by_instance.clear();
         self.builtin_slots = [None; 3];
-        self.ranked.clear();
         self.root = None;
         self.turn = None;
         self.depth = 0;
+        self.ticket = None;
+        self.clock_synced = None;
         self.order.clear();
         self.reset_generation = self
             .reset_generation
@@ -1050,35 +1243,36 @@ impl Levels {
             .expect("level registry generations exhausted");
         self.incarnations.clear();
         self.tick_order.clear();
-        self.closed_shell = None;
         self.requested_saves.clear();
         self.runtime.clear();
-        if let Some((dim, instance)) = active_turn {
+        if let Some((dim, state)) = active_turn {
             let generation = self.base_generation;
             let id = LevelSlotId {
                 index: 0,
                 generation,
             };
+            let state = state.with_generation(generation);
+            if let Some(instance) = state.instance() {
+                self.by_instance.insert(instance, id);
+            }
             self.slots.push(LevelSlot {
+                index: 0,
                 dim,
-                state: SlotState::InTurn {
-                    generation,
-                    instance,
-                },
+                state,
                 pins: 0,
             });
+            self.positions.push(0);
             self.index_slot(dim, id);
-            self.ranked.push(0);
             self.turn = Some(id);
             self.root = Some(id);
         }
         drop(detached);
     }
 
+    /// Fixtures: mark `active`'s incarnation open again after a fixture reset.
     #[cfg(any(test, feature = "test-support"))]
     #[inline(always)]
     pub fn reset_active_closed_for_test(&mut self, active: Dim) {
-        self.reopen_closed_shell();
         if self.incarnation(active).is_none() {
             self.open_incarnation(active);
         }
@@ -1092,17 +1286,20 @@ impl Levels {
             .unwrap_or(self.order.len())
     }
 
-    /// Stable-sorts `ranked` by `order` rank, preserving insertion order among ties; records never move.
+    /// Stable-sorts the slots by `order` rank, vacant ones last, and re-points every stable index; records never move.
     fn reorder(&mut self) {
-        let slots = &self.slots;
         let order = &self.order;
-        self.ranked.sort_by_key(|&index| {
-            let dim = slots[index as usize].dim;
-            order
+        self.slots.sort_by_key(|slot| match slot.state {
+            SlotState::Vacant { .. } => VACANT_RANK,
+            _ => order
                 .iter()
-                .position(|&level| level == dim)
-                .unwrap_or(order.len())
+                .position(|&level| level == slot.dim)
+                .unwrap_or(order.len()),
         });
+        for (position, slot) in self.slots.iter().enumerate() {
+            self.positions[slot.index as usize] =
+                u32::try_from(position).expect("level slab capacity exhausted");
+        }
     }
 
     #[inline(always)]
@@ -1133,7 +1330,7 @@ impl Levels {
 
     fn alloc_slot(&mut self, dim: Dim, make_state: impl FnOnce(u32) -> SlotState) -> LevelSlotId {
         let id = if let Some(index) = self.free {
-            let slot = &mut self.slots[index as usize];
+            let slot = self.at_mut(index).expect("free list names a slot");
             let SlotState::Vacant {
                 generation,
                 next_free,
@@ -1141,76 +1338,68 @@ impl Levels {
             else {
                 unreachable!("free list entry is not Vacant");
             };
-            self.free = next_free;
             slot.dim = dim;
             slot.state = make_state(generation);
             slot.pins = 0;
+            self.free = next_free;
             LevelSlotId { index, generation }
         } else {
             let index = u32::try_from(self.slots.len()).expect("level slab capacity exhausted");
             let generation = self.base_generation;
             self.slots.push(LevelSlot {
+                index,
                 dim,
                 state: make_state(generation),
                 pins: 0,
             });
+            self.positions.push(index);
             LevelSlotId { index, generation }
         };
+        if let Some(instance) = self.slot_instance(id) {
+            self.by_instance.insert(instance, id);
+        }
         self.index_slot(dim, id);
-        self.ranked.push(id.index);
         self.reorder();
         id
     }
 
-    #[inline(always)]
-    fn slot_is_live(&self, id: LevelSlotId) -> bool {
-        let Some(slot) = self.slots.get(id.index as usize) else {
-            return false;
-        };
-        match slot.state {
-            SlotState::Home { generation, .. } | SlotState::InTurn { generation, .. } => {
-                generation == id.generation
-            }
-            SlotState::Vacant { .. } => false,
-        }
-    }
-
-    #[inline(always)]
-    fn is_live_shell_id(&self, id: LevelId, epoch: Option<WorldEpoch>) -> bool {
-        let incarnation = self
-            .incarnations
-            .iter()
-            .find(|level| level.dim == id.key.dim)
-            .map_or(0, |level| level.generation);
-        self.closed_shell == Some(id.key.dim)
-            && id.epoch == epoch
-            && id.scope == self.scope
-            && id.opened == (self.reset_generation, incarnation)
-            && self.slot(id.key.dim) == Some(id.slot)
-            && self.slot_is_live(id.slot)
-    }
-
     /// Returns the slot id if `dim` currently occupies an unpinned `Home` slot.
     fn closable_home_slot(&self, dim: Dim) -> Option<LevelSlotId> {
-        if self.is_pinned(dim) {
-            return None;
-        }
         let id = self.slot(dim)?;
-        let slot = self.slots.get(id.index as usize)?;
-        matches!(slot.state, SlotState::Home { generation, .. } if generation == id.generation)
-            .then_some(id)
+        let slot = self.live(id)?;
+        let SlotState::Home { life, .. } = &slot.state else {
+            return None;
+        };
+        (slot.pins == 0 && life.pins() == 0).then_some(id)
     }
 
-    /// Inserts a resting level into a free or new slab slot; refuses an already occupied `Dim`.
+    /// Inserts a resting `Live` level into a free or new slab slot; refuses an already occupied `Dim`.
     pub(in crate::game) fn insert(
         &mut self,
         record: LevelRecord,
     ) -> std::result::Result<LevelSlotId, Occupied> {
+        self.insert_as(record, LifePhase::Live)
+            .map(|(slot, _)| slot)
+    }
+
+    /// Inserts a resting level whose lifetime starts in `phase`, and hands back that lifetime.
+    fn insert_as(
+        &mut self,
+        record: LevelRecord,
+        phase: LifePhase,
+    ) -> std::result::Result<(LevelSlotId, Rc<LevelLife>), Occupied> {
         let dim = record.common.dim();
         if self.slot(dim).is_some() {
             return Err(Occupied(record));
         }
-        Ok(self.alloc_slot(dim, |generation| SlotState::Home { generation, record }))
+        let life = LevelLife::new(LevelKey::of(&record.common), phase);
+        let kept = Rc::clone(&life);
+        let slot = self.alloc_slot(dim, |generation| SlotState::Home {
+            generation,
+            record,
+            life,
+        });
+        Ok((slot, kept))
     }
 
     #[inline(always)]
@@ -1225,16 +1414,16 @@ impl Levels {
 
     #[inline(always)]
     pub(in crate::game) fn get(&self, id: LevelSlotId) -> Option<&LevelRecord> {
-        match &self.slots.get(id.index as usize)?.state {
-            SlotState::Home { generation, record } if *generation == id.generation => Some(record),
+        match &self.live(id)?.state {
+            SlotState::Home { record, .. } => Some(record),
             _ => None,
         }
     }
 
     #[inline(always)]
     pub(in crate::game) fn get_mut(&mut self, id: LevelSlotId) -> Option<&mut LevelRecord> {
-        match &mut self.slots.get_mut(id.index as usize)?.state {
-            SlotState::Home { generation, record } if *generation == id.generation => Some(record),
+        match &mut self.live_mut(id)?.state {
+            SlotState::Home { record, .. } => Some(record),
             _ => None,
         }
     }
@@ -1244,53 +1433,69 @@ impl Levels {
         self.turn
     }
 
-    /// Closes an unpinned `Home` slot and returns its record; returns `Busy` without mutating on `InTurn`, pinned, or stale ids.
+    /// Takes an unpinned parked slot (`Home`, or `Faulted` for stop) out of the slab and retires its lifetime.
+    #[allow(dead_code)]
     pub(in crate::game) fn close(
         &mut self,
         id: LevelSlotId,
     ) -> std::result::Result<LevelRecord, Busy> {
-        let Some(slot) = self.slots.get_mut(id.index as usize) else {
+        let next_free = self.free;
+        let Some(slot) = self.live_mut(id) else {
             return Err(Busy);
         };
-        if slot.pins > 0 {
+        let pinned = slot.pins > 0 || slot.state.life().is_some_and(|life| life.pins() > 0);
+        let parked = matches!(
+            slot.state,
+            SlotState::Home { .. }
+                | SlotState::Faulted {
+                    record: Some(_),
+                    ..
+                }
+        );
+        if pinned || !parked {
             return Err(Busy);
         }
-        let generation = match slot.state {
-            SlotState::Home { generation, .. } if generation == id.generation => generation,
-            _ => return Err(Busy),
-        };
-        let next_gen = generation
+        let next_gen = id
+            .generation
             .checked_add(1)
             .expect("level slot generations exhausted");
         let dim = slot.dim;
-        let SlotState::Home { record, .. } = std::mem::replace(
+        let state = std::mem::replace(
             &mut slot.state,
             SlotState::Vacant {
                 generation: next_gen,
-                next_free: self.free,
+                next_free,
             },
-        ) else {
-            unreachable!();
+        );
+        let (record, life) = match state {
+            SlotState::Home { record, life, .. } => (record, life),
+            SlotState::Faulted {
+                record: Some(record),
+                life,
+                ..
+            } => (record, life),
+            _ => unreachable!("checked parked above"),
         };
+        if life.phase() != LifePhase::Retired {
+            life.set_phase(LifePhase::Retired);
+        }
+        self.by_instance.remove(&life.key.instance);
         self.free = Some(id.index);
         self.unindex_slot(dim);
-        if self.closed_shell == Some(dim) {
-            self.closed_shell = None;
-        }
         if self.root == Some(id) {
             self.root = None;
         }
-        self.ranked.retain(|&i| i != id.index);
         self.reorder();
         Ok(record)
     }
 
+    #[cfg(test)]
     #[inline(always)]
     pub(in crate::game) fn is_pinned(&self, dim: Dim) -> bool {
-        let Some(id) = self.slot(dim) else {
+        let Some(slot) = self.slot(dim).and_then(|id| self.live(id)) else {
             return false;
         };
-        self.slots[id.index as usize].pins > 0
+        slot.pins > 0 || slot.state.life().is_some_and(|life| life.pins() > 0)
     }
 
     /// Validates `id` for scoped entry and mints a return token without mutating slab state.
@@ -1298,29 +1503,17 @@ impl Levels {
         &mut self,
         id: LevelSlotId,
     ) -> std::result::Result<LevelToken, NotEntered> {
-        let Some(slot) = self.slots.get(id.index as usize) else {
+        if self.poisoned.is_some() {
+            return Err(NotEntered::Poisoned);
+        }
+        let Some(slot) = self.live(id) else {
             return Err(NotEntered::Stale);
         };
         match &slot.state {
-            SlotState::Vacant { .. } => return Err(NotEntered::Stale),
-            SlotState::Home { generation, .. } if *generation != id.generation => {
-                return Err(NotEntered::Stale);
-            }
-            SlotState::InTurn { generation, .. } if *generation != id.generation => {
-                return Err(NotEntered::Stale);
-            }
-            SlotState::InTurn { .. } => {
-                return if self.closed_shell == Some(slot.dim) {
-                    Err(NotEntered::ShellLevel)
-                } else {
-                    Err(NotEntered::Stale)
-                };
-            }
-            SlotState::Home { .. } => {
-                if self.closed_shell == Some(slot.dim) {
-                    return Err(NotEntered::ShellLevel);
-                }
-            }
+            SlotState::Vacant { .. } | SlotState::InTurn { .. } => return Err(NotEntered::Stale),
+            SlotState::Shell { .. } => return Err(NotEntered::ShellLevel),
+            SlotState::Faulted { .. } => return Err(NotEntered::Faulted),
+            SlotState::Home { life, .. } => self.admits(life)?,
         }
         let Some(from) = self.turn else {
             return Err(NotEntered::Stale);
@@ -1332,52 +1525,93 @@ impl Levels {
         })
     }
 
+    /// Moves a parked record into the turn and gives back the boxes the turn held; the slot becomes `InTurn`.
+    fn swap_into_turn(&mut self, index: u32, lp: &mut ServerTurn) -> LevelRecord {
+        let slot = self.at_mut(index).expect("swap target names a slot");
+        let generation = slot.state.generation();
+        let state = std::mem::replace(
+            &mut slot.state,
+            SlotState::Vacant {
+                generation,
+                next_free: None,
+            },
+        );
+        let (mut record, life) = match state {
+            SlotState::Home { record, life, .. }
+            | SlotState::Faulted {
+                record: Some(record),
+                life,
+                ..
+            } => (record, life),
+            other => {
+                slot.state = other;
+                unreachable!("slot {} has no parked record to install", slot.dim.id());
+            }
+        };
+        std::mem::swap(&mut lp.common.lv, &mut record.common);
+        std::mem::swap(&mut lp.lv, &mut record.server);
+        slot.state = SlotState::InTurn {
+            generation,
+            instance: lp.common.lv.instance_id(),
+            life,
+        };
+        record
+    }
+
+    /// Parks boxes that just left the turn in their slot: `Faulted` when the lifetime faulted meanwhile, the shell's record for the root shell.
+    fn park_from_turn(
+        &mut self,
+        index: u32,
+        record: LevelRecord,
+    ) -> std::result::Result<(), LevelRecord> {
+        let Some(slot) = self.at_mut(index) else {
+            return Err(record);
+        };
+        let generation = slot.state.generation();
+        let state = std::mem::replace(
+            &mut slot.state,
+            SlotState::Vacant {
+                generation,
+                next_free: None,
+            },
+        );
+        slot.state = match state {
+            SlotState::InTurn { life, .. } if life.is_faulted() => SlotState::Faulted {
+                generation,
+                life,
+                record: Some(record),
+            },
+            SlotState::InTurn { life, .. } => SlotState::Home {
+                generation,
+                record,
+                life,
+            },
+            SlotState::Shell {
+                life, record: None, ..
+            } => SlotState::Shell {
+                generation,
+                life,
+                record: Some(record),
+            },
+            other => {
+                slot.state = other;
+                return Err(record);
+            }
+        };
+        Ok(())
+    }
+
     /// Moves the turn's boxes to its slot with a pin and swaps the target's boxes into `lp`.
     pub(in crate::game) fn swap_in(&mut self, token: &LevelToken, lp: &mut ServerTurn) {
         debug_assert_eq!(self.turn, Some(token.from));
         debug_assert_ne!(token.from.index, token.target.index);
-        let target_idx = token.target.index as usize;
-        let from_idx = token.from.index as usize;
-        let target_state = &mut self.slots[target_idx].state;
-        let SlotState::Home {
-            generation: target_gen,
-            record: target_rec,
-        } = target_state
-        else {
-            unreachable!("swap_in target slot is not Home");
-        };
-        debug_assert_eq!(*target_gen, token.target.generation);
-        std::mem::swap(&mut lp.common.lv, &mut target_rec.common);
-        std::mem::swap(&mut lp.lv, &mut target_rec.server);
-        let target_instance = lp.common.lv.instance_id();
-        let target_gen = *target_gen;
-        let SlotState::Home {
-            record: outgoing, ..
-        } = std::mem::replace(
-            target_state,
-            SlotState::InTurn {
-                generation: target_gen,
-                instance: target_instance,
-            },
-        )
-        else {
-            unreachable!();
-        };
-        let from_slot = &mut self.slots[from_idx];
-        let SlotState::InTurn {
-            generation: from_gen,
-            ..
-        } = from_slot.state
-        else {
-            unreachable!("swap_in origin slot is not InTurn");
-        };
-        debug_assert_eq!(from_gen, token.from.generation);
-        debug_assert_eq!(outgoing.common.dim(), from_slot.dim);
-        from_slot.state = SlotState::Home {
-            generation: from_gen,
-            record: outgoing,
-        };
-        from_slot.pins += 1;
+        let outgoing = self.swap_into_turn(token.target.index, lp);
+        if self.park_from_turn(token.from.index, outgoing).is_err() {
+            unreachable!("swap_in origin slot is not in turn");
+        }
+        if let Some(from) = self.at_mut(token.from.index) {
+            from.pins += 1;
+        }
         self.turn = Some(token.target);
         self.depth += 1;
         debug_assert_eq!(self.depth, token.depth);
@@ -1386,110 +1620,31 @@ impl Levels {
     /// Restores the scope's origin slot into `lp` and releases its pin.
     pub(in crate::game) fn swap_out(&mut self, token: LevelToken, lp: &mut ServerTurn) {
         let current = self.turn.expect("swap_out with no turn");
-        if current == token.from {
-            self.slots[token.from.index as usize].pins -= 1;
-        } else {
-            let from_idx = token.from.index as usize;
-            let cur_idx = current.index as usize;
-            debug_assert_ne!(from_idx, cur_idx);
-            let from_state = &mut self.slots[from_idx].state;
-            let SlotState::Home {
-                generation: from_gen,
-                record: from_rec,
-            } = from_state
-            else {
-                unreachable!("swap_out origin slot is not Home");
-            };
-            debug_assert_eq!(*from_gen, token.from.generation);
-            std::mem::swap(&mut lp.common.lv, &mut from_rec.common);
-            std::mem::swap(&mut lp.lv, &mut from_rec.server);
-            let from_instance = lp.common.lv.instance_id();
-            let from_gen = *from_gen;
-            let SlotState::Home {
-                record: outgoing, ..
-            } = std::mem::replace(
-                from_state,
-                SlotState::InTurn {
-                    generation: from_gen,
-                    instance: from_instance,
-                },
-            )
-            else {
-                unreachable!();
-            };
-            self.slots[from_idx].pins -= 1;
-            let cur_slot = &mut self.slots[cur_idx];
-            let SlotState::InTurn {
-                generation: cur_gen,
-                ..
-            } = cur_slot.state
-            else {
-                unreachable!("swap_out current slot is not InTurn");
-            };
-            debug_assert_eq!(cur_gen, current.generation);
-            debug_assert_eq!(outgoing.common.dim(), cur_slot.dim);
-            cur_slot.state = SlotState::Home {
-                generation: cur_gen,
-                record: outgoing,
-            };
+        if current != token.from {
+            debug_assert_ne!(token.from.index, current.index);
+            let outgoing = self.swap_into_turn(token.from.index, lp);
+            if self.park_from_turn(current.index, outgoing).is_err() {
+                unreachable!("swap_out current slot is not in turn");
+            }
             self.turn = Some(token.from);
         }
+        if let Some(from) = self.at_mut(token.from.index) {
+            from.pins -= 1;
+        }
         self.depth -= 1;
-        let expected = token.depth - 1;
-        debug_assert_eq!(self.depth, expected);
+        debug_assert_eq!(self.depth, token.depth - 1);
     }
 
     fn retarget(&mut self, target: LevelSlotId, lp: &mut ServerTurn) {
         let current = self.turn.expect("retarget with no turn");
-        if current == target {
-            if self.depth == 0 {
-                self.root = Some(target);
+        if current != target {
+            debug_assert_ne!(target.index, current.index);
+            let outgoing = self.swap_into_turn(target.index, lp);
+            if self.park_from_turn(current.index, outgoing).is_err() {
+                unreachable!("retarget current slot is not in turn");
             }
-            return;
+            self.turn = Some(target);
         }
-        let target_idx = target.index as usize;
-        let cur_idx = current.index as usize;
-        debug_assert_ne!(target_idx, cur_idx);
-        let target_state = &mut self.slots[target_idx].state;
-        let SlotState::Home {
-            generation: target_gen,
-            record: target_rec,
-        } = target_state
-        else {
-            unreachable!("retarget target slot is not Home");
-        };
-        debug_assert_eq!(*target_gen, target.generation);
-        std::mem::swap(&mut lp.common.lv, &mut target_rec.common);
-        std::mem::swap(&mut lp.lv, &mut target_rec.server);
-        let target_instance = lp.common.lv.instance_id();
-        let target_gen = *target_gen;
-        let SlotState::Home {
-            record: outgoing, ..
-        } = std::mem::replace(
-            target_state,
-            SlotState::InTurn {
-                generation: target_gen,
-                instance: target_instance,
-            },
-        )
-        else {
-            unreachable!();
-        };
-        let cur_slot = &mut self.slots[cur_idx];
-        let SlotState::InTurn {
-            generation: cur_gen,
-            ..
-        } = cur_slot.state
-        else {
-            unreachable!("retarget current slot is not InTurn");
-        };
-        debug_assert_eq!(cur_gen, current.generation);
-        debug_assert_eq!(outgoing.common.dim(), cur_slot.dim);
-        cur_slot.state = SlotState::Home {
-            generation: cur_gen,
-            record: outgoing,
-        };
-        self.turn = Some(target);
         if self.depth == 0 {
             self.root = Some(target);
         }
@@ -1504,9 +1659,11 @@ impl Levels {
 
     fn claim_in_turn(&mut self, dim: Dim, instance: u64) -> LevelSlotId {
         assert!(self.slot(dim).is_none(), "{} already has a slot", dim.id());
+        let life = LevelLife::new(LevelKey { dim, instance }, LifePhase::Live);
         let id = self.alloc_slot(dim, |generation| SlotState::InTurn {
             generation,
             instance,
+            life,
         });
         self.turn = Some(id);
         self.root = Some(id);
@@ -1517,21 +1674,12 @@ impl Levels {
     /// Whether `lp` belongs to the turn currently held by this registry.
     #[inline(always)]
     pub(in crate::game) fn holds_turn(&self, lp: &ServerTurn) -> bool {
-        let Some(id) = self.turn else {
+        let Some(slot) = self.turn.and_then(|id| self.live(id)) else {
             return false;
         };
-        let Some(slot) = self.slots.get(id.index as usize) else {
-            return false;
-        };
-        matches!(
-            slot.state,
-            SlotState::InTurn {
-                generation,
-                instance,
-            } if generation == id.generation
-                && instance == lp.common.lv.instance_id()
-                && slot.dim == lp.common.lv.dim()
-        )
+        slot.state.holds_turn_boxes()
+            && slot.state.instance() == Some(lp.common.lv.instance_id())
+            && slot.dim == lp.common.lv.dim()
     }
 
     /// Registers a turn built in hand during world construction as the registry's root and active turn slot.
@@ -1541,117 +1689,182 @@ impl Levels {
 
     /// Whether the level in turn can start a new lifetime as `dim`.
     pub(in crate::game) fn check_adoption(&self, active: Dim, dim: Dim) -> Result<()> {
-        let Some(turn_id) = self.turn else {
+        let Some(slot) = self.turn.and_then(|id| self.live(id)) else {
             return Err("no level is in turn".into());
         };
-        let slot = &self.slots[turn_id.index as usize];
         let home = slot.dim;
-        if !matches!(slot.state, SlotState::InTurn { generation, .. } if generation == turn_id.generation)
-        {
+        if !slot.state.holds_turn_boxes() {
             return Err(format!("{}'s slot is not in turn", home.id()).into());
         }
+        let shell = matches!(slot.state, SlotState::Shell { .. });
         if home != dim {
             if self.slot(dim).is_some() {
                 return Err(format!("{} is already open", dim.id()).into());
             }
-            if self.closed_shell == Some(home) {
+            if shell {
                 return Err(format!("{} is the closed level", home.id()).into());
             }
         }
-        if active != dim && self.closed_shell == Some(active) {
+        if active != dim && shell {
             return Err(format!("{} is the closed level", active.id()).into());
         }
         Ok(())
     }
 
-    /// Re-keys the active turn slot to `dim` and records its new storage instance after `check_adoption`.
+    /// Re-keys the active turn slot to `dim`; a new `instance` is a new lifetime, and the old one retires.
     pub(in crate::game) fn adopt_turn(&mut self, dim: Dim, instance: u64) {
         let turn_id = self.turn.expect("adopt_turn with no turn");
-        let slot = &mut self.slots[turn_id.index as usize];
+        let slot = self.live_mut(turn_id).expect("adopt_turn slot is gone");
         let old_dim = slot.dim;
-        let SlotState::InTurn { generation, .. } = slot.state else {
-            unreachable!("adopt_turn slot is not InTurn");
+        let generation = slot.state.generation();
+        let state = std::mem::replace(
+            &mut slot.state,
+            SlotState::Vacant {
+                generation,
+                next_free: None,
+            },
+        );
+        debug_assert!(state.holds_turn_boxes(), "adopt_turn slot is not in turn");
+        let old = state.life().cloned();
+        let life = match old {
+            Some(life)
+                if life.key.instance == instance
+                    && life.key.dim == dim
+                    && matches!(state, SlotState::InTurn { .. }) =>
+            {
+                life
+            }
+            _ => LevelLife::new(LevelKey { dim, instance }, LifePhase::Live),
         };
-        debug_assert_eq!(generation, turn_id.generation);
         slot.state = SlotState::InTurn {
             generation,
             instance,
+            life: Rc::clone(&life),
         };
+        slot.dim = dim;
+        if let Some(old) = state.life()
+            && !Rc::ptr_eq(old, &life)
+        {
+            if old.phase() != LifePhase::Retired {
+                old.set_phase(LifePhase::Retired);
+            }
+            self.by_instance.remove(&old.key.instance);
+        }
+        self.by_instance.insert(instance, turn_id);
         if old_dim != dim {
-            slot.dim = dim;
             self.unindex_slot(old_dim);
             self.index_slot(dim, turn_id);
             self.reorder();
         }
     }
 
-    /// Takes the resting root level into a turn.
+    /// Takes the resting root level into a turn; refused while poisoned or already inside a turn.
     #[inline(always)]
-    pub(in crate::game) fn take_root(&mut self) -> LevelRecord {
-        assert!(
-            self.turn.is_none(),
-            "no level at rest: this call is already inside a turn"
-        );
+    pub(in crate::game) fn take_root(&mut self) -> std::result::Result<LevelRecord, &'static str> {
+        if let Some(why) = self.poisoned {
+            return Err(why);
+        }
+        if self.turn.is_some() {
+            return Err("no level at rest: this call is already inside a turn");
+        }
         let root = self
             .root
-            .expect("no level at rest: this call is already inside a turn");
+            .ok_or("no level at rest: this call is already inside a turn")?;
         let slot = self
-            .slots
-            .get_mut(root.index as usize)
-            .expect("no level at rest: this call is already inside a turn");
-        let (generation, instance) = match &slot.state {
-            SlotState::Home { generation, record } if *generation == root.generation => {
-                (*generation, record.common.instance_id())
-            }
-            _ => panic!("no level at rest: this call is already inside a turn"),
-        };
-        let SlotState::Home { record, .. } = std::mem::replace(
+            .live_mut(root)
+            .ok_or("no level at rest: this call is already inside a turn")?;
+        let generation = slot.state.generation();
+        let state = std::mem::replace(
             &mut slot.state,
-            SlotState::InTurn {
+            SlotState::Vacant {
                 generation,
-                instance,
+                next_free: None,
             },
-        ) else {
-            unreachable!();
+        );
+        let record = match state {
+            SlotState::Home { record, life, .. }
+            | SlotState::Faulted {
+                record: Some(record),
+                life,
+                ..
+            } => {
+                slot.state = SlotState::InTurn {
+                    generation,
+                    instance: record.common.instance_id(),
+                    life,
+                };
+                record
+            }
+            SlotState::Shell {
+                life,
+                record: Some(record),
+                ..
+            } => {
+                slot.state = SlotState::Shell {
+                    generation,
+                    life,
+                    record: None,
+                };
+                record
+            }
+            other => {
+                slot.state = other;
+                return Err("no level at rest: this call is already inside a turn");
+            }
         };
         self.turn = Some(root);
-        record
+        Ok(record)
     }
 
-    /// Returns the turn's level to its own slot as `Home` and records it as the root for the next turn.
+    /// Returns the turn's level to its own slot and records it as the next turn's root; never panics.
     #[inline(always)]
-    pub(in crate::game) fn rest_root(&mut self, record: LevelRecord) {
-        debug_assert!(
-            self.unwound || self.depth == 0,
-            "rest_root called at non-zero scope depth {}",
-            self.depth
-        );
-        let turn = self.turn.take().expect("rest_root with no turn");
-        let slot = &mut self.slots[turn.index as usize];
-        let SlotState::InTurn { generation, .. } = slot.state else {
-            unreachable!("rest_root slot is not InTurn");
+    pub(in crate::game) fn rest_root(&mut self, record: LevelRecord) -> ReleaseReport {
+        let mut report = ReleaseReport::clean();
+        if self.depth != 0 {
+            report.fault = Some(RestFault::Registry(
+                "a turn ended at non-zero level scope depth",
+            ));
+            self.depth = 0;
+        }
+        let Some(turn) = self.turn.take() else {
+            report.fault = Some(RestFault::Registry("a turn ended with no turn slot"));
+            report.orphan = Some(record);
+            return report;
         };
-        debug_assert_eq!(generation, turn.generation);
-        debug_assert!(
-            self.unwound || record.common.dim() == slot.dim,
-            "slot {} received {}",
-            slot.dim.id(),
-            record.common.dim().id()
-        );
-        slot.state = SlotState::Home { generation, record };
-        self.root = Some(turn);
+        let matches = self
+            .live(turn)
+            .is_some_and(|slot| slot.dim == record.common.dim());
+        if !matches {
+            report.fault = Some(RestFault::Registry("the turn slot holds another level"));
+            report.orphan = Some(record);
+            return report;
+        }
+        match self.park_from_turn(turn.index, record) {
+            Ok(()) => self.root = Some(turn),
+            Err(record) => {
+                report.fault = Some(RestFault::Registry("the turn slot is not in turn"));
+                report.orphan = Some(record);
+            }
+        }
+        report
     }
 
+    /// The dimension of the root shell stop left, if any; Stage B2 deletes this with its last callers.
     #[inline(always)]
     pub(in crate::game) fn closed_shell(&self) -> Option<Dim> {
-        self.closed_shell
+        self.slots
+            .iter()
+            .find(|slot| matches!(slot.state, SlotState::Shell { .. }))
+            .map(|slot| slot.dim)
     }
 
-    pub(in crate::game) fn reopen_closed_shell(&mut self) {
-        self.closed_shell = None;
-    }
+    /// Kept for its last caller in world open; a shell is never reopened, so this changes nothing.
+    pub(in crate::game) fn reopen_closed_shell(&mut self) {}
 
-    /// The resting level in `dim`: `None` if absent or currently in turn.
+    /// Kept for its last callers; rest checks no longer switch off after an unwind.
+    pub(in crate::game) fn note_unwound(&mut self) {}
+
+    /// The resting level in `dim`: `None` if absent, in turn, faulted or a shell.
     #[inline(always)]
     pub fn home(&self, dim: Dim) -> Option<&LevelRecord> {
         let id = self.slot(dim)?;
@@ -1673,9 +1886,9 @@ impl Levels {
 
     /// How many levels currently rest at home.
     pub fn home_count(&self) -> usize {
-        self.ranked
+        self.slots
             .iter()
-            .filter(|&&index| matches!(self.slots[index as usize].state, SlotState::Home { .. }))
+            .filter(|slot| slot.state.is_home())
             .count()
     }
 
@@ -1688,85 +1901,77 @@ impl Levels {
 
     /// A resting level by its exact dimension identity, to change.
     pub fn home_mut_of(&mut self, dimension: &str) -> Option<&mut LevelRecord> {
-        let index = self.ranked.iter().copied().find(|&index| {
-            let slot = &self.slots[index as usize];
-            matches!(slot.state, SlotState::Home { .. }) && slot.dim.id() == dimension
-        })?;
-        match &mut self.slots[index as usize].state {
-            SlotState::Home { record, .. } => Some(record),
-            _ => None,
-        }
+        self.iter_home_mut()
+            .find(|(dim, _)| dim.id() == dimension)
+            .map(|(_, level)| level)
     }
 
     pub(in crate::game) fn iter_home(&self) -> impl Iterator<Item = (Dim, &LevelRecord)> {
-        self.ranked.iter().filter_map(|&index| {
-            let slot = &self.slots[index as usize];
-            let SlotState::Home { record, .. } = &slot.state else {
-                return None;
-            };
-            Some((slot.dim, record))
+        self.slots.iter().filter_map(|slot| match &slot.state {
+            SlotState::Home { record, .. } => Some((slot.dim, record)),
+            _ => None,
         })
     }
 
+    /// Every resting level in rank order; `slots` is kept in that order, so this walks it in place.
     pub(in crate::game) fn iter_home_mut(
         &mut self,
     ) -> impl Iterator<Item = (Dim, &mut LevelRecord)> {
-        let ranked = &self.ranked;
-        let mut items: Vec<(usize, Dim, &mut LevelRecord)> = self
-            .slots
+        self.slots
             .iter_mut()
-            .enumerate()
-            .filter_map(|(index, slot)| {
-                let SlotState::Home { record, .. } = &mut slot.state else {
-                    return None;
-                };
-                let pos = ranked
-                    .iter()
-                    .position(|&i| i as usize == index)
-                    .unwrap_or(usize::MAX);
-                Some((pos, slot.dim, record))
+            .filter_map(|slot| match &mut slot.state {
+                SlotState::Home { record, .. } => Some((slot.dim, record)),
+                _ => None,
             })
-            .collect();
-        items.sort_unstable_by_key(|&(pos, _, _)| pos);
-        items.into_iter().map(|(_, dim, record)| (dim, record))
     }
 
-    /// The storage lifetime of `dim`'s level, `installed` being the level in place; `None` for a closed shell or no level.
+    /// Whether the slot that holds the turn's boxes is the root shell.
+    fn installed_is_shell(&self) -> bool {
+        self.turn
+            .and_then(|id| self.live(id))
+            .is_some_and(|slot| matches!(slot.state, SlotState::Shell { .. }))
+    }
+
+    /// The storage lifetime of `dim`'s level, `installed` being the level in place; `None` for a shell or no level.
     pub(in crate::game) fn level_instance(&self, installed: &CommonLevel, dim: Dim) -> Option<u64> {
-        if self.closed_shell == Some(dim) {
-            return None;
-        }
         if installed.dim() == dim {
-            return Some(installed.instance_id());
+            return (!self.installed_is_shell()).then(|| installed.instance_id());
         }
         self.home(dim).map(|level| level.common.instance_id())
     }
 
-    /// `dim`'s level in place or at home, `None` for a closed shell or no level.
+    /// `dim`'s level in place or at home, `None` for a shell or no level.
     pub(in crate::game) fn level_common_mut<'a>(
         &'a mut self,
         installed: &'a mut CommonLevel,
         dim: Dim,
     ) -> Option<&'a mut CommonLevel> {
-        if self.closed_shell == Some(dim) {
-            return None;
-        }
         if installed.dim() == dim {
-            return Some(installed);
+            return (!self.installed_is_shell()).then_some(installed);
         }
         self.home_mut(dim).map(|level| &mut *level.common)
     }
 
-    /// The storage lifetime `key` names, in place or at home, without entering it; `None` for a closed shell, gone level, or other lifetime.
+    /// The storage lifetime `key` names, in place or at home, without entering it; `None` for a shell, gone level, or other lifetime.
     pub(in crate::game) fn physical_level<'a>(
         &'a mut self,
         lp: &'a mut ServerTurn,
         key: LevelKey,
     ) -> Option<PhysicalLevel<'a>> {
-        let parts = self.parts_mut(lp, key.dim)?;
-        (parts.common.instance_id() == key.instance).then_some(PhysicalLevel {
-            level: parts.common,
-            server: parts.server,
+        if lp.common.lv.instance_id() == key.instance {
+            if self.installed_is_shell() {
+                return None;
+            }
+            return Some(PhysicalLevel {
+                level: &mut lp.common.lv,
+                server: &mut lp.lv,
+            });
+        }
+        let slot = *self.by_instance.get(&key.instance)?;
+        let record = self.get_mut(slot)?;
+        Some(PhysicalLevel {
+            level: &mut record.common,
+            server: &mut record.server,
         })
     }
 
@@ -1780,20 +1985,6 @@ impl Levels {
         self.reorder();
     }
 
-    /// Marks `dim` as the one closed level; refuses with `Busy` if an earlier shell cannot be evicted.
-    pub(in crate::game) fn mark_closed_shell(&mut self, dim: Dim) -> std::result::Result<(), Busy> {
-        let evicted = if let Some(previous) = self.closed_shell.filter(|&previous| previous != dim)
-            && let Some(prev_id) = self.slot(previous)
-        {
-            Some(self.close(prev_id)?)
-        } else {
-            None
-        };
-        self.closed_shell = Some(dim);
-        drop(evicted);
-        Ok(())
-    }
-
     #[cfg(any(test, feature = "test-support"))]
     pub fn drop_home_slot_for_test(&mut self, dim: Dim) -> Option<LevelRecord> {
         let id = self.slot(dim)?;
@@ -1801,111 +1992,121 @@ impl Levels {
         self.close(id).ok()
     }
 
-    /// Fails unless no turn or scope is open, no slot is pinned, and every index agrees with the slab.
-    pub(in crate::game) fn assert_at_rest(&self) {
-        if self.unwound {
-            return;
+    /// The rest invariants, checked every turn: a slot that breaks one is reported alone, an index that disagrees poisons the registry.
+    pub(in crate::game) fn assert_at_rest(&self) -> std::result::Result<(), RestFault> {
+        if self.turn.is_some() {
+            return Err(RestFault::Registry("a turn ended with an active turn slot"));
         }
-        assert_eq!(self.turn, None, "a turn ended with an active turn slot");
-        assert_eq!(self.depth, 0, "a turn ended at non-zero level scope depth");
-        let root = self
-            .root
-            .expect("a turn ended without putting its level to rest");
-        assert!(
-            self.get(root).is_some(),
-            "the root level is not at rest in its slot"
-        );
+        if self.depth != 0 {
+            return Err(RestFault::Registry(
+                "a turn ended at non-zero level scope depth",
+            ));
+        }
+        let Some(root) = self.root else {
+            return Err(RestFault::Registry(
+                "a turn ended without putting its level to rest",
+            ));
+        };
+        let root_rests = self.live(root).is_some_and(|slot| {
+            matches!(
+                slot.state,
+                SlotState::Home { .. }
+                    | SlotState::Shell {
+                        record: Some(_),
+                        ..
+                    }
+                    | SlotState::Faulted {
+                        record: Some(_),
+                        ..
+                    }
+            )
+        });
+        if !root_rests {
+            return Err(RestFault::Registry(
+                "the root level is not at rest in its slot",
+            ));
+        }
         let mut occupied = 0usize;
-        for (index, slot) in self.slots.iter().enumerate() {
-            assert_eq!(
-                slot.pins,
-                0,
-                "slot {} still has {} pins at rest",
-                slot.dim.id(),
-                slot.pins
-            );
+        let mut previous = 0usize;
+        let mut vacant_seen = false;
+        for (position, slot) in self.slots.iter().enumerate() {
+            if self.positions.get(slot.index as usize) != Some(&(position as u32)) {
+                return Err(RestFault::Registry("a slot's position index is stale"));
+            }
+            let Some(life) = slot.state.life() else {
+                vacant_seen = true;
+                continue;
+            };
+            if vacant_seen {
+                return Err(RestFault::Registry(
+                    "an occupied slot sits after a vacant one",
+                ));
+            }
+            occupied += 1;
+            let key = life.key;
+            if slot.pins != 0 {
+                return Err(RestFault::Slot {
+                    key,
+                    why: format!("{} scope pins at rest", slot.pins),
+                });
+            }
+            let id = LevelSlotId {
+                index: slot.index,
+                generation: slot.state.generation(),
+            };
+            if self.slot_of.get(&slot.dim) != Some(&id) || self.slot(slot.dim) != Some(id) {
+                return Err(RestFault::Registry("a dimension's slot index is stale"));
+            }
+            if self.by_instance.get(&key.instance) != Some(&id) {
+                return Err(RestFault::Registry("a lifetime's instance index is stale"));
+            }
             match &slot.state {
                 SlotState::Vacant { .. } => {}
-                SlotState::InTurn { .. } => {
-                    panic!("slot {} is still InTurn at rest", slot.dim.id());
+                SlotState::InTurn { .. } | SlotState::Shell { record: None, .. } => {
+                    return Err(RestFault::Registry("a slot is still in turn at rest"));
                 }
-                SlotState::Home { generation, record } => {
-                    occupied += 1;
-                    let id = LevelSlotId {
-                        index: index as u32,
-                        generation: *generation,
-                    };
-                    assert_eq!(
-                        self.slot_of.get(&slot.dim),
-                        Some(&id),
-                        "{}'s index is stale",
-                        slot.dim.id()
-                    );
-                    assert_eq!(
-                        self.slot(slot.dim),
-                        Some(id),
-                        "{}'s fast slot index is stale",
-                        slot.dim.id()
-                    );
-                    assert_eq!(
-                        record.common.dim(),
-                        slot.dim,
-                        "slot {} holds {}",
-                        slot.dim.id(),
-                        record.common.dim().id()
-                    );
+                SlotState::Home { record, .. }
+                | SlotState::Shell {
+                    record: Some(record),
+                    ..
                 }
+                | SlotState::Faulted {
+                    record: Some(record),
+                    ..
+                } => {
+                    if record.common.dim() != slot.dim
+                        || record.common.instance_id() != key.instance
+                    {
+                        return Err(RestFault::Slot {
+                            key,
+                            why: format!("the slot holds {}", record.common.dim().id()),
+                        });
+                    }
+                }
+                SlotState::Faulted { record: None, .. } => {}
             }
-        }
-        assert_eq!(
-            self.slot_of.len(),
-            occupied,
-            "a dimension has two slots, or a slot has no index"
-        );
-        assert_eq!(
-            self.ranked.len(),
-            occupied,
-            "ranked slot list disagrees with occupied slots"
-        );
-        for &index in &self.ranked {
-            assert!(
-                matches!(self.slots[index as usize].state, SlotState::Home { .. }),
-                "ranked names a non-Home slot"
-            );
-        }
-        for dim in [Dim::Overworld, Dim::Nether, Dim::End] {
-            assert_eq!(
-                self.slot(dim),
-                self.slot_of.get(&dim).copied(),
-                "{}'s fast slot index disagrees with slot_of",
-                dim.id()
-            );
-        }
-        for &dim in &self.order {
-            assert!(
-                self.slot_of.contains_key(&dim),
-                "{} is announced but has no slot",
-                dim.id()
-            );
-        }
-        let mut previous = 0usize;
-        for &index in &self.ranked {
-            let rank = self.rank(self.slots[index as usize].dim);
-            assert!(previous <= rank, "slots are out of levels order");
+            let rank = self.rank(slot.dim);
+            if rank < previous {
+                return Err(RestFault::Registry("slots are out of levels order"));
+            }
             previous = rank;
         }
-        if let Some(shell) = self.closed_shell {
-            assert!(
-                self.slot_of.contains_key(&shell),
-                "the closed level {} is nowhere",
-                shell.id()
-            );
+        if self.slot_of.len() != occupied || self.by_instance.len() != occupied {
+            return Err(RestFault::Registry(
+                "a dimension has two slots, or a slot has no index",
+            ));
         }
-    }
-
-    /// A panic was caught around or inside a turn's teardown: stop checking rest invariants.
-    pub(in crate::game) fn note_unwound(&mut self) {
-        self.unwound = true;
+        for dim in [Dim::Overworld, Dim::Nether, Dim::End] {
+            if self.slot(dim) != self.slot_of.get(&dim).copied() {
+                return Err(RestFault::Registry(
+                    "a fast slot index disagrees with slot_of",
+                ));
+            }
+        }
+        if self.order.iter().any(|dim| !self.slot_of.contains_key(dim)) {
+            return Err(RestFault::Registry("a level is announced but has no slot"));
+        }
+        Ok(())
     }
 
     pub(in crate::game::server_side) fn abort_home_generation(&mut self) {
@@ -2154,13 +2355,72 @@ impl Drop for LevelGuard<'_, '_> {
     }
 }
 
+/// Ends a lifecycle step's entry ticket on normal exit or unwind.
+struct TicketGuard<'s, 'g> {
+    game: &'s mut crate::game::ServerGame<'g>,
+    previous: Option<(u64, EntryTicket)>,
+}
+
+impl Drop for TicketGuard<'_, '_> {
+    fn drop(&mut self) {
+        self.game.server.levels.0.end_ticket(self.previous.take());
+    }
+}
+
+/// The one owner of a level lifetime's open, close and stop (§3.3).
+pub(in crate::game) struct LevelLifecycle;
+
+impl LevelLifecycle {
+    /// Opens the vacant `choice`: registration validated first, hub row staged, setup under the opening ticket, then published or faulted in one callback-free step.
+    pub(in crate::game) fn open(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        choice: super::admission::LevelChoice,
+    ) -> std::result::Result<LevelId, EnterFailure> {
+        game.open_admitted(lp, choice.dim())
+    }
+
+    /// The one-way close of a parked level; it never produces a shell.
+    #[allow(dead_code)]
+    pub(in crate::game) fn close(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        id: LevelId,
+    ) -> std::result::Result<(), CloseFailure> {
+        game.close_level_then(lp, id, |_| {})
+    }
+}
+
+/// What the close steps that run callbacks do between hooks and slot removal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CloseMode {
+    /// A runtime unload: chunks told, frames settled, departures drained, saved.
+    Unload,
+    /// Server stop after the world save: the save only flushes.
+    Stop,
+}
+
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic".to_owned())
+}
+
 impl crate::game::ServerGame<'_> {
-    /// A new level for `dim`, opened from the save (`MinecraftServer.createLevels`).
+    /// A new level record for `dim`, built from the save (`MinecraftServer.createLevels`); it has no hub row yet.
     pub fn open_level(
         &mut self,
         lp: &crate::game::server_side::ServerTurn,
         dim: Dim,
     ) -> Result<LevelRecord> {
+        let clock = self.try_clock_of_dim(dim)?;
+        let shape = self
+            .server
+            .level_shapes
+            .try_get(dim.id())
+            .ok_or_else(|| format!("{} has no level shape", dim.id()))?;
         // A level a mod opened has the seed and generator it asked for.
         let (generate, seed) = match self.runtime_terrain(dim) {
             Some((generate, seed)) => (Some(generate), seed),
@@ -2186,14 +2446,19 @@ impl crate::game::ServerGame<'_> {
                 super::world_loading::worldgen_overrides_of(&self.server.fns.0.data, &conditions)?.0
             }
         };
+        let root = self
+            .server
+            .session
+            .root()
+            .map_err(|_| "the world is closed")?;
         let (streaming, save, locator, generator_type) = super::world_loading::make_streaming(
             &self.common.res,
             &self.common.pack,
             &self.common.options,
             &self.server.settings,
-            &self.server.world_root,
+            root,
             dim,
-            self.server.level_shapes.get(dim.id()),
+            shape,
             seed,
             &self.common.level,
             biomes.clone(),
@@ -2202,7 +2467,7 @@ impl crate::game::ServerGame<'_> {
             lp.lv.save.0.chunk_reports().clone(),
             lp.lv.save.0.save_failure_reporter().clone(),
         )?;
-        self.server.session.0.register(&save);
+        self.server.session.register_save(save.clone());
         self.bind_chunk_disk_worker(&save, dim);
         self.install_save_codec_context(lp, &save);
         save.install_profession_snapshot(self.stations().professions.clone());
@@ -2213,7 +2478,7 @@ impl crate::game::ServerGame<'_> {
         let mut world =
             sunrise_gameplay_common::game::authoritative_world_for_mods(&self.common.res, seed);
         world.attachments = save.load_attachments();
-        world.shape = self.server.level_shapes.get(dim.id());
+        world.shape = shape;
         let parameters = self.common.level_data.weather;
         if world.shape.can_have_weather(dim == Dim::End) && parameters.raining {
             world.weather.rain_level.1 = 1.0;
@@ -2226,14 +2491,78 @@ impl crate::game::ServerGame<'_> {
         world.infiniburn = Some(self.resolve_level_infiniburn(self.common.dimension_type_of(dim)));
         world.golem_heads = Some(self.resolve_golem_heads());
         let border = self.load_border(dim);
-        let clock = self.clock_of_dim(dim);
-        let mut record =
-            new_level_record(dim, clock, world, streaming, locator, save, seed, border);
-        if let Some(host) = self.server.lan.as_mut() {
-            let id = Self::hub_register_level(&mut host.hub, &self.common.ui.clocks, dim, clock);
-            record.server.set_hub_level(Some(id));
+        Ok(new_level_record(
+            dim, clock, world, streaming, locator, save, seed, border,
+        ))
+    }
+
+    /// Stages `record`'s hub row: views, tracking and joins skip it until it is committed.
+    fn stage_hub_row(
+        &mut self,
+        record: &mut LevelRecord,
+    ) -> Result<Option<sunrise_sim::lan::hub::levels::HubLevelId>> {
+        let Some(host) = self.server.lan.as_mut() else {
+            return Ok(None);
+        };
+        let dim = record.common.dim();
+        let instance =
+            sunrise_sim::store::level_lifetime::LevelInstance::new(record.common.instance_id())
+                .ok_or("a level instance is zero")?;
+        let declared = self
+            .common
+            .dimension_type_of(dim)
+            .default_clock
+            .as_deref()
+            .is_some_and(|name| !name.is_empty());
+        let binding = declared.then(|| record.common.clock());
+        let row = host
+            .hub
+            .register_level_staged(
+                sunrise_core::level_key::LevelKey::from_interned_id(dim.id()),
+                instance,
+                binding,
+            )
+            .map_err(|why| format!("{} cannot be registered: {why:?}", dim.id()))?;
+        record.server.set_hub_level(Some(row));
+        Ok(Some(row))
+    }
+
+    /// Publishes a staged hub row; callback-free.
+    fn commit_hub_row(&mut self, row: Option<sunrise_sim::lan::hub::levels::HubLevelId>) {
+        if let (Some(row), Some(host)) = (row, self.server.lan.as_mut())
+            && let Err(why) = host.hub.commit_row(row)
+        {
+            log::error!("a staged level row did not publish: {why:?}");
         }
-        Ok(record)
+    }
+
+    /// One callback-free step: the lifetime goes live, its load counts as published, and its hub row commits.
+    fn publish_open(
+        &mut self,
+        life: &LevelLife,
+        row: Option<sunrise_sim::lan::hub::levels::HubLevelId>,
+    ) {
+        life.set_phase(LifePhase::Live);
+        life.add_progress(CloseProgress::LOAD_PUBLISHED);
+        self.commit_hub_row(row);
+    }
+
+    /// One callback-free step: the lifetime faults and its hub row is quarantined, never visible.
+    fn fault_open(
+        &mut self,
+        key: LevelKey,
+        row: Option<sunrise_sim::lan::hub::levels::HubLevelId>,
+        error: String,
+    ) {
+        self.server
+            .levels
+            .0
+            .mark_faulted(key, SlotFault::OpenSetup(error));
+        if let (Some(row), Some(host)) = (row, self.server.lan.as_mut())
+            && let Err(why) = host.hub.quarantine_row(row)
+        {
+            log::error!("a staged level row was not quarantined: {why:?}");
+        }
     }
 
     /// Every loaded server level in `MinecraftServer.levels` creation order.
@@ -2249,15 +2578,15 @@ impl crate::game::ServerGame<'_> {
         #[cfg(any(test, feature = "test-support"))]
         {
             let levels = &self.server.levels.0;
-            let shell_present = levels
-                .closed_shell
-                .is_some_and(|shell| shell == lp.common.lv.dim() || levels.is_home(shell));
+            let shell = levels.closed_shell();
+            let shell_present =
+                shell.is_some_and(|shell| shell == lp.common.lv.dim() || levels.is_home(shell));
             if levels.order.len() != levels.home_count() + 1 - usize::from(shell_present) {
                 // Isolated Game fixtures can populate level storage without running createLevels.
                 let mut dims = levels.order.clone();
                 let mut unannounced: Vec<_> = std::iter::once(lp.common.lv.dim())
                     .chain(levels.iter_home().map(|(dim, _)| dim))
-                    .filter(|dim| levels.closed_shell != Some(*dim) && !dims.contains(dim))
+                    .filter(|dim| shell != Some(*dim) && !dims.contains(dim))
                     .collect();
                 unannounced.sort_by_key(|dim| dim_fallback_key(*dim));
                 dims.extend(unannounced);
@@ -2279,7 +2608,9 @@ impl crate::game::ServerGame<'_> {
         let starting_dim = lp.common.lv.dim();
         // Keep a pre-built non-Overworld starting level out of the slab until its registry turn.
         let mut starting_level = if starting_dim != Dim::Overworld {
-            let overworld = self.open_level(lp, Dim::Overworld)?;
+            let mut overworld = self.open_level(lp, Dim::Overworld)?;
+            let row = self.stage_hub_row(&mut overworld)?;
+            self.commit_hub_row(row);
             let stashed = self.server.levels.0.replace_turn_slot(lp, overworld);
             self.share_spawn_conditions(lp);
             lp.lv.streaming.radius =
@@ -2294,11 +2625,18 @@ impl crate::game::ServerGame<'_> {
         };
         self.native_level_opened(lp, Dim::Overworld);
         self.initialize_overworld_spawn(lp)?;
-        for dim in configured
-            .iter()
-            .copied()
-            .filter(|&dim| dim != Dim::Overworld)
-        {
+        for (index, _) in configured.iter().enumerate() {
+            let Some(choice) = super::admission::LevelChoice::configured(
+                configured,
+                index,
+                super::admission::ConfigUse::Startup,
+            ) else {
+                continue;
+            };
+            let dim = choice.dim();
+            if dim == Dim::Overworld {
+                continue;
+            }
             if dim == starting_dim
                 && let Some(level) = starting_level.take()
             {
@@ -2311,7 +2649,9 @@ impl crate::game::ServerGame<'_> {
                 self.server.levels.0.retarget(slot, lp);
                 self.share_spawn_conditions(lp);
             } else {
-                let level = self.open_level(lp, dim)?;
+                let mut level = self.open_level(lp, dim)?;
+                let row = self.stage_hub_row(&mut level)?;
+                self.commit_hub_row(row);
                 let slot = self
                     .server
                     .levels
@@ -2357,7 +2697,7 @@ impl crate::game::ServerGame<'_> {
         let dims = self.loaded_level_order(lp);
         for &dim in &dims {
             let id = LevelId::loaded(lp, self, dim).ok_or(NotEntered::Stale)?;
-            self.run_in_level(lp, id, |g, lp| {
+            self.run_in_level_exact(lp, id, |g, lp| {
                 Self::load_saved_level_tickets(
                     &lp.lv.save.0,
                     &mut lp.lv.streaming,
@@ -2370,7 +2710,7 @@ impl crate::game::ServerGame<'_> {
         let deadline = Instant::now() + Duration::from_secs(600);
         for dim in dims {
             let id = LevelId::loaded(lp, self, dim).ok_or(NotEntered::Stale)?;
-            self.run_in_level(lp, id, |g, lp| {
+            self.run_in_level_exact(lp, id, |g, lp| {
                 g.wait_for_ticket_chunks(lp, deadline);
             })?;
         }
@@ -2453,16 +2793,47 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// The clock a level of `dim` follows: its dimension type's default clock, else the Overworld's.
+    /// The clock a level of `dim` follows: its dimension type's default clock, or a refusal for a clock the layout lacks.
+    pub(in crate::game) fn try_clock_of_dim(
+        &self,
+        dim: Dim,
+    ) -> Result<sunrise_gameplay_common::game::clocks::ClockId> {
+        let default = self.common.dimension_type_of(dim).default_clock.clone();
+        self.common
+            .ui
+            .clocks
+            .clock_for(default.as_deref())
+            .map_err(|_| format!("{} follows a clock the world does not have", dim.id()).into())
+    }
+
+    /// The hub clock sync's inputs for the level in place (T1 #4).
+    fn clock_sync_mark(&self, lp: &ServerTurn) -> ClockSyncMark {
+        ClockSyncMark {
+            level: LevelKey::of(&lp.common.lv),
+            clocks: self.common.ui.clocks.epoch(),
+            advancing: self
+                .common
+                .ui
+                .rules
+                .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME),
+            wire: self
+                .server
+                .lan
+                .as_ref()
+                .map(|host| host.hub.sync_generation()),
+        }
+    }
+
+    /// Kept for its last caller outside this lane; Stage B2 moves it to `try_clock_of_dim`.
     pub(in crate::game) fn clock_of_dim(
         &mut self,
         dim: Dim,
     ) -> sunrise_gameplay_common::game::clocks::ClockId {
-        let default = self.common.dimension_type_of(dim).default_clock.clone();
-        self.common.ui.clocks.clock_for(default.as_deref())
+        self.try_clock_of_dim(dim)
+            .unwrap_or(sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD)
     }
 
-    /// Shared scope body for `run_in_level` and `run_in_level_opening`; callers check residence first.
+    /// Shared scope body for the exact entries; callers ran `LevelLocator::check` first.
     fn run_in_slot<R>(
         &mut self,
         lp: &mut ServerTurn,
@@ -2481,38 +2852,14 @@ impl crate::game::ServerGame<'_> {
         Ok(value)
     }
 
-    /// Run `f` with `id`'s level as the turn's level, then put the caller's level back, on unwind too.
+    /// Forwards to `run_in_level_exact`; the integration commit renames it in place.
     pub(in crate::game) fn run_in_level<R>(
         &mut self,
         lp: &mut ServerTurn,
         id: LevelId,
         f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
     ) -> std::result::Result<R, NotEntered> {
-        if id.key.dim == lp.common.lv.dim() {
-            return match id.residence(lp, self) {
-                Some(LevelResidence::Installed) => Ok(f(self, lp)),
-                _ => Err(NotEntered::Stale),
-            };
-        }
-        if self.common.options.execution_role.is_client() {
-            return Err(NotEntered::ClientRole);
-        }
-        match id.residence(lp, self) {
-            Some(LevelResidence::Home(_)) => {}
-            _ => {
-                return if self
-                    .server
-                    .levels
-                    .0
-                    .is_live_shell_id(id, self.common.native_lifecycle.epoch())
-                {
-                    Err(NotEntered::ShellLevel)
-                } else {
-                    Err(NotEntered::Stale)
-                };
-            }
-        }
-        self.run_in_slot(lp, id.slot, f)
+        self.run_in_level_exact(lp, id, f)
     }
 
     /// The hooks a newly opened level runs once, with it as the turn's level.
@@ -2529,60 +2876,159 @@ impl crate::game::ServerGame<'_> {
         self.validate_mod_chunk_tickets(lp, dim);
     }
 
-    /// Run `f` with `dim`'s level as the turn's level, opening it when it is closed, then put the caller's level back.
-    pub(in crate::game) fn run_in_level_opening<R>(
+    /// The one creation path: a live level is returned, a vacant one opened, anything else refused.
+    pub(in crate::game) fn admit_level(
         &mut self,
         lp: &mut ServerTurn,
-        dim: Dim,
-        f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
-    ) -> std::result::Result<R, EnterFailure> {
-        if dim == lp.common.lv.dim() {
-            return Ok(f(self, lp));
+        choice: super::admission::LevelChoice,
+    ) -> std::result::Result<LevelId, EnterFailure> {
+        match self.admit_existing(lp, choice.dim())? {
+            Some(id) => Ok(id),
+            None => LevelLifecycle::open(self, lp, choice),
         }
-        if self.common.options.execution_role.is_client() {
-            return Err(EnterFailure::Refused(NotEntered::ClientRole));
-        }
-        if let Some(id) = LevelId::loaded(lp, self, dim) {
-            return self.run_in_level(lp, id, f).map_err(Into::into);
-        }
-        if self.server.levels.0.slot(dim).is_some() {
-            return if self.server.levels.0.closed_shell() == Some(dim) {
-                Err(EnterFailure::Refused(NotEntered::ShellLevel))
-            } else {
-                Err(EnterFailure::Refused(NotEntered::Stale))
-            };
-        }
-        if !self.server.levels.0.holds_turn(lp) {
-            return Err(EnterFailure::Refused(NotEntered::Stale));
-        }
-        let record = self
-            .open_runtime_level(lp, dim)
-            .map_err(EnterFailure::Open)?;
-        let slot = self.server.levels.0.insert(record).map_err(|Occupied(_)| {
-            debug_assert!(false, "{} already has a slot", dim.id());
-            EnterFailure::Open(format!("{} is already open", dim.id()).into())
-        })?;
-        self.run_in_slot(lp, slot, |g, lp| {
-            g.level_opened(lp, dim);
-            f(g, lp)
-        })
-        .map_err(Into::into)
     }
 
-    /// Open `dim`'s level if it is closed and return its id; the turn's level does not change.
-    pub(in crate::game) fn ensure_level_open(
+    /// The registry half of admission: `Some` for a live level, `None` for a vacant `dim`, or why it is refused.
+    fn admit_existing(
+        &self,
+        lp: &ServerTurn,
+        dim: Dim,
+    ) -> std::result::Result<Option<LevelId>, NotEntered> {
+        if self.common.options.execution_role.is_client() {
+            return Err(NotEntered::ClientRole);
+        }
+        let levels = &self.server.levels.0;
+        if levels.poisoned.is_some() {
+            return Err(NotEntered::Poisoned);
+        }
+        if !levels.holds_turn(lp) {
+            return Err(NotEntered::Stale);
+        }
+        let Some(slot) = levels.slot(dim).and_then(|id| levels.live(id)) else {
+            return Ok(None);
+        };
+        match &slot.state {
+            SlotState::Vacant { .. } => Ok(None),
+            SlotState::Shell { .. } => Err(NotEntered::ShellLevel),
+            SlotState::Faulted { .. } => Err(NotEntered::Faulted),
+            SlotState::Home { life, .. } | SlotState::InTurn { life, .. } => {
+                levels.admits(life)?;
+                LevelId::loaded(lp, self, dim)
+                    .map(Some)
+                    .ok_or(NotEntered::Stale)
+            }
+        }
+    }
+
+    /// `LevelLifecycle::open` for a dimension whose slot is vacant.
+    pub(in crate::game) fn open_admitted(
         &mut self,
         lp: &mut ServerTurn,
         dim: Dim,
     ) -> std::result::Result<LevelId, EnterFailure> {
-        if let Some(id) = LevelId::loaded(lp, self, dim) {
-            return Ok(id);
+        if self.admit_existing(lp, dim)?.is_some() {
+            return Err(EnterFailure::Refused(NotEntered::Stale));
         }
-        self.run_in_level_opening(lp, dim, |_, _| ())?;
-        LevelId::loaded(lp, self, dim).ok_or(EnterFailure::Refused(NotEntered::Stale))
+        let mut record = self
+            .open_runtime_level(lp, dim)
+            .map_err(EnterFailure::Open)?;
+        let row = self
+            .stage_hub_row(&mut record)
+            .map_err(EnterFailure::Open)?;
+        let (slot, life) = match self.server.levels.0.insert_as(record, LifePhase::Opening) {
+            Ok(inserted) => inserted,
+            Err(Occupied(record)) => {
+                drop(record);
+                if let (Some(row), Some(host)) = (row, self.server.lan.as_mut()) {
+                    let _ = host.hub.quarantine_row(row);
+                }
+                return Err(EnterFailure::Open(
+                    format!("{} is already open", dim.id()).into(),
+                ));
+            }
+        };
+        let key = life.key;
+        let previous = self
+            .server
+            .levels
+            .0
+            .grant_ticket(key.instance, EntryTicket::Opening);
+        let setup = {
+            let ticket = TicketGuard {
+                game: self,
+                previous,
+            };
+            let game = &mut *ticket.game;
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                game.run_in_slot(lp, slot, |g, lp| g.level_opened(lp, dim))
+            }))
+        };
+        match setup {
+            Ok(Ok(())) => {
+                self.publish_open(&life, row);
+                LevelId::loaded(lp, self, dim).ok_or(EnterFailure::Refused(NotEntered::Stale))
+            }
+            Ok(Err(why)) => {
+                self.fault_open(key, row, why.to_string());
+                Err(EnterFailure::Refused(why))
+            }
+            Err(payload) => {
+                self.fault_open(key, row, panic_text(payload.as_ref()));
+                std::panic::resume_unwind(payload)
+            }
+        }
     }
 
-    /// Depth 0 only: the outermost turn's level becomes `id` (world open, fixtures, between-pass code).
+    /// Fixtures: the level `choice` names, admitted or opened; any refusal fails the test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_admit(
+        &mut self,
+        lp: &mut ServerTurn,
+        choice: super::admission::LevelChoice,
+    ) -> LevelId {
+        let dim = choice.dim();
+        self.admit_level(lp, choice)
+            .unwrap_or_else(|why| panic!("fixture level {} not admitted: {why}", dim.id()))
+    }
+
+    /// Fixtures: admits `dim` through `LevelChoice::fixture(dim)`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_admit_dim(&mut self, lp: &mut ServerTurn, dim: Dim) -> LevelId {
+        self.test_admit(lp, super::admission::LevelChoice::fixture(dim))
+    }
+
+    /// Fixtures: closes the parked level `id` through the lifecycle.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_close(
+        &mut self,
+        lp: &mut ServerTurn,
+        id: LevelId,
+    ) -> std::result::Result<(), CloseFailure> {
+        LevelLifecycle::close(self, lp, id)
+    }
+
+    /// Fixtures: evicts the parked root shell at depth 0, retiring its save.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_evict_shell(&mut self) -> std::result::Result<bool, CloseFailure> {
+        self.evict_shell()
+    }
+
+    /// Drops the parked root shell's record and retires its save; false when there is none.
+    pub(in crate::game) fn evict_shell(&mut self) -> std::result::Result<bool, CloseFailure> {
+        let Some(record) = self.server.levels.0.evict_shell() else {
+            return Ok(false);
+        };
+        let save = record.server.save.0.clone();
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(record))).err();
+        let retired = self.server.session.retire_save(&save);
+        if let Some(payload) = unwound {
+            std::panic::resume_unwind(payload);
+        }
+        retired.map_err(|why| CloseFailure::Closed(why.to_string().into()))?;
+        Ok(true)
+    }
+
+    /// Depth 0 only: the outermost turn's level becomes `id`; a shell the root leaves is evicted.
     pub(in crate::game) fn set_root_level(
         &mut self,
         lp: &mut ServerTurn,
@@ -2598,35 +3044,22 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_client() {
             return Err(NotEntered::ClientRole);
         }
-        match id.residence(lp, self) {
-            Some(LevelResidence::Installed) => {
+        match level_entry::LevelLocator::check(&self.server.levels.0, lp, id)? {
+            level_entry::Located::Installed => {
                 debug_assert_eq!(self.server.levels.0.turn, Some(id.slot));
                 self.server.levels.0.root = Some(id.slot);
-                Ok(())
             }
-            Some(LevelResidence::Home(_)) => {
-                if self.server.levels.0.get(id.slot).is_none() {
-                    return Err(NotEntered::Stale);
-                }
-                self.server.levels.0.retarget(id.slot, lp);
-                Ok(())
-            }
-            None => {
-                if self
-                    .server
-                    .levels
-                    .0
-                    .is_live_shell_id(id, self.common.native_lifecycle.epoch())
-                {
-                    Err(NotEntered::ShellLevel)
-                } else {
-                    Err(NotEntered::Stale)
+            level_entry::Located::Home(slot) => {
+                self.server.levels.0.retarget(slot, lp);
+                if let Err(why) = self.evict_shell() {
+                    log::error!("the closed level did not retire: {why}");
                 }
             }
         }
+        Ok(())
     }
 
-    /// Fixtures: make `dim` the root level at depth 0, opening it; a no-op on a client.
+    /// Fixtures: make `dim` the root level at depth 0, admitting it; a no-op on a client.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_root_dim(
         &mut self,
@@ -2636,7 +3069,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_client() {
             return Ok(());
         }
-        let id = self.ensure_level_open(lp, dim)?;
+        let id = self.test_admit(lp, super::admission::LevelChoice::fixture(dim));
         self.set_root_level(lp, id)?;
         Ok(())
     }
@@ -2940,7 +3373,11 @@ impl crate::game::ServerGame<'_> {
             };
             let pass = self.run_in_level(lp, id, |g, lp| -> Result<()> {
                 g.share_spawn_conditions(lp);
-                g.sync_hub_clocks(lp);
+                let mark = g.clock_sync_mark(lp);
+                if g.server.levels.0.clock_synced != Some(mark) {
+                    g.sync_hub_clocks(lp);
+                    g.server.levels.0.clock_synced = Some(mark);
+                }
                 if let Some(runs) = running {
                     g.count_fight_empty_time(lp, dim, runs);
                 }
@@ -3476,33 +3913,127 @@ impl crate::game::ServerGame<'_> {
         if self.server.players.in_player_action() {
             return Err(CloseFailure::Busy);
         }
-        if self.server.levels.0.slot(dim).is_none()
-            || self.server.levels.0.closed_shell() == Some(dim)
-        {
+        if self.server.levels.0.slot(dim).is_none() {
             return Err("the level is not open".into());
         }
-        let Some(slot_id) = self.server.levels.0.closable_home_slot(dim) else {
+        let Some(id) = LevelId::loaded(lp, self, dim) else {
             return Err(CloseFailure::Busy);
         };
-        let instance = self
+        self.close_level_then(lp, id, then)
+    }
+
+    /// `LevelLifecycle::close`: six one-way steps, each recording its progress bit; a parked close ends `Vacant`.
+    pub(in crate::game) fn close_level_then(
+        &mut self,
+        lp: &mut ServerTurn,
+        id: LevelId,
+        then: impl FnOnce(&mut Self),
+    ) -> std::result::Result<(), CloseFailure> {
+        if self.server.players.in_player_action() {
+            return Err(CloseFailure::Busy);
+        }
+        let levels = &self.server.levels.0;
+        let Some(slot) = levels
+            .closable_home_slot(id.key.dim)
+            .filter(|&slot| slot == id.slot)
+        else {
+            return Err(CloseFailure::Busy);
+        };
+        let Some(life) = levels.life(id.key).cloned() else {
+            return Err("the level is not open".into());
+        };
+        if life.phase() != LifePhase::Live || life.is_faulted() || levels.root == Some(slot) {
+            return Err(CloseFailure::Busy);
+        }
+        if !self.common.transactions.releases(id.key.instance) {
+            return Err(CloseFailure::Busy);
+        }
+        life.set_phase(LifePhase::Closing(CloseStep::HooksRunning));
+        self.close_hook_steps(lp, slot, &life, CloseMode::Unload)?;
+        self.close_bookkeeping(lp, &life);
+        self.retire_closed_slot(slot, &life, then)
+    }
+
+    /// Close steps 3 and 4: what runs callbacks, inside the level under its closing ticket; a failure faults the slot.
+    fn close_hook_steps(
+        &mut self,
+        lp: &mut ServerTurn,
+        slot: LevelSlotId,
+        life: &Rc<LevelLife>,
+        mode: CloseMode,
+    ) -> std::result::Result<(), CloseFailure> {
+        let key = life.key;
+        let depth = self.common.transactions.len();
+        let previous = self
             .server
             .levels
             .0
-            .get(slot_id)
-            .ok_or("the level is not open")?
-            .common
-            .instance_id();
-        if !self.common.transactions.releases(instance) {
-            return Err(CloseFailure::Busy);
-        }
-        let depth = self.common.transactions.len();
-        let id = LevelId::loaded(lp, self, dim)
-            .ok_or_else(|| CloseFailure::Open(Box::new(NotEntered::Stale)))?;
-        let saved = self
-            .run_in_level(lp, id, |g, lp| -> Result<()> {
+            .grant_ticket(key.instance, EntryTicket::Closing);
+        let step = std::cell::Cell::new(CloseStep::HooksRunning);
+        let ran = {
+            let ticket = TicketGuard {
+                game: self,
+                previous,
+            };
+            let game = &mut *ticket.game;
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let installed = game.server.levels.0.turn == Some(slot);
+                let body = |g: &mut Self, lp: &mut ServerTurn| -> Result<()> {
+                    g.close_inside(lp, life, mode, depth, &step)
+                };
+                if installed {
+                    body(game, lp).map_err(|e| e.to_string())
+                } else {
+                    match game.run_in_slot(lp, slot, body) {
+                        Ok(done) => done.map_err(|e| e.to_string()),
+                        Err(why) => Err(why.to_string()),
+                    }
+                }
+            }))
+        };
+        let error = match ran {
+            Ok(Ok(())) => return Ok(()),
+            Ok(Err(error)) => error,
+            Err(payload) => {
+                self.server.levels.0.mark_faulted(
+                    key,
+                    SlotFault::CloseAfterHooks {
+                        step: step.get(),
+                        error: panic_text(payload.as_ref()),
+                    },
+                );
+                std::panic::resume_unwind(payload);
+            }
+        };
+        self.server.levels.0.mark_faulted(
+            key,
+            SlotFault::CloseAfterHooks {
+                step: step.get(),
+                error: error.clone(),
+            },
+        );
+        Err(CloseFailure::Open(error.into()))
+    }
+
+    /// Steps 3 and 4 with the closing level installed.
+    fn close_inside(
+        &mut self,
+        lp: &mut ServerTurn,
+        life: &LevelLife,
+        mode: CloseMode,
+        depth: usize,
+        step: &std::cell::Cell<CloseStep>,
+    ) -> Result<()> {
+        let dim = life.key.dim;
+        match mode {
+            CloseMode::Unload => {
                 // Vanilla saves the level's chunks before their unload hooks.
-                g.native_chunks_loaded(lp);
-                g.abort_abandoned_transactions(lp, depth);
+                self.native_chunks_loaded(lp);
+                life.add_progress(CloseProgress::CHUNKS_TOLD);
+                self.settle_frames(lp, depth)
+                    .map_err(|why| format!("frames did not settle: {why:?}"))?;
+                self.drain_departures(lp);
+                life.add_progress(CloseProgress::DEPARTURES_DRAINED);
                 for key in lp
                     .lv
                     .streaming
@@ -3513,61 +4044,149 @@ impl crate::game::ServerGame<'_> {
                         lp.common.lv.world.dirty_light.insert(key);
                     }
                 }
-                // Not saved: the level stays parked.
-                g.save_level(lp, true)?;
+                self.save_level(lp, true)?;
+                life.add_progress(CloseProgress::SAVED);
+                step.set(CloseStep::Saved);
+                life.set_phase(LifePhase::Closing(CloseStep::Saved));
                 let chunks: Vec<_> = lp.common.lv.world.chunks.values().cloned().collect();
-                g.native_chunks_unloaded(lp, &chunks);
-                // Save and unload listeners can leave frames open; undo them before dropping the level.
-                g.abort_abandoned_transactions(lp, depth);
-                // Its entities' attachments are saved with them; they leave memory too.
-                for id in lp.common.lv.persist.uuids.keys() {
-                    g.common.entity_attachments.remove(id);
-                    g.common.entity_attachments.remove_collider(*id);
-                }
-                Ok(())
-            })
-            .map_err(|e| CloseFailure::Open(Box::new(e)))?;
-        match saved {
-            Ok(()) => {
-                if self.server.levels.0.closable_home_slot(dim) != Some(slot_id) {
-                    return Err(CloseFailure::Busy);
-                }
-                self.native_level_closed(lp, dim);
-                debug_assert!(self.common.transactions.releases(instance));
-                let save = self
-                    .server
-                    .levels
-                    .0
-                    .get(slot_id)
-                    .map(|level| level.server.save.0.clone());
-                let Ok(removed) = self.server.levels.0.close(slot_id) else {
-                    return Err(CloseFailure::Busy);
-                };
-                // The streamer's drop drains in-flight saves first; a panicking destructor must not skip the retire.
-                let unwound =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(removed))).err();
-                // The close is committed: the save closes for good, whatever it reports.
-                let retired = save.map(|save| self.server.session.0.retire_save(&save));
-                then(self);
-                if let Some(payload) = unwound {
-                    std::panic::resume_unwind(payload);
-                }
-                match retired {
-                    Some(Err(why)) => Err(CloseFailure::Closed(why)),
-                    _ => Ok(()),
-                }
+                self.native_chunks_unloaded(lp, &chunks);
             }
-            Err(save) => Err(CloseFailure::Open(save)),
+            CloseMode::Stop => {
+                lp.lv.save.0.flush()?;
+                life.add_progress(CloseProgress::SAVED);
+                step.set(CloseStep::Saved);
+                life.set_phase(LifePhase::Closing(CloseStep::Saved));
+                lp.lv.streaming.abort_generation();
+            }
         }
+        if life.progress().contains(CloseProgress::LOAD_PUBLISHED)
+            && !life.progress().contains(CloseProgress::UNLOAD_PUBLISHED)
+            && self.server.levels.0.order.contains(&dim)
+        {
+            life.add_progress(CloseProgress::UNLOAD_PUBLISHED);
+            step.set(CloseStep::UnloadPublished);
+            life.set_phase(LifePhase::Closing(CloseStep::UnloadPublished));
+            self.native_level_unload(lp, dim.id());
+        }
+        self.remove_level_fake_players(dim.id());
+        life.add_progress(CloseProgress::FAKE_PLAYERS_REMOVED);
+        let world = &mut lp.common.lv.world;
+        world.capability_generations.invalidate_all_listeners();
+        world.block_entities.invalidate_capability_listeners();
+        world.water_tickets.clear();
+        life.add_progress(CloseProgress::CAPABILITIES_INVALIDATED);
+        self.settle_frames(lp, depth)
+            .map_err(|why| format!("frames did not settle: {why:?}"))?;
+        // Its entities' attachments are saved with them; they leave memory too.
+        for id in lp.common.lv.persist.uuids.keys() {
+            self.common.entity_attachments.remove(id);
+            self.common.entity_attachments.remove_collider(*id);
+        }
+        life.add_progress(CloseProgress::ATTACHMENTS_RETIRED);
+        Ok(())
+    }
+
+    /// Close step 5, callback-free: the level leaves every table that names it.
+    fn close_bookkeeping(&mut self, lp: &mut ServerTurn, life: &LevelLife) {
+        let dim = life.key.dim;
+        life.set_phase(LifePhase::Closing(CloseStep::Settled));
+        let levels = &mut self.server.levels.0;
+        if let Some(index) = levels.order.iter().position(|&level| level == dim) {
+            levels.retire_at(index);
+        }
+        levels.close_incarnation(dim);
+        self.common.creatures.custom_spawners.remove(&dim);
+        self.common.attachment_indexes.remove(&dim);
+        self.common.passages.retire_level(dim.key());
+        self.clear_async_chunk_requests_for_dim(lp, dim);
+        self.close_saved_chunk_readers_for_dim(dim);
+        self.close_detached_generators_for_dim(dim);
+        life.add_progress(CloseProgress::BOOKKEEPING_DONE);
+    }
+
+    /// Close step 6: the slot goes `Vacant`, the record drops under `catch_unwind`, and the save retires whatever the drop did.
+    fn retire_closed_slot(
+        &mut self,
+        slot: LevelSlotId,
+        life: &LevelLife,
+        then: impl FnOnce(&mut Self),
+    ) -> std::result::Result<(), CloseFailure> {
+        let Ok(removed) = self.server.levels.0.close(slot) else {
+            self.server.levels.0.mark_faulted(
+                life.key,
+                SlotFault::CloseAfterHooks {
+                    step: CloseStep::Settled,
+                    error: "the closed slot was pinned or moved".into(),
+                },
+            );
+            return Err(CloseFailure::Busy);
+        };
+        let save = removed.server.save.0.clone();
+        // The streamer's drop drains in-flight saves first; a panicking destructor must not skip the retire.
+        let unwound =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(removed))).err();
+        let retired = self.server.session.retire_save(&save);
+        if retired.is_ok() {
+            life.add_progress(CloseProgress::SAVE_RETIRED);
+        }
+        then(self);
+        if let Some(payload) = unwound {
+            std::panic::resume_unwind(payload);
+        }
+        retired.map_err(|why| CloseFailure::Closed(why.to_string().into()))
+    }
+
+    /// Stop finishes a faulted slot: only the steps whose bit is unset, once each, never a save; its save still retires.
+    fn stop_faulted(
+        &mut self,
+        lp: &mut ServerTurn,
+        slot: LevelSlotId,
+        life: &Rc<LevelLife>,
+        ticket: &StopTicket,
+    ) -> std::result::Result<(), CloseFailure> {
+        let key = life.key;
+        let done = life.progress();
+        if done.contains(CloseProgress::LOAD_PUBLISHED)
+            && !done.contains(CloseProgress::UNLOAD_PUBLISHED)
+            && self.server.levels.0.order.contains(&key.dim)
+        {
+            life.add_progress(CloseProgress::UNLOAD_PUBLISHED);
+            self.native_level_unload(lp, key.dim.id());
+        }
+        if !done.contains(CloseProgress::FAKE_PLAYERS_REMOVED) {
+            self.remove_level_fake_players(key.dim.id());
+            life.add_progress(CloseProgress::FAKE_PLAYERS_REMOVED);
+        }
+        let mut uuids = Vec::new();
+        if let Some(parts) = self.server.levels.0.faulted_parts_mut(key, ticket) {
+            if !done.contains(CloseProgress::CAPABILITIES_INVALIDATED) {
+                let world = &mut parts.common.world;
+                world.capability_generations.invalidate_all_listeners();
+                world.block_entities.invalidate_capability_listeners();
+                world.water_tickets.clear();
+                life.add_progress(CloseProgress::CAPABILITIES_INVALIDATED);
+            }
+            if !done.contains(CloseProgress::ATTACHMENTS_RETIRED) {
+                uuids.extend(parts.common.persist.uuids.keys().copied());
+            }
+        }
+        if !done.contains(CloseProgress::ATTACHMENTS_RETIRED) {
+            for id in &uuids {
+                self.common.entity_attachments.remove(id);
+                self.common.entity_attachments.remove_collider(*id);
+            }
+            life.add_progress(CloseProgress::ATTACHMENTS_RETIRED);
+        }
+        if !done.contains(CloseProgress::BOOKKEEPING_DONE) {
+            self.close_bookkeeping(lp, life);
+        }
+        self.retire_closed_slot(slot, life, |_| {})
     }
 
     /// The mods hear `dim`'s level open (`LevelEvent.Load`), on a server.
     pub fn native_level_opened(&mut self, lp: &mut crate::game::server_side::ServerTurn, dim: Dim) {
         if self.common.is_logical_server() {
             self.open_level_fight(lp, dim);
-        }
-        if self.server.levels.0.closed_shell == Some(dim) {
-            self.server.levels.0.reopen_closed_shell();
         }
         if !self.common.is_logical_server() || self.server.levels.0.order.contains(&dim) {
             return;
@@ -3604,11 +4223,140 @@ impl crate::game::ServerGame<'_> {
                 );
             }
         }
+        let key = if in_place {
+            Some(LevelKey::of(&lp.common.lv))
+        } else {
+            self.server
+                .levels
+                .0
+                .home(dim)
+                .map(|home| LevelKey::of(&home.common))
+        };
         let levels = &mut self.server.levels.0;
         levels.announce(dim);
         levels.open_incarnation(dim);
         self.init_custom_spawners(lp, dim);
         self.native_level_load(lp, dim.id());
+        // An opening lifetime publishes its load only when `publish_open` commits it.
+        if let Some(life) = key.and_then(|key| self.server.levels.0.life(key))
+            && life.phase() == LifePhase::Live
+        {
+            life.add_progress(CloseProgress::LOAD_PUBLISHED);
+        }
+    }
+
+    /// Closes every open level with the server: parked ones in order, faulted ones by their unset steps, the root last as the shell.
+    pub fn close_loaded_levels_for_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        assert!(
+            !self.server.players.in_player_action(),
+            "the server stops between player actions"
+        );
+        assert_eq!(
+            self.server.levels.0.depth, 0,
+            "the server stops outside level scopes"
+        );
+        let ticket = StopTicket(());
+        let root_dim = lp.common.lv.dim();
+        let dims = self.loaded_level_order(lp);
+        let faulted: Vec<Dim> = self
+            .server
+            .levels
+            .0
+            .slots
+            .iter()
+            .filter(|slot| {
+                matches!(
+                    slot.state,
+                    SlotState::Faulted {
+                        record: Some(_),
+                        ..
+                    }
+                )
+            })
+            .map(|slot| slot.dim)
+            .collect();
+        for dim in dims
+            .iter()
+            .copied()
+            .chain(faulted)
+            .filter(|&dim| dim != root_dim)
+        {
+            let levels = &self.server.levels.0;
+            let Some(slot) = levels.slot(dim) else {
+                continue;
+            };
+            let Some(state) = levels.live(slot).map(|slot| &slot.state) else {
+                continue;
+            };
+            let (life, parked_fault) = match state {
+                SlotState::Home { life, .. } => (Rc::clone(life), false),
+                SlotState::Faulted {
+                    life,
+                    record: Some(_),
+                    ..
+                } => (Rc::clone(life), true),
+                _ => continue,
+            };
+            let busy = levels.closable_home_slot(dim).is_none() && !parked_fault
+                || life.pins() > 0
+                || !self.common.transactions.releases(life.key.instance);
+            if busy {
+                log::error!(
+                    "Exception closing the level {}: {}",
+                    dim.id(),
+                    CloseFailure::Busy
+                );
+                continue;
+            }
+            let closed = if parked_fault {
+                self.stop_faulted(lp, slot, &life, &ticket)
+            } else {
+                life.set_phase(LifePhase::Closing(CloseStep::HooksRunning));
+                self.close_hook_steps(lp, slot, &life, CloseMode::Stop)
+                    .and_then(|()| {
+                        self.close_bookkeeping(lp, &life);
+                        self.retire_closed_slot(slot, &life, |_| {})
+                    })
+            };
+            if let Err(error) = closed {
+                log::error!("Exception closing the level {}: {error}", dim.id());
+            }
+        }
+        self.close_root_for_stop(lp);
+    }
+
+    /// The root goes last: its hook steps run installed under the closing ticket, then its slot becomes the shell.
+    fn close_root_for_stop(&mut self, lp: &mut ServerTurn) {
+        let dim = lp.common.lv.dim();
+        let levels = &self.server.levels.0;
+        let Some(turn) = levels.turn else {
+            return;
+        };
+        let Some(SlotState::InTurn { life, .. }) = levels.live(turn).map(|slot| &slot.state) else {
+            return;
+        };
+        let life = Rc::clone(life);
+        if life.is_faulted() || !self.common.transactions.releases(life.key.instance) {
+            log::error!(
+                "Exception closing the level {}: {}",
+                dim.id(),
+                CloseFailure::Busy
+            );
+            return;
+        }
+        life.set_phase(LifePhase::Closing(CloseStep::HooksRunning));
+        if let Err(error) = self.close_hook_steps(lp, turn, &life, CloseMode::Stop) {
+            log::error!("Exception closing the level {}: {error}", dim.id());
+            return;
+        }
+        self.close_bookkeeping(lp, &life);
+        if self.server.levels.0.shell_installed_root().is_err() {
+            log::error!(
+                "Exception closing the level {}: {}",
+                dim.id(),
+                CloseFailure::Busy
+            );
+        }
     }
 
     /// The mods hear `dim`'s level close (`LevelEvent.Unload`), once for
@@ -3653,108 +4401,6 @@ impl crate::game::ServerGame<'_> {
         self.clear_async_chunk_requests_for_dim(lp, dim);
         self.close_saved_chunk_readers_for_dim(dim);
         self.close_detached_generators_for_dim(dim);
-    }
-
-    /// Every level still open closes with the server, however it ends
-    /// (`MinecraftServer.stopServer`'s `level.close()` loop), in vanilla's
-    /// order of its levels: the Overworld, the Nether, the End.
-    pub fn close_loaded_levels_for_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        assert!(
-            !self.server.players.in_player_action(),
-            "the server stops between player actions"
-        );
-        assert_eq!(
-            self.server.levels.0.depth, 0,
-            "the server stops outside level scopes"
-        );
-        let dims = self.loaded_level_order(lp);
-        for dim in dims {
-            // Already closed this stop, wherever the shell now sits.
-            let Some(instance) = self.server.levels.0.level_instance(&lp.common.lv, dim) else {
-                continue;
-            };
-            if !self.common.transactions.releases(instance) {
-                log::error!(
-                    "Exception closing the level {}: {}",
-                    dim.id(),
-                    CloseFailure::Busy
-                );
-                continue;
-            }
-            if dim == lp.common.lv.dim() {
-                if let Some(previous) = self
-                    .server
-                    .levels
-                    .0
-                    .closed_shell()
-                    .filter(|&previous| previous != dim)
-                    && self.server.levels.0.slot(previous).is_some()
-                    && self.server.levels.0.closable_home_slot(previous).is_none()
-                {
-                    log::error!(
-                        "Exception closing the level {}: {}",
-                        dim.id(),
-                        CloseFailure::Busy
-                    );
-                    continue;
-                }
-                match lp.lv.save.0.flush() {
-                    Ok(()) => {
-                        lp.lv.streaming.abort_generation();
-                        self.native_level_closed(lp, dim);
-                        debug_assert!(self.common.transactions.releases(instance));
-                        if self.server.levels.0.mark_closed_shell(dim).is_err() {
-                            log::error!(
-                                "Exception closing the level {}: {}",
-                                dim.id(),
-                                CloseFailure::Busy
-                            );
-                        }
-                    }
-                    Err(error) => {
-                        log::error!("Exception closing the level {}: {error}", dim.id());
-                    }
-                }
-            } else {
-                let Some(slot_id) = self.server.levels.0.closable_home_slot(dim) else {
-                    log::error!(
-                        "Exception closing the level {}: {}",
-                        dim.id(),
-                        CloseFailure::Busy
-                    );
-                    continue;
-                };
-                let flush = self
-                    .server
-                    .levels
-                    .0
-                    .get_mut(slot_id)
-                    .expect("verified unpinned home slot is present")
-                    .server
-                    .save
-                    .0
-                    .flush();
-                match flush {
-                    Ok(()) => {
-                        if let Some(home) = self.server.levels.0.get_mut(slot_id) {
-                            home.server.streaming.abort_generation();
-                        }
-                        self.native_level_closed(lp, dim);
-                        debug_assert!(self.common.transactions.releases(instance));
-                        if self.server.levels.0.close(slot_id).is_err() {
-                            log::error!(
-                                "Exception closing the level {}: {}",
-                                dim.id(),
-                                CloseFailure::Busy
-                            );
-                        }
-                    }
-                    Err(error) => {
-                        log::error!("Exception closing the level {}: {error}", dim.id());
-                    }
-                }
-            }
-        }
     }
 
     /// Run the requested level save passes. `level_save` fires after a pass even if an
@@ -3817,6 +4463,44 @@ fn slowest_steps(notes: &[(f32, String)]) -> String {
     list.join(", ")
 }
 
+/// A parked or installed chunk pump: it holds a pin and the exact key, and ends an unsettled column wait on every exit.
+struct PumpScope<'s, 'g> {
+    game: &'s mut crate::game::ServerGame<'g>,
+    lp: &'s mut ServerTurn,
+    key: LevelKey,
+    chunk: (i32, i32),
+    unsettled: bool,
+    pin: LevelPin,
+}
+
+impl PumpScope<'_, '_> {
+    fn parts(
+        &mut self,
+    ) -> std::result::Result<(&mut ChunkStreamer, &mut World), level_parts::PartsMiss> {
+        self.game.full_load_level_exact(self.lp, &self.pin)
+    }
+}
+
+impl Drop for PumpScope<'_, '_> {
+    fn drop(&mut self) {
+        if !std::mem::take(&mut self.unsettled) {
+            return;
+        }
+        let (key, chunk) = (self.key, self.chunk);
+        match self.game.full_load_level_exact(self.lp, &self.pin) {
+            Ok((streaming, world)) => {
+                streaming.end_full_column(world, chunk);
+            }
+            Err(miss) => {
+                // Pinned, so any miss is a broken registry: poison and mark, never skip silently.
+                let levels = &mut self.game.server.levels.0;
+                levels.mark_faulted(key, SlotFault::RestCheck(format!("pump owner {miss:?}")));
+                levels.poison("pump owner unreachable");
+            }
+        }
+    }
+}
+
 impl crate::game::ServerGame<'_> {
     /// `Level.getChunk(x, z)` (`ServerChunkCache.getChunk(x, z, FULL, true)`) on the server
     /// thread: column `chunk` of the level in place (`parked: None`) or of the parked level
@@ -3837,28 +4521,51 @@ impl crate::game::ServerGame<'_> {
     ) -> std::result::Result<(), mod_api::ChunkLoadError> {
         use mod_api::ChunkLoadError;
         use sunrise_level::chunk_streamer::{FullColumn, full_column_ready};
-        let id = parked.map(|level| level.dimension_id());
-        let Some((streaming, world)) = self.full_load_level(lp, id) else {
-            return Err(ChunkLoadError::Unloaded);
+        let (id, raw) = match parked {
+            Some(level) => {
+                let live = self
+                    .live_level(lp, level)
+                    .map_err(|_| ChunkLoadError::Unloaded)?;
+                (live.id(), Some(live.raw()))
+            }
+            None => (
+                LevelId::loaded(lp, self, lp.common.lv.dim()).ok_or(ChunkLoadError::Unloaded)?,
+                None,
+            ),
         };
+        let pin = self
+            .server
+            .levels
+            .0
+            .pin(lp, id)
+            .map_err(|_| ChunkLoadError::Unloaded)?;
+        let key = pin.key();
+        let mut scope = PumpScope {
+            game: self,
+            lp,
+            key,
+            chunk,
+            unsettled: false,
+            pin,
+        };
+        let (streaming, world) = scope.parts().map_err(|_| ChunkLoadError::Unloaded)?;
         match streaming.begin_full_column(world, chunk) {
             FullColumn::Ready => return Ok(()),
             FullColumn::Refused => return Err(ChunkLoadError::Unloaded),
             FullColumn::Failed => return Err(ChunkLoadError::Failed),
             FullColumn::Pending => {}
         }
+        scope.unsettled = true;
         loop {
-            let Some((streaming, world)) = self.full_load_level(lp, id) else {
-                return Err(ChunkLoadError::Unloaded);
-            };
+            let (streaming, world) = scope.parts().map_err(|_| ChunkLoadError::Unloaded)?;
             let alive = streaming.pump_column(world);
-            self.announce_synchronous_loads(lp, parked);
-            let Some((streaming, world)) = self.full_load_level(lp, id) else {
-                return Err(ChunkLoadError::Unloaded);
-            };
+            scope.game.announce_synchronous_loads(scope.lp, key, raw);
+            let (streaming, world) = scope.parts().map_err(|_| ChunkLoadError::Unloaded)?;
             let failed = streaming.full_column_failed(chunk);
             if !alive || failed || full_column_ready(world, chunk) {
-                return if streaming.end_full_column(world, chunk) {
+                let ended = streaming.end_full_column(world, chunk);
+                scope.unsettled = false;
+                return if ended {
                     Ok(())
                 } else if failed {
                     Err(ChunkLoadError::Failed)
@@ -3870,25 +4577,25 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// The streaming and world of the level in place, or of the resting level `parked`.
-    fn full_load_level<'a>(
+    /// The streaming and world of the pinned lifetime, installed or parked, through the exact resolver.
+    fn full_load_level_exact<'a>(
         &'a mut self,
         lp: &'a mut crate::game::server_side::ServerTurn,
-        parked: Option<&str>,
-    ) -> Option<(&'a mut ChunkStreamer, &'a mut World)> {
-        match parked {
-            None => Some((&mut lp.lv.streaming, &mut lp.common.lv.world)),
-            Some(id) => {
-                let level = self.server.levels.0.home_mut_of(id)?;
-                Some((&mut level.server.streaming, &mut level.common.world))
-            }
-        }
+        pin: &LevelPin,
+    ) -> std::result::Result<(&'a mut ChunkStreamer, &'a mut World), level_parts::PartsMiss> {
+        let parts = self
+            .server
+            .levels
+            .0
+            .physical_parts_mut(lp, level_parts::LevelAt::Pinned(pin))?;
+        Ok((&mut parts.server.streaming, &mut parts.common.world))
     }
 
     /// The columns a synchronous load brought into the level, announced with dynamic light asked first.
     fn announce_synchronous_loads(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        key: LevelKey,
         parked: Option<mod_api::LevelRef>,
     ) {
         let Some(level) = parked else {
@@ -3896,12 +4603,11 @@ impl crate::game::ServerGame<'_> {
             self.native_chunks_loaded(lp);
             return;
         };
-        let id = level.dimension_id();
-        let Some(world) = self
-            .server
-            .levels
-            .0
-            .home_mut_of(id)
+        let id = key.dim.id();
+        let levels = &mut self.server.levels.0;
+        let Some(world) = levels
+            .slot_of_key(key)
+            .and_then(|slot| levels.get_mut(slot))
             .map(|level| &mut level.common.world)
         else {
             return;
@@ -4081,7 +4787,6 @@ pub(in crate::game) mod level_entry;
 #[path = "level_parts.rs"]
 pub mod level_parts;
 
-#[allow(dead_code)]
 impl Levels {
     /// The registry fault every entry now refuses with.
     pub(in crate::game) fn poisoned(&self) -> Option<&'static str> {
@@ -4096,36 +4801,25 @@ impl Levels {
         }
     }
 
-    /// The slot that holds `key`'s exact lifetime now, at home or in a turn.
+    /// The slot that holds `key`'s exact lifetime now, in any non-vacant state.
     pub(in crate::game) fn slot_of_key(&self, key: LevelKey) -> Option<LevelSlotId> {
-        let slot = self.slot(key.dim)?;
-        (self.slot_instance(slot)? == key.instance).then_some(slot)
+        let id = *self.by_instance.get(&key.instance)?;
+        (self.slot_instance(id)? == key.instance).then_some(id)
     }
 
-    pub(in crate::game) fn slot_index(slot: LevelSlotId) -> usize {
-        slot.index as usize
+    /// The lifetime `key` names while a slot carries it.
+    pub(in crate::game) fn life(&self, key: LevelKey) -> Option<&Rc<LevelLife>> {
+        self.live(self.slot_of_key(key)?)?.state.life()
     }
 
-    /// The lifetime record of the open level `key` names, made on first sight.
-    fn life_of_open(&mut self, key: LevelKey) -> Option<&std::rc::Rc<LevelLife>> {
-        self.slot_of_key(key)?;
-        Some(
-            self.lives
-                .entry(key.instance)
-                .or_insert_with(|| LevelLife::new(key, LifePhase::Live)),
-        )
+    /// Lets one lifecycle step into `instance` while it is opening or closing.
+    fn grant_ticket(&mut self, instance: u64, ticket: EntryTicket) -> Option<(u64, EntryTicket)> {
+        self.ticket.replace((instance, ticket))
     }
 
-    /// The recorded lifetime of `key`, open or not.
-    pub(in crate::game) fn life(&self, key: LevelKey) -> Option<&std::rc::Rc<LevelLife>> {
-        self.lives.get(&key.instance)
-    }
-
-    /// Ends `key`'s lifetime record: watchers read it as retired from here on.
-    pub(in crate::game) fn retire_life(&mut self, key: LevelKey) {
-        if let Some(life) = self.lives.remove(&key.instance) {
-            life.set_phase(LifePhase::Retired);
-        }
+    /// Ends a lifecycle step's ticket, restoring the one it replaced.
+    fn end_ticket(&mut self, previous: Option<(u64, EntryTicket)>) {
+        self.ticket = previous;
     }
 
     /// Pins the lifetime `id` names; refused as an entry would be.
@@ -4134,22 +4828,12 @@ impl Levels {
         lp: &ServerTurn,
         id: LevelId,
     ) -> std::result::Result<LevelPin, NotEntered> {
-        if self.poisoned.is_some() {
-            return Err(NotEntered::Poisoned);
-        }
-        if !self.holds_turn(lp) {
-            return Err(NotEntered::Stale);
-        }
-        self.locate_exact(id, id.epoch, LevelKey::of(&lp.common.lv))
+        level_entry::LevelLocator::check(self, lp, id)?;
+        let life = self
+            .live(id.slot)
+            .and_then(|slot| slot.state.life())
             .ok_or(NotEntered::Stale)?;
-        let life = self.life_of_open(id.key).ok_or(NotEntered::Stale)?;
-        match life.phase() {
-            _ if life.is_faulted() => Err(NotEntered::Faulted),
-            LifePhase::Opening => Err(NotEntered::Opening),
-            LifePhase::Closing(_) => Err(NotEntered::Closing),
-            LifePhase::Retired => Err(NotEntered::Stale),
-            LifePhase::Live => Ok(LevelPin::new(life)),
-        }
+        Ok(LevelPin::new(life))
     }
 
     /// Pins `key`'s exact lifetime without a turn: the lease ledger's entry.
@@ -4157,36 +4841,168 @@ impl Levels {
         &mut self,
         key: LevelKey,
     ) -> std::result::Result<LevelPin, PinMiss> {
-        let life = self.life_of_open(key).ok_or(PinMiss::Retired)?;
-        if life.is_faulted() {
-            return Err(PinMiss::Faulted);
-        }
-        match life.phase() {
-            LifePhase::Retired => Err(PinMiss::Retired),
-            _ => Ok(LevelPin::new(life)),
+        let slot = self
+            .slot_of_key(key)
+            .and_then(|id| self.live(id))
+            .ok_or(PinMiss::Retired)?;
+        match &slot.state {
+            SlotState::Faulted { .. } => Err(PinMiss::Faulted),
+            SlotState::Vacant { .. } | SlotState::Shell { .. } => Err(PinMiss::Retired),
+            SlotState::Home { life, .. } | SlotState::InTurn { life, .. } => {
+                if life.is_faulted() {
+                    Err(PinMiss::Faulted)
+                } else if life.phase() == LifePhase::Retired {
+                    Err(PinMiss::Retired)
+                } else {
+                    Ok(LevelPin::new(life))
+                }
+            }
         }
     }
 
     /// Callback-free and never panics: records the first fault on the lifetime and never moves ownership of installed boxes.
     pub(in crate::game) fn mark_faulted(&mut self, key: LevelKey, fault: SlotFault) -> MarkOutcome {
-        let Some(slot) = self.slot_of_key(key) else {
+        let Some(id) = self.slot_of_key(key) else {
             return MarkOutcome::Retired;
         };
-        let installed = matches!(
-            self.slots.get(slot.index as usize).map(|slot| &slot.state),
-            Some(SlotState::InTurn { .. })
-        );
-        let Some(life) = self.life_of_open(key) else {
+        let Some(slot) = self.live_mut(id) else {
+            return MarkOutcome::Retired;
+        };
+        let Some(life) = slot.state.life().cloned() else {
             return MarkOutcome::Retired;
         };
         if !life.record_fault(fault) {
             return MarkOutcome::AlreadyFaulted;
         }
-        if installed {
-            MarkOutcome::MarkedInstalled
-        } else {
-            MarkOutcome::MarkedParked
+        let generation = slot.state.generation();
+        let state = std::mem::replace(
+            &mut slot.state,
+            SlotState::Vacant {
+                generation,
+                next_free: None,
+            },
+        );
+        let (state, outcome) = match state {
+            SlotState::Home { record, life, .. } => (
+                SlotState::Faulted {
+                    generation,
+                    life,
+                    record: Some(record),
+                },
+                MarkOutcome::MarkedParked,
+            ),
+            in_turn @ (SlotState::InTurn { .. } | SlotState::Shell { record: None, .. }) => {
+                (in_turn, MarkOutcome::MarkedInstalled)
+            }
+            other => (other, MarkOutcome::MarkedParked),
+        };
+        slot.state = state;
+        outcome
+    }
+
+    /// The only accessor that reaches a faulted slot's record: stop finishes its unset close steps through it.
+    pub(in crate::game) fn faulted_parts_mut(
+        &mut self,
+        key: LevelKey,
+        _stop: &StopTicket,
+    ) -> Option<level_parts::LevelPartsMut<'_>> {
+        let id = self.slot_of_key(key)?;
+        match &mut self.live_mut(id)?.state {
+            SlotState::Faulted {
+                record: Some(record),
+                ..
+            } => Some(level_parts::LevelPartsMut {
+                dim: key.dim,
+                common: &mut record.common,
+                server: &mut record.server,
+            }),
+            _ => None,
         }
+    }
+
+    /// Takes the parked root shell out of the slab at depth 0 and retires its lifetime; the caller drops the record and retires its save.
+    pub(in crate::game) fn evict_shell(&mut self) -> Option<LevelRecord> {
+        if self.depth != 0 {
+            return None;
+        }
+        let position = self.slots.iter().position(|slot| {
+            matches!(
+                slot.state,
+                SlotState::Shell {
+                    record: Some(_),
+                    ..
+                }
+            ) && self.turn.is_none_or(|turn| turn.index != slot.index)
+        })?;
+        let next_free = self.free;
+        let slot = &mut self.slots[position];
+        let id = LevelSlotId {
+            index: slot.index,
+            generation: slot.state.generation(),
+        };
+        let next_gen = id
+            .generation
+            .checked_add(1)
+            .expect("level slot generations exhausted");
+        let dim = slot.dim;
+        let SlotState::Shell {
+            life,
+            record: Some(record),
+            ..
+        } = std::mem::replace(
+            &mut slot.state,
+            SlotState::Vacant {
+                generation: next_gen,
+                next_free,
+            },
+        )
+        else {
+            unreachable!("found a parked shell above");
+        };
+        if life.phase() != LifePhase::Retired {
+            life.set_phase(LifePhase::Retired);
+        }
+        self.by_instance.remove(&life.key.instance);
+        self.free = Some(id.index);
+        self.unindex_slot(dim);
+        if self.root == Some(id) {
+            self.root = None;
+        }
+        self.reorder();
+        Some(record)
+    }
+
+    /// Stop's root path: the installed root becomes the one shell; its boxes land in it when the turn is released.
+    fn shell_installed_root(&mut self) -> std::result::Result<(), Busy> {
+        let Some(turn) = self.turn else {
+            return Err(Busy);
+        };
+        if self.depth != 0 {
+            return Err(Busy);
+        }
+        let Some(slot) = self.live_mut(turn) else {
+            return Err(Busy);
+        };
+        let generation = slot.state.generation();
+        let state = std::mem::replace(
+            &mut slot.state,
+            SlotState::Vacant {
+                generation,
+                next_free: None,
+            },
+        );
+        slot.state = match state {
+            SlotState::InTurn { life, .. } => SlotState::Shell {
+                generation,
+                life,
+                record: None,
+            },
+            other => {
+                slot.state = other;
+                return Err(Busy);
+            }
+        };
+        Ok(())
     }
 }
 
@@ -4221,9 +5037,9 @@ mod tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let root = tempfile::tempdir().unwrap();
-                    game.server.world_root = root.path().to_path_buf();
+                    game.server.session.install_fixture_root(root.path());
                     lp.lv.save.0 = Arc::new(SaveDir::new(
-                        game.server.world_root.clone(),
+                        root.path().to_path_buf(),
                         LevelShape::OVERWORLD,
                         Some(Default::default()),
                     ));
@@ -4274,9 +5090,9 @@ mod tests {
                     with_game(|game| {
                         game.with_turn(|game, lp| {
                             let root = tempfile::tempdir().unwrap();
-                            game.server.world_root = root.path().to_path_buf();
+                            game.server.session.install_fixture_root(root.path());
                             lp.lv.save.0 = Arc::new(SaveDir::new(
-                                game.server.world_root.clone(),
+                                root.path().to_path_buf(),
                                 LevelShape::OVERWORLD,
                                 Some(Default::default()),
                             ));
@@ -4336,9 +5152,9 @@ mod tests {
                             .unwrap();
                         game.with_turn(|game, lp| {
                             let root = tempfile::tempdir().unwrap();
-                            game.server.world_root = root.path().to_path_buf();
+                            game.server.session.install_fixture_root(root.path());
                             lp.lv.save.0 = Arc::new(SaveDir::new(
-                                game.server.world_root.clone(),
+                                root.path().to_path_buf(),
                                 LevelShape::OVERWORLD,
                                 Some(Default::default()),
                             ));
@@ -4441,7 +5257,7 @@ mod tests {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
                         let root = tempfile::tempdir().unwrap();
-                        game.server.world_root = root.path().to_owned();
+                        game.server.session.install_fixture_root(root.path());
                         game.set_root_dim(lp, Dim::Nether).unwrap();
                         for (x, item) in [(0, "minecraft:diamond"), (1, "minecraft:gold_ingot")] {
                             let chunk =
@@ -4598,15 +5414,47 @@ mod tests {
             .slots
             .iter()
             .map(|slot| {
-                let (tag, generation) = match slot.state {
-                    SlotState::Vacant { generation, .. } => (0, generation),
-                    SlotState::Home { generation, .. } => (1, generation),
-                    SlotState::InTurn { generation, .. } => (2, generation),
+                let tag = match slot.state {
+                    SlotState::Vacant { .. } => 0,
+                    SlotState::Home { .. } => 1,
+                    SlotState::InTurn { .. } => 2,
+                    SlotState::Shell { .. } => 3,
+                    SlotState::Faulted { .. } => 4,
                 };
-                (slot.dim, tag, generation, slot.pins)
+                (slot.dim, tag, slot.state.generation(), slot.pins)
             })
             .collect();
-        (slots, levels.turn, levels.depth, levels.ranked.clone())
+        (slots, levels.turn, levels.depth, levels.positions.clone())
+    }
+
+    fn park_as_shell(levels: &mut Levels, slot: LevelSlotId) {
+        let parked = levels.live_mut(slot).expect("a live slot");
+        let generation = parked.state.generation();
+        let vacant = SlotState::Vacant {
+            generation,
+            next_free: None,
+        };
+        let SlotState::Home { record, life, .. } = std::mem::replace(&mut parked.state, vacant)
+        else {
+            panic!("a parked level");
+        };
+        parked.state = SlotState::Shell {
+            generation,
+            life,
+            record: Some(record),
+        };
+    }
+
+    fn fixture_level(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) -> LevelSlotId {
+        game.test_admit(
+            lp,
+            crate::game::server_side::admission::LevelChoice::fixture(dim),
+        )
+        .slot
     }
 
     #[test]
@@ -4638,16 +5486,17 @@ mod tests {
                 );
                 assert_eq!(slab_snapshot(&game.server.levels.0), before);
 
-                game.server.levels.0.mark_closed_shell(Dim::Nether).unwrap();
+                park_as_shell(&mut game.server.levels.0, nether_slot);
                 let before_shell = slab_snapshot(&game.server.levels.0);
                 assert_eq!(
                     game.server.levels.0.begin(nether_slot).err(),
                     Some(NotEntered::ShellLevel)
                 );
                 assert_eq!(slab_snapshot(&game.server.levels.0), before_shell);
-                game.server.levels.0.reopen_closed_shell();
+                assert_eq!(game.test_evict_shell().ok(), Some(true));
+                assert!(game.server.levels.0.slot(Dim::Nether).is_none());
             });
-            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.assert_at_rest().unwrap();
         });
     }
 
@@ -4697,7 +5546,7 @@ mod tests {
                     Some(&22)
                 );
             });
-            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.assert_at_rest().unwrap();
             assert!(game.server.levels.0.is_home(Dim::Overworld));
             assert!(game.server.levels.0.is_home(Dim::Nether));
             assert!(game.server.levels.0.slots.iter().all(|s| s.pins == 0));
@@ -4732,7 +5581,7 @@ mod tests {
                 assert_eq!(game.server.levels.0.depth, 0);
                 assert!(game.server.levels.0.slots.iter().all(|s| s.pins == 0));
             });
-            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.assert_at_rest().unwrap();
         });
     }
 
@@ -4766,7 +5615,7 @@ mod tests {
 
                 // Wrapper-level Busy: active or pinned custom level runs no save/unload and skips `then`.
                 let root = tempfile::tempdir().unwrap();
-                game.server.world_root = root.path().to_path_buf();
+                game.server.session.install_fixture_root(root.path());
                 let custom_name = "test_busy:close";
                 let flat = mod_api::RuntimeLevel::new(
                     "minecraft:overworld",
@@ -4806,7 +5655,7 @@ mod tests {
                 assert_eq!(then_calls, 1);
                 assert!(game.server.levels.0.slot(custom).is_none());
             });
-            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.assert_at_rest().unwrap();
         });
     }
 
@@ -4817,12 +5666,10 @@ mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let nether = game.open_level(lp, Dim::Nether).unwrap();
-                let old_slot = game.server.levels.0.insert(nether).ok().expect("insert");
+                let old_slot = fixture_level(game, lp, Dim::Nether);
                 let old_id = LevelId::loaded(lp, game, Dim::Nether).unwrap();
                 let _closed = game.server.levels.0.close(old_slot).unwrap();
-                let end = game.open_level(lp, Dim::End).unwrap();
-                let reused_slot = game.server.levels.0.insert(end).ok().expect("insert");
+                let reused_slot = fixture_level(game, lp, Dim::End);
                 assert_eq!(reused_slot.index, old_slot.index);
                 assert_ne!(reused_slot.generation, old_slot.generation);
                 assert!(game.server.levels.0.get(old_slot).is_none());
@@ -4839,8 +5686,7 @@ mod tests {
 
                 // A whole-registry clear at depth 0 invalidates every pre-clear LevelSlotId, including gen 0.
                 game.server.levels.0.clear();
-                let fresh = game.open_level(lp, Dim::Nether).unwrap();
-                let post_clear = game.server.levels.0.insert(fresh).ok().expect("insert");
+                let post_clear = fixture_level(game, lp, Dim::Nether);
                 assert_eq!(post_clear.index, reused_slot.index);
                 assert!(post_clear.generation > reused_slot.generation);
                 for stale in [old_slot, reused_slot] {
@@ -4854,7 +5700,7 @@ mod tests {
                 }
                 assert!(game.server.levels.0.get(post_clear).is_some());
             });
-            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.assert_at_rest().unwrap();
         });
     }
 
@@ -4895,7 +5741,7 @@ mod tests {
                 }
                 assert_eq!(lp.common.lv.dim(), Dim::Overworld);
             });
-            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.assert_at_rest().unwrap();
         });
     }
 
@@ -4906,19 +5752,14 @@ mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let nether = game.open_level(lp, Dim::Nether).unwrap();
-                let nether_slot = game.server.levels.0.insert(nether).ok().expect("insert");
-                let end = game.open_level(lp, Dim::End).unwrap();
-                let _end_slot = game.server.levels.0.insert(end).ok().expect("insert");
+                let unannounced = |game: &mut crate::game::ServerGame<'_>, dim: Dim| {
+                    let record = game.open_level(lp, dim).unwrap();
+                    game.server.levels.0.insert(record).ok().expect("insert")
+                };
+                let nether_slot = unannounced(game, Dim::Nether);
+                let _end_slot = unannounced(game, Dim::End);
                 let _closed = game.server.levels.0.close(nether_slot).unwrap();
-                let nether_again = game.open_level(lp, Dim::Nether).unwrap();
-                let reused = game
-                    .server
-                    .levels
-                    .0
-                    .insert(nether_again)
-                    .ok()
-                    .expect("insert");
+                let reused = unannounced(game, Dim::Nether);
                 assert_eq!(reused.index, nether_slot.index);
                 let dims: Vec<_> = game.server.levels.0.iter_home().map(|(d, _)| d).collect();
                 let dims_mut: Vec<_> = game
@@ -4943,7 +5784,7 @@ mod tests {
                 assert_eq!(ranked, vec![Dim::Nether, Dim::End]);
                 assert_eq!(ranked_mut, vec![Dim::Nether, Dim::End]);
             });
-            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.assert_at_rest().unwrap();
         });
     }
 
@@ -4991,7 +5832,7 @@ mod tests {
                 .unwrap();
                 assert_eq!(terrain.spawn_conditions().0, 3);
             });
-            game.server.levels.0.assert_at_rest();
+            game.server.levels.0.assert_at_rest().unwrap();
         });
     }
 
@@ -5002,30 +5843,27 @@ mod tests {
 
         with_game(|game| {
             game.with_turn(|_, _| ());
-            let slot_idx = game.server.levels.0.slot(Dim::Overworld).unwrap().index as usize;
+            let index = game.server.levels.0.slot(Dim::Overworld).unwrap().index;
+            let position = game.server.levels.0.positions[index as usize] as usize;
             assert!(matches!(
-                game.server.levels.0.slots[slot_idx].state,
+                game.server.levels.0.slots[position].state,
                 SlotState::Home { .. }
             ));
 
-            game.server.levels.0.slots[slot_idx].pins = 1;
-            let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                game.server.levels.0.assert_at_rest();
-            }))
-            .expect_err("pinned slot must fail assert_at_rest");
-            let msg = err
-                .downcast_ref::<String>()
-                .map(String::as_str)
-                .or_else(|| err.downcast_ref::<&str>().copied())
-                .unwrap_or("");
-            assert!(msg.contains("pins at rest"), "unexpected panic: {msg}");
+            game.server.levels.0.slots[position].pins = 1;
+            let fault = game
+                .server
+                .levels
+                .0
+                .assert_at_rest()
+                .expect_err("pinned slot must fail assert_at_rest");
+            assert!(
+                fault.to_string().contains("pins at rest"),
+                "unexpected fault: {fault}"
+            );
 
-            game.server.levels.0.slots[slot_idx].pins = 0;
-            game.server.levels.0.assert_at_rest();
-            game.server.levels.0.note_unwound();
-            game.server.levels.0.slots[slot_idx].pins = 1;
-            game.server.levels.0.assert_at_rest();
-            game.server.levels.0.slots[slot_idx].pins = 0;
+            game.server.levels.0.slots[position].pins = 0;
+            game.server.levels.0.assert_at_rest().unwrap();
         });
     }
 }
@@ -5046,7 +5884,7 @@ mod departure_order_tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let saves = tempfile::tempdir().unwrap();
-                game.server.world_root = saves.path().to_owned();
+                game.server.session.install_fixture_root(saves.path());
                 let earlier = lp.common.lv.dim();
                 let layout = lp.common.lv.world.layout();
                 for x in -1..=1 {

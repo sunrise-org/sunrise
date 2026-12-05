@@ -44,7 +44,7 @@ fn schedule_game<'a>(
     {
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            game.server.world_root = dir.clone();
+            game.server.session.install_fixture_root(dir.clone());
             game.build_registries();
             game.set_allow_commands(true);
             game.reload_datapacks(lp, false, &game.level.enabled_features.clone())

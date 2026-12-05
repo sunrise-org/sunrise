@@ -2,6 +2,8 @@
 //! filtering command sources, then run the final command once per source,
 //! reporting each result to the `store` callbacks of its source.
 use super::{Arg, Context, Dim, R, Target, data::DataRef, err, wrap_degrees};
+use crate::game::server_side::admission::{ArgumentUse, CommandText, DimArg, LevelChoice};
+use crate::game::server_side::levels::LevelId;
 use sunrise_core::geometry::trig;
 use sunrise_core::nbt::Tag;
 use sunrise_game_data::nbt_path::NbtPath;
@@ -20,18 +22,16 @@ pub struct Source {
     pub silent: bool,
     /// Index of the newest `store` in `ExecState::stores`.
     pub store: Option<u32>,
-    /// The level this command source uses. Sunrise has only this dimension's
-    /// chunks loaded in the single-player client.
-    pub dimension: Dim,
+    /// The exact level this command source runs in.
+    pub level: LevelId,
     /// Output origin, unchanged by `execute in` or `execute at`.
-    pub origin_dimension: Dim,
+    pub origin: LevelId,
     /// Whether a player submitted this source, unchanged by executor modifiers.
     pub origin_player: bool,
     /// Output sink for the native console source. Redirects and delayed listeners keep this origin.
     pub native_output: Option<super::super::native_console::ConsoleOutput>,
-    /// The dimension `execute in` named, if any: a server teleports its
-    /// players there (`TeleportCommand` into the source's level).
-    pub level: Option<super::super::Dim>,
+    /// The level `execute in` or `execute at` named, if any: `TeleportCommand` sends players there.
+    pub teleport_level: Option<LevelId>,
     /// The command block whose output this source is
     /// (`BaseCommandBlock.CloseableCommandBlockSource`).
     pub block: Option<(i32, i32, i32)>,
@@ -86,9 +86,29 @@ pub(in crate::game) fn java_int(v: f64) -> i32 {
     v as i32
 }
 
+impl Source {
+    /// The dimension of the level this source runs in.
+    pub fn dim(&self) -> Dim {
+        self.level.key.dim
+    }
+    /// The dimension of the level this source's output goes back to.
+    pub fn origin_dim(&self) -> Dim {
+        self.origin.key.dim
+    }
+}
+
 impl crate::game::ServerGame<'_> {
+    /// The exact id of the level a turn runs in; it is loaded while a command runs.
+    pub(in crate::game) fn installed_level_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> LevelId {
+        LevelId::loaded(lp, self, lp.common.lv.dim())
+            .expect("the level a command runs in is loaded")
+    }
     /// The source a command typed by the player starts from.
     pub fn player_source(&self, lp: &crate::game::server_side::ServerTurn) -> Source {
+        let here = self.installed_level_id(lp);
         Source {
             // The server console has no entity (CommandSourceStack of the server).
             entity: lp.common.pl.player.is_some().then_some(Target::Player),
@@ -97,20 +117,29 @@ impl crate::game::ServerGame<'_> {
             eyes: false,
             silent: false,
             store: None,
-            dimension: lp.common.lv.dim(),
-            origin_dimension: lp.common.lv.dim(),
+            level: here,
+            origin: here,
             origin_player: lp.common.pl.player.is_some(),
             native_output: None,
-            level: None,
+            teleport_level: None,
             block: None,
             cart: None,
         }
     }
-    /// The server as a source bound to an explicit level.
+    /// The server as a source bound to an explicit loaded level.
     pub(in crate::game) fn server_source_in(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         level: Dim,
+    ) -> Source {
+        let level = LevelId::loaded(lp, self, level).expect("a server source level is loaded");
+        self.server_source_at(lp, level)
+    }
+    /// The server as a source bound to an exact level id.
+    pub(in crate::game) fn server_source_at(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelId,
     ) -> Source {
         Source {
             entity: None,
@@ -119,20 +148,21 @@ impl crate::game::ServerGame<'_> {
             eyes: false,
             silent: true,
             store: None,
-            dimension: level,
-            origin_dimension: level,
+            level,
+            origin: level,
             origin_player: false,
             native_output: None,
-            level: None,
+            teleport_level: None,
             block: None,
             cart: None,
         }
     }
-    /// The server as a source (function ticks and schedules,
-    /// `MinecraftServer.createCommandSourceStack`): the world spawn, in its level
-    /// (`findRespawnDimension`), whichever level is in place.
+    /// `MinecraftServer.createCommandSourceStack`: the world spawn in `findRespawnDimension`'s level, the Overworld when it is not loaded.
     pub fn server_source(&self, lp: &crate::game::server_side::ServerTurn) -> Source {
-        self.server_source_in(lp, self.world_spawn_level())
+        let level = LevelId::loaded(lp, self, self.world_spawn_level())
+            .or_else(|| LevelId::loaded(lp, self, Dim::Overworld))
+            .expect("the Overworld is loaded while a world is open");
+        self.server_source_at(lp, level)
     }
     /// Server-side `Entity.getEyeHeight`: reads server guest state, entity tables, and saved interaction height.
     pub(in crate::game) fn server_target_eye_height(
@@ -283,12 +313,13 @@ impl crate::game::ServerGame<'_> {
                 .into_iter()
                 .filter_map(|t| {
                     // CommandSourceStack.withLevel(entity.level()).
-                    let level = self.target_level(lp, t);
+                    let dim = self.target_level(lp, t);
+                    let level = LevelId::loaded(lp, self, dim)?;
                     Some(Source {
                         pos: self.target_position(lp, t)?,
                         rot: self.target_rotation(lp, t),
-                        dimension: level,
-                        level: (level != lp.common.lv.dim()).then_some(level),
+                        level,
+                        teleport_level: (dim != lp.common.lv.dim()).then_some(level),
                         ..s.clone()
                     })
                 })
@@ -385,18 +416,21 @@ impl crate::game::ServerGame<'_> {
                 let Some(Arg::Resource(dim)) = c.get("dimension") else {
                     return Ok(vec![s]);
                 };
-                if !Dim::exists(dim) {
-                    return Err(err("argument.dimension.invalid", &[dim]));
-                }
-                let dimension = Dim::from_id_unchecked(dim);
+                let invalid = || err("argument.dimension.invalid", &[dim]);
+                let arg = DimArg::command(CommandText::new(dim)).ok_or_else(invalid)?;
+                let choice = LevelChoice::argument(arg, ArgumentUse::ExecuteIn);
+                let level = self.admit_level(lp, choice).map_err(|e| {
+                    log::error!("could not enter {dim}: {e}");
+                    invalid()
+                })?;
                 let scale = sunrise_world::dimension_type::DimensionFacts::teleportation_scale(
-                    self.common.dimension_type_of(s.dimension),
-                    self.common.dimension_type_of(dimension),
+                    self.common.dimension_type_of(s.dim()),
+                    self.common.dimension_type_of(level.key.dim),
                 );
                 vec![Source {
                     pos: [s.pos[0] * scale, s.pos[1], s.pos[2] * scale],
-                    dimension,
-                    level: Some(dimension),
+                    level,
+                    teleport_level: Some(level),
                     ..s
                 }]
             }

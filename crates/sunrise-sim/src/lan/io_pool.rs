@@ -8,6 +8,7 @@
 //! integrated server's own player, over an in-memory pipe, is served the same
 //! way: the pipe tells the thread when bytes arrive.
 use super::Body;
+use super::track::ConnIncarnation;
 use mio::{Events, Interest, Poll, Registry, Token, Waker};
 #[cfg(feature = "net-trace")]
 use std::sync::atomic::AtomicI64;
@@ -118,8 +119,19 @@ impl Drop for Queued {
     }
 }
 
+/// A fresh process-wide connection incarnation: never repeats, so a reused connection number or slot is told apart.
+pub(super) fn mint_incarnation() -> ConnIncarnation {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let raw = NEXT
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+        .expect("connection incarnations exhausted");
+    ConnIncarnation::from_u64(raw).expect("connection incarnations start at one")
+}
+
 /// One player's packets on their way to its network thread.
 pub(super) struct Outbox {
+    /// The connection this outbox was made for; a send addressed to another incarnation is refused.
+    incarnation: ConnIncarnation,
     #[cfg(any(test, feature = "test-payload-probe"))]
     // write attempts, nonzero write successes, bytes written, WouldBlock,
     // nonempty buffers fully drained, remaining output bytes,
@@ -172,6 +184,7 @@ impl Outbox {
             .min_by_key(|w| w.load.load(Ordering::Relaxed))
             .expect("a pool has a thread");
         Ok(Arc::new(Self {
+            incarnation: mint_incarnation(),
             #[cfg(any(test, feature = "test-payload-probe"))]
             probe: std::array::from_fn(|_| AtomicUsize::new(0)),
             queue: Mutex::default(),
@@ -378,6 +391,34 @@ impl Outbox {
         }
         self.finish_list(q);
         true
+    }
+    // Read by PlayerSender (conn.rs) once Stage B2 wires it; no caller in this file's lane yet.
+    #[allow(dead_code)]
+    pub(super) fn incarnation(&self) -> ConnIncarnation {
+        self.incarnation
+    }
+    /// `push_drain` for the connection `to` names: another incarnation's bodies are refunded and refused.
+    #[allow(dead_code)]
+    pub(super) fn push_drain_for(
+        &self,
+        to: ConnIncarnation,
+        bodies: &mut Vec<Body>,
+        end: Option<End>,
+    ) -> bool {
+        if to != self.incarnation {
+            self.refund_drain(bodies);
+            return false;
+        }
+        self.push_drain(bodies, end)
+    }
+    /// `push_one` for the connection `to` names: another incarnation's body is dropped and refused.
+    #[allow(dead_code)]
+    pub(super) fn push_one_for(&self, to: ConnIncarnation, body: Body, end: Option<End>) -> bool {
+        if to != self.incarnation {
+            drop(self.queued_body(body));
+            return false;
+        }
+        self.push_one(body, end)
     }
     #[cfg(test)]
     pub(super) fn push(&self, mut bodies: Vec<Body>, end: Option<End>) -> bool {

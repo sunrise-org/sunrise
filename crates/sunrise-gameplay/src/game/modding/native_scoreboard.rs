@@ -654,7 +654,9 @@ pub mod tests {
         };
         game.lan_host(lp, settings, net, config).unwrap();
         // The test world keeps its folder between runs: start from no saved board.
-        let saved_board = game.server.world_root.join("data/minecraft/scoreboard.dat");
+        let saved_board = game
+            .with_world_dir(|world| world.join("data/minecraft/scoreboard.dat"))
+            .expect("the fixture opened a world");
         let _ = std::fs::remove_file(&saved_board);
         saved_board
     }

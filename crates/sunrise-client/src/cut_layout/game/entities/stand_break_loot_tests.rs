@@ -92,10 +92,10 @@ fn with_stick_table(
         r#"{"enabled":["file/stand"],"disabled":[]}"#,
     )
     .unwrap();
-    game.server.world_root = dir;
+    game.server.session.install_fixture_root(dir);
     let root = game.options.resources.clone();
     let stack = sunrise_gameplay::game::functions::pack_stack(
-        &game.server.world_root,
+        &game.server.session.fixture_root_path(),
         &root,
         &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
         &Default::default(),

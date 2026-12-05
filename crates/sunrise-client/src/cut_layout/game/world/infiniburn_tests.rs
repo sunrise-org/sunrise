@@ -19,7 +19,9 @@ fn infiniburn_refresh_updates_active_and_parked_worlds() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
-            game.server.world_root = scratch.path().to_owned();
+            game.server
+                .session
+                .install_fixture_root(scratch.path().to_owned());
             let _restore = RestoreFacts(
                 Dim::all()
                     .into_iter()

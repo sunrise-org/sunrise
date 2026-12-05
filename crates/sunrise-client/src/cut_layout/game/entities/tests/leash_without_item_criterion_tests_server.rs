@@ -22,11 +22,11 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     game.level.health = 20.0;
     lp.common.pl.creative = false;
     // A world of its own under the temporary folder, never the cwd.
-    game.server.world_root = std::env::temp_dir().join(format!(
+    game.server.session.install_fixture_root(std::env::temp_dir().join(format!(
         "sunrise-leash-criterion-world-{}",
         std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&game.server.world_root);
+    )));
+    let _ = std::fs::remove_dir_all(&game.server.session.fixture_root_path());
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command(lp, "reload"));
@@ -99,7 +99,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
         !lp.common.pl.adv_progress.has(ADV, CRITERION),
         "holder detach is a without-item success, not a second held-lead use"
     );
-    let _ = std::fs::remove_dir_all(&game.server.world_root);});
+    let _ = std::fs::remove_dir_all(&game.server.session.fixture_root_path());});
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

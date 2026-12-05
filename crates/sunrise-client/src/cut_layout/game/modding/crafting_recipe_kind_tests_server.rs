@@ -21,7 +21,9 @@ fn unregistered_serializer_failed_reload_preserves_previous_recipes() {
         super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let scratch = tempfile::tempdir().unwrap();
-                game.server.world_root = scratch.path().to_path_buf();
+                game.server
+                    .session
+                    .install_fixture_root(scratch.path().to_path_buf());
                 let recipes = sunrise_sim::crafting::Recipes::from_sources(
                     &game.options.resources,
                     game.items(),

@@ -131,7 +131,8 @@ fn a_loaded_sulfur_cube_launch_does_not_reach_the_living_listener() {
             .collect::<Vec<_>>()
     };
     let heard = heard(|game, lp, log| {
-        game.server.world_root = game.options.game_dir.clone().unwrap();
+        let fixture_dir = game.options.game_dir.clone().unwrap();
+        game.server.session.install_fixture_root(fixture_dir);
         game.open_world_datapacks(lp, &[], None).unwrap();
         log.lock().unwrap().cancel = true;
         let kind = game

@@ -1,5 +1,6 @@
 use super::ServerState;
 use crate::game::ServerGame;
+use crate::game::server_side::admission::{ConfigUse, LevelChoice};
 use std::{
     sync::mpsc::RecvTimeoutError,
     time::{Duration, Instant},
@@ -89,8 +90,22 @@ impl SceneTicks {
                     }
                 }
                 ["scene-warm", dimension] => {
-                    let dim = Dim::from_id_unchecked(dimension);
-                    game.run_in_level_opening(lp, dim, |g, lp| -> Result<()> {
+                    let levels = Dim::all();
+                    let choice = levels
+                        .iter()
+                        .position(|dim| dim.id() == *dimension)
+                        .and_then(|index| {
+                            LevelChoice::configured(&levels, index, ConfigUse::SceneWarm)
+                        });
+                    let Some(choice) = choice else {
+                        return Err(
+                            format!("scene-warm: {dimension} is not a configured level").into()
+                        );
+                    };
+                    let level = game
+                        .admit_level(lp, choice)
+                        .map_err(|e| format!("scene-warm: {dimension} was not admitted: {e}"))?;
+                    game.run_in_level_exact(lp, level, |g, lp| -> Result<()> {
                         let deadline = Instant::now() + Duration::from_secs(120);
                         g.wait_for_ticket_chunks(lp, deadline);
                         loop {
@@ -110,7 +125,8 @@ impl SceneTicks {
                             streaming.wait(Duration::from_millis(5));
                         }
                         Ok(())
-                    })??;
+                    })
+                    .map_err(|e| format!("scene-warm: {dimension} was not entered: {e:?}"))??;
                 }
                 _ => game.console_line(lp, state, &line),
             }

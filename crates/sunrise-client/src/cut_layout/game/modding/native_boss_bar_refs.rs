@@ -471,7 +471,7 @@ mod tests {
                     a
                 ));
                 let dir = std::env::temp_dir().join(format!("boss-save-{}", std::process::id()));
-                game.server.world_root = dir.clone();
+                game.server.session.install_fixture_root(dir.clone());
                 game.save_bossbars();
                 let root = sunrise_sim::save::read_dat(&game.bossbar_path()).unwrap();
                 let loaded =
@@ -670,7 +670,7 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let dir = std::env::temp_dir().join(format!("boss-early-{}", std::process::id()));
-                game.server.world_root = dir.clone();
+                game.server.session.install_fixture_root(dir.clone());
                 let bar = mod_api::prelude::BossBarsServerHost::create_boss_bar(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     "mod:saved",

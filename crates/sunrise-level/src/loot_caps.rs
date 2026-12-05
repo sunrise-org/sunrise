@@ -1,0 +1,105 @@
+//! Level-owned K-P1 capabilities: the shared reads and the mutating effects of a loot roll, as structs of disjoint borrows.
+use sunrise_core::{geometry::Vec3, identifier::Identifier, position::BlockPos};
+use sunrise_world::loot::access::{
+    BlockFacts, ClockValues, EnvAttr, EnvValue, HolderSetRef, LootEffects, LootError,
+    LootLevelReads, LootNbtRead, MapId, MapSpec, WeatherFacts,
+};
+
+pub trait LootBlockSource {
+    fn block(&self, at: BlockPos) -> BlockFacts<'_>;
+}
+
+pub trait LootBiomeSource {
+    fn biome_in(&self, at: BlockPos, set: HolderSetRef) -> bool;
+}
+
+pub trait LootEnvSource {
+    fn env(&self, attr: EnvAttr, at: Vec3) -> EnvValue;
+}
+
+pub trait LootStorageSource {
+    fn storage(&self, id: &Identifier) -> Option<&dyn LootNbtRead>;
+}
+
+pub trait LootScoreSource {
+    fn score(&self, holder: &str, objective: &str) -> Option<i32>;
+}
+
+/// `LootLevelReads` as shared borrows of the level's own parts: no field reaches a random stream.
+pub struct LevelLootReads<'a> {
+    pub clocks: &'a ClockValues,
+    pub weather: WeatherFacts,
+    pub blocks: &'a dyn LootBlockSource,
+    pub biomes: &'a dyn LootBiomeSource,
+    pub env: &'a dyn LootEnvSource,
+    pub storage: &'a dyn LootStorageSource,
+    pub scores: &'a dyn LootScoreSource,
+}
+
+impl LootLevelReads for LevelLootReads<'_> {
+    fn clocks(&self) -> &ClockValues {
+        self.clocks
+    }
+
+    fn weather(&self) -> WeatherFacts {
+        self.weather
+    }
+
+    fn block(&self, at: BlockPos) -> BlockFacts<'_> {
+        self.blocks.block(at)
+    }
+
+    fn biome_in(&self, at: BlockPos, set: HolderSetRef) -> bool {
+        self.biomes.biome_in(at, set)
+    }
+
+    fn env(&self, attr: EnvAttr, at: Vec3) -> EnvValue {
+        self.env.env(attr, at)
+    }
+
+    fn storage(&self, id: &Identifier) -> Option<&dyn LootNbtRead> {
+        self.storage.storage(id)
+    }
+
+    fn score(&self, holder: &str, objective: &str) -> Option<i32> {
+        self.scores.score(holder, objective)
+    }
+}
+
+/// `findNearestMapStructure`, which may load structure-start chunks.
+pub trait LootStructureSearch {
+    fn nearest(
+        &mut self,
+        tag: HolderSetRef,
+        from: BlockPos,
+        radius: i32,
+        skip_known: bool,
+    ) -> Option<BlockPos>;
+}
+
+/// Creates the filled map an `exploration_map` function asked for.
+pub trait LootMapSource {
+    fn create(&mut self, spec: MapSpec) -> Result<MapId, LootError>;
+}
+
+/// `LootEffects` as two unique borrows of the level's own parts, apart from the reads and the sequences.
+pub struct LevelLootEffects<'a> {
+    pub structures: &'a mut dyn LootStructureSearch,
+    pub maps: &'a mut dyn LootMapSource,
+}
+
+impl LootEffects for LevelLootEffects<'_> {
+    fn nearest_structure(
+        &mut self,
+        tag: HolderSetRef,
+        from: BlockPos,
+        radius: i32,
+        skip_known: bool,
+    ) -> Option<BlockPos> {
+        self.structures.nearest(tag, from, radius, skip_known)
+    }
+
+    fn create_map(&mut self, spec: MapSpec) -> Result<MapId, LootError> {
+        self.maps.create(spec)
+    }
+}

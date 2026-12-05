@@ -129,6 +129,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) -> Source {
+        let here = self.installed_level_id(lp);
         Source {
             entity: lp.common.pl.player.is_some().then_some(Target::Player),
             pos: pos.map(|v| f64::from(v) + 0.5),
@@ -136,11 +137,11 @@ impl crate::game::ServerGame<'_> {
             eyes: false,
             silent: true,
             store: None,
-            dimension: lp.common.lv.dim(),
-            origin_dimension: lp.common.lv.dim(),
+            level: here,
+            origin: here,
             origin_player: lp.common.pl.player.is_some(),
             native_output: None,
-            level: None,
+            teleport_level: None,
             block: None,
             cart: None,
         }

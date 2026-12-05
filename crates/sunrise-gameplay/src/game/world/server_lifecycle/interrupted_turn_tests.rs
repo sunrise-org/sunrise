@@ -98,7 +98,7 @@ fn scenario(interruption: Interruption) {
     with_guests(|game| {
         let (before_12, before_13) = game.with_turn(|game, lp| {
             game.options.execution_role = ExecutionRole::DedicatedServer;
-            game.server.world_root = root.clone();
+            game.server.session.install_fixture_root(&root);
             lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                 root.clone(),
                 sunrise_sim::save::LevelShape::OVERWORLD,
@@ -488,7 +488,7 @@ mod exit_contract {
 
     fn checkpoint(game: &mut ServerGame<'_>, lp: &mut ServerTurn, root: &Path) {
         game.options.execution_role = ExecutionRole::DedicatedServer;
-        game.server.world_root = root.to_path_buf();
+        game.server.session.install_fixture_root(root);
         assert!(!game.advancement_tree().list.is_empty());
         game.as_player(lp, A, |_, lp| edit(lp, 2)).unwrap();
         game.as_player(lp, B, |_, lp| edit(lp, 3)).unwrap();
@@ -2016,7 +2016,7 @@ mod exit_contract {
                 let scratch = tempfile::tempdir().unwrap();
                 let [a, b] = ready(game);
                 game.with_turn(|game, lp| {
-                    game.server.world_root = scratch.path().to_path_buf();
+                    game.server.session.install_fixture_root(scratch.path());
                     game.ensure_datapacks(lp);
                     game.build_registries();
                     const KEY: (i32, i32, i32) = (3, 64, 6);
@@ -2025,7 +2025,11 @@ mod exit_contract {
                     put_chest(game, lp, KEY, None);
                     put_chest(game, lp, OUTER_CHEST, None);
                     let source_identity = lp.common.lv.world.block_entities.generation(&KEY).unwrap();
-                    game.run_in_level_opening(lp, Dim::Nether, |game, lp| {
+                    let nether = game.test_admit(
+                        lp,
+                        crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
+                    );
+                    game.run_in_level_exact(lp, nether, |game, lp| {
                         put_chest(game, lp, KEY, diamond(23));
                     })
                     .unwrap();
@@ -2077,7 +2081,7 @@ mod exit_contract {
                     assert!(packets(&b).is_empty());
 
                     let nether_chest = game
-                        .run_in_level_opening(lp, Dim::Nether, |_, lp| {
+                        .run_in_level_exact(lp, nether, |_, lp| {
                             match lp.common.lv.world.block_entities.get(&KEY) {
                                 Some(BlockEntity::Chest(items)) => items[0].clone(),
                                 _ => panic!("nether chest disappeared"),

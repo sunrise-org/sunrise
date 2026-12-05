@@ -3,7 +3,7 @@
 //! operates on when it acts for them.
 use super::{
     BodyParts, BodyPartsRef, GuestRead, HealthApply, Joined, ModePartsRef, PlayerKey, PlayerParts,
-    PlayerPartsRef, PlayerSender, ProgressPartsRef, entity::Tracker,
+    PlayerPartsRef, PlayerSender, ProgressPartsRef, entity::Tracker, track::ConnIncarnation,
 };
 use crate::item_sync::net_stack::network_stack_projecting;
 pub use crate::item_sync::net_stack::{
@@ -185,6 +185,8 @@ pub struct Guest {
     pub body: super::bodies::BodySeq,
     pub kind: GuestKind,
     pub conn: u32,
+    /// Minted when this connection was admitted: a reused `conn` number never carries it again.
+    incarnation: ConnIncarnation,
     address: SocketAddr,
     ip_address: String,
     /// The hub tick of the player's last action (ServerPlayer.lastActionTime),
@@ -772,6 +774,10 @@ impl Guest {
                 || self.viewed.own.kept.contains(&(x, z)))
     }
 
+    pub fn incarnation(&self) -> ConnIncarnation {
+        self.incarnation
+    }
+
     fn with_defaults(
         player: PlayerKey,
         kind: GuestKind,
@@ -786,6 +792,7 @@ impl Guest {
             body: super::bodies::BodySeq::next(),
             kind,
             conn: j.conn,
+            incarnation: super::io_pool::mint_incarnation(),
             address: j.address,
             ip_address: j.address.ip().to_string(),
             last_action_tick: 0,

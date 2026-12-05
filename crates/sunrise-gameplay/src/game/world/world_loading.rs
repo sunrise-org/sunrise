@@ -31,8 +31,10 @@ pub struct WorldRequest {
 pub struct PreparedWorld {
     pub save_root: PathBuf,
     pub level: Level,
-    /// The world's session lock with its primary save: a failed start retires the save before the lock goes.
-    pub(in crate::game) held: super::world_session::HeldLock,
+    /// The world's lock, root and primary save: a failed start retires them before the lock goes.
+    pub(in crate::game) session: super::world_session::PreparedSession,
+    /// Why the server's session refused the world when it was committed: its previous world failed to retire.
+    pub(in crate::game) refused: Option<super::world_session::SessionError>,
     pub rand_sequences: sunrise_items::random_sequences::RandomSequences,
     /// The owner's offline UUID and the account's, when an older world moved its
     /// owner at open (`playerdata::migrate_owner`): entities migrate as they load.
@@ -199,11 +201,13 @@ impl WorldRequest {
         )?;
         sunrise_sim::save::upgrade_older_world_with(&save_root, upgrade)?;
         sunrise_sim::save::migrate_legacy(&save_root)?;
-        let held = super::world_session::HeldLock::new(sunrise_sim::save::SessionLock::acquire(
-            &save_root,
-        )?);
+        let session = super::world_session::PreparedSession::open(
+            sunrise_sim::save::SessionLock::acquire(&save_root)?,
+        )?;
         // RandomSequences: the world's data/minecraft/random_sequences.dat.
-        let rand_sequences = super::trading::read_random_sequences(&save_root);
+        let rand_sequences = session
+            .root()
+            .with_dir(super::trading::read_random_sequences)?;
         let existing = Level::read_with_registry(&save_root, rule_registry.clone());
         let created = existing.is_none();
         let level = existing.unwrap_or_else(|| Level {
@@ -331,7 +335,8 @@ impl WorldRequest {
         Ok(PreparedWorld {
             save_root,
             level,
-            held,
+            session,
+            refused: None,
             rand_sequences,
             owner_migration,
             created,
@@ -354,6 +359,7 @@ impl PreparedWorld {
         adopt: impl FnOnce(Dim) -> Result<()>,
     ) -> Result<PreparedTerrain> {
         let save_root = &self.save_root;
+        let root = self.session.root().clone();
         let level = &mut self.level;
         let mut overrides = biomes.overrides.clone();
         if self.created {
@@ -377,12 +383,14 @@ impl PreparedWorld {
         growth_features::install_live_features(res, pack, options, &overrides);
         overrides = planned;
         publish_level_shapes(&overrides, &options.resources, &shapes);
-        let configured_levels: Vec<Dim> =
-            configured.into_iter().map(Dim::from_id_unchecked).collect();
+        let configured_levels = configured
+            .into_iter()
+            .map(|id| Dim::try_from_id(id).ok_or_else(|| format!("{id}: no such level")))
+            .collect::<std::result::Result<Vec<Dim>, String>>()?;
         // The bounded registry-loader leaf slice: fail world preparation before streaming,
         // rather than letting the flat-generator fallback swallow a selected pack's codec error.
         overrides.validate_fill_layers(pack.assets.registry)?;
-        let dim = Dim::from_id_unchecked(dim_id);
+        let dim = Dim::try_from_id(dim_id).ok_or_else(|| format!("{dim_id}: no such level"))?;
         level.dimension = dim.id().to_owned();
         let shape = shapes.get(dim.id());
         let streaming_step = startup::step("world.make_streaming");
@@ -391,7 +399,7 @@ impl PreparedWorld {
             pack,
             options,
             settings,
-            save_root,
+            &root,
             dim,
             shape,
             level.seed,
@@ -403,7 +411,7 @@ impl PreparedWorld {
             self.save_reporter.clone(),
         )?;
         drop(streaming_step);
-        self.held.hold(&save);
+        self.session.hold(save.clone());
         streaming.radius = settings.render_distance;
         let mut world =
             sunrise_gameplay_common::game::authoritative_world_for_mods(res, level.seed);
@@ -502,7 +510,7 @@ pub fn worldgen_overrides_of(
 /// [`worldgen_overrides_of`] over the view of the world a test's fixture folder holds.
 #[cfg(any(test, feature = "test-support"))]
 pub fn worldgen_overrides_in_world(
-    world_root: &std::path::Path,
+    world: &std::path::Path,
     resources: &std::path::Path,
     enabled_features: &[String],
     additional: &[Arc<sunrise_level::datapack::DataPack>],
@@ -516,7 +524,7 @@ pub fn worldgen_overrides_in_world(
 > {
     let empty = sunrise_assets::resource_source::ResourceSource::indexed(Default::default());
     let stack = super::functions::pack_stack(
-        world_root,
+        world,
         resources,
         &empty,
         &empty,
@@ -894,10 +902,10 @@ fn mod_terrain(
 /// The file beside the world that keeps the structure references of the level `id`. An id with a
 /// `/` puts it in a folder of `data/`.
 pub(in crate::game::server_side) fn structure_references_file(
-    world_root: &std::path::Path,
+    world: &std::path::Path,
     id: &str,
 ) -> std::path::PathBuf {
-    world_root.join("data").join(format!(
+    world.join("data").join(format!(
         "sunrise_structure_references_{}.json",
         id.replace(':', "_")
     ))
@@ -907,11 +915,11 @@ pub(in crate::game::server_side) fn structure_references_file(
 /// saved chunk's.
 fn keep_structure_references(
     inner: &VanillaTerrain,
-    world_root: &std::path::Path,
+    world: &std::path::Path,
     dim: Dim,
     save: &Arc<SaveDir>,
 ) {
-    inner.set_reference_file(structure_references_file(world_root, dim.id()));
+    inner.set_reference_file(structure_references_file(world, dim.id()));
     let save = save.clone();
     inner.set_saved_references(Arc::new(move |name, x, z| {
         save.start_references(x, z, name)
@@ -923,7 +931,7 @@ pub fn make_streaming(
     pack: &PackResources,
     options: &Options,
     settings: &SimSettings,
-    world_root: &std::path::Path,
+    root: &sunrise_sim::save::root::RootHandle,
     dim: Dim,
     shape: sunrise_level::chunk::LevelShape,
     seed: i64,
@@ -940,20 +948,17 @@ pub fn make_streaming(
     Identifier,
 )> {
     use sunrise_sim::save::WorldGen;
+    let world = root.with_dir(std::path::Path::to_path_buf)?;
+    let world = world.as_path();
     let generator = level.generator.as_ref().map(|g| g.settings());
     let saved_stem = generator.and_then(|s| s.get("dimensions")?.get(dim.id()));
     let mut save = SaveDir::new(
-        sunrise_sim::save::dimension_dir(world_root, dim.id()),
+        sunrise_sim::save::dimension_dir(world, dim.id()),
         shape,
         Some(res.shared_items()),
     );
     save.mark_server_owned();
-    save.set_save_reporting(
-        world_root.to_path_buf(),
-        dim.id(),
-        save_reporter,
-        chunk_reports,
-    );
+    save.set_save_reporting(world.to_path_buf(), dim.id(), save_reporter, chunk_reports);
     let save = Arc::new(save);
     if dim == Dim::End {
         // Migrate before any chunk reader can cache the old block entities. A side file it
@@ -1079,7 +1084,7 @@ pub fn make_streaming(
             if automatic_structures {
                 inner.search_rings_behind();
             }
-            keep_structure_references(&inner, world_root, dim, &save);
+            keep_structure_references(&inner, world, dim, &save);
             ChunkStreamer::new(
                 Arc::new(Persistent {
                     inner,
@@ -1163,7 +1168,7 @@ pub fn make_streaming(
                 register_sea_level(inner.sea_level());
                 let inner = Arc::new(inner);
                 inner.load_structure_mobs_behind();
-                keep_structure_references(&inner, world_root, dim, &save);
+                keep_structure_references(&inner, world, dim, &save);
                 locator = Some(inner.clone());
                 ChunkStreamer::new(
                     Arc::new(Persistent {
@@ -1186,7 +1191,7 @@ pub fn make_streaming(
         let structures = automatic_structures;
         let preset = WorldGen::noise_preset(generator);
         let saved_stem = saved_stem.map(sunrise_game_data::scoreboard::tag_to_json);
-        let regions = sunrise_sim::save::biome_regions::layout(world_root, dim.id())
+        let regions = sunrise_sim::save::biome_regions::layout(world, dim.id())
             .map_err(|e| format!("Failed to read the world's biome regions: {e}"))?;
         let mut inner = VanillaTerrain::for_world_with_settings(terrain_resources, overrides, seed, preset, dim.id(), structures, saved_stem.as_ref(), regions).map_err(|e| {
                 if overrides.is_empty() {
@@ -1222,7 +1227,7 @@ pub fn make_streaming(
             }));
             inner.set_old_world(old);
         }
-        keep_structure_references(&inner, world_root, dim, &save);
+        keep_structure_references(&inner, world, dim, &save);
         locator = Some(inner.clone());
         ChunkStreamer::new(
             Arc::new(Persistent {
@@ -1422,7 +1427,7 @@ mod tests {
                     &game.pack,
                     &game.options,
                     &game.server.settings,
-                    root,
+                    &sunrise_sim::save::root::RootHandle::new(root.to_path_buf()),
                     Dim::Extra(mod_api::__private::dimension_key("test:flat")),
                     shape,
                     29,
@@ -1515,7 +1520,7 @@ mod tests {
             )]);
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.server.world_root = root.to_owned();
+                    game.server.session.0.install_fixture_root(root);
                     let open = |game: &mut crate::game::ServerGame<'_>, name: &str| {
                         game.runtime_level_queue_open(
                             "test:runtime_floor",
@@ -1629,7 +1634,7 @@ mod tests {
                     &game.pack,
                     &game.options,
                     &game.server.settings,
-                    root,
+                    &sunrise_sim::save::root::RootHandle::new(root.to_path_buf()),
                     dim,
                     LevelShape::OVERWORLD,
                     29,
@@ -1748,7 +1753,7 @@ mod tests {
                     &game.pack,
                     &game.options,
                     &game.server.settings,
-                    root,
+                    &sunrise_sim::save::root::RootHandle::new(root.to_path_buf()),
                     Dim::Overworld,
                     shape,
                     7,
@@ -1844,7 +1849,7 @@ mod tests {
                     &game.pack,
                     &game.options,
                     &game.server.settings,
-                    root,
+                    &sunrise_sim::save::root::RootHandle::new(root.to_path_buf()),
                     Dim::Overworld,
                     shape,
                     7,

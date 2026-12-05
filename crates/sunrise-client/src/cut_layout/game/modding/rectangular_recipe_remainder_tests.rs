@@ -81,7 +81,9 @@ fn rectangular_recipe_for_preserves_two_custom_remainder_cells() {
                 )
                 .unwrap();
                 let scratch = tempfile::tempdir().unwrap();
-                game.server.world_root = scratch.path().to_path_buf();
+                game.server
+                    .session
+                    .install_fixture_root(scratch.path().to_path_buf());
                 game.reload_datapacks(lp, false, &[]).unwrap();
                 game.server.world_tables.0.as_mut().unwrap().recipes = recipes;
                 let stack = |name, count| {

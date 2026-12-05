@@ -29,7 +29,10 @@ mod tests {
             || {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
-                        game.server.world_root = game.options.game_dir.clone().unwrap();
+                        {
+                            let _fixture_root = game.options.game_dir.clone().unwrap();
+                            game.server.session.install_fixture_root(_fixture_root);
+                        }
                         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let stale = LevelRef::new(
                             WorldEpoch::new(level.epoch().get() + 1),

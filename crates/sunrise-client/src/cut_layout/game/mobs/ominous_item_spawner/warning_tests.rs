@@ -45,7 +45,7 @@ fn warning_dispatch_uses_neutral_at_tick_four() {
             .as_nanos()
     ));
     std::fs::create_dir_all(&scratch).unwrap();
-    game.with_turn(|game, lp| {game.server.world_root = scratch.clone();
+    game.with_turn(|game, lp| {game.server.session.install_fixture_root(scratch.clone());
     lp.common.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,
         Vec3::new(4.5, 100.0, 4.5),

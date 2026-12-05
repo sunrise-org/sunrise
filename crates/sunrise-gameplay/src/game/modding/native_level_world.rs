@@ -154,7 +154,9 @@ impl crate::game::ServerGame<'_> {
         let Some(name) = self.common.dimension_type_of(dim).default_clock.clone() else {
             return false;
         };
-        let clock = self.common.ui.clocks.clock_for(Some(&name));
+        let Ok(clock) = self.common.ui.clocks.clock_for(Some(&name)) else {
+            return false;
+        };
         let total = self.common.ui.clocks.total(clock);
         if total == time {
             return true;
@@ -199,7 +201,9 @@ impl crate::game::ServerGame<'_> {
         let Some(name) = self.world_clock_name(lp, clock).filter(|_| ticks >= 0) else {
             return false;
         };
-        let id = self.common.ui.clocks.clock_for(Some(&name));
+        let Ok(id) = self.common.ui.clocks.clock_for(Some(&name)) else {
+            return false;
+        };
         self.common.ui.clocks.set_total(id, ticks);
         self.common.ui.clocks.state_mut(id).partial = 0.0;
         self.sync_hub_clocks(lp);
@@ -218,7 +222,9 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        let id = self.common.ui.clocks.clock_for(Some(&name));
+        let Ok(id) = self.common.ui.clocks.clock_for(Some(&name)) else {
+            return false;
+        };
         self.common.ui.clocks.state_mut(id).rate = rate;
         self.sync_hub_clocks(lp);
         true
@@ -233,7 +239,9 @@ impl crate::game::ServerGame<'_> {
         let Some(name) = self.world_clock_name(lp, clock) else {
             return false;
         };
-        let id = self.common.ui.clocks.clock_for(Some(&name));
+        let Ok(id) = self.common.ui.clocks.clock_for(Some(&name)) else {
+            return false;
+        };
         self.common.ui.clocks.state_mut(id).paused = paused;
         self.sync_hub_clocks(lp);
         true

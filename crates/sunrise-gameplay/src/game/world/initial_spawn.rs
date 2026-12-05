@@ -107,7 +107,9 @@ impl ServerGame<'_> {
         // A personal spawnpoint must not replace the world's spawn.
         self.common.level.world_spawn.get_or_insert([x, y, z]);
         if !self.server.spawn_hook_cancelled
-            && sunrise_sim::save::WorldGen::read(&self.server.world_root)
+            && self
+                .with_world_dir(sunrise_sim::save::WorldGen::read)
+                .flatten()
                 .is_some_and(|g| g.bonus_chest)
         {
             self.place_bonus_chest(lp, [x, y, z])?;

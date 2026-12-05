@@ -243,7 +243,7 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 (false, true, true, true),
             ] {
                 let world = tempfile::tempdir().unwrap();
-                game.server.world_root = world.path().into();
+                game.server.session.install_fixture_root(world.path());
                 let file = playerdata::path(world.path(), offline_uuid(NAME));
                 transport.setup(game, lp, Arc::new(AtomicBool::new(true)));
                 let (old, old_conn) = place(game, lp, transport);
@@ -303,7 +303,7 @@ fn configuration_finish_rechecks_admission_on_tcp_and_pipe() {
         game.with_turn(|game, lp| {
             for transport in [Transport::Tcp, Transport::Pipe] {
                 let world = tempfile::tempdir().unwrap();
-                game.server.world_root = world.path().into();
+                game.server.session.install_fixture_root(world.path());
                 for reverse in [false, true] {
                     transport.setup(game, lp, Arc::new(AtomicBool::new(true)));
                     let mut first = transport.configure(game);

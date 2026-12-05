@@ -371,7 +371,7 @@ pub(crate) mod structure_tag_tests {
             .unwrap();
             let settings = json!({"enabled": ["file/mypack"], "disabled": []});
             std::fs::write(dir.join("datapacks.json"), settings.to_string()).unwrap();
-            game.server.world_root = dir.clone();
+            game.server.session.install_fixture_root(dir.clone());
             let stack = sunrise_gameplay::game::functions::pack_stack(
                 &dir,
                 &root,
@@ -484,7 +484,7 @@ pub(crate) mod random_chance_command_tests {
             .unwrap();
         }
         std::fs::write(folder.join("pig.json"),r#"{"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:entity_type":"minecraft:pig"}}"#).unwrap();
-        game.server.world_root = dir.clone();
+        game.server.session.install_fixture_root(dir.clone());
         game.reload_datapacks(lp, false, &[]).unwrap();
         assert!(game.run_command(lp, "scoreboard objectives add h122 dummy"));
         assert!(game.run_command(lp, "function h122:admit"));
@@ -760,7 +760,7 @@ pub(crate) mod movement_predicate_tests {
             r#"{"type":"minecraft:all_of","terms":[]}"#,
         )
         .unwrap();
-        game.server.world_root = root;
+        game.server.session.install_fixture_root(root);
         game.reload_datapacks(lp, false, &[]).unwrap();
         assert!(game.run_command(lp, "scoreboard objectives add motion dummy"));
         assert!(game.run_command(lp, "execute if predicate motion:always"));

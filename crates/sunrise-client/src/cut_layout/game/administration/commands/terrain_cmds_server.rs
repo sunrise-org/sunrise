@@ -187,10 +187,15 @@ pub(crate) mod loot_mine_location_tests {
                         .add_empty_chunk(ChunkPos::new(x, z))
                         .unwrap();
                 }
-                game.server.world_root =
+                game.server.session.install_fixture_root(
                     std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
-                        .join("h079-world");
-                let pack = game.server.world_root.join("datapacks/h079");
+                        .join("h079-world"),
+                );
+                let pack = game
+                    .server
+                    .session
+                    .fixture_root_path()
+                    .join("datapacks/h079");
                 std::fs::create_dir_all(pack.join("data/minecraft/loot_table/blocks")).unwrap();
                 std::fs::create_dir_all(pack.join("data/h079/function")).unwrap();
                 std::fs::write(
@@ -209,7 +214,10 @@ pub(crate) mod loot_mine_location_tests {
                 )
                 .unwrap();
                 std::fs::write(
-                    game.server.world_root.join("datapacks.json"),
+                    game.server
+                        .session
+                        .fixture_root_path()
+                        .join("datapacks.json"),
                     r#"{"enabled":["vanilla","file/h079"],"disabled":[]}"#,
                 )
                 .unwrap();

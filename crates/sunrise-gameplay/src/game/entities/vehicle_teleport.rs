@@ -333,15 +333,16 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
-        destination: super::Dim,
+        destination: crate::game::server_side::levels::LevelId,
         at: [f64; 3],
         rotation: Option<[f32; 2]>,
         turn_riders: bool,
         motion: TeleportMotion,
     ) -> sunrise_game_data::Result<Option<bool>> {
+        let dest_dim = destination.key.dim;
         if let Target::General(id) = target {
             // Entity.teleport's stopRiding(): a targeted rider leaves its vehicle first.
-            if lp.common.lv.dim() != destination
+            if lp.common.lv.dim() != dest_dim
                 && self
                     .common
                     .general_row(&lp.common, id)
@@ -405,11 +406,12 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
-        destination: super::Dim,
+        destination: crate::game::server_side::levels::LevelId,
         at: [f64; 3],
         rotation: Option<[f32; 2]>,
         motion: TeleportMotion,
     ) -> sunrise_game_data::Result<Option<bool>> {
+        let dest_dim = destination.key.dim;
         let (Target::Item(id)
         | Target::Tnt(id)
         | Target::Trident(id)
@@ -435,7 +437,7 @@ impl ServerGame<'_> {
             let source = lp.common.lv.dim();
             // Entity.teleportCrossDimension carries the riders; nothing rides
             // these kinds but a mob a server seats on a primed TNT.
-            if source == destination
+            if source == dest_dim
                 || game.lone_traveller_box(lp, id).is_none()
                 || lp
                     .common
@@ -450,13 +452,13 @@ impl ServerGame<'_> {
             if !game.entity_may_travel(
                 lp,
                 id,
-                destination,
+                dest_dim,
                 super::server_travel::TravelCause::Teleport,
             ) {
                 return Ok(Some(true));
             }
-            // Open the destination before removing the entity.
-            game.ensure_level_open(lp, destination)?;
+            // The destination was admitted at the ingress: check it before removing the entity.
+            game.destination_enterable(lp, destination)?;
             let cooldown = lp
                 .lv
                 .portal_states
@@ -497,9 +499,10 @@ impl ServerGame<'_> {
             }
             // ServerLevel.addDuringTeleport: a fresh add, not loaded from disk.
             super::persist::mark_fresh(&mut tag);
-            game.run_in_level_opening(lp, destination, |g, lp| {
+            game.run_in_level_exact(lp, destination, |g, lp| {
                 g.spawn_teleported_entity(lp, Self::chunk_of(to), tag.into(), Some(state));
-            })?;
+            })
+            .map_err(|e| format!("could not enter the destination level: {e:?}"))?;
             Ok(Some(true))
         })
         .unwrap_or(Ok(Some(false)))
@@ -512,27 +515,28 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
-        destination: super::Dim,
+        destination: crate::game::server_side::levels::LevelId,
         at: [f64; 3],
         rotation: Option<[f32; 2]>,
         turn_riders: bool,
         motion: TeleportMotion,
     ) -> sunrise_game_data::Result<bool> {
+        let dest_dim = destination.key.dim;
         let Some(root) = vehicle_id(target) else {
             return Ok(false);
         };
         self.in_target_level(lp, target, |game, lp| {
             let source = lp.common.lv.dim();
-            if source == destination {
+            if source == dest_dim {
                 return Ok(false);
             }
             // Refused passengers are dismounted and remain in the source level.
-            if !game.tree_may_travel(lp, root, destination) {
+            if !game.tree_may_travel(lp, root, dest_dim) {
                 return Ok(true);
             }
-            // Open the destination before changing or removing any entity.
-            game.ensure_level_open(lp, destination)?;
-            if game.general_transfer_conflicts(lp, root, destination) {
+            // The destination was admitted at the ingress: check it before changing or removing any entity.
+            game.destination_enterable(lp, destination)?;
+            if game.general_transfer_conflicts(lp, root, dest_dim) {
                 return Err(
                     "a travelling general entity UUID is already in the destination".into(),
                 );
@@ -654,59 +658,74 @@ impl ServerGame<'_> {
             }
             game.extract_vehicle_rows_for_reconstruction(lp, tree);
             game.native_leaves_flush(lp);
-            game.run_in_level_opening(
-                lp,
-                destination,
-                |g, lp| -> sunrise_game_data::Result<()> {
-                    // restoreFrom reloads saved state into fresh entities, rather than
-                    // retaining navigation paths or goals from the old level.
-                    let restored_objects = g
-                        .restore_vehicle_tree_state(lp, tag, state)
-                        .ok_or("could not restore vehicle tree")?;
-                    // AbstractHorse.addPassenger snaps a reattached passenger to the
-                    // new horse's getViewYRot(0) / getViewXRot(0). A fresh living
-                    // entity's previous head yaw is still zero, before its first tick.
-                    let new_root = restored_objects.root;
-                    let mounts: Vec<_> = g
-                        .mob_objects(lp)
-                        .map(|m| (m.core.id, m.extra.mount))
-                        .collect();
-                    let restored = super::persist::vehicle_tree(new_root, &mounts);
-                    let horses: Vec<_> = g
-                        .mob_objects(lp)
-                        .filter(|m| restored.contains(&m.core.id) && is_horse(m.species()))
-                        .map(|m| (m.core.id, m.head_pitch))
-                        .collect();
-                    for (horse, pitch) in horses {
-                        for id in g.mob_passenger_ids(lp, horse) {
-                            let Some(rider) = g.mob_object_mut(lp, id) else {
-                                continue;
-                            };
-                            rider.yaw = 0.0;
-                            rider.previous_yaw = 0.0;
-                            rider.head_pitch = pitch;
-                            rider.previous_head_pitch = pitch;
-                        }
+            game.run_in_level_exact(lp, destination, |g, lp| -> sunrise_game_data::Result<()> {
+                // restoreFrom reloads saved state into fresh entities, rather than
+                // retaining navigation paths or goals from the old level.
+                let restored_objects = g
+                    .restore_vehicle_tree_state(lp, tag, state)
+                    .ok_or("could not restore vehicle tree")?;
+                // AbstractHorse.addPassenger snaps a reattached passenger to the
+                // new horse's getViewYRot(0) / getViewXRot(0). A fresh living
+                // entity's previous head yaw is still zero, before its first tick.
+                let new_root = restored_objects.root;
+                let mounts: Vec<_> = g
+                    .mob_objects(lp)
+                    .map(|m| (m.core.id, m.extra.mount))
+                    .collect();
+                let restored = super::persist::vehicle_tree(new_root, &mounts);
+                let horses: Vec<_> = g
+                    .mob_objects(lp)
+                    .filter(|m| restored.contains(&m.core.id) && is_horse(m.species()))
+                    .map(|m| (m.core.id, m.head_pitch))
+                    .collect();
+                for (horse, pitch) in horses {
+                    for id in g.mob_passenger_ids(lp, horse) {
+                        let Some(rider) = g.mob_object_mut(lp, id) else {
+                            continue;
+                        };
+                        rider.yaw = 0.0;
+                        rider.previous_yaw = 0.0;
+                        rider.head_pitch = pitch;
+                        rider.previous_head_pitch = pitch;
                     }
-                    for (conn, at, rotation, mount) in players {
-                        g.server
-                            .level_teleports
-                            .push(super::server_travel::LevelTeleport {
-                                conn,
-                                dim: destination,
-                                at,
-                                rotation: Some(rotation),
-                                motion,
-                                vehicle: restored_objects.by_source.get(&mount).copied(),
-                            });
+                }
+                for (conn, at, rotation, mount) in players {
+                    let vehicle = restored_objects.by_source.get(&mount).copied();
+                    match g.level_teleport(
+                        lp,
+                        conn,
+                        destination,
+                        at,
+                        Some(rotation),
+                        motion,
+                        vehicle,
+                    ) {
+                        Some(teleport) => g.server.level_teleports.push(teleport),
+                        None => log::warn!("rider {conn} has no level to teleport from"),
                     }
-                    g.native_joins_flush(lp, false, 0);
-                    Ok(())
-                },
-            )??;
+                }
+                g.native_joins_flush(lp, false, 0);
+                Ok(())
+            })
+            .map_err(|e| format!("could not enter the destination level: {e:?}"))??;
             Ok(true)
         })
         .unwrap_or(Ok(false))
+    }
+
+    /// The exact destination admitted at the ingress is still enterable.
+    fn destination_enterable(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        destination: crate::game::server_side::levels::LevelId,
+    ) -> sunrise_game_data::Result<()> {
+        crate::game::server_side::levels::level_entry::LevelLocator::check(
+            &self.server.levels.0,
+            lp,
+            destination,
+        )
+        .map(drop)
+        .map_err(|e| format!("the destination level cannot be entered: {e:?}").into())
     }
 
     /// Whether the vehicle `root` and the server players riding it (or what it

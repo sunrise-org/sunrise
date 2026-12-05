@@ -99,17 +99,17 @@ impl merchant::MapMaker for GameMaps<'_> {
 
 /// The world's `data/minecraft/random_sequences.dat`.
 pub(in crate::game::server_side) fn random_sequences_file(
-    world_root: &std::path::Path,
+    world: &std::path::Path,
 ) -> std::path::PathBuf {
-    world_root.join("data/minecraft/random_sequences.dat")
+    world.join("data/minecraft/random_sequences.dat")
 }
 /// `RandomSequences` as opening the world reads it. A world with no file gets new data,
 /// which `MinecraftServer`'s `savedDataStorage.computeIfAbsent(RandomSequences.TYPE)` stores
 /// dirty (`SavedDataStorage.set`): its first save writes it.
 pub(in crate::game::server_side) fn read_random_sequences(
-    world_root: &std::path::Path,
+    world: &std::path::Path,
 ) -> RandomSequences {
-    sunrise_sim::save::read_dat(&random_sequences_file(world_root))
+    sunrise_sim::save::read_dat(&random_sequences_file(world))
         .and_then(|t| t.get("data").cloned())
         .map(|d| RandomSequences::from_nbt(&d))
         .unwrap_or_else(RandomSequences::new_dirty)
@@ -118,7 +118,7 @@ pub(in crate::game::server_side) fn read_random_sequences(
 /// whatever it holds then, so the emptied map and the salt a `/random reset *` left reach
 /// the file after a draw, and not without one.
 pub(in crate::game::server_side) fn write_random_sequences(
-    world_root: &std::path::Path,
+    world: &std::path::Path,
     data: &mut RandomSequences,
 ) {
     let Some(data) = data.take_dirty_nbt() else {
@@ -131,7 +131,7 @@ pub(in crate::game::server_side) fn write_random_sequences(
             sunrise_core::nbt::Tag::Int(sunrise_world::DATA_VERSION),
         ),
     ]);
-    if let Err(e) = sunrise_sim::save::write_dat(&random_sequences_file(world_root), tag) {
+    if let Err(e) = sunrise_sim::save::write_dat(&random_sequences_file(world), tag) {
         log::warn!("the villager random sequences were not written: {e}");
     }
 }
@@ -139,8 +139,16 @@ pub(in crate::game::server_side) fn write_random_sequences(
 impl ServerGame<'_> {
     /// `RandomSequences` as `random_sequences.dat` (not on a server's guest).
     pub(in crate::game::server_side) fn save_random_sequences(&mut self) {
-        if self.common.is_logical_server() {
-            write_random_sequences(&self.server.world_root, &mut self.server.rand_sequences);
+        if self.common.is_logical_server()
+            && let Ok(root) = self.server.session.0.root()
+        {
+            let sequences = &mut self.server.rand_sequences;
+            if root
+                .with_dir(|world| write_random_sequences(world, sequences))
+                .is_err()
+            {
+                log::warn!("the villager random sequences were not written: the world is closed");
+            }
         }
     }
     /// `AbstractVillager.addOffersFromTradeSet` with the world's random

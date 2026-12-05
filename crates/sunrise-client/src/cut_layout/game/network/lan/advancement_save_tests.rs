@@ -65,7 +65,7 @@ pub(in crate::game) mod connected_advancement_save_tests {
             ));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
-            game.server.world_root = dir.clone();
+            game.server.session.install_fixture_root(dir.clone());
             lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                 dir.clone(),
                 sunrise_sim::save::LevelShape::OVERWORLD,
@@ -234,7 +234,7 @@ pub(in crate::game) mod connected_advancement_preservation_tests {
             ));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
-            game.server.world_root = dir.clone();
+            game.server.session.install_fixture_root(dir.clone());
             lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                 dir.clone(),
                 sunrise_sim::save::LevelShape::OVERWORLD,

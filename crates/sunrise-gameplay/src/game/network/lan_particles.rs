@@ -515,7 +515,7 @@ impl crate::game::ServerGame<'_> {
                     .unwrap_or(SoundSource::Master),
             );
         asked.emitter = emitter;
-        let dim = super::Dim::from_id_unchecked(sound.dimension);
+        let dim = super::Dim::try_from_id(sound.dimension)?;
         let level_id = LevelId::loaded(lp, self, dim)?;
         let heard = self
             .run_in_level(lp, level_id, |game, lp| {

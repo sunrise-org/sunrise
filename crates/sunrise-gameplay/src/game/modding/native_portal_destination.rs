@@ -4,6 +4,7 @@
 //! is `ChunksNotLoaded` (vanilla loads them), and nothing is read from the save. The search is
 //! the one dimension travel runs, over a side of it (`PortalSide`).
 use crate::game::ServerGame;
+use crate::game::server_side::admission::{LevelChoice, LevelRefRefusal, LiveLevel, PortalKind};
 use mod_api::{LevelRef, PortalAngle, PortalError, PortalExit, PortalRotation, PortalShape};
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_level::containers::BlockEntity;
@@ -29,10 +30,10 @@ enum Probe {
 }
 
 impl ServerGame<'_> {
-    fn portal_error(error: mod_api::LevelReadError) -> PortalError {
-        match error {
-            mod_api::LevelReadError::Stale => PortalError::LevelMissing,
-            _ => PortalError::Unavailable,
+    fn portal_refusal(refusal: LevelRefRefusal) -> PortalError {
+        match refusal {
+            LevelRefRefusal::ClientRole => PortalError::Unavailable,
+            _ => PortalError::LevelMissing,
         }
     }
 
@@ -57,7 +58,7 @@ impl ServerGame<'_> {
     fn probe_portal(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        level: LevelRef,
+        level: &LiveLevel,
         pos: [i32; 3],
         size: [f64; 2],
     ) -> Result<Probe, PortalError> {
@@ -69,10 +70,8 @@ impl ServerGame<'_> {
         {
             return Err(PortalError::InvalidSize);
         }
-        self.native_level_world_result(lp, level)
-            .map_err(Self::portal_error)?;
         let source = self
-            .portal_side(lp, Dim::from_id_unchecked(level.dimension_id()))
+            .portal_side(lp, level.key().dim)
             .ok_or(PortalError::LevelMissing)?;
         let [x, y, z] = pos;
         // `largest_rectangle_around` reads up to `RECTANGLE` blocks each way around the entry.
@@ -250,7 +249,8 @@ impl ServerGame<'_> {
         portal_pos: [i32; 3],
         size: [f64; 2],
     ) -> Result<PortalExit, PortalError> {
-        match self.probe_portal(lp, level, portal_pos, size)? {
+        let source = self.live_level(lp, level).map_err(Self::portal_refusal)?;
+        match self.probe_portal(lp, &source, portal_pos, size)? {
             Probe::Fixed(dim, at, rotation) => Ok(self.fixed_exit(level, dim, at, rotation)),
             Probe::Nether(plan, Some(exit)) => self.nether_exit(lp, level, &plan, exit),
             Probe::Nether(_, None) => Err(PortalError::NoExit),
@@ -269,13 +269,19 @@ impl ServerGame<'_> {
         if !self.common.transactions.is_empty() {
             return Err(PortalError::InTransaction);
         }
-        let plan = match self.probe_portal(lp, level, portal_pos, size)? {
+        let source = self.live_level(lp, level).map_err(Self::portal_refusal)?;
+        let plan = match self.probe_portal(lp, &source, portal_pos, size)? {
             Probe::Nether(plan, None) => plan,
             _ => return self.level_portal_destination(lp, level, portal_pos, size),
         };
+        let choice = LevelChoice::portal_link(&source, PortalKind::NetherLink)
+            .ok_or(PortalError::LevelMissing)?;
+        let dest = self
+            .admit_level(lp, choice)
+            .map_err(|_| PortalError::LevelMissing)?;
         // Building works on the level in place, so the destination runs as the turn's level.
         let answer = self
-            .run_in_level_opening(lp, plan.dim, |g, lp| {
+            .run_in_level_exact(lp, dest, |g, lp| {
                 g.create_exit_portal(lp, &plan)
                     .map(|exit| g.nether_exit(lp, level, &plan, exit))
             })
@@ -283,5 +289,3 @@ impl ServerGame<'_> {
         answer.unwrap_or(Err(PortalError::NoExit))
     }
 }
-
-use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;

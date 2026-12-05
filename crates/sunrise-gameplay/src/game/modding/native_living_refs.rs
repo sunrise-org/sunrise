@@ -1617,7 +1617,10 @@ pub mod tests {
         use sunrise_gameplay_common::game::Dim;
         use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
         use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
-        game.server.world_root = lp.lv.save.0.root.clone();
+        game.server
+            .session
+            .0
+            .install_fixture_root(&lp.lv.save.0.root);
         game.set_root_dim(lp, Dim::Nether).unwrap();
         lp.common
             .lv
@@ -1651,11 +1654,15 @@ pub mod tests {
         mob: u32,
     ) {
         use {crate::game::vehicle_teleport::TeleportMotion, sunrise_gameplay_common::game::Dim};
+        let nether = game.test_admit(
+            lp,
+            crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
+        );
         assert!(
             game.teleport_vehicle_across(
                 lp,
                 Target::Mob(mob),
-                Dim::Nether,
+                nether,
                 [0.5, 70.0, 0.5],
                 None,
                 false,

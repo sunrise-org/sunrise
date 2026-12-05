@@ -11,7 +11,9 @@ pub(crate) fn fixture_with_source(
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         let scratch = tempfile::tempdir().unwrap();
         game.with_turn(|game, lp| {
-            game.server.world_root = scratch.path().to_path_buf();
+            game.server
+                .session
+                .install_fixture_root(scratch.path().to_path_buf());
             lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                 scratch.path().join("save"),
                 sunrise_sim::save::LevelShape::OVERWORLD,

@@ -52,7 +52,7 @@ fn a_packs_own_item_and_block_tags_admit_and_match_its_functions() {
             "execute if items entity @s weapon.mainhand #p:shiny run scoreboard players add #item p 1\n\
              execute if block ~ ~ ~ #p:stopper run scoreboard players add #block p 1\n",
         );
-        game.server.world_root = dir.clone();
+        game.server.session.install_fixture_root(dir.clone());
         let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(4.5, 200.0, 4.5),

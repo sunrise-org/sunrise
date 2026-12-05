@@ -58,7 +58,7 @@ pub(crate) mod enchantment_snapshot_tests {
             r#"{"enabled":["file/model"],"disabled":[]}"#,
         )
         .unwrap();
-        game.server.world_root = dir;
+        game.server.session.install_fixture_root(dir);
         let stack = game.reload_datapacks(lp, false, &[]).unwrap();
         let root = game.options.resources.clone();
         game.server.world_tables.0 = game
@@ -229,7 +229,7 @@ pub(crate) mod damage_type_registry_tests {
         )
         .unwrap();
         game.with_turn(|game, lp| {
-            game.server.world_root = dir;
+            game.server.session.install_fixture_root(dir);
             let stack = game.reload_datapacks(lp, false, &[]).unwrap();
             let staged = game.stage_world_tables(lp, &stack, false, &root).unwrap();
             game.server.world_tables.0 = staged.tables;

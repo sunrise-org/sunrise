@@ -205,7 +205,7 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let root = std::env::temp_dir().join(format!("raid-early-{}", std::process::id()));
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 assert!(game.raid_command_create(lp, [10, 70, 10], 2));
                 game.save_raids(lp);
                 // The world opens again and reads the raids, as `finish_open_world` does.
@@ -230,7 +230,9 @@ mod tests {
     fn raid_handles_read_a_raid_and_stop_it() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = lp.lv.save.0.root.clone();
+                game.server
+                    .session
+                    .install_fixture_root(lp.lv.save.0.root.clone());
                 game.options.dedicated = Some(Vec::new());
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 game.read_raids(lp);
@@ -363,7 +365,9 @@ mod tests {
     fn parked_raid_handles_read_and_write_their_own_level() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = lp.lv.save.0.root.clone();
+                game.server
+                    .session
+                    .install_fixture_root(lp.lv.save.0.root.clone());
                 game.options.dedicated = Some(Vec::new());
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(game.raid_command_create(lp, [10, 70, 10], 3));
@@ -708,7 +712,9 @@ mod tests {
     fn stale_closed_and_client_raid_handles_read_nothing() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = lp.lv.save.0.root.clone();
+                game.server
+                    .session
+                    .install_fixture_root(lp.lv.save.0.root.clone());
                 game.options.dedicated = Some(Vec::new());
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 assert!(game.raid_command_create(lp, [10, 70, 10], 1));

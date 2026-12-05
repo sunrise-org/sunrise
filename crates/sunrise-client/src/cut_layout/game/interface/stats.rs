@@ -85,7 +85,7 @@ pub(crate) mod tests {
                     std::thread::current().id()
                 ));
                 let _ = std::fs::remove_dir_all(&world);
-                game.server.world_root = world.clone();
+                game.server.session.install_fixture_root(world.clone());
                 game.level.player_uuid = Some([0, 0, 0, 5]);
                 lp.common.pl.stats.loaded = true;
                 lp.common.pl.adv_loaded = true;

@@ -74,7 +74,7 @@ fn run(mode: Option<u8>) -> (Vec<(String, u32)>, usize, i32, u32, i64, bool) {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let scratch = tempfile::tempdir().unwrap();
-                game.server.world_root = scratch.path().into();
+                game.server.session.install_fixture_root(scratch.path());
                 lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                     scratch.path().join("save"),
                     sunrise_sim::save::LevelShape::OVERWORLD,

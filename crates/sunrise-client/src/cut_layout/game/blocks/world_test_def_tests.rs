@@ -66,7 +66,9 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.server.world_root = world.to_path_buf();
+    game.server
+        .session
+        .install_fixture_root(world.to_path_buf());
     game.build_registries();
     game.set_allow_commands(true);
     game
@@ -207,7 +209,7 @@ fn a_world_keeps_the_test_instances_it_opened_with() {
         );
         assert_eq!(ids(game), ["h275:broken", "minecraft:always_pass"]);
         // World B.
-        game.server.world_root = b.clone();
+        game.server.session.install_fixture_root(b.clone());
         game.reload_datapacks(lp, false, &game.level.enabled_features.clone())
             .unwrap();
         game.load_world_state(lp).unwrap();

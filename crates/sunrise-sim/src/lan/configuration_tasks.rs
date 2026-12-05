@@ -1,5 +1,6 @@
 //! Server-thread task queues and progress shared with each connection worker.
 use super::config_payloads::ConfigSender;
+use super::track::ConnIncarnation;
 use crate::{
     raw_payloads::{Endpoint, Transport, connection::Epoch},
     world_spawn::PlayerSpawnFinder,
@@ -40,10 +41,17 @@ impl Tasks {
         let (incarnation, id) = mod_api::__private::configuration_connection_parts(connection);
         (incarnation == self.incarnation).then_some(id)
     }
+    /// The connection's incarnation: unique per connection of this `Lan`, never reused.
+    pub fn conn_incarnation(&self, connection: ConfigurationConnection) -> Option<ConnIncarnation> {
+        ConnIncarnation::from_u64(self.local_id(connection)?.checked_add(1)?)
+    }
     pub fn insert(&mut self, request: &ConfigurationRequest) {
         let Some(id) = self.local_id(request.connection) else {
             return;
         };
+        if let Some(conn) = self.conn_incarnation(request.connection) {
+            request.session.bind_conn(conn);
+        }
         self.sessions.insert(
             id,
             Entry {
@@ -220,6 +228,7 @@ pub enum SpawnTask {
 struct State {
     spawn: Option<SpawnTask>,
     prepared_spawn: Option<PreparedSpawn>,
+    conn: Option<ConnIncarnation>,
     task_types: Option<Vec<mod_api::Identifier>>,
     at: usize,
     started: bool,
@@ -287,6 +296,15 @@ impl Session {
             _ => None,
         };
         state.spawn = Some(task);
+    }
+
+    pub(crate) fn bind_conn(&self, conn: ConnIncarnation) {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).conn = Some(conn);
+    }
+
+    /// The connection incarnation the task map bound this session to.
+    pub fn conn(&self) -> Option<ConnIncarnation> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).conn
     }
 
     pub fn prepared_spawn(&self) -> Option<PreparedSpawn> {

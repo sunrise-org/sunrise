@@ -247,12 +247,13 @@ pub(in crate::game) fn item_view(s: &ItemStack) -> ItemView {
     }
 }
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn adv_path(&self) -> Option<std::path::PathBuf> {
-        Some(super::stats::player_json(
-            &self.server.world_root,
-            "advancements",
-            self.common.level.player_uuid?,
-        ))
+    /// Runs `f` on the owner's advancements file under the open world's admission.
+    pub(in crate::game::server_side) fn in_adv_file<T>(
+        &self,
+        f: impl FnOnce(&std::path::Path) -> T,
+    ) -> Option<T> {
+        let uuid = self.common.level.player_uuid?;
+        self.with_world_dir(|world| f(&super::stats::player_json(world, "advancements", uuid)))
     }
     /// A server with no player of its own and nobody it acts for: there is
     /// no player for advancements and statistics.
@@ -317,8 +318,8 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.adv_loaded = true;
         self.advancement_tree();
         let progress = self
-            .adv_path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
+            .in_adv_file(|p| std::fs::read_to_string(p).ok())
+            .flatten()
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .map(|v| Progress::from_json(&v))
             .unwrap_or_default();
@@ -338,16 +339,14 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let Some(path) = self.adv_path() else {
-            return;
-        };
         let json = lp
             .common
             .pl
             .adv_progress
             .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION);
         if let Ok(text) = serde_json::to_string_pretty(&json) {
-            let _ = sunrise_sim::save::write_durable(&path, text.as_bytes());
+            let _ =
+                self.in_adv_file(|path| sunrise_sim::save::write_durable(path, text.as_bytes()));
         }
     }
     /// The player as predicates see it.

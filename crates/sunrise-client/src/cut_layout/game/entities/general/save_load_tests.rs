@@ -1963,11 +1963,12 @@ fn general_tree_travels_to_another_dimension_with_its_riders() {
                     Ok(true)
                 );
             }
+            let nether_id = game.test_admit_dim(lp, crate::game::Dim::Nether);
             assert!(
                 game.teleport_general_tree_across(
                     lp,
                     old_root,
-                    crate::game::Dim::Nether,
+                    nether_id,
                     [8.5, 100.0, 8.5],
                     None,
                     true,
@@ -2040,11 +2041,12 @@ fn a_cross_level_general_tree_applies_each_riders_transition_on_arrival() {
                 .unwrap()
                 .core
                 .velocity = Vec3::new(0.5, 0.5, 0.5);
+            let nether_id = game.test_admit_dim(lp, crate::game::Dim::Nether);
             assert!(
                 game.teleport_general_tree_across(
                     lp,
                     ids[0],
-                    crate::game::Dim::Nether,
+                    nether_id,
                     [8.0, 100.0, 8.0],
                     Some([90.0, 20.0]),
                     true,
@@ -2080,11 +2082,12 @@ fn a_general_rider_targeted_across_levels_leaves_its_vehicle_first() {
                 ],
                 9,
             );
+            let nether_id = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Nether);
             let moved = game
                 .teleport_target_across(
                     lp,
                     Target::General(ids[1]),
-                    sunrise_gameplay_common::game::Dim::Nether,
+                    nether_id,
                     [8.0, 100.0, 8.0],
                     None,
                     false,
@@ -2142,11 +2145,12 @@ fn refused_dimension_transfer_returns_the_whole_tree() {
                 .map(|row| (row.core.id, row.uuid, row.core.join, row.core.position))
                 .collect();
             let root_id = lp.common.lv.entities.general.rows[0].core.id;
+            let nether_id = game.test_admit_dim(lp, crate::game::Dim::Nether);
             assert!(
                 game.teleport_general_tree_across(
                     lp,
                     root_id,
-                    crate::game::Dim::Nether,
+                    nether_id,
                     [8.5, 100.0, 8.5],
                     None,
                     true,

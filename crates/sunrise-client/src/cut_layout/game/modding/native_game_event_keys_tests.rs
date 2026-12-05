@@ -19,7 +19,7 @@ fn game_event_key_registry_data_reload_and_unavailable_sides() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
             let root = tempfile::tempdir().unwrap();
-            game.server.world_root = root.path().to_owned();
+            game.server.session.install_fixture_root(root.path().to_owned());
             game.options.dedicated = Some(Vec::new());
             let step = game.game_event_key("minecraft:step").unwrap();
             assert_eq!(step.id(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }).as_deref(), Ok("minecraft:step"));

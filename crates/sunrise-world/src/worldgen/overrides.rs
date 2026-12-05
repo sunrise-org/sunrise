@@ -245,9 +245,8 @@ pub struct WorldgenOverrides {
     /// The winning file failed a world registry condition, including replaced base entries.
     omitted_biomes: std::collections::BTreeSet<String>,
     pub(super) admitted_biome_generation: Option<super::biome::AdmittedBiomeGeneration>,
-    /// Winning stems, with `None` for an implicit built-in. `MappedRegistry.entrySet`
-    /// traverses hash buckets, not registration or filename order.
-    level_stems: HashMap<String, Option<String>>,
+    /// Winning stems, with `None` for an implicit built-in; vanilla's identity-hash order varies per run, so one fixed order stands in.
+    level_stems: BTreeMap<String, Option<String>>,
     /// Winning pack id for each `(bundle, entry_id)` added by [`Self::add_file`], so
     /// condition diagnostics can name pack, file and condition ID.
     sources: HashMap<(String, String), String>,
@@ -259,11 +258,7 @@ impl Hash for WorldgenOverrides {
         self.templates.hash(state);
         self.entries.hash(state);
         self.tags.hash(state);
-        // Equal overrides hash alike regardless of the registry's traversal.
-        self.level_stems
-            .iter()
-            .collect::<BTreeMap<_, _>>()
-            .hash(state);
+        self.level_stems.hash(state);
     }
 }
 impl WorldgenOverrides {
@@ -571,10 +566,17 @@ impl WorldgenOverrides {
         }
     }
 
-    /// Traverse the effective `LEVEL_STEM` registry, including any implicit built-ins.
+    /// Traverse the effective `LEVEL_STEM` registry, including any implicit built-ins: the Overworld first, then by key.
     pub fn level_stems(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
-        self.level_stems
+        const OVERWORLD: &str = "minecraft:overworld";
+        let overworld = self.level_stems.get_key_value(OVERWORLD);
+        let rest = self
+            .level_stems
             .iter()
+            .filter(|(id, _)| id.as_str() != OVERWORLD);
+        overworld
+            .into_iter()
+            .chain(rest)
             .map(|(id, json)| (id.as_str(), json.as_deref()))
     }
 

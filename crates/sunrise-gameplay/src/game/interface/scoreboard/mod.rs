@@ -17,7 +17,7 @@ use {
     sunrise_game_data::scoreboard as sb, sunrise_game_data::scoreboard::Comp,
     sunrise_game_data::scoreboard::Scoreboard, sunrise_game_data::scoreboard::literal,
     sunrise_game_data::text::Text, sunrise_level::profile_lookup::TabPlayer,
-    sunrise_sim::lan::guest::Guest, sunrise_sim::lan::playerdata::ints_uuid, sunrise_sim::save,
+    sunrise_sim::lan::guest::Guest, sunrise_sim::lan::playerdata::ints_uuid,
     sunrise_sim::save::uuid_from_text, sunrise_sim::save::uuid_text, sunrise_sim::scoreboard_cmd,
     sunrise_sim::scoreboard_cmd::Env, sunrise_sim::scoreboard_cmd::Holder,
 };
@@ -55,15 +55,20 @@ pub(in crate::game::server_side) fn gives_uuid(t: Target) -> Option<u32> {
     }
 }
 
+const SCOREBOARD: &str = "data/minecraft/scoreboard.dat";
+const WORLD_BORDER: &str = "data/minecraft/world_border.dat";
+
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn scoreboard_path(&self) -> std::path::PathBuf {
-        self.server.world_root.join("data/minecraft/scoreboard.dat")
+    /// `data/minecraft/scoreboard.dat` of the world.
+    pub(in crate::game::server_side) fn scoreboard_rel() -> sunrise_sim::save::root::RelPath {
+        crate::game::server_side::world_session::rel(SCOREBOARD)
     }
     /// `ServerLevel.getWorldBorder`'s file: each dimension's own
     /// `data/minecraft/world_border.dat`.
-    pub(in crate::game::server_side) fn border_path(&self, dim: super::Dim) -> std::path::PathBuf {
-        save::dimension_dir(&self.server.world_root, dim.id())
-            .join("data/minecraft/world_border.dat")
+    pub(in crate::game::server_side) fn border_rel(
+        dim: super::Dim,
+    ) -> sunrise_sim::save::root::RelPath {
+        crate::game::server_side::world_session::dimension_rel(dim.id(), WORLD_BORDER)
     }
     /// The border `dim`'s level saved. The Overworld also reads the root file older Sunrise
     /// builds wrote for their one shared border; the other levels start from the default.
@@ -71,14 +76,9 @@ impl crate::game::ServerGame<'_> {
         &self,
         dim: super::Dim,
     ) -> sunrise_level::worldborder::WorldBorder {
-        let mut root = save::read_dat(&self.border_path(dim));
+        let mut root = self.read_world_dat(&Self::border_rel(dim));
         if root.is_none() && dim == super::Dim::Overworld {
-            root = save::read_dat(
-                &self
-                    .server
-                    .world_root
-                    .join("data/minecraft/world_border.dat"),
-            );
+            root = self.read_world_dat(&crate::game::server_side::world_session::rel(WORLD_BORDER));
         }
         if let Some(data) = root.as_ref().and_then(|root| root.get("data")) {
             match sunrise_level::worldborder::WorldBorder::unpack(data) {
@@ -97,8 +97,8 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if lp.common.lv.border != sunrise_level::worldborder::WorldBorder::default()
-            && let Err(e) = save::write_dat(
-                &self.border_path(lp.common.lv.dim()),
+            && let Err(e) = self.write_world_dat(
+                &Self::border_rel(lp.common.lv.dim()),
                 Tag::compound([
                     ("data", lp.common.lv.border.pack()),
                     ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
@@ -117,31 +117,43 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.common.score.loaded = true;
-        if let Some(root) = save::read_dat(&self.scoreboard_path())
+        if let Some(root) = self.read_world_dat(&Self::scoreboard_rel())
             && let Some(data) = root.get("data")
         {
             self.common.score.board = Scoreboard::unpack(data);
         }
-        self.common.score.storage =
-            sunrise_sim::command_storage::CommandStorage::load(&self.server.world_root);
-        self.common.score.stopwatches =
-            sunrise_sim::stopwatches::Stopwatches::load(&self.server.world_root);
+        self.common.score.storage = self
+            .with_world_dir(sunrise_sim::command_storage::CommandStorage::load)
+            .unwrap_or_default();
+        self.common.score.stopwatches = self
+            .with_world_dir(sunrise_sim::stopwatches::Stopwatches::load)
+            .unwrap_or_default();
         self.sync_score_registries();
     }
     pub fn save_scoreboard(&mut self) {
         if !self.common.score.loaded || !self.common.is_logical_server() {
             return;
         }
-        self.common.score.storage.save(&self.server.world_root);
-        self.common.score.stopwatches.save(&self.server.world_root);
+        if let Ok(root) = self.server.session.0.root() {
+            let score = &mut self.common.score;
+            let saved = root.with_dir(|world| {
+                score.storage.save(world);
+                score.stopwatches.save(world);
+            });
+            if saved.is_err() {
+                log::warn!(
+                    "the command storage and stopwatches were not written: the world is closed"
+                );
+            }
+        }
         // The border is saved with its level (`save_level`).
-        let path = self.scoreboard_path();
+        let rel = Self::scoreboard_rel();
         let board = &self.common.score.board;
-        if board == &Scoreboard::default() && !path.exists() {
+        if board == &Scoreboard::default() && !self.world_file_exists(&rel) {
             return;
         }
-        if let Err(e) = save::write_dat(
-            &path,
+        if let Err(e) = self.write_world_dat(
+            &rel,
             Tag::compound([
                 ("data", board.pack()),
                 ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),

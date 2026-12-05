@@ -189,7 +189,18 @@ impl crate::game::ServerGame<'_> {
                 let _ = reply.send(self.lan_set_op(lp, &name, level));
             }
             ControlRequest::WorldRoot(reply) => {
-                let _ = reply.send(self.server.world_root.clone());
+                match self
+                    .server
+                    .session
+                    .root()
+                    .map_err(|e| e.to_string())
+                    .and_then(|root| root.mod_world_dir().map_err(|e| e.to_string()))
+                {
+                    Ok(dir) => {
+                        let _ = reply.send(dir);
+                    }
+                    Err(e) => log::warn!("no world directory to hand out: {e}"),
+                }
             }
             ControlRequest::SaveThenWait { saved, copied } => {
                 let _ = saved.send(self.save_game(lp).map_err(|e| e.to_string()));

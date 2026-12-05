@@ -101,7 +101,7 @@ impl LifecycleFixture {
                         std::process::id(),
                         std::thread::current().id()
                     )));
-                    game.server.world_root = root.0.clone();
+                    game.server.session.install_fixture_root(root.0.clone());
                     let active = if singleton || self.unloads_with_chunk {
                         vec![103]
                     } else {

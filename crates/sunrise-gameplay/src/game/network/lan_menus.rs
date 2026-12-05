@@ -6,7 +6,6 @@
 use std::collections::VecDeque;
 
 use super::{lan::LanHost, lan_crafting::GuestCrafting, native_menus::PendingMenuOpen};
-use crate::game::server_side::levels::EnterFailure;
 use crate::game::server_side::players::ServerPlayers;
 use sunrise_sim::lan::PlayerRecords as _;
 
@@ -70,15 +69,9 @@ impl crate::game::ServerGame<'_> {
         run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
-        let dim = super::Dim::from_id_unchecked(&guest.dimension);
-        match self.run_in_level_opening(lp, dim, run) {
-            Ok(value) => Some(value),
-            Err(EnterFailure::Open(e)) => {
-                log::error!("could not open {}: {e}", dim.id());
-                None
-            }
-            Err(EnterFailure::Refused(_)) => None,
-        }
+        let dim = super::Dim::try_from_id(&guest.dimension)?;
+        let level = crate::game::server_side::levels::LevelId::loaded(lp, self, dim)?;
+        self.run_in_level_exact(lp, level, run).ok()
     }
 
     pub(in crate::game::server_side) fn reply_predicted_menu_click(

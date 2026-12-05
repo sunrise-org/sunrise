@@ -1012,7 +1012,7 @@ pub(crate) mod respawn_world_point_tests {
         ));
         std::fs::create_dir_all(&scratch).unwrap();
         game.with_turn(|game, lp| {
-            game.server.world_root = scratch.clone();
+            game.server.session.install_fixture_root(scratch.clone());
             let world = [0, 100, 0];
             let personal = [5.5, 101.0, 5.5];
             game.level.world_spawn = Some(world);

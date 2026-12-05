@@ -53,7 +53,7 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 // The harness's world root is empty: give the transfer a
                 // throwaway world of its own, as the save tests do.
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -163,7 +163,7 @@ pub(crate) mod tests {
         let root = transfer_root("overflow");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -206,7 +206,7 @@ pub(crate) mod tests {
         let root = transfer_root("passive");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -264,7 +264,7 @@ pub(crate) mod tests {
         let root = transfer_root("capacity");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -324,7 +324,7 @@ pub(crate) mod tests {
         let root = transfer_root("admission");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
@@ -364,7 +364,7 @@ pub(crate) mod tests {
         let root = transfer_root("saved-tag");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
@@ -448,7 +448,7 @@ pub(crate) mod tests {
         let root = transfer_root("assembly-revalidation-saved-tag");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 game.level_data.carrier_data_existed_at_open = true;
                 lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
                     root.join("dimensions/minecraft/overworld"),
@@ -516,7 +516,7 @@ pub(crate) mod tests {
         let root = transfer_root("post-disassembly");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -574,7 +574,7 @@ pub(crate) mod tests {
         ];
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -644,7 +644,7 @@ pub(crate) mod tests {
         let root = transfer_root("states");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -724,7 +724,7 @@ pub(crate) mod tests {
         let root = transfer_root("live-cargo");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -831,7 +831,7 @@ pub(crate) mod tests {
         write_level_dat(&root);
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -910,7 +910,7 @@ pub(crate) mod tests {
         let root = transfer_root("fail-closed");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -982,7 +982,7 @@ pub(crate) mod tests {
         let root = transfer_root("cycle");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -1025,7 +1025,7 @@ pub(crate) mod tests {
         let root = transfer_root("dest");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -1065,7 +1065,7 @@ pub(crate) mod tests {
         let root = transfer_root("rot");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -1161,7 +1161,7 @@ pub(crate) mod tests {
         // the same folder).
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -1251,7 +1251,7 @@ pub(crate) mod tests {
         let root = transfer_root("nope");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -1304,7 +1304,7 @@ pub(crate) mod tests {
         let root = transfer_root("writer");
         with_game(|game| {
             game.with_turn(|game, _lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -1362,7 +1362,7 @@ pub(crate) mod tests {
         let root = transfer_root("saves");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -1405,7 +1405,7 @@ pub(crate) mod tests {
         let root = transfer_root("backup");
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;
@@ -1482,7 +1482,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(root.join("data")).unwrap();
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 // The fixture world pre-exists with its data folder, as an
                 // opened world would.
                 game.level_data.carrier_data_existed_at_open = true;

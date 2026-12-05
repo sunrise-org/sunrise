@@ -491,7 +491,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.close_ender_chest(lp);
     }
-    /// Every save directory of the world is retired before its lock is let go; the first failure is returned.
+    /// The world's bundle retires before its lock is let go; a failed retirement is returned and keeps the lock quarantined.
     pub fn finish_close_world_server(&mut self) -> Result<()> {
         self.clear_world_parts();
         self.server.server_loot.0.set(None);
@@ -501,18 +501,22 @@ impl crate::game::ServerGame<'_> {
         let released = self.server.session.0.release();
         self.server.world_adopted = false;
         self.server.startup_ticket_restore_pending = false;
-        released
+        released.map_err(Into::into)
     }
-    /// The opening world becomes the server's: its root, its owner, and a start without progress.
+    /// The session adopts the opening world first; only then does it become the server's: its owner and a start without progress.
     pub(in crate::game) fn commit_world_open(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        opening: &world_loading::PreparedWorld,
+        opening: &mut world_loading::PreparedWorld,
         vanilla_disabled: bool,
     ) {
+        if let Err((error, refused)) = self.server.session.0.adopt(opening.session.take()) {
+            drop(refused);
+            opening.refused = Some(error);
+            return;
+        }
         self.server.cmds.0.vanilla_disabled = vanilla_disabled;
         self.server.server_loot.0 = Default::default();
-        self.server.world_root.clone_from(&opening.save_root);
         self.server.world_adopted = false;
         self.server.owner_migration = opening.owner_migration;
         sunrise_level::crash::set_detail(
@@ -530,9 +534,21 @@ impl crate::game::ServerGame<'_> {
         mut prepared: world_loading::PreparedWorld,
     ) -> Result<function_pack_stack::PackStack> {
         let features = prepared.level.enabled_features.clone();
-        let (stack, terrain) = self
-            .open_world_datapacks(lp, &features, Some(&mut prepared))
-            .map_err(|error| error.diagnostic())?;
+        let opened = self.open_world_datapacks(lp, &features, Some(&mut prepared));
+        if let Some(refused) = prepared.refused.take() {
+            return Err(refused.into());
+        }
+        let (stack, terrain) = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                if prepared.session.is_taken()
+                    && let Err(released) = self.server.session.0.release()
+                {
+                    log::error!("Sunrise: {released}");
+                }
+                return Err(error.diagnostic().into());
+            }
+        };
         let world_loading::PreparedTerrain {
             shapes,
             configured_levels,
@@ -546,13 +562,12 @@ impl crate::game::ServerGame<'_> {
         self.common.level_data.game_time = game_time;
         self.common.level_data.weather = weather;
         let world_loading::PreparedWorld {
-            save_root,
             level,
-            held,
             rand_sequences,
             ..
         } = prepared;
-        let dim = Dim::from_id_unchecked(&level.dimension);
+        let dim = Dim::try_from_id(&level.dimension)
+            .ok_or_else(|| format!("{}: no such level", level.dimension))?;
         lp.common.lv.end.set_locator(locator);
         self.server.level_shapes = shapes;
         let root = self.common.options.resources.clone();
@@ -561,7 +576,7 @@ impl crate::game::ServerGame<'_> {
         self.server.structure_spawns =
             sunrise_sim::mobs::spawn_selection::StructureSpawns::load(&root);
         // Native tag reads use the lock to tell that the tag tables are ready.
-        self.server.session.0.adopt(held);
+        self.server.session.0.publish_tables();
         self.resolve_parts(lp)?;
         self.refresh_recipe_property_context();
         // Warm this world's pack-aware loot data before gameplay can unpack
@@ -654,10 +669,12 @@ impl crate::game::ServerGame<'_> {
         book.recipes.retain(|r| index.contains(r));
         book.to_be_displayed.retain(|r| index.contains(r));
         self.refresh_infiniburn(lp);
-        self.common.world_flat = sunrise_sim::save::WorldGen::read(&save_root)
-            .is_some_and(|w| w.preset == sunrise_sim::save::WorldPreset::Flat);
-        self.server.world_debug = sunrise_sim::save::WorldGen::read(&save_root)
-            .is_some_and(|w| w.preset == sunrise_sim::save::WorldPreset::Debug);
+        let preset = self
+            .with_world_dir(sunrise_sim::save::WorldGen::read)
+            .flatten()
+            .map(|w| w.preset);
+        self.common.world_flat = preset == Some(sunrise_sim::save::WorldPreset::Flat);
+        self.server.world_debug = preset == Some(sunrise_sim::save::WorldPreset::Debug);
         lp.common.lv.block_ticks = Ticks::new(self.common.level.seed as i32);
         lp.lv.tick_chunks.clear();
         self.clear_entities(lp);

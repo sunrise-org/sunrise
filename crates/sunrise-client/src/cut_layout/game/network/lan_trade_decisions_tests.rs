@@ -307,7 +307,7 @@ pub(crate) fn prepare_work(
     use sunrise_core::{geometry::Vec3, random::LegacyRandom};
     use sunrise_sim::mobs::villager_brain;
 
-    game.server.world_root = save.to_path_buf();
+    game.server.session.install_fixture_root(save.to_path_buf());
     game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
         .unwrap();
     game.options.dedicated = Some(Vec::new());

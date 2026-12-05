@@ -184,8 +184,11 @@ pub(crate) mod vehicle_damage_command_tests {
         use std::sync::{atomic::AtomicI32, mpsc};
         use sunrise_protocol::packets::configuration::ClientInformation;
         use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
-        game.server.world_root = game.options.game_dir.as_ref().unwrap().join("h082-world");
-        std::fs::create_dir_all(&game.server.world_root).unwrap();
+        {
+            let _fixture_root = game.options.game_dir.as_ref().unwrap().join("h082-world");
+            game.server.session.install_fixture_root(_fixture_root);
+        }
+        std::fs::create_dir_all(&game.server.session.fixture_root_path()).unwrap();
         game.lan_host(
             lp,
             sunrise_gameplay::game::lan::LanSettings {

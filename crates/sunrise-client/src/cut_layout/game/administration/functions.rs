@@ -20,7 +20,9 @@ pub(crate) mod tests {
                 sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                     game.with_turn(|game, lp| {
                         let world = tempfile::tempdir().unwrap();
-                        game.server.world_root = world.path().to_owned();
+                        game.server
+                            .session
+                            .install_fixture_root(world.path().to_owned());
                         let pack = world.path().join("datapacks/snow_walkers");
                         let tags = pack.join("data/minecraft/tags/entity_type");
                         std::fs::create_dir_all(&tags).unwrap();
@@ -312,7 +314,7 @@ pub(crate) mod tests {
             )
             .unwrap();
             let modifier_id = mod_api::Identifier::parse("reload_test:append").unwrap();
-            game.server.world_root = root.clone();
+            game.server.session.install_fixture_root(root.clone());
             game.set_allow_commands(true);
             // Establish the live pack generation before injecting a refused candidate.
             // Mod declarations are load-bound; replacing them cannot be used to test
@@ -509,7 +511,7 @@ pub(crate) mod tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 ran = true;
-                game.server.world_root = scratch.0.clone();
+                game.server.session.install_fixture_root(scratch.0.clone());
                 game.set_allow_commands(true);
                 game.reload_datapacks(lp, false, &[]).unwrap();
                 let marker = |game: &sunrise_gameplay::game::ServerGame<'_>| {
@@ -601,7 +603,7 @@ pub(crate) mod tests {
             |game| {
                 game.with_turn(|game, lp| {
                     ran = true;
-                    game.server.world_root = scratch.0.clone();
+                    game.server.session.install_fixture_root(scratch.0.clone());
                     game.set_allow_commands(true);
                     game.reload_datapacks(lp, false, &[]).unwrap();
                     let marker = |game: &sunrise_gameplay::game::ServerGame<'_>| {
@@ -729,7 +731,7 @@ pub(crate) mod tests {
         ] {
             std::fs::write(functions.join(format!("{name}.mcfunction")), text).unwrap();
         }
-        game.server.world_root = dir.clone();
+        game.server.session.install_fixture_root(dir.clone());
         let run = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, line: &str| {
             game.server.exec.0 = ExecState::default();
             let source = game.player_source(lp);
@@ -899,7 +901,7 @@ pub(crate) mod tests {
         ] {
             std::fs::write(functions.join(format!("{name}.mcfunction")), text).unwrap();
         }
-        game.server.world_root = dir.clone();
+        game.server.session.install_fixture_root(dir.clone());
         let run = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, line: &str| {
             game.server.exec.0 = ExecState::default();
             let source = game.player_source(lp);
@@ -1232,7 +1234,7 @@ mod entity_score_tests {
                 std::fs::write(pack.join("pack.mcmeta"), metadata).unwrap();
             }
         }
-        game.server.world_root = dir.clone();
+        game.server.session.install_fixture_root(dir.clone());
         let run = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, line: &str| {
             game.server.exec.0 = ExecState::default();
             let source = game.player_source(lp);
@@ -1381,7 +1383,7 @@ mod required_tag_tests {
                 &serde_json::json!({"values": values}).to_string(),
             );
         }
-        game.with_turn(|game, lp| {game.server.world_root = dir.clone();
+        game.with_turn(|game, lp| {game.server.session.install_fixture_root(dir.clone());
         game.build_registries();
         game.set_allow_commands(true);
         let run = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, line: &str| {
@@ -1584,7 +1586,7 @@ mod required_tag_tests {
                     serde_json::json!({"type":"minecraft:all_of","terms":[next]}),
                 );
             }
-            game.server.world_root = dir.clone();
+            game.server.session.install_fixture_root(dir.clone());
             game.reload_datapacks(lp, false, &[]).unwrap();
             assert!(
                 game.server

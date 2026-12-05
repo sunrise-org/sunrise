@@ -426,7 +426,9 @@ fn a_foreign_listener_is_quarantined_before_returning_to_the_outer_guest() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 let world = tempfile::tempdir().unwrap();
-                game.server.world_root = world.path().to_path_buf();
+                game.server
+                    .session
+                    .install_fixture_root(world.path().to_path_buf());
                 game.server
                     .lan
                     .as_mut()
@@ -837,7 +839,9 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 let world = tempfile::tempdir().unwrap();
-                game.server.world_root = world.path().to_path_buf();
+                game.server
+                    .session
+                    .install_fixture_root(world.path().to_path_buf());
                 game.server
                     .lan
                     .as_mut()

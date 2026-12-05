@@ -881,7 +881,9 @@ fn structure_capture_disk_round_trip_keeps_pending_loot() {
             place(g, lp, POS, TABLE, 37);
             let original = pending_bytes(g, lp, POS);
             // fresh() supplies a unique scratch working directory for this world.
-            g.server.world_root = std::env::current_dir().unwrap().join("world");
+            g.server
+                .session
+                .install_fixture_root(std::env::current_dir().unwrap().join("world"));
             assert!(g.save_structure_area(
                 lp,
                 "test:pending",

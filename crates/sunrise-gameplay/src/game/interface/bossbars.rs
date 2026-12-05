@@ -12,7 +12,7 @@ use sunrise_game_data::{
     text::Text,
 };
 use sunrise_protocol::packets::play::{self, BossAction, Clientbound as C};
-use sunrise_sim::{mobs::Species, save, scoreboard_cmd::format_list};
+use sunrise_sim::{mobs::Species, scoreboard_cmd::format_list};
 
 #[derive(Default)]
 pub struct BossState {
@@ -92,17 +92,21 @@ pub(in crate::game::server_side) fn num(n: impl std::fmt::Display) -> Text {
 }
 
 impl crate::game::ServerGame<'_> {
+    /// `data/minecraft/custom_boss_events.dat` of the world.
+    fn bossbar_rel() -> sunrise_sim::save::root::RelPath {
+        crate::game::server_side::world_session::rel("data/minecraft/custom_boss_events.dat")
+    }
+    #[cfg(any(test, feature = "test-support"))]
     pub fn bossbar_path(&self) -> std::path::PathBuf {
-        self.server
-            .world_root
-            .join("data/minecraft/custom_boss_events.dat")
+        self.with_world_dir(|world| world.join(Self::bossbar_rel().as_str()))
+            .expect("a world is open")
     }
     pub fn load_bossbars(&mut self) {
         if self.server.bosses.loaded || !self.common.is_logical_server() {
             return;
         }
         self.server.bosses.loaded = true;
-        if let Some(root) = save::read_dat(&self.bossbar_path())
+        if let Some(root) = self.read_world_dat(&Self::bossbar_rel())
             && let Some(data) = root.get("data")
         {
             self.server.bosses.bars = BossBars::unpack(data);
@@ -114,11 +118,12 @@ impl crate::game::ServerGame<'_> {
         if !self.server.bosses.loaded || !self.common.is_logical_server() {
             return;
         }
-        if self.server.bosses.bars.bars.is_empty() && !self.bossbar_path().exists() {
+        let rel = Self::bossbar_rel();
+        if self.server.bosses.bars.bars.is_empty() && !self.world_file_exists(&rel) {
             return;
         }
-        if let Err(e) = save::write_dat(
-            &self.bossbar_path(),
+        if let Err(e) = self.write_world_dat(
+            &rel,
             Tag::compound([
                 ("data", self.server.bosses.bars.pack()),
                 ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),

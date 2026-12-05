@@ -327,6 +327,7 @@ impl crate::game::ServerGame<'_> {
             let Some(state) = self.common.block_state_at(&lp.common, pos) else {
                 return false;
             };
+            let here = self.installed_level_id(lp);
             let source = Source {
                 entity: None,
                 pos: [
@@ -338,11 +339,11 @@ impl crate::game::ServerGame<'_> {
                 eyes: false,
                 silent: false,
                 store: None,
-                dimension: lp.common.lv.dim(),
-                origin_dimension: lp.common.lv.dim(),
+                level: here,
+                origin: here,
                 origin_player: false,
                 native_output: None,
-                level: None,
+                teleport_level: None,
                 block: Some(pos),
                 cart: None,
             };

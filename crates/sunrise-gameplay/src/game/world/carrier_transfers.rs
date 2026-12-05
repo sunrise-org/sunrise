@@ -19,6 +19,7 @@
 //! one load of an empty set.
 
 use crate::game::ServerGame;
+use crate::game::server_side::admission::{LevelChoice, SavedDim, SavedLevelField, SavedUse};
 use sunrise_core::position::BlockPos;
 use sunrise_sim::save::block_entity_encode;
 use sunrise_sim::save::carrier::{MAX_CARRIERS, Store};
@@ -258,14 +259,15 @@ impl ServerGame<'_> {
             .unwrap_or(MAX_CARRIERS);
         #[cfg(not(any(test, feature = "test-support")))]
         let capacity = MAX_CARRIERS;
-        let mut store = match Store::open_with_capacity(&self.server.world_root, capacity) {
+        let world_dir = self.world_dir_for_path_io().map_err(TransferError::Store)?;
+        let mut store = match Store::open_with_capacity(&world_dir, capacity) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store,
             Ok(sunrise_sim::save::carrier::Opened::NeverUsed) => {
                 // The gate reads the flag captured at world open, not
                 // the folder's existence now: a data folder created
                 // this session does not pass for an old one.
                 Store::first_use_with_capacity(
-                    &self.server.world_root,
+                    &world_dir,
                     self.common.level_data.carrier_data_existed_at_open,
                     capacity,
                 )
@@ -560,7 +562,8 @@ impl ServerGame<'_> {
             .unwrap_or(MAX_CARRIERS);
         #[cfg(not(any(test, feature = "test-support")))]
         let capacity = MAX_CARRIERS;
-        let mut store = match Store::open_with_capacity(&self.server.world_root, capacity) {
+        let world_dir = self.world_dir_for_path_io().map_err(TransferError::Store)?;
+        let mut store = match Store::open_with_capacity(&world_dir, capacity) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store,
             _ => {
                 return Err(TransferError::Store(
@@ -929,6 +932,12 @@ impl ServerGame<'_> {
         }
         Ok(())
     }
+    /// The world directory path-based stores (carrier, player data) still open, until they take a `RootHandle`.
+    pub(in crate::game) fn world_dir_for_path_io(&self) -> Result<std::path::PathBuf, String> {
+        let root = self.server.session.root().map_err(|e| e.to_string())?;
+        root.mod_world_dir().map_err(|e| e.to_string())
+    }
+
     /// The world's carrier state at open (`Game::load_world_state`):
     /// the store's first-use gate reads the data folder's existence
     /// now — a folder created later this session (by the first save)
@@ -939,9 +948,15 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> sunrise_game_data::Result<()> {
-        self.common.level_data.carrier_data_existed_at_open =
-            self.server.world_root.join("data").is_dir();
-        self.server.carrier_retention_snapshot = match Store::open(&self.server.world_root) {
+        let data = sunrise_sim::save::root::RelPath::new("data").map_err(|e| e.to_string())?;
+        self.common.level_data.carrier_data_existed_at_open = self
+            .server
+            .session
+            .root()
+            .map_err(|e| e.to_string())?
+            .exists(&data);
+        let world_dir = self.world_dir_for_path_io()?;
+        self.server.carrier_retention_snapshot = match Store::open(&world_dir) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store.retention_snapshot(),
             Ok(sunrise_sim::save::carrier::Opened::NeverUsed) => Vec::new(),
             Err(error) => {
@@ -980,7 +995,10 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> sunrise_game_data::Result<()> {
         // No pending operation: no level is touched at all.
-        let dimension = match sunrise_sim::save::carrier::Store::open(&self.server.world_root) {
+        let world_dir = self
+            .world_dir_for_path_io()
+            .map_err(|e| format!("world load refused: {e}"))?;
+        let dimension = match sunrise_sim::save::carrier::Store::open(&world_dir) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => {
                 match store.journal().in_progress.as_ref() {
                     Some(op) => op.dimension.clone(),
@@ -997,34 +1015,33 @@ impl ServerGame<'_> {
             Err(error) => return Err(format!("world load refused: {error}").into()),
         };
         // Recovery enters the operation's own dimension on demand and refuses unknown dimension ids.
-        let target = match dimension.as_str() {
-            "minecraft:overworld" => sunrise_gameplay_common::game::Dim::Overworld,
-            "minecraft:the_nether" => sunrise_gameplay_common::game::Dim::Nether,
-            "minecraft:the_end" => sunrise_gameplay_common::game::Dim::End,
-            _ => match sunrise_gameplay_common::game::Dim::extra(&dimension) {
-                Some(dim) => dim,
-                None => {
-                    return Err(format!(
-                        "world load refused: the pending carrier operation names \
-                         {dimension}, which this world does not hold"
-                    )
-                    .into());
-                }
-            },
+        let Some(saved) = SavedDim::decode(SavedLevelField::decoded(&dimension)) else {
+            return Err(format!(
+                "world load refused: the pending carrier operation names \
+                 {dimension}, which this world does not hold"
+            )
+            .into());
         };
-        let recovered = if target == lp.common.lv.dim() {
-            self.carrier_recover_current(lp)
-        } else {
-            match self.run_in_level_opening(lp, target, |g, lp| g.carrier_recover_current(lp)) {
+        let level = match self.admit_level(lp, LevelChoice::saved(saved, SavedUse::CarrierRecovery))
+        {
+            Ok(level) => level,
+            Err(e) => {
+                return Err(format!(
+                    "world load refused: carrier recovery could not admit {dimension}: {e}"
+                )
+                .into());
+            }
+        };
+        let recovered =
+            match self.run_in_level_exact(lp, level, |g, lp| g.carrier_recover_current(lp)) {
                 Err(e) => {
                     return Err(format!(
-                        "world load refused: carrier recovery could not enter {dimension}: {e}"
+                        "world load refused: carrier recovery could not enter {dimension}: {e:?}"
                     )
                     .into());
                 }
                 Ok(recovered) => recovered,
-            }
-        };
+            };
         recovered.map_err(|e| format!("world load refused: {e}"))?;
         // Production cleanup, as every open runs it: orphans, stale
         // operation files and tombstones of durably deleted carriers
@@ -1038,7 +1055,10 @@ impl ServerGame<'_> {
     /// the storage layer, run from world open. Errors are logged and
     /// swallowed: cleanup is retention work, never a load refusal.
     fn carrier_cleanup(&mut self) {
-        let mut store = match sunrise_sim::save::carrier::Store::open(&self.server.world_root) {
+        let Ok(world_dir) = self.world_dir_for_path_io() else {
+            return;
+        };
+        let mut store = match sunrise_sim::save::carrier::Store::open(&world_dir) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store,
             _ => return,
         };
@@ -1054,7 +1074,8 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<(), String> {
-        let mut store = match sunrise_sim::save::carrier::Store::open(&self.server.world_root) {
+        let world_dir = self.world_dir_for_path_io()?;
+        let mut store = match sunrise_sim::save::carrier::Store::open(&world_dir) {
             Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store,
             Ok(sunrise_sim::save::carrier::Opened::NeverUsed) => return Ok(()),
             Err(error) => return Err(error.to_string()),

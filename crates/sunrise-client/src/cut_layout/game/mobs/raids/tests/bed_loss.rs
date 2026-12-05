@@ -39,9 +39,10 @@ fn admitted_raid_loses_removed_loaded_bed_without_erasing_memory() {
     )
     .unwrap();
     game.with_turn(|game, lp| {
-        game.server.world_root =
+        game.server.session.install_fixture_root(
             std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
-                .join("raid-unit-world");
+                .join("raid-unit-world"),
+        );
         for x in -5..5 {
             for z in -5..5 {
                 lp.common

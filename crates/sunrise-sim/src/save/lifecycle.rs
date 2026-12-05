@@ -32,6 +32,14 @@ impl std::fmt::Display for RetireFailed {
 
 impl std::error::Error for RetireFailed {}
 
+/// Where a save directory is in its close, read without waiting.
+#[derive(Debug, Clone)]
+pub enum Retirement {
+    Open,
+    Retiring,
+    Retired(std::result::Result<(), RetireFailed>),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
     Open,
@@ -84,6 +92,15 @@ impl Lifecycle {
         self.changed
             .wait(admission)
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn retirement(&self) -> Retirement {
+        let admission = self.lock();
+        match admission.state {
+            State::Open => Retirement::Open,
+            State::Retiring => Retirement::Retiring,
+            State::Retired => Retirement::Retired(admission.outcome.clone().unwrap_or(Ok(()))),
+        }
     }
 
     #[cfg(test)]
@@ -186,6 +203,11 @@ impl SaveDir {
     /// Finish admitted writes, join the writer, close cached regions; later writes get `SaveClosed`.
     pub fn retire(&self) -> std::result::Result<(), RetireFailed> {
         self.lifecycle.retire(|| self.retire_io())
+    }
+
+    /// Whether `retire` has run and what it reported; an unwound retire reads `Retired(Err)`.
+    pub fn retirement(&self) -> Retirement {
+        self.lifecycle.retirement()
     }
 
     #[doc(hidden)]

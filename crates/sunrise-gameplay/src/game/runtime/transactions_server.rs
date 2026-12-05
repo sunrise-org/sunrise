@@ -1,6 +1,6 @@
 //! Server-side transaction close: nested merge, commit in place, physical restore, and journal handlers.
 use super::{BlockEntity, lan_menu_data::MountClickWindow};
-use crate::game::server_side::levels::PhysicalLevel;
+use crate::game::server_side::levels::{NotEntered, PhysicalLevel};
 use crate::game::server_side::players::{Home, Players, ServerPlayers, turn_view};
 use mod_api::TransactionLifecycle;
 use std::collections::{HashMap, HashSet};
@@ -13,8 +13,8 @@ use sunrise_gameplay_common::game::transactions::{
     After, AfterAt, BlockReplay, BlockStep, BodyGuard, ClosingPhase, DeferredEffect, Frame, Kept,
     KeptAttachments, KeptBlock, KeptClick, KeptEnergy, KeptEquipment, KeptMenus, KeptMobEffects,
     KeptMobHealth, KeptPlayer, KeptPlayerHealth, KeptSlot, LevelJournal, LevelKey, MenuDataJournal,
-    PlayerKey, Pos, QuickMoveNotice, RemovedRow, StorageSettlement, Tagged, WindowGuard, entities,
-    entities::TellState,
+    PlayerKey, Pos, QuickMoveNotice, QuickMoveNoticeOutcome, QuickMoveSkip, RemovedRow,
+    StorageSettlement, Tagged, WindowGuard, entities, entities::TellState,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_level::{
@@ -1032,36 +1032,60 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Release accepted writes after source settlement, in their original levels and only to the same storage rows.
+    /// Release accepted writes after source settlement, in their exact levels and only to the same storage rows; every notice is counted.
     pub(in crate::game::server_side) fn publish_quick_move_notices(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         notices: Vec<QuickMoveNotice>,
     ) {
-        for QuickMoveNotice { dim, holder } in notices {
-            if let Err(e) = self
-                .run_in_level_opening(lp, dim, |g, lp| g.publish_holder_changed(lp, holder, false))
-            {
-                log::error!("could not open {}: {e}", dim.id());
-            }
+        let mut pending = notices.into_iter();
+        while let Some(QuickMoveNotice { level, holder }) = pending.next() {
+            let entered = catch_unwind(AssertUnwindSafe(|| {
+                self.in_level_key_exact(lp, level, |g, lp| {
+                    g.publish_holder_changed(lp, holder, false)
+                })
+            }));
+            let outcome = match entered {
+                Ok(Ok(true)) => QuickMoveNoticeOutcome::Published,
+                Ok(Ok(false)) => QuickMoveNoticeOutcome::Skipped(QuickMoveSkip::HolderReplaced),
+                Ok(Err(why)) => {
+                    if !matches!(why, NotEntered::Stale) {
+                        log::warn!("quick-move notice skipped: {why}");
+                    }
+                    QuickMoveNoticeOutcome::Skipped(QuickMoveSkip::LevelRetired)
+                }
+                Err(payload) => {
+                    let unwound = QuickMoveNoticeOutcome::Skipped(QuickMoveSkip::Unwound);
+                    let counts = &mut self.common.transactions.quick_move_outcomes;
+                    counts.record(unwound, pending.len() as u64);
+                    resume_unwind(payload);
+                }
+            };
+            self.common
+                .transactions
+                .quick_move_outcomes
+                .record(outcome, 1);
         }
     }
 
+    /// Whether `holder` still sits at its position, and so was notified.
     pub(in crate::game) fn publish_holder_changed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         holder: BlockEntityIdentity,
         silent: bool,
-    ) {
+    ) -> bool {
         let [x, y, z] = holder.position;
         let pos = (x, y, z);
-        if lp.common.lv.world.block_entities.identity(pos) == Some(holder) {
-            if silent {
-                self.container_changed_without_hook(lp, pos);
-            } else {
-                self.container_changed(lp, pos);
-            }
+        if lp.common.lv.world.block_entities.identity(pos) != Some(holder) {
+            return false;
         }
+        if silent {
+            self.container_changed_without_hook(lp, pos);
+        } else {
+            self.container_changed(lp, pos);
+        }
+        true
     }
 
     pub(in crate::game) fn server_tx_container_change_effect(
@@ -2365,7 +2389,7 @@ impl crate::game::ServerGame<'_> {
             After::ChangedHolder { holder, silent } => {
                 if !silent && let Some(queue) = &mut self.common.transactions.quick_move_notices {
                     queue.push(QuickMoveNotice {
-                        dim: lp.common.lv.dim(),
+                        level: LevelKey::of(&lp.common.lv),
                         holder,
                     });
                 } else {

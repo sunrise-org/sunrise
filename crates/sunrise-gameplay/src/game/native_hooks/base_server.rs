@@ -775,8 +775,7 @@ impl crate::game::ServerGame<'_> {
     /// announced in that order, before `server_started`, with each level in
     /// place, and stay open until server shutdown. A custom level closed while
     /// idle fires this again when it reopens.
-    /// An explicitly opened runtime level can fire while parked: `dimension`
-    /// names that level, not the Host's current one. Once for each open;
+    /// It fires inside the opening level, the Host's current one. Once for each open;
     /// `native_level_unload` follows. Server-side.
     pub(crate) fn native_level_load(
         &mut self,

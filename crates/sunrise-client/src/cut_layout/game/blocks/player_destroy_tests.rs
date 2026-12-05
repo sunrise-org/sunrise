@@ -27,7 +27,7 @@ fn breaking_player(
         std::thread::current().id()
     ));
     std::fs::create_dir_all(&scratch).unwrap();
-    game.server.world_root = scratch.clone();
+    game.server.session.install_fixture_root(scratch.clone());
     lp.common.pl.player = Some(Box::new(PlayerMotion::new(
         game.motion,
         Vec3::new(4.5, 62.0, 4.5),

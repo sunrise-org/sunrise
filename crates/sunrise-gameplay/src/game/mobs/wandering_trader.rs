@@ -3,21 +3,16 @@
 //! bell), bringing two llamas on leads, and wanders off after two days.
 use super::Dim;
 use sunrise_gameplay::wandering_trader::{TraderLevel, roll};
-use sunrise_sim::save::{read_dat, write_dat};
 
 impl crate::game::ServerGame<'_> {
-    fn trader_path(&self) -> std::path::PathBuf {
-        self.server
-            .world_root
-            .join("data")
-            .join("minecraft")
-            .join("wandering_trader.dat")
+    fn trader_rel() -> sunrise_sim::save::root::RelPath {
+        crate::game::server_side::world_session::rel("data/minecraft/wandering_trader.dat")
     }
     fn load_trader_data(&mut self) {
         if self.server.trader.is_loaded() {
             return;
         }
-        let tag = read_dat(&self.trader_path());
+        let tag = self.read_world_dat(&Self::trader_rel());
         self.server
             .trader
             .load(tag.as_ref().and_then(|t| t.get("data")));
@@ -26,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         let Some(tag) = self.server.trader.to_save() else {
             return;
         };
-        if write_dat(&self.trader_path(), tag).is_ok() {
+        if self.write_world_dat(&Self::trader_rel(), tag).is_ok() {
             self.server.trader.saved();
         }
     }

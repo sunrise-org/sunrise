@@ -47,7 +47,7 @@ fn save_requested_during_pickup_keeps_lifted_items_on_disk() {
         let calls = Arc::new(AtomicUsize::new(0));
         native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
-            game.server.world_root = root.clone();
+            game.server.session.install_fixture_root(root.clone());
             lp.lv.save.0 = Arc::new(SaveDir::new(
                 root.clone(),
                 LevelShape::OVERWORLD,

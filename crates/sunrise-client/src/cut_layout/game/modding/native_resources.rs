@@ -33,9 +33,9 @@ mod tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
-            game.server.world_root = scratch.path().to_owned();
+            game.server.session.install_fixture_root(scratch.path().to_owned());
             for (name, bytes) in [("low", "low"), ("high", "high")] {
-                let pack = game.server.world_root.join("datapacks").join(name);
+                let pack = game.server.session.fixture_root_path().join("datapacks").join(name);
                 std::fs::create_dir_all(pack.join("data/demo/value")).unwrap();
                 std::fs::write(
                     pack.join("pack.mcmeta"),

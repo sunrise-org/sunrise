@@ -527,9 +527,6 @@ pub struct Hub {
     /// The published clock rows every time packet reads (I-CLK.4).
     pub(in crate::lan) clocks: clock_sync::ClockWireSnapshot,
     sync_generation: u64,
-    clock_ids: Vec<i32>,
-    /// Every non-Overworld clock's total and rate by registry id, level clocks included.
-    pub(in crate::lan) clock_states: std::collections::HashMap<i32, (i64, f32)>,
     item_ids: std::collections::HashMap<Arc<str>, i32>,
     entity_types: std::collections::HashMap<String, i32>,
     /// The ranges of entity ids taken this tick in the phases vanilla runs
@@ -1053,21 +1050,15 @@ impl<'w> Columns<'w> {
     }
 }
 
-/// What a level's players were last told of its clock and weather.
+/// What a level's players were last told of its weather.
 #[derive(Clone, Copy)]
 pub(in crate::lan) struct LevelSync {
-    pub(in crate::lan) last_clock: i64,
-    pub(in crate::lan) last_rate: f32,
-    pub(in crate::lan) last_level_clock: (i64, f32),
     pub(in crate::lan) weather: (bool, f32, f32),
 }
 
 impl Default for LevelSync {
     fn default() -> Self {
         Self {
-            last_clock: i64::MIN,
-            last_rate: 0.0,
-            last_level_clock: (i64::MIN, 0.0),
             weather: (false, 0.0, 0.0),
         }
     }
@@ -1081,7 +1072,6 @@ impl Hub {
         config: HubConfig,
         loop_context: Arc<LoopContext>,
     ) -> Self {
-        let clock_ids = (0..sync.dynamic.len("minecraft:world_clock") as i32).collect();
         let default_mob_variants =
             Mutex::new((Arc::clone(&sync), DefaultMobVariants::resolve(&sync)));
         Self {
@@ -1121,8 +1111,6 @@ impl Hub {
             level_ids: Default::default(),
             clocks: Default::default(),
             sync_generation: 0,
-            clock_ids,
-            clock_states: Default::default(),
             item_ids: Default::default(),
             entity_types: Default::default(),
             synced: Vec::new(),
@@ -1195,6 +1183,20 @@ impl Hub {
     pub fn guest(&self, conn: u32) -> Option<&Guest> {
         self.guests.get(self.guests.connection_index(conn)?)
     }
+    /// The incarnation of the connection now on `conn`, if any.
+    pub fn conn_incarnation(&self, conn: u32) -> Option<super::track::ConnIncarnation> {
+        self.guest(conn).map(Guest::incarnation)
+    }
+
+    /// The guest on `conn` only if it is exactly this incarnation: a reused number never matches a stale one.
+    pub fn guest_exact(
+        &self,
+        conn: u32,
+        incarnation: super::track::ConnIncarnation,
+    ) -> Option<&Guest> {
+        self.guest(conn).filter(|g| g.incarnation() == incarnation)
+    }
+
     pub fn update_guest<T>(
         &mut self,
         conn: u32,
@@ -5307,14 +5309,27 @@ pub(super) mod tests {
             clocks.iter().map(|n| (n.to_string(), None)).collect(),
         );
         let (mut hub, _rx, _slab) = hub_with_sync(sync);
-        hub.set_clock_state("minecraft:the_end", 700, 1.0);
-        hub.set_clock_state("demo:moon", 42, 0.0);
-        hub.overworld_day = 1_000;
-        let C::SetTime(time) = hub.time_packet(0, 2.0) else {
-            panic!("not a time packet");
+        let layout = sunrise_world::clock_layout::ClockLayout::new([
+            Box::from("demo:moon"),
+            Box::from("demo:unmet"),
+        ]);
+        let key = clock_sync::ClockSyncKey {
+            hub: hub.identity(),
+            world: 1,
+            layout: layout.id(),
+            clocks: 1,
+            advance_time: true,
+            wire: hub.sync_generation(),
         };
-        let states: Vec<_> = time
-            .clocks
+        hub.publish_clocks(key, &layout, |id| match layout.name(id) {
+            "minecraft:overworld" => (1_000, 0.0, 2.0),
+            "minecraft:the_end" => (700, 0.0, 1.0),
+            "demo:moon" => (42, 0.0, 0.0),
+            _ => (0, 0.0, 0.0),
+        })
+        .unwrap();
+        let states: Vec<_> = hub
+            .clock_rows()
             .iter()
             .map(|c| (c.clock, c.total_ticks, c.rate))
             .collect();
@@ -8712,10 +8727,32 @@ pub(super) mod tests {
         ann.dimension = "minecraft:the_nether".into();
         hub.guests.push(ann, &mut slab);
 
-        hub.overworld_day = 100;
-        hub.set_clock_state("demo:nether_clock", 500, 0.0);
-        hub.set_level_clock(ow, None);
-        hub.set_level_clock(nether, Some("demo:nether_clock"));
+        let layout =
+            sunrise_world::clock_layout::ClockLayout::new([Box::from("demo:nether_clock")]);
+        let nether_clock = layout.resolve("demo:nether_clock").unwrap();
+        let publish = |hub: &mut Hub, epoch: u64, nether_total: i64| {
+            let key = clock_sync::ClockSyncKey {
+                hub: hub.identity(),
+                world: 1,
+                layout: layout.id(),
+                clocks: epoch,
+                advance_time: false,
+                wire: hub.sync_generation(),
+            };
+            hub.publish_clocks(key, &layout, |id| {
+                if id == sunrise_world::clock_layout::ClockId::OVERWORLD {
+                    (100, 0.0, 0.0)
+                } else if id == nether_clock {
+                    (nether_total, 0.0, 0.0)
+                } else {
+                    (0, 0.0, 0.0)
+                }
+            })
+            .unwrap();
+        };
+        publish(&mut hub, 1, 500);
+        hub.bind_level_clock(ow, None).unwrap();
+        hub.bind_level_clock(nether, Some(nether_clock)).unwrap();
 
         let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
         let border = crate::worldborder::WorldBorder::default();
@@ -8750,9 +8787,10 @@ pub(super) mod tests {
         let _ = queued_play_packets(&ow_rx).count();
         let _ = queued_play_packets(&ne_rx).count();
 
-        // Jump only the Nether's custom clock while ticks are frozen.
+        // Jump only the Nether's custom clock while ticks are frozen and broadcast full clock state.
         hub.ticks = 2;
-        hub.set_clock_state("demo:nether_clock", 1_500, 0.0);
+        publish(&mut hub, 2, 1_500);
+        hub.broadcast_clock_change(1, 1);
         sync_once(&mut hub, ow, &mut world);
         sync_once(&mut hub, nether, &mut world);
 
@@ -8768,7 +8806,7 @@ pub(super) mod tests {
                 _ => None,
             })
             .collect();
-        assert!(ow_times.is_empty());
+        assert!(!ow_times.is_empty());
         assert_eq!(ne_times.len(), 1);
         assert_eq!(ne_times[0].len(), 1);
         assert_eq!(ne_times[0][0].total_ticks, 1_500);

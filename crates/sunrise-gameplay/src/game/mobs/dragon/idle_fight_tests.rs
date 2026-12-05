@@ -222,11 +222,19 @@ fn send(
     dim: Dim,
     at: [f64; 3],
 ) {
+    let actor = game.lock_actor(conn).expect("guest actor locked");
+    let source_dim = Dim::try_from_id(&game.command_guest(conn).unwrap().dimension).unwrap();
+    let source = crate::game::server_side::levels::LevelId::loaded(lp, game, source_dim).unwrap();
+    let dest = game.test_admit(
+        lp,
+        crate::game::server_side::admission::LevelChoice::fixture(dim),
+    );
     game.apply_direct_level_teleport(
         lp,
         LevelTeleport {
-            conn,
-            dim,
+            actor,
+            source,
+            dest,
             at,
             rotation: None,
             motion: crate::teleport_transition::TeleportMotion::Stop,

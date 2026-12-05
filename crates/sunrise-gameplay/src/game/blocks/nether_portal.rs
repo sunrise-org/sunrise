@@ -349,7 +349,7 @@ pub fn arrival_from_tag(a: &Tag) -> Option<Arrival> {
         Some(Tag::Double(v)) => Some(f64::from_bits(*v)),
         _ => None,
     };
-    let dim = Dim::from_id_unchecked(&sunrise_sim::save::text(a.get("dimension"))?);
+    let dim = Dim::named(&sunrise_sim::save::text(a.get("dimension"))?);
     let (Some(x), Some(y), Some(z), Some(tag)) = (int("x"), int("y"), int("z"), a.get("entity"))
     else {
         return None;
@@ -2462,11 +2462,9 @@ impl crate::game::ServerGame<'_> {
 
     // ---- persistence ----
 
-    pub fn arrivals_path(&self) -> std::path::PathBuf {
-        self.server
-            .world_root
-            .join("data")
-            .join("sunrise_portal_arrivals.dat")
+    fn arrivals_rel() -> sunrise_sim::save::root::RelPath {
+        sunrise_sim::save::root::RelPath::new("data/sunrise_portal_arrivals.dat")
+            .expect("a plain relative path")
     }
     /// The waiting entities of the open world (read once).
     pub(in crate::game::server_side) fn load_portal_arrivals(&mut self) {
@@ -2474,8 +2472,22 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.server.portals.loaded = true;
-        let Some(root) = sunrise_sim::save::read_dat(&self.arrivals_path()) else {
-            return;
+        let read = self
+            .server
+            .session
+            .root()
+            .map_err(|e| e.to_string())
+            .and_then(|root| {
+                root.read_dat(&Self::arrivals_rel())
+                    .map_err(|e| e.to_string())
+            });
+        let root = match read {
+            Ok(Some(root)) => root,
+            Ok(None) => return,
+            Err(e) => {
+                log::warn!("the waiting portal entities were not read: {e}");
+                return;
+            }
         };
         let Some(Tag::List(list)) = root.get("arrivals") else {
             return;
@@ -2503,8 +2515,19 @@ impl crate::game::ServerGame<'_> {
             .map(arrival_tag)
             .collect();
         let root = Tag::compound([("arrivals", Tag::List(list))]);
-        if sunrise_sim::save::write_dat(&self.arrivals_path(), root).is_ok() {
-            self.server.portals.dirty = false;
+        let written = self
+            .server
+            .session
+            .root()
+            .map_err(|e| e.to_string())
+            .and_then(|handle| {
+                handle
+                    .write_dat(&Self::arrivals_rel(), root)
+                    .map_err(|e| e.to_string())
+            });
+        match written {
+            Ok(()) => self.server.portals.dirty = false,
+            Err(e) => log::warn!("the waiting portal entities were not saved: {e}"),
         }
     }
 }

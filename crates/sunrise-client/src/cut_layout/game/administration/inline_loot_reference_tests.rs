@@ -93,10 +93,10 @@ fn game<'a>(
         r#"{"enabled":["file/il"],"disabled":[]}"#,
     )
     .unwrap();
-    game.server.world_root = dir;
+    game.server.session.install_fixture_root(dir);
     let root = game.options.resources.clone();
     let stack = sunrise_gameplay::game::functions::pack_stack(
-        &game.server.world_root,
+        &game.server.session.fixture_root_path(),
         &root,
         &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
         &Default::default(),
@@ -225,7 +225,7 @@ fn inline_references_follow_the_codec_and_the_reloaded_registry() {
     let (ok, _, r, s, d) = give(game, lp, &late);
     assert_eq!((ok, r, s, d), (false, 31, 31, 0), "before /reload");
     // The pack gains the table and two functions; /reload refreshes both.
-    let pack = game.server.world_root.join("datapacks/il/data/parity");
+    let pack = game.server.session.fixture_root_path().join("datapacks/il/data/parity");
     std::fs::write(
         pack.join("loot_table/il_late.json"),
         r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]}"#,
@@ -273,7 +273,8 @@ fn pack_functions_admit_inline_references_on_first_open() {
     game.with_turn(|game, lp| {
         let functions = game
             .server
-            .world_root
+            .session
+            .fixture_root_path()
             .join("datapacks/il/data/parity/function");
         std::fs::create_dir_all(&functions).unwrap();
         std::fs::write(

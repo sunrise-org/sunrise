@@ -7,9 +7,12 @@
 //! another level: a Respawn packet keeping all data, then a teleport to the
 //! exit once the destination has loaded around them.
 
+use super::admission::{LevelChoice, PortalKind, SavedDim, SavedLevelField, SavedUse};
+use super::levels::level_entry::LevelLocator;
 use super::nether_portal::Plan;
 use super::respawn_anchor::RespawnConfig;
 use super::respawn_position::Respawn;
+use super::respawn_scope::{ActorLock, RespawnScope, RespawnStale, StaleWhich};
 use super::{Dim, Mob, lan::LanHost, minecarts};
 use crate::game::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::{EnterFailure, LevelId};
@@ -59,10 +62,14 @@ impl TravelCause {
 /// A trip under way: the player is in the destination's level, whose
 /// chunks are loading around `target`.
 pub struct Trip {
-    arrival_actor: Option<ActorInLevel>,
-    arrival_level: Option<LevelId>,
+    /// A spectator's End trip resumes through this body in the arrival level.
+    spectator: Option<PlayerId>,
+    /// The exact level the trip arrives in, captured at its ingress.
+    arrival: LevelId,
     /// The exact level the trip left, which a vehicle it carries waits in.
-    departure_level: Option<LevelId>,
+    departure: LevelId,
+    /// The player's record and body at the ingress; every step revalidates it.
+    actor: ActorLock,
     pub conn: u32,
     pub dim: Dim,
     /// The level the player came from: the vehicle it rides waits there
@@ -248,13 +255,23 @@ fn extract_vehicle_root_for_transfer<
 /// `TeleportCommand` into another level for a server's player: where, and
 /// the rotation it sets (none keeps the player's).
 pub struct LevelTeleport {
-    pub conn: u32,
-    pub dim: Dim,
+    pub(in crate::game) actor: ActorLock,
+    /// The player's home level when it was queued.
+    pub(in crate::game) source: LevelId,
+    /// The level it goes to, admitted or validated when it was queued.
+    pub(in crate::game) dest: LevelId,
     pub at: [f64; 3],
     pub rotation: Option<[f32; 2]>,
     pub motion: crate::teleport_transition::TeleportMotion,
     /// `TeleportTransition.asPassenger`: the vehicle already moved with its tree.
     pub vehicle: Option<u32>,
+}
+
+/// How a level teleport ended: applied, or stale with nothing changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum TeleportOutcome {
+    Applied,
+    Stale(RespawnStale),
 }
 
 #[derive(Clone, Copy)]
@@ -281,6 +298,22 @@ const HEIGHT: f64 = 1.8;
 impl Trip {
     pub fn is(&self, conn: u32) -> bool {
         self.conn == conn
+    }
+
+    pub(in crate::game) fn actor(&self) -> &ActorLock {
+        &self.actor
+    }
+
+    pub(in crate::game) fn departure(&self) -> LevelId {
+        self.departure
+    }
+
+    pub(in crate::game) fn arrival(&self) -> LevelId {
+        self.arrival
+    }
+
+    pub(in crate::game) fn missing(&self) -> Option<RespawnConfig> {
+        self.missing
     }
 
     pub(in crate::game::server_side) fn spawn_destination_areas(
@@ -311,6 +344,52 @@ impl Trip {
 }
 
 impl crate::game::ServerGame<'_> {
+    /// The portal rule applied to the level in place, as a fresh choice for the trip's ingress.
+    fn portal_choice(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        kind: PortalKind,
+    ) -> Option<LevelChoice> {
+        let here = self.server_native_current_level(lp)?;
+        let source = self.live_level(lp, here).ok()?;
+        LevelChoice::portal_link(&source, kind)
+    }
+
+    /// The saved respawn route's level, admitted at the spawn search's ingress.
+    fn admit_respawn_route(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: Dim,
+    ) -> Result<LevelId, EnterFailure> {
+        let saved = SavedDim::decode(SavedLevelField::decoded(dim.id()))
+            .ok_or_else(|| EnterFailure::Open(format!("{} is not a level", dim.id()).into()))?;
+        self.admit_level(lp, LevelChoice::saved(saved, SavedUse::RespawnRoute))
+    }
+
+    /// A level teleport of the player on `conn` from the level it is in now into `dest`.
+    pub(in crate::game) fn level_teleport(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+        dest: LevelId,
+        at: [f64; 3],
+        rotation: Option<[f32; 2]>,
+        motion: crate::teleport_transition::TeleportMotion,
+        vehicle: Option<u32>,
+    ) -> Option<LevelTeleport> {
+        let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
+        let source = LevelId::loaded(lp, self, Dim::try_from_id(&guest.dimension)?)?;
+        Some(LevelTeleport {
+            actor: self.lock_actor(conn)?,
+            source,
+            dest,
+            at,
+            rotation,
+            motion,
+            vehicle,
+        })
+    }
+
     pub(in crate::game::server_side) fn gateway_source_chunks(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -340,10 +419,17 @@ impl crate::game::ServerGame<'_> {
         if (-2..=2).all(|dz| (-2..=2).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz))) {
             return;
         }
+        let (Some(level), Some(actor)) = (
+            LevelId::loaded(lp, self, lp.common.lv.dim()),
+            self.lock_actor(conn),
+        ) else {
+            return;
+        };
         self.server.server_trips.push(Trip {
-            arrival_actor: None,
-            arrival_level: None,
-            departure_level: None,
+            spectator: None,
+            arrival: level,
+            departure: level,
+            actor,
             conn,
             dim: lp.common.lv.dim(),
             source: lp.common.lv.dim(),
@@ -654,7 +740,17 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         plan: &Plan,
     ) -> bool {
-        self.run_in_level_opening(lp, plan.dim, |g, lp| g.find_exit_portal(lp, plan).is_some())
+        let Some(choice) = self.portal_choice(lp, PortalKind::NetherLink) else {
+            return false;
+        };
+        let dest = match self.admit_level(lp, choice) {
+            Ok(dest) => dest,
+            Err(e) => {
+                log::error!("could not admit {} for the exit search: {e}", plan.dim.id());
+                return false;
+            }
+        };
+        self.run_in_level_exact(lp, dest, |g, lp| g.find_exit_portal(lp, plan).is_some())
             .unwrap_or(false)
     }
 
@@ -1042,6 +1138,20 @@ impl crate::game::ServerGame<'_> {
         target: Dim,
         plan: Option<Plan>,
     ) {
+        let (Some(departure), Some(actor)) = (
+            LevelId::loaded(lp, self, lp.common.lv.dim()),
+            self.lock_actor(conn),
+        ) else {
+            log::warn!("no trip for connection {conn}: its level or record is gone");
+            return;
+        };
+        let kind = if plan.is_some() {
+            PortalKind::NetherLink
+        } else if lp.common.lv.dim() == Dim::End {
+            PortalKind::EndExit
+        } else {
+            PortalKind::EndEntry
+        };
         // A player changing level carries no mob a mod seated on it: it gets off here.
         if target != lp.common.lv.dim()
             && let Some(carrier) = self
@@ -1098,8 +1208,7 @@ impl crate::game::ServerGame<'_> {
             && players.mode_view(g.player).expect(NO_RECORD).spectator())
         .then(|| PlayerId::guest(g));
         let source = lp.common.lv.dim();
-        let departure_level = LevelId::loaded(lp, self, source);
-        let source_level = player.and(departure_level);
+        let source_level = player.map(|_| departure);
         let end = plan.is_none();
         // Coordinates scale by the levels' coordinate scales (8 between the Overworld
         // and the Nether); an End portal has fixed destinations.
@@ -1132,17 +1241,31 @@ impl crate::game::ServerGame<'_> {
         } else {
             (None, None)
         };
-        let started = self.run_in_level_opening(lp, target, |g, lp| {
-            let arrival_level = LevelId::loaded(lp, g, target);
+        let arrival = match self.admit_trip_arrival(lp, kind, target) {
+            Ok(arrival) => arrival,
+            Err(e) => {
+                self.travel_destination_refused(
+                    lp,
+                    conn,
+                    target,
+                    e,
+                    retired_window,
+                    &mut menu_hold,
+                );
+                return;
+            }
+        };
+        let started = self.run_in_level_exact(lp, arrival, |g, lp| {
             let Some(i) = g.guest_index(conn) else {
                 if let Some(hold) = menu_hold.take() {
                     g.resume_menu_opens(lp, hold);
                 }
                 return;
             };
-            let arrival_actor = player
-                .zip(arrival_level)
-                .map(|(player, level)| ActorInLevel { player, level });
+            let arrival_actor = player.map(|player| ActorInLevel {
+                player,
+                level: arrival,
+            });
             let destination = match plan {
                 Some(plan) => g.arrival_centre(lp, &plan),
                 None => scaled,
@@ -1193,9 +1316,10 @@ impl crate::game::ServerGame<'_> {
                 }
             });
             g.server.server_trips.push(Trip {
-                arrival_actor,
-                arrival_level,
-                departure_level,
+                spectator: player,
+                arrival,
+                departure,
+                actor,
                 conn,
                 dim: target,
                 source,
@@ -1216,7 +1340,33 @@ impl crate::game::ServerGame<'_> {
             });
         });
         if let Err(e) = started {
-            self.travel_destination_refused(lp, conn, target, e, retired_window, &mut menu_hold);
+            self.travel_destination_refused(
+                lp,
+                conn,
+                target,
+                e.into(),
+                retired_window,
+                &mut menu_hold,
+            );
+        }
+    }
+
+    /// The trip's arrival level: the portal rule applied to the level in place; an End exit goes to the saved world spawn's level.
+    fn admit_trip_arrival(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        kind: PortalKind,
+        target: Dim,
+    ) -> Result<LevelId, EnterFailure> {
+        match (
+            self.portal_choice(lp, kind).filter(|c| c.dim() == target),
+            kind,
+        ) {
+            (Some(choice), _) => self.admit_level(lp, choice),
+            (None, PortalKind::EndExit) => self.admit_respawn_route(lp, target),
+            (None, _) => Err(EnterFailure::Open(
+                format!("{} is not the {kind:?} destination", target.id()).into(),
+            )),
         }
     }
 
@@ -1264,7 +1414,16 @@ impl crate::game::ServerGame<'_> {
         let Some(guest) = self.server.lan.as_ref().and_then(|h| h.hub.guest(conn)) else {
             return;
         };
-        let source = Dim::from_id_unchecked(&guest.dimension);
+        let Some(source) = Dim::try_from_id(&guest.dimension) else {
+            log::error!("no spawn search: {} is not a level", guest.dimension);
+            return;
+        };
+        let (Some(departure), Some(actor)) =
+            (LevelId::loaded(lp, self, source), self.lock_actor(conn))
+        else {
+            log::warn!("no spawn search for connection {conn}: its level or record is gone");
+            return;
+        };
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let mode = players.mode_view(guest.player).expect(NO_RECORD);
         let config = if self.server.players.actor() == Some(guest.player) {
@@ -1297,12 +1456,20 @@ impl crate::game::ServerGame<'_> {
                 false,
             )
         };
-        let searched = self.run_in_level_opening(lp, dim, |g, lp| {
+        let arrival = match self.admit_respawn_route(lp, dim) {
+            Ok(arrival) => arrival,
+            Err(e) => {
+                log::error!("could not open {} for player spawn search: {e}", dim.id());
+                return;
+            }
+        };
+        let searched = self.run_in_level_exact(lp, arrival, |g, lp| {
             g.server.server_trips.retain(|t| !t.is(conn));
             let trip = Trip {
-                arrival_actor: None,
-                arrival_level: None,
-                departure_level: None,
+                spectator: None,
+                arrival,
+                departure,
+                actor,
                 conn,
                 dim,
                 source,
@@ -1336,7 +1503,10 @@ impl crate::game::ServerGame<'_> {
             }
         });
         if let Err(e) = searched {
-            log::error!("could not open {} for player spawn search: {e}", dim.id());
+            log::error!(
+                "could not enter {} for player spawn search: {e:?}",
+                dim.id()
+            );
         }
     }
 
@@ -1376,6 +1546,7 @@ impl crate::game::ServerGame<'_> {
                     // placing the player, without an intermediate move into the config's level.
                     let [x, y, z] = self.world_spawn_position();
                     trip.dim = self.world_spawn_level();
+                    trip.arrival = self.admit_respawn_route(lp, trip.dim)?;
                     trip.target = Vec3::new(x, y, z);
                     trip.respawn = None;
                     trip.missing = Some(config);
@@ -1389,32 +1560,35 @@ impl crate::game::ServerGame<'_> {
             let (at, yaw, pitch) = if let Some(found) = own {
                 found
             } else {
-                let landed = self.run_in_level_opening(lp, trip.dim, |g, lp| {
-                    if missing_block && trip.world_spawn && !g.trip_destination_ready(lp, &trip) {
-                        return None;
-                    }
-                    let landing = if legacy_personal_point {
-                        g.end_exit_landing(lp, trip.target, &mut trip.finder)
-                    } else if trip.world_spawn {
-                        let suggestion =
-                            [trip.target.x, trip.target.y, trip.target.z].map(|v| v.floor() as i32);
-                        g.search_spawn(lp, suggestion, &mut trip.finder)
-                    } else {
-                        Ok(trip.target)
-                    };
-                    match landing {
-                        Ok(at) => {
-                            let [yaw, pitch] = g.common.level.world_spawn_angle;
-                            Some((at, yaw, pitch))
+                let landed = self
+                    .run_in_level_exact(lp, trip.arrival, |g, lp| {
+                        if missing_block && trip.world_spawn && !g.trip_destination_ready(lp, &trip)
+                        {
+                            return None;
                         }
-                        Err(chunk) => {
-                            if let Some(search) = &mut trip.spawn_search {
-                                search.waiting_for = Some(chunk);
+                        let landing = if legacy_personal_point {
+                            g.end_exit_landing(lp, trip.target, &mut trip.finder)
+                        } else if trip.world_spawn {
+                            let suggestion = [trip.target.x, trip.target.y, trip.target.z]
+                                .map(|v| v.floor() as i32);
+                            g.search_spawn(lp, suggestion, &mut trip.finder)
+                        } else {
+                            Ok(trip.target)
+                        };
+                        match landing {
+                            Ok(at) => {
+                                let [yaw, pitch] = g.common.level.world_spawn_angle;
+                                Some((at, yaw, pitch))
                             }
-                            None
+                            Err(chunk) => {
+                                if let Some(search) = &mut trip.spawn_search {
+                                    search.waiting_for = Some(chunk);
+                                }
+                                None
+                            }
                         }
-                    }
-                })?;
+                    })
+                    .map_err(EnterFailure::from)?;
                 let Some(landed) = landed else {
                     return Ok(Some(trip));
                 };
@@ -1426,67 +1600,14 @@ impl crate::game::ServerGame<'_> {
                 yaw,
                 pitch,
             };
-            self.run_in_level_opening(
-                lp,
-                trip.source,
-                |g, lp| -> sunrise_game_data::Result<()> {
-                    match action {
-                        SpawnAction::Replace { was_death } => {
-                            g.remove_old_player_for_clone(lp, trip.conn, was_death);
-                            let decision =
-                                g.respawn_position(lp, trip.conn, found, trip.missing, !was_death);
-                            let (to, copy) = decision
-                                .map_or((found, trip.missing.is_none()), |d| (d.to, d.copy));
-                            g.run_in_level_opening(lp, to.dim, |g, lp| {
-                                g.place_cloned_player(
-                                    lp,
-                                    trip.conn,
-                                    to,
-                                    was_death,
-                                    copy,
-                                    trip.missing.is_some(),
-                                );
-                            })?;
-                        }
-                        SpawnAction::EndExit => {
-                            // EndPortalBlock returns DO_NOTHING; ServerPlayer.teleport sees only this
-                            // resolved transition, including when the saved block was missing.
-                            let players =
-                                ServerPlayersRef::new(&g.server.players, &lp.common.pl, &lp.pl);
-                            if g.server.lan.as_ref().is_some_and(|host| {
-                                host.hub.guest(trip.conn).is_some_and(|guest| {
-                                    host.hub.here(lp.lv.hub_level(), guest)
-                                        && players
-                                            .body_view(guest.player)
-                                            .is_some_and(|b| !b.death.dead)
-                                })
-                            }) && g.server_player_travel_allowed(
-                                lp,
-                                trip.conn,
-                                found.dim,
-                                TravelCause::EndPortal,
-                            ) {
-                                g.apply_level_teleport(
-                                    lp,
-                                    LevelTeleport {
-                                        conn: trip.conn,
-                                        dim: found.dim,
-                                        at: [found.at.x, found.at.y, found.at.z],
-                                        rotation: (!legacy_personal_point)
-                                            .then_some([found.yaw, found.pitch]),
-                                        motion: crate::teleport_transition::TeleportMotion::Stop,
-                                        vehicle: None,
-                                    },
-                                    LevelTeleportKind::EndExit {
-                                        missing: trip.missing.is_some(),
-                                    },
-                                );
-                            }
-                        }
-                    }
-                    Ok(())
-                },
-            )??;
+            let outcome = self
+                .run_in_level_exact(lp, trip.departure, |g, lp| {
+                    RespawnScope::run(g, lp, &trip, action, found)
+                })
+                .map_err(EnterFailure::from)?;
+            if let Err(RespawnStale { which }) = outcome {
+                log::warn!("player spawn trip cancelled: its {which:?} changed");
+            }
             Ok(None)
         })();
         match result {
@@ -1516,6 +1637,12 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
+        let (Some(level), Some(actor)) = (
+            LevelId::loaded(lp, self, lp.common.lv.dim()),
+            self.lock_actor(conn),
+        ) else {
+            return;
+        };
         let (job, destination) = self.gateway_job(lp, gateway);
         let at = [destination.x, destination.y, destination.z];
         // Relative.union(DELTA, ROTATION).
@@ -1530,9 +1657,10 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.server.server_trips.push(Trip {
-            arrival_actor: None,
-            arrival_level: None,
-            departure_level: None,
+            spectator: None,
+            arrival: level,
+            departure: level,
+            actor,
             conn,
             dim: lp.common.lv.dim(),
             source: lp.common.lv.dim(),
@@ -1569,6 +1697,14 @@ impl crate::game::ServerGame<'_> {
                 self.server.server_trips.remove(k);
                 continue;
             };
+            if self.resolve_lock(&trip.actor).is_none() {
+                log::warn!(
+                    "trip of connection {} cancelled: its actor changed",
+                    trip.conn
+                );
+                self.server.server_trips.remove(k);
+                continue;
+            }
             if trip.holds_movement() {
                 self.server.lan.as_mut().unwrap().hub.guests.update(i, |g| {
                     g.landing = true;
@@ -1601,11 +1737,13 @@ impl crate::game::ServerGame<'_> {
             let nether = trip.plan.is_some();
             let portal = trip.end || nether;
             self.resolve_arrivals(lp);
-            let slot = trip
-                .arrival_actor
-                .map_or(i, |actor| actor.resume_slot(lp, self, i));
+            let arrival_actor = trip.spectator.map(|player| ActorInLevel {
+                player,
+                level: trip.arrival,
+            });
+            let slot = arrival_actor.map_or(i, |actor| actor.resume_slot(lp, self, i));
             let Some((_, player)) =
-                active_views(lp, self, trip.arrival_actor.map(|actor| actor.level), slot)
+                active_views(lp, self, arrival_actor.map(|actor| actor.level), slot)
             else {
                 return;
             };
@@ -1630,15 +1768,11 @@ impl crate::game::ServerGame<'_> {
                     Some(arrival) => arrival,
                     None => self.end_arrival(lp, entering, trip.target, &mut trip.finder),
                 };
-                let slot = trip
-                    .arrival_actor
-                    .map_or(i, |actor| actor.resume_slot(lp, self, i));
+                let slot = arrival_actor.map_or(i, |actor| actor.resume_slot(lp, self, i));
                 match arrival {
                     Ok(Some((at, [turned, tilted]))) => {
                         // EndPortalBlock.getPortalDestination: PLACE_PORTAL_TICKET.
-                        if let Some(level) = trip.arrival_level {
-                            self.place_portal_ticket(lp, level, Self::chunk_of(at));
-                        }
+                        self.place_portal_ticket(lp, trip.arrival, Self::chunk_of(at));
                         if let Some(pitch) = tilted
                             && let Some(key) =
                                 self.server.lan.as_ref().map(|h| h.hub.guests[slot].player)
@@ -1681,14 +1815,17 @@ impl crate::game::ServerGame<'_> {
             // passengers).
             if let Some(vehicle) = trip.vehicle {
                 let vehicle_yaw = if nether { source_yaw + yaw } else { yaw };
-                if let Some((departure, arrival)) = trip.departure_level.zip(trip.arrival_level) {
-                    self.arrive_vehicle(lp, departure, arrival, vehicle, position, vehicle_yaw);
-                }
+                self.arrive_vehicle(
+                    lp,
+                    trip.departure,
+                    trip.arrival,
+                    vehicle,
+                    position,
+                    vehicle_yaw,
+                );
             }
             // Player.getDimensionChangingDelay.
-            let slot = trip
-                .arrival_actor
-                .map_or(i, |actor| actor.resume_slot(lp, self, i));
+            let slot = arrival_actor.map_or(i, |actor| actor.resume_slot(lp, self, i));
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };
@@ -1916,8 +2053,8 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         teleport: LevelTeleport,
-    ) {
-        self.apply_level_teleport(lp, teleport, LevelTeleportKind::Direct);
+    ) -> TeleportOutcome {
+        self.apply_level_teleport(lp, teleport, LevelTeleportKind::Direct)
     }
 
     fn apply_level_teleport(
@@ -1925,27 +2062,45 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         t: LevelTeleport,
         kind: LevelTeleportKind,
-    ) {
-        let Some(player) = self.command_guest(t.conn) else {
-            return;
+    ) -> TeleportOutcome {
+        let stale = |which| TeleportOutcome::Stale(RespawnStale { which });
+        let Some(conn) = self.resolve_lock(&t.actor) else {
+            log::warn!("level teleport dropped: its player changed");
+            return stale(StaleWhich::Actor);
         };
-        let source = Dim::from_id_unchecked(&player.dimension);
-        let id = player.entity_id as u32;
-        let applied = self.run_in_level_opening(lp, source, |g, lp| {
+        let Some((id, home)) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .map(|guest| (guest.entity_id as u32, Dim::try_from_id(&guest.dimension)))
+        else {
+            return stale(StaleWhich::Actor);
+        };
+        if home.and_then(|dim| LevelId::loaded(lp, self, dim)) != Some(t.source) {
+            log::warn!("level teleport dropped: its player left the source level");
+            return stale(StaleWhich::Source);
+        }
+        if LevelLocator::check(&self.server.levels.0, lp, t.dest).is_err() {
+            log::warn!("level teleport dropped: its destination level is gone");
+            return stale(StaleWhich::Dest);
+        }
+        let (source, dest_dim) = (t.source.key.dim, t.dest.key.dim);
+        let applied = self.run_in_level_exact(lp, t.source, |g, lp| {
             if let LevelTeleportKind::EndExit { missing } = kind
                 && let Some(host) = g.server.lan.as_mut()
             {
                 if missing {
-                    host.hub.missing_respawn_block(t.conn);
+                    host.hub.missing_respawn_block(conn);
                 }
-                if let Some(play) = g.server.players.by_conn_mut(host, t.conn) {
+                if let Some(play) = g.server.players.by_conn_mut(host, conn) {
                     play.common.portal_player.cooldown = PLAYER_DELAY;
                 }
-                if source == t.dim {
+                if source == dest_dim {
                     // ServerPlayer.teleport within a level applies the absolute destination
                     // and sends only the position packet (no Respawn or command notification).
                     let [x, y, z] = t.at;
-                    let _ = g.as_player(lp, t.conn, |g, lp| {
+                    let _ = g.as_player(lp, conn, |g, lp| {
                         g.place_player_teleport_in_level(
                             lp,
                             Vec3::new(x, y, z),
@@ -1957,17 +2112,17 @@ impl crate::game::ServerGame<'_> {
                 }
                 g.eject_player_riders(lp, Some(id));
             }
-            let (retired_window, mut menu_hold) = if t.dim != source {
-                let (window, hold) = g.guest_close_menus_for_travel(lp, t.conn);
+            let (retired_window, mut menu_hold) = if dest_dim != source {
+                let (window, hold) = g.guest_close_menus_for_travel(lp, conn);
                 if let Some(host) = g.server.lan.as_ref() {
-                    drop_hook(&mut g.server.players, host, t.conn);
+                    drop_hook(&mut g.server.players, host, conn);
                 }
                 (window, Some(hold))
             } else {
                 (None, None)
             };
-            let arrived = g.run_in_level_opening(lp, t.dim, |g, lp| {
-                let Some(i) = g.guest_index(t.conn) else {
+            let arrived = g.run_in_level_exact(lp, t.dest, |g, lp| {
+                let Some(i) = g.guest_index(conn) else {
                     if let Some(hold) = menu_hold.take() {
                         g.resume_menu_opens(lp, hold);
                     }
@@ -1990,7 +2145,7 @@ impl crate::game::ServerGame<'_> {
                 let cooldown = g
                     .server
                     .players
-                    .by_conn(host, t.conn)
+                    .by_conn(host, conn)
                     .map_or(0, |p| p.common.portal_player.cooldown);
                 let mut change = host.hub.begin_level_change(
                     i,
@@ -2003,7 +2158,7 @@ impl crate::game::ServerGame<'_> {
                 );
                 change.keep_motion =
                     matches!(t.motion, crate::teleport_transition::TeleportMotion::Keep);
-                g.send_player_command_tree(lp, t.conn);
+                g.send_player_command_tree(lp, conn);
                 let ctx = server_ctx!(lp; g);
                 if let Some(host) = g.server.lan.as_mut() {
                     host.hub.finish_level_change(
@@ -2021,45 +2176,51 @@ impl crate::game::ServerGame<'_> {
                         ServerPlayers::new(&mut g.server.players, &mut lp.common.pl, &mut lp.pl);
                     *players.body_parts(key).expect(NO_RECORD).vehicle = t.vehicle;
                 }
-                g.bind_player_attachments(lp, t.conn, false);
+                g.bind_player_attachments(lp, conn, false);
                 if let Some(hold) = menu_hold.take() {
                     g.resume_menu_opens(lp, hold);
                 }
                 match kind {
                     LevelTeleportKind::EndExit { .. } => {
-                        g.as_player(lp, t.conn, |g, lp| {
-                            g.trigger_dimension(lp, source, t.dim, origin);
+                        g.as_player(lp, conn, |g, lp| {
+                            g.trigger_dimension(lp, source, dest_dim, origin);
                             g.stop_active_item_use(lp);
                         });
-                        g.tell_mods_changed_dimension(lp, t.conn, Some(source), t.dim);
+                        g.tell_mods_changed_dimension(lp, conn, Some(source), dest_dim);
                     }
                     LevelTeleportKind::Direct => {
-                        if let Some(player) = g.command_guest(t.conn) {
-                            let (uuid, name) = (player.uuid, player.name.clone());
-                            g.as_player(lp, t.conn, |g, lp| {
-                                g.trigger_dimension(lp, source, t.dim, origin);
+                        if let Some((uuid, name)) = g
+                            .server
+                            .lan
+                            .as_ref()
+                            .and_then(|host| host.hub.guest(conn))
+                            .map(|player| (player.uuid, player.name.clone()))
+                        {
+                            g.as_player(lp, conn, |g, lp| {
+                                g.trigger_dimension(lp, source, dest_dim, origin);
                                 g.native_player_teleported(
                                     lp,
                                     uuid,
                                     &name,
                                     origin,
                                     t.at,
-                                    t.dim.id(),
+                                    dest_dim.id(),
                                 );
                             });
                         }
-                        // `ServerPlayer.teleport` has already placed the player in `t.dim`;
+                        // `ServerPlayer.teleport` has already placed the player in `dest_dim`;
                         // fire `player_changed_dimension` now (just like `EndExit` above) so
                         // consecutive direct cross-dimension teleports in one tick never lose
                         // the first transition when `self.server.server_trips.retain` replaces the trip.
-                        g.tell_mods_changed_dimension(lp, t.conn, Some(source), t.dim);
-                        g.server.server_trips.retain(|trip| !trip.is(t.conn));
+                        g.tell_mods_changed_dimension(lp, conn, Some(source), dest_dim);
+                        g.server.server_trips.retain(|trip| !trip.is(conn));
                         g.server.server_trips.push(Trip {
-                            arrival_actor: None,
-                            arrival_level: None,
-                            departure_level: None,
-                            conn: t.conn,
-                            dim: t.dim,
+                            spectator: None,
+                            arrival: t.dest,
+                            departure: t.source,
+                            actor: t.actor,
+                            conn,
+                            dim: dest_dim,
                             source,
                             target: Vec3::new(t.at[0], t.at[1], t.at[2]),
                             end: false,
@@ -2084,12 +2245,71 @@ impl crate::game::ServerGame<'_> {
                 }
             });
             if let Err(e) = arrived {
-                g.travel_destination_refused(lp, t.conn, t.dim, e, retired_window, &mut menu_hold);
+                g.travel_destination_refused(
+                    lp,
+                    conn,
+                    dest_dim,
+                    e.into(),
+                    retired_window,
+                    &mut menu_hold,
+                );
             }
         });
         if let Err(e) = applied {
-            log::error!("could not open {}: {e}", source.id());
+            log::error!("could not enter {}: {e:?}", source.id());
+            return stale(StaleWhich::Source);
         }
+        TeleportOutcome::Applied
+    }
+
+    /// The End exit of a resolved spawn trip: the same teleport a command makes, with the End exit's own order.
+    pub(in crate::game) fn apply_end_exit(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        trip: &Trip,
+        found: Respawn,
+    ) {
+        let Some(conn) = self.resolve_lock(trip.actor()) else {
+            return;
+        };
+        let legacy_personal_point = trip
+            .spawn_search
+            .as_ref()
+            .is_some_and(|search| search.legacy_personal_point);
+        // EndPortalBlock returns DO_NOTHING; ServerPlayer.teleport sees only this
+        // resolved transition, including when the saved block was missing.
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let here = self.server.lan.as_ref().is_some_and(|host| {
+            host.hub.guest(conn).is_some_and(|guest| {
+                host.hub.here(lp.lv.hub_level(), guest)
+                    && players
+                        .body_view(guest.player)
+                        .is_some_and(|b| !b.death.dead)
+            })
+        });
+        if !here || !self.server_player_travel_allowed(lp, conn, found.dim, TravelCause::EndPortal)
+        {
+            return;
+        }
+        let Some(teleport) = self.level_teleport(
+            lp,
+            conn,
+            trip.arrival(),
+            [found.at.x, found.at.y, found.at.z],
+            (!legacy_personal_point).then_some([found.yaw, found.pitch]),
+            crate::teleport_transition::TeleportMotion::Stop,
+            None,
+        ) else {
+            log::warn!("End exit dropped: its player or level is gone");
+            return;
+        };
+        self.apply_level_teleport(
+            lp,
+            teleport,
+            LevelTeleportKind::EndExit {
+                missing: trip.missing().is_some(),
+            },
+        );
     }
 
     /// `native_player_changed_dimension` for a guest who has ended a move
@@ -2317,6 +2537,39 @@ pub mod credits_respawn_tests {
 
 use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
 
-use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
-
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
+
+impl crate::game::ServerGame<'_> {
+    /// Fixtures: build an exact `LevelTeleport` for `conn` to `dim` by locking the actor and admitting `dim`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_level_teleport(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        dim: Dim,
+        at: [f64; 3],
+        rotation: Option<[f32; 2]>,
+        motion: crate::teleport_transition::TeleportMotion,
+        vehicle: Option<u32>,
+    ) -> LevelTeleport {
+        let actor = self.lock_actor(conn).expect("fixture guest actor locked");
+        let source_dim = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .and_then(|g| Dim::try_from_id(&g.dimension))
+            .unwrap_or_else(|| lp.common.lv.dim());
+        let source = LevelId::loaded(lp, self, source_dim).expect("fixture source level loaded");
+        let dest = self.test_admit_dim(lp, dim);
+        LevelTeleport {
+            actor,
+            source,
+            dest,
+            at,
+            rotation,
+            motion,
+            vehicle,
+        }
+    }
+}

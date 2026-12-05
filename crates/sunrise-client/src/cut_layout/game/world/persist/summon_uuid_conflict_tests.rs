@@ -833,7 +833,9 @@ fn dimension_travel_admits_the_duplicate_child_before_the_copied_root() {
         game.with_turn(|game, lp| {
             game.options.execution_role =
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::IntegratedServer;
-            game.server.world_root = lp.lv.save.0.root.clone();
+            game.server
+                .session
+                .install_fixture_root(lp.lv.save.0.root.clone());
             game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             assert_eq!(
@@ -869,11 +871,12 @@ fn dimension_travel_admits_the_duplicate_child_before_the_copied_root() {
             }
 
             let root_id = mob_tagged(game, lp, "h160_travel_root")[0];
+            let nether_id = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Nether);
             assert!(
                 game.teleport_vehicle_across(
                     lp,
                     Target::Mob(root_id),
-                    sunrise_gameplay_common::game::Dim::Nether,
+                    nether_id,
                     [4.5, 200.0, 4.5],
                     None,
                     false,
@@ -1079,7 +1082,7 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
         game.with_turn(|game, lp| {
         game.options.execution_role =
             sunrise_gameplay_common::game::execution_role::ExecutionRole::IntegratedServer;
-        game.server.world_root = lp.lv.save.0.root.clone();
+        game.server.session.install_fixture_root(lp.lv.save.0.root.clone());
         let ticking =
             sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood;
         ticking(game, lp, ChunkPos::new(0, 0));
@@ -1114,10 +1117,11 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
             _ => panic!("the summoned root is resident in the source"),
         };
         // `TeleportCommand` into another level: `Entity.teleportCrossDimension`.
+        let nether_id = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Nether);
         assert!(
             game.teleport_vehicle_across(
                 lp, source_root,
-                sunrise_gameplay_common::game::Dim::Nether,
+                nether_id,
                 [1.5, 200.0, 1.5],
                 None,
                 false,

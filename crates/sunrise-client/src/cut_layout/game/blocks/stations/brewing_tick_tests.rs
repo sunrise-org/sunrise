@@ -165,10 +165,10 @@ fn a_world_pack_provider_sets_the_brew_time() {
     )
     .unwrap();
     game.with_turn(|game, lp| {
-        game.server.world_root = dir.clone();
+        game.server.session.install_fixture_root(dir.clone());
         let root = game.options.resources.clone();
         let stack = sunrise_gameplay::game::functions::pack_stack(
-            &game.server.world_root,
+            &game.server.session.fixture_root_path(),
             &root,
             &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
             &Default::default(),

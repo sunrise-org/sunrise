@@ -18,9 +18,11 @@ mod tests {
         mod_platform::testing::with_mods(Vec::new().into(), || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.server.world_root = dir.path().to_path_buf();
+                    game.server
+                        .session
+                        .install_fixture_root(dir.path().to_path_buf());
                     lp.lv.save.0 = Arc::new(SaveDir::new(
-                        game.server.world_root.clone(),
+                        game.server.session.fixture_root_path().clone(),
                         LevelShape::OVERWORLD,
                         Some(Default::default()),
                     ));

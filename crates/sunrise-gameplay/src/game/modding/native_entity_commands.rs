@@ -91,6 +91,7 @@ impl crate::game::ServerGame<'_> {
                     return (false, Vec::new());
                 };
                 // `CommandSource.NULL`: no feedback, no failure, no operator told.
+                let here = self.installed_level_id(lp);
                 let source = execute::Source {
                     entity: Some(target),
                     pos,
@@ -98,11 +99,11 @@ impl crate::game::ServerGame<'_> {
                     eyes: false,
                     silent: true,
                     store: None,
-                    dimension: lp.common.lv.dim(),
-                    origin_dimension: lp.common.lv.dim(),
+                    level: here,
+                    origin: here,
                     origin_player: false,
                     native_output: None,
-                    level: None,
+                    teleport_level: None,
                     block: None,
                     cart: None,
                 };

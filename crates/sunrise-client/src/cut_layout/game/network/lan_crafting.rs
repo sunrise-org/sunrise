@@ -689,7 +689,7 @@ mod empty_ingredient_placement_tests {
                             .to_string(),
                         )
                         .unwrap();
-                        game.server.world_root = dir.clone();
+                        game.server.session.install_fixture_root(dir.clone());
                         let resources = game.options.resources.clone();
                         let stack = sunrise_gameplay::game::functions::pack_stack(
                             &dir,

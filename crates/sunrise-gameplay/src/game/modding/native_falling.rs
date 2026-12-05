@@ -496,7 +496,10 @@ mod tests {
 
                 super::super::native_guest_turn_tests::with_guests(|game| {
                     game.with_turn(|game, lp| {
-                        game.server.world_root = lp.lv.save.0.root.clone();
+                        game.server
+                            .session
+                            .0
+                            .install_fixture_root(&lp.lv.save.0.root);
                         game.set_root_dim(lp, Dim::Nether).unwrap();
                         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
@@ -997,7 +1000,10 @@ mod tests {
                 super::super::native_entity_refs::tests::with_game(|game| {
                     game.with_turn(|game, lp| {
                         mod_platform::testing::with_mods(mods, || {
-                            game.server.world_root = lp.lv.save.0.root.clone();
+                            game.server
+                                .session
+                                .0
+                                .install_fixture_root(&lp.lv.save.0.root);
                             let home = lp.common.lv.dim();
                             let level = game.level(lp, home.id()).unwrap();
                             let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
@@ -1090,7 +1096,10 @@ mod tests {
                 super::super::native_entity_refs::tests::with_game(|game| {
                     game.with_turn(|game, lp| {
                         mod_platform::testing::with_mods(mods, || {
-                            game.server.world_root = lp.lv.save.0.root.clone();
+                            game.server
+                                .session
+                                .0
+                                .install_fixture_root(&lp.lv.save.0.root);
                             let at = [1000.5, 70.0, 0.5];
                             let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                             let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
@@ -1126,7 +1135,7 @@ mod tests {
                 super::super::native_entity_refs::tests::with_game(|game| {
                     game.with_turn(|game, lp| {
                         let root = tempfile::tempdir().unwrap();
-                        game.server.world_root = root.path().to_path_buf();
+                        game.server.session.0.install_fixture_root(root.path());
                         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let sand = (&game.at_ref(lp) as &dyn mod_api::Host)
                             .block_state_id("minecraft:sand")

@@ -37,7 +37,9 @@ fn snapshot(
 fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            game.server.world_root = lp.lv.save.0.root.clone();
+            game.server
+                .session
+                .install_fixture_root(lp.lv.save.0.root.clone());
             game.options.dedicated = Some(Vec::new());
             game.native_level_opened(lp, Dim::Overworld);
             let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
@@ -51,7 +53,7 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
                 record.body_view(),
                 record.progress_view(),
                 record.mode_view(),
-                &game.server.world_root,
+                &game.server.session.fixture_root_path(),
                 &Default::default(),
             );
             guests.update_all(|g| g.placed = false);
@@ -237,16 +239,16 @@ fn queued_level_teleport_moves_the_player_row_and_later_writes_stay_in_the_desti
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             VALUE.set(host, Holder::Player(12), 21).unwrap();
             let before = snapshot(game, Dim::Overworld);
-            game.server.level_teleports.push(
-                sunrise_gameplay::game::server_travel::LevelTeleport {
-                    conn: 12,
-                    dim: Dim::Nether,
-                    at: [8.5, 70.0, 8.5],
-                    rotation: None,
-                    motion: sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
-                    vehicle: None,
-                },
+            let tp = game.test_level_teleport(
+                lp,
+                12,
+                Dim::Nether,
+                [8.5, 70.0, 8.5],
+                None,
+                sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
+                None,
             );
+            game.server.level_teleports.push(tp);
             game.run_level_teleports(lp);
             assert!(snapshot(game, Dim::Overworld).is_empty());
             let nether = snapshot(game, Dim::Nether);

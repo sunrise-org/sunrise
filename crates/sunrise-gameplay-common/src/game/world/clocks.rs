@@ -1,102 +1,77 @@
 //! World clocks shared by server and client.
-use sunrise_gameplay_common::world_clock::{END_CLOCK, OVERWORLD_CLOCK, WorldClock};
+use std::sync::Arc;
+use sunrise_gameplay_common::world_clock::WorldClock;
+pub use sunrise_world::clock_layout::{ClockId, ClockLayout, ClockValues, ClockValuesMismatch};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ClockId(u32);
+/// The Overworld's total in a world that has never saved one.
+const FRESH_OVERWORLD_TOTAL: i64 = 1000;
 
-impl ClockId {
-    pub const OVERWORLD: ClockId = ClockId(0);
-    pub const END: ClockId = ClockId(1);
-    /// Sentinel for a level whose dimension type declares no default clock.
-    pub const NONE: ClockId = ClockId(u32::MAX);
+/// A clock the layout does not name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnknownClock;
 
-    #[inline(always)]
-    fn index(self) -> usize {
-        self.0 as usize
+impl std::fmt::Display for UnknownClock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("unknown world clock")
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ClockSlot {
-    name: Box<str>,
-    total: i64,
-    clock: WorldClock,
-}
+impl std::error::Error for UnknownClock {}
 
-/// `ServerClockManager`: every clock the world has met, by stable id; no clock is "active".
+/// A `world_clocks.dat` entry the layout does not name, kept verbatim so a save writes it back unchanged.
+#[derive(Clone, Debug)]
+pub struct SavedClock(pub sunrise_core::nbt::Tag);
+
+/// `ServerClockManager`: one total and state per clock of a frozen layout; no clock is "active".
 #[derive(Clone, Debug)]
 pub struct WorldClocks {
-    slots: Vec<ClockSlot>,
-    by_name: Vec<(Box<str>, ClockId)>,
+    layout: Arc<ClockLayout>,
+    totals: Vec<i64>,
+    states: Vec<WorldClock>,
     epoch: u64,
-    layout: u64,
+    changes: u64,
+    unknown_saved: Vec<(Box<str>, SavedClock)>,
 }
 
 impl Default for WorldClocks {
     fn default() -> Self {
-        let overworld: Box<str> = Box::from(OVERWORLD_CLOCK);
-        let end: Box<str> = Box::from(END_CLOCK);
-        let clocks = Self {
-            slots: vec![
-                ClockSlot {
-                    name: overworld.clone(),
-                    total: 1000,
-                    clock: WorldClock::default(),
-                },
-                ClockSlot {
-                    name: end.clone(),
-                    total: 0,
-                    clock: WorldClock::default(),
-                },
-            ],
-            by_name: vec![(overworld, ClockId::OVERWORLD), (end, ClockId::END)],
-            epoch: 0,
-            layout: 0,
-        };
-        clocks.debug_assert_invariants();
-        clocks
+        Self::new(ClockLayout::builtin())
     }
 }
 
 impl WorldClocks {
+    pub fn new(layout: Arc<ClockLayout>) -> Self {
+        let mut totals = vec![0; layout.len()];
+        totals[ClockId::OVERWORLD.index()] = FRESH_OVERWORLD_TOTAL;
+        let states = vec![WorldClock::default(); layout.len()];
+        Self {
+            layout,
+            totals,
+            states,
+            epoch: 0,
+            changes: 0,
+            unknown_saved: Vec::new(),
+        }
+    }
+
     fn debug_assert_invariants(&self) {
-        debug_assert!(self.slots.len() >= 2);
-        debug_assert_eq!(
-            self.slots[ClockId::OVERWORLD.index()].name.as_ref(),
-            OVERWORLD_CLOCK
-        );
-        debug_assert_eq!(self.slots[ClockId::END.index()].name.as_ref(), END_CLOCK);
-        debug_assert_eq!(self.by_name.len(), self.slots.len());
-        debug_assert!(self.by_name.windows(2).all(|w| w[0].0 < w[1].0));
-        debug_assert!(self.by_name.iter().all(|(name, id)| {
-            self.slots
-                .get(id.index())
-                .is_some_and(|slot| slot.name == *name)
-        }));
+        debug_assert_eq!(self.totals.len(), self.layout.len());
+        debug_assert_eq!(self.states.len(), self.layout.len());
     }
 
     #[inline]
     pub fn resolve(&self, name: &str) -> Option<ClockId> {
-        if name == OVERWORLD_CLOCK {
-            return Some(ClockId::OVERWORLD);
-        }
-        if name == END_CLOCK {
-            return Some(ClockId::END);
-        }
-        self.by_name
-            .binary_search_by(|(n, _)| n.as_ref().cmp(name))
-            .ok()
-            .map(|i| self.by_name[i].1)
+        self.layout.resolve(name)
     }
 
     #[inline]
     pub fn name(&self, id: ClockId) -> &str {
-        &self.slots[id.index()].name
+        self.layout.name(id)
     }
 
     #[inline(always)]
     pub fn total(&self, id: ClockId) -> i64 {
-        self.slots.get(id.index()).map_or(0, |slot| slot.total)
+        self.totals.get(id.index()).map_or(0, |total| *total)
     }
 
     #[inline]
@@ -106,81 +81,45 @@ impl WorldClocks {
 
     /// `setTotalTicks`/`addTicks` total write; callers reset `state_mut(id).partial` for `time set` only.
     pub fn set_total(&mut self, id: ClockId, total: i64) {
-        let Some(slot) = self.slots.get_mut(id.index()) else {
+        let Some(slot) = self.totals.get_mut(id.index()) else {
             return;
         };
-        slot.total = total;
+        *slot = total;
         self.epoch = self.epoch.wrapping_add(1);
+        self.changes = self.changes.wrapping_add(1);
         self.debug_assert_invariants();
     }
 
     #[inline]
     pub fn state(&self, id: ClockId) -> &WorldClock {
-        &self.slots[id.index()].clock
+        &self.states[id.index()]
     }
 
     pub fn state_mut(&mut self, id: ClockId) -> &mut WorldClock {
         self.epoch = self.epoch.wrapping_add(1);
-        self.debug_assert_invariants();
-        &mut self.slots[id.index()].clock
+        self.changes = self.changes.wrapping_add(1);
+        &mut self.states[id.index()]
     }
 
-    fn ensure_one(&mut self, name: &str) -> ClockId {
-        if name == OVERWORLD_CLOCK {
-            return ClockId::OVERWORLD;
-        }
-        if name == END_CLOCK {
-            return ClockId::END;
-        }
-        match self.by_name.binary_search_by(|(n, _)| n.as_ref().cmp(name)) {
-            Ok(i) => self.by_name[i].1,
-            Err(pos) => {
-                let id = ClockId(u32::try_from(self.slots.len()).expect("world clock id overflow"));
-                let owned: Box<str> = Box::from(name);
-                self.slots.push(ClockSlot {
-                    name: owned.clone(),
-                    total: 0,
-                    clock: WorldClock::default(),
-                });
-                self.by_name.insert(pos, (owned, id));
-                self.epoch = self.epoch.wrapping_add(1);
-                self.layout = self.layout.wrapping_add(1);
-                id
-            }
+    /// The level's clock for a dimension type's `default_clock` (None -> OVERWORLD); a name the layout lacks is refused.
+    pub fn clock_for(&self, default: Option<&str>) -> Result<ClockId, UnknownClock> {
+        match default {
+            Some(name) if !name.is_empty() => self.resolve(name).ok_or(UnknownClock),
+            _ => Ok(ClockId::OVERWORLD),
         }
     }
 
-    /// Appends a default slot (total 0) for each unknown name; never reorders or removes.
-    pub fn ensure<'n>(&mut self, names: impl IntoIterator<Item = &'n str>) {
-        for name in names {
-            if !name.is_empty() {
-                self.ensure_one(name);
-            }
-        }
-        self.debug_assert_invariants();
-    }
-
-    /// The level's clock for a dimension type's `default_clock` (None -> OVERWORLD), appending it if unknown.
-    pub fn clock_for(&mut self, default_clock: Option<&str>) -> ClockId {
-        let id = match default_clock {
-            Some(name) if !name.is_empty() => self.ensure_one(name),
-            _ => ClockId::OVERWORLD,
-        };
-        self.debug_assert_invariants();
-        id
-    }
-
-    /// `ServerClockManager.tick`: every unpaused slot advances by its rate.
+    /// `ServerClockManager.tick`: every unpaused clock advances by its rate; allocates nothing.
     pub fn advance(&mut self) {
         let mut changed = false;
-        for slot in &mut self.slots {
-            if slot.clock.paused {
+        for (total, state) in self.totals.iter_mut().zip(&mut self.states) {
+            if state.paused {
                 continue;
             }
-            slot.clock.partial += slot.clock.rate;
-            let whole = slot.clock.partial.floor();
-            slot.clock.partial -= whole;
-            slot.total += whole as i64;
+            state.partial += state.rate;
+            let whole = state.partial.floor();
+            state.partial -= whole;
+            *total += whole as i64;
             changed = true;
         }
         if changed {
@@ -189,55 +128,60 @@ impl WorldClocks {
         self.debug_assert_invariants();
     }
 
-    /// Name order (`by_name`), for save and hub sync.
-    pub fn iter(&self) -> impl Iterator<Item = (ClockId, &str, i64, &WorldClock)> + '_ {
-        self.by_name.iter().map(|(_, id)| {
-            let slot = &self.slots[id.index()];
-            (*id, slot.name.as_ref(), slot.total, &slot.clock)
+    /// Layout order, for save and hub sync.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (ClockId, &str, i64, &WorldClock)> + '_ {
+        self.layout.ids().map(|id| {
+            (
+                id,
+                self.layout.name(id),
+                self.totals[id.index()],
+                &self.states[id.index()],
+            )
         })
     }
 
+    /// Bumped by every write, `advance` included.
     #[inline]
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
 
+    /// Bumped by `set_total` and `state_mut` only: the modifications a client must be told of.
     #[inline]
-    pub fn layout(&self) -> u64 {
-        self.layout
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
-    /// Every clock's total by name: one map per call, as `loot_clock_ticks` builds today.
-    pub fn to_map(&self) -> std::collections::BTreeMap<String, i64> {
-        self.slots
-            .iter()
-            .map(|slot| (slot.name.as_ref().to_owned(), slot.total))
-            .collect()
+    #[inline]
+    pub fn layout(&self) -> &Arc<ClockLayout> {
+        &self.layout
+    }
+
+    #[inline]
+    pub fn layout_id(&self) -> u64 {
+        self.layout.id()
+    }
+
+    /// Keeps a saved clock the layout does not name, to be written back unchanged.
+    pub fn keep_unknown_saved(&mut self, name: Box<str>, saved: SavedClock) {
+        self.unknown_saved.push((name, saved));
+    }
+
+    pub fn unknown_saved(&self) -> &[(Box<str>, SavedClock)] {
+        &self.unknown_saved
     }
 
     /// The canonical totals a loot roll reads (I-CLK.1), one per layout clock; never the wire snapshot.
-    pub fn loot_values(&self) -> sunrise_world::clock_layout::ClockValues {
-        use sunrise_world::clock_layout::{ClockLayout, ClockValues};
-        let layout = ClockLayout::new(self.slots.iter().skip(2).map(|slot| slot.name.clone()));
-        let mut totals = vec![0; layout.len()];
-        for slot in &self.slots {
-            if let Some(id) = layout.resolve(&slot.name) {
-                totals[id.index()] = slot.total;
-            }
-        }
-        ClockValues::new(layout, totals.into()).expect("one total per layout clock")
+    pub fn loot_values(&self) -> ClockValues {
+        ClockValues::new(Arc::clone(&self.layout), Arc::from(self.totals.as_slice()))
+            .expect("one total per layout clock")
     }
 
-    /// World-open load: default states for every slot, custom totals 0, OVERWORLD/END totals kept, ids kept.
-    pub fn reset_states_for_load(&mut self) {
-        for (idx, slot) in self.slots.iter_mut().enumerate() {
-            slot.clock = WorldClock::default();
-            if idx >= 2 {
-                slot.total = 0;
-            }
-        }
-        self.epoch = self.epoch.wrapping_add(1);
-        self.debug_assert_invariants();
+    /// Legacy loot-clock map kept only until W3-LOOT retires `loot_clock_ticks`.
+    pub fn to_map(&self) -> std::collections::BTreeMap<String, i64> {
+        self.iter()
+            .map(|(_, name, total, _)| (name.to_owned(), total))
+            .collect()
     }
 }
 
@@ -252,22 +196,34 @@ impl crate::game::CommonGame<'_> {
         self.ui.clocks.set_total(lv.clock(), total);
     }
 
-    /// Ensures slots for registry clocks, mod clock declarations, and loaded dimension defaults.
-    pub fn ensure_known_clocks(&mut self) {
-        let mod_clocks = mod_api::__private::world_clock_declarations();
-        let dim_clocks: Vec<&'static str> = crate::game::Dim::all()
-            .into_iter()
-            .filter_map(|dim| self.dimension_type_of(dim).default_clock.as_deref())
-            .collect();
-        let reg_clocks = &self.ui.registries.clocks;
-        self.ui.clocks.ensure(
-            reg_clocks
-                .iter()
-                .map(String::as_str)
-                .chain(mod_clocks.iter().map(String::as_str))
-                .chain(dim_clocks),
-        );
+    // Stage B2 deletes this no-op with its call in `game.rs` construction.
+    pub fn ensure_known_clocks(&mut self) {}
+
+    /// A world's frozen layout: builtin, `registry`'s admitted clocks, mod declarations and every dimension's default clock.
+    pub fn frozen_clock_layout(
+        &self,
+        registry: impl IntoIterator<Item = Box<str>>,
+    ) -> Arc<ClockLayout> {
+        let declared = mod_api::__private::world_clock_declarations();
+        let defaults = crate::game::Dim::all().into_iter().filter_map(|dim| {
+            self.dimension_type_of(dim)
+                .default_clock
+                .as_deref()
+                .map(Box::<str>::from)
+        });
+        ClockLayout::new(
+            registry
+                .into_iter()
+                .chain(declared.into_iter().map(String::into_boxed_str))
+                .chain(defaults)
+                .filter(|name| !name.is_empty()),
+        )
     }
+}
+
+/// Whether two layouts name the same clocks in the same order.
+pub fn same_clock_names(a: &ClockLayout, b: &ClockLayout) -> bool {
+    a.len() == b.len() && a.ids().all(|id| a.name(id) == b.name(id))
 }
 
 pub trait ClocksGameExt1<'__sg>: crate::game::SideGame<'__sg> {
@@ -282,6 +238,11 @@ use crate::game::side_ops::presentation::PresentationSideGameExt as _;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sunrise_gameplay_common::world_clock::{END_CLOCK, OVERWORLD_CLOCK};
+
+    fn demo(names: &[&str]) -> WorldClocks {
+        WorldClocks::new(ClockLayout::new(names.iter().map(|n| Box::<str>::from(*n))))
+    }
 
     #[test]
     fn default_has_builtin_slots_and_totals() {
@@ -298,35 +259,46 @@ mod tests {
     }
 
     #[test]
-    fn ensure_and_clock_for_preserve_stable_ids_and_sorted_iter() {
-        let mut clocks = WorldClocks::default();
-        let layout0 = clocks.layout();
-        let zeta = clocks.clock_for(Some("demo:zeta"));
-        let alpha = clocks.clock_for(Some("demo:alpha"));
-        assert_eq!(clocks.clock_for(None), ClockId::OVERWORLD);
-        assert_eq!(clocks.clock_for(Some(END_CLOCK)), ClockId::END);
-        assert_eq!(clocks.layout(), layout0 + 2);
-        clocks.ensure(["demo:alpha", "demo:zeta", OVERWORLD_CLOCK, "demo:mid"]);
-        assert_eq!(clocks.layout(), layout0 + 3);
-        assert_eq!(clocks.resolve("demo:zeta"), Some(zeta));
-        assert_eq!(clocks.resolve("demo:alpha"), Some(alpha));
+    fn clock_for_resolves_a_frozen_layout_and_refuses_unknown_names() {
+        let clocks = demo(&["demo:zeta", "demo:alpha", OVERWORLD_CLOCK]);
+        let layout = clocks.layout().id();
+        assert_eq!(clocks.clock_for(None), Ok(ClockId::OVERWORLD));
+        assert_eq!(clocks.clock_for(Some(END_CLOCK)), Ok(ClockId::END));
+        assert!(clocks.clock_for(Some("demo:alpha")).is_ok());
+        assert_eq!(clocks.clock_for(Some("demo:mid")), Err(UnknownClock));
+        assert_eq!(clocks.layout_id(), layout);
         let names: Vec<&str> = clocks.iter().map(|(_, name, _, _)| name).collect();
         assert_eq!(
             names,
-            vec![
-                "demo:alpha",
-                "demo:mid",
-                "demo:zeta",
-                OVERWORLD_CLOCK,
-                END_CLOCK,
-            ]
+            vec![OVERWORLD_CLOCK, END_CLOCK, "demo:alpha", "demo:zeta"]
         );
     }
 
     #[test]
-    fn advance_ticks_unpaused_slots_and_skips_paused() {
+    fn loot_values_share_the_layout_and_read_canonical_totals() {
+        let mut clocks = demo(&["demo:moon"]);
+        let moon = clocks.resolve("demo:moon").unwrap();
+        clocks.set_total(moon, 77);
+        let values = clocks.loot_values();
+        assert_eq!(values.total_by_name("demo:moon"), Some(77));
+        assert_eq!(values.total_by_name(OVERWORLD_CLOCK), Some(1000));
+        assert_eq!(clocks.loot_values().total(moon), Some(77));
+    }
+
+    #[test]
+    fn only_modifications_count_as_changes() {
         let mut clocks = WorldClocks::default();
-        let custom = clocks.clock_for(Some("demo:half"));
+        clocks.advance();
+        assert_eq!(clocks.changes(), 0);
+        clocks.set_total(ClockId::END, 5);
+        clocks.state_mut(ClockId::END).paused = true;
+        assert_eq!(clocks.changes(), 2);
+    }
+
+    #[test]
+    fn advance_ticks_unpaused_slots_and_skips_paused() {
+        let mut clocks = demo(&["demo:half"]);
+        let custom = clocks.resolve("demo:half").unwrap();
         clocks.state_mut(custom).rate = 0.5;
         clocks.state_mut(ClockId::END).paused = true;
         clocks.advance();
@@ -339,27 +311,5 @@ mod tests {
         assert_eq!(clocks.total(ClockId::END), 0);
         assert_eq!(clocks.total(custom), 1);
         assert_eq!(clocks.state(custom).partial.to_bits(), 0.0_f32.to_bits());
-    }
-
-    #[test]
-    fn reset_states_for_load_keeps_builtin_totals_and_ids() {
-        let mut clocks = WorldClocks::default();
-        let custom = clocks.clock_for(Some("demo:moon"));
-        clocks.set_total(ClockId::OVERWORLD, 4200);
-        clocks.set_total(ClockId::END, 777);
-        clocks.set_total(custom, 99);
-        clocks.state_mut(ClockId::OVERWORLD).paused = true;
-        clocks.state_mut(custom).rate = 2.0;
-        clocks.reset_states_for_load();
-        assert_eq!(clocks.resolve("demo:moon"), Some(custom));
-        assert_eq!(clocks.total(ClockId::OVERWORLD), 4200);
-        assert_eq!(clocks.total(ClockId::END), 777);
-        assert_eq!(clocks.total(custom), 0);
-        assert!(!clocks.state(ClockId::OVERWORLD).paused);
-        assert_eq!(clocks.state(custom).rate.to_bits(), 1.0_f32.to_bits());
-        let map = clocks.to_map();
-        assert_eq!(map.get(OVERWORLD_CLOCK), Some(&4200));
-        assert_eq!(map.get(END_CLOCK), Some(&777));
-        assert_eq!(map.get("demo:moon"), Some(&0));
     }
 }

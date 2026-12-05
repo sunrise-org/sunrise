@@ -25,8 +25,6 @@ pub struct View {
     pub dirty: bool,
     /// The weather last sent: raining, rain level, thunder level.
     pub weather: (bool, f32, f32),
-    /// The clocks last sent (`send::Clock`), so that a jump or a new rate reaches the client.
-    pub(super) clock: super::send::Clock,
     /// The areas' centres and radii, in chunks, as of the last requeue: where the view's client
     /// tracks the level's entities from.
     pub sources: Vec<((i32, i32), i32)>,
@@ -43,7 +41,6 @@ impl View {
             linger: Default::default(),
             dirty: true,
             weather: (false, 0.0, 0.0),
-            clock: Default::default(),
             sources: Vec::new(),
             tracker: Tracker::default(),
         }

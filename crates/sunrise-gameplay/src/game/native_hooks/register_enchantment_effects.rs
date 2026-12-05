@@ -222,7 +222,7 @@ mod tests {
                 crate::game::native_entity_refs::tests::with_game(|game| {
                     game.with_turn(|game, lp| {
                         let root = tempfile::tempdir().unwrap();
-                        game.server.world_root = root.path().to_owned();
+                        game.server.session.0.install_fixture_root(root.path());
                         game.set_root_dim(lp, Dim::Overworld).unwrap();
                         // A mod reaches an entity only in an accessible section.
                         lp.common
@@ -492,7 +492,7 @@ mod tests {
                             serde_json::to_vec(&equipment).unwrap(),
                         )
                         .unwrap();
-                        game.server.world_root = root.clone();
+                        game.server.session.0.install_fixture_root(&root);
                         let stack = game.reload_datapacks(lp, false, &[]).unwrap();
                         let resources = game.options.resources.clone();
                         game.server.world_tables.0 = game

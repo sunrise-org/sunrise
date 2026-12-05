@@ -152,7 +152,7 @@ fn item_lifetime_edit_in_the_item_tick_still_lands() {
         let _ = std::fs::remove_dir_all(&root);
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 game.set_root_dim(lp, Dim::Overworld).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 lp.common
@@ -266,7 +266,7 @@ pub(crate) fn with_two_pigs(test: impl FnOnce(&mut sunrise_gameplay::game::Serve
     let _ = std::fs::remove_dir_all(&root);
     with_game(|game| {
         game.with_turn(|game, lp| {
-            game.server.world_root = root.clone();
+            game.server.session.install_fixture_root(root.clone());
             game.set_root_dim(lp, Dim::Overworld).unwrap();
             game.options.dedicated = Some(Vec::new());
             lp.common

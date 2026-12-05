@@ -90,8 +90,11 @@ mod tests {
     fn weather_uses_the_selected_levels_rng_and_preserves_its_chunk_memo() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let nether = game.ensure_level_open(lp, Dim::Nether).unwrap();
-                game.run_in_level(lp, nether, |game, lp| {
+                let nether = game.test_admit(
+                    lp,
+                    crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
+                );
+                game.run_in_level_exact(lp, nether, |game, lp| {
                     assert!(game.common.ui.rules.set_string("advance_weather", "true"));
                     lp.common.lv.world.shape = LevelShape::OVERWORLD;
                     game.common.level_data.weather = WeatherParams {
@@ -203,8 +206,11 @@ mod tests {
     fn parked_weather_respects_its_shape_and_fades_with_the_cycle_disabled() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let nether = game.ensure_level_open(lp, Dim::Nether).unwrap();
-                game.run_in_level(lp, nether, |game, lp| {
+                let nether = game.test_admit(
+                    lp,
+                    crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
+                );
+                game.run_in_level_exact(lp, nether, |game, lp| {
                     assert!(game.common.ui.rules.set_string("advance_weather", "true"));
                     lp.common.lv.world.shape = LevelShape::OVERWORLD;
                     game.common.level_data.weather = WeatherParams {

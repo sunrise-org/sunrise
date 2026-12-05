@@ -95,7 +95,7 @@ pub(crate) mod lectern_books_tag_tests {
         )
         .unwrap();
         game.with_turn(|game, lp| {
-            game.server.world_root = dir;
+            game.server.session.install_fixture_root(dir);
             let stack = game.reload_datapacks(lp, false, &[]).unwrap();
             let root = game.options.resources.clone();
             game.server.world_tables.0 = game

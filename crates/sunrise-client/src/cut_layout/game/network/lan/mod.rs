@@ -270,7 +270,9 @@ pub(crate) mod world_spawn_join_tests {
     fn a_returning_player_from_a_missing_level_joins_in_the_world_spawn_level() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = lp.lv.save.0.root.clone();
+                game.server
+                    .session
+                    .install_fixture_root(lp.lv.save.0.root.clone());
                 game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
@@ -297,7 +299,7 @@ pub(crate) mod world_spawn_join_tests {
                     body,
                     progress,
                     mode,
-                    &game.server.world_root,
+                    &game.server.session.fixture_root_path(),
                     &Default::default(),
                 );
                 guests.update(0, |g| g.placed = false);

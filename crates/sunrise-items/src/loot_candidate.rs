@@ -17,7 +17,7 @@ use sunrise_world::loot::{
 /// Intermediate signed count/damage, map/exploration flags, and ordered component
 /// edits stay live across consecutive custom functions and global loot modifiers.
 #[derive(Clone, Debug)]
-pub(crate) struct LootCandidate {
+pub struct LootCandidate {
     stack: ItemStack,
     count: i32,
     damage: i32,
@@ -150,27 +150,37 @@ impl LootCandidate {
         crate::bundle::max_stack(items, &self.stack) as i32
     }
 
+    /// `max_stack` for a shared borrow: pending removal markers resolve on a copy.
+    pub(crate) fn max_stack_view(&self, items: &Items) -> i32 {
+        if self.removals.is_empty() && !self.component_edited {
+            return crate::bundle::max_stack(items, &self.stack) as i32;
+        }
+        self.clone().max_stack(items)
+    }
+
+    /// `ItemStack.split(at)`: the head takes `at`, the tail keeps the rest.
+    pub(crate) fn split_at(mut self, at: i32) -> (Self, Self) {
+        let mut head = self.clone();
+        head.count = at;
+        head.stack.count = at.max(0) as u32;
+        self.count = self.count.saturating_sub(at);
+        self.stack.count = self.count.max(0) as u32;
+        (head, self)
+    }
+
     pub(crate) fn split_into(mut self, items: &Items, out: &mut Vec<Self>) {
         if self.count <= 1 || self.is_dynamic_marker() {
             out.push(self);
             return;
         }
         let max = self.max_stack(items).max(1);
-        if self.count <= max {
-            out.push(self);
-            return;
+        let mut rest = self;
+        while rest.count > max {
+            let (head, tail) = rest.split_at(max);
+            out.push(head);
+            rest = tail;
         }
-        let mut remaining = self.count;
-        while remaining > max {
-            let mut part = self.clone();
-            part.count = max;
-            part.stack.count = max as u32;
-            out.push(part);
-            remaining -= max;
-        }
-        self.count = remaining;
-        self.stack.count = remaining as u32;
-        out.push(self);
+        out.push(rest);
     }
 
     pub(crate) fn into_item_stack(self, items: &Items) -> ItemStack {

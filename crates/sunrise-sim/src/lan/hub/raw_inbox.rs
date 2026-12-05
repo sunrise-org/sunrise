@@ -2,7 +2,8 @@
 use super::{levels::HubLevelId, *};
 
 pub(super) struct PacketDrain {
-    pub(super) conns: Vec<u32>,
+    // Each connection with the incarnation it had when the pass began: a reused number is skipped.
+    pub(super) conns: Vec<(u32, crate::lan::track::ConnIncarnation)>,
     pub(super) next: usize,
     pub(super) started: bool,
     // Ordinary action deferral survives raw yields until this guest turn ends.
@@ -34,7 +35,7 @@ impl Hub {
                 .guests
                 .iter()
                 .filter(|g| self.drains_in(level, g))
-                .map(|g| g.conn)
+                .map(|g| (g.conn, g.incarnation()))
                 .collect(),
             next: 0,
             started: false,
@@ -45,10 +46,11 @@ impl Hub {
             // A travelling spectator's turn ended and the original level is back.
             pass.spectator_source = None;
         }
-        while let Some(&conn) = pass.conns.get(pass.next) {
+        while let Some(&(conn, incarnation)) = pass.conns.get(pass.next) {
             // A game turn may close the physical endpoint before its Left event
             // reaches the next frozen poll. Do not apply input in that incarnation.
             if let Some(i) = self.guests.connection_index(conn)
+                && self.guests[i].incarnation() == incarnation
                 && !self.discard_closed_input(i)
                 && self.drains_in(level, &self.guests[i])
             {
@@ -96,7 +98,8 @@ impl Hub {
         let pass = self.packet_drain.as_ref()?;
         let source = pass.spectator_source.as_deref()?;
         if pass.started
-            && let Some(guest) = self.guest(pass.conns[pass.next])
+            && let Some(&(conn, incarnation)) = pass.conns.get(pass.next)
+            && let Some(guest) = self.guest_exact(conn, incarnation)
         {
             return Some(&guest.dimension);
         }

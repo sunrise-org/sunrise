@@ -29,6 +29,7 @@ use sunrise_game_data::{
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_sim::lan::PlayerKey;
 use sunrise_world::registry::BlockStateId;
 
 #[path = "compute_server.rs"]
@@ -88,6 +89,21 @@ pub(in crate::game) mod text_commands;
 #[path = "world_cmds_server.rs"]
 pub mod world_cmds;
 
+/// One resolved `/give` delivery: its target, UUID, record and exact level.
+struct GiveStep {
+    target: Target,
+    uuid: Option<[i32; 4]>,
+    key: PlayerKey,
+    level: LevelId,
+}
+
+/// What `/give` delivered: each completed target in selector order, and the one that faulted.
+#[derive(Default)]
+struct GiveOutcome {
+    completed: Vec<(PlayerKey, LevelId)>,
+    faulted: Option<PlayerKey>,
+}
+
 impl crate::game::ServerGame<'_> {
     /// `CommandSource.acceptsSuccess`: a player's source takes success feedback while
     /// `send_command_feedback` is on; the server console's and an RCON client's always do.
@@ -101,7 +117,7 @@ impl crate::game::ServerGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::SEND_COMMAND_FEEDBACK)
     }
     /// `CommandSourceStack.getDisplayName` for the admin line: the executing
-    /// entity's name, read where `execute in` put the command (`source.dimension`,
+    /// entity's name, read where `execute in` put the command (`source.level`,
     /// in place); a command-block minecart executing as itself, and a command
     /// block's own name, in the origin's level; the server's for the console.
     pub(in crate::game::server_side) fn admin_display_name(
@@ -125,7 +141,7 @@ impl crate::game::ServerGame<'_> {
             _ => self
                 .in_origin_level(lp, |g, lp| g.source_display_name(lp))
                 .unwrap_or_else(|why| {
-                    log::debug!("origin name dropped, the origin level cannot be entered: {why}");
+                    log::warn!("origin name dropped, the origin level cannot be entered: {why}");
                     self.server_name()
                 }),
         }
@@ -304,7 +320,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .as_ref()
-            .map_or(lp.common.lv.dim(), |s| s.dimension);
+            .map_or(lp.common.lv.dim(), |s| s.dim());
         // The coordinates, from the command's own source, before any level moves.
         let position = |name: &str| -> R<[i32; 3]> {
             let c = self
@@ -560,7 +576,7 @@ impl crate::game::ServerGame<'_> {
         }
         // An air stack is empty: nothing is given (but the message still is).
         let empty = id == "minecraft:air";
-        // Every target's level must be enterable before anything is given.
+        // Every target and its exact loaded level resolve before anything is given.
         let mut plan = Vec::new();
         for &t in targets.iter().filter(|_| !empty) {
             // The player's UUID, which an item they could not hold is set to.
@@ -576,64 +592,90 @@ impl crate::game::ServerGame<'_> {
             };
             // An acting player in another level than the command's (`execute in`) gets
             // what does not fit dropped, and the trigger's rewards, in their own.
-            let theirs = conn
-                .and_then(|conn| self.command_guest(conn))
-                .map(|guest| Dim::from_id_unchecked(&guest.dimension));
-            if let Some(dim) = theirs
-                && LevelId::loaded(lp, self, dim).is_none()
-            {
+            let dim = self.target_level(lp, t);
+            let Some(level) = LevelId::loaded(lp, self, dim) else {
+                return Err(err("argument.dimension.invalid", &[&dim.id()]));
+            };
+            let key = match t {
+                Target::Guest(conn) => self.record_of_conn(conn).map(|(key, _)| key),
+                _ => Some(self.server.players.actor().unwrap_or(PlayerKey::CONSOLE)),
+            };
+            let Some(key) = key else {
                 return Err(err("command.failed", &[]));
-            }
-            plan.push((t, uuid));
-        }
-        for (t, uuid) in plan {
-            self.for_player(lp, t, |g, lp| {
-                let theirs = match t {
-                    Target::Guest(conn) => Some(conn),
-                    _ => g.server.players.actor_conn(),
-                }
-                .and_then(|conn| g.command_guest(conn))
-                .map(|guest| Dim::from_id_unchecked(&guest.dimension));
-                let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
-                    let mut remaining = count;
-                    while remaining > 0 {
-                        let size = remaining.min(max_stack);
-                        remaining -= size;
-                        let rest = g.give_acting_stack(
-                            lp,
-                            ItemStack {
-                                count: size as u32,
-                                ..prototype.clone()
-                            },
-                            uuid,
-                        );
-                        debug_assert!(rest.is_none(), "the player's own level is in place");
-                    }
-                    // containerMenu.broadcastChanges: InventoryChangeTrigger
-                    // (and its announcement) comes before the command's message.
-                    if lp.common.pl.player.is_some() {
-                        g.check_inventory_trigger(lp);
-                    }
-                };
-                let Some(dim) = theirs else {
-                    return body(g, lp);
-                };
-                let ran = LevelId::loaded(lp, g, dim)
-                    .ok_or(NotEntered::Stale)
-                    .and_then(|id| g.run_in_level(lp, id, body));
-                if let Err(why) = ran {
-                    log::error!("/give skipped a target, its level cannot be entered: {why}");
-                }
+            };
+            plan.push(GiveStep {
+                target: t,
+                uuid,
+                key,
+                level,
             });
         }
+        let mut outcome = GiveOutcome::default();
+        let mut delivered = Vec::new();
+        for step in plan {
+            let GiveStep {
+                target,
+                uuid,
+                key,
+                level,
+            } = step;
+            let given = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.for_player(lp, target, |g, lp| {
+                    let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+                        let mut remaining = count;
+                        while remaining > 0 {
+                            let size = remaining.min(max_stack);
+                            remaining -= size;
+                            let rest = g.give_acting_stack(
+                                lp,
+                                ItemStack {
+                                    count: size as u32,
+                                    ..prototype.clone()
+                                },
+                                uuid,
+                            );
+                            debug_assert!(rest.is_none(), "the player's own level is in place");
+                        }
+                        // containerMenu.broadcastChanges: InventoryChangeTrigger
+                        // (and its announcement) comes before the command's message.
+                        if lp.common.pl.player.is_some() {
+                            g.check_inventory_trigger(lp);
+                        }
+                    };
+                    g.run_in_level_exact(lp, level, body)
+                })
+            }));
+            match given {
+                Ok(Some(Ok(()))) => {
+                    outcome.completed.push((key, level));
+                    delivered.push(target);
+                }
+                Ok(Some(Err(why))) => {
+                    log::warn!("/give skipped a target, its level cannot be entered: {why}");
+                }
+                Ok(None) => log::warn!("/give skipped a target that is no longer reachable"),
+                Err(payload) => {
+                    outcome.faulted = Some(key);
+                    log::error!(
+                        "/give faulted after {} completed deliveries, faulted {:?}",
+                        outcome.completed.len(),
+                        outcome.faulted
+                    );
+                    std::panic::resume_unwind(payload);
+                }
+            }
+        }
+        if empty {
+            delivered.clone_from(&targets);
+        }
         let name = self.stack_display_name(&prototype);
-        let message = if targets.len() == 1 {
+        let message = if let [only] = delivered.as_slice() {
             Text::translate(
                 "commands.give.success.single",
                 &[
                     Text::literal(count.to_string()),
                     name,
-                    self.target_name(lp, targets[0]),
+                    self.target_name(lp, *only),
                 ],
             )
         } else {
@@ -642,12 +684,12 @@ impl crate::game::ServerGame<'_> {
                 &texts(&[
                     Text::literal(count.to_string()),
                     name,
-                    Text::literal(targets.len().to_string()),
+                    Text::literal(delivered.len().to_string()),
                 ]),
             )
         };
         self.feedback(lp, message);
-        Ok(targets.len() as i32)
+        Ok(delivered.len() as i32)
     }
     /// `SayCommand.register`: resolve the source name and broadcast unsigned announcements.
     pub(in crate::game::server_side) fn cmd_say(
@@ -894,7 +936,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .as_ref()
-            .map_or(lp.common.lv.dim(), |s| s.dimension);
+            .map_or(lp.common.lv.dim(), |s| s.dim());
         let [yaw, pitch] = self.set_world_spawn(lp, dimension, pos, rot);
         let args = [
             Text::literal(pos[0].to_string()),
@@ -1169,8 +1211,13 @@ impl crate::game::ServerGame<'_> {
         // A server's player in another level than the source's (`execute
         // in`, the console's Overworld) moves there (ServerPlayer.teleport
         // into another level), after the command.
-        let source_level = match self.server.command_source.as_ref().and_then(|s| s.level) {
-            Some(level) => level,
+        let teleport_level = self
+            .server
+            .command_source
+            .as_ref()
+            .and_then(|s| s.teleport_level);
+        let source_level = match teleport_level {
+            Some(level) => level.key.dim,
             None if self.source_entity(lp).is_none() => super::Dim::Overworld,
             None => lp.common.lv.dim(),
         };
@@ -1415,23 +1462,17 @@ impl crate::game::ServerGame<'_> {
             _ => Err(err("command.failed", &[])),
         }
     }
-    /// `f` in a scope of the command's origin level (`source.origin_dimension`):
+    /// `f` in a scope of the command's origin level (`source.origin`):
     /// where its command block or minecart is, whatever level `execute in` named.
     pub(in crate::game::server_side) fn in_origin_level<T>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> std::result::Result<T, NotEntered> {
-        let origin = self
-            .server
-            .command_source
-            .as_ref()
-            .map(|s| s.origin_dimension);
-        let Some(dim) = origin.filter(|dim| *dim != lp.common.lv.dim()) else {
+        let Some(origin) = self.server.command_source.as_ref().map(|s| s.origin) else {
             return Ok(f(self, lp));
         };
-        let id = LevelId::loaded(lp, self, dim).ok_or(NotEntered::Stale)?;
-        self.run_in_level(lp, id, f)
+        self.run_in_level_exact(lp, origin, f)
     }
     pub(in crate::game) fn can_kill_target_in_level(
         &self,
@@ -2132,8 +2173,8 @@ impl crate::game::ServerGame<'_> {
     /// never to the `execute as` entity. Independently, with `broadcast`,
     /// `broadcastToAdmins` tells the other operators and the log.
     ///
-    /// Runs with the executing level in place (`source.dimension`). A block or
-    /// minecart origin is read in its own level (`source.origin_dimension`),
+    /// Runs with the executing level in place (`source.level`). A block or
+    /// minecart origin is read in its own level (`source.origin`),
     /// which `execute in` does not move.
     pub(in crate::game) fn send_success(
         &mut self,
@@ -2162,7 +2203,7 @@ impl crate::game::ServerGame<'_> {
             Ok(())
         };
         if let Err(why) = dropped {
-            log::debug!("origin feedback dropped, the origin level cannot be entered: {why}");
+            log::warn!("origin feedback dropped, the origin level cannot be entered: {why}");
         }
         if let Some(message) = admins {
             self.broadcast_to_admins(lp, message);
@@ -2226,7 +2267,7 @@ impl crate::game::ServerGame<'_> {
                 }),
             })
             .unwrap_or_else(|why| {
-                log::debug!("output tracking unread, the origin level cannot be entered: {why}");
+                log::warn!("output tracking unread, the origin level cannot be entered: {why}");
                 false
             });
         tracks
@@ -2338,7 +2379,23 @@ impl crate::game::ServerGame<'_> {
         turn_riders: bool,
         motion: TeleportMotion,
     ) -> R<bool> {
-        match self.teleport_target_across(lp, t, level, pos, rotation, turn_riders, motion) {
+        let dest = match self.admit_level(
+            lp,
+            crate::game::server_side::admission::LevelChoice::argument(
+                crate::game::server_side::admission::DimArg::command(
+                    crate::game::server_side::admission::CommandText::new(level.id()),
+                )
+                .ok_or_else(|| err("argument.dimension.invalid", &[&level.id()]))?,
+                crate::game::server_side::admission::ArgumentUse::Teleport,
+            ),
+        ) {
+            Ok(id) => id,
+            Err(error) => {
+                log::error!("entity teleport into {}: {error}", level.id());
+                return Err(err("command.failed", &[]));
+            }
+        };
+        match self.teleport_target_across(lp, t, dest, pos, rotation, turn_riders, motion) {
             Ok(Some(moved)) => return Ok(moved),
             Ok(None) => {}
             Err(error) => {
@@ -2371,11 +2428,18 @@ impl crate::game::ServerGame<'_> {
         ) {
             return Ok(true);
         }
+        let Some(actor) = self.lock_actor(conn) else {
+            return Ok(false);
+        };
+        let Some(source) = super::levels::LevelId::loaded(lp, self, at) else {
+            return Ok(false);
+        };
         self.server
             .level_teleports
             .push(super::server_travel::LevelTeleport {
-                conn,
-                dim: level,
+                actor,
+                source,
+                dest,
                 at: pos,
                 rotation,
                 motion,

@@ -7,11 +7,7 @@
 //! the generation each open of an id was given: a `LevelRef` from before an unload never names a
 //! later open of the same id. A delete is an unload and then the removal of the level's files, on
 //! the server thread in the same pass, so a reopen is applied only after the files are gone.
-use super::{
-    Dim,
-    levels::{CloseFailure, Occupied},
-    world_loading::ModStem,
-};
+use super::{Dim, levels::CloseFailure, world_loading::ModStem};
 use mod_api::{LevelRef, RuntimeBiomeSource, RuntimeGenerator, RuntimeLevel, RuntimeLevelError};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::Path;
@@ -862,7 +858,7 @@ impl crate::game::ServerGame<'_> {
         let owner = self.runtime_caller()?;
         Self::valid_runtime_level_id(id)?;
         if self.server.levels.0.runtime.is_open(id)
-            && self.level_has_players(lp, Dim::from_id_unchecked(id))
+            && Dim::try_from_id(id).is_some_and(|dim| self.level_has_players(lp, dim))
         {
             return Err(RuntimeLevelError::PlayersInside);
         }
@@ -893,7 +889,7 @@ impl crate::game::ServerGame<'_> {
             return Err(RuntimeLevelError::ReservedId);
         }
         if self.server.levels.0.runtime.is_open(id)
-            && self.level_has_players(lp, Dim::from_id_unchecked(id))
+            && Dim::try_from_id(id).is_some_and(|dim| self.level_has_players(lp, dim))
         {
             return Err(RuntimeLevelError::PlayersInside);
         }
@@ -909,10 +905,11 @@ impl crate::game::ServerGame<'_> {
         let below = format!("{id}/");
         self.server.levels.0.runtime.any_below(id)
             || Dim::all().iter().any(|dim| dim.id().starts_with(&below))
-            || folder_holds_levels(&sunrise_sim::save::dimension_dir(
-                &self.server.world_root,
-                id,
-            ))
+            || self
+                .with_world_dir(|root| {
+                    folder_holds_levels(&sunrise_sim::save::dimension_dir(root, id))
+                })
+                .unwrap_or(true)
     }
 
     /// Whether the structure references file of `id` is also the file of a level that exists. A
@@ -921,11 +918,12 @@ impl crate::game::ServerGame<'_> {
         sharing_references_file(id).iter().any(|other| {
             self.server.levels.0.runtime.knows(other)
                 || Dim::exists(other)
-                || !std::fs::symlink_metadata(sunrise_sim::save::dimension_dir(
-                    &self.server.world_root,
-                    other,
-                ))
-                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                || self
+                    .with_world_dir(|root| {
+                        !std::fs::symlink_metadata(sunrise_sim::save::dimension_dir(root, other))
+                            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                    })
+                    .unwrap_or(true)
         })
     }
 
@@ -1053,15 +1051,9 @@ impl crate::game::ServerGame<'_> {
         if self.server.levels.0.runtime.fail_open_after_publication {
             return Err("injected level construction failure".into());
         }
-        let level = self.open_runtime_level(lp, dim)?;
-        self.server
-            .levels
-            .0
-            .insert(level)
-            .map_err(|Occupied(_level)| "the level is already open")?;
+        // The load hook and ticket validation run once, inside the opening level (T-RA-08).
+        self.open_admitted(lp, dim)?;
         self.server.levels.0.runtime.mark_open(id);
-        self.native_level_opened(lp, dim);
-        self.validate_mod_chunk_tickets(lp, dim);
         Ok(())
     }
 
@@ -1165,11 +1157,9 @@ impl crate::game::ServerGame<'_> {
         if self.server.levels.0.runtime.fail_erase {
             return Err(std::io::Error::other("injected removal failure"));
         }
-        erase_level_files(
-            &self.server.world_root,
-            id,
-            !self.references_file_shared(id),
-        )
+        let references = !self.references_file_shared(id);
+        self.with_world_dir(|root| erase_level_files(root, id, references))
+            .ok_or_else(|| std::io::Error::other("the world is closed"))?
     }
 
     /// The runtime level `id` was unloaded, or failed to open: it leaves every table it was added

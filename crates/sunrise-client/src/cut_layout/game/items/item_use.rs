@@ -748,7 +748,7 @@ pub(crate) mod interact_vibration_tests {
                     r#"{"enabled":["file/rods"],"disabled":[]}"#,
                 )
                 .unwrap();
-                game.server.world_root = dir.clone();
+                game.server.session.install_fixture_root(dir.clone());
                 let stack = game.reload_datapacks(lp, false, &[]).unwrap();
                 let root = game.options.resources.clone();
                 game.server.world_tables.0 = game

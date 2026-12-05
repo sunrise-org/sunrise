@@ -19,7 +19,7 @@ fn replacement_and_item_stack_journals_close_in_their_own_dimensions() {
     let scratch = tempfile::tempdir().unwrap();
     with_ticker(|game, _| {
         game.with_turn(|game, lp| {
-            game.server.world_root = scratch.path().into();
+            game.server.session.install_fixture_root(scratch.path());
             let overworld = place_subject(game, lp, KIND);
             game.set_root_dim(lp, Dim::Nether).unwrap();
             let nether = place_subject(game, lp, KIND);

@@ -898,7 +898,7 @@ fn nested_dispense_settles_in_the_command_source_level() {
                 .unwrap()
                 .slots_mut()[0] = Some(marker.clone());
             let mut source = game.server_source(lp);
-            source.dimension = Dim::Nether;
+            source.level = game.test_admit_dim(lp, Dim::Nether);
             game.with_source(lp, source.clone(), |game, lp| {
                 lp.common
                     .lv
@@ -1070,7 +1070,7 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
         game.with_turn(|game, lp| {
             let overworld = game.server_source(lp);
             let mut nether = overworld.clone();
-            nether.dimension = Dim::Nether;
+            nether.level = game.test_admit_dim(lp, Dim::Nether);
             let [x, y, z] = FRONT;
             let pos = BlockPos::new(x, y, z);
             let water_tick =
@@ -1265,7 +1265,7 @@ fn a_transaction_in_the_fluid_pickup_listener_does_not_delay_later_attachment_re
             set_front(game, lp, "minecraft:water");
             let overworld = game.server_source(lp);
             let mut nether = overworld.clone();
-            nether.dimension = Dim::Nether;
+            nether.level = game.test_admit_dim(lp, Dim::Nether);
             game.with_source(lp, nether, |game, lp| {
                 game.storage_transaction(lp, |game, lp, _| {
                     game.with_source(lp, overworld.clone(), |game, lp| {

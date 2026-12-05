@@ -624,7 +624,7 @@ fn registered_data_commands_respect_flags_required_packs_and_default_priority() 
                         b"say from-user\n",
                     )
                     .unwrap();
-                    game.server.world_root = world;
+                    game.server.session.install_fixture_root(world);
                     game.mods = fixture.sources();
                     game.set_allow_commands(true);
                     game.reload_datapacks(lp, false, &[]).unwrap();

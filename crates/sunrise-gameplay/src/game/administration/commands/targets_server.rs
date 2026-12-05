@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         conn.and_then(|c| self.command_guest(c))
-            .map_or(lp.common.lv.dim(), |g| Dim::from_id_unchecked(&g.dimension))
+            .map_or(lp.common.lv.dim(), |g| Dim::named(&g.dimension))
     }
     pub fn target_position(
         &self,

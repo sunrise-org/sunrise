@@ -20,9 +20,10 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        game.server.world_root =
+        game.server.session.install_fixture_root(
             std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
-                .join("raid-bar-world");
+                .join("raid-bar-world"),
+        );
         for x in -5..5 {
             for z in -5..5 {
                 lp.common

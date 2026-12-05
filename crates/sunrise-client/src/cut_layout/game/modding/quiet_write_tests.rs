@@ -136,7 +136,7 @@ pub(super) fn with_crate(test: impl FnOnce(&mut ServerGame<'_>, BlockEntityRef))
                 entity.items.resize(SLOTS, None);
             }
             lp.common.lv.world.block_log = Some(Vec::new());
-            game.server.world_root = home.join("world");
+            game.server.session.install_fixture_root(home.join("world"));
             game.build_registries();
             game.ensure_datapacks(lp);
             game.set_allow_commands(true);

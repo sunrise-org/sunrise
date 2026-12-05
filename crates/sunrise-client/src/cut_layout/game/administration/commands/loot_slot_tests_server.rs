@@ -30,7 +30,7 @@ fn loot_kill_matches_the_world_pack_entity_type_tag() {
             r#"{"enabled":["file/loot"],"disabled":[]}"#,
         )
         .unwrap();
-        game.server.world_root = world.path().to_path_buf();
+        game.server.session.install_fixture_root(world.path().to_path_buf());
         game.reload_datapacks(lp, true, &[]).unwrap();
         assert!(game.run_command(lp, "setblock 4 200 4 chest"));
         assert!(game.run_command(lp, "summon minecraft:sheep 8 200 8 {NoAI:1b}"));

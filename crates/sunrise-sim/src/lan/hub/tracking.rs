@@ -540,71 +540,17 @@ impl Hub {
         let world = &*ctx.world;
         let level = ctx.level;
         let dimension = self.row(level).key.id();
-        // MinecraftServer.tickServer: game time every 20 ticks (no clocks).
-        if self.ticks.is_multiple_of(20) {
-            self.broadcast_in_level(
-                dimension,
-                &C::SetTime(play::SetTime {
-                    game_time: ctx.game_time,
-                    clocks: Vec::new(),
-                }),
-            );
-        }
-        // ServerClockManager.modifyClock: a day jump or rate change updates the overworld clock.
-        let (day, rate) = (self.overworld_day, ctx.clock_rate);
-        let step = i64::from(rate.ceil() as i32).max(1);
         let sync = self.row(level).sync;
-        if sync.last_clock != i64::MIN
-            && ((day - sync.last_clock).abs() > step || rate != sync.last_rate)
-        {
-            let overworld = self
-                .sync
-                .id("minecraft:world_clock", "minecraft:overworld")
-                .unwrap_or(0);
-            self.broadcast_in_level(
-                dimension,
-                &C::SetTime(play::SetTime {
-                    game_time: ctx.game_time,
-                    clocks: vec![play::ClockState {
-                        clock: overworld,
-                        total_ticks: day,
-                        partial_tick: 0.0,
-                        rate,
-                    }],
-                }),
-            );
-        }
-        self.levels[level].sync.last_clock = day;
-        self.levels[level].sync.last_rate = rate;
-        // Same for the clock this level follows when it is not the Overworld's.
-        let level_clock = self.row(level).clock.and_then(|id| {
-            self.clock_states
-                .get(&id)
-                .map(|&(total, level_rate)| (id, total, level_rate))
-        });
-        match level_clock {
-            Some((clock, total, level_rate)) => {
-                let (last_total, last_rate) = sync.last_level_clock;
-                let step = i64::from(level_rate.ceil() as i32).max(1);
-                if last_total != i64::MIN
-                    && ((total - last_total).abs() > step || level_rate != last_rate)
-                {
-                    self.broadcast_in_level(
-                        dimension,
-                        &C::SetTime(play::SetTime {
-                            game_time: ctx.game_time,
-                            clocks: vec![play::ClockState {
-                                clock,
-                                total_ticks: total,
-                                partial_tick: 0.0,
-                                rate: level_rate,
-                            }],
-                        }),
-                    );
-                }
-                self.levels[level].sync.last_level_clock = (total, level_rate);
+        // MinecraftServer.tickServer: game time every 20 ticks (no clocks); clock changes arrive through `announce_clock_changes`.
+        if self.ticks.is_multiple_of(20) {
+            let body = super::clock_sync::game_time_body(ctx.game_time);
+            for g in self
+                .guests
+                .simulation_iter()
+                .filter(|g| g.watches_level(dimension))
+            {
+                g.sender.send(body.clone());
             }
-            None => self.levels[level].sync.last_level_clock = (i64::MIN, 0.0),
         }
         self.sync_ticking(ctx.tick_rate, ctx.tick_frozen, ctx.tick_steps);
         let state = weather::state(world, dimension);

@@ -26,7 +26,7 @@ fn time_moves_the_clock_the_end_runs_on() {
     let world = std::env::temp_dir().join(format!("sunrise-end-clock-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&world);
     game.with_turn(|game, lp| {
-        game.server.world_root = world.clone();
+        game.server.session.install_fixture_root(world.clone());
         // `DimensionTypes`: the End's dimension type's default clock.
         assert_eq!(
             game.dimension_type(lp).default_clock.as_deref(),
@@ -72,7 +72,7 @@ fn time_moves_the_clock_the_end_runs_on() {
         assert_eq!(run(game, lp, "pause"), "Paused clock minecraft:the_end");
         game.sync_level(lp);
         game.level.write(&world, &Default::default()).unwrap();
-        game.save_world_state(lp);
+        game.save_world_state(lp).unwrap();
         let level = Level::read(&world).unwrap();
         assert_eq!(level.end_clock, Some(400));
         game.level = level;

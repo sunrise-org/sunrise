@@ -45,17 +45,55 @@ pub mod scratch;
 
 /// A notice names the container that received the write, not a replacement at its position.
 pub struct QuickMoveNotice {
-    pub dim: Dim,
+    pub level: LevelKey,
     pub holder: BlockEntityIdentity,
 }
 
-pub(in crate::game) struct QuickMoveNotices<'a, 'g, S: crate::game::SideGame<'g>> {
+/// Why a quick-move notice was not published.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuickMoveSkip {
+    LevelRetired,
+    HolderReplaced,
+    Unwound,
+}
+
+/// What became of one quick-move notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuickMoveNoticeOutcome {
+    Published,
+    Skipped(QuickMoveSkip),
+}
+
+/// Every notice's outcome, counted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QuickMoveCounts {
+    pub published: u64,
+    pub level_retired: u64,
+    pub holder_replaced: u64,
+    pub unwound: u64,
+}
+
+impl QuickMoveCounts {
+    pub fn record(&mut self, outcome: QuickMoveNoticeOutcome, n: u64) {
+        let slot = match outcome {
+            QuickMoveNoticeOutcome::Published => &mut self.published,
+            QuickMoveNoticeOutcome::Skipped(QuickMoveSkip::LevelRetired) => &mut self.level_retired,
+            QuickMoveNoticeOutcome::Skipped(QuickMoveSkip::HolderReplaced) => {
+                &mut self.holder_replaced
+            }
+            QuickMoveNoticeOutcome::Skipped(QuickMoveSkip::Unwound) => &mut self.unwound,
+        };
+        *slot += n;
+    }
+}
+
+pub(in crate::game) struct QuickMoveFinalizer<'a, 'g, S: crate::game::SideGame<'g>> {
     pub(in crate::game) game: &'a mut S,
     pub(in crate::game) outer: Option<Vec<QuickMoveNotice>>,
     resource: std::marker::PhantomData<fn(&'g ()) -> &'g ()>,
 }
 
-impl<'a, 'g, S: crate::game::SideGame<'g>> QuickMoveNotices<'a, 'g, S> {
+impl<'a, 'g, S: crate::game::SideGame<'g>> QuickMoveFinalizer<'a, 'g, S> {
     #[inline(always)]
     pub(in crate::game) fn new(game: &'a mut S, outer: Option<Vec<QuickMoveNotice>>) -> Self {
         Self {
@@ -66,9 +104,16 @@ impl<'a, 'g, S: crate::game::SideGame<'g>> QuickMoveNotices<'a, 'g, S> {
     }
 }
 
-impl<'g, S: crate::game::SideGame<'g>> Drop for QuickMoveNotices<'_, 'g, S> {
+impl<'g, S: crate::game::SideGame<'g>> Drop for QuickMoveFinalizer<'_, 'g, S> {
     fn drop(&mut self) {
-        self.game.transactions.quick_move_notices = self.outer.take();
+        let transactions = &mut self.game.transactions;
+        if let Some(unpublished) = transactions.quick_move_notices.take() {
+            let skipped = QuickMoveNoticeOutcome::Skipped(QuickMoveSkip::Unwound);
+            transactions
+                .quick_move_outcomes
+                .record(skipped, unpublished.len() as u64);
+        }
+        transactions.quick_move_notices = self.outer.take();
     }
 }
 
@@ -101,6 +146,8 @@ pub struct OpenTransactions {
     pub closing: Option<TransactionLifecycle>,
     /// Implicit container notices waiting for this quick move's source settlement.
     pub quick_move_notices: Option<Vec<QuickMoveNotice>>,
+    /// Every quick-move notice's outcome since the tree started.
+    pub quick_move_outcomes: QuickMoveCounts,
     /// How many writes the journals have been asked to keep, ever: a whole-state epoch that no
     /// restore moves back. A decision that read a player's inventory or a container's slots
     /// compares it before and after its listeners ran; an equal rewrite counts as a write.
@@ -1840,7 +1887,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         dispatch: impl FnOnce(&mut Self, &mut crate::game::Turn<Self::TurnSide>) -> R,
     ) -> (R, Vec<QuickMoveNotice>) {
         let outer = self.transactions.quick_move_notices.replace(Vec::new());
-        let scope = QuickMoveNotices::new(self, outer);
+        let scope = QuickMoveFinalizer::new(self, outer);
         let result = dispatch(&mut *scope.game, lp);
         let notices = scope
             .game

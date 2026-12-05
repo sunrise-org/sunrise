@@ -161,7 +161,7 @@ pub(crate) mod tests {
         let mut instance_file = PathBuf::new();
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root.clear();
+                game.server.session.release().unwrap();
                 let host: &dyn mod_api::ServerHost =
                     &sunrise_gameplay::game::server_side::ServerAt {
                         g: &mut *game,

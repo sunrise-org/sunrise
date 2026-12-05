@@ -109,9 +109,8 @@ fn world_saved_panic_during_shutdown() {
                 let root = tempfile::tempdir().unwrap();
                 let (stone, stone_api) = game.with_turn(|game, lp| {
                     game.join_world_rest().unwrap();
-                    game.server.world_root = root.path().to_path_buf();
                     lp.lv.save.0 = Arc::new(save::SaveDir::new(
-                        game.server.world_root.clone(),
+                        root.path().to_path_buf(),
                         save::LevelShape::OVERWORLD,
                         Some(Default::default()),
                     ));
@@ -430,7 +429,11 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
                             }
 
                             for id in order {
-                                game.set_root_dim(lp, Dim::from_id_unchecked(id)).unwrap();
+                                game.set_root_dim(
+                                    lp,
+                                    Dim::try_from_id(id).expect("a published level"),
+                                )
+                                .unwrap();
                                 lp.lv.streaming.forced.insert((0, 0));
                             }
                             assert_eq!(
@@ -480,9 +483,9 @@ fn per_level_close_failure_skips_only_that_levels_unload() {
                 game.with_turn(|game, lp| {
                     game.join_world_rest().unwrap();
                     let root = tempfile::tempdir().unwrap();
-                    game.server.world_root = root.path().to_path_buf();
+                    game.server.session.0.install_fixture_root(root.path());
                     lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
-                        game.server.world_root.clone(),
+                        root.path().to_path_buf(),
                         sunrise_sim::save::LevelShape::OVERWORLD,
                         Some(Default::default()),
                     ));

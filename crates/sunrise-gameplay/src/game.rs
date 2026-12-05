@@ -1100,25 +1100,89 @@ impl ServerGame<'_> {
         &mut self,
         f: impl FnOnce(&mut Self, &mut server_side::ServerTurn) -> R,
     ) -> R {
-        let mut turn = self.take_turn();
-        // Joined-shell tests still install console bodies directly.
-        if cfg!(not(any(test, feature = "test-support"))) {
-            self.debug_assert_console_lease(&turn);
-        }
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut turn))) {
-            Ok(result) => {
-                self.assert_at_rest(&turn);
-                self.release_turn(turn);
-                self.server.levels.0.assert_at_rest();
-                result
+        let mut turn = self
+            .take_turn()
+            .unwrap_or_else(|refused| panic!("{refused}"));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // Joined-shell tests still install console bodies directly.
+            if cfg!(not(any(test, feature = "test-support"))) {
+                self.debug_assert_console_lease(&turn);
+            }
+            f(self, &mut turn)
+        }));
+        // Phase 1, operands present: each check is caught and reported as data, never raised here.
+        let player_rest = self.check_player_rest(&mut turn, outcome.is_err());
+        let release = self.release_turn(turn);
+        // Phase 2, operands released.
+        let release_fault = release
+            .into_result()
+            .err()
+            .map(|fault| self.apply_level_rest_fault(fault));
+        let level_fault = self
+            .server
+            .levels
+            .0
+            .assert_at_rest()
+            .err()
+            .map(|fault| self.apply_level_rest_fault(fault));
+        let mut faults = player_rest
+            .into_iter()
+            .chain(release_fault)
+            .chain(level_fault);
+        match outcome {
+            Ok(value) => {
+                if let Some(first) = faults.next() {
+                    for later in faults {
+                        log::error!("a later rest fault: {later}");
+                    }
+                    panic!("{first}");
+                }
+                value
             }
             Err(payload) => {
-                self.server.levels.0.note_unwound();
-                self.server.players.recover_after_unwind(&mut turn);
-                self.release_turn(turn);
+                for fault in faults {
+                    log::error!("a rest fault behind a turn panic: {fault}");
+                }
                 std::panic::resume_unwind(payload)
             }
         }
+    }
+
+    /// Phase 1 of `with_turn`: the player rest checks with the operands present; a panic in one becomes its report.
+    fn check_player_rest(
+        &mut self,
+        turn: &mut server_side::ServerTurn,
+        unwound: bool,
+    ) -> Option<String> {
+        let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if unwound {
+                self.server.players.recover_after_unwind(turn);
+            } else {
+                self.assert_at_rest(turn);
+            }
+        }));
+        checked.err().map(|payload| {
+            payload
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "the player rest check panicked".to_owned())
+        })
+    }
+
+    /// A slot's rest fault faults only that slot; a registry's poisons it, so the next turn refuses.
+    fn apply_level_rest_fault(&mut self, fault: levels::RestFault) -> String {
+        let text = fault.to_string();
+        match fault {
+            levels::RestFault::Slot { key, why } => {
+                self.server
+                    .levels
+                    .0
+                    .mark_faulted(key, server_side::level_life::SlotFault::RestCheck(why));
+            }
+            levels::RestFault::Registry(why) => self.server.levels.0.poison(why),
+        }
+        text
     }
 
     /// Fails unless no player action is open, no console body is leased, and guest rows match their records.
@@ -1144,33 +1208,43 @@ impl ServerGame<'_> {
         }
     }
 
+    /// Takes the root and the console into a turn; refused before either moves when the registry is poisoned or a turn is open.
     #[inline(always)]
-    fn take_turn(&mut self) -> server_side::ServerTurn {
+    fn take_turn(&mut self) -> Result<server_side::ServerTurn, &'static str> {
         // Check both before taking either, so a nested call loses nothing.
-        assert!(
-            self.server.players.console_at_home() && self.server.levels.0.turn().is_none(),
-            "no level at rest: this call is already inside a turn"
-        );
-        let levels::LevelRecord { common: lv, server } = self.server.levels.0.take_root();
-        let player = self.server.players.take_console().expect("checked above");
-        server_side::ServerTurn {
+        if let Some(why) = self.server.levels.0.poisoned() {
+            return Err(why);
+        }
+        if !self.server.players.console_at_home() || self.server.levels.0.turn().is_some() {
+            return Err("no level at rest: this call is already inside a turn");
+        }
+        let levels::LevelRecord { common: lv, server } = self.server.levels.0.take_root()?;
+        let Some(player) = self.server.players.take_console() else {
+            unreachable!("the console was checked at home above");
+        };
+        Ok(server_side::ServerTurn {
             common: sunrise_gameplay_common::game::CommonTurn {
                 lv,
                 pl: player.common,
             },
             lv: server,
             pl: player.server,
-        }
+        })
     }
 
+    /// Callback-free: moves the boxes back into their slots; a record the registry cannot park is kept as an orphan and reported.
     #[inline(always)]
-    pub(in crate::game) fn release_turn(&mut self, turn: server_side::ServerTurn) {
+    pub(in crate::game) fn release_turn(
+        &mut self,
+        turn: server_side::ServerTurn,
+    ) -> levels::ReleaseReport {
         let server_side::ServerTurn {
             common: sunrise_gameplay_common::game::CommonTurn { lv, pl },
             lv: server,
             pl: server_pl,
         } = turn;
-        self.server
+        let mut report = self
+            .server
             .levels
             .0
             .rest_root(levels::LevelRecord { common: lv, server });
@@ -1178,5 +1252,16 @@ impl ServerGame<'_> {
             common: pl,
             server: server_pl,
         });
+        if let Some(orphan) = report.orphan.take() {
+            let key = sunrise_gameplay_common::game::transactions::LevelKey::of(&orphan.common);
+            self.server
+                .levels
+                .0
+                .poison("a released level had no slot to rest in");
+            self.server
+                .orphaned
+                .keep_loan(key, "level record", Box::new(orphan));
+        }
+        report
     }
 }

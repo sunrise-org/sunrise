@@ -3363,7 +3363,9 @@ mod tests {
                     } else {
                         Dim::Nether
                     };
-                    game.server.world_root = world.path().to_path_buf();
+                    game.server
+                        .session
+                        .install_fixture_root(world.path().to_path_buf());
                     let save = SaveDir::new(
                         dimension_dir(world.path(), second.id()),
                         second.shape(),
@@ -3404,7 +3406,7 @@ mod tests {
                     };
                     let world = std::env::temp_dir()
                         .join(format!("sunrise-validate-{}", std::process::id()));
-                    game.server.world_root = world.clone();
+                    game.server.session.install_fixture_root(world.clone());
                     let root = sunrise_sim::save::dimension_dir(&world, other.id());
                     let save = sunrise_sim::save::SaveDir::new(
                         root,

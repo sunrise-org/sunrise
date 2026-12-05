@@ -54,7 +54,7 @@ pub(crate) fn with_enchantments(
                 )
                 .unwrap();
             }
-            game.server.world_root = root.clone();
+            game.server.session.install_fixture_root(root.clone());
             let stack = game.reload_datapacks(lp, false, &[]).unwrap();
             let resources = game.options.resources.clone();
             game.server.world_tables.0 = game

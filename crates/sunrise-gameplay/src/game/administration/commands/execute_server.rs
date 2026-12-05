@@ -56,7 +56,7 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .command_source
                 .as_ref()
-                .map_or(lp.common.lv.dim(), |s| s.dimension);
+                .map_or(lp.common.lv.dim(), |s| s.dim());
             return Ok(flag(
                 dimension == lp.common.lv.dim()
                     && p.is_some_and(|p| self.command_chunk_loaded(lp, p[0] >> 4, p[2] >> 4)),
@@ -67,7 +67,7 @@ impl crate::game::ServerGame<'_> {
                 .server
                 .command_source
                 .as_ref()
-                .map_or(lp.common.lv.dim(), |s| s.dimension);
+                .map_or(lp.common.lv.dim(), |s| s.dim());
             return Ok(flag(matches!(c.get("dimension"), Some(Arg::Resource(d))
                 if d.as_str() == dimension.id())));
         }
@@ -809,10 +809,10 @@ impl crate::game::ServerGame<'_> {
         source: Source,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> std::result::Result<T, SourceRefused> {
-        let dimension = source.dimension;
-        let out = self.with_command_source(source, |g| g.run_in_level_opening(lp, dimension, f));
+        let (level, dimension) = (source.level, source.dim());
+        let out = self.with_command_source(source, |g| g.run_in_level_exact(lp, level, f));
         out.map_err(|e| {
-            log::error!("could not open {}: {e}", dimension.id());
+            log::warn!("could not enter {}: {e}", dimension.id());
             SourceRefused { dimension }
         })
     }
@@ -897,6 +897,7 @@ use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 mod source_scope_tests {
     use super::*;
     use crate::game::native_entity_refs::tests::with_game;
+    use crate::game::server_side::admission::LevelChoice;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     #[test]
@@ -910,8 +911,8 @@ mod source_scope_tests {
                     .as_console_in_spawn_level(lp, |g, lp| {
                         assert_eq!(lp.common.lv.dim(), Dim::Overworld);
                         let src = g.server.command_source.as_ref().expect("console source");
-                        assert_eq!(src.dimension, Dim::Overworld);
-                        assert_eq!(src.origin_dimension, Dim::Overworld);
+                        assert_eq!(src.dim(), Dim::Overworld);
+                        assert_eq!(src.origin_dim(), Dim::Overworld);
                         g.run_command(lp, "execute run seed")
                     })
                     .expect("console falls back to Overworld");
@@ -940,15 +941,18 @@ mod source_scope_tests {
                     ..game.server_source_in(lp, Dim::Overworld)
                 };
                 game.server.command_source = Some(outer.clone());
+                let nether = game
+                    .admit_level(lp, LevelChoice::fixture(Dim::Nether))
+                    .expect("fixture level");
                 let inner = Source {
                     pos: [9.0, 8.0, 7.0],
-                    ..game.server_source_in(lp, Dim::Nether)
+                    ..game.server_source_at(lp, nether)
                 };
                 let panicked = catch_unwind(AssertUnwindSafe(|| {
                     let _ = game.with_source(lp, inner, |g, lp| {
                         assert_eq!(lp.common.lv.dim(), Dim::Nether);
                         assert_eq!(
-                            g.server.command_source.as_ref().map(|s| s.dimension),
+                            g.server.command_source.as_ref().map(|s| s.dim()),
                             Some(Dim::Nether)
                         );
                         panic!("inner command boom");
@@ -965,7 +969,7 @@ mod source_scope_tests {
                     .command_source
                     .as_ref()
                     .expect("outer source restored");
-                assert_eq!(restored.dimension, outer.dimension);
+                assert_eq!(restored.level, outer.level);
                 assert_eq!(restored.pos, outer.pos);
             });
         });

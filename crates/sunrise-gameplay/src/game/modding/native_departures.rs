@@ -53,7 +53,7 @@ impl ServerGame<'_> {
             }
             ledger.end_drain();
         }
-        if self.common.transactions.len() > 0 {
+        if !self.common.transactions.is_empty() {
             return DrainReport::Deferred;
         }
         if ledger.owes_nothing() {

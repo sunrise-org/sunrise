@@ -1030,7 +1030,10 @@ pub(crate) mod nested_vehicle_discard_tests {
                     std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
                         .join(format!("guard-{:?}", std::thread::current().id())),
                 );
-                game.server.world_root = game.options.game_dir.as_ref().unwrap().join("world");
+                {
+                    let _fixture_root = game.options.game_dir.as_ref().unwrap().join("world");
+                    game.server.session.install_fixture_root(_fixture_root);
+                }
                 for column in [(0, 0), (0, 1)] {
                     fixture_resident_column(&mut lp.common.lv.world, column);
                 }

@@ -1418,6 +1418,11 @@ impl ChunkTickets {
         }
     }
 
+    /// Removes an explicit spawn ticket for the given chunk and kind.
+    pub fn remove_spawn(&mut self, chunk: (i32, i32), kind: SpawnTicketKind) {
+        self.spawn.retain(|t| !(t.chunk == chunk && t.kind == kind));
+    }
+
     /// `TicketStorage.canTicketExpire`: these types cannot expire before the holder is ready.
     pub fn tick_spawn(&mut self, mut can_expire: impl FnMut((i32, i32)) -> bool) {
         self.spawn.retain_mut(|ticket| {

@@ -420,7 +420,10 @@ mod tests {
 
         with_game_at(crate::prepared_test_root::prepared_root(&[]), |game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = lp.lv.save.0.root.clone();
+                game.server
+                    .session
+                    .0
+                    .install_fixture_root(&lp.lv.save.0.root);
                 let saved_board = open_lan(game, lp);
                 let mut first = guest(123, 1);
                 first.player = sunrise_sim::lan::PlayerSlab::allocate(

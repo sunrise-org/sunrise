@@ -544,7 +544,7 @@ fn a_data_packs_placeable_painting_variant_is_placed() {
                 r#"{"enabled":["file/paintings"],"disabled":[]}"#,
             )
             .unwrap();
-            game.server.world_root = dir.clone();
+            game.server.session.install_fixture_root(dir.clone());
             let stack = game.reload_datapacks(lp, false, &[]).unwrap();
             let root = game.options.resources.clone();
             game.server.world_tables.0 = game

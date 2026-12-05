@@ -225,14 +225,15 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         root_id: u32,
-        destination: sunrise_gameplay_common::game::Dim,
+        destination: crate::game::server_side::levels::LevelId,
         at: [f64; 3],
         rotation: Option<[f32; 2]>,
         turn_riders: bool,
         motion: super::vehicle_teleport::TeleportMotion,
     ) -> Result<bool, String> {
         let source = lp.common.lv.dim();
-        if source == destination {
+        let dest_dim = destination.key.dim;
+        if source == dest_dim {
             return Ok(false);
         }
         // The whole tree, root first, each row exactly once: a mount link
@@ -262,14 +263,14 @@ impl crate::game::ServerGame<'_> {
             .server
             .levels
             .0
-            .home_general_holds_any_uuid(destination, &uuids)
+            .home_general_holds_any_uuid(dest_dim, &uuids)
         {
             return Err(format!(
                 "destination {} already holds a general entity of the tree's uuids",
-                destination.id()
+                dest_dim.id()
             ));
         }
-        let extracted = self.extract_general_tree_for_transfer(lp, &mut tree, destination);
+        let extracted = self.extract_general_tree_for_transfer(lp, &mut tree, dest_dim);
         // The removals are leaves of the source level
         // (`PersistentEntitySectionManager.stopTracking`): flush them there.
         self.native_leaves_flush(lp);
@@ -278,7 +279,7 @@ impl crate::game::ServerGame<'_> {
         #[cfg(feature = "state-digest")]
         let source_dim = lp.common.lv.dim();
         let mut pending = Some(extracted);
-        let placed = self.run_in_level_opening(lp, destination, |g, lp| {
+        let placed = self.run_in_level_exact(lp, destination, |g, lp| {
             let extracted = pending.take().expect("the tree is placed once");
             #[cfg(feature = "state-digest")]
             if crate::game::state_transcript::is_recording() {
@@ -318,7 +319,7 @@ impl crate::game::ServerGame<'_> {
         if let Err(error) = placed {
             let extracted = pending.take().expect("the scope never ran");
             self.restore_general_tree_after_failed_transfer(lp, extracted);
-            return Err(format!("{error}"));
+            return Err(format!("{error:?}"));
         }
         Ok(true)
     }
@@ -825,8 +826,12 @@ mod tests {
                 };
                 let before = rows(lp);
                 let source = lp.common.lv.dim();
-                let missing =
-                    Dim::Extra(mod_api::__private::dimension_key("test:missing_generator"));
+                let missing = game.test_admit(
+                    lp,
+                    crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
+                );
+                game.test_close(lp, missing)
+                    .expect("the fixture level closes");
                 assert!(
                     game.teleport_general_tree_across(
                         lp,

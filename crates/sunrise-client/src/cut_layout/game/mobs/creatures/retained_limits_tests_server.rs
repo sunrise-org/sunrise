@@ -48,8 +48,8 @@ fn same_mob_guest_attack_survives_movement_panic() {
         || {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
-                game.server.world_root = PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
-                    .join("same-mob-guest-attack");
+                game.server.session.install_fixture_root(PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
+                    .join("same-mob-guest-attack"));
                 game.options.dedicated = Some(Vec::new());
                 game.load_server_loot();
                 game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;

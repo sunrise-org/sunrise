@@ -400,7 +400,7 @@ impl crate::game::ServerGame<'_> {
                     .with_source(
                         lp,
                         super::commands::execute::Source {
-                            dimension: source.origin_dimension,
+                            level: source.origin,
                             ..source
                         },
                         |game, lp| game.entity(lp, id),
@@ -438,7 +438,7 @@ impl crate::game::ServerGame<'_> {
         let _ = self.with_source(
             lp,
             super::commands::execute::Source {
-                dimension: source.origin_dimension,
+                level: source.origin,
                 ..source
             },
             |game, lp| game.command_failure(lp, line),
@@ -792,14 +792,14 @@ impl crate::game::ServerGame<'_> {
             let dim = match self.server.players.actor_conn() {
                 Some(conn) => {
                     let g = self.command_guest(conn)?;
-                    Dim::from_id_unchecked(&g.dimension).key()
+                    Dim::named(&g.dimension).key()
                 }
                 None => lp.common.lv.dim().key(),
             };
             return Some(dim);
         }
         if let Some(guest) = self.online_player_record(lp, player) {
-            return Some(Dim::from_id_unchecked(&guest.dimension).key());
+            return Some(Dim::named(&guest.dimension).key());
         }
         if self.server.serving.is_some()
             && self.server_player(lp, player.uuid()) == Some(player)
@@ -1262,7 +1262,7 @@ impl crate::game::ServerGame<'_> {
     /// mod keeps its data in a folder of its own there, so the world's
     /// backups carry it. None when no world is open.
     pub(in crate::game) fn world_dir(&self) -> Option<PathBuf> {
-        (!self.server.world_root.as_os_str().is_empty()).then(|| self.server.world_root.clone())
+        self.server.session.root().ok()?.mod_world_dir().ok()
     }
 
     pub fn player_perform_action(
@@ -1621,12 +1621,13 @@ impl crate::game::ServerGame<'_> {
         let stored = match config {
             Some(config) => {
                 let dimension = config.position.dimension().to_string();
-                if !config.yaw.is_finite() || !Dim::exists(&dimension) {
+                let Some(dim) = Dim::try_from_id(&dimension).filter(|_| config.yaw.is_finite())
+                else {
                     return false;
-                }
+                };
                 let at = config.position.pos();
                 Some(RespawnConfig::wrapped(
-                    Dim::from_id_unchecked(&dimension),
+                    dim,
                     [at.x, at.y, at.z],
                     config.yaw,
                     config.forced,
@@ -2346,14 +2347,14 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<&'a [sunrise_sim::mobs::Mob]> {
-        let dimension = level.dimension();
-        if dimension == lp.common.lv.dim().key() {
+        let live = self.live_level(lp, level).ok()?;
+        if live.key() == sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv) {
             Some(&lp.common.lv.entities.mobs)
         } else {
             self.server
                 .levels
                 .0
-                .home(Dim::from_id_unchecked(level.dimension_id()))
+                .home(live.key().dim)
                 .map(|l| &*l.common.entities.mobs)
         }
     }

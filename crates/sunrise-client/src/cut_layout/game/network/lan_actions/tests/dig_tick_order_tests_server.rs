@@ -33,7 +33,10 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
         || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.server.world_root = game.options.game_dir.clone().unwrap();
+                    {
+                        let _fixture_root = game.options.game_dir.clone().unwrap();
+                        game.server.session.install_fixture_root(_fixture_root);
+                    }
                     // Load the world's tables before installing the test trees. Otherwise
                     // the first tick's scheduled functions replace the game's tree.
                     game.open_world_datapacks(lp, &[], None).unwrap();
@@ -156,7 +159,7 @@ fn player_tick_hooks_observe_advanced_dig_progress_and_skipped_body_still_ticks_
         || {
             with_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.server.world_root = game.options.game_dir.clone().unwrap();
+                    { let _fixture_root = game.options.game_dir.clone().unwrap(); game.server.session.install_fixture_root(_fixture_root); }
                     open_to_lan(game, lp);
                     game.build_registries();
                     let stone = game

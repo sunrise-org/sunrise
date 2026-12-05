@@ -1030,7 +1030,9 @@ pub(crate) mod credits_respawn_tests {
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
         let game = fixture.game_mut();
         let rx = game.with_turn(|game, lp| {
-            game.server.world_root = scratch.path().to_owned();
+            game.server
+                .session
+                .install_fixture_root(scratch.path().to_owned());
             // The world spawn a player without a point of its own comes back to.
             game.level.world_spawn = Some([0, 100, 0]);
             game.lan_host(

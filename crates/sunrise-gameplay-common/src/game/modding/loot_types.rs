@@ -8,8 +8,8 @@ use std::{collections::HashMap, sync::Arc};
 use sunrise_world::loot::{
     self,
     types::{
-        BoundCondition, BoundFunction, DecodedCondition, DecodedFunction, Registry, RollRandom,
-        Types,
+        BoundCondition, BoundFunction, DecodedCondition, DecodedFunction, InvalidBound, Registry,
+        RollRandom, Types,
     },
 };
 
@@ -95,12 +95,9 @@ impl BoundFunction for BoundFunctionAdapter {
         stack: &mut dyn loot::LootStackEditAccess,
     ) -> Result<(), String> {
         let mut editor = loot_stack_editor(stack);
-        let mut context = Context {
-            facts: ctx,
-            random,
-            tags: crate::game::loot_tags::LootTags(tags),
-        };
-        self.0.apply(&mut editor, &mut context)
+        let mut context = Context::new(ctx, random, tags);
+        let result = self.0.apply(&mut editor, &mut context);
+        context.finish(result)
     }
 }
 
@@ -112,12 +109,9 @@ impl BoundCondition for BoundConditionAdapter {
         random: &mut dyn RollRandom,
         tags: &dyn loot::LootTags,
     ) -> Result<bool, String> {
-        let mut context = Context {
-            facts: ctx,
-            random,
-            tags: crate::game::loot_tags::LootTags(tags),
-        };
-        self.0.test(&mut context)
+        let mut context = Context::new(ctx, random, tags);
+        let result = self.0.test(&mut context);
+        context.finish(result)
     }
 }
 
@@ -125,6 +119,30 @@ struct Context<'a> {
     facts: &'a loot::LootContext<'a>,
     random: &'a mut dyn RollRandom,
     tags: crate::game::loot_tags::LootTags<'a>,
+    invalid: Option<InvalidBound>,
+}
+impl<'a> Context<'a> {
+    fn new(
+        facts: &'a loot::LootContext<'a>,
+        random: &'a mut dyn RollRandom,
+        tags: &'a dyn loot::LootTags,
+    ) -> Self {
+        Self {
+            facts,
+            random,
+            tags: crate::game::loot_tags::LootTags(tags),
+            invalid: None,
+        }
+    }
+    /// A callback that drew with a bound vanilla's `nextInt` rejects fails its call, whatever it returned.
+    fn finish<T>(self, result: Result<T, String>) -> Result<T, String> {
+        match self.invalid {
+            Some(error) => Err(format!(
+                "RandomSource::next_int_bound requires a positive bound: {error}"
+            )),
+            None => result,
+        }
+    }
 }
 impl mod_api::LootTypeContext for Context<'_> {
     fn params(&self) -> mod_api::LootParamsView<'_> {
@@ -142,9 +160,10 @@ impl mod_api::RandomSource for Context<'_> {
         self.random.next_int()
     }
     fn next_int_bound(&mut self, bound: i32) -> i32 {
-        self.random
-            .next_int_bound(bound)
-            .expect("RandomSource::next_int_bound requires positive bound")
+        self.random.next_int_bound(bound).unwrap_or_else(|error| {
+            self.invalid.get_or_insert(error);
+            0
+        })
     }
     fn next_long(&mut self) -> i64 {
         self.random.next_long()

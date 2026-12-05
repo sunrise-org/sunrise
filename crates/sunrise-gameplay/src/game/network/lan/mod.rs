@@ -11,8 +11,13 @@ pub(in crate::game) mod residency;
 pub(in crate::game) mod viewed_areas;
 
 use super::shield::OFFHAND_SLOT;
-use crate::game::server_side::levels::LevelId;
 use crate::game::server_side::players::{Players, ServerPlayers, ServerPlayersRef};
+use crate::game::server_side::{
+    admission::{LevelChoice, SavedDim, SavedLevelField, SavedUse},
+    lan_configuration_tasks::{TicketSettlement, spawn_level_key},
+    level_loan::{LevelLoanParts, LevelLoanScope, LoanError},
+    levels::{LevelId, NotEntered, level_parts::LevelPartsMut},
+};
 use event_timings::{EventTimings, UseDetail, describe_burst, event_kind, note_event};
 use std::{
     collections::{HashMap, VecDeque},
@@ -49,10 +54,27 @@ use sunrise_sim::{
         entity::{EntityState, States},
         hub::{HostEvent, Hub, HubConfig, TickCtx},
         playerdata,
+        track::ConnIncarnation,
     },
     mobs::{Mob, Species, leash::Holder},
 };
 use sunrise_world::block_collision::BlockCollisionRegistry;
+
+impl LevelLoanParts for States {
+    const FIELD: &'static str = "lan_states";
+
+    fn lend(parts: &mut LevelPartsMut<'_>) -> std::result::Result<Self, LoanError> {
+        Ok(std::mem::take(&mut parts.server.lan_states))
+    }
+
+    fn restore(self, parts: &mut LevelPartsMut<'_>) -> std::result::Result<(), (LoanError, Self)> {
+        if !parts.server.lan_states.as_slice().is_empty() {
+            return Err((LoanError::Occupied, self));
+        }
+        parts.server.lan_states = self;
+        Ok(())
+    }
+}
 
 pub struct LanHost {
     pub hub: Hub,
@@ -500,22 +522,47 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    /// Lends the turn level's tracked states to `f` and returns them to that level on every exit but an unwind.
+    /// Lends the turn level's tracked states to `f` and restores them into that exact level on every exit; `None` when `f` never ran.
     pub(in crate::game::server_side) fn with_lan_states<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut States) -> R,
-    ) -> R {
+    ) -> Option<R> {
         let level = lp.common.lv.dim();
-        let mut states = std::mem::take(&mut lp.lv.lan_states);
-        let out = f(self, lp, &mut states);
-        debug_assert_eq!(
-            lp.common.lv.dim(),
-            level,
-            "a scope that lent the states ended in another level"
-        );
-        lp.lv.lan_states = states;
-        out
+        let Some(id) = LevelId::loaded(lp, self, level) else {
+            log::error!(
+                "the tracked states of {} cannot be lent: not loaded",
+                level.id()
+            );
+            return None;
+        };
+        let mut scope = match LevelLoanScope::<States>::open(self, lp, id) {
+            Ok(scope) => scope,
+            Err(error) => {
+                log::error!(
+                    "the tracked states of {} cannot be lent: {error:?}",
+                    level.id()
+                );
+                return None;
+            }
+        };
+        let out = scope.run(f);
+        if let Err(fault) = scope.finish() {
+            log::error!(
+                "the tracked states of {} were not restored: {fault:?}",
+                level.id()
+            );
+        }
+        match out {
+            Ok(out) => Some(out),
+            Err(fault) => {
+                log::error!(
+                    "the tracked states of {} are not lent: {fault:?}",
+                    level.id()
+                );
+                None
+            }
+        }
     }
 
     /// `ServerConnectionListener.stop`: stop accepting new connections and
@@ -559,45 +606,50 @@ impl crate::game::ServerGame<'_> {
         // join order so listener edits are saved), then
         // `ServerLevel.removePlayerImmediately` -> `Player.remove` closes the menu.
         if guest.placed {
-            let theirs = super::Dim::from_id_unchecked(&guest.dimension);
+            let resolved = super::Dim::try_from_id(&guest.dimension)
+                .and_then(|dim| LevelId::loaded(lp, self, dim).map(|id| (dim, id)));
             let mut slot = Some(guest);
-            let removed = self.run_in_level_opening(
-                lp,
-                theirs,
-                |g, lp| -> Option<Box<sunrise_sim::lan::guest::Guest>> {
-                    let guest = slot.take().expect("the guest departs once");
-                    let (conn, uuid, name, carrier) = (
-                        guest.conn,
-                        guest.uuid,
-                        guest.name.clone(),
-                        guest.entity_id as u32,
-                    );
-                    let asleep = ServerPlayersRef::new(&g.server.players, &lp.common.pl, &lp.pl)
-                        .mode_view(guest.player)
-                        .is_some_and(|mode| mode.is_sleeping());
-                    let (relisted, ()) = g
-                        .with_relisted_departing_guest(lp, guest, |g, lp| {
-                            // A player logging out carries no mob a mod seated on it.
-                            g.eject_player_riders(lp, Some(carrier));
-                            // ServerPlayer.disconnect: stopSleepInBed(true, false).
-                            if asleep && let Some(gi) = g.guest_index(conn) {
-                                g.wake_guest(lp, gi, true, false);
-                            }
-                            if tell_logout {
-                                g.native_player_logged_out(lp, uuid, &name);
-                            }
-                            g.guest_disconnected(lp, conn);
-                        })
-                        .ok()?;
-                    crate::game::record_departure!(
-                        theirs,
-                        carrier,
-                        "minecraft:player",
-                        Some("unloaded_with_player")
-                    );
-                    Some(relisted)
-                },
-            );
+            let removed = match resolved {
+                Some((_theirs, id)) => self.run_in_level_exact(
+                    lp,
+                    id,
+                    |g, lp| -> Option<Box<sunrise_sim::lan::guest::Guest>> {
+                        let guest = slot.take().expect("the guest departs once");
+                        let (conn, uuid, name, carrier) = (
+                            guest.conn,
+                            guest.uuid,
+                            guest.name.clone(),
+                            guest.entity_id as u32,
+                        );
+                        let asleep =
+                            ServerPlayersRef::new(&g.server.players, &lp.common.pl, &lp.pl)
+                                .mode_view(guest.player)
+                                .is_some_and(|mode| mode.is_sleeping());
+                        let (relisted, ()) = g
+                            .with_relisted_departing_guest(lp, guest, |g, lp| {
+                                // A player logging out carries no mob a mod seated on it.
+                                g.eject_player_riders(lp, Some(carrier));
+                                // ServerPlayer.disconnect: stopSleepInBed(true, false).
+                                if asleep && let Some(gi) = g.guest_index(conn) {
+                                    g.wake_guest(lp, gi, true, false);
+                                }
+                                if tell_logout {
+                                    g.native_player_logged_out(lp, uuid, &name);
+                                }
+                                g.guest_disconnected(lp, conn);
+                            })
+                            .ok()?;
+                        crate::game::record_departure!(
+                            theirs,
+                            carrier,
+                            "minecraft:player",
+                            Some("unloaded_with_player")
+                        );
+                        Some(relisted)
+                    },
+                ),
+                None => Err(NotEntered::Stale),
+            };
             let guest_back = match removed {
                 Ok(guest) => guest?,
                 Err(error) => {
@@ -605,7 +657,7 @@ impl crate::game::ServerGame<'_> {
                     log::error!(
                         "Could not remove player {} in {}: {error}",
                         guest.name,
-                        theirs.id()
+                        guest.dimension
                     );
                     if tell_logout {
                         guest = self.native_departing_guest_logout(lp, guest);
@@ -672,6 +724,15 @@ impl crate::game::ServerGame<'_> {
         };
         let had_guests = !host.hub.guests.is_empty();
         host.hub.disconnect_all();
+        let pending: Vec<_> = self
+            .server
+            .pending_joins
+            .drain()
+            .map(|(_, join)| join)
+            .collect();
+        for join in pending {
+            join.ticket.settle(self, lp, TicketSettlement::Disconnected);
+        }
         self.server.players.close_session();
         if had_guests {
             // Give the network threads a moment to flush the disconnect packets.
@@ -713,7 +774,7 @@ impl crate::game::ServerGame<'_> {
                     && g.participates_in_player_simulation()
                     && !self.server.crash_save.excludes(g.conn)
             })
-            .map(|g| (g.conn, super::Dim::from_id_unchecked(&g.dimension)))
+            .filter_map(|g| Some((g.conn, super::Dim::try_from_id(&g.dimension)?)))
             .collect();
         let mut holds = Vec::new();
         for (conn, dim) in open {
@@ -721,7 +782,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             if let Ok(hold) =
-                self.run_in_level(lp, id, |g, lp| g.guest_close_menus_for_save(lp, conn))
+                self.run_in_level_exact(lp, id, |g, lp| g.guest_close_menus_for_save(lp, conn))
             {
                 holds.push(hold);
             }
@@ -772,6 +833,13 @@ impl crate::game::ServerGame<'_> {
             if guest.joined() && !guest.released && !self.server.crash_save.excludes(guest.conn) {
                 let _ = self.finish_player_autosaves(lp, true);
                 let encode_context = self.attachment_codec_context(lp);
+                let root = match self.server.session.0.root() {
+                    Ok(root) => root.clone(),
+                    Err(error) => {
+                        log::warn!("Sunrise: {} is not saved: {error}", guest.name);
+                        return false;
+                    }
+                };
                 let records =
                     ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
                 let (player, body, progress, mode) = records
@@ -784,34 +852,39 @@ impl crate::game::ServerGame<'_> {
                     .and_then(|host| host.owner.as_ref())
                     .is_some_and(|o| o.uuid == guest.uuid)
                 {
-                    playerdata::save_owner_with_context(
-                        guest,
-                        player,
-                        body,
-                        progress,
-                        mode,
-                        &mut self.common.level,
-                        &self.server.world_root,
-                        self.common.res.items(),
-                        encode_context.as_ref(),
-                    )
+                    root.with_dir(|dir| {
+                        playerdata::save_owner_with_context(
+                            guest,
+                            player,
+                            body,
+                            progress,
+                            mode,
+                            &mut self.common.level,
+                            dir,
+                            self.common.res.items(),
+                            encode_context.as_ref(),
+                        )
+                    })
+                    .unwrap_or(false)
                 } else {
-                    playerdata::save_with_context(
-                        guest,
-                        player,
-                        body,
-                        progress,
-                        mode,
-                        &self.server.world_root,
-                        self.common.res.items(),
-                        encode_context.as_ref(),
-                    )
+                    root.with_dir(|dir| {
+                        playerdata::save_with_context(
+                            guest,
+                            player,
+                            body,
+                            progress,
+                            mode,
+                            dir,
+                            self.common.res.items(),
+                            encode_context.as_ref(),
+                        )
+                    })
+                    .unwrap_or(false)
                 }
             } else {
                 false
             };
-        if saved {
-            let directory = playerdata::directory(&self.server.world_root);
+        if saved && let Some(directory) = self.with_world_dir(playerdata::directory) {
             self.native_player_save_to_file(lp, guest.uuid, &guest.name, &directory);
         }
         if let Some(host) = self.server.lan.as_ref() {
@@ -841,7 +914,7 @@ impl crate::game::ServerGame<'_> {
                     .vehicle
             })
             .collect();
-        if host && super::Dim::from_id_unchecked(dim) == lp.common.lv.dim() {
+        if host && super::Dim::try_from_id(dim) == Some(lp.common.lv.dim()) {
             others.extend(lp.common.pl.riding);
         }
         others
@@ -858,12 +931,16 @@ impl crate::game::ServerGame<'_> {
         remove: bool,
     ) -> Option<(sunrise_core::nbt::Tag, [i32; 4])> {
         let vehicle = vehicle?;
-        let theirs = super::Dim::from_id_unchecked(dim);
-        match self.run_in_level_opening(lp, theirs, |g, lp| {
-            g.snapshot_parent_vehicle(lp, vehicle, others, remove)
-        }) {
+        let entered =
+            match super::Dim::try_from_id(dim).and_then(|dim| LevelId::loaded(lp, self, dim)) {
+                Some(id) => self.run_in_level_exact(lp, id, |g, lp| {
+                    g.snapshot_parent_vehicle(lp, vehicle, others, remove)
+                }),
+                None => Err(NotEntered::Stale),
+            };
+        match entered {
             Err(e) => {
-                log::error!("could not open {}: {e}", theirs.id());
+                log::error!("could not enter {dim}: {e}");
                 None
             }
             Ok(saved) => saved,
@@ -1006,6 +1083,9 @@ impl crate::game::ServerGame<'_> {
     /// `PlayerList.saveAll`: statistics belong to each connected player's
     /// live record, independently of the dirty entries sent to their client.
     pub fn save_connected_guest_statistics(&self, host: &LanHost) {
+        let Ok(root) = self.server.session.0.root() else {
+            return;
+        };
         for guest in &host.hub.guests {
             if !guest.joined() || guest.released || self.server.crash_save.excludes(guest.conn) {
                 continue;
@@ -1013,14 +1093,15 @@ impl crate::game::ServerGame<'_> {
             let Some(uuid) = self.records_uuid(host, guest.uuid) else {
                 continue;
             };
-            if let Some(play) = self.server.players.get(guest.player) {
-                play.common
-                    .stats
-                    .write(&sunrise_gameplay_common::stats::player_json(
-                        &self.server.world_root,
-                        "stats",
-                        uuid,
-                    ));
+            if let Some(play) = self.server.players.get(guest.player)
+                && let Err(error) = advancement_records::write_player_json(
+                    root,
+                    advancement_records::RecordDir::Stats,
+                    uuid,
+                    &play.common.stats.to_json(),
+                )
+            {
+                log::warn!("Sunrise: {error}");
             }
         }
     }
@@ -1039,24 +1120,24 @@ impl crate::game::ServerGame<'_> {
         let Some(uuid) = self.records_uuid(host, guest.uuid) else {
             return Ok(());
         };
-        let write = |dir: &str, json: &serde_json::Value| {
-            let path =
-                sunrise_gameplay_common::stats::player_json(&self.server.world_root, dir, uuid);
-            let text = serde_json::to_string_pretty(json).map_err(|e| e.to_string())?;
-            sunrise_sim::save::write_durable(&path, text.as_bytes())
-                .map_err(|e| format!("{} is not saved: {e}", path.display()))
+        let root = self.server.session.0.root().map_err(|e| e.to_string())?;
+        let write = |dir: advancement_records::RecordDir, json: &serde_json::Value| {
+            advancement_records::write_player_json(root, dir, uuid, json)
         };
         let Some(play) = self.server.players.get(guest.player) else {
             return Err(format!("{} has no player record", guest.name));
         };
         write(
-            "advancements",
+            advancement_records::RecordDir::Advancements,
             &play
                 .common
                 .adv_progress
                 .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION),
         )?;
-        write("stats", &play.common.stats.to_json())?;
+        write(
+            advancement_records::RecordDir::Stats,
+            &play.common.stats.to_json(),
+        )?;
         Ok(())
     }
     /// `PlayerAdvancements.load` and `ServerStatsCounter.parseLocal` of a
@@ -1078,14 +1159,14 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let tree = self.advancement_tree();
-        let path = sunrise_gameplay_common::stats::player_json(
-            &self.server.world_root,
-            "advancements",
-            uuid,
-        );
-        let saved = std::fs::read_to_string(path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        let root = self.server.session.0.root().ok().cloned();
+        let saved = root.as_ref().and_then(|root| {
+            advancement_records::read_player_json(
+                root,
+                advancement_records::RecordDir::Advancements,
+                uuid,
+            )
+        });
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -1105,14 +1186,11 @@ impl crate::game::ServerGame<'_> {
             parts.data.disk_loaded = true;
         }
         // PlayerList.getPlayerStats: locateStatsFile moves an old name-based file first.
-        let mut stats = sunrise_gameplay_common::stats::Stats::read(
-            &sunrise_gameplay_common::stats::locate_player_json(
-                &self.server.world_root,
-                "stats",
-                uuid,
-                &name,
-            ),
-        );
+        let located = root
+            .as_ref()
+            .and_then(|root| advancement_records::read_located_stats(root, uuid, &name));
+        let mut stats =
+            sunrise_gameplay_common::stats::Stats::from_json(&located.unwrap_or_default());
         stats.mark_all_dirty();
         if let Some(play) = self.server.players.by_conn_mut(host, conn) {
             play.common.stats = stats;
@@ -1926,11 +2004,12 @@ impl crate::game::ServerGame<'_> {
                         host.hub.kick(conn, reason);
                         continue;
                     }
+                    let incarnation = configured.as_ref().and_then(|lease| lease.session().conn());
                     let prepared = if let Some(ref lease) = configured {
                         if lease.session().closed() {
                             continue;
                         }
-                        match self.acknowledged_spawn(lease) {
+                        match self.acknowledged_spawn(lp, lease) {
                             Some(Ok(spawn)) => spawn,
                             Some(Err(error)) => {
                                 log::warn!(
@@ -2001,7 +2080,7 @@ impl crate::game::ServerGame<'_> {
                         }
                         host.hub.former_names.insert(uuid, old.name);
                     }
-                    self.lan_guest_joined(lp, conn, entities, spawn, prepared);
+                    self.lan_guest_joined_with(lp, conn, incarnation, entities, spawn, prepared);
                     let host = self.server.lan.as_ref()?;
                     let guest = host.hub.guest(conn);
                     publish_registrations(&super::cauldron_interactions::snapshot(), guest);
@@ -2326,6 +2405,7 @@ impl crate::game::ServerGame<'_> {
             };
             this.drain_raw_turns(lp, host, events, entities.as_slice(), spawn)
         });
+        let back = back.flatten();
         let Some(mut host) = back else {
             return;
         };
@@ -2713,7 +2793,7 @@ impl crate::game::ServerGame<'_> {
             else {
                 return;
             };
-            if !self.with_lan_states(lp, |this, lp, states| {
+            let lent = self.with_lan_states(lp, |this, lp, states| {
                 let level = lp.lv.hub_level();
                 if has_guests {
                     this.lan_assign_ids(lp);
@@ -2973,7 +3053,8 @@ impl crate::game::ServerGame<'_> {
                 };
                 this.server.lan = Some(back);
                 true
-            }) {
+            });
+            if !lent.unwrap_or(false) {
                 return;
             }
         }
@@ -3055,8 +3136,28 @@ impl crate::game::ServerGame<'_> {
         spawn: [f64; 3],
         prepared: Option<PreparedSpawn>,
     ) {
+        self.lan_guest_joined_with(lp, conn, None, entities, spawn, prepared);
+    }
+
+    /// Places the joined guest; `incarnation` names the prepared join whose ticket this placement settles.
+    pub(in crate::game::server_side) fn lan_guest_joined_with(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        incarnation: Option<ConnIncarnation>,
+        entities: &[EntityState],
+        spawn: [f64; 3],
+        prepared: Option<PreparedSpawn>,
+    ) {
         let Some(uuid) = self.command_guest(conn).map(|guest| guest.uuid) else {
             return;
+        };
+        let root = match self.server.session.0.root() {
+            Ok(root) => root.clone(),
+            Err(error) => {
+                log::error!("Connection {conn} is not placed: {error}");
+                return;
+            }
         };
         let loaded = self.loaded_level_order(lp);
         let spawn_level = self.world_spawn_level();
@@ -3068,17 +3169,33 @@ impl crate::game::ServerGame<'_> {
         // `PrepareSpawnTask.Ready.spawn` waits for saved entities before the player loads.
         // Streaming commits terrain and the corresponding entity records together.
         if let Some(prepared) = prepared {
-            let level = super::Dim::from_id_unchecked(prepared.level.id);
-            let spawned = self.run_in_level_opening(lp, level, |g, lp| {
-                lp.lv.chunk_ticking.tickets.add_spawn(
-                    prepared.chunk(),
-                    sunrise_sim::ticket_levels::SpawnTicketKind::Player,
-                );
-                g.spawn_loaded_entities(lp);
-                lp.common.lv.world.entities_pending.clear();
-            });
+            let continuation = incarnation.and_then(|conn| self.server.pending_joins.remove(&conn));
+            let key = match &continuation {
+                Some(held) => spawn_level_key(held.level),
+                None => super::Dim::try_from_id(prepared.level.id)
+                    .and_then(|dim| LevelId::loaded(lp, self, dim))
+                    .map(|id| id.key),
+            };
+            let spawned = match key {
+                Some(key) => self.in_level_key_exact(lp, key, |g, lp| {
+                    lp.lv.chunk_ticking.tickets.add_spawn(
+                        prepared.chunk(),
+                        sunrise_sim::ticket_levels::SpawnTicketKind::Player,
+                    );
+                    g.spawn_loaded_entities(lp);
+                    lp.common.lv.world.entities_pending.clear();
+                }),
+                None => Err(NotEntered::Stale),
+            };
+            let settlement = match spawned {
+                Ok(()) => TicketSettlement::Placed,
+                Err(_) => TicketSettlement::Disconnected,
+            };
+            if let Some(held) = continuation {
+                held.ticket.settle(self, lp, settlement);
+            }
             if let Err(e) = spawned {
-                log::error!("could not open {}: {e}", level.id());
+                log::error!("could not enter {}: {e}", prepared.level.id);
                 return;
             }
         }
@@ -3108,7 +3225,6 @@ impl crate::game::ServerGame<'_> {
         };
         let default_mode = host.hub.config.default_game_mode;
         let force = host.hub.config.force_game_mode;
-        let root = self.server.world_root.clone();
         let in_place = lp.common.lv.dim().id().to_owned();
         let Some(key) = Players::key_of(host, conn) else {
             return;
@@ -3121,20 +3237,22 @@ impl crate::game::ServerGame<'_> {
         let Some((known, name, cooldown)) = host.hub.update_guest(conn, |g| {
             // PlayerList.loadPlayerData: the owner gets the world's player file,
             // everyone else their own.
-            let known = match owner.filter(|o| o.uuid == g.uuid) {
-                Some(o) => playerdata::load_owner(
-                    g,
-                    player,
-                    &mut body,
-                    &mut progress,
-                    mode.reborrow(),
-                    &root,
-                    o.saved.as_deref(),
-                ),
-                None => {
-                    playerdata::load(g, player, &mut body, &mut progress, mode.reborrow(), &root)
-                }
-            };
+            let known = root
+                .with_dir(|dir| match owner.filter(|o| o.uuid == g.uuid) {
+                    Some(o) => playerdata::load_owner(
+                        g,
+                        player,
+                        &mut body,
+                        &mut progress,
+                        mode.reborrow(),
+                        dir,
+                        o.saved.as_deref(),
+                    ),
+                    None => {
+                        playerdata::load(g, player, &mut body, &mut progress, mode.reborrow(), dir)
+                    }
+                })
+                .unwrap_or(false);
             // `PrepareSpawnTask.start`: a saved level the world no longer has is the world
             // spawn's (the Overworld when that one is gone too); the saved position and
             // rotation stay.
@@ -3170,7 +3288,9 @@ impl crate::game::ServerGame<'_> {
             );
         }
         self.refresh_parked_guest_protection(conn);
-        self.native_player_load_from_file(lp, uuid, &name, &playerdata::directory(&root));
+        if let Ok(directory) = root.with_dir(playerdata::directory) {
+            self.native_player_load_from_file(lp, uuid, &name, &directory);
+        }
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -3235,13 +3355,13 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_mut() else {
                 break 'decide None;
             };
-            let Some((level, elsewhere)) = host.hub.update_guest(conn, |g| {
-                let level = super::Dim::from_id_unchecked(&g.dimension);
-                let elsewhere = level != caller;
+            let Some((saved_level, elsewhere)) = host.hub.update_guest(conn, |g| {
+                let saved_level = g.dimension.clone();
+                let elsewhere = super::Dim::try_from_id(&saved_level) != Some(caller);
                 if !elsewhere {
                     g.dimension = in_place;
                 }
-                (level, elsewhere)
+                (saved_level, elsewhere)
             }) else {
                 break 'decide None;
             };
@@ -3254,11 +3374,17 @@ impl crate::game::ServerGame<'_> {
             // A level that will not open, its generator gone with a mod, is one the
             // world no longer has: left in it, the player would fail the next tick.
             // It goes to the world spawn's, as one missing from the world does.
-            match self.ensure_level_open(lp, level) {
+            let admitted = match SavedDim::decode(SavedLevelField::decoded(&saved_level)) {
+                Some(saved) => self
+                    .admit_level(lp, LevelChoice::saved(saved, SavedUse::JoinConfig))
+                    .map_err(|e| e.to_string()),
+                None => Err("the world has no such level".to_owned()),
+            };
+            match admitted {
                 Ok(id) => Some(Place::In(id)),
                 Err(e) => {
-                    log::error!("could not open {}: {e}", level.id());
-                    let fallback = if spawn_level == level {
+                    log::error!("could not open {saved_level}: {e}");
+                    let fallback = if super::Dim::try_from_id(&saved_level) == Some(spawn_level) {
                         super::Dim::Overworld
                     } else {
                         spawn_level
@@ -3273,7 +3399,15 @@ impl crate::game::ServerGame<'_> {
                     if fallback == caller {
                         break 'decide Some(Place::Here);
                     }
-                    self.ensure_level_open(lp, fallback).ok().map(Place::In)
+                    let choice = if fallback == super::Dim::Overworld {
+                        Some(LevelChoice::join_fallback())
+                    } else {
+                        SavedDim::decode(SavedLevelField::decoded(fallback.id()))
+                            .map(|saved| LevelChoice::saved(saved, SavedUse::JoinConfig))
+                    };
+                    choice
+                        .and_then(|choice| self.admit_level(lp, choice).ok())
+                        .map(Place::In)
                 }
             }
         };
@@ -6375,10 +6509,18 @@ pub(in crate::game) mod tests {
                 assert_eq!((first.conn, second.conn), (12, 13));
                 let keys = [first.player, second.player];
                 let unreached = second.uuid;
-                assert!(!sunrise_sim::lan::playerdata::exists(
-                    &game.server.world_root,
-                    unreached
-                ));
+                let root = game
+                    .server
+                    .session
+                    .0
+                    .root()
+                    .expect("the fixture has a world root")
+                    .clone();
+                assert!(
+                    !root
+                        .with_dir(|dir| sunrise_sim::lan::playerdata::exists(dir, unreached))
+                        .unwrap()
+                );
                 let events = [
                     HostEvent::Left(Box::new(first)),
                     HostEvent::Left(Box::new(second)),
@@ -6401,14 +6543,19 @@ pub(in crate::game) mod tests {
                 assert_eq!(game.server.players.live_count(), 0);
                 assert!(game.server.lan.as_ref().unwrap().hub.departing.is_none());
                 assert!(
-                    sunrise_sim::lan::playerdata::exists(&game.server.world_root, unreached),
+                    root.with_dir(|dir| sunrise_sim::lan::playerdata::exists(dir, unreached))
+                        .unwrap(),
                     "the unreached leaver's data is saved"
                 );
-                let saved = sunrise_sim::save::read_dat(&sunrise_sim::lan::playerdata::path(
-                    &game.server.world_root,
-                    unreached,
+                let rel = sunrise_sim::save::root::RelPath::new(&format!(
+                    "players/data/{}.dat",
+                    sunrise_protocol::crypto::uuid_string(unreached)
                 ))
-                .expect("the unreached leaver's file reads");
+                .expect("a player file path is plain");
+                let saved = root
+                    .read_dat(&rel)
+                    .expect("the root is open")
+                    .expect("the unreached leaver's file reads");
                 assert!(
                     saved
                         .get("RootVehicle")

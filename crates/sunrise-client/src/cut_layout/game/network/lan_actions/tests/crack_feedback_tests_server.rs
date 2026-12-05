@@ -46,7 +46,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         std::env::temp_dir().join(format!("sunrise-crack-feedback-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).unwrap();
     game.with_turn(|game, lp| {
-        game.server.world_root = scratch.clone();
+        game.server.session.install_fixture_root(scratch.clone());
         lp.common
             .lv
             .world

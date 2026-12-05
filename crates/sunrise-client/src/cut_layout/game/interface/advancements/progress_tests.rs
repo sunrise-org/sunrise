@@ -146,8 +146,14 @@ fn progress_events_capture_each_players_full_mutation_state() {
         game.with_turn(|game, lp| {
             if matches!(case.as_str(), "command-reload" | "nested-reload") {
                 use sunrise_gameplay_common::game::lan_actions::GuestCommand;
-                game.server.world_root = scratch.join("world");
-                let pack = game.server.world_root.join("datapacks/test");
+                game.server
+                    .session
+                    .install_fixture_root(scratch.join("world"));
+                let pack = game
+                    .server
+                    .session
+                    .fixture_root_path()
+                    .join("datapacks/test");
                 std::fs::create_dir_all(pack.join("data/testmod/function")).unwrap();
                 std::fs::write(
                     pack.join("pack.mcmeta"),
@@ -160,7 +166,10 @@ fn progress_events_capture_each_players_full_mutation_state() {
                 )
                 .unwrap();
                 std::fs::write(
-                    game.server.world_root.join("datapacks.json"),
+                    game.server
+                        .session
+                        .fixture_root_path()
+                        .join("datapacks.json"),
                     r#"{"enabled":["file/test"],"disabled":[]}"#,
                 )
                 .unwrap();
@@ -476,7 +485,10 @@ fn progress_events_capture_each_players_full_mutation_state() {
                 if reload {
                     game.run_native_advancement_grants(lp);
                 } else {
-                    game.server.world_root = game.options.game_dir.clone().unwrap();
+                    {
+                        let _fixture_root = game.options.game_dir.clone().unwrap();
+                        game.server.session.install_fixture_root(_fixture_root);
+                    }
                     game.tick_server(lp, false).unwrap();
                 }
                 let events = observed.lock().unwrap();

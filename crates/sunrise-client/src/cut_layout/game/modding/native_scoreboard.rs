@@ -25,7 +25,9 @@ pub(crate) mod tests {
     fn objectives_are_written_synced_saved_and_stale_once_removed() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = lp.lv.save.0.root.clone();
+                game.server
+                    .session
+                    .install_fixture_root(lp.lv.save.0.root.clone());
                 let saved_board = open_lan(game, lp);
                 let mut joined = guest(123, 1);
                 joined.player = sunrise_sim::lan::PlayerSlab::allocate(

@@ -244,7 +244,7 @@ impl<'a> CommandOrigin<'a> {
         if let Some(id) = game.server.exec.0.functions.last() {
             Self::Function(id)
         } else if let Some(pos) = source.block {
-            Self::Block(pos, source.origin_dimension)
+            Self::Block(pos, source.origin_dim())
         } else if let Some(id) = source.cart {
             Self::Cart(id)
         } else if source.origin_player {

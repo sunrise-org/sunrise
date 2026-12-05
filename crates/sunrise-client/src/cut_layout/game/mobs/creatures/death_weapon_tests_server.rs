@@ -68,7 +68,9 @@ fn death_weapon_e_fall_has_no_weapon() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
-            game.server.world_root = scratch.path().to_path_buf();
+            game.server
+                .session
+                .install_fixture_root(scratch.path().to_path_buf());
             lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                 scratch.path().join("save"),
                 sunrise_sim::save::LevelShape::OVERWORLD,
@@ -117,7 +119,9 @@ pub(crate) fn weapon_case(item: &str, enchantment: &str, level: u32, projectile:
     sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
         game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
-            game.server.world_root = scratch.path().to_path_buf();
+            game.server
+                .session
+                .install_fixture_root(scratch.path().to_path_buf());
             lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                 scratch.path().join("save"),
                 sunrise_sim::save::LevelShape::OVERWORLD,

@@ -355,9 +355,13 @@ impl crate::game::ServerGame<'_> {
     }
     /// `dimensions/<dimension>/data/minecraft/raids.dat`: each dimension
     /// keeps its own raids.
+    pub(in crate::game::server_side) fn raids_rel(dim: Dim) -> sunrise_sim::save::root::RelPath {
+        crate::game::server_side::world_session::dimension_rel(dim.id(), "data/minecraft/raids.dat")
+    }
+    #[cfg(test)]
     pub(in crate::game::server_side) fn raids_path(&self, dim: Dim) -> std::path::PathBuf {
-        sunrise_sim::save::dimension_dir(&self.server.world_root, dim.id())
-            .join("data/minecraft/raids.dat")
+        self.with_world_dir(|world| world.join(Self::raids_rel(dim).as_str()))
+            .expect("a world is open")
     }
     /// The raids of the player's dimension, seeded (the previous dimension's
     /// saved first).
@@ -386,7 +390,8 @@ impl crate::game::ServerGame<'_> {
         lp.lv.raiding.loaded = Some(dim);
         lp.lv.raiding.bar_hurts.clear();
         lp.lv.raiding.homes.clear();
-        let (raids, order) = match sunrise_sim::save::read_dat(&self.raids_path(dim))
+        let (raids, order) = match self
+            .read_world_dat(&Self::raids_rel(dim))
             .and_then(|tag| tag.get("data").cloned())
         {
             Some(data) => Raids::from_nbt_unseeded(&data),
@@ -410,7 +415,7 @@ impl crate::game::ServerGame<'_> {
                 sunrise_core::nbt::Tag::Int(sunrise_world::DATA_VERSION),
             ),
         ]);
-        if sunrise_sim::save::write_dat(&self.raids_path(dim), tag).is_ok() {
+        if self.write_world_dat(&Self::raids_rel(dim), tag).is_ok() {
             lp.lv.raiding.raids.dirty = false;
         }
         self.save_raid_omen_position();

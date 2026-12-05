@@ -12,12 +12,15 @@
 //! through the nether portal it stands in; `falling` counts physical falling
 //! blocks by dimension, block and gravity.
 use crate::game::ServerGame;
+use crate::game::server_side::admission::{ArgumentUse, DimArg, HarnessText, LevelChoice};
+use crate::game::server_side::levels::LevelId;
 use serde_json::{Value, json};
 use std::{
     path::Path,
     time::{Duration, Instant},
 };
 use sunrise_game_data::{Result, text::Text};
+use sunrise_sim::save::root::RelPath;
 
 /// A message's structured component as `ComponentSerialization.CODEC` writes it.
 pub fn canonical_component(text: &Text) -> Value {
@@ -69,12 +72,11 @@ impl ServerGame<'_> {
         let Some(guest) = guest else {
             return Err("command harness: owner is not connected".into());
         };
-        let (conn, dim, back) = (
-            guest.conn,
-            super::Dim::from_id_unchecked(&guest.dimension),
-            lp.common.lv.dim(),
-        );
-        self.run_in_level_opening(lp, dim, |g, lp| -> Result<T> {
+        let (conn, theirs, back) = (guest.conn, guest.dimension.clone(), lp.common.lv.dim());
+        let level = super::Dim::try_from_id(&theirs)
+            .and_then(|dim| LevelId::loaded(lp, self, dim))
+            .ok_or_else(|| format!("command harness: the owner's level {theirs} is not loaded"))?;
+        self.run_in_level_exact(lp, level, |g, lp| -> Result<T> {
             let Some(result) = g.with_player_swap(lp, conn, back, f) else {
                 return Err("command harness: owner is already acting".into());
             };
@@ -89,7 +91,7 @@ impl ServerGame<'_> {
             g.run_level_teleports(lp);
             result
         })
-        .map_err(|e| format!("command harness: could not enter {}: {e}", dim.id()))?
+        .map_err(|e| format!("command harness: could not enter {theirs}: {e}"))?
     }
 
     /// `in_owner_level` for a harness op: a level that cannot be entered is the op's error.
@@ -1187,10 +1189,10 @@ impl ServerGame<'_> {
                     let state = self.harness_owner(lp, |g, _lp| {
                         use sunrise_core::nbt::Tag;
                         g.save_maps();
-                        let directory = g.server.world_root.join("data/minecraft/maps");
+                        let world = g.server.session.root().map_err(|_| "map files: the world is closed")?;
                         let maps: Vec<_> = op["ids"].as_array().ok_or("map IDs")?.iter().map(|id| {
-                            let path = directory.join(format!("{}.dat", id.as_i64().unwrap()));
-                            sunrise_sim::save::read_dat(&path).map(|root| {
+                            let rel = RelPath::new(&format!("data/minecraft/maps/{}.dat", id.as_i64().unwrap())).ok();
+                            rel.and_then(|rel| world.read_dat(&rel).ok().flatten()).map(|root| {
                                 let data = root.get("data").unwrap_or(&root);
                                 let number = |key| match data.get(key) {
                                     Some(Tag::Int(v)) => *v, Some(Tag::Byte(v)) => i32::from(*v), _ => 0,
@@ -1204,7 +1206,8 @@ impl ServerGame<'_> {
                                     "byte_array_length": colors})
                             })
                         }).collect();
-                        let last = sunrise_sim::save::read_dat(&directory.join("last_id.dat"))
+                        let last = RelPath::new("data/minecraft/maps/last_id.dat").ok()
+                            .and_then(|rel| world.read_dat(&rel).ok().flatten())
                             .and_then(|tag| match tag.get("data").and_then(|d| d.get("map")) {
                                 Some(Tag::Int(v)) => Some(*v), _ => None,
                             });
@@ -1269,8 +1272,10 @@ impl ServerGame<'_> {
                         if !lp.common.pl.stats.loaded { return Err("merchant stats not loaded".into()); }
                         g.save_stats(lp);
                         let uuid = g.level.player_uuid.ok_or("merchant stats UUID")?;
-                        let path = super::stats::player_json(&g.server.world_root, "stats", uuid);
-                        let raw = std::fs::read_to_string(path)?;
+                        let rel = RelPath::new(&format!("players/stats/{}.json", sunrise_sim::save::uuid_text(uuid)))?;
+                        let world = g.server.session.root().map_err(|_| "merchant stats: the world is closed")?;
+                        let bytes = world.read_bytes(&rel)?.ok_or("merchant stats file")?;
+                        let raw = String::from_utf8(bytes)?;
                         let saved: Value = serde_json::from_str(&raw)?;
                         let value = |ty: &str, key: &str| saved["stats"][ty][key].as_i64().unwrap_or(0);
                         Ok((json!({"uuid":uuid,"books":value("minecraft:crafted","minecraft:bookshelf"),
@@ -1555,8 +1560,14 @@ impl ServerGame<'_> {
                     let dimension = op["dimension"].as_str().unwrap_or("minecraft:overworld");
                     let block = op["block"].as_str().unwrap_or("minecraft:sand");
                     let no_gravity = op["no_gravity"].as_bool().unwrap_or(false);
-                    let dim = super::Dim::from_id_unchecked(dimension);
-                    self.ensure_level_open(lp, dim)?;
+                    let arg = DimArg::harness(HarnessText::new(dimension))
+                        .ok_or_else(|| format!("command harness: unknown dimension {dimension}"))?;
+                    let level = self
+                        .admit_level(lp, LevelChoice::argument(arg, ArgumentUse::Harness))
+                        .map_err(|e| {
+                            format!("command harness: could not enter {dimension}: {e}")
+                        })?;
+                    let dim = level.key.dim;
                     let facts = self.common.res.facts();
                     let matches = |f: &super::FallingBlock| {
                         &*facts.get(f.state).name == block && f.no_gravity == no_gravity

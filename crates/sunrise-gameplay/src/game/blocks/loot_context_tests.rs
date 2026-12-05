@@ -36,8 +36,9 @@ fn with_tables(
                 .block_ticks
                 .add_empty_chunk(ChunkPos::new(0, 0))
                 .unwrap();
-            game.server.world_root = root.join("world");
-            let pack = game.server.world_root.join("datapacks/context");
+            let world_dir = root.join("world");
+            game.server.session.install_fixture_root(&world_dir);
+            let pack = world_dir.join("datapacks/context");
             std::fs::create_dir_all(&pack).unwrap();
             std::fs::write(
                 pack.join("pack.mcmeta"),
@@ -51,7 +52,7 @@ fn with_tables(
                 std::fs::write(file, json).unwrap();
             }
             std::fs::write(
-                game.server.world_root.join("datapacks.json"),
+                world_dir.join("datapacks.json"),
                 r#"{"enabled":["vanilla","file/context"],"disabled":[]}"#,
             )
             .unwrap();

@@ -606,8 +606,8 @@ pub(crate) mod tests {
                     game.send_through_portal(lp, transient.id(), at);
                     game.send_through_portal(lp, persistent.id(), at);
                     let world = tempfile::tempdir().unwrap();
-                    game.server.world_root = world.path().to_path_buf();
-                    let path = game.arrivals_path();
+                    game.server.session.install_fixture_root(world.path());
+                    let path = world.path().join("data/sunrise/portal_arrivals.dat");
                     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                     game.save_portal_arrivals();
                     let written = sunrise_sim::save::read_dat(&path).unwrap();

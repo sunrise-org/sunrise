@@ -375,7 +375,7 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
         with_game_role(fixture_root(), role, |game| {
             game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
-            game.server.world_root = scratch.path().to_path_buf();
+            game.server.session.install_fixture_root(scratch.path());
             if role == ExecutionRole::DedicatedServer {
                 game.options.dedicated = Some(Vec::new());
             }
@@ -733,7 +733,7 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
             with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
                 game.with_turn(|game, lp| {
                 let scratch = tempfile::tempdir().unwrap();
-                game.server.world_root = scratch.path().to_path_buf();
+                game.server.session.install_fixture_root(scratch.path());
                 game.ensure_datapacks(lp);
                 game.build_registries();
                 open_fixture_hub(game, lp);
@@ -937,7 +937,7 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
     with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
         game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
-            game.server.world_root = scratch.path().to_path_buf();
+            game.server.session.install_fixture_root(scratch.path());
             game.native_level_opened(lp, Dim::Overworld);
             game.server_lifecycle_world_ready(lp);
             let sand = game
@@ -1073,7 +1073,7 @@ fn mounted_vehicle_arrival(stale_source: bool) {
     with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
         game.with_turn(|game, lp| {
             let scratch = tempfile::tempdir().unwrap();
-            game.server.world_root = scratch.path().to_path_buf();
+            game.server.session.install_fixture_root(scratch.path());
             game.native_level_opened(lp, Dim::Overworld);
             game.server_lifecycle_world_ready(lp);
             let id = game.server.next_entity + 1;

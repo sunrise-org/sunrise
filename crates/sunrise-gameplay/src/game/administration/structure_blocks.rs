@@ -11,6 +11,7 @@ use sunrise_level::{
     structure_block::{self, SCAN_CORNER_BLOCKS_RANGE, StructureBlock, StructureMode, UpdateType},
 };
 use sunrise_protocol::packets::play;
+use sunrise_sim::save::root::RelPath;
 use {
     sunrise_core::nbt::{Compound, Tag},
     sunrise_world::{
@@ -83,16 +84,19 @@ impl ServerGame<'_> {
     /// `StructureTemplateManager.save`: the file under the world's
     /// `generated` folder.
     fn write_template(&self, name: &str, tag: &Tag) -> bool {
-        let Some(file) = template_file(&self.server.world_root, name) else {
-            return false;
-        };
-        let Some(parent) = file.parent() else {
+        // An empty base makes `template_file` return the path relative to the world root.
+        let Some(rel) = template_file(std::path::Path::new(""), name)
+            .and_then(|file| RelPath::new(file.to_str()?).ok())
+        else {
             return false;
         };
         let Some(bytes) = encode_template(tag) else {
             return false;
         };
-        std::fs::create_dir_all(parent).is_ok() && std::fs::write(file, bytes).is_ok()
+        self.server
+            .session
+            .root()
+            .is_ok_and(|root| root.write_bytes_atomic(&rel, &bytes).is_ok())
     }
 
     /// `StructureTemplate.fillFromWorld` for a box at `origin`: every block

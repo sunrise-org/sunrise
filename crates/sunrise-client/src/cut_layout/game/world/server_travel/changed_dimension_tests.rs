@@ -529,16 +529,16 @@ fn a_cross_level_teleport_returns_both_cursors_before_arrival() {
             )
             .unwrap();
             game.server.players.get_mut(key).unwrap().common.carried = Some(open_cursor.clone());
-            game.server.level_teleports.push(
-                sunrise_gameplay::game::server_side::server_travel::LevelTeleport {
-                    conn: CONN,
-                    dim: Dim::Nether,
-                    at: [8.5, 70.0, 8.5],
-                    rotation: None,
-                    motion: sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
-                    vehicle: None,
-                },
+            let tp = game.test_level_teleport(
+                lp,
+                CONN,
+                Dim::Nether,
+                [8.5, 70.0, 8.5],
+                None,
+                sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
+                None,
             );
+            game.server.level_teleports.push(tp);
             game.run_level_teleports(lp);
 
             let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
@@ -676,7 +676,7 @@ fn a_failed_cross_level_trip_closes_the_retired_client_window() {
             // Opening an unloaded destination refuses an unreadable saved biome layout.
             // Set a world path: the constructor-only fixture otherwise reads the process's cwd.
             let world = tempfile::tempdir().unwrap();
-            game.server.world_root = world.path().to_path_buf();
+            game.server.session.install_fixture_root(world.path().to_path_buf());
             let record = world.path().join("data/sunrise/biome_regions.dat");
             std::fs::create_dir_all(record.parent().unwrap()).unwrap();
             std::fs::write(record, b"not a biome layout").unwrap();
@@ -717,16 +717,16 @@ fn a_failed_cross_level_trip_closes_the_retired_client_window() {
                             quiet: false,
                         }
                     ));
-                    game.server.level_teleports.push(
-                        sunrise_gameplay::game::server_side::server_travel::LevelTeleport {
-                            conn: CONN,
-                            dim: Dim::Nether,
-                            at: [8.5, 70.0, 8.5],
-                            rotation: None,
-                            motion: sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
-                            vehicle: None,
-                        },
+                    let tp = game.test_level_teleport(
+                        lp,
+                        CONN,
+                        Dim::Nether,
+                        [8.5, 70.0, 8.5],
+                        None,
+                        sunrise_gameplay::teleport_transition::TeleportMotion::Stop,
+                        None,
                     );
+                    game.server.level_teleports.push(tp);
                     game.run_level_teleports(lp);
                 }
                 let mut windows = Vec::new();

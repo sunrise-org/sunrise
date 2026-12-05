@@ -89,7 +89,7 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
             .join(format!("pickup-shape-{}-{dimension:?}", std::process::id()));
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
-                game.server.world_root = scratch.clone();
+                game.server.session.install_fixture_root(scratch.clone());
                 game.set_root_dim(lp, dimension).unwrap();
                 loaded += 1;
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(

@@ -55,14 +55,20 @@ impl crate::game::ClientGame<'_> {
         self.client.destroying.clear();
         self.client.mining_crack = None;
         lp.common.pl.mining = None;
+        let resolve = |name: Option<&str>| {
+            self.common.ui.clocks.clock_for(name).unwrap_or_else(|_| {
+                log::error!("level {} follows unknown clock {name:?}", dim.id());
+                sunrise_gameplay_common::game::clocks::ClockId::NONE
+            })
+        };
         let clock = match self.client.remote.as_ref() {
-            Some(r) => match r.dimension.default_clock.clone() {
-                Some(name) => self.common.ui.clocks.clock_for(Some(&name)),
+            Some(r) => match r.dimension.default_clock.as_deref() {
+                Some(name) => resolve(Some(name)),
                 None => sunrise_gameplay_common::game::clocks::ClockId::NONE,
             },
             None => {
                 let default_clock = self.common.dimension_type_of(dim).default_clock.clone();
-                self.common.ui.clocks.clock_for(default_clock.as_deref())
+                resolve(default_clock.as_deref())
             }
         };
         let old = lp

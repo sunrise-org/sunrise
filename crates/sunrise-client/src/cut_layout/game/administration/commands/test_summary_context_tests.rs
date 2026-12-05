@@ -199,8 +199,9 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     let _ = (lp.common.lv.dim() != Dim::Nether && !game.common.options.execution_role.is_client())
         .then_some(lp.common.lv.dim())
         .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok());
+    let nether = game.test_admit_dim(lp, Dim::Nether);
     let outer = Source {
-        dimension: Dim::Nether,
+        level: nether,
         pos: [31.0, 200.0, 31.0],
         silent: true,
         ..game.player_source(lp)

@@ -491,7 +491,7 @@ pub(crate) mod tests {
                     std::thread::current().id()
                 ));
                 std::fs::create_dir_all(&scratch).unwrap();
-                game.server.world_root = scratch.clone();
+                game.server.session.install_fixture_root(scratch.clone());
                 lp.common.pl.player = Some(Box::new(PlayerMotion::new(
                     game.motion,
                     Vec3::new(4.5, 62.0, 4.5),
@@ -2447,7 +2447,7 @@ pub(crate) mod tests {
                 // default mode (survival) they get its abilities.
                 let root =
                     std::env::temp_dir().join(format!("abilities-force-{}", std::process::id()));
-                game.server.world_root = root.clone();
+                game.server.session.install_fixture_root(root.clone());
                 let key13 = game
                     .server
                     .lan
@@ -2876,12 +2876,12 @@ pub(crate) mod tests {
                 assert_eq!(game.player_is_fake(lp, made), None);
                 let replacement = game.fake_player(lp, level, 1234, "machine").unwrap();
                 assert_ne!(made, replacement);
-                let saved_root = game.server.world_root.clone();
+                let saved_root = game.server.session.fixture_root_path().clone();
                 let scratch = std::env::current_dir()
                     .unwrap()
                     .join("target/fake-player-save-test");
                 let _ = std::fs::remove_dir_all(&scratch);
-                game.server.world_root = scratch.clone();
+                game.server.session.install_fixture_root(scratch.clone());
                 let host = game.server.lan.as_mut().unwrap();
                 let i = host.hub.guests.iter().position(|g| g.uuid == 1234).unwrap();
                 let mut actor = host.hub.guests.remove(i, &mut game.server.players);
@@ -2892,7 +2892,7 @@ pub(crate) mod tests {
                     &mut game.server.players,
                 );
                 assert!(!scratch.exists());
-                game.server.world_root = saved_root;
+                game.server.session.install_fixture_root(saved_root);
                 let conn = game
                     .server
                     .lan
@@ -3453,12 +3453,12 @@ pub(crate) mod tests {
                         .is_ok()
                 })
                 .expect("entered Overworld");
-                let saved_root = game.server.world_root.clone();
+                let saved_root = game.server.session.fixture_root_path().clone();
                 let scratch = std::env::current_dir()
                     .unwrap()
                     .join("target/fake-login-save-test");
                 let _ = std::fs::remove_dir_all(&scratch);
-                game.server.world_root = scratch.clone();
+                game.server.session.install_fixture_root(scratch.clone());
                 let shared = &game.server.lan.as_ref().unwrap().hub.lan.shared;
                 let conn = shared.next_id().unwrap();
                 let (tx, _rx) = std::sync::mpsc::channel();
@@ -3510,7 +3510,7 @@ pub(crate) mod tests {
                     !sunrise_sim::lan::playerdata::path(&scratch, 5678).exists(),
                     "fake login replacement saved player data"
                 );
-                game.server.world_root = saved_root;
+                game.server.session.install_fixture_root(saved_root);
                 let matching: Vec<_> = game
                     .server
                     .lan
@@ -3895,8 +3895,8 @@ pub(crate) mod tests {
                         };
                         let own = [Some(true), Some(true), Some(true), Some(false)];
                         assert_eq!(views(game, &mut *lp3), [own, own]);
-                        game.server.world_root = root.join("world");
-                        let pack = game.server.world_root.join("datapacks/side_tables");
+                        game.server.session.install_fixture_root(root.join("world"));
+                        let pack = game.server.session.fixture_root_path().join("datapacks/side_tables");
                         let tags = pack.join("data/minecraft/tags/block");
                         std::fs::create_dir_all(tags.join("mineable")).unwrap();
                         std::fs::write(
@@ -3908,7 +3908,7 @@ pub(crate) mod tests {
                         std::fs::write(tags.join("causes_suffocation.json"), only_dirt).unwrap();
                         std::fs::write(tags.join("mineable/pickaxe.json"), only_dirt).unwrap();
                         std::fs::write(
-                            game.server.world_root.join("datapacks.json"),
+                            game.server.session.fixture_root_path().join("datapacks.json"),
                             r#"{"enabled":["vanilla","file/side_tables"],"disabled":[]}"#,
                         )
                         .unwrap();
@@ -3916,7 +3916,7 @@ pub(crate) mod tests {
                         // which would publish registry snapshots and the process-wide sync cache.
                         let resources = game.options.resources.clone();
                         let stack = sunrise_gameplay::game::functions::pack_stack(
-                            &game.server.world_root,
+                            &game.server.session.fixture_root_path(),
                             &resources,
                             &sunrise_assets::resource_source::ResourceSource::directory(
                                 resources.clone(),
@@ -5585,7 +5585,9 @@ pub(crate) mod tests {
         )
         .unwrap();
         game.with_turn(|game, lp| {
-            game.server.world_root = saves.path().to_path_buf();
+            game.server
+                .session
+                .install_fixture_root(saves.path().to_path_buf());
             lp.common
                 .lv
                 .world

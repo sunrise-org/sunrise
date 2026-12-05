@@ -183,7 +183,7 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
         with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let scratch = tempfile::tempdir().unwrap();
-                game.server.world_root = scratch.path().into();
+                game.server.session.install_fixture_root(scratch.path());
                 caster(game, lp);
 
                 // Answered None: asked, and the bobber falls as vanilla's.
@@ -300,7 +300,7 @@ fn a_reload_removes_or_adds_the_mediums_table_under_a_floating_bobber() {
         with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let scratch = tempfile::tempdir().unwrap();
-                game.server.world_root = scratch.path().into();
+                game.server.session.install_fixture_root(scratch.path());
                 caster(game, lp);
                 let pool = [(
                     "loot_table/medium:pool".to_owned(),

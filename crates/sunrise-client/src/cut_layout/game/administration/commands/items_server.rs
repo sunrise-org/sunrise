@@ -15,10 +15,9 @@ pub(crate) mod mob_equipment_command_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
             let clock = game.level_data.game_time;
-            game.server.world_root =
-                std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
-                    .join("enchantment-catalog-world");
-            let pack = game.server.world_root.join("datapacks/catalog");
+            game.server.session.install_fixture_root(std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
+                    .join("enchantment-catalog-world"));
+            let pack = game.server.session.fixture_root_path().join("datapacks/catalog");
             let definitions = pack.join("data/wpenchant/enchantment");
             std::fs::create_dir_all(&definitions).unwrap();
             std::fs::write(
@@ -40,7 +39,7 @@ pub(crate) mod mob_equipment_command_tests {
             )
             .unwrap();
             std::fs::write(
-                game.server.world_root.join("datapacks.json"),
+                game.server.session.fixture_root_path().join("datapacks.json"),
                 r#"{"enabled":["file/catalog"]}"#,
             )
             .unwrap();
@@ -148,7 +147,7 @@ pub(crate) mod registered_slot_source_read_tests {
             definition,
         )
         .unwrap();
-        game.server.world_root = root;
+        game.server.session.install_fixture_root(root);
         game.ensure_datapacks(lp);
         assert_eq!(
             game.server
@@ -268,7 +267,8 @@ pub(crate) mod registered_slot_source_preservation_tests {
         game.with_turn(|game, lp| {
             let path = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("datapacks/parity/data/parity/slot_source/this.json");
             std::fs::write(
                 path,
@@ -337,7 +337,7 @@ pub(crate) mod registered_slot_source_preservation_tests {
             std::fs::write(&path, serde_json::json!({"type":"minecraft:limit_slots","limit":limit,"slot_source":{"type":"minecraft:slot_range","slots":"container.*"}}).to_string()).unwrap();
             high = path;
         }
-        game.server.world_root = root;
+        game.server.session.install_fixture_root(root);
         game.ensure_datapacks(lp);
         assert!(game.run_command(lp, "setblock 0 100 0 chest{Items:[{Slot:0b,id:\"stone\",count:5},{Slot:1b,id:\"dirt\",count:2},{Slot:3b,id:\"stone\",count:7}]}"));
         assert!(game.run_command(lp, "scoreboard objectives add slotprobe dummy"));

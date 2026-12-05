@@ -1108,7 +1108,7 @@ pub(crate) mod tests {
             };
             let (owner_file, flags, victim_uuid, bystander_uuid, ticks_since_hurt, _sender) = game
                 .with_turn(|game, lp| {
-                    game.server.world_root = root.to_path_buf();
+                    game.server.session.install_fixture_root(root.to_path_buf());
                     lp.lv.save.0 = Arc::new(open());
                     // Crash shutdown only saves an adopted world whose storage is owned.
                     game.server

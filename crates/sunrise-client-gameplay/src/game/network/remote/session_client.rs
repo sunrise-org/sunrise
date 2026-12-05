@@ -132,8 +132,9 @@ impl crate::game::ClientGame<'_> {
         sunrise_gameplay_common::game::lan_common::sync::forget_sync_data();
         mod_api::content::crash::clear_detail("Server");
         self.common.clock = Default::default();
-        self.common.ui.clocks = Default::default();
-        self.common.ensure_known_clocks();
+        self.common.ui.clocks = sunrise_gameplay_common::game::clocks::WorldClocks::new(
+            sunrise_gameplay_common::game::clocks::ClockLayout::builtin(),
+        );
         self.common.adv = Default::default();
         lp.common.pl.reset_advancements();
         lp.common.pl.stats = Default::default();
@@ -562,8 +563,9 @@ impl crate::game::ClientGame<'_> {
         lp.common.lv.entities.orbs.clear();
         lp.common.lv.entities.falling.clear();
         self.client.remote = None;
-        self.common.ui.clocks = Default::default();
-        self.common.ensure_known_clocks();
+        self.common.ui.clocks = sunrise_gameplay_common::game::clocks::WorldClocks::new(
+            sunrise_gameplay_common::game::clocks::ClockLayout::builtin(),
+        );
         self.reset_client_world_in(lp, 0, Dim::Overworld);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         lp.common
@@ -687,8 +689,9 @@ impl crate::game::ClientGame<'_> {
         self.clear_client_level_particles();
         lp.common.lv.entities.falling.clear();
         self.client.remote = None;
-        self.common.ui.clocks = Default::default();
-        self.common.ensure_known_clocks();
+        self.common.ui.clocks = sunrise_gameplay_common::game::clocks::WorldClocks::new(
+            sunrise_gameplay_common::game::clocks::ClockLayout::builtin(),
+        );
         self.reset_client_world_in(lp, 0, Dim::Overworld);
         let group_count = sunrise_level::chunk_map::ConnectionGroupCount::default();
         lp.common

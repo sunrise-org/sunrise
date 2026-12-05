@@ -32,6 +32,7 @@ pub(in crate::game) mod text_commands;
 pub mod world_cmds;
 
 use super::Dim;
+use crate::game::server_side::admission::{ArgumentUse, CommandText, DimArg, LevelChoice};
 use crate::game::server_side::levels::LevelId;
 use sunrise_command::{
     Arg, Context, Reader,
@@ -998,7 +999,12 @@ impl crate::game::ServerGame<'_> {
                 }
             },
         };
-        let clock_id = self.common.ui.clocks.clock_for(Some(&clock));
+        let Ok(clock_id) = self.common.ui.clocks.clock_for(Some(&clock)) else {
+            return Err(err(
+                "argument.resource.not_found",
+                &[&clock, &"minecraft:world_clock"],
+            ));
+        };
         let total = self.common.ui.clocks.total(clock_id);
         match id {
             "time.set" => {
@@ -1631,19 +1637,26 @@ impl crate::game::ServerGame<'_> {
         ) {
             return Err(err("argument.dimension.invalid", &[id]));
         }
-        Ok(Some(Dim::from_id_unchecked(id)))
+        Ok(Dim::try_from_id(id))
     }
-    /// Run `f` in a scope of `dim`'s level, opening it when closed; a level that cannot be entered fails the clone.
+    /// Run `f` in a scope of `dim`'s level, admitting it when closed; a level that cannot be entered fails the clone.
     pub(in crate::game) fn in_clone_level<T>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         dim: Dim,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R<T>,
     ) -> R<T> {
-        match self.run_in_level_opening(lp, dim, f) {
+        let Some(arg) = DimArg::command(CommandText::new(dim.id())) else {
+            return Err(err("commands.clone.failed", &[]));
+        };
+        let choice = LevelChoice::argument(arg, ArgumentUse::CloneArgument);
+        let entered = self
+            .admit_level(lp, choice)
+            .and_then(|id| Ok(self.run_in_level_exact(lp, id, f)?));
+        match entered {
             Ok(result) => result,
             Err(e) => {
-                log::error!("could not open {}: {e}", dim.id());
+                log::warn!("could not enter {}: {e}", dim.id());
                 Err(err("commands.clone.failed", &[]))
             }
         }

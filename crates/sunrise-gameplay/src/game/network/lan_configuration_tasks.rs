@@ -1,12 +1,26 @@
 //! Dispatch each configuring connection on the server's ordinary tick.
-use super::Dim;
+use crate::game::server_side::{
+    ServerTurn,
+    admission::{LevelChoice, SavedDim, SavedLevelField, SavedUse},
+    level_life::LevelLife,
+    levels::{
+        LevelId,
+        level_parts::{LevelAt, PartsMiss},
+    },
+};
 use mod_api::{
     __private::{
         ConfigurationTaskOutcome, ConfigurationTaskRegistration, configuration_task_context,
     },
     ConfigurationConnection, ConfigurationTaskError, PayloadBytes, PayloadId,
 };
-use std::{io, sync::Arc};
+use std::{
+    cell::RefCell,
+    io,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
+use sunrise_gameplay_common::game::{Dim, transactions::LevelKey};
 use sunrise_sim::{
     lan::{
         Lan, NetConfig,
@@ -16,6 +30,7 @@ use sunrise_sim::{
         },
         data::SyncData,
         playerdata,
+        track::ConnIncarnation,
     },
     ticket_levels::{PLAYER_SPAWN_RADIUS, SpawnTicketKind},
 };
@@ -24,11 +39,142 @@ pub(in crate::game::server_side) fn start(sync: Arc<SyncData>, net: NetConfig) -
     Lan::start_with_spawn_preparation(sync, net)
 }
 
-/// A prepared join, keyed by its connection's incarnation; RA-2 adds the spawn ticket it settles.
-#[allow(dead_code)]
+type HeldTicket = ((i32, i32), SpawnTicketKind);
+
+thread_local! {
+    static UNSETTLED: RefCell<Vec<(LevelKey, HeldTicket)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Why a hold is settled; `Placed` hands the ticket to the player's own loading ticket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum TicketSettlement {
+    Placed,
+    Disconnected,
+    Retried,
+    #[allow(dead_code)]
+    RetiredWithLevel,
+}
+
+/// What settling a hold did to the level's ticket table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum TicketOutcome {
+    NothingHeld,
+    HandedOff,
+    Released,
+    RetiredWithLevel,
+    Unreachable(PartsMiss),
+}
+
+/// A chunk ticket a prepared join holds in one exact level. Settled exactly once; never dropped unsettled.
+#[must_use]
+pub(in crate::game) struct SpawnTicketHold {
+    level: LevelKey,
+    watch: Weak<LevelLife>,
+    held: Option<HeldTicket>,
+    settled: bool,
+}
+
+impl SpawnTicketHold {
+    /// A hold on `level`'s lifetime that holds no ticket yet.
+    pub(in crate::game) fn on(
+        game: &crate::game::ServerGame<'_>,
+        level: LevelKey,
+    ) -> Result<Self, PartsMiss> {
+        let life = game.server.levels.0.life(level).ok_or(PartsMiss::Retired)?;
+        Ok(Self {
+            level,
+            watch: Rc::downgrade(life),
+            held: None,
+            settled: false,
+        })
+    }
+
+    /// Adds the ticket to the exact level and holds it; an earlier one is left to expire.
+    pub(in crate::game) fn hold(
+        &mut self,
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        chunk: (i32, i32),
+        kind: SpawnTicketKind,
+    ) -> Result<(), PartsMiss> {
+        let parts = game
+            .server
+            .levels
+            .0
+            .physical_parts_mut(lp, LevelAt::Watched(&self.watch))?;
+        parts.server.chunk_ticking.tickets.add_spawn(chunk, kind);
+        self.held = Some((chunk, kind));
+        Ok(())
+    }
+
+    /// Callback-free: a retired level takes its ticket table with it.
+    pub(in crate::game) fn settle(
+        mut self,
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        why: TicketSettlement,
+    ) -> TicketOutcome {
+        self.settled = true;
+        let Some((chunk, kind)) = self.held.take() else {
+            return TicketOutcome::NothingHeld;
+        };
+        match why {
+            TicketSettlement::Placed => TicketOutcome::HandedOff,
+            TicketSettlement::RetiredWithLevel => TicketOutcome::RetiredWithLevel,
+            TicketSettlement::Disconnected | TicketSettlement::Retried => {
+                match game
+                    .server
+                    .levels
+                    .0
+                    .physical_parts_mut(lp, LevelAt::Watched(&self.watch))
+                {
+                    Ok(parts) => {
+                        parts.server.chunk_ticking.tickets.remove_spawn(chunk, kind);
+                        TicketOutcome::Released
+                    }
+                    Err(PartsMiss::Retired) => TicketOutcome::RetiredWithLevel,
+                    Err(miss) => {
+                        log::error!(
+                            "spawn ticket {chunk:?} of {:?} cannot be released: {miss:?}",
+                            self.level.dim
+                        );
+                        TicketOutcome::Unreachable(miss)
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Drop for SpawnTicketHold {
+    fn drop(&mut self) {
+        if self.settled {
+            return;
+        }
+        log::error!(
+            "a spawn ticket of {:?} was dropped unsettled; it is released at the next configuration tick",
+            self.level.dim
+        );
+        if let Some(held) = self.held {
+            UNSETTLED.with(|queue| queue.borrow_mut().push((self.level, held)));
+        }
+    }
+}
+
+/// A prepared join, keyed by its connection's incarnation; it owns the spawn ticket until it settles.
 pub(in crate::game) struct JoinContinuation {
-    pub(in crate::game) conn: sunrise_sim::lan::track::lifecycle::ConnIncarnation,
+    pub(in crate::game) conn: ConnIncarnation,
+    pub(in crate::game) player: u128,
     pub(in crate::game) level: SpawnLevel,
+    pub(in crate::game) ticket: SpawnTicketHold,
+}
+
+/// The storage lifetime a prepared spawn names; `None` when its dimension is unknown.
+pub(in crate::game) fn spawn_level_key(level: SpawnLevel) -> Option<LevelKey> {
+    Dim::try_from_id(level.id).map(|dim| LevelKey {
+        dim,
+        instance: level.instance.get(),
+    })
 }
 
 impl crate::game::ServerGame<'_> {
@@ -66,6 +212,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         requests: Vec<ConfigurationRequest>,
     ) -> Option<()> {
+        self.release_unsettled_tickets(lp);
         for request in requests {
             if request.session.closed() {
                 continue;
@@ -113,6 +260,14 @@ impl crate::game::ServerGame<'_> {
         {
             after = Some(connection);
             if session.closed() {
+                let incarnation = self
+                    .server
+                    .lan
+                    .as_ref()?
+                    .hub
+                    .lan
+                    .configuration_tasks
+                    .conn_incarnation(connection);
                 let retired = self
                     .server
                     .lan
@@ -122,6 +277,9 @@ impl crate::game::ServerGame<'_> {
                     .configuration_tasks
                     .remove(connection);
                 drop(retired);
+                if let Some(conn) = incarnation {
+                    self.settle_join(lp, conn, TicketSettlement::Disconnected);
+                }
                 continue;
             }
             loop {
@@ -204,50 +362,191 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if let Some(task) = session.take_spawn() {
-                match self.tick_prepare_spawn(lp, task) {
+                let Some(conn) = session.conn() else {
+                    session.fail("The configuration session has no connection incarnation");
+                    continue;
+                };
+                match self.tick_prepare_spawn(lp, conn, task) {
                     Ok(task) => session.advance_spawn(task),
-                    Err(error) => session.fail(error),
+                    Err(error) => {
+                        self.settle_join(lp, conn, TicketSettlement::Disconnected);
+                        session.fail(error);
+                    }
                 }
             }
         }
         Some(())
     }
 
-    fn spawn_level_current(&self, level: SpawnLevel) -> bool {
-        Dim::exists(level.id)
-            && self.server.levels.0.runtime.generation_of(level.id) == level.generation
+    /// Settles and forgets the join `conn` holds; nothing happens when it holds none.
+    pub(in crate::game) fn settle_join(
+        &mut self,
+        lp: &mut ServerTurn,
+        conn: ConnIncarnation,
+        why: TicketSettlement,
+    ) -> Option<TicketOutcome> {
+        let continuation = self.server.pending_joins.remove(&conn)?;
+        Some(continuation.ticket.settle(self, lp, why))
     }
 
-    /// PlayerList's unknown-dimension path uses the Overworld. A runtime level's
-    /// ticket disappeared with that open, so prepare a fresh Overworld spawn.
-    fn prepare_overworld_spawn(&self, lost: SpawnLevel, rotation: [f32; 2]) -> SpawnTask {
-        log::warn!(
-            "Unknown respawn dimension {}, preparing spawn in the Overworld",
-            lost.id
-        );
-        SpawnTask::Find {
-            level: SpawnLevel {
-                id: Dim::Overworld.id(),
-                generation: 0,
-                instance: LevelInstance::FIRST,
-            },
-            suggestion: self.world_spawn_position().map(|v| v.floor() as i32),
-            rotation,
-            finder: None,
+    /// Releases the tickets of holds that were dropped without settling.
+    fn release_unsettled_tickets(&mut self, lp: &mut ServerTurn) {
+        let pending = UNSETTLED.with(|queue| std::mem::take(&mut *queue.borrow_mut()));
+        for (level, (chunk, kind)) in pending {
+            let Some(watch) = self.server.levels.0.life(level).map(Rc::downgrade) else {
+                continue;
+            };
+            if let Ok(parts) = self
+                .server
+                .levels
+                .0
+                .physical_parts_mut(lp, LevelAt::Watched(&watch))
+            {
+                parts.server.chunk_ticking.tickets.remove_spawn(chunk, kind);
+            }
         }
+    }
+
+    fn spawn_level_current(&self, lp: &ServerTurn, level: SpawnLevel) -> bool {
+        spawn_level_key(level).is_some_and(|key| {
+            self.server.levels.0.level_instance(&lp.common.lv, key.dim) == Some(key.instance)
+        }) && self.server.levels.0.runtime.generation_of(level.id) == level.generation
+    }
+
+    /// The saved level, else the Overworld when the server cannot provide it (`PlayerList.placeNewPlayer`).
+    fn admit_join_level(
+        &mut self,
+        lp: &mut ServerTurn,
+        saved: Option<SavedDim>,
+    ) -> Result<LevelId, String> {
+        if let Some(saved) = saved {
+            match self.admit_level(lp, LevelChoice::saved(saved, SavedUse::JoinConfig)) {
+                Ok(id) => return Ok(id),
+                Err(error) => {
+                    log::warn!(
+                        "Unknown respawn dimension ({error}), preparing spawn in the Overworld"
+                    )
+                }
+            }
+        }
+        self.admit_level(lp, LevelChoice::join_fallback())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The fresh join decision: admits the level, stores the continuation under `conn`, and names the first task.
+    fn join_decision(
+        &mut self,
+        lp: &mut ServerTurn,
+        conn: ConnIncarnation,
+        player: u128,
+    ) -> Result<SpawnTask, String> {
+        let host = self.server.lan.as_ref().ok_or("Server closed")?;
+        let shapes = host.hub.config.levels.clone();
+        let owner = host
+            .owner
+            .as_ref()
+            .filter(|o| o.uuid == player)
+            .and_then(|o| o.saved.as_deref());
+        let root = self.server.session.0.root().map_err(|e| e.to_string())?;
+        let saved = root
+            .with_dir(|dir| playerdata::saved_position(dir, player, owner))
+            .map_err(|e| e.to_string())?;
+        let chosen = saved
+            .dimension
+            .as_deref()
+            .into_iter()
+            .chain(self.common.level.world_spawn_dimension.as_deref())
+            .find(|id| shapes.has(id))
+            .and_then(|id| SavedDim::decode(SavedLevelField::decoded(id)));
+        let id = self.admit_join_level(lp, chosen)?;
+        let key = id.key;
+        let dimension = key.dim.id();
+        let level = SpawnLevel {
+            id: dimension,
+            generation: self.server.levels.0.runtime.generation_of(dimension),
+            instance: LevelInstance::new(key.instance)
+                .ok_or("The admitted level has no instance")?,
+        };
+        let rotation = saved
+            .rotation
+            .unwrap_or(self.common.level.world_spawn_angle);
+        let mut ticket = SpawnTicketHold::on(self, key).map_err(|miss| format!("{miss:?}"))?;
+        let task = if let Some(position) = saved.position {
+            let prepared = PreparedSpawn {
+                level,
+                position,
+                rotation,
+            };
+            ticket
+                .hold(self, lp, prepared.chunk(), SpawnTicketKind::Player)
+                .map_err(|miss| format!("{} is not open: {miss:?}", key.dim.id()))?;
+            SpawnTask::Load(prepared)
+        } else {
+            SpawnTask::Find {
+                level,
+                suggestion: self.world_spawn_position().map(|v| v.floor() as i32),
+                rotation,
+                finder: None,
+            }
+        };
+        let replaced = self.server.pending_joins.insert(
+            conn,
+            JoinContinuation {
+                conn,
+                player,
+                level,
+                ticket,
+            },
+        );
+        if let Some(old) = replaced {
+            old.ticket.settle(self, lp, TicketSettlement::Retried);
+        }
+        Ok(task)
+    }
+
+    /// Settles the stale continuation and re-runs the join decision under the same incarnation.
+    fn retry_join(
+        &mut self,
+        lp: &mut ServerTurn,
+        conn: ConnIncarnation,
+    ) -> Result<SpawnTask, String> {
+        let old = self
+            .server
+            .pending_joins
+            .remove(&conn)
+            .ok_or("The join has no continuation")?;
+        log::warn!(
+            "Join level {} closed before placement, preparing a fresh spawn",
+            old.level.id
+        );
+        debug_assert_eq!(
+            old.conn, conn,
+            "a continuation sits under its own incarnation"
+        );
+        let player = old.player;
+        old.ticket.settle(self, lp, TicketSettlement::Retried);
+        self.join_decision(lp, conn, player)
     }
 
     /// Revalidate on the game thread, even when the level was lost between
     /// sending FinishConfiguration and seeing its acknowledgement.
     pub(in crate::game::server_side) fn acknowledged_spawn(
-        &self,
+        &mut self,
+        lp: &mut ServerTurn,
         configured: &Configured,
     ) -> Option<Result<Option<PreparedSpawn>, String>> {
         let session = configured.session();
         if let Some(spawn) = session.prepared_spawn()
-            && !self.spawn_level_current(spawn.level)
+            && !self.spawn_level_current(lp, spawn.level)
         {
-            session.advance_spawn(self.prepare_overworld_spawn(spawn.level, spawn.rotation));
+            let retried = match session.conn() {
+                Some(conn) => self.retry_join(lp, conn),
+                None => Err("The configuration session has no connection incarnation".into()),
+            };
+            match retried {
+                Ok(task) => session.advance_spawn(task),
+                Err(error) => session.fail(error),
+            }
         }
         session
             .result()
@@ -258,77 +557,35 @@ impl crate::game::ServerGame<'_> {
     /// then refresh the ticket while the client acknowledges configuration.
     fn tick_prepare_spawn(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        lp: &mut ServerTurn,
+        conn: ConnIncarnation,
         task: SpawnTask,
     ) -> Result<SpawnTask, String> {
         let task = match task {
-            SpawnTask::Start(player) => {
-                let host = self.server.lan.as_ref().ok_or("Server closed")?;
-                let shapes = host.hub.config.levels.clone();
-                let owner = host
-                    .owner
-                    .as_ref()
-                    .filter(|o| o.uuid == player)
-                    .and_then(|o| o.saved.as_deref());
-                let saved = playerdata::saved_position(&self.server.world_root, player, owner);
-                let dimension = saved
-                    .dimension
-                    .as_deref()
-                    .into_iter()
-                    .chain(self.common.level.world_spawn_dimension.as_deref())
-                    .find(|id| shapes.has(id))
-                    .map_or(Dim::Overworld, Dim::from_id_unchecked)
-                    .id();
-                let level = SpawnLevel {
-                    id: dimension,
-                    generation: self.server.levels.0.runtime.generation_of(dimension),
-                    instance: LevelInstance::FIRST,
-                };
-                let rotation = saved
-                    .rotation
-                    .unwrap_or(self.common.level.world_spawn_angle);
-                if let Some(position) = saved.position {
-                    let prepared = PreparedSpawn {
-                        level,
-                        position,
-                        rotation,
-                    };
-                    let dim = Dim::from_id_unchecked(dimension);
-                    self.ensure_level_open(lp, dim).map_err(|e| e.to_string())?;
-                    let parts = self
-                        .server
-                        .levels
-                        .0
-                        .parts_mut(lp, dim)
-                        .ok_or_else(|| format!("{} is not open", dim.id()))?;
-                    parts
-                        .server
-                        .chunk_ticking
-                        .tickets
-                        .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
-                    return Ok(SpawnTask::Load(prepared));
-                }
-                SpawnTask::Find {
-                    level,
-                    suggestion: self.world_spawn_position().map(|v| v.floor() as i32),
-                    rotation,
-                    finder: None,
-                }
-            }
+            SpawnTask::Start(player) => match self.join_decision(lp, conn, player)? {
+                loaded @ SpawnTask::Load(_) => return Ok(loaded),
+                task => task,
+            },
             task => task,
         };
-        let (level, rotation) = match &task {
-            SpawnTask::Find {
-                level, rotation, ..
-            } => (*level, *rotation),
-            SpawnTask::Load(p) | SpawnTask::Ready(p) => (p.level, p.rotation),
+        let level = match &task {
+            SpawnTask::Find { level, .. } => *level,
+            SpawnTask::Load(p) | SpawnTask::Ready(p) => p.level,
             SpawnTask::Start(_) => unreachable!(),
         };
-        if !self.spawn_level_current(level) {
-            return Ok(self.prepare_overworld_spawn(level, rotation));
+        if !self.spawn_level_current(lp, level) {
+            return self.retry_join(lp, conn);
         }
-        let task = self
-            .run_in_level_opening(lp, Dim::from_id_unchecked(level.id), |g, lp| match task {
+        let key = spawn_level_key(level).ok_or("The prepared level is unknown")?;
+        let mut continuation = self
+            .server
+            .pending_joins
+            .remove(&conn)
+            .ok_or("The join has no continuation")?;
+        let stepped = self.in_level_key_exact(lp, key, |g, lp| -> Result<SpawnTask, String> {
+            let ticket = &mut continuation.ticket;
+            let missed = |miss: PartsMiss| format!("{} is not open: {miss:?}", key.dim.id());
+            Ok(match task {
                 SpawnTask::Find {
                     level,
                     suggestion,
@@ -341,17 +598,15 @@ impl crate::game::ServerGame<'_> {
                             position: [feet.x, feet.y, feet.z],
                             rotation,
                         };
-                        lp.lv
-                            .chunk_ticking
-                            .tickets
-                            .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
+                        ticket
+                            .hold(g, lp, prepared.chunk(), SpawnTicketKind::Player)
+                            .map_err(missed)?;
                         SpawnTask::Load(prepared)
                     }
                     Err(chunk) => {
-                        lp.lv
-                            .chunk_ticking
-                            .tickets
-                            .add_spawn(chunk, SpawnTicketKind::Search);
+                        ticket
+                            .hold(g, lp, chunk, SpawnTicketKind::Search)
+                            .map_err(missed)?;
                         SpawnTask::Find {
                             level,
                             suggestion,
@@ -363,26 +618,41 @@ impl crate::game::ServerGame<'_> {
                 SpawnTask::Load(prepared) => {
                     if spawn_area_full(&lp.common.lv.world, prepared.chunk(), PLAYER_SPAWN_RADIUS) {
                         // Hand off the pending load range to a fresh Ready ticket.
-                        lp.lv
-                            .chunk_ticking
-                            .tickets
-                            .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
+                        ticket
+                            .hold(g, lp, prepared.chunk(), SpawnTicketKind::Player)
+                            .map_err(missed)?;
                         SpawnTask::Ready(prepared)
                     } else {
                         SpawnTask::Load(prepared)
                     }
                 }
                 SpawnTask::Ready(prepared) => {
-                    lp.lv
-                        .chunk_ticking
-                        .tickets
-                        .add_spawn(prepared.chunk(), SpawnTicketKind::Player);
+                    ticket
+                        .hold(g, lp, prepared.chunk(), SpawnTicketKind::Player)
+                        .map_err(missed)?;
                     SpawnTask::Ready(prepared)
                 }
                 SpawnTask::Start(_) => unreachable!(),
             })
-            .map_err(|e| e.to_string())?;
-        Ok(task)
+        });
+        match stepped {
+            Ok(Ok(task)) => {
+                self.server.pending_joins.insert(conn, continuation);
+                Ok(task)
+            }
+            Ok(Err(error)) => {
+                continuation
+                    .ticket
+                    .settle(self, lp, TicketSettlement::Disconnected);
+                Err(error)
+            }
+            Err(error) => {
+                continuation
+                    .ticket
+                    .settle(self, lp, TicketSettlement::Disconnected);
+                Err(error.to_string())
+            }
+        }
     }
 
     pub(in crate::game::server_side) fn tick_spawn_tickets(

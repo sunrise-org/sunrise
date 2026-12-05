@@ -45,7 +45,7 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
     let scratch = std::env::temp_dir().join(format!("sunrise-helmet-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).unwrap();
     game.with_turn(|game, lp| {
-        game.server.world_root = scratch.clone();
+        game.server.session.install_fixture_root(scratch.clone());
         lp.common.pl.creative = false;
         // Equipment breaks are server notifications, with no local visual RNG.
         game.server.players.forged_actor().conn = Some(1);

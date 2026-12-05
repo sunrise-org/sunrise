@@ -122,7 +122,9 @@ fn registered_crafting_remainder_drops_through_server_item_toss() {
                 )
                 .unwrap();
                 let scratch = tempfile::tempdir().unwrap();
-                game.server.world_root = scratch.path().to_path_buf();
+                game.server
+                    .session
+                    .install_fixture_root(scratch.path().to_path_buf());
                 game.reload_datapacks(lp, false, &[]).unwrap();
                 game.test_set_world_recipes(recipes);
                 let host: &dyn mod_api::Host =

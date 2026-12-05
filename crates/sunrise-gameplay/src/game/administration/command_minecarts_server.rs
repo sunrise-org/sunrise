@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCKS_WORK);
-        let dimension = lp.common.lv.dim();
+        let here = self.installed_level_id(lp);
         let Some(prepared) = self.common.edit_command_cart(&mut lp.common, id, |c| {
             use std::ops::ControlFlow::{Break, Continue};
             if c.command.last_execution == game_time {
@@ -54,11 +54,11 @@ impl crate::game::ServerGame<'_> {
                 eyes: false,
                 silent: false,
                 store: None,
-                dimension,
-                origin_dimension: dimension,
+                level: here,
+                origin: here,
                 origin_player: false,
                 native_output: None,
-                level: None,
+                teleport_level: None,
                 block: None,
                 cart: Some(id),
             };

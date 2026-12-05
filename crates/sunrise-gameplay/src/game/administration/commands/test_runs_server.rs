@@ -143,7 +143,7 @@ impl crate::game::ServerGame<'_> {
         // `server.getLevel(dimension)`: the server's levels.
         let dim = match def.dimension.as_str() {
             "minecraft:overworld" | "minecraft:the_nether" | "minecraft:the_end" => {
-                Some(Dim::from_id_unchecked(&def.dimension))
+                Dim::try_from_id(&def.dimension)
             }
             _ => None,
         }

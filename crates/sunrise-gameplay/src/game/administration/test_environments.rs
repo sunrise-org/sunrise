@@ -171,10 +171,8 @@ impl ServerGame<'_> {
         rules: &[(String, Value)],
     ) {
         for (name, value) in rules {
-            if let Some(rule) = self.common.ui.rules.rule(name).cloned()
-                && self.common.ui.rules.set(&rule.name, *value)
-            {
-                self.game_rule_changed(lp, &rule.name, *value, None);
+            if let Some(rule) = self.common.ui.rules.rule(name).cloned() {
+                self.set_game_rule(lp, &rule, *value, None);
             }
         }
         self.common.sync_rules(&mut lp.common);

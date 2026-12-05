@@ -75,7 +75,7 @@ fn host_pickup_tells_whole_and_partial_pickups_and_keeps_listener_changes() {
                     std::env::var_os("SUNRISE_HOME").expect("needs an isolated SUNRISE_HOME"),
                 )
                 .join(format!("pickup-post-{}", std::process::id()));
-                game.server.world_root = scratch.clone();
+                game.server.session.install_fixture_root(scratch.clone());
                 game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Overworld)
                     .unwrap();
                 sunrise_gameplay::game::native_entity_refs::tests::fixture_resident_column(

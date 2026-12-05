@@ -220,7 +220,12 @@ impl crate::game::ServerGame<'_> {
         };
         let guest = &host.hub.guests[gi];
         let (conn, own, uuid, name) = (guest.conn, guest.entity_id, guest.uuid, guest.name.clone());
-        let level = super::Dim::from_id_unchecked(&guest.dimension);
+        let Some(level) = super::Dim::try_from_id(&guest.dimension)
+            .and_then(|dim| crate::game::server_side::levels::LevelId::loaded(lp, self, dim))
+        else {
+            log::warn!("camera of connection {conn} not changed: its level is not loaded");
+            return;
+        };
         let previous = self.server.cmds.0.guest_cameras.get(&conn).map(|c| c.id);
         let camera = camera.filter(|id| *id != own);
         if self.server.cmds.0.guest_cameras.get(&conn).map(|c| c.id) == camera {
@@ -292,8 +297,11 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         };
-        if let Err(error) = self.run_in_level_opening(lp, level, body) {
-            log::error!("could not reopen {}: {error}", level.id());
+        if let Err(error) = self.run_in_level_exact(lp, level, body) {
+            log::error!(
+                "could not enter {} for a camera: {error:?}",
+                level.key.dim.id()
+            );
         }
     }
 

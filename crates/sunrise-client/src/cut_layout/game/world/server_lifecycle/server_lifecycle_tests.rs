@@ -106,7 +106,9 @@ fn integrated_stop_finishes_after_an_unencodable_record() {
             let entity = |marker| Tag::compound([("marker", Tag::Int(marker))]);
             game.with_turn(|game, lp| {
                 game.join_world_rest().unwrap();
-                game.server.world_root = root.path().to_path_buf();
+                game.server
+                    .session
+                    .install_fixture_root(root.path().to_path_buf());
                 lp.lv.save.0 = Arc::new(open());
                 game.server
                     .session
@@ -196,9 +198,11 @@ fn integrated_stop_propagates_metadata_errors_even_after_a_record_failure() {
             for mixed in [false, true] {
                 let (root, expected) = game.with_turn(|game, lp| {
                     let root = tempfile::tempdir().unwrap();
-                    game.server.world_root = root.path().to_path_buf();
+                    game.server
+                        .session
+                        .install_fixture_root(root.path().to_path_buf());
                     lp.lv.save.0 = Arc::new(SaveDir::new(
-                        game.server.world_root.clone(),
+                        game.server.session.fixture_root_path().clone(),
                         LevelShape::OVERWORLD,
                         Some(Default::default()),
                     ));
@@ -389,7 +393,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                         let serverconfig = root.join("serverconfig");
                         std::fs::create_dir_all(&serverconfig).unwrap();
                         std::fs::write(serverconfig.join("log"), "").unwrap();
-                        game.server.world_root = root.clone();
+                        game.server.session.install_fixture_root(root.clone());
                         game.with_turn(|game, lp| {
                         lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                             root.clone(),
@@ -495,7 +499,7 @@ fn every_started_server_stops_and_saves_even_when_startup_or_ticks_fail() {
                                 "save-error" => {
                                     let file = root.join("not-a-directory");
                                     std::fs::write(&file, b"occupied").unwrap();
-                                    game.server.world_root = file;
+                                    game.server.session.install_fixture_root(file);
                                     Ok(ServerRunOutcome::Orderly)
                                 }
                                 _ => Ok(ServerRunOutcome::Orderly),
@@ -791,7 +795,9 @@ fn world_save_start_panic_during_shutdown() {
                 };
                 let (stone, iron, stone_api, iron_api) = game.with_turn(|game, lp| {
                     game.join_world_rest().unwrap();
-                    game.server.world_root = root.path().to_path_buf();
+                    game.server
+                        .session
+                        .install_fixture_root(root.path().to_path_buf());
                     lp.lv.save.0 = Arc::new(open());
                     game.server
                         .session
@@ -956,7 +962,7 @@ fn integrated_shutdown_reopens_the_authoritative_owner_or_keeps_an_interrupted_s
                     damage: 0,
                     extra: None,
                 });
-                game.server.world_root = dir.to_path_buf();
+                game.server.session.install_fixture_root(dir.to_path_buf());
                 lp.lv.save.0 = Arc::new(SaveDir::new(
                     dir.to_path_buf(),
                     LevelShape::OVERWORLD,
@@ -1092,7 +1098,7 @@ fn shutdown_notifies_only_for_replaced_player_files() {
                             .experience
                             .level = 9;
                     }
-                    game.server.world_root = dir.to_owned();
+                    game.server.session.install_fixture_root(dir.to_owned());
                     lp.lv.save.0 = Arc::new(SaveDir::new(
                         dir.to_owned(),
                         LevelShape::OVERWORLD,
@@ -1194,7 +1200,9 @@ fn full_saves_write_live_players_before_saving_levels() {
                     game.with_turn(|game, lp| {
                         game.join_world_rest().unwrap();
                         game.options.execution_role = role;
-                        game.server.world_root = dir.path().to_owned();
+                        game.server
+                            .session
+                            .install_fixture_root(dir.path().to_owned());
                         let host = game.server.lan.as_mut().unwrap();
                         if role == ExecutionRole::IntegratedServer {
                             host.owner = Some(sunrise_gameplay::game::lan::Owner {

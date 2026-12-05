@@ -53,7 +53,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
                     .as_nanos()
             ));
             std::fs::create_dir_all(&scratch).unwrap();
-            game.server.world_root = scratch.clone();
+            game.server.session.install_fixture_root(scratch.clone());
             // Fixture setup through the existing column insertion API; admit every lit column below.
             for x in -2..=2 {
                 for z in -2..=2 {

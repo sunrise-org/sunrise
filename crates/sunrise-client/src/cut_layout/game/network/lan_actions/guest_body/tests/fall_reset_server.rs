@@ -19,7 +19,7 @@ pub(crate) fn scene<'a>(
         g.set_allow_commands(true);
         let folder = scratch.join("data/fall/advancement");
         std::fs::create_dir_all(&folder).unwrap();
-        g.server.world_root = scratch.to_path_buf();
+        g.server.session.install_fixture_root(scratch.to_path_buf());
         for (name, distance) in CRITERIA.into_iter().zip([
             serde_json::Value::Null,
             serde_json::json!({"max": 1.0}),

@@ -725,6 +725,9 @@ impl crate::game::ServerGame<'_> {
         if name == "minecraft:spawn_monsters" {
             self.update_mob_spawning_flags(lp);
         }
+        if name == "minecraft:advance_time" {
+            self.clocks_rule_changed(lp);
+        }
         if mod_api::__private::listened(mod_api::HookId::GameRuleChanged) {
             self.native_game_rule_changed(lp, name, value, actor);
         }

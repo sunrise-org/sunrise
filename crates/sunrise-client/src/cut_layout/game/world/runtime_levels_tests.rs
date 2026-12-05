@@ -575,7 +575,7 @@ fn with_opener(
         with_game(|game| {
             // Levels' folders go under a world root of the test's own, never the checkout.
             let root = TempRoot::new(name);
-            game.server.world_root = root.0.clone();
+            game.server.session.install_fixture_root(root.0.clone());
             test(game, &fixture);
         });
     });
@@ -803,7 +803,10 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
             let save = lp.lv.save.0.clone();
             // Encoding is refused before the batch can enter the writer.
             lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
-                game.server.world_root.join("no-item-catalog"),
+                game.server
+                    .session
+                    .fixture_root_path()
+                    .join("no-item-catalog"),
                 lp.common.lv.world.shape,
                 None,
             ));
@@ -950,7 +953,7 @@ fn an_idle_level_aborts_an_abandoned_chunk_unload_transaction_before_it_closes()
                 with_game(|game| {
                     game.with_turn(|game, lp| {
                         let root = TempRoot::new("abandon");
-                        game.server.world_root = root.0.clone();
+                        game.server.session.install_fixture_root(root.0.clone());
                         tick_post(game, lp);
                         game.apply_runtime_levels(lp);
                         place_block(game, lp, ID, "minecraft:stone");
@@ -1296,7 +1299,11 @@ fn a_delete_whose_save_fails_to_retire_still_removes_the_closed_level() {
             let dim = Dim::extra("retire2:a").unwrap();
             game.set_root_dim(lp, dim).unwrap();
             game.set_root_dim(lp, Dim::Overworld).unwrap();
-            let folder = game.server.world_root.join("dimensions/retire2/a");
+            let folder = game
+                .server
+                .session
+                .fixture_root_path()
+                .join("dimensions/retire2/a");
             write_file(&folder.join("data/marker.dat"));
             let save = game
                 .server
@@ -1398,7 +1405,11 @@ fn a_reopened_level_comes_back_from_its_folder_with_its_block() {
             unload_as(game, lp, "keep", "keep:a").unwrap();
             game.apply_runtime_levels(lp);
             assert!(
-                game.server.world_root.join("dimensions/keep/a").is_dir(),
+                game.server
+                    .session
+                    .fixture_root_path()
+                    .join("dimensions/keep/a")
+                    .is_dir(),
                 "the folder stays"
             );
 
@@ -1467,10 +1478,15 @@ fn a_delete_closes_the_level_and_removes_its_folder_and_references_file() {
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
             place_block(game, lp, "erase:instance/ab", "minecraft:stone");
-            let folder = game.server.world_root.join("dimensions/erase/instance/ab");
+            let folder = game
+                .server
+                .session
+                .fixture_root_path()
+                .join("dimensions/erase/instance/ab");
             let references = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("data/sunrise_structure_references_erase_instance/ab.json");
             write_file(&references);
             // The save of the unload writes the folder; a stray file is in it too.
@@ -1491,14 +1507,34 @@ fn a_delete_closes_the_level_and_removes_its_folder_and_references_file() {
             assert!(
                 !game
                     .server
-                    .world_root
+                    .session
+                    .fixture_root_path()
                     .join("data/sunrise_structure_references_erase_instance")
                     .exists(),
                 "so is the folder it left empty"
             );
-            assert!(!game.server.world_root.join("dimensions/erase").exists());
-            assert!(game.server.world_root.join("dimensions").is_dir());
-            assert!(game.server.world_root.join("data").is_dir());
+            assert!(
+                !game
+                    .server
+                    .session
+                    .fixture_root_path()
+                    .join("dimensions/erase")
+                    .exists()
+            );
+            assert!(
+                game.server
+                    .session
+                    .fixture_root_path()
+                    .join("dimensions")
+                    .is_dir()
+            );
+            assert!(
+                game.server
+                    .session
+                    .fixture_root_path()
+                    .join("data")
+                    .is_dir()
+            );
             assert_eq!(*seen.unloads.lock().unwrap(), ["erase:instance/ab"]);
         });
     });
@@ -1510,11 +1546,20 @@ fn a_delete_closes_the_level_and_removes_its_folder_and_references_file() {
 fn a_delete_of_a_level_that_is_not_open_removes_its_leftovers() {
     with_opener("left", "left:room", flat(), |game, seen| {
         game.with_turn(|game, lp| {
-            let folder = game.server.world_root.join("dimensions/left/room");
-            let sibling = game.server.world_root.join("dimensions/left/other");
+            let folder = game
+                .server
+                .session
+                .fixture_root_path()
+                .join("dimensions/left/room");
+            let sibling = game
+                .server
+                .session
+                .fixture_root_path()
+                .join("dimensions/left/other");
             let references = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("data/sunrise_structure_references_left_room.json");
             write_file(&folder.join("region/r.0.0.mca"));
             write_file(&sibling.join("region/r.0.0.mca"));
@@ -1548,9 +1593,14 @@ fn a_delete_of_reserved_or_invalid_ids_is_refused_and_removes_nothing() {
         game.with_turn(|game, lp| {
             let vanilla = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/minecraft/overworld/region/r.0.0.mca");
-            let escape = game.server.world_root.join("dimensions/mine/x");
+            let escape = game
+                .server
+                .session
+                .fixture_root_path()
+                .join("dimensions/mine/x");
             write_file(&vanilla);
             write_file(&escape.join("keep.txt"));
             for (id, expected) in [
@@ -1593,7 +1643,14 @@ fn a_level_opened_again_after_a_delete_starts_empty() {
                 Err(RuntimeLevelError::AlreadyOpen)
             );
             game.apply_runtime_levels(lp);
-            assert!(!game.server.world_root.join("dimensions/fresh/a").exists());
+            assert!(
+                !game
+                    .server
+                    .session
+                    .fixture_root_path()
+                    .join("dimensions/fresh/a")
+                    .exists()
+            );
             seen.answers.lock().unwrap().clear();
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
@@ -1622,7 +1679,8 @@ fn an_open_queued_behind_a_delete_of_leftovers_finds_no_folder() {
         game.with_turn(|game, lp| {
             let leftover = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/behind/a/region/r.0.0.mca");
             write_file(&leftover);
             assert_eq!(delete_as(game, lp, "behind", "behind:a"), Ok(()));
@@ -1650,7 +1708,11 @@ fn a_level_with_a_player_in_it_is_not_deleted() {
                 game.motion,
                 sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
             )));
-            let marker = game.server.world_root.join("dimensions/guest/a/marker.txt");
+            let marker = game
+                .server
+                .session
+                .fixture_root_path()
+                .join("dimensions/guest/a/marker.txt");
             write_file(&marker);
             assert_eq!(
                 delete_as(game, lp, "guest", "guest:a"),
@@ -1677,7 +1739,11 @@ fn a_delete_is_applied_after_the_levels_and_not_inside_a_tick() {
         game.with_turn(|game, lp| {
             tick_post(game, lp);
             game.apply_runtime_levels(lp);
-            let marker = game.server.world_root.join("dimensions/later/a/marker.txt");
+            let marker = game
+                .server
+                .session
+                .fixture_root_path()
+                .join("dimensions/later/a/marker.txt");
             write_file(&marker);
             seen.open_right_after.lock().unwrap().clear();
             seen.mode.store(DELETE, Ordering::SeqCst);
@@ -1748,7 +1814,8 @@ fn a_delete_of_a_level_with_a_level_below_it_is_refused() {
         game.with_turn(|game, lp| {
             let parent_file = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/kid/instance/region/r.0.0.mca");
             write_file(&parent_file);
             tick_post(game, lp);
@@ -1769,7 +1836,8 @@ fn a_delete_of_a_level_with_a_level_below_it_is_refused() {
             assert!(
                 !game
                     .server
-                    .world_root
+                    .session
+                    .fixture_root_path()
                     .join("dimensions/kid/instance/ab")
                     .exists()
             );
@@ -1782,7 +1850,8 @@ fn a_delete_of_a_level_with_a_level_below_it_is_refused() {
             assert!(
                 !game
                     .server
-                    .world_root
+                    .session
+                    .fixture_root_path()
                     .join("dimensions/kid/instance")
                     .exists()
             );
@@ -1799,16 +1868,19 @@ fn a_delete_stops_at_a_folder_that_holds_a_level() {
         game.with_turn(|game, lp| {
             let child = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/fold/p/ab/region/r.0.0.mca");
             // `fold:q/region` is a level too, and its folder is where `fold:q` keeps its regions.
             let named_region = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/fold/q/region/data/minecraft/raids.dat");
             let own = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/fold/p/region/r.0.0.mca");
             write_file(&child);
             write_file(&own);
@@ -1816,11 +1888,13 @@ fn a_delete_stops_at_a_folder_that_holds_a_level() {
             // `fold:r/data/ab` is a level that only exists as a folder under `data`.
             let in_data = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/fold/r/data/ab/region/r.0.0.mca");
             let own_data = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/fold/r/data/minecraft/raids.dat");
             write_file(&in_data);
             write_file(&own_data);
@@ -1861,15 +1935,18 @@ fn a_delete_keeps_a_references_file_another_level_shares() {
         game.with_turn(|game, lp| {
             let mine = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/a_b/c/region/r.0.0.mca");
             let other = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/a/b_c/region/r.0.0.mca");
             let shared = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("data/sunrise_structure_references_a_b_c.json");
             write_file(&mine);
             write_file(&other);
@@ -1882,7 +1959,8 @@ fn a_delete_keeps_a_references_file_another_level_shares() {
                 "the other namespace's level is not touched"
             );
             assert!(shared.is_file(), "its references file is kept");
-            std::fs::remove_dir_all(game.server.world_root.join("dimensions/a")).unwrap();
+            std::fs::remove_dir_all(game.server.session.fixture_root_path().join("dimensions/a"))
+                .unwrap();
             assert_eq!(delete_as(game, lp, "a_b", "a_b:c"), Ok(()));
             game.apply_runtime_levels(lp);
             assert!(!shared.exists(), "nothing else shares it now");
@@ -1902,7 +1980,8 @@ fn a_failed_removal_leaves_the_level_closed_and_its_id_closed_to_open() {
             let first = seen.answers.lock().unwrap()[0].unwrap();
             let marker = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/stuck2/a/data/marker.dat");
             write_file(&marker);
             game.server.levels.0.runtime.fail_erase = true;
@@ -1948,7 +2027,8 @@ fn an_open_queued_behind_a_failed_removal_is_dropped() {
         game.with_turn(|game, lp| {
             let leftover = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("dimensions/behind2/a/region/r.0.0.mca");
             write_file(&leftover);
             game.server.levels.0.runtime.fail_erase = true;
@@ -2095,7 +2175,7 @@ fn a_removal_that_fails_part_way_is_finished_by_a_second_delete() {
         game.with_turn(|game, lp| {
         tick_post(game, lp);
         game.apply_runtime_levels(lp);
-        let folder = game.server.world_root.join("dimensions/part/a");
+        let folder = game.server.session.fixture_root_path().join("dimensions/part/a");
         let locked = folder.join("data/locked/x.dat");
         write_file(&locked);
         write_file(&folder.join("poi/r.0.0.mca"));
@@ -2174,12 +2254,17 @@ impl Drop for UnreadableFolder {
 fn a_delete_refuses_unreadable_data_and_removes_nothing() {
     with_opener("blind", "blind:a", flat(), |game, _| {
         game.with_turn(|game, lp| {
-            let folder = game.server.world_root.join("dimensions/blind/a");
+            let folder = game
+                .server
+                .session
+                .fixture_root_path()
+                .join("dimensions/blind/a");
             let marker = folder.join("data/private/marker.dat");
             let region = folder.join("region/r.0.0.mca");
             let references = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("data/sunrise_structure_references_blind_a.json");
             write_file(&marker);
             write_file(&region);
@@ -2205,12 +2290,17 @@ fn a_delete_refuses_unreadable_data_and_removes_nothing() {
 fn a_delete_keeps_references_when_shared_level_metadata_is_unreadable() {
     with_opener("a_b", "a_b:c", flat(), |game, _| {
         game.with_turn(|game, lp| {
-            let folder = game.server.world_root.join("dimensions/a_b/c");
+            let folder = game
+                .server
+                .session
+                .fixture_root_path()
+                .join("dimensions/a_b/c");
             let references = game
                 .server
-                .world_root
+                .session
+                .fixture_root_path()
                 .join("data/sunrise_structure_references_a_b_c.json");
-            let other_namespace = game.server.world_root.join("dimensions/a");
+            let other_namespace = game.server.session.fixture_root_path().join("dimensions/a");
             write_file(&folder.join("region/r.0.0.mca"));
             write_file(&references);
             std::fs::create_dir_all(&other_namespace).unwrap();
@@ -2282,7 +2372,14 @@ fn a_level_the_player_left_in_single_player_still_unloads_and_deletes() {
             assert_eq!(delete_as(game, lp, "solo", "solo:a"), Ok(()));
             game.apply_runtime_levels(lp);
             assert!(!game.runtime_level_is_open("solo:a"));
-            assert!(!game.server.world_root.join("dimensions/solo/a").exists());
+            assert!(
+                !game
+                    .server
+                    .session
+                    .fixture_root_path()
+                    .join("dimensions/solo/a")
+                    .exists()
+            );
         });
     });
 }

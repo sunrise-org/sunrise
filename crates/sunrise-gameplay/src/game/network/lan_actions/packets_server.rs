@@ -185,11 +185,19 @@ impl crate::game::ServerGame<'_> {
             ) {
                 return;
             }
+            let (Some(actor), Some(source), Some(dest)) = (
+                self.lock_actor(conn),
+                from.and_then(|d| crate::game::server_side::levels::LevelId::loaded(lp, self, d)),
+                crate::game::server_side::levels::LevelId::loaded(lp, self, dim),
+            ) else {
+                return;
+            };
             self.apply_direct_level_teleport(
                 lp,
                 crate::game::server_travel::LevelTeleport {
-                    conn,
-                    dim,
+                    actor,
+                    source,
+                    dest,
                     at,
                     rotation: Some([yaw, pitch]),
                     motion: crate::teleport_transition::TeleportMotion::Stop,

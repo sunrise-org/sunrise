@@ -122,12 +122,12 @@ impl LevelLife {
 
     /// Moves the phase on; nothing moves `Closing` back to `Live` or out of `Retired`.
     pub(in crate::game) fn set_phase(&self, next: LifePhase) {
-        let forward = match (self.phase.get(), next) {
-            (LifePhase::Retired, _) => false,
-            (LifePhase::Closing(_), LifePhase::Opening | LifePhase::Live) => false,
-            (LifePhase::Live, LifePhase::Opening) => false,
-            _ => true,
-        };
+        let forward = !matches!(
+            (self.phase.get(), next),
+            (LifePhase::Retired, _)
+                | (LifePhase::Closing(_), LifePhase::Opening | LifePhase::Live)
+                | (LifePhase::Live, LifePhase::Opening)
+        );
         debug_assert!(forward, "{:?} cannot move to {next:?}", self.phase.get());
         if forward {
             self.phase.set(next);

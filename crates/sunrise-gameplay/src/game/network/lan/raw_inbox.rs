@@ -74,18 +74,23 @@ impl crate::game::ServerGame<'_> {
             };
             // The hub waits in `server.lan` so a refused entry keeps it.
             self.server.lan = Some(host);
-            let scoped = self.run_in_level(lp, id, |g, lp| {
-                let host = g
-                    .server
-                    .lan
-                    .take()
-                    .expect("the hub was placed for the scope");
+            let scoped = self.run_in_level_exact(lp, id, |g, lp| {
+                let mut hub = g.server.lan.take();
                 let other_spawn = g.world_spawn_position();
-                let (host, moved) = g.with_lan_states(lp, |g, lp, other| {
+                let ran = g.with_lan_states(lp, |g, lp, other| {
+                    let host = hub.take().expect("the hub was placed for the scope");
                     g.raw_turns_in_level(lp, host, None, other.as_slice(), other_spawn, source)
                 });
-                g.server.lan = host;
-                moved
+                match ran {
+                    Some((host, moved)) => {
+                        g.server.lan = host;
+                        moved
+                    }
+                    None => {
+                        g.server.lan = hub;
+                        None
+                    }
+                }
             });
             match scoped {
                 Ok(next_move) => {
@@ -134,10 +139,16 @@ impl crate::game::ServerGame<'_> {
                 return (None, None);
             };
             host = back;
-            let next = host
-                .hub
-                .packet_resume_dimension()
-                .map_or(source, Dim::from_id_unchecked);
+            let next = match host.hub.packet_resume_dimension() {
+                None => source,
+                Some(id) => match Dim::try_from_id(id) {
+                    Some(next) => next,
+                    None => {
+                        log::error!("a packet resumes in {id}, which is not a level of this world");
+                        return (Some(host), None);
+                    }
+                },
+            };
             if next != lp.common.lv.dim() {
                 return (Some(host), Some(next));
             }

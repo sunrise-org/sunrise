@@ -327,7 +327,9 @@ fn nether_portal_stops_use_in_target_level() {
             with_game("minecraft:golden_apple", |game| {
                 game.with_turn(|game, lp| {
                     let scratch = tempfile::tempdir().unwrap();
-                    game.server.world_root = scratch.path().to_path_buf();
+                    game.server
+                        .session
+                        .install_fixture_root(scratch.path().to_path_buf());
                     game.reset_entity_residency(lp);
                     game.native_lifecycle
                         .begin_open(Some(mod_api::Authority::IntegratedServer));

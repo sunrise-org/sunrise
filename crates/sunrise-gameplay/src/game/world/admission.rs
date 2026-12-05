@@ -109,7 +109,7 @@ pub(in crate::game) enum PortalKind {
 }
 
 /// A fresh level choice: minted at an ingress, consumed by `admit_level`. No `Clone`, no `From<Dim>`.
-pub(in crate::game) struct LevelChoice {
+pub struct LevelChoice {
     dim: Dim,
     why: Admission,
 }

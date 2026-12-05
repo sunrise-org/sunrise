@@ -12,8 +12,8 @@ mod typed_state_range_read_tests {
         let game = fixture.game_mut();
         let source =
             std::path::PathBuf::from(std::env::var_os("SUNRISE_TYPED_RANGE_PACK").unwrap());
-        game.with_turn(|game, lp| {game.server.world_root = scratch.path().join("typed-range-world");
-        let target = game.server.world_root.join("datapacks/typed_ranges");
+        game.with_turn(|game, lp| {game.server.session.install_fixture_root(scratch.path().join("typed-range-world"));
+        let target = game.server.session.fixture_root_path().join("datapacks/typed_ranges");
         let preds = target.join("data/ranges/predicate");
         std::fs::create_dir_all(&preds).unwrap();
         std::fs::copy(source.join("pack.mcmeta"), target.join("pack.mcmeta")).unwrap();
@@ -177,8 +177,8 @@ mod typed_state_range_read_tests {
         let game = fixture.game_mut();
         let source =
             std::path::PathBuf::from(std::env::var_os("SUNRISE_TYPED_RANGE_PACK").unwrap());
-        game.with_turn(|game, lp| {game.server.world_root = scratch.path().join("typed-direction-world");
-        let target = game.server.world_root.join("datapacks/typed_ranges");
+        game.with_turn(|game, lp| {game.server.session.install_fixture_root(scratch.path().join("typed-direction-world"));
+        let target = game.server.session.fixture_root_path().join("datapacks/typed_ranges");
         let preds = target.join("data/ranges/predicate");
         std::fs::create_dir_all(&preds).unwrap();
         std::fs::copy(source.join("pack.mcmeta"), target.join("pack.mcmeta")).unwrap();

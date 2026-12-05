@@ -194,7 +194,7 @@ fn refused_wire_reload_preserves_hub_and_engine_generation() {
                 }
             }
             let stack = sunrise_gameplay::game::server_side::functions::pack_stack(
-                &game.server.world_root,
+                &game.server.session.fixture_root_path(),
                 &root,
                 &game.pack.data_source,
                 &game.pack.data_changes,
@@ -226,7 +226,7 @@ fn refused_wire_reload_preserves_hub_and_engine_generation() {
             );
             let good = game.options.resources.clone();
             let stack = sunrise_gameplay::game::server_side::functions::pack_stack(
-                &game.server.world_root,
+                &game.server.session.fixture_root_path(),
                 &good,
                 &game.pack.data_source,
                 &game.pack.data_changes,

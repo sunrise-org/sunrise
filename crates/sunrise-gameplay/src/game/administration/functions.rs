@@ -4,6 +4,7 @@ use super::commands::{
     R, Target, err,
     execute::{ExecState, Source},
 };
+use crate::game::server_side::levels::LevelId;
 use mod_api::__private::reload::ReloadStageError;
 use std::sync::Arc;
 use sunrise_command::{Arg, Context};
@@ -12,9 +13,14 @@ use sunrise_game_data::{
     scoreboard::bracketed,
     text::{self, Text},
 };
+use sunrise_gameplay_common::game::Dim;
 pub use sunrise_gameplay_common::game::function_pack_stack::PackStack;
 use sunrise_level::datapack::{self, DataPack, DataPacks, DataStore, Function};
-use sunrise_sim::save;
+use sunrise_sim::save::root::RelPath;
+
+fn rel_path(rel: &str) -> RelPath {
+    RelPath::new(rel).expect("a constant world-relative path is plain")
+}
 
 /// A `TimerQueue` event.
 #[derive(Clone, Debug, PartialEq)]
@@ -72,15 +78,16 @@ impl PreparedFunctionCall {
             && s.eyes == source.eyes
             && s.silent == source.silent
             && s.store == source.store
-            && s.dimension == source.dimension
             && s.level == source.level
+            && s.origin == source.origin
+            && s.teleport_level == source.teleport_level
             && s.block == source.block
             && s.cart == source.cart
     }
 }
 
 pub fn pack_stack(
-    world_root: &std::path::Path,
+    world_dir: &std::path::Path,
     resources: &std::path::Path,
     builtin_source: &sunrise_assets::resource_source::ResourceSource,
     content_source: &sunrise_assets::resource_source::ResourceSource,
@@ -89,9 +96,9 @@ pub fn pack_stack(
     additional: &[Arc<DataPack>],
 ) -> PackStack {
     let packs = sunrise_gameplay_common::game::pack_discovery::data_repository(
-        world_root, resources, additional,
+        world_dir, resources, additional,
     );
-    let enabled = datapack::enabled_ids(world_root, &packs, enabled_features);
+    let enabled = datapack::enabled_ids(world_dir, &packs, enabled_features);
     PackStack::new(
         builtin_source,
         content_source,
@@ -188,12 +195,18 @@ impl FnState {
 impl crate::game::ServerGame<'_> {
     // ---- loading -----------------------------------------------------------
 
-    fn datapack_settings_path(&self) -> std::path::PathBuf {
-        self.server.world_root.join("datapacks.json")
+    /// The world directory for the lower crates' path-based pack discovery; empty without a world.
+    fn pack_world_dir(&self) -> std::path::PathBuf {
+        self.server
+            .session
+            .root()
+            .ok()
+            .and_then(|root| root.mod_world_dir().ok())
+            .unwrap_or_default()
     }
     /// Discover and load the data packs of the world (once, or on `/reload`).
     pub fn ensure_datapacks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if self.server.fns.0.loaded || self.server.world_root.as_os_str().is_empty() {
+        if self.server.fns.0.loaded || self.server.session.root().is_err() {
             return;
         }
         if let Err(error) =
@@ -260,13 +273,12 @@ impl crate::game::ServerGame<'_> {
             .map_or(&self.common.pack.data_changes, |root| root.data_changes())
             .clone();
         // An opening world's state is the server's only once its level is known to fit.
-        let world_root = opening.as_deref().map_or_else(
-            || self.server.world_root.clone(),
-            |world| world.save_root.clone(),
-        );
+        let world_dir = opening
+            .as_deref()
+            .map_or_else(|| self.pack_world_dir(), |world| world.save_root.clone());
         let vanilla_disabled = if opening_world {
             // `DataPackConfig` keeps `vanilla` in Disabled across opens.
-            datapack::vanilla_disabled(&world_root)
+            datapack::vanilla_disabled(&world_dir)
         } else {
             self.server.cmds.0.vanilla_disabled
         };
@@ -276,7 +288,7 @@ impl crate::game::ServerGame<'_> {
         let additional =
             sunrise_gameplay_common::game::pack_discovery::data_packs(&self.common.mods);
         let stack = pack_stack(
-            &world_root,
+            &world_dir,
             &resources,
             data,
             &changes,
@@ -485,7 +497,10 @@ impl crate::game::ServerGame<'_> {
             .chain(self.server.cmds.0.vanilla_disabled.then_some("vanilla"))
             .collect();
         let json = serde_json::json!({"enabled": self.server.fns.0.enabled, "disabled": disabled});
-        let _ = std::fs::write(self.datapack_settings_path(), json.to_string());
+        let Ok(root) = self.server.session.root() else {
+            return;
+        };
+        let _ = root.write_bytes_atomic(&rel_path("datapacks.json"), json.to_string().as_bytes());
     }
     pub fn sync_function_registries(&mut self) {
         self.sync_schedule_registry();
@@ -639,13 +654,17 @@ impl crate::game::ServerGame<'_> {
 
     // ---- scheduled events ------------------------------------------------------
 
-    fn schedule_path(&self) -> std::path::PathBuf {
-        self.server
-            .world_root
-            .join("data/minecraft/scheduled_events.dat")
+    fn schedule_path() -> RelPath {
+        rel_path("data/minecraft/scheduled_events.dat")
     }
     fn load_schedule(&mut self) {
-        let Some(root) = save::read_dat(&self.schedule_path()) else {
+        let Some(root) = self
+            .server
+            .session
+            .root()
+            .ok()
+            .and_then(|root| root.read_dat(&Self::schedule_path()).ok().flatten())
+        else {
             return;
         };
         let Some(Tag::List(events)) = root.get("data").and_then(|d| d.get("events")) else {
@@ -692,11 +711,14 @@ impl crate::game::ServerGame<'_> {
                 ])
             })
             .collect();
-        if events.is_empty() && !self.schedule_path().exists() {
+        let Ok(root) = self.server.session.root() else {
+            return;
+        };
+        if events.is_empty() && !root.exists(&Self::schedule_path()) {
             return;
         }
-        let _ = save::write_dat(
-            &self.schedule_path(),
+        let _ = root.write_dat(
+            &Self::schedule_path(),
             Tag::compound([
                 ("data", Tag::compound([("events", Tag::List(list))])),
                 ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
@@ -735,7 +757,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.server.exec.0 = ExecState::default();
-        let source = self.server_source(lp);
+        let overworld = LevelId::loaded(lp, self, Dim::Overworld)
+            .expect("the Overworld is loaded while a world is open");
+        let source = self.server_source_at(lp, overworld);
         let now = self.level_data.game_time;
         loop {
             let due = self
@@ -1395,12 +1419,14 @@ impl crate::game::ServerGame<'_> {
             return Err(err("commands.datapack.create.invalid_full_name", &[&id]));
         }
         // Without a world there is no datapacks folder to write to.
-        if self.server.world_root.as_os_str().is_empty() {
+        let Ok(root) = self.server.session.root().cloned() else {
             return Err(err("commands.datapack.create.io_failure", &[&id]));
-        }
-        let datapacks = self.server.world_root.join("datapacks");
-        let pack = datapacks.join(&id);
-        if pack.exists() {
+        };
+        let datapacks = rel_path("datapacks");
+        let Ok(pack) = datapacks.join(&id) else {
+            return Err(err("commands.datapack.create.io_failure", &[&id]));
+        };
+        if root.exists(&pack) {
             return Err(err("commands.datapack.create.already_exists", &[&id]));
         }
         // The data pack version (SharedConstants), written as a bare major
@@ -1413,15 +1439,14 @@ impl crate::game::ServerGame<'_> {
                 "max_format": pack_format,
             }
         });
-        let written = std::fs::create_dir_all(&datapacks)
-            .and_then(|()| std::fs::create_dir(&pack))
-            .and_then(|()| std::fs::create_dir(pack.join("data")))
-            .and_then(|()| {
-                std::fs::write(
-                    pack.join("pack.mcmeta"),
-                    serde_json::to_string_pretty(&mcmeta).unwrap_or_default(),
-                )
-            });
+        let mcmeta = serde_json::to_string_pretty(&mcmeta).unwrap_or_default();
+        let written = (|| -> Result<(), ()> {
+            let data = pack.join("data").map_err(|_| ())?;
+            let meta = pack.join("pack.mcmeta").map_err(|_| ())?;
+            root.create_dir_all(&data).map_err(|_| ())?;
+            root.write_bytes_atomic(&meta, mcmeta.as_bytes())
+                .map_err(|_| ())
+        })();
         if written.is_err() {
             return Err(err("commands.datapack.create.io_failure", &[&id]));
         }
@@ -1452,7 +1477,7 @@ impl crate::game::ServerGame<'_> {
         let additional =
             sunrise_gameplay_common::game::pack_discovery::data_packs(&self.common.mods);
         let packs = sunrise_gameplay_common::game::pack_discovery::data_repository(
-            &self.server.world_root,
+            &self.pack_world_dir(),
             &self.common.options.resources,
             &additional,
         );
@@ -1668,7 +1693,7 @@ impl crate::game::ServerGame<'_> {
         let additional =
             sunrise_gameplay_common::game::pack_discovery::data_packs(&self.common.mods);
         let mut stack = pack_stack(
-            &self.server.world_root,
+            &self.pack_world_dir(),
             &self.common.options.resources,
             &self.common.pack.data_source,
             &self.common.pack.data_changes,
@@ -1774,10 +1799,14 @@ mod tests {
             || {
                 crate::game::native_entity_refs::tests::with_game(|game| {
                     game.with_turn(|game, lp| {
-                        use sunrise_gameplay_common::game::Dim;
-                        game.server.world_root = game.options.game_dir.clone().unwrap();
+                        use crate::game::server_side::admission::LevelChoice;
+                        let fixture_dir = game.options.game_dir.clone().unwrap();
+                        game.server.session.install_fixture_root(fixture_dir);
                         game.build_registries();
-                        game.set_root_dim(lp, Dim::Nether).unwrap();
+                        let nether = game
+                            .admit_level(lp, LevelChoice::fixture(Dim::Nether))
+                            .unwrap();
+                        game.set_root_level(lp, nether).unwrap();
                         lp.lv.streaming.forced.insert((0, 0));
                         assert_eq!(game.levels_to_tick(lp), [Dim::Nether]);
                         assert_eq!(
@@ -2082,8 +2111,10 @@ mod tests {
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
                     let scratch = tempfile::tempdir().unwrap();
-                    game.server.world_root = scratch.path().join("h155-causal-world");
-                    let pack = game.server.world_root.join("datapacks/h155_causal");
+                    let world = scratch.path().join("h155-causal-world");
+                    std::fs::create_dir_all(&world).unwrap();
+                    game.server.session.install_fixture_root(world.clone());
+                    let pack = world.join("datapacks/h155_causal");
                     let dir = pack.join("data/h155c/function");
                     std::fs::create_dir_all(&dir).unwrap();
                     let f = sunrise_core::version::DATA_PACK_FORMAT;
@@ -2408,8 +2439,10 @@ mod tests {
                         std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                     );
                     let scratch = tempfile::tempdir().unwrap();
-                    game.server.world_root = scratch.path().join("h155-world");
-                    let pack = game.server.world_root.join("datapacks/h155_unit");
+                    let world = scratch.path().join("h155-world");
+                    std::fs::create_dir_all(&world).unwrap();
+                    game.server.session.install_fixture_root(world.clone());
+                    let pack = world.join("datapacks/h155_unit");
                     let dir = pack.join("data/h155/function");
                     std::fs::create_dir_all(&dir).unwrap();
                     let format = sunrise_core::version::DATA_PACK_FORMAT;

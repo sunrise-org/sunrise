@@ -1,6 +1,7 @@
 use super::{R, err};
 use crate::game::commands::place::{read_template_data, template_resource};
 use sunrise_core::nbt::Tag;
+use sunrise_sim::save::root::RelPath;
 
 impl crate::game::ServerGame<'_> {
     /// `PlaceCommand.checkLoaded`: every chunk of the inclusive range.
@@ -14,7 +15,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .as_ref()
-            .map_or(lp.common.lv.dim(), |s| s.dimension);
+            .map_or(lp.common.lv.dim(), |s| s.dim());
         for cx in min[0]..=max[0] {
             for cz in min[1]..=max[1] {
                 if dimension != lp.common.lv.dim()
@@ -33,14 +34,11 @@ impl crate::game::ServerGame<'_> {
         if !stays_inside(ns) || !stays_inside(path) {
             return None;
         }
-        let saved = self
-            .server
-            .world_root
-            .join("generated")
-            .join(ns)
-            .join("structures")
-            .join(format!("{path}.nbt"));
+        let saved = RelPath::new(&format!("generated/{ns}/structures/{path}.nbt"))
+            .ok()
+            .zip(self.server.session.root().ok())
+            .and_then(|(rel, root)| root.read_dat(&rel).ok().flatten());
         let resource = template_resource(&self.server.fns.0.data, ns, path);
-        read_template_data(&saved, resource)
+        saved.or_else(|| read_template_data(std::path::Path::new(""), resource))
     }
 }

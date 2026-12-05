@@ -76,10 +76,9 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         now: Instant,
     ) {
-        // No world open (`world_root` is set by `finish_open_world`): the save
-        // is `Game::new`'s placeholder under the working directory.
+        // No world open: the save is `Game::new`'s placeholder under the working directory.
         if lp.common.lv.world.carrier_fences.is_broken()
-            || self.server.world_root.as_os_str().is_empty()
+            || self.server.session.0.root().is_err()
             || self.server.hold_server
             || self.common.clock.sprinting()
             || self

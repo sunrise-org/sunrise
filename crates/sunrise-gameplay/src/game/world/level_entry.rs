@@ -1,5 +1,5 @@
 //! Level entry: the one locator both entries run first, the staged exact entries, and frame settlement (§3.1, §3.3).
-use super::{LevelId, LevelResidence, LevelSlotId, Levels, NotEntered};
+use super::{LevelId, LevelSlotId, Levels, NotEntered, SlotState};
 use crate::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::transactions::{LevelKey, TransactionsGameExt as _};
 
@@ -17,30 +17,47 @@ impl LevelLocator {
         lp: &ServerTurn,
         id: LevelId,
     ) -> Result<Located, NotEntered> {
-        use crate::game::server_side::level_life::LifePhase;
-        if levels.poisoned().is_some() {
+        if levels.poisoned.is_some() {
             return Err(NotEntered::Poisoned);
         }
         if !levels.holds_turn(lp) || id.scope != levels.scope {
             return Err(NotEntered::Stale);
         }
-        if let Some(life) = levels.life(id.key) {
-            if life.is_faulted() {
-                return Err(NotEntered::Faulted);
-            }
-            match life.phase() {
-                LifePhase::Opening => return Err(NotEntered::Opening),
-                LifePhase::Closing(_) => return Err(NotEntered::Closing),
-                LifePhase::Retired => return Err(NotEntered::Stale),
-                LifePhase::Live => {}
-            }
+        let Some(slot) = levels.live(id.slot) else {
+            return Err(NotEntered::Stale);
+        };
+        let life = match &slot.state {
+            SlotState::Vacant { .. } => return Err(NotEntered::Stale),
+            SlotState::Shell { .. } => return Err(NotEntered::ShellLevel),
+            SlotState::Faulted { .. } => return Err(NotEntered::Faulted),
+            SlotState::Home { life, .. } | SlotState::InTurn { life, .. } => life,
+        };
+        if life.key.instance != id.key.instance || slot.dim != id.key.dim {
+            return Err(NotEntered::Stale);
         }
-        match levels.locate_exact(id, id.epoch, LevelKey::of(&lp.common.lv)) {
-            Some(LevelResidence::Installed) => Ok(Located::Installed),
-            Some(LevelResidence::Home(_)) => Ok(Located::Home(id.slot)),
-            None if levels.is_live_shell_id(id, id.epoch) => Err(NotEntered::ShellLevel),
-            None => Err(NotEntered::Stale),
+        levels.admits(life)?;
+        if levels.incarnation(id.key.dim) != Some(id.opened) {
+            return Err(NotEntered::Stale);
         }
+        if levels.turn == Some(id.slot) && lp.common.lv.instance_id() == id.key.instance {
+            Ok(Located::Installed)
+        } else {
+            Ok(Located::Home(id.slot))
+        }
+    }
+}
+
+impl Levels {
+    /// The id of the exact lifetime `key` names while a slot carries it, whatever its phase; the locator judges it.
+    fn id_of_key(&self, key: LevelKey, epoch: Option<mod_api::WorldEpoch>) -> Option<LevelId> {
+        let slot = self.slot_of_key(key)?;
+        Some(LevelId {
+            key,
+            slot,
+            epoch,
+            scope: self.scope,
+            opened: self.incarnation(key.dim)?,
+        })
     }
 }
 
@@ -63,21 +80,14 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Runs `f` with the level `key` names in place, or not at all when that storage lifetime is gone or closed.
+    /// Forwards to `in_level_key_exact`; Stage B2 converts its callers and the integration commit renames it.
     pub(in crate::game) fn in_level_key<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: LevelKey,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        if self.server.levels.0.level_instance(&lp.common.lv, key.dim) != Some(key.instance) {
-            return None;
-        }
-        if lp.common.lv.instance_id() == key.instance {
-            return Some(f(self, lp));
-        }
-        let id = LevelId::loaded(lp, self, key.dim)?;
-        self.run_in_level(lp, id, f).ok()
+        self.in_level_key_exact(lp, key, f).ok()
     }
 
     /// Aborts every frame above `depth`; a frame that does not settle cleanly stops it with the fault.
@@ -101,7 +111,7 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    /// The staged `run_in_level`: every refusal comes from `LevelLocator::check`.
+    /// The staged `run_in_level`: every refusal comes from `LevelLocator::check`, the installed fast path included.
     pub(in crate::game) fn run_in_level_exact<R>(
         &mut self,
         lp: &mut ServerTurn,
@@ -130,10 +140,13 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_client() {
             return Err(NotEntered::ClientRole);
         }
-        let id = LevelId::loaded(lp, self, key.dim).ok_or(NotEntered::Stale)?;
-        if id.key.instance != key.instance {
-            return Err(NotEntered::Stale);
-        }
+        let epoch = self.common.native_lifecycle.epoch();
+        let id = self
+            .server
+            .levels
+            .0
+            .id_of_key(key, epoch)
+            .ok_or(NotEntered::Stale)?;
         self.run_in_level_exact(lp, id, f)
     }
 }

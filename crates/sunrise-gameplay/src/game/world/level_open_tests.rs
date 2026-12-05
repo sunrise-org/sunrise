@@ -6,6 +6,10 @@ use sunrise_core::nbt::{Compound, Tag};
 use sunrise_level::chunk::{Chunk, ChunkExtras};
 use sunrise_mod_runtime::attachments::Attachments;
 
+fn fixture_world_dir(game: &crate::game::ServerGame<'_>) -> Option<std::path::PathBuf> {
+    game.server.session.root().ok()?.mod_world_dir().ok()
+}
+
 fn saved() -> Attachments {
     let mut names = Compound::new();
     names.insert("mana".into(), Tag::Compound(Compound::new()));
@@ -173,7 +177,7 @@ fn a_world_whose_dimension_is_already_parked_is_refused_before_startup_changes_a
             game.set_root_dim(lp, Dim::Nether).unwrap();
             assert!(game.server.levels.0.home_mut(Dim::Overworld).is_some());
             let (root, locked, before) = (
-                game.server.world_root.clone(),
+                fixture_world_dir(game),
                 game.server.session.0.locked(),
                 lp.common.lv.instance_id(),
             );
@@ -196,7 +200,7 @@ fn a_world_whose_dimension_is_already_parked_is_refused_before_startup_changes_a
             };
 
             assert!(error.to_string().contains("already open"), "{error}");
-            assert_eq!(game.server.world_root, root);
+            assert_eq!(fixture_world_dir(game), root);
             assert_eq!(game.server.session.0.locked(), locked);
             assert_eq!(lp.common.lv.instance_id(), before);
             assert!(sunrise_sim::save::SessionLock::acquire(dir.path()).is_ok());
@@ -219,7 +223,7 @@ fn a_world_whose_spawn_dimension_is_parked_is_refused_before_startup_publishes_a
             lp.pl.adv_unlocked.push("test:marker".into());
             lp.common.pl.stats.loaded = true;
             let (root, locked, before, levels) = (
-                game.server.world_root.clone(),
+                fixture_world_dir(game),
                 game.server.session.0.locked(),
                 lp.common.lv.instance_id(),
                 Dim::all(),
@@ -250,7 +254,7 @@ fn a_world_whose_spawn_dimension_is_parked_is_refused_before_startup_publishes_a
             };
             assert!(error.to_string().contains("already open"), "{error}");
             assert_eq!(published, (levels, 77));
-            assert_eq!(game.server.world_root, root);
+            assert_eq!(fixture_world_dir(game), root);
             assert_eq!(lp.pl.adv_unlocked, ["test:marker"]);
             assert!(lp.common.pl.stats.loaded);
             assert_eq!(game.server.session.0.locked(), locked);
@@ -335,7 +339,7 @@ fn read_raids_for_loads_target_dimension_raids_while_placeholder_is_active() {
 
         game.with_turn(|game, lp| {
             assert_eq!(lp.common.lv.dim(), Dim::Overworld);
-            game.server.world_root = dir.path().to_path_buf();
+            game.server.session.install_fixture_root(dir.path());
             write_raids(&game.raids_path(Dim::Overworld), 11);
             write_raids(&game.raids_path(Dim::Nether), 77);
             lp.lv.raiding.loaded = None;

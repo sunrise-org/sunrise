@@ -107,7 +107,9 @@ mod tests {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
                     let world = tempfile::tempdir().unwrap();
-                    game.server.world_root = world.path().to_path_buf();
+                    game.server
+                        .session
+                        .install_fixture_root(world.path().to_path_buf());
                     game.load_scoreboard();
                     assert!(mod_api::__private::listened(
                         mod_api::HookId::PlayerStatAward

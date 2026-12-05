@@ -2,8 +2,6 @@
 use super::*;
 use sunrise_world::clock_layout::{ClockId, ClockLayout};
 
-const WORLD_CLOCK: &str = "minecraft:world_clock";
-
 /// A level's clock binding is a layout id; `None` is a level whose dimension type declares no clock.
 pub type ClockBinding = Option<ClockId>;
 
@@ -25,15 +23,11 @@ pub enum ClockPublishError {
 impl ClockWireMap {
     /// Resolves every layout clock against the negotiated `minecraft:world_clock` registry.
     pub fn resolve(layout: &ClockLayout, sync: &SyncData) -> Result<Self, ClockPublishError> {
-        let overworld = sync
-            .id(WORLD_CLOCK, layout.name(ClockId::OVERWORLD))
-            .ok_or(ClockPublishError::MissingOverworld)?;
+        let wire_of = |id: ClockId| sync.id("minecraft:world_clock", layout.name(id));
+        let overworld = wire_of(ClockId::OVERWORLD).ok_or(ClockPublishError::MissingOverworld)?;
         Ok(Self {
             layout: layout.id(),
-            wire: layout
-                .ids()
-                .map(|id| sync.id(WORLD_CLOCK, layout.name(id)))
-                .collect(),
+            wire: layout.ids().map(wire_of).collect(),
             overworld,
         })
     }
@@ -79,6 +73,7 @@ pub struct ClockWireSnapshot {
     names: Vec<Box<str>>,
     rows: Vec<play::ClockState>,
     overworld_row: Option<usize>,
+    told: u64,
 }
 
 impl ClockWireSnapshot {
@@ -91,34 +86,54 @@ impl ClockWireSnapshot {
         self.names.get(id.index()).map(|name| &**name)
     }
 
+    /// Takes `map` as the live map of `layout`; its rows stay empty until the next publication.
+    fn install(&mut self, layout: &ClockLayout, map: ClockWireMap) {
+        self.names = layout.ids().map(|id| Box::from(layout.name(id))).collect();
+        self.rows = Vec::with_capacity(layout.len());
+        self.overworld_row = None;
+        self.key = None;
+        self.map = Some(map);
+    }
+
     /// Whether `new` negotiates the same clock ids as the live map; the live map is kept either way.
     pub(super) fn check_remap(&self, new: &SyncData) -> Result<(), ClockRemapRefused> {
         let Some(map) = &self.map else {
             return Ok(());
         };
-        let Some(overworld) = self
-            .names
-            .first()
-            .and_then(|name| new.id(WORLD_CLOCK, name))
-        else {
-            return Err(ClockRemapRefused::MissingOverworld);
-        };
-        let same = overworld == map.overworld
-            && self.names.len() == map.wire.len()
-            && self
-                .names
-                .iter()
-                .zip(map.wire.iter())
-                .all(|(name, &wire)| new.id(WORLD_CLOCK, name) == wire);
-        if same {
-            Ok(())
-        } else {
-            Err(ClockRemapRefused::WireIdsChanged)
+        let layout = ClockLayout::new(self.names.iter().skip(2).cloned());
+        match ClockWireMap::resolve(&layout, new) {
+            Err(_) => Err(ClockRemapRefused::MissingOverworld),
+            Ok(candidate) if candidate.wire == map.wire && candidate.overworld == map.overworld => {
+                Ok(())
+            }
+            Ok(_) => Err(ClockRemapRefused::WireIdsChanged),
         }
     }
 }
 
+/// The time-only `SetTime` body: the game time and no clocks.
+pub(in crate::lan) fn game_time_body(game_time: i64) -> Vec<u8> {
+    let mut body = Vec::new();
+    play::encode_set_time(&mut body, game_time, &[]);
+    body
+}
+
 impl Hub {
+    /// Resolves `layout` against the negotiated registry when no map of it is live; rows stay empty until `publish_clocks`.
+    pub fn resolve_clock_map(&mut self, layout: &ClockLayout) -> Result<(), ClockPublishError> {
+        if self
+            .clocks
+            .map
+            .as_ref()
+            .is_some_and(|map| map.layout == layout.id())
+        {
+            return Ok(());
+        }
+        let map = ClockWireMap::resolve(layout, &self.sync)?;
+        self.clocks.install(layout, map);
+        Ok(())
+    }
+
     /// Rewrites the clock rows in place from `fill(id) = (total, partial, rate)`; publishes nothing on any error.
     pub fn publish_clocks(
         &mut self,
@@ -132,18 +147,10 @@ impl Hub {
                 got: key.layout,
             });
         }
+        self.resolve_clock_map(layout)?;
         let snapshot = &mut self.clocks;
-        let fresh_map = match &snapshot.map {
-            Some(map) if map.layout == layout.id() => None,
-            _ => Some(ClockWireMap::resolve(layout, &self.sync)?),
-        };
-        if fresh_map.is_none() && snapshot.key == Some(key) {
+        if snapshot.key == Some(key) {
             return Ok(false);
-        }
-        if let Some(map) = fresh_map {
-            snapshot.names = layout.ids().map(|id| Box::from(layout.name(id))).collect();
-            snapshot.rows = Vec::with_capacity(layout.len());
-            snapshot.map = Some(map);
         }
         let map = snapshot.map.as_ref().expect("a map was resolved above");
         snapshot.rows.clear();
@@ -168,7 +175,6 @@ impl Hub {
         Ok(true)
     }
 
-    #[allow(dead_code)]
     pub(in crate::lan) fn clock_rows(&self) -> &[play::ClockState] {
         &self.clocks.rows
     }
@@ -185,6 +191,26 @@ impl Hub {
             .binary_search_by_key(&wire, |row| row.clock)
             .ok()?;
         snapshot.rows.get(at)
+    }
+
+    /// Tells every player and viewer the full clock state when `changes` is not what was last told; true when it did.
+    pub fn announce_clock_changes(&mut self, changes: u64, game_time: i64) -> bool {
+        if self.clocks.told == changes {
+            return false;
+        }
+        self.broadcast_clock_change(changes, game_time);
+        true
+    }
+
+    /// `ServerClockManager.modifyClock`: one full sync to every player and every viewer, whatever was told before.
+    pub fn broadcast_clock_change(&mut self, changes: u64, game_time: i64) {
+        self.clocks.told = changes;
+        let mut body = Vec::new();
+        play::encode_set_time(&mut body, game_time, self.clock_rows());
+        for g in self.online_players() {
+            g.sender.send(body.clone());
+        }
+        self.send_to_every_view(&body);
     }
 
     /// PlayerList.sendLevelInfo; `load_start` false holds back
@@ -209,7 +235,11 @@ impl Hub {
         g.send(&C::InitializeBorder(crate::lan::border::initialize(
             ctx.border,
         )));
-        g.send(&self.time_packet(ctx.game_time, ctx.clock_rate));
+        if g.participates_online() {
+            let mut body = Vec::new();
+            play::encode_set_time(&mut body, ctx.game_time, self.clock_rows());
+            g.sender.send(body);
+        }
         g.send(&self.default_spawn(spawn, ctx.spawn_angle, ctx.spawn_dimension));
         let weather = weather::state(ctx.world, &g.dimension);
         if let Some(previous) = viewed_weather {
@@ -231,50 +261,5 @@ impl Hub {
         g.send(&C::TickingStep(play::TickingStep {
             steps: ctx.tick_steps.remaining,
         }));
-    }
-
-    /// ServerClockManager.createFullSyncPacket: every clock, each with its own total and rate
-    /// (the Overworld's and every other clock from `set_clock_state`). Clocks do not advance
-    /// without the advance_time rule.
-    pub(in crate::lan) fn time_packet(&self, game_time: i64, rate: f32) -> C {
-        let overworld = self
-            .sync
-            .id("minecraft:world_clock", "minecraft:overworld")
-            .unwrap_or(0);
-        C::SetTime(play::SetTime {
-            game_time,
-            clocks: self
-                .clock_ids
-                .iter()
-                .map(|&id| {
-                    if id == overworld {
-                        play::ClockState {
-                            clock: id,
-                            total_ticks: self.overworld_day,
-                            partial_tick: 0.0,
-                            rate,
-                        }
-                    } else {
-                        let (total_ticks, rate) =
-                            self.clock_states.get(&id).copied().unwrap_or((0, 0.0));
-                        play::ClockState {
-                            clock: id,
-                            total_ticks,
-                            partial_tick: 0.0,
-                            rate,
-                        }
-                    }
-                })
-                .collect(),
-        })
-    }
-
-    /// The total of `clock` (a `minecraft:world_clock` id) and the rate its guests see, 0 while it
-    /// is paused or `advance_time` is off, for the full time packet. A clock no client was sent
-    /// is not kept.
-    pub fn set_clock_state(&mut self, clock: &str, total: i64, rate: f32) {
-        if let Some(id) = self.sync.id("minecraft:world_clock", clock) {
-            self.clock_states.insert(id, (total, rate));
-        }
     }
 }

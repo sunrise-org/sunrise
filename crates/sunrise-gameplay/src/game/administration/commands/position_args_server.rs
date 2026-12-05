@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
             .server
             .command_source
             .as_ref()
-            .map_or(lp.common.lv.dim(), |s| s.dimension);
+            .map_or(lp.common.lv.dim(), |s| s.dim());
         if dimension != lp.common.lv.dim()
             || !lp
                 .common

@@ -942,7 +942,9 @@ pub(crate) mod combat_query_tests {
             r#"{"enabled":["file/knockback"],"disabled":[]}"#,
         )
         .unwrap();
-        game.server.world_root = root.path().to_path_buf();
+        game.server
+            .session
+            .install_fixture_root(root.path().to_path_buf());
         let packs = game.reload_datapacks(lp, false, &[]).unwrap();
         let resources = game.options.resources.clone();
         game.server.world_tables.0 = game

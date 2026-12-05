@@ -91,7 +91,10 @@ pub(crate) mod query_feedback_tests {
         let _publication = sunrise_sim::datapack_net::isolate_server_publication();
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = game.options.game_dir.clone().unwrap();
+                {
+                    let _fixture_root = game.options.game_dir.clone().unwrap();
+                    game.server.session.install_fixture_root(_fixture_root);
+                }
                 game.open_world_datapacks(lp, &[], None).unwrap();
                 game.set_allow_commands(true);
                 assert!(game.run_command(lp, "time set 1234"));

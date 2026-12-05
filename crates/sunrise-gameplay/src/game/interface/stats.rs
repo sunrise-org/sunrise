@@ -3,6 +3,7 @@
 //! killed by, saved to `players/stats/<uuid>.json`, plus the phantom
 //! spawner that reads the time since rest (`PhantomSpawner`).
 use super::Dim;
+#[cfg(any(test, feature = "test-support"))]
 use std::path::PathBuf;
 use sunrise_core::{geometry::Vec3, identifier::Identifier, random::RandomSource};
 use sunrise_gameplay_common::game::PhantomSpawnResult;
@@ -89,13 +90,15 @@ impl crate::game::ServerGame<'_> {
             .any(|entry| entry.split_once(':') == Some((id.namespace(), id.path())))
     }
 
+    /// Runs `f` on the owner's statistics file under the open world's admission.
+    fn in_stats_file<T>(&self, f: impl FnOnce(&std::path::Path) -> T) -> Option<T> {
+        let uuid = self.common.level.player_uuid?;
+        let name = self.common.options.player_name();
+        self.with_world_dir(|world| f(&locate_player_json(world, "stats", uuid, &name)))
+    }
+    #[cfg(any(test, feature = "test-support"))]
     pub fn stats_path(&self) -> Option<PathBuf> {
-        Some(locate_player_json(
-            &self.server.world_root,
-            "stats",
-            self.common.level.player_uuid?,
-            &self.common.options.player_name(),
-        ))
+        self.in_stats_file(std::path::Path::to_path_buf)
     }
     /// `ServerStatsCounter.parseLocal`.
     pub(in crate::game) fn load_stats(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
@@ -104,8 +107,8 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         lp.common.pl.stats.loaded = true;
-        if let Some(path) = self.stats_path() {
-            lp.common.pl.stats.values = Stats::read(&path).values;
+        if let Some(values) = self.in_stats_file(|path| Stats::read(path).values) {
+            lp.common.pl.stats.values = values;
         }
     }
     /// `ServerStatsCounter.save`.
@@ -119,9 +122,8 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        if let Some(path) = self.stats_path() {
-            lp.common.pl.stats.write(&path);
-        }
+        let stats = &lp.common.pl.stats;
+        self.in_stats_file(|path| stats.write(path));
     }
     /// `ServerPlayer.awardStat`: `n` more of the statistic `ty` (a bare type
     /// such as `used`) and `key`, unless a native mod cancels the award.

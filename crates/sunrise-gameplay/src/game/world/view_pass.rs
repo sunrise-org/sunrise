@@ -8,7 +8,7 @@
 //! then runs only the hub's viewed-level sending, with the level's entities as they stand for its
 //! viewers to track. Nothing ticks there: no block, fluid, scheduled or random ticks, no
 //! entities, no weather cycle, no level tick hooks and no player work. Its time is the server's,
-//! as in 26.3, where no level but the Overworld runs a clock of its own: `run_in_level_opening` gives it
+//! as in 26.3, where no level but the Overworld runs a clock of its own: the exact entry gives it
 //! the clocks as they are, and its viewers get its game time every 20 ticks. A level whose last
 //! area was withdrawn keeps its passes, with no ticket, until its chunks were forgotten and it was
 //! closed on the clients.
@@ -52,8 +52,12 @@ impl crate::game::ServerGame<'_> {
             })
             .collect();
         for dim in viewed {
+            let Some(level) = crate::game::server_side::levels::LevelId::loaded(lp, self, dim)
+            else {
+                continue;
+            };
             let _span = sunrise_level::spans::guard("view_pass");
-            self.run_in_level_opening(lp, dim, |g, lp| -> Result<()> {
+            self.run_in_level_exact(lp, level, |g, lp| -> Result<()> {
                 g.share_spawn_conditions(lp);
                 g.update_dedicated_streaming(lp);
                 g.lan_update_streaming(lp);
@@ -75,7 +79,8 @@ impl crate::game::ServerGame<'_> {
                     g.view_pass_send(lp);
                 }
                 Ok(())
-            })??;
+            })
+            .map_err(|e| format!("view pass of {} not entered: {e:?}", dim.id()))??;
         }
         Ok(())
     }
@@ -295,16 +300,24 @@ pub mod tests {
         dim: Dim,
         at: [f64; 3],
     ) {
-        game.server
-            .level_teleports
-            .push(crate::game::server_travel::LevelTeleport {
-                conn: 2,
-                dim,
+        let dest = game
+            .admit_level(
+                lp,
+                crate::game::server_side::admission::LevelChoice::fixture(dim),
+            )
+            .expect("fixture level");
+        let teleport = game
+            .level_teleport(
+                lp,
+                2,
+                dest,
                 at,
-                rotation: None,
-                motion: crate::teleport_transition::TeleportMotion::Stop,
-                vehicle: None,
-            });
+                None,
+                crate::teleport_transition::TeleportMotion::Stop,
+                None,
+            )
+            .expect("the viewer is placed");
+        game.server.level_teleports.push(teleport);
         game.run_level_teleports(lp);
     }
 

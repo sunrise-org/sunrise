@@ -230,9 +230,9 @@ mod tests {
                 r#"{"enabled":["file/raid_override"],"disabled":[]}"#,
             )
             .unwrap();
-            game.server.world_root = dir.path().to_path_buf();
+            game.server.session.0.install_fixture_root(dir.path());
             let stack = crate::game::server_side::functions::pack_stack(
-                &game.server.world_root,
+                dir.path(),
                 &root,
                 &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
                 &Default::default(),

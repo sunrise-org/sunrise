@@ -155,8 +155,11 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let overworld = game.level(lp, Dim::Overworld.id()).unwrap();
-                let nether_id = game.ensure_level_open(lp, Dim::Nether).unwrap();
-                game.run_in_level(lp, nether_id, |game, lp| {
+                let nether_id = game.test_admit(
+                    lp,
+                    crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
+                );
+                game.run_in_level_exact(lp, nether_id, |game, lp| {
                     let nether = game.level(lp, Dim::Nether.id()).unwrap();
                     let registry = game.common.pack.assets.registry;
                     let air = registry.default_state("minecraft:air").unwrap();

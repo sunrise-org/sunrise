@@ -60,7 +60,7 @@ pub fn in_both_dimensions(
         )));
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server.world_root = root.0.clone();
+                game.server.session.install_fixture_root(root.0.clone());
                 game.set_root_dim(lp, dimension).unwrap();
                 use sunrise_sim::join_seq::residency::{Kind, Owner};
                 let balance = PassBalance {

@@ -36,7 +36,9 @@ pub(crate) mod player_leave_tests {
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
-                    game.server.world_root = lp.lv.save.0.root.clone();
+                    game.server
+                        .session
+                        .install_fixture_root(lp.lv.save.0.root.clone());
                     game.options.dedicated = Some(Vec::new());
                     game.native_level_opened(lp, Dim::Overworld);
                     lp.common
@@ -112,7 +114,7 @@ pub(crate) mod player_leave_tests {
                     &mut body,
                     &mut progress,
                     mode,
-                    &game.server.world_root
+                    &game.server.session.fixture_root_path()
                 ));
                 let attachments = Tag::Compound(
                     saved

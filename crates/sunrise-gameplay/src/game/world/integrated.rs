@@ -18,7 +18,7 @@ use super::{
 };
 #[cfg(any())]
 use crate::game::client_side::integrated_client::Integrated;
-use crate::game::server_side::levels::{LevelId, NotEntered};
+use crate::game::server_side::levels::LevelId;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::mpsc::channel;
 #[cfg(test)]
@@ -49,6 +49,7 @@ use sunrise_level::level_loading::{STATUS_RADIUS, Stage};
 use sunrise_level::sim_settings::SimSettings;
 use sunrise_level::spans::startup;
 use sunrise_protocol::text::translatable;
+use sunrise_sim::lan::PlayerKey;
 use sunrise_sim::{
     chunk_io::Reports,
     lan::{Lan, MAX_PLAYERS, NetConfig, hub::HubConfig},
@@ -583,6 +584,26 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
+/// Why there is no owner to act for; no caller runs in another level instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game::server_side) enum OwnerRefusal {
+    NoServer,
+    NoHost,
+    NotPresent,
+    LevelNotLoaded,
+}
+
+impl std::fmt::Display for OwnerRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NoServer => "no integrated server owner",
+            Self::NoHost => "no active integrated server host",
+            Self::NotPresent => "owner player is not present in the world",
+            Self::LevelNotLoaded => "the owner's level is not loaded",
+        })
+    }
+}
+
 /// The server thread's side.
 impl crate::game::ServerGame<'_> {
     /// IntegratedServer.teardownPublishedState, also reached when a shutdown
@@ -607,77 +628,68 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         command: &str,
     ) -> (Vec<String>, Option<(bool, i32)>) {
-        let Some(owner) = self.server.serving.as_ref().map(|s| s.owner) else {
-            return (Vec::new(), None);
-        };
-        let Some(host) = self.server.lan.as_ref() else {
-            return (Vec::new(), None);
+        let (_, conn, level) = match self.owner_pair(lp) {
+            Ok(pair) => pair,
+            Err(refusal) => return (vec![refusal.to_string()], None),
         };
         let mut out = Vec::new();
         let mut outcome = None;
-        if let Some(g) = host.hub.guests.iter().find(|g| g.uuid == owner && g.placed) {
-            let conn = g.conn;
-            // Commands.performCommand runs in the player's level.
-            let (back, theirs) = (
-                lp.common.lv.dim(),
-                super::Dim::from_id_unchecked(&g.dimension),
-            );
-            let mut run = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
-                if let Some((lines, ran)) = game.with_player_swap(lp, conn, back, |game, lp| {
-                    let command = command.strip_prefix('/').unwrap_or(command).to_owned();
-                    game.recording_command_outcome(lp, |game, lp| {
-                        game.as_console(lp, |g, lp| {
-                            g.server.chat_capture = Some(Vec::new());
-                            // A command a native mod registered goes to the mods
-                            // first, as the owner's own chat does (the console is
-                            // level 4, so every registered usage is allowed).
-                            if g.perform_native_command(lp, conn, 4, command.trim(), false)
-                                .is_none()
-                            {
-                                g.run_command(lp, &command);
-                            }
-                            g.server.chat_capture.take().unwrap_or_default()
-                        })
+        // Commands.performCommand runs in the player's level.
+        let back = lp.common.lv.dim();
+        let mut run = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+            if let Some((lines, ran)) = game.with_player_swap(lp, conn, back, |game, lp| {
+                let command = command.strip_prefix('/').unwrap_or(command).to_owned();
+                game.recording_command_outcome(lp, |game, lp| {
+                    game.as_console(lp, |g, lp| {
+                        g.server.chat_capture = Some(Vec::new());
+                        // A command a native mod registered goes to the mods
+                        // first, as the owner's own chat does (the console is
+                        // level 4, so every registered usage is allowed).
+                        if g.perform_native_command(lp, conn, 4, command.trim(), false)
+                            .is_none()
+                        {
+                            g.run_command(lp, &command);
+                        }
+                        g.server.chat_capture.take().unwrap_or_default()
                     })
-                }) {
-                    outcome = ran;
-                    if let Some(host) = game.server.lan.as_mut() {
-                        host.hub.sync_all_effects(
-                            &crate::game::server_side::players::ServerPlayersRef::new(
-                                &game.server.players,
-                                &lp.common.pl,
-                                &lp.pl,
+                })
+            }) {
+                outcome = ran;
+                if let Some(host) = game.server.lan.as_mut() {
+                    host.hub.sync_all_effects(
+                        &crate::game::server_side::players::ServerPlayersRef::new(
+                            &game.server.players,
+                            &lp.common.pl,
+                            &lp.pl,
+                        ),
+                    );
+                }
+                // A teleport into another level happens before its feedback is
+                // sent, and what the command earned is announced before it too.
+                game.run_level_teleports(lp);
+                game.announce_guest_advancements();
+                for line in lines {
+                    out.push(line.plain());
+                    if let Some(host) = game.server.lan.as_ref() {
+                        host.hub.send_to(
+                            conn,
+                            &sunrise_protocol::packets::play::Clientbound::SystemChat(
+                                sunrise_protocol::packets::play::SystemChat {
+                                    content: sunrise_sim::lan::data::component_nbt(
+                                        &line.component(),
+                                    ),
+                                    overlay: false,
+                                },
                             ),
                         );
                     }
-                    // A teleport into another level happens before its feedback is
-                    // sent, and what the command earned is announced before it too.
-                    game.run_level_teleports(lp);
-                    game.announce_guest_advancements();
-                    for line in lines {
-                        out.push(line.plain());
-                        if let Some(host) = game.server.lan.as_ref() {
-                            host.hub.send_to(
-                                conn,
-                                &sunrise_protocol::packets::play::Clientbound::SystemChat(
-                                    sunrise_protocol::packets::play::SystemChat {
-                                        content: sunrise_sim::lan::data::component_nbt(
-                                            &line.component(),
-                                        ),
-                                        overlay: false,
-                                    },
-                                ),
-                            );
-                        }
-                    }
-                    game.send_admin_feedback();
                 }
-            };
-            if theirs == back {
-                run(self, lp);
-            } else if let Err(e) = self.run_in_level_opening(lp, theirs, |g, lp| run(g, lp)) {
-                log::error!("could not open {}: {e}", theirs.id());
+                game.send_admin_feedback();
             }
+        };
+        if let Err(e) = self.run_in_level_exact(lp, level, |g, lp| run(g, lp)) {
+            log::error!("could not enter the owner's level: {e:?}");
+            out.push(OwnerRefusal::LevelNotLoaded.to_string());
         }
         (out, outcome)
     }
@@ -688,54 +700,46 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> std::result::Result<T, String> {
+        let (_, conn, level) = self.owner_pair(lp).map_err(|e| e.to_string())?;
+        let back = lp.common.lv.dim();
+        self.run_in_level_exact(lp, level, |g, lp| g.with_player_swap(lp, conn, back, f))
+            .map_err(|e| format!("{e:?}"))?
+            .ok_or_else(|| "owner player guest turn unavailable".to_owned())
+    }
+
+    /// Run `f` in a scope of the owner's level, which is never opened; a refusal is the caller's error.
+    pub(in crate::game::server_side) fn in_owner_level<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
+    ) -> std::result::Result<T, OwnerRefusal> {
+        let (_, _, level) = self.owner_pair(lp)?;
+        self.run_in_level_exact(lp, level, f)
+            .map_err(|_| OwnerRefusal::LevelNotLoaded)
+    }
+
+    /// The one owner lookup: its record, connection and loaded level, or why there is none.
+    pub(in crate::game::server_side) fn owner_pair(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> std::result::Result<(PlayerKey, u32, LevelId), OwnerRefusal> {
         let owner = self
             .server
             .serving
             .as_ref()
-            .ok_or_else(|| "no integrated server owner".to_owned())?
+            .ok_or(OwnerRefusal::NoServer)?
             .owner;
-        let host = self
-            .server
-            .lan
-            .as_ref()
-            .ok_or_else(|| "no active integrated server host".to_owned())?;
+        let host = self.server.lan.as_ref().ok_or(OwnerRefusal::NoHost)?;
         let guest = host
             .hub
             .guests
             .iter()
             .find(|g| g.uuid == owner && g.placed)
-            .ok_or_else(|| "owner player is not present in the world".to_owned())?;
-        let conn = guest.conn;
-        let (back, theirs) = (
-            lp.common.lv.dim(),
-            super::Dim::from_id_unchecked(&guest.dimension),
-        );
-        if theirs == back {
-            return self
-                .with_player_swap(lp, conn, back, f)
-                .ok_or_else(|| "owner player guest turn unavailable".to_owned());
-        }
-        self.run_in_level_opening(lp, theirs, |g, lp| g.with_player_swap(lp, conn, back, f))
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "owner player guest turn unavailable".to_owned())
-    }
-
-    /// Run `f` in a scope of the owner's level, which is never opened; one that cannot be entered refuses.
-    pub(in crate::game::server_side) fn in_owner_level<T>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
-    ) -> std::result::Result<T, NotEntered> {
-        let owner = self.server.serving.as_ref().map(|s| s.owner);
-        let dim = self.server.lan.as_ref().and_then(|h| {
-            let g = h.hub.guests.iter().find(|g| Some(g.uuid) == owner)?;
-            Some(super::Dim::from_id_unchecked(&g.dimension))
-        });
-        let Some(dim) = dim.filter(|dim| *dim != lp.common.lv.dim()) else {
-            return Ok(f(self, lp));
-        };
-        let id = LevelId::loaded(lp, self, dim).ok_or(NotEntered::Stale)?;
-        self.run_in_level(lp, id, f)
+            .ok_or(OwnerRefusal::NotPresent)?;
+        let level = Dim::try_from_id(&guest.dimension)
+            .and_then(|dim| LevelId::loaded(lp, self, dim))
+            .ok_or(OwnerRefusal::LevelNotLoaded)?;
+        Ok((guest.player, guest.conn, level))
     }
 
     /// The window's requests, between two ticks.

@@ -70,7 +70,7 @@ impl ServerGame<'_> {
         self.common.mods.selected = reload.selected;
         self.common.mods.refused = reload.refused;
         self.common.mods.data_switched = true;
-        if self.server.world_root.as_os_str().is_empty() {
+        if self.server.session.0.root().is_err() {
             return;
         }
         if let Err(error) =

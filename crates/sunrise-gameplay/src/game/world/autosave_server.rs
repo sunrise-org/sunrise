@@ -12,14 +12,24 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         wait: bool,
     ) -> Result<bool> {
-        let saved = self.server.session.0.autosaves.completed(wait);
-        if !saved.is_empty() {
-            let directory = sunrise_sim::lan::playerdata::directory(&self.server.world_root);
+        let saved = self
+            .server
+            .session
+            .0
+            .autosaves()
+            .map_or_else(Vec::new, |writer| writer.completed(wait));
+        if !saved.is_empty()
+            && let Some(directory) = self.with_world_dir(sunrise_sim::lan::playerdata::directory)
+        {
             for player in saved {
                 self.native_player_save_to_file(lp, player.uuid, &player.name, &directory);
             }
         }
-        self.server.session.0.autosaves.writes_finished()
+        self.server
+            .session
+            .0
+            .autosaves()
+            .map_or(Ok(true), |writer| writer.writes_finished())
     }
     /// `MinecraftServer.computeNextAutosaveInterval`: three hundred seconds
     /// of ticks at the rate the server runs at now - its measured rate while
@@ -101,18 +111,19 @@ impl crate::game::ServerGame<'_> {
                 }
 
                 let _ = self.finish_player_autosaves(lp, true);
-                match self
-                    .common
-                    .level
-                    .write_player(&self.server.world_root, self.common.res.items())
-                {
+                let items = self.common.res.items();
+                let level = &mut self.common.level;
+                match super::world_session::in_root(self.server.session.0.root(), |world| {
+                    level.write_player(world, items)
+                }) {
                     Ok(()) => {
                         owner_saved = true;
                         self.save_stats(lp);
                         self.save_advancements(lp);
-                        if let Some((uuid, name)) = stored_owner {
-                            let directory =
-                                sunrise_sim::lan::playerdata::directory(&self.server.world_root);
+                        if let Some((uuid, name)) = stored_owner
+                            && let Some(directory) =
+                                self.with_world_dir(sunrise_sim::lan::playerdata::directory)
+                        {
                             self.native_player_save_to_file(lp, uuid, &name, &directory);
                         }
                     }
@@ -125,7 +136,8 @@ impl crate::game::ServerGame<'_> {
         if self.common.options.execution_role.is_logical_server() {
             let encode_context = self.attachment_codec_context(lp);
             let game_time = self.common.level_data.game_time;
-            let owner = if let Some(host) = self.server.lan.as_mut() {
+            let root = self.server.session.0.root().ok().cloned();
+            let owner = if let (Some(host), Some(root)) = (self.server.lan.as_mut(), root) {
                 let owner = host.owner.as_ref().map(|owner| owner.uuid);
 
                 host.hub.guests.update_all(|g| {
@@ -163,16 +175,24 @@ impl crate::game::ServerGame<'_> {
                         let mode = records
                             .mode_view(g.player)
                             .expect(crate::game::lan_crafting::NO_RECORD);
-                        self.server.session.0.autosaves.enqueue_with_context(
-                            g,
-                            player,
-                            body,
-                            progress,
-                            mode,
-                            &self.server.world_root,
-                            self.common.res.items(),
-                            encode_context.as_ref(),
-                        );
+                        let Some(writer) = self.server.session.0.autosaves() else {
+                            return;
+                        };
+                        let queued = root.with_dir(|world| {
+                            writer.enqueue_with_context(
+                                g,
+                                player,
+                                body,
+                                progress,
+                                mode,
+                                world,
+                                self.common.res.items(),
+                                encode_context.as_ref(),
+                            )
+                        });
+                        if queued.is_err() {
+                            log::warn!("Sunrise: {} is not saved: the world is closed", g.name);
+                        }
                     }
                 });
                 Some(owner)
@@ -217,15 +237,19 @@ impl crate::game::ServerGame<'_> {
             .writes_singleplayer_player()
             && !owner_saved
         {
-            self.common
-                .level
-                .write_keeping_player(&self.server.world_root)?;
+            let level = &mut self.common.level;
+            super::world_session::in_root(self.server.session.0.root(), |world| {
+                level.write_keeping_player(world)
+            })?;
         } else {
-            self.common
-                .level
-                .write_without_player(&self.server.world_root)?;
+            let level = &mut self.common.level;
+            super::world_session::in_root(self.server.session.0.root(), |world| {
+                level.write_without_player(world)
+            })?;
         }
-        self.save_world_state(lp);
+        if let Err(error) = self.save_world_state(lp) {
+            log::warn!("autosave world state skipped: {error}");
+        }
         Ok(())
     }
 }

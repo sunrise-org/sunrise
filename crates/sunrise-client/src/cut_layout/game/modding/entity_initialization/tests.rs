@@ -565,7 +565,9 @@ fn server_players_initialize_on_join_and_new_respawn_but_not_rebind() {
                     .clone()
                     .expect("Listener registered");
                 game.options.dedicated = Some(Vec::new());
-                game.server.world_root = lp.lv.save.0.root.clone();
+                game.server
+                    .session
+                    .install_fixture_root(lp.lv.save.0.root.clone());
                 game.server
                     .lan
                     .as_mut()
@@ -802,7 +804,9 @@ fn player_construction_precedes_disk_load_and_clone() {
                     let saved_key = saved_slot.lock().unwrap().clone().unwrap();
                     let copied_key = copied_slot.lock().unwrap().clone().unwrap();
                     game.options.dedicated = Some(Vec::new());
-                    game.server.world_root = lp.lv.save.0.root.clone();
+                    game.server
+                        .session
+                        .install_fixture_root(lp.lv.save.0.root.clone());
                     let mut saved = sunrise_mod_runtime::attachments::Attachments::default();
                     let saved_raw = sunrise_mod_runtime::attachments::AttachmentType {
                         namespace: "constructing",
@@ -828,9 +832,9 @@ fn player_construction_precedes_disk_load_and_clone() {
                     };
                     saved_raw.set(&mut saved, Holder::Level, 7).unwrap();
                     copied_raw.set(&mut saved, Holder::Level, 8).unwrap();
-                    playerdata::directory(&game.server.world_root);
+                    playerdata::directory(&game.server.session.fixture_root_path());
                     write_dat(
-                        &playerdata::path(&game.server.world_root, 12),
+                        &playerdata::path(&game.server.session.fixture_root_path(), 12),
                         Tag::compound([
                             (
                                 ATTACHMENTS_KEY,

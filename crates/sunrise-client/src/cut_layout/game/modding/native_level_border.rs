@@ -111,7 +111,10 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
-                    game.server.world_root = game.options.game_dir.clone().unwrap();
+                    {
+                        let _fixture_root = game.options.game_dir.clone().unwrap();
+                        game.server.session.install_fixture_root(_fixture_root);
+                    }
                     game.set_root_dim(lp, Dim::Nether).unwrap();
                     game.set_root_dim(lp, Dim::Overworld).unwrap();
                     let overworld = game.level(lp, Dim::Overworld.id()).unwrap();

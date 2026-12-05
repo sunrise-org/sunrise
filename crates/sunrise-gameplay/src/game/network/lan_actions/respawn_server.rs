@@ -1,6 +1,8 @@
 use super::*;
 use crate::game::server_side::lan_crafting::NO_RECORD;
+use crate::game::server_side::levels::LevelId;
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
+use crate::game::server_side::respawn_scope::RemovedPlayer;
 use crate::game::{commands::Target, server_travel::SpawnAction};
 use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerProgress as _, PlayerRecords as _};
 
@@ -669,12 +671,43 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn place_cloned_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        conn: u32,
-        to: crate::game::respawn_position::Respawn,
-        was_death: bool,
-        copy_spawn: bool,
-        missing: bool,
+        removed: RemovedPlayer,
     ) {
+        self.place_removed_player(lp, &removed, true);
+    }
+
+    /// The unwind fallback: the same placement without any mod callback, at the level `key` names.
+    pub(in crate::game) fn place_retained_raw(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        removed: RemovedPlayer,
+        key: sunrise_gameplay_common::game::transactions::LevelKey,
+    ) {
+        let conn = removed.conn;
+        match self.in_level_key_exact(lp, key, |g, lp| g.place_removed_player(lp, &removed, false))
+        {
+            Ok(()) => {}
+            Err(refused) => log::error!(
+                "the removed player of connection {conn} could not be placed in {}: {refused:?}",
+                key.dim.id()
+            ),
+        }
+    }
+
+    fn place_removed_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        removed: &RemovedPlayer,
+        hooks: bool,
+    ) {
+        let (conn, to, was_death, copy, missing) = (
+            removed.conn,
+            removed.to,
+            removed.was_death,
+            removed.copy,
+            removed.missing,
+        );
+        let copy_spawn = copy && hooks;
         let Some(key) = self.command_guest(conn).map(|g| g.player) else {
             return;
         };
@@ -867,7 +900,8 @@ impl crate::game::ServerGame<'_> {
             );
         }
         self.bind_player_attachments(lp, conn, false);
-        if mod_api::__private::listened(mod_api::HookId::PlayerRespawned)
+        if hooks
+            && mod_api::__private::listened(mod_api::HookId::PlayerRespawned)
             && let Some(guest) = self.command_guest(conn)
         {
             let (uuid, name) = (guest.uuid, guest.name.clone());
@@ -876,6 +910,9 @@ impl crate::game::ServerGame<'_> {
             });
         }
         self.adopt_respawned_body(conn);
+        if !hooks {
+            return;
+        }
         if !was_death {
             self.as_player(lp, conn, |g, lp| {
                 g.trigger_changed_dimension(
@@ -892,26 +929,31 @@ impl crate::game::ServerGame<'_> {
             }) {
                 // PlayerList.respawn uses Level.getBlockState, which loads the saved point's
                 // column to FULL (unless it is outside the level's addressable bounds).
-                let anchor = match self.run_in_level_opening(lp, config.dim, |g, lp| {
-                    let [x, y, z] = config.pos;
-                    let chunk = (x >> 4, z >> 4);
-                    if !lp.common.lv.world.shape.contains_y(y) {
-                        false
-                    } else if g.load_full_chunk(lp, None, chunk).is_ok() {
-                        g.common.is_anchor(lp.common.lv.world.block(x, y, z))
-                    } else {
-                        log::error!("could not load the respawn sound's saved point at {config:?}");
-                        false
-                    }
-                }) {
-                    Ok(anchor) => anchor,
-                    Err(e) => {
-                        log::error!(
-                            "could not open {} for the respawn sound: {e}",
-                            config.dim.id()
-                        );
-                        false
-                    }
+                let anchor = match LevelId::loaded(lp, self, config.dim) {
+                    None => false,
+                    Some(level) => match self.run_in_level_exact(lp, level, |g, lp| {
+                        let [x, y, z] = config.pos;
+                        let chunk = (x >> 4, z >> 4);
+                        if !lp.common.lv.world.shape.contains_y(y) {
+                            false
+                        } else if g.load_full_chunk(lp, None, chunk).is_ok() {
+                            g.common.is_anchor(lp.common.lv.world.block(x, y, z))
+                        } else {
+                            log::error!(
+                                "could not load the respawn sound's saved point at {config:?}"
+                            );
+                            false
+                        }
+                    }) {
+                        Ok(anchor) => anchor,
+                        Err(e) => {
+                            log::error!(
+                                "could not enter {} for the respawn sound: {e:?}",
+                                config.dim.id()
+                            );
+                            false
+                        }
+                    },
                 };
                 // Send only to this connection, using the placement level's RNG.
                 if anchor {
@@ -974,16 +1016,24 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         was_death: bool,
     ) {
-        let Some(entity) = self
+        let entity = self.prepare_old_player_removal(lp, conn, was_death);
+        self.unlink_old_player(lp, conn, entity);
+    }
+
+    /// The callbacks that precede the removal: the riders get off and the menus close. The placed player's entity id.
+    pub(in crate::game) fn prepare_old_player_removal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        was_death: bool,
+    ) -> Option<u32> {
+        let entity = self
             .server
             .lan
             .as_ref()
             .and_then(|h| h.hub.guest(conn))
             .filter(|g| g.placed)
-            .map(|g| g.entity_id as u32)
-        else {
-            return;
-        };
+            .map(|g| g.entity_id as u32)?;
         self.eject_player_riders(lp, Some(entity));
         self.guest_close_menus(
             lp,
@@ -994,6 +1044,31 @@ impl crate::game::ServerGame<'_> {
                 MenuRemoval::ChangedDimension
             },
         );
+        Some(entity)
+    }
+
+    /// The irreversible, callback-free removal: `slot` holds the player in the same step that unlinks its body.
+    pub(in crate::game) fn remove_record_raw(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: Option<u32>,
+        removed: RemovedPlayer,
+        slot: &mut Option<RemovedPlayer>,
+    ) {
+        let conn = removed.conn;
+        *slot = Some(removed);
+        self.unlink_old_player(lp, conn, entity);
+    }
+
+    fn unlink_old_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        entity: Option<u32>,
+    ) {
+        let Some(entity) = entity else {
+            return;
+        };
         if let Some(host) = self.server.lan.as_mut()
             && let Some(i) = host.hub.guests.connection_index(conn)
         {

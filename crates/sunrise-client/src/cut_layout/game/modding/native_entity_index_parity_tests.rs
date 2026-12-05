@@ -45,7 +45,9 @@ fn live_mob_ids(
 fn runtime_id_allocator_remains_unique_across_loaded_levels_and_real_transfer() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            game.server.world_root = lp.lv.save.0.root.clone();
+            game.server
+                .session
+                .install_fixture_root(lp.lv.save.0.root.clone());
             game.native_level_opened(lp, Dim::Overworld);
             game.native_lifecycle.world_open_ready().unwrap();
             let mut spawned = Vec::new();

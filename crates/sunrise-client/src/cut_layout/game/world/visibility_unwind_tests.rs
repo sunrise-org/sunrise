@@ -24,7 +24,7 @@ pub(crate) fn with_save_game(
 ) {
     native_guest_turn_tests::with_guests(|game| {
         game.with_turn(|game, lp| {
-            game.server.world_root = root.to_path_buf();
+            game.server.session.install_fixture_root(root.to_path_buf());
             lp.lv.save.0 = Arc::new(SaveDir::new(
                 root.to_path_buf(),
                 LevelShape::OVERWORLD,

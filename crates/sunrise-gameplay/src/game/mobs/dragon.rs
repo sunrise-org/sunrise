@@ -921,9 +921,8 @@ pub(in crate::game::server_side) fn wrap64(d: f64) -> f64 {
     r
 }
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game::server_side) fn fight_path(&self) -> std::path::PathBuf {
-        sunrise_sim::save::dimension_dir(&self.server.world_root, "minecraft:the_end")
-            .join(FIGHT_FILE)
+    pub(in crate::game::server_side) fn fight_rel() -> sunrise_sim::save::root::RelPath {
+        crate::game::server_side::world_session::dimension_rel("minecraft:the_end", FIGHT_FILE)
     }
     /// The saved fight, or `createDefault` with the gateways shuffled by the seed.
     pub(in crate::game::server_side) fn load_fight(
@@ -933,7 +932,7 @@ impl crate::game::ServerGame<'_> {
         if self.server.fight.loaded {
             return;
         }
-        let tag = sunrise_sim::save::read_dat(&self.fight_path());
+        let tag = self.read_world_dat(&Self::fight_rel());
         let data = tag.as_ref().and_then(|t| t.get("data"));
         let flag = |k: &str, default: bool| match data.and_then(|d| d.get(k)) {
             Some(Tag::Byte(v)) => *v != 0,
@@ -1078,7 +1077,7 @@ impl crate::game::ServerGame<'_> {
             ("data", Tag::compound(data)),
             ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
         ]);
-        if sunrise_sim::save::write_dat(&self.fight_path(), tag).is_ok() {
+        if self.write_world_dat(&Self::fight_rel(), tag).is_ok() {
             self.server.fight.dirty = false;
         }
     }

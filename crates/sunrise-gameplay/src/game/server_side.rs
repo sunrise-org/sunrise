@@ -1209,7 +1209,6 @@ pub struct ServerState {
     pub player_beds: Vec<(Dim, [i32; 3])>,
     /// `SleepStatus`'s active and sleeping players at the last announcement.
     pub(in crate::game::server_side) sleep_seen: (i64, i64),
-    pub world_root: PathBuf,
     pub(in crate::game::server_side) carrier_retention_snapshot: Vec<(u128, u32)>,
     /// Offline-to-account UUID migration: loaded entities retain the old UUID until saved.
     pub(in crate::game::server_side) owner_migration: Option<(u128, u128)>,
@@ -1631,7 +1630,6 @@ impl ServerState {
         let ordered = Default::default();
         let level_up_sound = Default::default();
         let sleep_seen = (0, 0);
-        let world_root = PathBuf::new();
         let level_pass = Default::default();
         let tick_scratch = TickScratch::default();
         let menu_publications = HashMap::new();
@@ -1808,7 +1806,6 @@ impl ServerState {
             predicted_swings: 0,
             player_beds: Vec::new(),
             sleep_seen,
-            world_root,
             carrier_retention_snapshot: Vec::new(),
             owner_migration: None,
             world_debug: false,
@@ -1945,6 +1942,21 @@ impl<T> ServerShared<T> {
     #[inline(always)]
     pub(in crate::game) fn new(value: T) -> Self {
         Self(value)
+    }
+}
+
+impl<T> std::ops::Deref for ServerShared<T> {
+    type Target = T;
+    #[inline(always)]
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> std::ops::DerefMut for ServerShared<T> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
     }
 }
 
@@ -2246,8 +2258,8 @@ impl<'a> ServerGame<'a> {
         game.server.levels.0.claim_turn(&turn);
         game.reset_entity_residency(&mut turn);
         game.assert_at_rest(&turn);
-        game.release_turn(turn);
-        game.server.levels.0.assert_at_rest();
+        let _ = game.release_turn(turn);
+        let _ = game.server.levels.0.assert_at_rest();
         game
     }
 }

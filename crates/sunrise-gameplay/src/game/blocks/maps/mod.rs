@@ -78,11 +78,9 @@ impl ServerGame<'_> {
     ) -> &'static str {
         lp.common.lv.dim().id()
     }
-    pub(in crate::game::server_side) fn map_path(&self, name: &str) -> std::path::PathBuf {
-        self.server
-            .world_root
-            .join("data/minecraft/maps")
-            .join(name)
+    /// `data/minecraft/maps/<name>` of the world.
+    pub(in crate::game::server_side) fn map_rel(name: &str) -> sunrise_sim::save::root::RelPath {
+        crate::game::server_side::world_session::rel(&format!("data/minecraft/maps/{name}"))
     }
     /// `f` of map `id`'s data: the loaded map, else its `.dat` read without keeping it, so a
     /// read needs no `&mut`. None for a map id nothing made.
@@ -103,7 +101,7 @@ impl ServerGame<'_> {
                 if self.common.maps.missing.contains(&id) {
                     return None;
                 }
-                sunrise_sim::save::read_dat(&self.map_path(&format!("{id}.dat")))
+                self.read_world_dat(&Self::map_rel(&format!("{id}.dat")))
                     .and_then(|saved| MapData::from_nbt(&saved))
             },
             f,
@@ -112,22 +110,19 @@ impl ServerGame<'_> {
     /// The map's data, including new maps in the open transaction. Committed maps are
     /// loaded from `data/minecraft/maps/<id>.dat` on first use.
     pub fn map(&mut self, id: i32) -> Option<&mut MapData> {
-        if let Some(data) = self
+        if let Some(idx) = self
             .common
             .transactions
             .frames
-            .iter_mut()
-            .rev()
-            .find_map(|frame| frame.new_maps.get_mut(&id))
+            .iter()
+            .rposition(|frame| frame.new_maps.contains_key(&id))
         {
-            return Some(data);
+            return self.common.transactions.frames[idx].new_maps.get_mut(&id);
         }
         if !self.common.maps.data.contains_key(&id) && !self.common.maps.missing.contains(&id) {
-            let path = self
-                .server
-                .world_root
-                .join(format!("data/minecraft/maps/{id}.dat"));
-            let loaded = sunrise_sim::save::read_dat(&path).and_then(|t| MapData::from_nbt(&t));
+            let loaded = self
+                .read_world_dat(&Self::map_rel(&format!("{id}.dat")))
+                .and_then(|t| MapData::from_nbt(&t));
             match loaded {
                 Some(m) => {
                     self.common.maps.data.insert(id, m);
@@ -153,7 +148,7 @@ impl ServerGame<'_> {
             return id + 1;
         }
         self.common.maps.last_id.unwrap_or_else(|| {
-            sunrise_sim::save::read_dat(&self.map_path("last_id.dat"))
+            self.read_world_dat(&Self::map_rel("last_id.dat"))
                 .and_then(|t| match t.get("data")?.get("map")? {
                     Tag::Int(v) => Some(*v),
                     _ => None,
@@ -907,16 +902,15 @@ impl ServerGame<'_> {
     }
     /// Writes changed maps and the id counter (`MapItemSavedData`, `MapIndex`).
     pub fn save_maps(&mut self) {
+        let root = self.server.session.0.root().ok().cloned();
         for (id, m) in &mut self.common.maps.data {
-            if m.dirty {
-                let path = self
-                    .server
-                    .world_root
-                    .join("data/minecraft/maps")
-                    .join(format!("{id}.dat"));
-                if sunrise_sim::save::write_dat(&path, m.to_nbt()).is_ok() {
-                    m.dirty = false;
-                }
+            if m.dirty
+                && root.as_ref().is_some_and(|root| {
+                    root.write_dat(&Self::map_rel(&format!("{id}.dat")), m.to_nbt())
+                        .is_ok()
+                })
+            {
+                m.dirty = false;
             }
         }
         if let Some(last) = self.common.maps.last_id {
@@ -924,13 +918,7 @@ impl ServerGame<'_> {
                 ("data", Tag::compound([("map", Tag::Int(last))])),
                 ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
             ]);
-            if let Err(e) = sunrise_sim::save::write_dat(
-                &self
-                    .server
-                    .world_root
-                    .join("data/minecraft/maps/last_id.dat"),
-                tag,
-            ) {
+            if let Err(e) = self.write_world_dat(&Self::map_rel("last_id.dat"), tag) {
                 log::warn!("Sunrise: the next map id is not saved: {e}");
             }
         }

@@ -29,7 +29,7 @@ fn eager_saves_wait_for_an_open_world_and_for_light() {
         lp.common.lv.world.modified.extend([(0, 0), (1, 0)]);
         game.save_chunks_eagerly(lp); // no world open: nothing to save into
         assert!(lp.common.lv.world.modified.contains(&(0, 0)));
-        game.server.world_root = dir.clone();
+        game.server.session.install_fixture_root(dir.clone());
         game.save_chunks_eagerly(lp);
         assert!(!lp.common.lv.world.modified.contains(&(0, 0)));
         assert!(lp.common.lv.world.modified.contains(&(1, 0))); // not lit yet
@@ -198,7 +198,7 @@ fn reload_resolves_parts_against_reloaded_tags() {
             );
             game.load_server_loot();
             let stack = sunrise_gameplay::game::server_side::functions::pack_stack(
-                &game.server.world_root,
+                &game.server.session.fixture_root_path(),
                 &game.options.resources,
                 &game.pack.data_source,
                 &game.pack.data_changes,

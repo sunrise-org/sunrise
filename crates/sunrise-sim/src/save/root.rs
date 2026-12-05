@@ -1,7 +1,7 @@
 //! The open world's directory: every read and write is admitted while it is open, and no raw path leaves it.
 use super::level_dat::{DatIssue, try_read_dat};
 use super::lifecycle::{Lifecycle, WriteTicket};
-pub use super::lifecycle::{RetireFailed, SaveClosed};
+pub use super::lifecycle::{RetireFailed, Retirement, SaveClosed};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -271,6 +271,12 @@ impl RootHandle {
     pub fn mod_world_dir(&self) -> Result<PathBuf, SaveClosed> {
         let _ticket = self.0.admit()?;
         Ok(self.0.path.clone())
+    }
+
+    /// Runs `f` on the world directory under one admission, for a sim helper that still takes a directory; `retire` waits for it.
+    pub fn with_dir<T>(&self, f: impl FnOnce(&Path) -> T) -> Result<T, SaveClosed> {
+        let _ticket = self.0.admit()?;
+        Ok(f(&self.0.path))
     }
 
     /// Stops admitting and waits for admitted accesses; every later access is refused.

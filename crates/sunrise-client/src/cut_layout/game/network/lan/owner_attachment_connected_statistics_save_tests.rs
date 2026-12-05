@@ -160,7 +160,7 @@ mod connected_statistics_save_tests {
                 "stats-missing"
             });
             fs::create_dir_all(&dir).unwrap();
-            game.server.world_root = dir.clone();
+            game.server.session.install_fixture_root(dir.clone());
             lp.lv.save.0 = Arc::new(sunrise_sim::save::SaveDir::new(
                 dir.clone(),
                 sunrise_sim::save::LevelShape::OVERWORLD,
@@ -281,10 +281,12 @@ mod connected_statistics_save_exclusion_tests {
                 game, lp,
             );
             let scratch = tempfile::tempdir().unwrap();
-            game.server.world_root = scratch.path().join("stats-excluded");
-            std::fs::create_dir_all(&game.server.world_root).unwrap();
+            game.server
+                .session
+                .install_fixture_root(scratch.path().join("stats-excluded"));
+            std::fs::create_dir_all(&game.server.session.fixture_root_path()).unwrap();
             let path = sunrise_gameplay::game::server_side::stats::player_json(
-                &game.server.world_root,
+                &game.server.session.fixture_root_path(),
                 "stats",
                 [0, 0, 0, 1],
             );

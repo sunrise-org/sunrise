@@ -18,6 +18,7 @@ use super::{
     test_environments::Activation,
     test_instances::TestDef,
 };
+use crate::game::server_side::admission::{ArgumentUse, DimArg, LevelChoice, TestDefinitionText};
 use std::time::Instant;
 use sunrise_core::bounding_box::BoundingBox;
 use sunrise_game_data::text::{self, Text};
@@ -895,16 +896,17 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
-        if dim == lp.common.lv.dim() {
-            return Some(f(self, lp));
-        }
-        match self.run_in_level_opening(lp, dim, f) {
+        let arg = DimArg::test_definition(TestDefinitionText::new(dim.id()))?;
+        let choice = LevelChoice::argument(arg, ArgumentUse::GameTestSetup);
+        let entered = self
+            .admit_level(lp, choice)
+            .and_then(|id| Ok(self.run_in_level_exact(lp, id, f)?));
+        match entered {
             Ok(result) => Some(result),
-            Err(crate::game::server_side::levels::EnterFailure::Open(e)) => {
-                log::error!("could not open {}: {e}", dim.id());
+            Err(e) => {
+                log::warn!("could not enter {}: {e}", dim.id());
                 None
             }
-            Err(crate::game::server_side::levels::EnterFailure::Refused(_)) => None,
         }
     }
 
@@ -1885,8 +1887,18 @@ pub mod tests {
     #[test]
     #[ignore = "daily"]
     fn game_test_batch_uses_the_weather_parameter_veto() {
+        use crate::game::server_side::admission::LevelChoice;
         use mod_api::{Flow, Hooks, ModEntry, ServerHost, WeatherChangeEvent};
         use std::sync::{Arc, Mutex};
+
+        fn set_root(
+            game: &mut crate::game::ServerGame<'_>,
+            lp: &mut crate::game::server_side::ServerTurn,
+            dim: Dim,
+        ) {
+            let id = game.admit_level(lp, LevelChoice::fixture(dim)).unwrap();
+            game.set_root_level(lp, id).unwrap();
+        }
 
         type Proposal = (String, i32, i32, bool, bool);
         struct RefuseThunder(Arc<Mutex<Vec<Proposal>>>);
@@ -1923,10 +1935,11 @@ pub mod tests {
                 mod_platform::testing::with_mods(mods.into(), || {
                     crate::game::native_entity_refs::tests::with_game(|game| {
                         game.with_turn(|game, lp| {
-                            game.server.world_root = game.options.game_dir.clone().unwrap();
-                            game.set_root_dim(lp, Dim::Nether).unwrap();
-                            game.set_root_dim(lp, Dim::Overworld).unwrap();
-                            let pack = game.server.world_root.join("datapacks/fixture");
+                            let world = game.options.game_dir.clone().unwrap();
+                            game.server.session.install_fixture_root(world.clone());
+                            set_root(game, lp, Dim::Nether);
+                            set_root(game, lp, Dim::Overworld);
+                            let pack = world.join("datapacks/fixture");
                             let environments = pack.join("data/example/test_environment");
                             std::fs::create_dir_all(&environments).unwrap();
                             std::fs::write(
@@ -1989,7 +2002,7 @@ pub mod tests {
                             // Neither the shared flags nor the Nether's raw strengths make it wet.
                             assert_eq!(parameters(game), (100_000, 0, 0, false, false));
 
-                            game.set_root_dim(lp, Dim::Nether).unwrap();
+                            set_root(game, lp, Dim::Nether);
                             // The Overworld is still locally thundering despite the now-clear flags.
                             run_batch(game, lp, Dim::Overworld, "rain");
                             assert_eq!(parameters(game), (0, 100_000, 100_000, true, false));
