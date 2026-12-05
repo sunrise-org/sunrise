@@ -408,6 +408,13 @@ impl crate::game::ServerGame<'_> {
         let Some(drops) = self.lan_hub_click(conn, p) else {
             return false;
         };
+        // The ordinary click engine moved a block menu's mod-backed slots in the mirror; put
+        // those stacks back through their places.
+        if slots.is_some_and(|slots| slots != Slots::Native)
+            && let Some(before) = &before
+        {
+            self.flush_menu_places(conn, p.container, before);
+        }
         let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
