@@ -249,6 +249,7 @@ impl Hub {
                 ctx.world.connection_group_log = None;
                 let _ = ctx.world.light_log.take();
                 ctx.world.chunks.track_send_ready(false);
+                self.last_poll_stamp.remove(&self.config.dimension);
                 ctx.world.bulk_log.clear();
                 ctx.world.chunk_resends.clear();
             }
@@ -787,6 +788,10 @@ impl Hub {
                             waiters(&mut self.held, &self.config.dimension)
                                 .entry(key)
                                 .or_insert(Readiness::Held);
+                            // A newly queued waiter (including a Loaded column stored as
+                            // Held) must be asked on the next poll_ready even when no
+                            // world/streaming/ticket revision moved.
+                            self.last_poll_stamp.remove(&self.config.dimension);
                         }
                         Some(_) => {}
                         None => g.recheck_chunks.push(key),
@@ -832,14 +837,41 @@ impl Hub {
         ticking: Option<&crate::ticket_levels::Levels>,
     ) {
         // What became ready to send (`Ready`), or full past the view (`Loaded`), this poll.
+        let events = world.chunks.take_send_ready();
+        let stamp = world.chunks.tracking_send_ready().then(|| {
+            (
+                world.chunks.membership_revision(),
+                streaming.map(sunrise_level::chunk_streamer::ChunkState::readiness_revision),
+                ticking.map(crate::ticket_levels::Levels::revision),
+            )
+        });
+        let unchanged = events.is_empty()
+            && stamp.is_some()
+            && self.last_poll_stamp.get(&self.config.dimension).copied() == stamp;
+        if unchanged
+            && self
+                .guests
+                .iter()
+                .all(|g| !self.watches(g) || g.recheck_chunks.is_empty())
+        {
+            return;
+        }
         let mut became = Vec::new();
         let mut waiting = self.held.remove(&self.config.dimension).unwrap_or_default();
-        let events = world.chunks.take_send_ready();
-        arrivals(&mut waiting, &mut became, &events, |key, later| {
-            readiness_before(world, streaming, ticking, key, later)
-        });
+        if !unchanged {
+            arrivals(&mut waiting, &mut became, &events, |key, later| {
+                readiness_before(world, streaming, ticking, key, later)
+            });
+            if let Some(stamp) = stamp {
+                self.last_poll_stamp
+                    .insert(self.config.dimension.clone(), stamp);
+            }
+        }
+        let mut added_waiter = false;
         for i in 0..self.guests.len() {
-            if !self.watches(&self.guests[i]) {
+            if !self.watches(&self.guests[i])
+                || (became.is_empty() && self.guests[i].recheck_chunks.is_empty())
+            {
                 continue;
             }
             let held = &mut waiting;
@@ -867,12 +899,18 @@ impl Hub {
                             g.pending_chunks.insert(&packed);
                         }
                         Readiness::Loaded | Readiness::Held => {
-                            held.entry(key).or_insert(Readiness::Held);
+                            held.entry(key).or_insert_with(|| {
+                                added_waiter = true;
+                                Readiness::Held
+                            });
                         }
                         _ => {}
                     }
                 }
             });
+        }
+        if added_waiter {
+            self.last_poll_stamp.remove(&self.config.dimension);
         }
         if !waiting.is_empty() {
             self.held.insert(self.config.dimension.clone(), waiting);
