@@ -818,9 +818,10 @@ impl entry::Entry for ProfessionKey {
 }
 impl ProfessionKey {
     /// This profession's value in data map `map`, as for [`ItemKey::data`], validating the
-    /// key's name against the installed villager profession table. Returns
-    /// [`DataMapError::Unavailable`] if no profession table is installed, or
-    /// [`DataMapError::InvalidKey`] if the profession is not registered in the active table.
+    /// key's canonical identifier against the active villager profession table (not a table
+    /// generation token). Returns [`DataMapError::Unavailable`] if no profession table is
+    /// installed, or [`DataMapError::InvalidKey`] if the identifier is not registered in the
+    /// active table.
     pub fn data<M: DataMap<Entry = ProfessionKey>>(
         &self,
         host: &dyn Host,

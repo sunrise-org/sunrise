@@ -365,7 +365,7 @@ def surface_touched(changed, crates_of, dependencies, merge_base):
     folders = (SURFACE_NOTES, *(crates_of[name].rstrip("/") + "/" for name in surface_crates(dependencies)
                                 if name in crates_of))
     if any(
-        path in SURFACE_FILES or path.endswith(".extension-tags.json") or path.startswith(folders)
+        path in SURFACE_FILES or path.startswith(folders)
         for path in changed
     ):
         return True
