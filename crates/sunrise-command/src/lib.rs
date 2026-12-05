@@ -989,6 +989,88 @@ impl Dispatcher {
         self.nodes[parent].children.push(id);
         id
     }
+    /// `CommandNode.addChild` over the tree `from_packet` built node by node.
+    /// `ClientboundCommandsPacket.NodeResolver` resolves depth-first from the packet
+    /// root, resolves redirects before children, caches a node before resolving either,
+    /// and adds children in listed order. Nothing is remapped: a merged-away node stays
+    /// where its other parents and redirects reference it.
+    pub(crate) fn merge_children(&mut self) {
+        enum Work {
+            Resolve(usize),
+            AddChild { parent: usize, child: usize },
+        }
+
+        // Keep the packet's listed edges separate from the resolved child maps. A
+        // resolver caches a node before resolving its children, so an edge back to an
+        // active node returns that same object and can create a cycle after merging.
+        let listed_children: Vec<Vec<usize>> = self
+            .nodes
+            .iter()
+            .map(|node| node.children.clone())
+            .collect();
+        let redirects: Vec<Option<usize>> = self.nodes.iter().map(|node| node.redirect).collect();
+
+        let mut resolved = vec![false; self.nodes.len()];
+        let mut work = vec![Work::Resolve(0)];
+        while let Some(item) = work.pop() {
+            match item {
+                Work::Resolve(node) => {
+                    if resolved[node] {
+                        continue;
+                    }
+                    // NodeResolver caches before redirect and children, which is what
+                    // makes a back-edge resolve to the already-created node.
+                    resolved[node] = true;
+                    // Unreachable packet nodes are never resolved. Clearing here, when
+                    // a node first becomes reachable, leaves those placeholders alone.
+                    self.nodes[node].children.clear();
+
+                    // Stack order is the inverse of resolver order: children are added
+                    // after their resolution, while the redirect is resolved first.
+                    for &child in listed_children[node].iter().rev() {
+                        work.push(Work::AddChild {
+                            parent: node,
+                            child,
+                        });
+                        work.push(Work::Resolve(child));
+                    }
+                    if let Some(target) = redirects[node] {
+                        work.push(Work::Resolve(target));
+                    }
+                }
+                Work::AddChild { parent, child } => {
+                    // NodeResolver resolves root children but does not add a
+                    // RootCommandNode as a child of another root.
+                    if matches!(self.nodes[child].kind, NodeKind::Root) {
+                        continue;
+                    }
+                    let name = self.nodes[child].name().to_owned();
+                    let existing = self.nodes[parent]
+                        .children
+                        .iter()
+                        .copied()
+                        .find(|&candidate| self.nodes[candidate].name() == name);
+                    let Some(existing) = existing else {
+                        self.nodes[parent].children.push(child);
+                        continue;
+                    };
+
+                    // CommandNode.addChild copies a command when present, then adds
+                    // the new node's children to the node that kept the name.
+                    if let Some(command) = self.nodes[child].command {
+                        self.nodes[existing].command = Some(command);
+                    }
+                    let grandchildren = self.nodes[child].children.clone();
+                    for grandchild in grandchildren.into_iter().rev() {
+                        work.push(Work::AddChild {
+                            parent: existing,
+                            child: grandchild,
+                        });
+                    }
+                }
+            }
+        }
+    }
     pub fn literal(&mut self, parent: usize, name: &str) -> usize {
         self.add(parent, NodeKind::Literal(name.to_owned()))
     }
@@ -1370,7 +1452,14 @@ impl Dispatcher {
         };
         (range, list, ask)
     }
-    fn smart_usage_of(&self, node: usize, optional: bool, deep: bool, level: u8) -> Option<String> {
+    fn smart_usage_of(
+        &self,
+        node: usize,
+        optional: bool,
+        deep: bool,
+        level: u8,
+        active: &mut Vec<usize>,
+    ) -> Option<String> {
         let n = &self.nodes[node];
         if n.permission > level {
             return None;
@@ -1380,72 +1469,83 @@ impl Dispatcher {
         } else {
             n.usage_text()
         };
+        // Vanilla's recursive getSmartUsage overflows on a cyclic object graph. Keep
+        // the client alive by treating the edge back to the active path as a leaf.
+        if active.contains(&node) {
+            return Some(this);
+        }
+        active.push(node);
         let child_optional = n.command.is_some();
         let (open, close) = if child_optional {
             ("[", "]")
         } else {
             ("(", ")")
         };
-        if !deep {
+        let result = if !deep {
             if let Some(r) = n.redirect {
                 let target = if matches!(self.nodes[r].kind, NodeKind::Root) {
                     "...".to_owned()
                 } else {
                     format!("-> {}", self.nodes[r].usage_text())
                 };
-                return Some(format!("{this} {target}"));
-            }
-            let children: Vec<usize> = n
-                .children
-                .iter()
-                .copied()
-                .filter(|&c| self.nodes[c].permission <= level)
-                .collect();
-            if children.len() == 1 {
-                if let Some(usage) =
-                    self.smart_usage_of(children[0], child_optional, child_optional, level)
-                {
-                    return Some(format!("{this} {usage}"));
-                }
-            } else if children.len() > 1 {
-                let mut child_usage: Vec<String> = Vec::new();
-                for &c in &children {
-                    if let Some(u) = self.smart_usage_of(c, child_optional, true, level)
-                        && !child_usage.contains(&u)
-                    {
-                        child_usage.push(u);
-                    }
-                }
-                if child_usage.len() == 1 {
-                    let usage = &child_usage[0];
-                    return Some(format!(
-                        "{this} {}",
-                        if child_optional {
-                            format!("[{usage}]")
-                        } else {
-                            usage.clone()
+                Some(format!("{this} {target}"))
+            } else {
+                let children: Vec<usize> = n
+                    .children
+                    .iter()
+                    .copied()
+                    .filter(|&c| self.nodes[c].permission <= level)
+                    .collect();
+                if children.len() == 1 {
+                    self.smart_usage_of(children[0], child_optional, child_optional, level, active)
+                        .map(|usage| format!("{this} {usage}"))
+                } else if children.len() > 1 {
+                    let mut child_usage: Vec<String> = Vec::new();
+                    for &c in &children {
+                        if let Some(u) = self.smart_usage_of(c, child_optional, true, level, active)
+                            && !child_usage.contains(&u)
+                        {
+                            child_usage.push(u);
                         }
-                    ));
-                }
-                if child_usage.len() > 1 {
-                    let alternatives: Vec<String> = children
-                        .iter()
-                        .map(|&c| self.nodes[c].usage_text())
-                        .collect();
-                    return Some(format!("{this} {open}{}{close}", alternatives.join("|")));
+                    }
+                    if child_usage.len() == 1 {
+                        let usage = &child_usage[0];
+                        Some(format!(
+                            "{this} {}",
+                            if child_optional {
+                                format!("[{usage}]")
+                            } else {
+                                usage.clone()
+                            }
+                        ))
+                    } else if child_usage.len() > 1 {
+                        let alternatives: Vec<String> = children
+                            .iter()
+                            .map(|&c| self.nodes[c].usage_text())
+                            .collect();
+                        Some(format!("{this} {open}{}{close}", alternatives.join("|")))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
                 }
             }
-        }
-        Some(this)
+        } else {
+            None
+        };
+        active.pop();
+        result.or(Some(this))
     }
     /// CommandDispatcher.getSmartUsage: one line per child of `node`.
     pub fn smart_usage(&self, node: usize, level: u8) -> Vec<(usize, String)> {
         let optional = self.nodes[node].command.is_some();
+        let mut active = Vec::new();
         self.nodes[node]
             .children
             .iter()
             .filter_map(|&c| {
-                self.smart_usage_of(c, optional, false, level)
+                self.smart_usage_of(c, optional, false, level, &mut active)
                     .map(|u| (c, u))
             })
             .collect()
