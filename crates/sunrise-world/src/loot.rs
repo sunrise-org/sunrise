@@ -8,10 +8,12 @@
 //! maps are kept as found (structure search is not run); conditions that
 //! need an entity, tool or damage source fail when the context has none, as
 //! they do for containers.
+pub mod access;
 mod component_validation;
 mod fill;
 pub mod global_modifiers;
 mod location;
+pub mod roll_random;
 pub use location::{
     LootLocation, block_entity_matches, components_match, location_offset, location_offset_tag,
     reads_block_entity,

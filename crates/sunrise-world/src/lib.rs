@@ -127,12 +127,15 @@ pub mod player_hurt;
 pub mod player_travel;
 pub mod poi;
 pub mod powder_snow_collision;
+#[cfg(any(test, feature = "test-support"))]
+pub mod proof;
 pub mod region;
 pub mod registry;
 pub mod registry_collision_scan;
 pub mod registry_fall_ray;
 pub mod registry_fluid;
 pub mod retrogen;
+pub mod rows;
 pub mod server_player_combat;
 pub mod server_player_damage;
 pub mod snbt_text;

@@ -323,6 +323,8 @@ pub mod equip_answers;
 pub mod execution_role;
 #[path = "game/world/integrated_common.rs"]
 pub mod integrated_common;
+#[path = "game/irrevocable_gate.rs"]
+pub mod irrevocable_gate;
 #[path = "game/modding/item_snapshot.rs"]
 pub mod item_snapshot;
 #[path = "game/world/level_data.rs"]

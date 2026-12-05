@@ -700,6 +700,9 @@ pub(in crate::game) mod zombie_reinforcements;
 #[path = "mobs/zombie_villagers.rs"]
 pub mod zombie_villagers;
 
+#[allow(dead_code)]
+#[path = "world/actors.rs"]
+pub(in crate::game) mod actors;
 #[path = "runtime/agent/mod_server.rs"]
 pub(in crate::game) mod agent_server;
 #[path = "modding/attachment_sync.rs"]
@@ -799,8 +802,17 @@ pub(in crate::game) mod jigsaw_blocks_server;
 pub mod jukebox_server;
 #[path = "network/lan_actions/mod_server.rs"]
 pub mod lan_actions_server;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../proof/p1_p3_p9_server.rs"]
+mod p1_p3_p9_server;
 #[path = "network/players.rs"]
 pub mod players;
+#[allow(dead_code)]
+#[path = "entities/server_facts.rs"]
+pub(in crate::game) mod server_facts;
+#[allow(dead_code)]
+#[path = "entities/transfer.rs"]
+pub(in crate::game) mod transfer;
 pub use self::players::{PlayerRecord, Players, ServerPlayers, turn_parts, turn_view};
 #[path = "network/lan_mount_menu.rs"]
 pub(in crate::game) mod lan_mount_menu;

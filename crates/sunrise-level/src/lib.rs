@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 
 #[cfg(any(test, feature = "test-support"))]
+pub mod proof;
+#[cfg(any(test, feature = "test-support"))]
 pub mod test_log;
 
 pub use sunrise_assets::resource_source;

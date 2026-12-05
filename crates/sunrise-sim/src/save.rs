@@ -20,6 +20,7 @@ pub mod biome_regions;
 pub mod block_entity_encode;
 mod block_entity_order;
 pub mod carrier;
+pub mod handoff;
 mod horizon_names;
 pub(crate) use horizon_names::adopt_in_player as adopt_horizon_player;
 #[cfg(test)]
@@ -28,6 +29,7 @@ pub mod level_mods;
 mod lifecycle;
 #[cfg(test)]
 mod lifecycle_tests;
+pub mod ownership;
 mod respawn;
 use lifecycle::{Lifecycle, WriteTicket};
 pub use lifecycle::{RetireFailed, SaveClosed};

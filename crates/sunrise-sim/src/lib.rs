@@ -196,6 +196,8 @@ pub mod pregen;
 #[path = "../../sunrise-core/src/prepared_test_root.rs"]
 pub(crate) mod prepared_test_root;
 pub mod projectiles;
+#[cfg(any(test, feature = "test-support"))]
+pub mod proof;
 pub mod raid;
 pub mod random_tick_sections;
 pub mod raw_payloads;
@@ -208,6 +210,7 @@ pub mod sprint;
 pub mod stand_up;
 pub mod stations;
 pub mod stopwatches;
+pub mod store;
 pub mod structure_blocks;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_resources;

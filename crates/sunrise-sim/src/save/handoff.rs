@@ -1,0 +1,639 @@
+use super::ownership::{
+    AssignmentToken, DecideRefusal, Decision, HandoffGen, HandoffPhase, HandoffRecord,
+    HeldOccurrence, IntentRefusal, LineageState, LogEntry, MissingRemap, Obligations,
+    OccurrenceRef, OwnershipAuthority, PublishIntent, Receipt, RetireRefusal, Retirement, SaveFile,
+    TreeState, Uuid,
+};
+use smallvec::SmallVec;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OccurrenceOwner {
+    Durable,
+    Pending {
+        handoff: HandoffGen,
+        assign: AssignmentToken,
+        dest: SaveFile,
+    },
+    Stale,
+    Unmanaged,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandoffTransition {
+    Opened,
+    Retargeted,
+    CancelledToSource,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RetargetRefusal {
+    UnknownHandoff,
+    NotOpen,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReceiptRefusal {
+    UnknownHandoff,
+    NotOpen,
+    StaleAssignment { active: AssignmentToken },
+    WrongDestination,
+    DestinationClaimed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RetirementRefusal {
+    UnknownHandoff,
+    NoReceipt,
+    StaleAssignment { receipted: AssignmentToken },
+    SourceMismatch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HoldRefusal {
+    UnknownHandoff,
+    StaleAssignment { active: AssignmentToken },
+    WrongFile,
+    Closed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ObligationRefusal {
+    Receipt(Box<Receipt>, ReceiptRefusal),
+    Retire(Box<Retirement>, RetirementRefusal),
+    Hold(Box<HeldOccurrence>, HoldRefusal),
+    TargetMismatch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SubmitRefusal {
+    Publication(IntentRefusal),
+    Obligation(ObligationRefusal),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ForwardRefusal {
+    UnknownHandoff(HandoffGen),
+    MissingRemap(OccurrenceRef),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReplayError {
+    Decide(DecideRefusal),
+    Retire(RetireRefusal),
+    TreeEntry,
+}
+
+/// What a durable decision did to the lineage; refusals leave the decision standing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DecidedEffects {
+    pub received: Vec<Receipt>,
+    pub rejected_receipts: Vec<(Receipt, ReceiptRefusal)>,
+    pub retired: Vec<Retirement>,
+    pub discarded_retires: Vec<(Retirement, RetirementRefusal)>,
+    pub held: Vec<HeldOccurrence>,
+    pub ignored_holds: Vec<(HeldOccurrence, HoldRefusal)>,
+}
+
+fn check_receipt(trees: &TreeState, receipt: &Receipt) -> Result<(), ReceiptRefusal> {
+    let record = trees
+        .handoffs
+        .get(&receipt.handoff)
+        .ok_or(ReceiptRefusal::UnknownHandoff)?;
+    if record.phase != HandoffPhase::Open {
+        return Err(ReceiptRefusal::NotOpen);
+    }
+    if receipt.assign != record.active {
+        return Err(ReceiptRefusal::StaleAssignment {
+            active: record.active,
+        });
+    }
+    if receipt.dest_occurrence.r#gen.file != record.dest {
+        return Err(ReceiptRefusal::WrongDestination);
+    }
+    match trees.lineage.get(&receipt.dest_occurrence) {
+        None => Ok(()),
+        Some(LineageState::Pending {
+            handoff, assign, ..
+        }) if *handoff == receipt.handoff && *assign == receipt.assign => Ok(()),
+        Some(_) => Err(ReceiptRefusal::DestinationClaimed),
+    }
+}
+
+fn check_retire(
+    trees: &TreeState,
+    handoff: HandoffGen,
+    assign: AssignmentToken,
+    superseded: &OccurrenceRef,
+) -> Result<(), RetirementRefusal> {
+    let record = trees
+        .handoffs
+        .get(&handoff)
+        .ok_or(RetirementRefusal::UnknownHandoff)?;
+    let HandoffPhase::Received(receipt) = &record.phase else {
+        return Err(RetirementRefusal::NoReceipt);
+    };
+    if receipt.assign != assign {
+        return Err(RetirementRefusal::StaleAssignment {
+            receipted: receipt.assign,
+        });
+    }
+    if record.source != *superseded {
+        return Err(RetirementRefusal::SourceMismatch);
+    }
+    Ok(())
+}
+
+fn check_hold(trees: &TreeState, held: &HeldOccurrence) -> Result<(), HoldRefusal> {
+    let record = trees
+        .handoffs
+        .get(&held.handoff)
+        .ok_or(HoldRefusal::UnknownHandoff)?;
+    let file = &held.occurrence.r#gen.file;
+    if *file != record.source.r#gen.file && *file != record.dest {
+        return Err(HoldRefusal::WrongFile);
+    }
+    if held.assign != record.active {
+        return Err(HoldRefusal::StaleAssignment {
+            active: record.active,
+        });
+    }
+    if *file == record.dest
+        && matches!(
+            record.phase,
+            HandoffPhase::Retired | HandoffPhase::Cancelled
+        )
+    {
+        return Err(HoldRefusal::Closed);
+    }
+    Ok(())
+}
+
+fn check_obligations(trees: &TreeState, intent: &PublishIntent) -> Result<(), ObligationRefusal> {
+    for receipt in &intent.receives {
+        if receipt.dest_occurrence.r#gen != intent.target {
+            return Err(ObligationRefusal::TargetMismatch);
+        }
+        check_receipt(trees, receipt)
+            .map_err(|why| ObligationRefusal::Receipt(Box::new(receipt.clone()), why))?;
+    }
+    for retire in &intent.retires {
+        check_retire(trees, retire.0, retire.1, &retire.2)
+            .map_err(|why| ObligationRefusal::Retire(Box::new(retire.clone()), why))?;
+    }
+    for held in &intent.holds {
+        if held.occurrence.r#gen != intent.target {
+            return Err(ObligationRefusal::TargetMismatch);
+        }
+        check_hold(trees, held)
+            .map_err(|why| ObligationRefusal::Hold(Box::new(held.clone()), why))?;
+    }
+    Ok(())
+}
+
+/// Tree-ownership behaviour over the handoff table; every lookup is by exact `OccurrenceRef`.
+pub struct HandoffTracker<'a> {
+    trees: &'a mut TreeState,
+    log: &'a mut Vec<LogEntry>,
+}
+
+impl<'a> HandoffTracker<'a> {
+    pub fn new(trees: &'a mut TreeState, log: &'a mut Vec<LogEntry>) -> Self {
+        Self { trees, log }
+    }
+
+    fn mint_assign(&mut self) -> AssignmentToken {
+        self.trees.last_assign += 1;
+        AssignmentToken::mint(self.trees.last_assign)
+    }
+
+    fn stale_pending(&mut self, handoff: HandoffGen) {
+        for state in self.trees.lineage.values_mut() {
+            if matches!(state, LineageState::Pending { handoff: h, .. } if *h == handoff) {
+                *state = LineageState::Stale { handoff };
+            }
+        }
+    }
+
+    /// Replays or applies one tree entry; returns whether it changed the table.
+    pub fn apply(&mut self, entry: &LogEntry) -> bool {
+        match entry {
+            LogEntry::HandoffOpen {
+                r#gen,
+                assign,
+                source,
+                dest,
+                nodes,
+            } => {
+                self.trees.last_handoff = self.trees.last_handoff.max(r#gen.get());
+                self.trees.last_assign = self.trees.last_assign.max(assign.get());
+                self.trees.handoffs.insert(
+                    *r#gen,
+                    HandoffRecord {
+                        origin: source.clone(),
+                        source: source.clone(),
+                        dest: dest.clone(),
+                        dest_occ: None,
+                        nodes: nodes.clone(),
+                        active: *assign,
+                        phase: HandoffPhase::Open,
+                    },
+                );
+                self.trees
+                    .lineage
+                    .insert(source.clone(), LineageState::Durable { handoff: *r#gen });
+                self.trees.open_by_source.insert(source.clone(), *r#gen);
+                true
+            }
+            LogEntry::Retarget {
+                r#gen,
+                assign,
+                dest,
+            } => {
+                self.trees.last_assign = self.trees.last_assign.max(assign.get());
+                let open = self
+                    .trees
+                    .handoffs
+                    .get(r#gen)
+                    .is_some_and(|r| r.phase == HandoffPhase::Open);
+                if !open {
+                    return false;
+                }
+                self.stale_pending(*r#gen);
+                if let Some(record) = self.trees.handoffs.get_mut(r#gen) {
+                    record.active = *assign;
+                    record.dest = dest.clone();
+                    record.dest_occ = None;
+                }
+                true
+            }
+            LogEntry::Cancelled { r#gen, assign } => {
+                self.trees.last_assign = self.trees.last_assign.max(assign.get());
+                let open = self
+                    .trees
+                    .handoffs
+                    .get(r#gen)
+                    .is_some_and(|r| r.phase == HandoffPhase::Open);
+                if !open {
+                    return false;
+                }
+                self.stale_pending(*r#gen);
+                if let Some(record) = self.trees.handoffs.get_mut(r#gen) {
+                    record.active = *assign;
+                    record.dest_occ = None;
+                    record.phase = HandoffPhase::Cancelled;
+                    self.trees.open_by_source.remove(&record.source);
+                }
+                true
+            }
+            LogEntry::Intent(_) | LogEntry::Decided { .. } | LogEntry::Retired { .. } => false,
+        }
+    }
+
+    pub fn begin_with_transition(
+        &mut self,
+        source: OccurrenceRef,
+        nodes: SmallVec<[Uuid; 4]>,
+        to: SaveFile,
+    ) -> (HandoffGen, AssignmentToken, HandoffTransition) {
+        if let Some(open) = self.trees.open_by_source.get(&source).copied()
+            && let Ok((assign, transition)) = self.retarget(open, to.clone())
+        {
+            return (open, assign, transition);
+        }
+        self.trees.last_handoff += 1;
+        let handoff = HandoffGen::mint(self.trees.last_handoff);
+        let assign = self.mint_assign();
+        let entry = LogEntry::HandoffOpen {
+            r#gen: handoff,
+            assign,
+            source,
+            dest: to,
+            nodes,
+        };
+        self.apply(&entry);
+        self.log.push(entry);
+        (handoff, assign, HandoffTransition::Opened)
+    }
+
+    /// Every retarget mints a fresh token; a return to the original source collapses to `Cancelled` with a closing token.
+    pub fn retarget(
+        &mut self,
+        handoff: HandoffGen,
+        to: SaveFile,
+    ) -> Result<(AssignmentToken, HandoffTransition), RetargetRefusal> {
+        let record = self
+            .trees
+            .handoffs
+            .get(&handoff)
+            .ok_or(RetargetRefusal::UnknownHandoff)?;
+        if record.phase != HandoffPhase::Open {
+            return Err(RetargetRefusal::NotOpen);
+        }
+        let back_to_source = to == record.origin.r#gen.file;
+        let assign = self.mint_assign();
+        let (entry, transition) = if back_to_source {
+            (
+                LogEntry::Cancelled {
+                    r#gen: handoff,
+                    assign,
+                },
+                HandoffTransition::CancelledToSource,
+            )
+        } else {
+            (
+                LogEntry::Retarget {
+                    r#gen: handoff,
+                    assign,
+                    dest: to,
+                },
+                HandoffTransition::Retargeted,
+            )
+        };
+        self.apply(&entry);
+        self.log.push(entry);
+        Ok((assign, transition))
+    }
+
+    /// Accepts a destination receipt only for the handoff's current active assignment.
+    pub fn record_receipt(&mut self, receipt: Receipt) -> Result<(), ReceiptRefusal> {
+        check_receipt(self.trees, &receipt)?;
+        let handoff = receipt.handoff;
+        self.stale_pending(handoff);
+        let Some(record) = self.trees.handoffs.get_mut(&handoff) else {
+            return Err(ReceiptRefusal::UnknownHandoff);
+        };
+        self.trees
+            .lineage
+            .insert(record.source.clone(), LineageState::Stale { handoff });
+        self.trees.open_by_source.remove(&record.source);
+        record.dest_occ = Some(receipt.dest_occurrence.clone());
+        self.trees.lineage.insert(
+            receipt.dest_occurrence.clone(),
+            LineageState::Durable { handoff },
+        );
+        record.phase = HandoffPhase::Received(receipt);
+        Ok(())
+    }
+
+    /// A retirement is accepted only with its durable receipt and the handoff's current source occurrence.
+    pub fn try_retire(
+        &mut self,
+        handoff: HandoffGen,
+        assign: AssignmentToken,
+        superseded: &OccurrenceRef,
+    ) -> Result<(), RetirementRefusal> {
+        check_retire(self.trees, handoff, assign, superseded)?;
+        if let Some(record) = self.trees.handoffs.get_mut(&handoff) {
+            record.phase = HandoffPhase::Retired;
+        }
+        Ok(())
+    }
+
+    /// Advances the lineage chain along a verified `HeldOccurrence` edge.
+    pub fn record_hold(&mut self, held: &HeldOccurrence) -> Result<(), HoldRefusal> {
+        check_hold(self.trees, held)?;
+        let handoff = held.handoff;
+        let Some(record) = self.trees.handoffs.get_mut(&handoff) else {
+            return Err(HoldRefusal::UnknownHandoff);
+        };
+        let new = held.occurrence.clone();
+        if held.occurrence.r#gen.file == record.source.r#gen.file {
+            let old = std::mem::replace(&mut record.source, new.clone());
+            let live = matches!(record.phase, HandoffPhase::Open | HandoffPhase::Cancelled);
+            if old != new {
+                self.trees
+                    .lineage
+                    .insert(old.clone(), LineageState::Stale { handoff });
+            }
+            self.trees.lineage.insert(
+                new.clone(),
+                if live {
+                    LineageState::Durable { handoff }
+                } else {
+                    LineageState::Stale { handoff }
+                },
+            );
+            if record.phase == HandoffPhase::Open && old != new {
+                self.trees.open_by_source.remove(&old);
+                self.trees.open_by_source.insert(new, handoff);
+            }
+            return Ok(());
+        }
+        let old = record.dest_occ.replace(new.clone());
+        if let Some(old) = old
+            && old != new
+        {
+            self.trees
+                .lineage
+                .insert(old, LineageState::Stale { handoff });
+        }
+        let state = match record.phase {
+            HandoffPhase::Received(_) => LineageState::Durable { handoff },
+            _ => LineageState::Pending {
+                handoff,
+                assign: held.assign,
+                dest: record.dest.clone(),
+            },
+        };
+        self.trees.lineage.insert(new, state);
+        Ok(())
+    }
+
+    /// The tree effects of a `Decided(Durable)` intent: retirements, then holds, then receipts.
+    pub fn apply_durable(&mut self, intent: &PublishIntent) -> DecidedEffects {
+        let mut effects = DecidedEffects::default();
+        for retire in &intent.retires {
+            match self.try_retire(retire.0, retire.1, &retire.2) {
+                Ok(()) => effects.retired.push(retire.clone()),
+                Err(why) => effects.discarded_retires.push((retire.clone(), why)),
+            }
+        }
+        for held in &intent.holds {
+            match self.record_hold(held) {
+                Ok(()) => effects.held.push(held.clone()),
+                Err(why) => effects.ignored_holds.push((held.clone(), why)),
+            }
+        }
+        for receipt in &intent.receives {
+            match self.record_receipt(receipt.clone()) {
+                Ok(()) => effects.received.push(receipt.clone()),
+                Err(why) => effects.rejected_receipts.push((receipt.clone(), why)),
+            }
+        }
+        effects
+    }
+}
+
+impl OwnershipAuthority {
+    fn tracker(&mut self) -> HandoffTracker<'_> {
+        HandoffTracker::new(&mut self.trees, &mut self.pending_log)
+    }
+
+    /// Opens a handoff, or composes with the open one whose active lineage holds `source`.
+    pub fn begin(
+        &mut self,
+        source: OccurrenceRef,
+        nodes: SmallVec<[Uuid; 4]>,
+        to: SaveFile,
+    ) -> (HandoffGen, AssignmentToken) {
+        let (handoff, assign, _) = self.begin_with_transition(source, nodes, to);
+        (handoff, assign)
+    }
+
+    pub fn begin_with_transition(
+        &mut self,
+        source: OccurrenceRef,
+        nodes: SmallVec<[Uuid; 4]>,
+        to: SaveFile,
+    ) -> (HandoffGen, AssignmentToken, HandoffTransition) {
+        self.tracker().begin_with_transition(source, nodes, to)
+    }
+
+    pub fn retarget(
+        &mut self,
+        handoff: HandoffGen,
+        to: SaveFile,
+    ) -> Result<(AssignmentToken, HandoffTransition), RetargetRefusal> {
+        self.tracker().retarget(handoff, to)
+    }
+
+    pub fn record_receipt(&mut self, receipt: Receipt) -> Result<(), ReceiptRefusal> {
+        self.tracker().record_receipt(receipt)
+    }
+
+    pub fn try_retire(
+        &mut self,
+        handoff: HandoffGen,
+        assign: AssignmentToken,
+        superseded: &OccurrenceRef,
+    ) -> Result<(), RetirementRefusal> {
+        self.tracker().try_retire(handoff, assign, superseded)
+    }
+
+    pub fn owner_of_occurrence(&self, occ: &OccurrenceRef) -> OccurrenceOwner {
+        match self.trees.lineage.get(occ) {
+            None => OccurrenceOwner::Unmanaged,
+            Some(LineageState::Durable { .. }) => OccurrenceOwner::Durable,
+            Some(LineageState::Stale { .. }) => OccurrenceOwner::Stale,
+            Some(LineageState::Pending {
+                handoff,
+                assign,
+                dest,
+            }) => {
+                let active = self
+                    .trees
+                    .handoffs
+                    .get(handoff)
+                    .is_some_and(|r| r.phase == HandoffPhase::Open && r.active == *assign);
+                if active {
+                    OccurrenceOwner::Pending {
+                        handoff: *handoff,
+                        assign: *assign,
+                        dest: dest.clone(),
+                    }
+                } else {
+                    OccurrenceOwner::Stale
+                }
+            }
+        }
+    }
+
+    /// Whether `(handoff, assign)` is the handoff's current active assignment.
+    pub fn assignment_active(&self, handoff: HandoffGen, assign: AssignmentToken) -> bool {
+        self.trees
+            .handoffs
+            .get(&handoff)
+            .is_some_and(|r| r.phase == HandoffPhase::Open && r.active == assign)
+    }
+
+    /// A cancelled write's receives, retires and holds move to the superseding job with exact re-pointed occurrences.
+    pub fn forward_supersession(
+        &self,
+        cancelled: Obligations,
+        into: &mut Obligations,
+        remap: &BTreeMap<OccurrenceRef, OccurrenceRef>,
+    ) -> Result<(), ForwardRefusal> {
+        let named = cancelled
+            .receives
+            .iter()
+            .map(|r| r.handoff)
+            .chain(cancelled.retires.iter().map(|r| r.0))
+            .chain(cancelled.holds.iter().map(|h| h.handoff));
+        for handoff in named {
+            if !self.trees.handoffs.contains_key(&handoff) {
+                return Err(ForwardRefusal::UnknownHandoff(handoff));
+            }
+        }
+        cancelled
+            .forward_into(into, remap)
+            .map_err(|MissingRemap(occ)| ForwardRefusal::MissingRemap(occ))
+    }
+
+    /// Validates the intent's tree obligations, registers it under the file fence, and queues its log entry.
+    pub fn submit(&mut self, intent: PublishIntent) -> Result<(), SubmitRefusal> {
+        check_obligations(&self.trees, &intent).map_err(SubmitRefusal::Obligation)?;
+        self.publications
+            .submit_intent(intent.clone())
+            .map_err(SubmitRefusal::Publication)?;
+        self.pending_log.push(LogEntry::Intent(intent));
+        Ok(())
+    }
+
+    /// Records the decision; a durable one also advances the lineage in the same step.
+    pub fn decide(
+        &mut self,
+        id: super::ownership::CommitId,
+        outcome: Decision,
+    ) -> Result<DecidedEffects, DecideRefusal> {
+        let intent = self.publications.decide(id, outcome.clone())?;
+        let effects = match outcome {
+            Decision::Durable(_) => self.tracker().apply_durable(&intent),
+            Decision::RolledBack(_) => DecidedEffects::default(),
+        };
+        self.pending_log.push(LogEntry::Decided { id, outcome });
+        Ok(effects)
+    }
+
+    pub fn retire_commit(&mut self, id: super::ownership::CommitId) -> Result<(), RetireRefusal> {
+        self.publications.retire(id)?;
+        self.pending_log.push(LogEntry::Retired { id });
+        Ok(())
+    }
+
+    /// Rebuilds publication and lineage state from one log entry; appends nothing.
+    pub fn replay(&mut self, entry: &LogEntry) -> Result<(), ReplayError> {
+        match entry {
+            LogEntry::Intent(intent) => {
+                self.publications.replay_intent(intent.clone());
+                Ok(())
+            }
+            LogEntry::Decided { id, outcome } => {
+                let intent = self
+                    .publications
+                    .decide(*id, outcome.clone())
+                    .map_err(ReplayError::Decide)?;
+                if matches!(outcome, Decision::Durable(_)) {
+                    let mut scratch = Vec::new();
+                    HandoffTracker::new(&mut self.trees, &mut scratch).apply_durable(&intent);
+                }
+                Ok(())
+            }
+            LogEntry::Retired { id } => self
+                .publications
+                .retire(*id)
+                .map(|_| ())
+                .map_err(ReplayError::Retire),
+            LogEntry::HandoffOpen { .. }
+            | LogEntry::Retarget { .. }
+            | LogEntry::Cancelled { .. } => {
+                let mut scratch = Vec::new();
+                if HandoffTracker::new(&mut self.trees, &mut scratch).apply(entry) {
+                    Ok(())
+                } else {
+                    Err(ReplayError::TreeEntry)
+                }
+            }
+        }
+    }
+}

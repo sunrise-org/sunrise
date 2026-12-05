@@ -13,6 +13,7 @@ use sunrise_core::{
 use sunrise_world::registry::BlockStateId;
 
 mod extra_models;
+pub mod loan;
 mod path_type_cache;
 mod pending_entity;
 pub use pending_entity::{EntityLoadReason, PendingEntity};

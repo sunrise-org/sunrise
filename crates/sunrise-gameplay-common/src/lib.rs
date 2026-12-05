@@ -47,6 +47,8 @@ pub mod particle_options;
 pub mod potent_sulfur;
 pub mod projectile_spawned_validation;
 pub mod projectile_world;
+#[cfg(any(test, feature = "test-support"))]
+pub mod proof;
 pub mod smithing_icons;
 pub mod stats;
 pub mod structure_blocks;

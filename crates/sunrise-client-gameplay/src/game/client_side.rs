@@ -447,12 +447,21 @@ pub mod native_render_state_modifiers;
 #[cfg(feature = "client")]
 #[path = "modding/native_section_dirty.rs"]
 pub(in crate::game) mod native_section_dirty;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../proof/p1_p9_client.rs"]
+mod p1_p9_client;
 #[cfg(feature = "client")]
 #[path = "interface/pack_layers.rs"]
 pub(in crate::game) mod pack_layers;
 #[cfg(feature = "client")]
 #[path = "mobs/part_shearing_client.rs"]
 pub(in crate::game) mod part_shearing_client;
+#[allow(dead_code)]
+#[path = "network/replica_facts.rs"]
+pub(in crate::game) mod replica_facts;
+#[allow(dead_code)]
+#[path = "network/replicas.rs"]
+pub(in crate::game) mod replicas;
 #[cfg(feature = "client")]
 #[cfg(test)]
 #[path = "interface/shader_options_device_tests.rs"]

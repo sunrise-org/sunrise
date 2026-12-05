@@ -12,6 +12,8 @@ pub(crate) mod entity_reach;
 pub(crate) mod entity_tags;
 pub(crate) mod entity_type_defaults;
 pub(crate) mod entity_type_dimensions;
+pub(crate) mod handles;
+pub(crate) mod id;
 pub(crate) mod mob_ai_pause;
 pub(crate) mod move_write_error;
 pub(crate) mod original_player;
