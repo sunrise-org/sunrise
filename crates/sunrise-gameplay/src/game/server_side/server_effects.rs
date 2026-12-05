@@ -1,5 +1,6 @@
 //! Server-owned sound queue, capture lifecycle, and portable effect helpers.
 use crate::game::ServerGame;
+use sunrise_core::random::RandomSource as _;
 use sunrise_game_data::sound_source::ServerSound;
 
 impl ServerGame<'_> {
@@ -54,9 +55,11 @@ impl ServerGame<'_> {
         #[cfg(any(test, feature = "test-support"))]
         self.record_test_positional_sound(event);
         if self.server.audio_capture_active {
+            // `Level.playSound`: draw the seed now from the level in place's own stream.
+            let seed = self.server.sound_seeds.lock().unwrap().next_long();
             self.server
                 .pending_sounds
-                .push(ServerSound::new(event, at, volume, pitch));
+                .push(ServerSound::new(event, at, volume, pitch, seed));
         }
     }
 
@@ -71,10 +74,11 @@ impl ServerGame<'_> {
         #[cfg(any(test, feature = "test-support"))]
         self.record_test_positional_sound(event);
         if self.server.audio_capture_active {
+            let seed = self.server.sound_seeds.lock().unwrap().next_long();
             self.server.pending_sounds.push(ServerSound {
                 source: mod_api::SoundSource::Blocks.index(),
                 except_entity,
-                ..ServerSound::new(event, at, volume, pitch)
+                ..ServerSound::new(event, at, volume, pitch, seed)
             });
         }
     }
@@ -118,6 +122,7 @@ impl ServerGame<'_> {
         #[cfg(any(test, feature = "test-support"))]
         self.record_test_positional_sound(event);
         if self.server.audio_capture_active {
+            let seed = seed.unwrap_or_else(|| self.server.sound_seeds.lock().unwrap().next_long());
             self.server.pending_sounds.push(ServerSound {
                 event: event.to_owned(),
                 source,
@@ -146,10 +151,9 @@ impl ServerGame<'_> {
         #[cfg(any(test, feature = "test-support"))]
         self.record_test_positional_sound(event);
         if self.server.audio_capture_active {
-            self.server.pending_sounds.push(ServerSound {
-                seed: Some(seed),
-                ..ServerSound::new(event, at, volume, pitch)
-            });
+            self.server
+                .pending_sounds
+                .push(ServerSound::new(event, at, volume, pitch, seed));
         }
     }
 
@@ -173,13 +177,14 @@ impl ServerGame<'_> {
             return;
         }
         if self.server.audio_capture_active {
+            let seed = self.server.sound_seeds.lock().unwrap().next_long();
             self.server.pending_sounds.push(ServerSound {
                 event: event.to_owned(),
                 source,
                 position: at,
                 volume,
                 pitch,
-                seed: None,
+                seed,
                 entity: Some(emitter),
                 except_entity: except,
             });

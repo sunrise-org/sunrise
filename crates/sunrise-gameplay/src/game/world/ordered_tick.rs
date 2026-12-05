@@ -487,6 +487,7 @@ impl crate::game::ServerGame<'_> {
                     o.core.velocity = velocity;
                     let pending_sounds = &mut self.server.pending_sounds;
                     let capture_active = self.server.audio_capture_active;
+                    let sound_seeds = &self.server.sound_seeds;
                     let lava_random = &mut self.server.ordered.lava_random;
                     let mut next_float = || {
                         lava_random
@@ -508,12 +509,16 @@ impl crate::game::ServerGame<'_> {
                             next_float: &mut next_float,
                             on_sound: &mut |pos, pitch| {
                                 if capture_active {
+                                    // `Level.playSound` draws from the level in place's own
+                                    // stream at the call.
+                                    let seed = sound_seeds.lock().unwrap().next_long();
                                     pending_sounds.push(
                                         sunrise_game_data::sound_source::ServerSound::new(
                                             "minecraft:entity.generic.burn",
                                             pos,
                                             0.4,
                                             pitch,
+                                            seed,
                                         ),
                                     );
                                 }

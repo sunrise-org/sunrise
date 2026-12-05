@@ -1677,7 +1677,11 @@ macro_rules! hit_effects_of {
     ($game:ident, $lend:expr, in $sounds:expr) => {
         sunrise_sim::health::HitEffects::new(
             &mut $sounds,
-            $game.server.lan.as_ref().map(|lan| &lan.hub),
+            if $game.server.lan.is_some() {
+                Some(&$game.server.sound_seeds)
+            } else {
+                None
+            },
             $game.common.dim.id(),
             $game.common.native_lifecycle.epoch(),
             $lend,
@@ -1686,7 +1690,11 @@ macro_rules! hit_effects_of {
     ($game:ident, $lend:expr) => {
         sunrise_sim::health::HitEffects::new(
             &mut $game.server.pending_native_sounds,
-            $game.server.lan.as_ref().map(|lan| &lan.hub),
+            if $game.server.lan.is_some() {
+                Some(&$game.server.sound_seeds)
+            } else {
+                None
+            },
             $game.common.dim.id(),
             $game.common.native_lifecycle.epoch(),
             $lend,
