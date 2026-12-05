@@ -401,7 +401,13 @@ fn upgrade_condition(c: &mut Value) {
                 if let Some(b) = o.remove("block") {
                     o.insert("blocks".into(), b);
                 }
-                if let Some(p) = o.remove("properties") {
+                if let Some(mut p) = o.remove("properties") {
+                    // Java's reader took `true` and `3` where 26.3 wants the string.
+                    for v in p.as_object_mut().into_iter().flat_map(|m| m.values_mut()) {
+                        if v.is_boolean() || v.is_number() {
+                            *v = json!(v.to_string());
+                        }
+                    }
                     o.insert("state".into(), p);
                 }
             }

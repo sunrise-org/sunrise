@@ -410,3 +410,34 @@ fn tags_lose_entries_of_left_out_files() {
     );
     assert!(report.partial[tag][0].contains("m:cut"));
 }
+
+#[test]
+fn commented_json_is_rewritten_without_comments() {
+    let text = "{\n // note\n \"a\": \"x//y\", /* c */ \"b\": 1\n}";
+    let mut notes = Vec::new();
+    let out = convert(
+        CURRENT,
+        "data/m/worldgen/processor_list/p.json",
+        text.as_bytes(),
+        &|_| true,
+        &mut notes,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out).unwrap(),
+        json!({"a": "x//y", "b": 1})
+    );
+}
+
+#[test]
+fn block_state_property_values_become_strings() {
+    let mut t = json!({"type": "minecraft:block", "pools": [{"rolls": 1, "entries": [],
+        "conditions": [{"condition": "minecraft:block_state_property", "block": "m:b",
+            "properties": {"ropelogged": false, "age": 3, "type": "double"}}]}]});
+    v1_21_5::upgrade_loot(&mut t);
+    assert_eq!(
+        t["pools"][0]["condition"]["state"],
+        json!({"ropelogged": "false", "age": "3", "type": "double"})
+    );
+}

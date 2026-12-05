@@ -35,7 +35,7 @@ use std::{
 };
 
 /// Bumped with every change to what [`carry_jar`] writes, so cached folders are built again.
-pub const CARRY_VERSION: u32 = 5;
+pub const CARRY_VERSION: u32 = 8;
 
 /// The Minecraft version the game is: a jar made for it or later is loaded as it is.
 pub const CURRENT: Version = Version::new(26, 3, 0);
@@ -142,8 +142,13 @@ fn convert(
     if !name.ends_with(".json") {
         return Ok(None);
     }
-    let Ok(mut v) = serde_json::from_slice::<Value>(bytes) else {
-        return Ok(None);
+    // Java's lenient reader takes `//` and `/* */` comments; serde_json does not.
+    let (mut v, stripped) = match serde_json::from_slice::<Value>(bytes) {
+        Ok(v) => (v, false),
+        Err(_) => match serde_json::from_slice::<Value>(&strip_comments(bytes)) {
+            Ok(v) => (v, true),
+            Err(_) => return Ok(None),
+        },
     };
     let before = v.clone();
     let (root, rest) = name.split_once('/').unwrap_or_default();
@@ -224,7 +229,46 @@ fn convert(
     {
         v1_21_9::renamed_assets(&mut v);
     }
-    Ok((v != before).then(|| pretty(&v)))
+    Ok((stripped || v != before).then(|| pretty(&v)))
+}
+
+/// `bytes` without its `//` and `/* */` comments outside strings.
+fn strip_comments(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    let mut in_string = false;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if in_string {
+            out.push(c);
+            if c == b'\\' && i + 1 < bytes.len() {
+                i += 1;
+                out.push(bytes[i]);
+            } else if c == b'"' {
+                in_string = false;
+            }
+        } else if c == b'"' {
+            in_string = true;
+            out.push(c);
+        } else if c == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        } else if c == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i += 2;
+            out.push(b' ');
+            continue;
+        } else {
+            out.push(c);
+        }
+        i += 1;
+    }
+    out
 }
 
 /// A recipe in 26.3's shape, or why it can't be: 26.3 fails its whole data load on one it can't decode.

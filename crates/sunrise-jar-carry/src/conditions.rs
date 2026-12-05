@@ -11,11 +11,14 @@ const KEYS: [&str; 3] = [
 /// Whether `file`'s conditions hold with the mods `loaded`; the keys are removed from it, as 26.3 has no
 /// use for them. A file with none passes. A condition this does not know fails, so its file stays out.
 pub fn settle(file: &mut Value, loaded: &dyn Fn(&str) -> bool) -> bool {
+    let legacy = legacy(file);
     let Some(o) = file.as_object_mut() else {
         return true;
     };
     KEYS.iter()
-        .filter_map(|k| o.remove(*k))
+        .copied()
+        .chain(legacy.then_some("conditions"))
+        .filter_map(|k| o.remove(k))
         .all(|list| match &list {
             Value::Array(list) => list.iter().all(|c| holds(c, loaded)),
             one => holds(one, loaded),
@@ -23,7 +26,17 @@ pub fn settle(file: &mut Value, loaded: &dyn Fn(&str) -> bool) -> bool {
 }
 
 pub fn present(file: &Value) -> bool {
-    KEYS.iter().any(|k| file.get(*k).is_some())
+    KEYS.iter().any(|k| file.get(*k).is_some()) || legacy(file)
+}
+
+/// Forge 1.18.2 to 1.20.1 keep a file's conditions under a plain top-level `conditions`, as objects with a `type`;
+/// a loot condition is named `condition`, so a list of those is not this.
+fn legacy(file: &Value) -> bool {
+    file["conditions"].as_array().is_some_and(|l| {
+        !l.is_empty()
+            && l.iter()
+                .all(|c| c.get("type").is_some() && c.get("condition").is_none())
+    })
 }
 
 /// One condition: NeoForge and Forge name it `type`, Fabric `condition`; the three loaders' namespaces
@@ -94,5 +107,14 @@ mod tests {
             "values": ["jei", "geckolib"]}, {"condition": "fabric:true"}]});
         assert!(settle(&mut fabric, &loaded));
         assert!(settle(&mut json!({"type": "minecraft:smelting"}), &loaded));
+        // Forge 1.20.1's plain `conditions`; loot conditions (`condition`) are left alone.
+        let mut forge = json!({"type": "minecraft:smelting",
+            "conditions": [{"type": "forge:mod_loaded", "modid": "geckolib"}]});
+        assert!(settle(&mut forge, &loaded));
+        assert_eq!(forge, json!({"type": "minecraft:smelting"}));
+        let absent = json!({"conditions": [{"type": "forge:mod_loaded", "modid": "jei"}]});
+        assert!(!settle(&mut absent.clone(), &loaded));
+        let mut loot = json!({"conditions": [{"condition": "minecraft:survives_explosion"}]});
+        assert!(!present(&loot) && settle(&mut loot, &loaded));
     }
 }
