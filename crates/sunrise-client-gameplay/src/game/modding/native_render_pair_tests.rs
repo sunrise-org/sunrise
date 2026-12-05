@@ -767,7 +767,7 @@ fn admit_own_player(
     let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
     let mut player = sunrise_sim::motion::PlayerMotion::new(game.common.motion, at);
     player.entity_id = 4321;
-    lp.common.pl.player = Some(Box::new(player));
+    lp.common.pl.player.set_live(player);
     game.common.previous_position = at;
     if let Some(remote) = game.client.remote.as_mut() {
         remote.entity_id = 4321;

@@ -305,7 +305,7 @@ pub(crate) mod controller_tests {
                 lp.common.lv.entities.boats[0].core.position,
             );
             me.entity_id = 900;
-            lp.common.pl.player = Some(Box::new(me));
+            lp.common.pl.player.set_live(me);
             game.start_riding(lp, boat);
             // A guest's interact packet reaches the boat through the entity handles, which an open
             // world's lifecycle gives (`Entity.startRiding`'s target lookup).

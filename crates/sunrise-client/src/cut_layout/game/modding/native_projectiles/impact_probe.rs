@@ -289,10 +289,10 @@ pub(crate) fn with_probe(
             game.build_registries();
             game.set_allow_commands(true);
             assert!(game.run_command(lp, "forceload add 0 0"));
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(0.5, 64.0, 8.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 8.5)));
             bind_local_player(game, lp, 7, 7);
             lp.common.pl.selected = 0;
             lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));

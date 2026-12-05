@@ -931,10 +931,13 @@ pub(crate) mod slot_mutation_tests {
         let mut fixture = server_game(&mut game_resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                Vec3::new(8.5, 65.0, 8.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(8.5, 65.0, 8.5),
+                ));
             game.update_chunk_tickets(lp);
             assert!(game.block_ticking_area(lp)(A.0, A.2));
             for (pos, block) in blocks {

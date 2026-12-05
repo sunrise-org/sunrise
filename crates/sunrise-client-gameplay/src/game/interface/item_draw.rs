@@ -26,16 +26,15 @@ use sunrise_client::{
 };
 use sunrise_core::geometry::{Aabb, Vec3};
 #[cfg(feature = "client")]
-use sunrise_core::random::{ClientRandom, LegacyRandom, RandomSource};
+use sunrise_core::random::{ClientRandom, RandomSource};
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_items::items::ItemStack;
 
 #[cfg(feature = "client")]
 thread_local! {
     // The item-model `time` source's own cosmetic stream, `RandomSource.create()` as vanilla's is.
-    static CLIENT_RANDOM: RefCell<ClientRandom> = RefCell::new(ClientRandom::for_client(
-        LegacyRandom::new(sunrise_level::random_source::unique_seed()),
-    ));
+    static CLIENT_RANDOM: RefCell<ClientRandom> =
+        RefCell::new(sunrise_level::random_source::fresh_client_random());
 }
 
 struct GuiModelDrawOpts<'a> {
@@ -2533,10 +2532,10 @@ pub(in crate::game) mod tests {
                 let _server =
                     crate::game::client_side::native_client_session::tests::logged_client(game, lp);
                 game.client.settings.extras.dynamic_lights = true;
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                lp.common.pl.player.set_live(sunrise_sim::motion::PlayerMotion::new(
                     game.common.motion,
                     Vec3::new(4.5, 64.0, 4.5),
-                )));
+                ));
 
                 // Put feet (y=63, section 7) in sky=0/block=3 and eye (y=64, section 8) in
                 // sky=11/block=3 so model and flame sky-light probes visibly diverge if misaligned.

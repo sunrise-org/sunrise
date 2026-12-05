@@ -90,10 +90,13 @@ pub(crate) fn enable_block_ticks(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        sunrise_core::geometry::Vec3::new(8.5, 65.0, 8.5),
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            sunrise_core::geometry::Vec3::new(8.5, 65.0, 8.5),
+        ));
     game.update_chunk_tickets(lp);
 }
 
@@ -510,7 +513,10 @@ pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) 
                 panic!("expected a mod container");
             };
             row.items = vec![Some(taken.clone()), Some(left.clone())];
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             bind_local_player(game, lp, 20, 123);
             let player = game.player(lp, 123).unwrap();
             lp.common.pl.selected = 0;

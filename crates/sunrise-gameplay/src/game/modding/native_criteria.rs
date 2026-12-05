@@ -101,7 +101,7 @@ impl crate::game::ServerGame<'_> {
             return Err(TriggerCriterionError::NotServer);
         }
         let target = self
-            .player_handle_read(lp, player)
+            .player_handle_view(lp, player)
             .and_then(|_| self.native_entity_target(lp, player.entity()))
             .ok_or(TriggerCriterionError::PlayerUnavailable)?;
         self.for_player(lp, target, fire)

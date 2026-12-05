@@ -191,10 +191,13 @@ pub(crate) fn with_game_of(
     with_mods(mods, || {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::ZERO,
+                    ));
             });
             test(game);
         });
@@ -493,10 +496,13 @@ fn mod_screen_open_replaces_vanilla_screens_overlays_and_mod_screens() {
                 let renderer = game.new_renderer(window).unwrap();
                 game.test_set_renderer(renderer);
                 *game.test_title_mut() = None;
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::ZERO,
+                    ));
                 game.client.focused = true;
 
                 // 2) Opens over `Screen::Paused`, fires opening/closing/init_post.
@@ -733,7 +739,7 @@ fn mod_screen_open_replaces_vanilla_screens_overlays_and_mod_screens() {
                 // 10) Opens over the title screen, reporting `"title"`.
                 game.set_screen(lp, Screen::Playing);
                 game.client.remote = None;
-                lp.common.pl.player = None;
+                lp.common.pl.player.clear();
                 let saves = tempfile::tempdir().unwrap();
                 let title = game.new_title(saves.path().to_path_buf());
                 *game.test_title_mut() = Some(title);
@@ -753,7 +759,7 @@ fn mod_screen_open_replaces_vanilla_screens_overlays_and_mod_screens() {
                 // 11) Refused while `remote_loading()` (connected with `player.is_none()`).
                 game.set_screen(lp, Screen::Playing);
                 let (_peer, _w) = crate::game::remote::tests::connect_menu_test(game, lp);
-                lp.common.pl.player = None;
+                lp.common.pl.player.clear();
                 assert!(game.remote_loading(lp));
                 take(&log);
                 assert!(!game.mod_screen_open(lp, "mod_a"));
@@ -1297,7 +1303,7 @@ fn a_mod_screen_over_a_menu_goes_through_the_public_guard_and_mod_screen_open_re
             take(log);
 
             // No player (a world loading) and a prompt over the screen refuse.
-            let player = lp.common.pl.player.take();
+            let player = std::mem::take(&mut lp.common.pl.player);
             assert!(game.remote_loading(lp));
             assert!(!game.mod_screen_open_over_menu(lp, "mod_a"));
             lp.common.pl.player = player;

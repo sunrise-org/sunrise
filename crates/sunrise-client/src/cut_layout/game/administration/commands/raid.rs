@@ -25,10 +25,10 @@ pub(crate) mod tests {
     fn raid_check_finds_a_raid_counting_down_and_the_horn_is_local_only() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            lp.common.pl.player.set_live(PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.5, 64.0, 0.5),
-            )));
+            ));
             // RaidCommand needs the owner's permission level (3).
             game.ui.registries.permission = 4;
             game.server.chat_capture = Some(Vec::new());

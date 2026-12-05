@@ -28,7 +28,10 @@ fn with_client(
                 .unwrap()
                 .id("minecraft:speed")
                 .unwrap();
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             let living = game.living(lp, game.entity(lp, 7).unwrap()).unwrap();
             (living, speed)
         });

@@ -41,12 +41,13 @@ use super::{
             read_plain_slot, restore_synced_slot, write_base_slot, write_plain_slot,
         },
     },
-    tags::LiveTagsMut,
+    tags::{BodyUndoTags, LiveTagsMut, TagUndoSlot},
     tick_list::{TickList, TickWalk},
 };
 use crate::{
     fast_hash::FxHashMap,
     lan::{
+        PlayerEntity,
         player_record::PlayerBody,
         track::{LevelAtRest, TrackOrder, TrackOutput, TrackerUndo, TrackingView},
     },
@@ -126,6 +127,21 @@ fn default_player_slots() -> PlayerSlots {
         data_shoulder_parrot_left: None,
         data_shoulder_parrot_right: None,
     }
+}
+
+/// The synced slots of a player nobody has touched: what a record's inline K4 body and the store's table both start from.
+pub(crate) fn default_player_synced_slots() -> PlayerSyncedSlots {
+    PlayerSyncedSlots {
+        header: SyncedHeader::default(),
+        living: default_living_slots(),
+        avatar: default_avatar_slots(),
+        player: default_player_slots(),
+    }
+}
+
+/// The tag write borrow of a record-owned cold body outside any journal frame.
+pub(crate) fn cold_tags_mut(cold: &mut ColdBase) -> LiveTagsMut<'_> {
+    LiveTagsMut::new(cold.tags_mut_raw(), None)
 }
 
 fn read_living_plain(living: &LivingSlots, index: u8) -> Option<SyncedWireValue> {
@@ -678,12 +694,7 @@ impl PlayerSyncedBody {
         Self {
             base: SyncedBase::default(),
             cold,
-            synced: PlayerSyncedSlots {
-                header: SyncedHeader::default(),
-                living: default_living_slots(),
-                avatar: default_avatar_slots(),
-                player: default_player_slots(),
-            },
+            synced: default_player_synced_slots(),
             position: Vec3::ZERO,
             yaw: 0.0,
             pitch: 0.0,
@@ -1672,6 +1683,61 @@ impl<O: Occupant> LivePlayerMut<'_, O> {
     pub fn set_portal_cooldown(&mut self, ticks: i32) {
         self.capture();
         self.body.portal_cooldown = ticks;
+    }
+}
+
+/// A registered player body resolved onto its record's inline K4 state: reads, and the tag write with the once-per-frame snapshot the record's frame applies on abort.
+pub struct RecordPlayerMut<'a> {
+    player: PlayerBody,
+    entity: &'a mut PlayerEntity,
+    tag_snapshot: Option<BodyUndoTags>,
+}
+
+impl RecordPlayerMut<'_> {
+    pub const fn player(&self) -> PlayerBody {
+        self.player
+    }
+
+    pub fn entity(&self) -> &PlayerEntity {
+        self.entity
+    }
+
+    pub fn cold(&self) -> &ColdBase {
+        self.entity.cold()
+    }
+
+    pub fn synced_base(&self) -> &SyncedBase {
+        self.entity.synced_base()
+    }
+
+    pub fn synced_slots(&self) -> &PlayerSyncedSlots {
+        self.entity.synced_slots()
+    }
+
+    /// Runs `f` on the record's tag set; the first write in this handle's frame keeps the exact pre-frame set.
+    pub fn with_tags<R>(&mut self, f: impl FnOnce(&mut LiveTagsMut<'_>) -> R) -> R {
+        let mut taken = self.tag_snapshot.is_some();
+        let mut saved = None;
+        let mut sink = |undo: BodyUndoTags| saved = Some(undo);
+        let out = {
+            let slot = TagUndoSlot::new(&mut taken, &mut sink);
+            let mut live = LiveTagsMut::new(self.entity.cold.tags_mut_raw(), Some(slot));
+            f(&mut live)
+        };
+        if let Some(undo) = saved {
+            self.tag_snapshot = Some(undo);
+        }
+        out
+    }
+
+    /// The pre-frame tag set the first write kept, for the record's frame to restore on abort.
+    pub fn take_tag_snapshot(&mut self) -> Option<BodyUndoTags> {
+        self.tag_snapshot.take()
+    }
+
+    /// Puts back an exact pre-frame tag set, bucket history included.
+    pub fn restore_tags(&mut self, undo: BodyUndoTags) {
+        self.entity.cold.restore_tags_raw(undo.0);
     }
 }
 
@@ -4084,6 +4150,24 @@ impl<'a> ServerEdit<'a> {
 
     pub fn player_live(&mut self, body: PlayerBody) -> Option<LivePlayerMut<'_, ServerOccupant>> {
         self.core.store.player_live_inner(body)
+    }
+
+    /// Resolves a registered `PlayerBody` straight onto its record's inline K4 state; none when the body is not admitted.
+    pub fn record_player<'r>(
+        &mut self,
+        body: PlayerBody,
+        entity: &'r mut PlayerEntity,
+    ) -> Option<RecordPlayerMut<'r>> {
+        self.core.store.journal.flush_pending_tag_undo();
+        self.core
+            .store
+            .players
+            .contains(body)
+            .then_some(RecordPlayerMut {
+                player: body,
+                entity,
+                tag_snapshot: None,
+            })
     }
 
     /// Admits one unpublished player body; refuses duplicate identity and journals admission when scoped.

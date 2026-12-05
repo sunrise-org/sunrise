@@ -12,10 +12,10 @@ fn wing_contacts_restore_motion_and_sync_only_when_hurt_is_refused() {
             lp.common.pl.creative = false;
             let initial = Vec3::new(0.25, -0.125, 0.75);
             let push = Vec3::new(0.5, f64::from(0.2_f32), -0.25);
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                g.motion,
-                Vec3::new(30.0, 64.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(g.motion, Vec3::new(30.0, 64.0, 0.5)));
             lp.common.pl.player.as_mut().unwrap().velocity = initial;
             lp.common.pl.armor[1] = Some(ItemStack::new("minecraft:leather_chestplate", 1));
             g.dragon_wing_knock_back(lp, push, false);
@@ -79,7 +79,10 @@ fn a_shield_faces_the_dragons_origin_not_the_wing_push() {
     with_game(|g| {
         g.with_turn(|g, lp| {
             lp.common.pl.creative = false;
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(g.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(g.motion, Vec3::ZERO));
             lp.common.pl.armor[1] = Some(ItemStack::new("minecraft:leather_chestplate", 1));
             lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:shield", 1));
             lp.common.pl.selected = 0;

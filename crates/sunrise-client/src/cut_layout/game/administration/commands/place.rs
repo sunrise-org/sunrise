@@ -73,10 +73,10 @@ pub(crate) mod live_dungeon_spawner_tests {
                         .unwrap();
                 }
             }
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(2.5, 200.0, 2.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
             lp.common.pl.creative = true;
             assert!(game.run_command(lp, "forceload add -16 -16 31 31"));
             assert!(game.run_command(lp, "tick freeze"));

@@ -1609,7 +1609,7 @@ impl crate::game::ServerGame<'_> {
     /// Per-tick checks for the player already in place, without a guest connection turn.
     pub fn tick_advancements(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.tick_level_advancements(lp);
-        if let Some(player) = &lp.common.pl.player
+        if let Some(player) = lp.common.pl.player.as_ref()
             && player.health.tick_count % 20 == 0
         {
             self.trigger_location_advancement(lp);

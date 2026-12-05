@@ -2,13 +2,11 @@
 use super::PlayerKey;
 #[cfg(any(test, feature = "test-support"))]
 use super::{
-    BodyCarry, BodyCell, BodyParts, BodyPartsRef, Bodyless, DeathState, ENDER_SLOTS,
+    BodyCarry, BodyCell, BodyParts, BodyPartsRef, BodyState, DeathState, ENDER_SLOTS,
     INVENTORY_SLOTS, ItemsMut, ItemsRef, ModeParts, ModePartsRef, PlayerBodies, PlayerData,
     PlayerParts, PlayerPartsRef, PlayerPresence, PlayerProgress, PlayerRecords, ProgressParts,
     ProgressPartsRef, SavedRespawn, abilities::PlayerAbilities,
 };
-#[cfg(any(test, feature = "test-support"))]
-use crate::motion::PlayerMotion;
 #[cfg(any(test, feature = "test-support"))]
 use crate::{
     advancements::Progress, effects::PlayerEffects, entities::Experience, items::ItemStack,
@@ -63,8 +61,7 @@ pub struct TestRecord {
     pub craft2_result: Option<ItemStack>,
     pub inactive_inventory_carried: Option<ItemStack>,
     pub ender: Vec<Option<ItemStack>>,
-    pub body: Option<Box<PlayerMotion>>,
-    pub bodyless: Option<Bodyless>,
+    pub body: BodyState,
     pub food_heard: (i32, f32),
     pub yaw: f32,
     pub pitch: f32,
@@ -111,7 +108,6 @@ impl std::fmt::Debug for TestRecord {
                 &self.inactive_inventory_carried,
             )
             .field("ender", &self.ender)
-            .field("bodyless", &self.bodyless)
             .field("food_heard", &self.food_heard)
             .field("yaw", &self.yaw)
             .field("pitch", &self.pitch)
@@ -152,8 +148,7 @@ impl TestRecord {
             craft2_result: None,
             inactive_inventory_carried: None,
             ender: vec![None; ENDER_SLOTS],
-            body: None,
-            bodyless: Some(Bodyless::at([0.0; 3])),
+            body: BodyState::default(),
             food_heard: (20, 5.0),
             yaw: 0.0,
             pitch: 0.0,
@@ -219,7 +214,7 @@ impl TestRecord {
 
     pub fn body_parts(&mut self) -> BodyParts<'_> {
         BodyParts {
-            body: BodyCell::new(&mut self.body, &mut self.bodyless, &mut self.food_heard),
+            body: BodyCell::new(&mut self.body, &mut self.food_heard),
             yaw: &mut self.yaw,
             pitch: &mut self.pitch,
             vehicle: &mut self.vehicle,
@@ -232,7 +227,7 @@ impl TestRecord {
 
     pub fn body_view(&self) -> BodyPartsRef<'_> {
         BodyPartsRef {
-            body: super::BodyRef::new(self.body.as_deref(), self.bodyless.as_ref()),
+            body: super::BodyRef::new(&self.body),
             yaw: self.yaw,
             pitch: self.pitch,
             vehicle: self.vehicle,
@@ -260,7 +255,7 @@ impl TestRecord {
                 ender: &mut self.ender,
             },
             BodyParts {
-                body: BodyCell::new(&mut self.body, &mut self.bodyless, &mut self.food_heard),
+                body: BodyCell::new(&mut self.body, &mut self.food_heard),
                 yaw: &mut self.yaw,
                 pitch: &mut self.pitch,
                 vehicle: &mut self.vehicle,
@@ -351,7 +346,7 @@ impl TestRecord {
                 ender: &mut self.ender,
             },
             BodyParts {
-                body: BodyCell::new(&mut self.body, &mut self.bodyless, &mut self.food_heard),
+                body: BodyCell::new(&mut self.body, &mut self.food_heard),
                 yaw: &mut self.yaw,
                 pitch: &mut self.pitch,
                 vehicle: &mut self.vehicle,

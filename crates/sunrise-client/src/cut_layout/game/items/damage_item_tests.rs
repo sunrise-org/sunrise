@@ -154,10 +154,13 @@ fn part_amount_boundaries_and_threshold_crossing() {
                 assert_eq!(used(game, lp, "minecraft:iron_pickaxe", 1), 0);
                 assert_eq!(wear.take_asked(), [1]);
             }
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
+                ));
             game.server.players.forged_actor().conn = Some(1);
             for amount in [250, i32::MAX] {
                 lp.pl.out.equipment_breaks.clear();
@@ -241,10 +244,13 @@ fn a_part_is_asked_after_unbreaking() {
 fn a_part_breaks_its_tool_now() {
     with_wear_part("minecraft:iron_pickaxe", Rule::Break, |game, wear| {
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
+                ));
             game.server.players.forged_actor().conn = Some(1);
             lp.pl.out.equipment_breaks.clear();
             let broken_before = lp.common.pl.stats.get("broken", "minecraft:iron_pickaxe");
@@ -416,10 +422,13 @@ fn a_mod_wears_a_stack_nobody_holds_as_vanilla_does() {
             // A quarter of 200 points is 50: far from none and from all of them.
             assert!((20..=90).contains(&tough.damage()), "{}", tough.damage());
 
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
+                ));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
             let player = game.player(lp, 123).unwrap();
             lp.common.pl.creative = true;

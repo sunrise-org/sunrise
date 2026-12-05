@@ -55,10 +55,10 @@ fn game(
             .world
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         lp.common.pl.selected = 0;
     });
     game

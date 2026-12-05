@@ -81,7 +81,7 @@ fn with_client(name: &str, test: impl FnOnce(&mut ClientGame<'_>, &mut crate::ga
                     sunrise_core::geometry::Vec3::new(0.5, 64.0, 3.5),
                 );
                 player.ground.on_ground = true;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:diamond_shovel", 1));
                 lp.common.pl.selected = 0;
                 lp.common

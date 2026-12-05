@@ -358,9 +358,10 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                     cart.fall_distance = 10.0;
                     lp.common.lv.entities.carts.push(cart);
                     if ridden {
-                        lp.common.pl.player = Some(Box::new(
-                            sunrise_sim::motion::PlayerMotion::new(game.motion, start),
-                        ));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, start));
                         super::super::native_entity_refs::tests::bind_local_player(
                             game, lp, 70, 70,
                         );

@@ -60,7 +60,7 @@ mod tests {
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
         );
         player.entity_id = remote.entity_id;
-        lp.common.pl.player = Some(Box::new(player));
+        lp.common.pl.player.set_live(player);
         game.client.streaming.insert_remote(
             &mut lp.common.lv.world,
             sunrise_level::chunk::Chunk::empty(0, 0),
@@ -123,7 +123,7 @@ mod tests {
                     loaded_client(game, lp);
                     game.client.camera_type =
                         sunrise_level::camera_math::CameraType::ThirdPersonBack;
-                    lp.common.pl.player = None;
+                    lp.common.pl.player.clear();
                     game.remote_teleport(
                         lp,
                         &sunrise_protocol::packets::play::PlayerPosition {
@@ -671,7 +671,7 @@ mod tests {
                         }));
                     }
                 }
-                lp.common.pl.player = None;
+                lp.common.pl.player.clear();
                 assert_eq!(
                     local.reset_fall_distance(
                         &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
@@ -833,7 +833,7 @@ mod tests {
             game.with_here(|game, lp| {
                 loaded_client(game, lp);
                 let local = game.local_player().unwrap().entity();
-                lp.common.pl.player = None;
+                lp.common.pl.player.clear();
                 assert_eq!(
                     game.entity_set_delta_movement(lp, local, [0.0; 3]),
                     Err(mod_api::MoveWriteError::Unavailable)
@@ -870,7 +870,7 @@ mod tests {
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
         );
         player.entity_id = remote.entity_id;
-        lp.common.pl.player = Some(Box::new(player));
+        lp.common.pl.player.set_live(player);
         game.client.streaming.insert_remote(
             &mut lp.common.lv.world,
             sunrise_level::chunk::Chunk::empty(0, 0),
@@ -989,10 +989,10 @@ mod tests {
         });
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 64.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                 bind_local_player(game, lp, 42, 456);
                 lp.lv
                     .streaming

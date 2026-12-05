@@ -110,10 +110,10 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_outside_the_ticking_chunks_d
             game.server.settings.render_distance = witness.view_distance;
             game.server.settings.simulation_distance = witness.simulation_distance;
             let [px, py, pz] = witness.player_pos;
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(px, py, pz),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(px, py, pz)));
 
             for case in &witness.cases {
                 lp.common.lv.entities.fangs.list.clear();
@@ -234,10 +234,10 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
         game.server.settings.render_distance = witness.view_distance;
         game.server.settings.simulation_distance = witness.simulation_distance;
         let [px, py, pz] = witness.player_pos;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player.set_live(PlayerMotion::new(
             game.motion,
             Vec3::new(px, py, pz),
-        )));
+        ));
 
         let [tcx, tcz] = pause.target_chunk;
         let [ccx, ccz] = pause.control_chunk;

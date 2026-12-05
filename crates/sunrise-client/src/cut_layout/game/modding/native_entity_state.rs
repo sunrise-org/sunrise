@@ -52,7 +52,10 @@ pub(crate) mod tests {
 
         with_resident_guests(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 bind_local_player(game, lp, 20, 123);
                 let player = game.entity(lp, 20).unwrap();
                 lp.common.pl.player.as_mut().unwrap().health.tick_count = i32::MAX;
@@ -625,10 +628,10 @@ pub(crate) mod tests {
             super::super::native_entity_refs::tests::with_client_game(|g| {
                 g.with_here(|g, lp| {
                 let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(g, lp);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                lp.common.pl.player.set_live(PlayerMotion::new(
                     g.motion,
                     sunrise_core::geometry::Vec3::ZERO,
-                )));
+                ));
                 let local = g.entity(lp, 7).unwrap();
                 // Spawn actual renderable client copies through the normal packet path.
                 for (id, name) in [(15, "minecraft:armor_stand"), (16, "minecraft:zombie")] {
@@ -808,10 +811,10 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(Vec::new().into(), || {
             super::super::native_entity_refs::tests::with_resident_game(|g| {
                 g.with_turn(|g, lp| {
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                    lp.common.pl.player.set_live(PlayerMotion::new(
                         g.motion,
                         sunrise_core::geometry::Vec3::ZERO,
-                    )));
+                    ));
                     g.options.dedicated = Some(Vec::new());
                     super::super::native_entity_refs::tests::bind_local_player(g, lp, 7, 123);
                     let player = g.entity(lp, 7).unwrap();
@@ -829,10 +832,10 @@ pub(crate) mod tests {
             super::super::native_entity_refs::tests::with_client_game(|g| {
                 g.with_here(|g, lp| {
                 let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(g, lp);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                lp.common.pl.player.set_live(PlayerMotion::new(
                     g.motion,
                     sunrise_core::geometry::Vec3::ZERO,
-                )));
+                ));
                 let player = g.entity(lp, 7).unwrap();
                 g.spawn_entity(lp, 15, "minecraft:zombie", [0.0; 3], [0.0; 3]);
                 let mob = g.entity(lp, 15).unwrap();
@@ -859,7 +862,10 @@ pub(crate) mod tests {
                 remote.logged_in = true;
                 remote.entity_id = 7;
                 remote.profile = 42;
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let local = game.local_player().unwrap();
                 let entity = game.entity(lp, 7).unwrap();
                 assert_eq!(local.entity(), entity);
@@ -936,7 +942,10 @@ pub(crate) mod tests {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let _server = logged_client(game, lp);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let local = game.entity(lp, 7).unwrap();
                 let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
                     g: &*game,
@@ -1094,8 +1103,10 @@ pub(crate) mod tests {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
                     let _server = logged_client(game, lp);
-                    lp.common.pl.player =
-                        Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                     let types = game.client.remote.as_ref().unwrap().builtin.clone();
                     let kind = |name: &str| {
                         types
@@ -1205,10 +1216,10 @@ pub(crate) mod tests {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
                     let _server = logged_client(game, lp);
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                    lp.common.pl.player.set_live(PlayerMotion::new(
                         game.motion,
                         sunrise_core::geometry::Vec3::ZERO,
-                    )));
+                    ));
                     let kind = game
                         .client
                         .remote

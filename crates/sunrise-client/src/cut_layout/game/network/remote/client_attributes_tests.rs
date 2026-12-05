@@ -28,7 +28,10 @@ fn update_attributes_answers_the_local_players_living_reads() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             lp.common.pl.player.as_mut().unwrap().entity_id = 42;
             lp.common
                 .lv

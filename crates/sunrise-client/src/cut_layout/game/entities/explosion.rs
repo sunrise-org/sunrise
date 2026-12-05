@@ -294,10 +294,10 @@ mod explicit_source_tests {
                     lp.common.lv.entities.mobs.clear();
                     lp.common.lv.entities.orbs.clear();
                     lp.common.lv.entities.dropped.clear();
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(10.5, 64.0, 8.5),
-                    )));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 8.5)));
                     let kind = game.res.mob_types().get("minecraft:husk").unwrap().clone();
                     let species = kind.species;
                     if mode == 2 || nested {

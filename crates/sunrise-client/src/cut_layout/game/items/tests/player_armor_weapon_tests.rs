@@ -27,10 +27,10 @@ fn taken(hand: Option<ItemStack>) -> f32 {
     let mut taken = 0.0;
     with_game(|g| {
         g.with_turn(|g, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                g.motion,
-                Vec3::new(0.5, 64.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(g.motion, Vec3::new(0.5, 64.0, 0.5)));
             lp.common.pl.player.as_mut().unwrap().entity_id = 77;
             lp.common.pl.armor = [
                 Some(ItemStack::new("minecraft:diamond_helmet", 1)),

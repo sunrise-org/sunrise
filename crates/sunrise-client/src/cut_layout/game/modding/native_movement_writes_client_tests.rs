@@ -30,7 +30,7 @@ fn loaded_client(
     let mut player =
         sunrise_sim::motion::PlayerMotion::new(game.common.motion, Vec3::new(0.5, 64.0, 0.5));
     player.entity_id = remote.entity_id;
-    lp.common.pl.player = Some(Box::new(player));
+    lp.common.pl.player.set_live(player);
     game.client.streaming.insert_remote(
         &mut lp.common.lv.world,
         sunrise_level::chunk::Chunk::empty(0, 0),

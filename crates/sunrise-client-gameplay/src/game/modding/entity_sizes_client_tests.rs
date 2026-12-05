@@ -399,10 +399,13 @@ fn client_copies_of_other_kinds_ask_and_take_the_answer() {
         assert_eq!(white_outline(game, lp), (min, max));
         // Aimed above vanilla cart height (70.7) into the doubled box so crosshair hits it.
         game.client.title.0 = None;
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            sunrise_core::geometry::Vec3::new(5.5, 69.5, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                sunrise_core::geometry::Vec3::new(5.5, 69.5, 8.5),
+            ));
         (
             lp.common.pl.yaw,
             lp.common.pl.pitch,

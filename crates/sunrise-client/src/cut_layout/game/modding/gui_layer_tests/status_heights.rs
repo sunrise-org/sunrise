@@ -120,7 +120,7 @@ fn a_layer_reads_the_status_heights_the_vanilla_rows_before_it_left() {
                 .set_modifier("minecraft:armor", "heights:armor", 2.0, "add_value", true)
                 .unwrap();
             player.air = 181;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             assert_eq!(game.gui_status_heights(), None);
             assert!(!game.set_gui_status_heights([1, 1]));
             game.hud_layers(lp, [640, 480]);

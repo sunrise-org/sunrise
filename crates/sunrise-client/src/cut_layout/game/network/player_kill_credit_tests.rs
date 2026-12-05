@@ -60,10 +60,10 @@ fn game<'a>(
         assert!(game.run_command(lp, "fill 0 99 0 31 99 15 dirt"));
         // A hostile mob spawns and the player takes damage on any but peaceful.
         assert!(game.run_command(lp, "difficulty normal"));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(4.5, 100.0, 6.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)));
         lp.common.pl.player.as_mut().unwrap().entity_id = HOST as i32;
         game.server.next_entity = game
             .server

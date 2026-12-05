@@ -12,10 +12,10 @@ use sunrise_sim::mobs::{Mob, sniffer};
 fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sculk_game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(8.5, 100.0, 8.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 8.5)));
             lp.common.lv.entities.mobs.clear();
         });
         test(game);
@@ -103,10 +103,10 @@ fn a_silent_sniffer_still_plays_the_local_searching_and_hit_sounds() {
                     lp.common.lv.world.set(x, 99, z, stone).unwrap();
                 }
             }
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(8.5, 100.0, 8.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 8.5)));
             lp.common.lv.entities.mobs.clear();
             let _ = digging_sniffer(game, lp);
             lp.common.lv.entities.mobs[0].silent = true;

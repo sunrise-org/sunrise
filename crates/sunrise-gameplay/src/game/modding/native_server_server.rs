@@ -1,6 +1,7 @@
 use super::{Dim, respawn_anchor::RespawnConfig};
 use crate::game::server_side::PlayerRecord;
-use crate::game::server_side::players::Retire;
+use crate::game::server_side::player_resolve::PlayerView;
+use crate::game::server_side::players::{Home, Retire};
 use mod_api::__private::game::*;
 use mod_api::LevelRef;
 use mod_api::{
@@ -354,21 +355,20 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         require_living: bool,
     ) -> Option<PlayerTurn> {
-        match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { body, .. } => {
-                if require_living {
-                    self.native_live_acting_body(lp)?;
-                } else {
-                    body?;
-                }
-                Some(PlayerTurn::Acting)
+        let view = self.player_handle_view(lp, player)?;
+        if self.player_in_turn(view.key()) {
+            if require_living {
+                self.native_live_acting_body(lp)?;
+            } else {
+                view.body().body.motion()?;
             }
-            PlayerRead::Guest(guest) if self.server.players.conn_suspended(guest.conn) => None,
-            PlayerRead::Guest(guest) if !require_living || !guest.body.death.dead => {
-                Some(PlayerTurn::Parked(guest.conn))
-            }
-            PlayerRead::Guest(_) => None,
+            return Some(PlayerTurn::Acting);
         }
+        let conn = self.player_key_row(view.key())?.conn;
+        if self.server.players.conn_suspended(conn) || (require_living && view.body().death.dead) {
+            return None;
+        }
+        Some(PlayerTurn::Parked(conn))
     }
     /// Resolve the source once at the command boundary, retaining its output origin.
     pub fn native_command_origin(
@@ -706,7 +706,7 @@ impl crate::game::ServerGame<'_> {
         uuid: u128,
     ) -> Option<PlayerRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
-        let (_, id) = self.player_lookup(lp, uuid)?;
+        let id = self.player_lookup(lp, uuid)?;
         Some(mod_api::__private::game::player_ref(
             mod_api::EntityRef::new(epoch, id),
             uuid,
@@ -717,7 +717,18 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<PlayerRead<'a>> {
-        self.player_handle_read(lp, player)
+        let view = self.player_handle_view(lp, player)?;
+        if !self.player_in_turn(view.key())
+            && let Some(guest) = self.player_key_row(view.key())
+        {
+            return Some(PlayerRead::Guest(self.parked_guest_read(guest)));
+        }
+        Some(PlayerRead::Acting {
+            mode: Some(view.mode().game_mode()),
+            body: view.body().body.motion(),
+            abilities: Some(view.common().abilities),
+            last_death: view.server().data.last_death.as_ref(),
+        })
     }
     pub(in crate::game) fn server_player_client_brand(
         &self,
@@ -734,19 +745,13 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<Option<mod_api::CollisionFlags>, mod_api::LevelReadError> {
-        Ok(self.player_handle_read(lp, player).and_then(|read| {
+        Ok(self.player_handle_view(lp, player).and_then(|view| {
             // A connected player's position reports do not retain collision
             // flags, even when its body is swapped in for a server guest turn.
-            let PlayerRead::Acting {
-                body: Some(body), ..
-            } = read
-            else {
-                return None;
-            };
-            if self.server.players.actor_conn().is_some() {
+            if !self.player_in_turn(view.key()) || self.server.players.actor_conn().is_some() {
                 return None;
             }
-            let flags = body.collision;
+            let flags = view.body().body.motion()?.collision;
             Some(mod_api::CollisionFlags::new(
                 flags.horizontal,
                 flags.minor,
@@ -769,14 +774,18 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .is_some_and(|host| host.sleep_ignored.contains(&player.uuid()))
         };
-        Some(match self.player_handle_read(lp, player)? {
-            // The player in place: the host's own, or a guest in their turn.
-            PlayerRead::Acting { .. } => {
-                !self.server.players.actor_fake()
-                    && !self.common.spectator(&lp.common)
-                    && (lp.common.pl.sleeping.is_some() || !ignored(self))
+        let view = self.player_handle_view(lp, player)?;
+        Some(match self.player_key_row(view.key()) {
+            Some(guest) if !self.player_in_turn(view.key()) => {
+                self.guest_counts_for_sleep(guest, view.mode())
             }
-            PlayerRead::Guest(guest) => self.guest_counts_for_sleep(guest.row, guest.mode),
+            // The player in place: the host's own, or a guest in their turn.
+            _ => {
+                let mode = view.mode();
+                !(self.player_in_turn(view.key()) && self.server.players.actor_fake())
+                    && !mode.spectator()
+                    && (mode.is_sleeping() || !ignored(self))
+            }
         })
     }
     /// Server arm for the dimension key of an online player (`ServerPlayer.level().dimension()`).
@@ -821,10 +830,8 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<bool> {
-        match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => Some(self.server.players.actor_fake()),
-            PlayerRead::Guest(guest) => Some(guest.is_fake()),
-        }
+        let key = self.player_handle_key(lp, player)?;
+        Some(self.server.players.identity(key)?.fake)
     }
     /// The stable name of a connected or acting player. None for a stale or
     /// unavailable player; displaced online players retain their identity.
@@ -1010,9 +1017,11 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<Option<PlayerRespawnConfig>> {
-        let saved = match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => lp.pl.respawn.live().map(|c| c.saved()),
-            PlayerRead::Guest(guest) => guest.mode.respawn_saved.cloned(),
+        let view = self.player_handle_view(lp, player)?;
+        let saved = if self.player_in_turn(view.key()) {
+            view.server().respawn.live().map(|c| c.saved())
+        } else {
+            view.mode().respawn_saved.cloned()
         };
         let Some((dimension, [x, y, z], yaw, _pitch, forced)) = saved else {
             return Some(None);
@@ -1042,7 +1051,7 @@ impl crate::game::ServerGame<'_> {
             flying_speed: abilities.fly_speed,
             walking_speed: abilities.walk_speed,
         };
-        if self.player_handle_read(lp, player).is_none() {
+        if self.player_handle_view(lp, player).is_none() {
             return false;
         }
         let mut stored_here = false;
@@ -1297,7 +1306,7 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         mode: GameMode,
     ) -> bool {
-        if self.player_handle_read(lp, player).is_none() {
+        if self.player_handle_view(lp, player).is_none() {
             return false;
         }
         let mut changed = false;
@@ -1572,10 +1581,8 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<i32> {
-        Some(match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => lp.common.pl.sleep_timer,
-            PlayerRead::Guest(guest) => guest.mode.sleep_timer,
-        })
+        let key = self.player_handle_key(lp, player)?;
+        Some(self.view_player(lp, key).ok()?.mode().sleep_timer)
     }
 
     pub(in crate::game) fn player_set_sleep_timer(
@@ -1587,21 +1594,18 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return false;
         }
-        match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Acting { .. }) => {
-                lp.common.pl.sleep_timer = ticks;
-                true
-            }
-            Some(PlayerRead::Guest(guest)) => {
-                let key = guest.row.player;
-                self.server
-                    .players
-                    .get_mut(key)
-                    .map(|record| record.common.sleep_timer = ticks)
-                    .is_some()
-            }
-            None => false,
+        let Some(key) = self.player_handle_key(lp, player) else {
+            return false;
+        };
+        if self.player_in_turn(key) {
+            lp.common.pl.sleep_timer = ticks;
+            return true;
         }
+        self.server
+            .players
+            .get_mut(key)
+            .map(|record| record.common.sleep_timer = ticks)
+            .is_some()
     }
 
     pub(in crate::game) fn player_text_filtering(
@@ -1649,24 +1653,27 @@ impl crate::game::ServerGame<'_> {
             }
             None => None,
         };
-        match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Acting { .. }) => {
-                let mut set = false;
-                self.native_as_acting(lp, |game, lp| set = game.set_respawn_point(lp, stored))
-                    && set
-            }
-            Some(PlayerRead::Guest(guest))
-                if !guest.body.death.dead
-                    || self
-                        .cloning_guest(guest.uuid)
-                        .is_some_and(|original| original.conn == guest.conn) =>
-            {
-                let conn = guest.conn;
-                self.as_player(lp, conn, |game, lp| game.set_respawn_point(lp, stored))
-                    == Some(true)
-            }
-            _ => false,
+        let Some(view) = self.player_handle_view(lp, player) else {
+            return false;
+        };
+        if self.player_in_turn(view.key()) {
+            let mut set = false;
+            return self.native_as_acting(lp, |game, lp| set = game.set_respawn_point(lp, stored))
+                && set;
         }
+        let dead = view.body().death.dead;
+        let Some(guest) = self.player_key_row(view.key()) else {
+            return false;
+        };
+        let conn = guest.conn;
+        if dead
+            && !self
+                .cloning_guest(guest.uuid)
+                .is_some_and(|original| original.conn == conn)
+        {
+            return false;
+        }
+        self.as_player(lp, conn, |game, lp| game.set_respawn_point(lp, stored)) == Some(true)
     }
 
     pub(in crate::game) fn player_latency(
@@ -1682,7 +1689,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(guest.latency.load(Ordering::Relaxed));
         }
         (self.native_acting_player(lp) == Some(player)
-            || self.player_handle_read(lp, player).is_some())
+            || self.player_handle_view(lp, player).is_some())
         .then_some(0)
         .ok_or(Refusal::Stale)
     }
@@ -1697,7 +1704,7 @@ impl crate::game::ServerGame<'_> {
         let Some(guest) = self.online_player_record(lp, player) else {
             return Err(
                 if self.native_acting_player(lp) == Some(player)
-                    || self.player_handle_read(lp, player).is_some()
+                    || self.player_handle_view(lp, player).is_some()
                 {
                     Refusal::NoConnection
                 } else {
@@ -2145,7 +2152,7 @@ impl crate::game::ServerGame<'_> {
                 self.native_acting_player(lp)
             }
             // The selected guest's own identity, a fake player's too (`execute on origin` of
-            // its projectile). `player_handle_read` keeps the checks: a real guest must be
+            // its projectile). `player_handle_key` keeps the checks: a real guest must be
             // online, not displaced (or the one being cloned) and still that entity; a fake
             // must be placed and not displaced.
             Target::Guest(conn) => {
@@ -2157,7 +2164,7 @@ impl crate::game::ServerGame<'_> {
                     ),
                     guest.uuid,
                 );
-                self.player_handle_read(lp, player).map(|_| player)
+                self.player_handle_view(lp, player).map(|_| player)
             }
             _ => None,
         }
@@ -2549,28 +2556,6 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn resolved_read<'a>(
-        &'a self,
-        lp: &'a crate::game::server_side::ServerTurn,
-        found: Resolved<'a>,
-    ) -> PlayerRead<'a> {
-        match found {
-            Resolved::Guest(guest, _) => PlayerRead::Guest(self.parked_guest_read(guest)),
-            Resolved::Acting { .. } => PlayerRead::Acting {
-                mode: Some(self.common.mode_id(&lp.common)),
-                body: lp.common.pl.player.as_deref(),
-                abilities: Some(lp.common.pl.abilities),
-                last_death: lp.pl.data.last_death.as_ref(),
-            },
-            Resolved::Owner { .. } => PlayerRead::Acting {
-                mode: Some(self.common.mode_id(&lp.common)),
-                body: lp.common.pl.player.as_deref(),
-                abilities: None,
-                last_death: lp.pl.data.last_death.as_ref(),
-            },
-        }
-    }
-
     pub(in crate::game) fn cloning_guest(&self, uuid: u128) -> Option<&Guest> {
         let Some(Resolved::Guest(guest, _)) = self.resolve_who(Who::Cloning(uuid)) else {
             return None;
@@ -2578,19 +2563,32 @@ impl crate::game::ServerGame<'_> {
         Some(guest)
     }
 
-    pub(in crate::game) fn player_handle_read<'a>(
+    /// A read view over the record `player` names, wherever it lives; none for a stale handle.
+    pub(in crate::game) fn player_handle_view<'a>(
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
-    ) -> Option<PlayerRead<'a>> {
-        let owner = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .map(|body| body.entity_id as u32);
-        let found = self.resolve_who(Who::Handle { player, owner })?;
-        Some(self.resolved_read(lp, found))
+    ) -> Option<PlayerView<'a>> {
+        let key = self.player_handle_key(lp, player)?;
+        self.view_player(lp, key).ok()
+    }
+
+    /// Whether `key`'s boxes are the turn's: the acting player's, or the console's while it acts.
+    pub(in crate::game) fn player_in_turn(&self, key: PlayerKey) -> bool {
+        self.server.players.home(key) == Home::Turn
+    }
+
+    /// The connection row of `key`'s record; none for the console.
+    pub(in crate::game) fn player_key_row(&self, key: PlayerKey) -> Option<&Guest> {
+        let conn = (key != PlayerKey::CONSOLE)
+            .then(|| self.server.players.identity(key))??
+            .conn;
+        self.server
+            .lan
+            .as_ref()?
+            .hub
+            .guest(conn)
+            .filter(|row| row.player == key)
     }
 
     /// The record `player` names in any home: acting, parked, suspended, or the console at rest or bodyless.
@@ -2658,20 +2656,19 @@ impl crate::game::ServerGame<'_> {
         Some((key, self.server.players.get_mut(key)?))
     }
 
-    pub(in crate::game) fn player_lookup<'a>(
-        &'a self,
-        lp: &'a crate::game::server_side::ServerTurn,
+    /// The entity id of the online player `uuid` names.
+    pub(in crate::game) fn player_lookup(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
         uuid: u128,
-    ) -> Option<(PlayerRead<'a>, u32)> {
+    ) -> Option<u32> {
         let owner = lp
             .common
             .pl
             .player
             .as_ref()
             .map(|body| body.entity_id as u32);
-        let found = self.resolve_who(Who::Lookup { uuid, owner })?;
-        let entity = found.entity();
-        Some((self.resolved_read(lp, found), entity))
+        Some(self.resolve_who(Who::Lookup { uuid, owner })?.entity())
     }
 }
 

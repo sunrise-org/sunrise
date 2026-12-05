@@ -492,10 +492,10 @@ pub(crate) mod tests {
                 ));
                 std::fs::create_dir_all(&scratch).unwrap();
                 game.server.session.install_fixture_root(scratch.clone());
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(4.5, 62.0, 4.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
                 lp.common.pl.player.as_mut().unwrap().ground.on_ground = true;
                 lp.common.pl.creative = false;
                 game.build_registries();
@@ -6553,7 +6553,7 @@ pub(crate) mod tests {
                 remote.profile = 42;
                 let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                 local.entity_id = 7;
-                lp.common.pl.player = Some(Box::new(local));
+                lp.common.pl.player.set_live(local);
                 game.spawn_entity(lp, 15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
                 game.pick_section_sync_id(lp, 15);
                 game.spawn_entity(lp, 16, "minecraft:pig", [40.0, 0.0, 0.0], [0.0; 3]);
@@ -6697,7 +6697,7 @@ pub(crate) mod tests {
                     .unwrap();
                 let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                 local.entity_id = 7;
-                lp.common.pl.player = Some(Box::new(local));
+                lp.common.pl.player.set_live(local);
                 game.spawn_entity(lp, 15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
                 game.pick_section_sync_id(lp, 15);
                 let add_player = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
@@ -6820,7 +6820,7 @@ pub(crate) mod tests {
                 remote.profile = 42;
                 let mut local = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                 local.entity_id = 7;
-                lp.common.pl.player = Some(Box::new(local));
+                lp.common.pl.player.set_live(local);
                 game.spawn_entity(lp, 15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
                 game.pick_section_sync_id(lp, 15);
                 game.bind_local_player_residency(lp);

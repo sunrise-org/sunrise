@@ -108,10 +108,10 @@ pub(crate) mod tests {
         // source (here with no entity) is only `this`.
         game.set_allow_commands(true);
         assert!(game.run_command(lp, "scoreboard objectives add points dummy"));
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+        lp.common.pl.player.set_live(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
-        )));
+        ));
         assert!(game.run_command(lp, "scoreboard players set @s points 5"));
         let mut source = game.player_source(lp);
         source.entity = None;

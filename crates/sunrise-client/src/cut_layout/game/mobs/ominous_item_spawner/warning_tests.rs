@@ -46,10 +46,10 @@ fn warning_dispatch_uses_neutral_at_tick_four() {
     ));
     std::fs::create_dir_all(&scratch).unwrap();
     game.with_turn(|game, lp| {game.server.session.install_fixture_root(scratch.clone());
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player.set_live(PlayerMotion::new(
         game.motion,
         Vec3::new(4.5, 100.0, 4.5),
-    )));
+    ));
 
     const WARNING: &str = "minecraft:block.trial_spawner.about_to_spawn_item";
     let center = [6.5, 102.5, 4.5];

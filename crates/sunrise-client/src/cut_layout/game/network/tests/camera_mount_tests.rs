@@ -277,10 +277,10 @@ pub(crate) fn run_a_spectated_rider_backs_off_by_its_living_vehicles_camera_dist
     with_client_game(|game| {
         game.with_here(|game, lp| {
         let _server = logged_client(game, lp);
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+        lp.common.pl.player.set_live(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             Vec3::new(0.5, 1.0, 0.5),
-        )));
+        ));
         let mut seen = std::collections::BTreeSet::new();
         for first in records {
             let key = serde_json::json!([

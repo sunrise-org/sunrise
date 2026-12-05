@@ -66,10 +66,10 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     ] {
         assert!(game.run_command(lp, line));
     }
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player.set_live(PlayerMotion::new(
         game.motion,
         Vec3::new(1.5, 200.0, 1.5),
-    )));
+    ));
     game.lan_host(
         lp, sunrise_gameplay::game::lan::LanSettings {
             port: 0,

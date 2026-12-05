@@ -696,7 +696,6 @@ impl<'g> ServerGame<'g> {
         pos: [i32; 3],
         hit: BlockHit,
     ) -> Option<BlockTransformPreview> {
-        use sunrise_gameplay_common::game::native_server::PlayerRead;
         let world = self.native_level_read_world(lp, level)?;
         if level.dimension() != lp.common.lv.dim().key()
             || !world.is_loaded_at(pos[0], pos[1], pos[2])
@@ -707,15 +706,20 @@ impl<'g> ServerGame<'g> {
         {
             return None;
         }
-        let (offhand, sneaking) = match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } if lp.common.lv.dim().key() == level.dimension() => {
-                (lp.common.pl.offhand.as_ref(), self.server_acting_sneak(lp))
+        let view = self.player_handle_view(lp, player)?;
+        let (offhand, sneaking) = if self.player_in_turn(view.key()) {
+            if lp.common.lv.dim().key() != level.dimension() {
+                return None;
             }
-            PlayerRead::Guest(guest) if guest.dimension == level.dimension_id() => (
-                guest.player.items.offhand.as_ref(),
-                guest.body.presence.sneaking,
-            ),
-            _ => return None,
+            (view.common().offhand.as_ref(), self.server_acting_sneak(lp))
+        } else {
+            if self.player_key_row(view.key())?.dimension != level.dimension_id() {
+                return None;
+            }
+            (
+                view.items().items.offhand.as_ref(),
+                view.body().presence.sneaking,
+            )
         };
         let blocking = !sneaking && offhand.is_some_and(|s| self.blocks_attacks(lp, s).is_some());
         let hit = super::Hit {

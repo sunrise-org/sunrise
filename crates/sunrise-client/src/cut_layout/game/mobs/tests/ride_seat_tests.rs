@@ -69,10 +69,10 @@ fn a_rider_sits_at_the_vehicle_types_own_passenger_attachment() {
         };
         let at = [1.5, 64.0, -2.5];
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            lp.common.pl.player.set_live(PlayerMotion::new(
                 game.motion,
                 Vec3::new(at[0], at[1], at[2]),
-            )));
+            ));
             for (kind, y, z) in SEATS {
                 mob_at(game, lp, kind, 1, at);
                 lp.common.pl.riding = Some(1);
@@ -168,10 +168,10 @@ fn a_marker_takes_no_rider() {
                 "vanilla's `ERROR_MOUNT_FAILED`"
             );
             assert_eq!(lp.common.pl.riding, None, "the player stays off the marker");
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(0.5, 64.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             game.ride_mount(lp, Target::Player, Target::Other(10))
                 .expect("a display takes a rider");
             assert_eq!(lp.common.pl.riding, Some(10));

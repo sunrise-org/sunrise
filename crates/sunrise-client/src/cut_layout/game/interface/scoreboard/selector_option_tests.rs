@@ -28,10 +28,10 @@ fn game<'a>(
     fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         assert!(game.run_command(lp, "team add red"));
         assert!(game.run_command(lp, "team modify red prefix \"[R] \""));
         assert!(game.run_command(lp, "team join red @s"));

@@ -59,7 +59,10 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
             remote.level_players.insert(66, 789);
             let kind = remote.player_type.as_ref().unwrap().clone();
             let authoritative = Vec3::new(8.5, 70.0, 8.5);
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, authoritative)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, authoritative));
             lp.common
                 .lv
                 .entities

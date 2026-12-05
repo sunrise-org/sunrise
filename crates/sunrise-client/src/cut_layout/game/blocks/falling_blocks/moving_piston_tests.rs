@@ -55,7 +55,10 @@ pub(crate) fn run_a_falling_block_resting_in_a_moving_piston_cell_stays() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 99);
             game.set_allow_commands(true);
             game.build_registries();

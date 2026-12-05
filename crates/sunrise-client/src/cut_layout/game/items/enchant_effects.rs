@@ -54,8 +54,10 @@ pub(crate) mod tests {
                         ProjectileKind::BreezeWindCharge,
                         ProjectileKind::WitherSkull { dangerous: false },
                     ] {
-                        lp.common.pl.player =
-                            Some(Box::new(PlayerMotion::new(game.motion, victim)));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, victim));
                         bind_local_player(game, lp, 77, 77);
                         game.set_mode(lp, GameMode::Survival);
                         let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
@@ -178,8 +180,10 @@ pub(crate) mod tests {
             mod_platform::testing::with_mods(mods, || {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
-                        lp.common.pl.player =
-                            Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                         bind_local_player(game, lp, 77, 77);
                         game.apply_post_attack(
                             lp,
@@ -255,7 +259,10 @@ pub(crate) mod tests {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
                 chest.damage = game.items().get(&chest.item).unwrap().max_damage - 1;
                 chest.data_mut().enchantments = vec![("minecraft:thorns".into(), 255)];

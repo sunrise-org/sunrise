@@ -71,10 +71,10 @@ pub(crate) fn game<'a>(
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command(lp, "fill 0 99 0 15 99 15 stone"));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 100.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
     });
     game
 }

@@ -32,7 +32,7 @@ pub(crate) fn with_fish(
             // The acting body is the guest's, not a second local player with the same ID.
             let mut body = PlayerMotion::new(game.motion, Vec3::new(8.5, 66.0, 8.5));
             body.entity_id = 1;
-            lp.common.pl.player = Some(Box::new(body));
+            lp.common.pl.player.set_live(body);
             game.server.players.forged_actor().entity = Some(1);
             game.server.players.forged_actor().uuid = Some(1);
             game.server.players.forged_actor().conn = Some(7);

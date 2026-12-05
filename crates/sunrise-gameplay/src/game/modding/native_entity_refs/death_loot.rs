@@ -11,7 +11,6 @@ use sunrise_gameplay_common::game::{
     creatures::from_loot,
     native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _,
     native_living_body::NativeLivingBodyGameExt6 as _,
-    native_server::PlayerRead,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::drops::{self, PlainRolls};
@@ -86,17 +85,21 @@ impl ServerGame<'_> {
         let attacker = resolve(source.causing)?;
         let direct = resolve(source.direct)?;
         let credited = last_damage_player
-            .map(|player| {
-                let read = self
-                    .player_handle_read(lp, player)
+            .map(|player| -> Result<Target, DeathLootError> {
+                let view = self
+                    .player_handle_view(lp, player)
                     .ok_or(DeathLootError::StaleEntity)?;
-                Ok(match read {
-                    PlayerRead::Acting { body: Some(_), .. } => Target::Player,
-                    PlayerRead::Guest(guest) => Target::Guest(guest.conn),
-                    PlayerRead::Acting { body: None, .. } => {
-                        return Err(DeathLootError::StaleEntity);
-                    }
-                })
+                if self.player_in_turn(view.key()) {
+                    view.body()
+                        .body
+                        .motion()
+                        .ok_or(DeathLootError::StaleEntity)?;
+                    return Ok(Target::Player);
+                }
+                let guest = self
+                    .player_key_row(view.key())
+                    .ok_or(DeathLootError::StaleEntity)?;
+                Ok(Target::Guest(guest.conn))
             })
             .transpose()?;
 

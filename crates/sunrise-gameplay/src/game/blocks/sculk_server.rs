@@ -11,6 +11,7 @@ use sunrise_core::{
     random::RandomSource,
 };
 use sunrise_game_data::who::EventSource;
+use sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer;
 use sunrise_gameplay_common::game::remote::dry_level::DryLevelGameExt1 as _;
 use sunrise_sim::join_seq::ListStamp;
 use sunrise_world::registry::BlockStateId;
@@ -61,14 +62,17 @@ pub(in crate::game) struct PlayerSource {
     pub facts: SourceFacts,
 }
 
-/// What an event reads of its source player, owned at capture.
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug)]
-pub(in crate::game) struct SourceFacts {
-    pub entity_id: i32,
-    pub uuid: [i32; 4],
-    pub at: [f64; 3],
-    pub dead: bool,
+pub(in crate::game) use sunrise_gameplay_common::game::journal_level_effects::SourceFacts;
+
+impl PlayerSource {
+    /// The owned form a deferred event carries: the lock's record and body, and the facts as captured.
+    pub(in crate::game) fn deferred(self) -> DeferredGameEventPlayer {
+        DeferredGameEventPlayer {
+            key: self.lock.key,
+            body: self.lock.body,
+            facts: self.facts,
+        }
+    }
 }
 
 /// A standing entry; the player arm carries its captured source, never a bare `Who::Player`.
@@ -522,7 +526,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.post_recorded_game_event(lp, event, pos, ctx, None);
     }
-    /// A game event queued earlier posts with the hook cause it had when queued; its `Player` source is re-resolved by record and posts only while that record's body is live, alive and in this level.
+    /// A game event queued earlier posts with the hook cause it had when queued; its `Player` source resolves by the exact captured lock in this level, acting, suspended or parked, and is absent once that body is gone, dead or elsewhere.
     pub(in crate::game) fn post_deferred_game_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -530,61 +534,34 @@ impl crate::game::ServerGame<'_> {
         pos: [f64; 3],
         ctx: Context,
         cause: Option<u32>,
-        player: Option<
-            sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer,
-        >,
+        player: Option<DeferredGameEventPlayer>,
     ) {
-        use crate::game::server_side::player_resolve::PlayerHome;
-        use crate::game::server_side::players::Home;
-        use sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer;
+        use crate::game::server_side::respawn_scope::ActorLock;
         use sunrise_gameplay_common::game::transactions::LevelKey;
-        let Some(player) = player else {
-            self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
-            return;
-        };
-        let key = match player {
-            DeferredGameEventPlayer::Local => sunrise_sim::lan::PlayerKey::CONSOLE,
-            DeferredGameEventPlayer::Guest(key) => key,
-        };
-        let here = LevelKey::of(&lp.common.lv);
-        let source = self.resolve_player(lp, key).ok().and_then(|target| {
-            let body = target.live.filter(|body| body.level == here)?;
-            let facts = self.source_facts(lp, key).filter(|facts| !facts.dead)?;
-            let lock = crate::game::server_side::respawn_scope::ActorLock {
-                key,
-                body: body.guard,
-            };
-            Some((target.home, PlayerSource { lock, facts }))
-        });
-        let posted = match source {
-            Some((_, source)) if self.server.players.home(key) == Home::Turn => {
-                let ctx = with_player_uuids(ctx, &source);
-                self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
-                true
+        let ctx = match player {
+            Some(player) => {
+                let lock = ActorLock {
+                    key: player.key,
+                    body: player.body,
+                };
+                let here = LevelKey::of(&lp.common.lv);
+                let facts = self
+                    .resolve_lock_target(lp, lock)
+                    .ok()
+                    .filter(|target| target.live.is_some_and(|body| body.level == here))
+                    .and_then(|_| self.source_facts(lp, lock.key))
+                    .filter(|facts| !facts.dead);
+                match facts {
+                    Some(facts) => with_player_uuids(ctx, &PlayerSource { lock, facts }),
+                    None => Context {
+                        source: None,
+                        ..ctx
+                    },
+                }
             }
-            Some((PlayerHome::Parked, source)) => {
-                let ctx = with_player_uuids(ctx, &source);
-                let conn = self
-                    .server
-                    .players
-                    .identity(key)
-                    .map(|identity| identity.conn);
-                conn.and_then(|conn| {
-                    self.as_player(lp, conn, |game, lp| {
-                        game.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
-                    })
-                })
-                .is_some()
-            }
-            _ => false,
+            None => ctx,
         };
-        if !posted {
-            let ctx = Context {
-                source: None,
-                ..ctx
-            };
-            self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
-        }
+        self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
     }
     /// The hook cause of `ctx` as it stands now: a `Player` source is the acting player.
     pub(in crate::game) fn game_event_cause(
@@ -3450,14 +3427,21 @@ pub(in crate::game) mod tests {
                         at,
                         sourced,
                         Some(42),
-                        Some(
-                            sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer::Guest(
-                                sunrise_sim::lan::PlayerKey::from_parts(
-                                    0xDEAD,
-                                    std::num::NonZeroU32::MIN,
-                                ),
+                        Some(DeferredGameEventPlayer {
+                            key: sunrise_sim::lan::PlayerKey::from_parts(
+                                0xDEAD,
+                                std::num::NonZeroU32::MIN,
                             ),
-                        ),
+                            body: sunrise_gameplay_common::game::transactions::BodyGuard::Console(
+                                game.common.resident_entities.local_player.join(),
+                            ),
+                            facts: SourceFacts {
+                                entity_id: 0,
+                                uuid: [0; 4],
+                                at,
+                                dead: false,
+                            },
+                        }),
                     );
                 })
             });

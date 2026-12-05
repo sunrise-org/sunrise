@@ -92,7 +92,10 @@ fn game_with_player<'a>(
         lp.common.pl.creative = false;
         game.server.players.forged_actor().conn = Some(7);
         let at = Vec3::new(8.5, 4.0, 8.5);
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, at));
     });
     game
 }

@@ -7,6 +7,8 @@ use crate::game::server_side::players::{
 use crate::game::server_side::respawn_scope::ActorLock;
 use crate::game::server_side::{ServerPlayer, ServerTurn};
 use crate::game::state_seam::PlayerId;
+use mod_api::EntityTags;
+use sunrise_core::{geometry::Vec3, nbt::JavaString};
 use sunrise_gameplay_common::game::transactions::{BodyGuard, LevelKey};
 use sunrise_gameplay_common::game::{CommonPlayer, Dim};
 use sunrise_items::items::ItemStack;
@@ -14,11 +16,16 @@ use sunrise_mod_runtime::attachments::ResidentAttachments;
 use sunrise_sim::lan::playerdata::ints_uuid;
 use sunrise_sim::lan::track::ConnIncarnation;
 use sunrise_sim::lan::{
-    BodyParts, BodyPartsRef, GuestRead, ModeParts, ModePartsRef, PlayerBodies as _, PlayerKey,
-    PlayerParts, PlayerPartsRef, PlayerProgress as _, PlayerRecords as _, ProgressParts,
+    BodyCell, BodyParts, BodyPartsRef, GuestRead, ModeParts, ModePartsRef, PlayerBodies as _,
+    PlayerKey, PlayerParts, PlayerPartsRef, PlayerProgress as _, PlayerRecords as _, ProgressParts,
     ProgressPartsRef,
 };
-use sunrise_world::food::FoodData;
+use sunrise_sim::store::{
+    base::u128_to_uuid,
+    tags::{TagAuthority, TagSet},
+};
+use sunrise_world::loot::access::{EntityFlagFacts, LootEntityFacts, LootEntityReads};
+use sunrise_world::rows::EntityTypeRow;
 
 /// Where a record's boxes and body are now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +91,15 @@ pub(in crate::game) enum FoodWrite {
     SuspendedBody,
 }
 
+/// How the K-TAG authority answered `addTag` on a record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum TagAdd {
+    Added,
+    Present,
+    Full,
+    Gone,
+}
+
 /// A read view over one resolved record, the acting one through the turn boxes.
 pub(in crate::game) struct PlayerView<'a> {
     pub target: PlayerTarget,
@@ -138,6 +154,36 @@ impl<'a> PlayerView<'a> {
     /// The stack in `slot`, as the equipment sync reads it.
     pub(in crate::game) fn equipment(&self, slot: mod_api::EquipmentSlot) -> Option<&'a ItemStack> {
         crate::game::native_mobs::guest_equipment_slot(self.items(), slot)
+    }
+
+    /// The record's tags, effective: the held set until its body settles, else the body's.
+    pub(in crate::game) fn tags(&self) -> EntityTags<'a> {
+        self.body().body.tags()
+    }
+
+    /// The PR-1 entity facts of this record's player; `lazy` answers the reads beyond them.
+    pub(in crate::game) fn loot_entity_facts(
+        &self,
+        row: EntityTypeRow,
+        lazy: &'a dyn LootEntityReads,
+    ) -> Option<LootEntityFacts<'a>> {
+        let uuid = self.records.identity(self.target.key)?.uuid;
+        let body = self.body();
+        let [x, y, z] = body.body.position();
+        let motion = body.body.motion();
+        Some(LootEntityFacts {
+            row,
+            uuid: u128_to_uuid(uuid),
+            pos: Vec3::new(x, y, z),
+            flags: EntityFlagFacts {
+                on_fire: motion.is_some_and(|motion| motion.fire_ticks > 0),
+                crouching: body.presence.sneaking,
+                sprinting: body.body.sprinting(),
+                swimming: motion.is_some_and(|motion| motion.swimming),
+                baby: false,
+            },
+            lazy,
+        })
     }
 }
 
@@ -242,6 +288,58 @@ impl PlayerViewMut<'_> {
             )),
             None => self.records.all(self.target.key),
         }
+    }
+}
+
+impl PlayerViewMut<'_> {
+    /// The record's tags, effective: the held set until its body settles, else the body's.
+    pub(in crate::game) fn tags(&self) -> Option<EntityTags<'_>> {
+        self.body().map(|body| body.body.tags())
+    }
+
+    /// `Entity.addTag` through the K-TAG authority on the record's body state.
+    pub(in crate::game) fn add_tag(&mut self, tag: &str) -> TagAdd {
+        let Some(mut parts) = self.body_mut() else {
+            return TagAdd::Gone;
+        };
+        let units = JavaString::from(tag);
+        let mut tags = parts.body.tags_mut();
+        if tags.set().contains(&units) {
+            TagAdd::Present
+        } else if tags.set().len() >= TagAuthority::MAX {
+            TagAdd::Full
+        } else {
+            tags.add(units);
+            TagAdd::Added
+        }
+    }
+
+    /// `Entity.removeTag` through the K-TAG authority; false when absent or the record is gone.
+    pub(in crate::game) fn remove_tag(&mut self, tag: &str) -> bool {
+        let Some(mut parts) = self.body_mut() else {
+            return false;
+        };
+        parts.body.tags_mut().remove(&JavaString::from(tag))
+    }
+
+    /// Respawn and conversion: `addTag` per source tag in traversal order, so the cap truncates; how many were added.
+    pub(in crate::game) fn copy_tags_by_add(&mut self, from: &TagSet) -> usize {
+        let Some(mut parts) = self.body_mut() else {
+            return 0;
+        };
+        let mut tags = parts.body.tags_mut();
+        from.iter().filter(|tag| tags.add((*tag).clone())).count()
+    }
+
+    /// A class (c) food write on any home through the record's body cell; its `food_heard` baseline stays for that player's own S3.
+    pub(in crate::game) fn write_food(
+        &mut self,
+        write: impl FnOnce(&mut BodyCell<'_>),
+    ) -> Result<(), PlayerRefusal> {
+        self.food.ok_or(PlayerRefusal::Gone)?;
+        let mut parts = self.body_mut().ok_or(PlayerRefusal::Gone)?;
+        write(&mut parts.body);
+        Ok(())
     }
 }
 
@@ -505,48 +603,13 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    /// A class (c) food write (P-spec §6.3): in place for the turn's record, as an action on a resting guest, through any other body with its `food_heard` baseline left for that player's own S3.
+    /// A class (c) food write (P-spec §6.3): through the record's body cell in every home, so a staged value is the one written; `food_heard` is left for that player's own S3.
     pub(in crate::game) fn write_player_food(
         &mut self,
         lp: &mut ServerTurn,
         key: PlayerKey,
-        write: impl FnOnce(&mut FoodData),
+        write: impl FnOnce(&mut BodyCell<'_>),
     ) -> Result<(), PlayerRefusal> {
-        let food = self
-            .view_player_mut(lp, key)?
-            .food
-            .ok_or(PlayerRefusal::Gone)?;
-        match food {
-            FoodWrite::Direct => {
-                let body = lp.common.pl.player.as_mut().ok_or(PlayerRefusal::Gone)?;
-                write(&mut body.health.food);
-                Ok(())
-            }
-            FoodWrite::RecordAction if key != PlayerKey::CONSOLE => {
-                let conn = self
-                    .server
-                    .players
-                    .identity(key)
-                    .ok_or(PlayerRefusal::Gone)?
-                    .conn;
-                let written = self.as_player(lp, conn, |_, lp| {
-                    let body = lp.common.pl.player.as_mut()?;
-                    write(&mut body.health.food);
-                    Some(())
-                });
-                match written {
-                    Some(Some(())) => Ok(()),
-                    Some(None) => Err(PlayerRefusal::Gone),
-                    None => Err(PlayerRefusal::Stale),
-                }
-            }
-            FoodWrite::RecordAction | FoodWrite::SuspendedBody => {
-                let mut view = self.view_player_mut(lp, key)?;
-                let mut body = view.body_mut().ok_or(PlayerRefusal::Gone)?;
-                let motion = body.body.motion_mut().ok_or(PlayerRefusal::Gone)?;
-                write(&mut motion.health.food);
-                Ok(())
-            }
-        }
+        self.view_player_mut(lp, key)?.write_food(write)
     }
 }

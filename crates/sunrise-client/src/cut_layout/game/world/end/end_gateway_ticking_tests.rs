@@ -71,10 +71,13 @@ fn items_past_the_simulation_distance_enter_no_end_gateway() {
         // The player in chunk (0, 0); chunk (2, 0) is inside the simulation
         // distance, chunk (8, 0) loaded and in view but past it. In each, an item
         // lies in an End gateway block.
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(8.5, 65.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(8.5, 65.0, 8.5),
+            ));
         for (id, cx, x) in [(1, 2, 40), (2, 8, 136)] {
             lp.common
                 .lv
@@ -125,10 +128,13 @@ fn a_ticking_gateway_counts_its_age_in_its_block_entity() {
         game.build_registries();
         game.set_allow_commands(true);
         game.adopt_level_dim(lp, Dim::End).unwrap();
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(8.5, 65.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(8.5, 65.0, 8.5),
+            ));
         lp.common
             .lv
             .world

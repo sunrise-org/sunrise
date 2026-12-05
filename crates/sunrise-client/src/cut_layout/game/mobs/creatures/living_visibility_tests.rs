@@ -123,10 +123,13 @@ fn a_mod_names_the_guest_whose_visibility_it_is_asked() {
                 assert_eq!(*heard.lock().unwrap(), [Some(uuid), None]);
                 assert_eq!(uuid, 127, "guest 5's fixture UUID");
                 // The host player, first acting, then in place with no turn running.
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::ZERO,
+                    ));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 20, 123,
                 );

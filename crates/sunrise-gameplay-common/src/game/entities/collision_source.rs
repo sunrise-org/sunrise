@@ -65,7 +65,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) {
         let (rule, area) = match mover {
             Mover::Player => {
-                let Some(p) = &lp.common.pl.player else {
+                let Some(p) = lp.common.pl.player.as_ref() else {
                     return;
                 };
                 (

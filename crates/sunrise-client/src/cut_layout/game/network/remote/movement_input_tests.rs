@@ -43,7 +43,7 @@ pub(crate) fn reset_player(
     player.client_side = true;
     player.health.food.food = food;
     player.ground.on_ground = true;
-    lp.common.pl.player = Some(Box::new(player));
+    lp.common.pl.player.set_live(player);
     game.clear_device_keys();
     lp.common.pl.using = None;
     let remote = game.client.remote.as_mut().unwrap();

@@ -147,10 +147,10 @@ fn with_probe(
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let mark = mark.lock().unwrap().clone().expect("probe:mark registered");
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(40.0, 70.0, 40.0),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(40.0, 70.0, 40.0)));
                 bind_local_player(game, lp, 7, 7);
                 game.set_game_mode(lp, GameMode::Survival);
                 test(game, lp, &seen, &mark);

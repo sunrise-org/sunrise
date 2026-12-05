@@ -419,7 +419,10 @@ fn survival_player(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) {
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
     bind_local_player(game, lp, id, u128::from(id));
     game.set_game_mode(lp, GameMode::Survival);
 }
@@ -824,7 +827,7 @@ fn a_sweep_finishes_its_lethal_hit_before_the_next_hit() {
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
                 player.entity_id = 7;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(ItemStack::new("minecraft:iron_sword", 1));
                 let mut first = mob(game, 225031, "minecraft:pig");
@@ -2241,7 +2244,10 @@ fn a_dolphin_goal_move_posts_before_the_next_goal() {
                     boat.core.velocity.x = 0.2;
                     lp.common.pl.riding = Some(boat.core.id);
                     lp.common.lv.entities.boats.push(boat);
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, at));
                 }
 
                 let kind = if target {
@@ -2573,7 +2579,7 @@ fn player_pre_keeps_live_damage_when_resistance_does_not_record_a_reduction() {
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 225033;
             player.status.resistance = Some(4);
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             game.set_game_mode(lp, GameMode::Survival);
             assert!(game.hurt_player_from(
                 lp,
@@ -2628,7 +2634,7 @@ fn player_melee_hit_preserves_the_attackers_position_and_direct_entity() {
         game.with_turn(|game, lp| {
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 225020;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             game.set_game_mode(lp, GameMode::Survival);
             let mut zombie = mob(game, 42, "minecraft:zombie");
             zombie.core.position = Vec3::new(0.0, 0.0, -2.0);
@@ -2688,7 +2694,7 @@ fn arrow_hits_name_the_projectile_on_players_mobs_and_the_dragon() {
             game.with_turn(|game, lp| {
                 let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
                 player.entity_id = 7;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 game.set_game_mode(lp, GameMode::Survival);
                 lp.common
                     .lv
@@ -2955,7 +2961,7 @@ fn a_player_blast_names_its_direct_entity_and_centre() {
         game.with_turn(|game, lp| {
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 225020;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             game.set_game_mode(lp, GameMode::Survival);
             let kind = game
                 .res
@@ -3006,7 +3012,7 @@ fn a_player_blast_names_its_direct_entity_and_centre() {
 fn a_mob_blast_keeps_its_direct_entity_and_centre() {
     let heard = heard(|game| {
         game.with_turn(|game, lp| {
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
             let kind = game
                 .res
                 .mob_types()
@@ -3069,7 +3075,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
 
     let cloud = heard(|game| {
         game.with_turn(|game, lp| {
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             lp.common
                 .lv
@@ -3107,7 +3113,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
         game.with_turn(|game, lp| {
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 225020;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             game.set_game_mode(lp, GameMode::Survival);
             game.cloud_affect(
                 lp,
@@ -3146,7 +3152,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
 
     let splash = heard(|game| {
         game.with_turn(|game, lp| {
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             lp.common
                 .lv
@@ -3185,7 +3191,7 @@ fn lingering_and_splash_potions_name_themselves_as_the_direct_entity() {
         game.with_turn(|game, lp| {
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 225020;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             game.set_game_mode(lp, GameMode::Survival);
             let mut potion = ItemStack::new("minecraft:splash_potion", 1);
             potion.data_mut().potion = Some("minecraft:harming".into());
@@ -3234,7 +3240,7 @@ fn damage_by_a_non_mob_cause_keeps_the_causing_entity() {
         game.with_turn(|game, lp| {
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 225020;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             game.set_game_mode(lp, GameMode::Survival);
             let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = 44;
@@ -3274,7 +3280,7 @@ fn an_ownerless_wither_skull_has_no_causing_entity() {
         game.with_turn(|game, lp| {
             let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 225020;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             game.set_game_mode(lp, GameMode::Survival);
             // Mob 50 is absent, so `Projectile.getOwner` is none; the skull's own attack
             // still carries the id it was fired with.

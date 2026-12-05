@@ -855,7 +855,10 @@ pub(crate) mod tests {
                 ));
                 assert_eq!(read(game, lp, 14, health), (Some(200.0), Some(200.0)));
 
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 // The dragon owns its multipart IDs above 14; keep the fixture
                 // player outside that range and reserve it against later spawns.
                 game.server.next_entity = game.server.next_entity.max(100);

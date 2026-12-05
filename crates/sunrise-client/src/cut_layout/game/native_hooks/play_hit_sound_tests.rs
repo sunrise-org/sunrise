@@ -44,10 +44,10 @@ fn play_hit_sound_helper_and_eight_mining_ticks() {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(4.5, 62.0, 4.5),
-                    )));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 62.0, 4.5)));
                     lp.common.pl.player.as_mut().unwrap().ground.on_ground = true;
                     lp.common.pl.creative = false;
                     game.client.screen = Screen::Playing;

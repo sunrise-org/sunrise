@@ -60,10 +60,10 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&scratch).unwrap();
         game.with_turn(|game, lp| {
             game.server.session.install_fixture_root(scratch.clone());
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(10.5, 64.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 0.5)));
             let original = lp.common.pl.player.as_ref().unwrap().bounds();
             let net = NetConfig {
                 announce: false,

@@ -59,10 +59,13 @@ pub(crate) fn attach_offscreen_window(
         game.set_renderer(renderer);
     }
     game.client.title.0 = None;
-    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        sunrise_core::geometry::Vec3::ZERO,
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            sunrise_core::geometry::Vec3::ZERO,
+        ));
     game.client.focused = true;
     (event_loop, id)
 }
@@ -2281,7 +2284,7 @@ fn separate_input_pre_post_parity_and_receiving_screen() {
             send_mouse_button(game, lp, win_id, MouseButton::Left, false);
 
             // Rebound close skips Post; a rebound slot swap runs even when Post cancels.
-            let saved_player = lp.common.pl.player.take();
+            let saved_player = std::mem::take(&mut lp.common.pl.player);
             let _pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
             lp.common.pl.player = saved_player;
             game.client
@@ -4288,7 +4291,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             // 3) Programmatic press(id) on an Inventory widget must not leak skip_release into
             // a subsequent real slot click/release, and a physical bound widget press/release
             // consumes its own skip_release on release.
-            let saved_player = lp.common.pl.player.take();
+            let saved_player = std::mem::take(&mut lp.common.pl.player);
             let _inv_pipe = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
             lp.common.pl.player = saved_player;
             lp.common.pl.creative = false;

@@ -446,10 +446,13 @@ fn support_snapshot_reaches_both_anvils_and_enchant_without_dispatching_inside_t
             );
             assert!(sharpness_at_30(game, "minecraft:diamond_sword").is_empty());
             lp.common.pl.creative = false;
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::ZERO,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::ZERO,
+                ));
             game.build_registries();
             let sharpness = [(Arc::<str>::from(SHARPNESS), 1)];
             let check_anvils = |game: &mut sunrise_gameplay::game::ServerGame<'_>,

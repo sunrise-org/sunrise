@@ -52,10 +52,10 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player.set_live(PlayerMotion::new(
         game.motion,
         Vec3::new(0.5, 64.0, 0.5),
-    )));
+    ));
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command(lp, "tick freeze"));

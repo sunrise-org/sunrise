@@ -44,18 +44,18 @@ mod tests {
                 (min.y + max.y) / 2.0,
                 (min.z + max.z) / 2.0,
             );
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            lp.common.pl.player.set_live(PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.0, 64.0, 0.0),
-            )));
+            ));
             let eye = game.aim(lp).unwrap().0[1] - 64.0;
             // Yaw 0 looks along +z.
             (lp.common.pl.yaw, lp.common.pl.pitch) = (0.0, 0.0);
             let eyes_at = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, at: Vec3| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                lp.common.pl.player.set_live(PlayerMotion::new(
                     game.motion,
                     Vec3::new(at.x, at.y - eye, at.z),
-                )));
+                ));
             };
             let picked = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                 game.mob_hit(lp)

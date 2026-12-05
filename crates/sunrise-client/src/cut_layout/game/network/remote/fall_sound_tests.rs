@@ -29,10 +29,10 @@ fn a_loaded_client_falls_where_no_chunk_has_come() {
             game.with_here(|game, lp| {
                 let _server = logged_client(game, lp);
                 game.client.remote.as_mut().unwrap().loaded_sent = true;
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(1.5, 64.0, 1.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5)));
                 game.tick_remote(lp).unwrap();
                 let player = lp.common.pl.player.as_ref().unwrap();
                 assert_eq!(player.position.y, 64.0);

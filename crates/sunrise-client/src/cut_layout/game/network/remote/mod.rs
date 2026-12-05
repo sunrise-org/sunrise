@@ -572,7 +572,7 @@ pub(crate) mod tests {
             }
             game.sync_tick_chunks(lp);
             game.set_mode_id(lp, 0);
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
             lp.common.pl.selected = 0;
             let target = game
                 .pack
@@ -675,7 +675,7 @@ pub(crate) mod tests {
                 }
             }
             client.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
             lp.common.pl.selected = 0;
             let target = client
                 .pack
@@ -774,10 +774,10 @@ pub(crate) mod tests {
         .unwrap();
         game.with_here(|game, lp| {
             game.init_remote_for_replay(lp).unwrap();
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(0.5, 64.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             let me = game.client.remote.as_ref().unwrap().entity_id;
             let speed = game.remote_effect_network_id("speed").unwrap();
             let attribute = {

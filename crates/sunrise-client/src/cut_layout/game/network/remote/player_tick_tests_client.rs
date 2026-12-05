@@ -19,10 +19,13 @@ fn client_player_ticks_on_the_death_screen_too() {
                 remote.logged_in = true;
                 remote.profile = 456;
                 remote.entity_id = 42;
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::ZERO,
+                    ));
                 game.client
                     .remote
                     .as_mut()

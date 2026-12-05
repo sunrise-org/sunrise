@@ -101,7 +101,7 @@ mod attachment_membership_tests {
             assert_membership(game, lp, id);
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 880;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             game.bind_local_player_residency(lp);
             let player_id = lp.common.pl.player.as_ref().unwrap().entity_id as u32;
             assert_membership(game, lp, player_id);

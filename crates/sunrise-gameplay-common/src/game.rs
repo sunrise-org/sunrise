@@ -1690,7 +1690,8 @@ pub struct CommonGame<'a> {
 }
 /// The state of the acting player: what a player's turn exchanges as a whole.
 pub struct CommonPlayer {
-    pub player: Option<Box<PlayerMotion>>,
+    /// The record's one body state: its K4 body inline when live, else the values it holds.
+    pub player: sunrise_sim::lan::BodyState,
     pub spawn: Option<Vec3>,
     pub eye: f32,
     pub yaw: f32,
@@ -3829,7 +3830,9 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             border,
         ));
         let pl = Box::new(CommonPlayer {
-            player: None,
+            player: sunrise_sim::lan::BodyState::Bodyless(sunrise_sim::lan::Bodyless::at([
+                0.0, 0.0, 0.0,
+            ])),
             spawn: None,
             eye: 1.62,
             yaw,

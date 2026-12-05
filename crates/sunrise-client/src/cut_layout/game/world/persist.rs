@@ -539,10 +539,10 @@ mod item_display_saved_transform_tests {
                     .add_empty_chunk(ChunkPos::new(x, z))
                     .unwrap();
             }
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(2.5, 200.0, 2.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
             lp.common.pl.creative = true;
             assert!(game.run_command(lp, "fill 0 199 0 31 199 31 stone"));
             assert!(game.run_command(
@@ -853,10 +853,10 @@ mod baby_modifier_mutation_tests {
                     .unwrap();
                 assert!(game.run_command(lp, "forceload add 0 0"));
                 assert!(game.run_command(lp, "difficulty normal"));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(2.5, 200.0, 2.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
             });
@@ -1164,10 +1164,10 @@ mod attribute_instance_save_tests {
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
                 assert!(game.run_command(lp, "forceload add 0 0"));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(2.5, 200.0, 2.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
             });
@@ -1385,10 +1385,10 @@ mod mob_inventory_merge_tests {
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
                 assert!(game.run_command(lp, "forceload add 0 0"));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(2.5, 200.0, 2.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
             });
@@ -1688,10 +1688,10 @@ mod invalid_passenger_tests {
                     .add_empty_chunk(ChunkPos::new(0, 0))
                     .unwrap();
                 assert!(game.run_command(lp, "forceload add 0 0"));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(2.5, 200.0, 2.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
                 game.level_data.game_time
@@ -1904,10 +1904,10 @@ mod h262_enderman_absolute_anger_tests {
             );
             assert!(game.run_command(lp, "difficulty normal"));
             assert!(game.run_command(lp, "forceload add 0 0"));
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(2.5, 200.0, 2.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
             lp.common.pl.creative = true;
             assert!(game.run_command(lp, "fill 0 199 0 31 199 31 stone"));
             assert!(game.run_command(
@@ -2200,10 +2200,10 @@ mod sulfur_body_attribute_tests {
             assert!(game.run_command(lp, "forceload add 0 0"));
             assert!(game.run_command(lp, "difficulty normal"));
             assert!(game.run_command(lp, "scoreboard objectives add h192 dummy"));
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(2.5, 200.0, 2.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
             lp.common.pl.creative = true;
             lp.common.load_ticking_neighbourhood(0, 0);
         });
@@ -2529,10 +2529,10 @@ mod summoned_knot_tests {
                     .add_empty_chunk(ChunkPos::new(x, z))
                     .unwrap();
             }
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(2.5, 200.0, 2.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
             lp.common.pl.creative = true;
             assert!(game.run_command(lp, "fill 0 199 0 31 199 31 stone"));
             assert!(game.run_command(
@@ -3019,10 +3019,10 @@ mod mob_hurt_cooldown_tests {
                     .unwrap();
                 assert!(game.run_command(lp, "forceload add 0 0"));
                 assert!(game.run_command(lp, "difficulty normal"));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(2.5, 200.0, 2.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
             });
@@ -3368,10 +3368,10 @@ mod trader_llama_discard_tests {
             lp.common.load_ticking_neighbourhood(0, 0);
             assert!(game.run_command(lp, "forceload add 0 0"));
             assert!(game.run_command(lp, "difficulty normal"));
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(2.5, 200.0, 2.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
             lp.common.pl.creative = true;
         });
         test(&mut game);

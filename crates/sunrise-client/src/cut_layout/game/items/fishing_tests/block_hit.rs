@@ -62,10 +62,10 @@ fn game<'a>(
         for command in ["forceload add 0 0", "fill 0 63 0 15 63 15 stone"] {
             assert!(game.run_command(lp, command), "{command}");
         }
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 8.5)));
         lp.common.pl.selected = 0;
         game.set_mode_id(lp, 0);
         lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:fishing_rod", 1));

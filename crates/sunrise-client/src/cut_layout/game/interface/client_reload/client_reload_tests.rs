@@ -1633,7 +1633,10 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
     }
     with_client_game(|game| {
         game.with_here(|game, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             lp.common.pl.player.as_mut().unwrap().entity_id = 7;
             lp.common.pl.inventory[lp.common.pl.selected] =
                 Some(ItemStack::new("minecraft:stick", 1));

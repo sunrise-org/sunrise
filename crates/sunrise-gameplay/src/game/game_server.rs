@@ -678,7 +678,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.block_ticks = Ticks::new(self.common.level.seed as i32);
         lp.lv.tick_chunks.clear();
         self.clear_entities(lp);
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
         lp.common.pl.sleeping = None;
         lp.common.pl.sleep_timer = 0;
         self.server.player_beds.clear();
@@ -1437,7 +1437,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|g| (g.ticket_chunk(), g.spectator()))
                     .collect()
             });
-        if let Some(p) = &lp.common.pl.player {
+        if let Some(p) = lp.common.pl.player.as_ref() {
             players.push((
                 (
                     (p.position.x.floor() as i32) >> 4,
@@ -1536,8 +1536,7 @@ impl crate::game::ServerGame<'_> {
     /// Projects live Fire as the low 16 bits in a signed short, as in `Entity.saveWithoutId`.
     pub fn sync_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.sync_world_level_data(lp);
-        let view =
-            sunrise_sim::lan::BodyRef::new(lp.common.pl.player.as_deref(), lp.pl.bodyless.as_ref());
+        let view = sunrise_sim::lan::BodyRef::new(&lp.common.pl.player);
         self.common.level.player_impulse_grace = view.impulse_grace();
         self.common.level.player_fall_particles = view.fall_particles();
         // A server has no player of its own; the entry of `guest_turn` puts one in
@@ -1589,9 +1588,9 @@ impl crate::game::ServerGame<'_> {
                 map.insert("RootVehicle".into(), tag);
             }
         }
-        if let Some(p) = &lp.common.pl.player {
+        if let Some(p) = lp.common.pl.player.as_ref() {
             // A pending Bodyless is what the body becomes at settle, so the save reads it.
-            let view = sunrise_sim::lan::BodyRef::new(Some(&**p), lp.pl.bodyless.as_ref());
+            let view = sunrise_sim::lan::BodyRef::new(&lp.common.pl.player);
             level.position = Some(view.position());
             level.health = view.health();
             level.absorption = p.health.absorption();
@@ -3207,10 +3206,10 @@ mod tests {
             game.with_turn(|game, lp| {
                 // Populate every input list, including signed-zero coordinates, projectiles, hooks, bolts, and guests.
                 let pos = Vec3::new(1.5, 64.0, -0.0);
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    pos,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, pos));
                 lp.common.pl.container = Some((4, 64, 4));
                 lp.common
                     .lv
@@ -3501,7 +3500,10 @@ mod player_fire_tests {
     fn player_fire_vanilla_owner_save_and_command_keep_the_low_short() {
         with_fire_test_game(|game, lp| {
             let at = Vec3::new(8.5, 200.0, 8.5);
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, at));
             bind_local_player(game, lp, 1, 1);
             for (ticks, expected) in FIRE_CASES {
                 lp.common
@@ -3549,7 +3551,10 @@ mod player_fire_tests {
     ) {
         with_fire_test_game(|game, lp| {
             let at = Vec3::new(8.5, 200.0, 8.5);
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, at));
             let forged = game.server.players.forged_actor();
             forged.conn = Some(2);
             forged.entity = Some(2);
@@ -3557,7 +3562,7 @@ mod player_fire_tests {
             forged.uuid = Some(2);
             bind_acting_guest(game, lp);
             *game.server.players.forged_actor() = Default::default();
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
 
             let (tx, rx) = std::sync::mpsc::channel();
             let host = game.server.lan.as_mut().unwrap();

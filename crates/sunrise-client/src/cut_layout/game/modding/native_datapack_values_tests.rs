@@ -634,7 +634,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 lp.common.lv.entities.armor_stands.push(marker);
                 assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [12, 65, 12]), Ok(true));
                 // LAN guest blocks building even when self.player is None (dedicated server).
-                let saved_player = lp.common.pl.player.take();
+                let saved_player = std::mem::take(&mut lp.common.pl.player);
                 let key = game
                     .server
                     .lan

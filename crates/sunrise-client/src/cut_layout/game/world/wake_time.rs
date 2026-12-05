@@ -57,7 +57,7 @@ pub(crate) mod tests {
         }
         crate::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = None;
+                lp.common.pl.player.clear();
                 let keys: Vec<_> = game
                     .server
                     .lan

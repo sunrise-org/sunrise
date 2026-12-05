@@ -2994,7 +2994,7 @@ fn policy_routes_match_production_predicates_across_subtypes_and_states() {
     });
     with_resident_game(|game, lp| {
         game.common.options.dedicated = Some(Vec::new());
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
         game.common.resident_entities.local_player.retire();
         start_test_lan_host(game, lp);
         let guest_id = game.take_entity_id();

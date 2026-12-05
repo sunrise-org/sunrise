@@ -7,10 +7,13 @@ mod tests {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
                 game.client.title.0 = None;
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::ZERO,
+                    ));
                 game.client
                     .mod_keys
                     .bind([sunrise_client::keymapping::ModBinding {

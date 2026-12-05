@@ -10,7 +10,10 @@ pub(crate) mod teleport_player_tests {
     fn command_moves_velocity_per_axis_and_keeps_fall_distance() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 1, 99,
                 );

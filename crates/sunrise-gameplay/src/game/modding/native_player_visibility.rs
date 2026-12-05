@@ -1,7 +1,6 @@
 //! Whether one player's client is shown another, by the rules the entity tracker follows, and a
 //! block-change acknowledgement and a block shown to one player.
 use mod_api::{PlayerRef, PlayerWorldRefusal as Refusal};
-use sunrise_gameplay_common::game::native_server::PlayerRead;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::{
     PlayerBodies as _, PlayerRecords as _, guest::Guest, player_shown::player_shown,
@@ -40,14 +39,18 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(Refusal::Client);
         }
-        let conn = match self.player_handle_read(lp, player).ok_or(Refusal::Stale)? {
-            PlayerRead::Acting { .. } => self
-                .server
+        let view = self.player_handle_view(lp, player).ok_or(Refusal::Stale)?;
+        let conn = if self.player_in_turn(view.key()) {
+            self.server
                 .players
                 .actor_conn()
-                .ok_or(Refusal::NoConnection)?,
-            PlayerRead::Guest(g) if !g.is_fake() => g.conn,
-            PlayerRead::Guest(_) => return Err(Refusal::NoConnection),
+                .ok_or(Refusal::NoConnection)?
+        } else {
+            let guest = self.player_key_row(view.key()).ok_or(Refusal::Stale)?;
+            if guest.is_fake() {
+                return Err(Refusal::NoConnection);
+            }
+            guest.conn
         };
         let guest = self.server.lan.as_ref().and_then(|lan| lan.hub.guest(conn));
         match guest {

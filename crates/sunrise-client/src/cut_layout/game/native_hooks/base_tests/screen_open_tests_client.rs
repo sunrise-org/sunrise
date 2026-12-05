@@ -427,7 +427,7 @@ fn replacing_a_title_screen_opens_the_mods_screen_over_the_title() {
     run(|game, log, answer| {
         game.with_here(|game, lp| {
             let saves = std::env::temp_dir().join("sunrise-title-gate-test-no-saves");
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
             game.client.title.0 = Some(game.new_title(saves));
             game.settle_title_mode(lp);
             let back = [

@@ -123,10 +123,13 @@ pub(crate) fn setup_game<'a>(
         ] {
             let _ = game.run_command(lp, command);
         }
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 4.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(0.5, 64.0, 4.5),
+            ));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 7, 7);
         game.server.next_entity = game.server.next_entity.max(100);
     });

@@ -20,10 +20,10 @@ pub(crate) mod tests {
             || {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
-                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                            game.motion,
-                            Vec3::new(0.5, 65.0, 0.5),
-                        )));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5)));
                         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                             game, lp, 20, 123,
                         );
@@ -103,10 +103,10 @@ pub(crate) mod tests {
             || {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
-                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                            game.motion,
-                            Vec3::new(0.5, 65.0, 0.5),
-                        )));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5)));
                         let knot = game.tie_knot(lp, [0, 65, 2]);
                         let far_knot = game.tie_knot(lp, [0, 65, 10]);
                         let Some(Target::Other(explicit_knot)) = game

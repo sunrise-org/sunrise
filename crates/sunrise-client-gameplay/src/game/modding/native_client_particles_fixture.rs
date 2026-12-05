@@ -54,15 +54,15 @@ impl ClientGame<'_> {
         let at = [0.0, 100.0, 0.0];
         let smoke = ParticleOptions::simple(ParticleType::Smoke);
         self.client.particles.0.requested = Some(Vec::new());
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
         assert!(
             !add(lp, self, &smoke, at, [0.0; 3]),
             "menu has no client level"
         );
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player.set_live(PlayerMotion::new(
             self.common.motion,
             Vec3::new(0.0, 100.0, 0.0),
-        )));
+        ));
         let encoded = [f64::from(0xff12ab), 7.0, -2.0];
         let mut custom = ParticleOptions::named("fixture:encoded");
         custom.color = [0.1, 0.2, 0.3, 0.4];
@@ -391,10 +391,10 @@ mod tests {
                         let at = [5.5, 101.0, 4.5];
                         let velocity = [f64::from(0xff12ab), 7.0, -2.0];
                         let options = ty.options(257);
-                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                        lp.common.pl.player.set_live(PlayerMotion::new(
                             game.motion,
                             Vec3::new(at[0], at[1], at[2]),
-                        )));
+                        ));
                         game.client.particles.0.camera = at;
                         let host: &mut dyn ClientHost = &mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp };
                         assert!(host.add_particle(&options, at, velocity));

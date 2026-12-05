@@ -16,7 +16,7 @@ pub use sunrise_sim::lan::PlayerKey;
 use sunrise_sim::lan::player_record::PlayerRecordMint;
 use sunrise_sim::lan::playerdata::ints_uuid;
 use sunrise_sim::lan::{
-    ActorIdentity, BodyCell, BodyParts, BodyPartsRef, BodyRef, Bodyless, ENDER_SLOTS, GuestLink,
+    ActorIdentity, BodyCell, BodyParts, BodyPartsRef, BodyRef, ENDER_SLOTS, GuestLink,
     INVENTORY_SLOTS, ItemsMut, ItemsRef, ModeParts, ModePartsRef, PlayerBodies, PlayerParts,
     PlayerPartsRef, PlayerProgress, PlayerRecords, PlayerSlab, ProgressParts, ProgressPartsRef,
     SlabFull,
@@ -35,7 +35,6 @@ impl PlayerRecord {
         let mut record = Self::default();
         record.common.inventory.resize(INVENTORY_SLOTS, None);
         record.server.ender_items.resize(ENDER_SLOTS, None);
-        record.server.bodyless = Some(Bodyless::at([0.0; 3]));
         record.server.food_heard = (20, 5.0);
         record
     }
@@ -202,11 +201,7 @@ pub fn turn_all<'a>(
         ender: &mut server.ender_items,
     };
     let body = BodyParts {
-        body: BodyCell::new(
-            &mut common.player,
-            &mut server.bodyless,
-            &mut server.food_heard,
-        ),
+        body: BodyCell::new(&mut common.player, &mut server.food_heard),
         yaw: &mut common.yaw,
         pitch: &mut common.pitch,
         vehicle: &mut common.riding,
@@ -264,11 +259,7 @@ pub fn turn_body_parts<'a>(
     server: &'a mut ServerPlayer,
 ) -> BodyParts<'a> {
     BodyParts {
-        body: BodyCell::new(
-            &mut common.player,
-            &mut server.bodyless,
-            &mut server.food_heard,
-        ),
+        body: BodyCell::new(&mut common.player, &mut server.food_heard),
         yaw: &mut common.yaw,
         pitch: &mut common.pitch,
         vehicle: &mut common.riding,
@@ -281,7 +272,7 @@ pub fn turn_body_parts<'a>(
 
 pub fn turn_body_view<'a>(common: &'a CommonPlayer, server: &'a ServerPlayer) -> BodyPartsRef<'a> {
     BodyPartsRef {
-        body: BodyRef::new(common.player.as_deref(), server.bodyless.as_ref()),
+        body: BodyRef::new(&common.player),
         yaw: common.yaw,
         pitch: common.pitch,
         vehicle: common.riding,
@@ -312,11 +303,7 @@ pub fn turn_both<'a>(
         ender: &mut server.ender_items,
     };
     let body = BodyParts {
-        body: BodyCell::new(
-            &mut common.player,
-            &mut server.bodyless,
-            &mut server.food_heard,
-        ),
+        body: BodyCell::new(&mut common.player, &mut server.food_heard),
         yaw: &mut common.yaw,
         pitch: &mut common.pitch,
         vehicle: &mut common.riding,
@@ -2192,6 +2179,11 @@ impl<'a> ServerPlayersRef<'a> {
             Some((actor, _, server)) if *actor == key => Some(&server.menus),
             _ => self.players.get(key).map(|record| &record.server.menus),
         }
+    }
+
+    /// The identity the record was allocated with.
+    pub(in crate::game) fn identity(&self, key: PlayerKey) -> Option<&ActorIdentity> {
+        self.players.identity(key)
     }
 
     /// The record's respawn point: the acting player's from the turn boxes.

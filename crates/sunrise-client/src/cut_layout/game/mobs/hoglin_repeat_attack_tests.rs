@@ -692,10 +692,10 @@ fn place_player(
     } else {
         game.server.next_entity += 1;
         let id = game.server.next_entity;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(x, 100.0, z),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(x, 100.0, z)));
         super::native_entity_refs::tests::bind_local_player(game, lp, id, 1);
     }
 }

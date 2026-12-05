@@ -58,10 +58,10 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player.set_live(PlayerMotion::new(
             game.motion,
             Vec3::new(8.5, 200.0, 8.5),
-        )));
+        ));
         game.build_registries();
         game.set_allow_commands(true);
         game.set_mode_id(lp, 1);
@@ -111,7 +111,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             &mut failures,
         );
         // Without a body, the old file is retained until a real body supplies a snapshot.
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
         game.sync_level(lp);
         check(
             &game.level.player_tag(&Default::default()),
@@ -120,10 +120,10 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
             "no body raw retention",
             &mut failures,
         );
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player.set_live(PlayerMotion::new(
             game.motion,
             Vec3::new(8.5, 200.0, 8.5),
-        )));
+        ));
         assert_eq!(lp.common.pl.player.as_ref().unwrap().impulse.reset_grace_time, 0);
         assert!(
             !lp.common.pl

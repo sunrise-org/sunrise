@@ -126,10 +126,10 @@ fn scene(
 ) {
     game.build_registries();
     game.set_allow_commands(true);
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(8.5, 64.0, 8.5),
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
 }
 
 const GHAST: &str = "0000ca3e-0000-0000-0000-000000000007";

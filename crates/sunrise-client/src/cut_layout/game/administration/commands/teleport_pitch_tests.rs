@@ -166,7 +166,10 @@ fn teleport_to_the_current_position_marks_the_player_for_sync() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             let at = Vec3::new(0.5, 64.0, 0.5);
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, at));
 
             game.teleport_to_in_level(
                 lp,

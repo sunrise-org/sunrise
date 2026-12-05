@@ -3155,9 +3155,6 @@ impl crate::game::ServerGame<'_> {
                 body.body.install(|_| {
                     let mut made = sunrise_sim::motion::PlayerMotion::new(motion, position);
                     made.entity_id = entity_id;
-                    made.random = sunrise_core::random::EntityRandom::own(
-                        sunrise_sim::mobs::entity_random(entity_id as u32, position),
-                    );
                     Box::new(made)
                 });
             })

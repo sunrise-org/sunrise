@@ -61,7 +61,10 @@ fn serving(
     at: Vec3,
 ) {
     game.options.dedicated = Some(Vec::new());
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, at));
     bind_local_player(game, lp, PLAYER, u128::from(PLAYER));
     lp.common.pl.creative = false;
 }

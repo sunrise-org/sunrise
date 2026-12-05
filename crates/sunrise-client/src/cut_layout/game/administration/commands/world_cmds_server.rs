@@ -23,7 +23,7 @@ pub(crate) mod allay_owner_damage_tests {
                 let other = [10, 20, 30, 40];
                 let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                 player.entity_id = 7;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 game.level.player_uuid = Some(actual);
                 assert_eq!(game.attack_of(lp, 7).player_uuid, Some(actual));
                 game.server.players.forged_actor().conn = Some(12);
@@ -302,10 +302,10 @@ pub(crate) mod vehicle_damage_command_tests {
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(4.5, 100.0, 4.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 4.5)));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 1, 99,
                 );
@@ -456,10 +456,10 @@ pub(crate) mod vehicle_damage_command_tests {
         use sunrise_sim::motion::PlayerMotion;
         with_game(|game| {
             game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            lp.common.pl.player.set_live(PlayerMotion::new(
                 game.motion,
                 Vec3::new(4.5, 200.0, 4.5),
-            )));
+            ));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 99);
             assert!(
                 game.run_command(lp, "summon pig 6.5 200 4.5 {UUID:[I;82,0,0,1],NoAI:1b,NoGravity:1b}")

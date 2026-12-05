@@ -13,7 +13,7 @@ impl crate::game::ServerGame<'_> {
             .pl
             .player
             .as_ref()
-            .is_some_and(|p| sunrise_sim::motion::PlayerMotion::is_on_fire(p));
+            .is_some_and(sunrise_sim::motion::PlayerMotion::is_on_fire);
         entity.vehicle = lp
             .common
             .pl

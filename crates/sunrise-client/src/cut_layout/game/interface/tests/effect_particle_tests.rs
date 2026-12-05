@@ -136,10 +136,10 @@ fn an_oozing_player_swirls_slime_ball_crumbs() {
                 .pl
                 .potion_effects
                 .add(EffectInstance::new(oozing, 400, 0));
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                g.motion,
-                Vec3::new(0.5, 64.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(g.motion, Vec3::new(0.5, 64.0, 0.5)));
             // `ParticleEngine.add` records what the level is asked for instead of
             // drawing it, so the swirls are read exactly.
             g.client.particles.0.requested = Some(Vec::new());

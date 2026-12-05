@@ -392,10 +392,13 @@ fn setup_common_with<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     };
     let id = game.pack.assets.registry.resolve(&state).unwrap();
     lp.common.lv.world.set(0, 64, 0, id).unwrap();
-    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        sunrise_core::geometry::Vec3::ZERO,
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            sunrise_core::geometry::Vec3::ZERO,
+        ));
     lp.common.pl.creative = false;
     lp.common.pl.selected = 0;
     game.hand = Hand::Main;

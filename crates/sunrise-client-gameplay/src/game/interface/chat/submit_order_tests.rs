@@ -38,10 +38,13 @@ fn enter_handles_the_line_before_the_chat_screen_closes() {
                 let remote = game.client.remote.as_mut().unwrap();
                 remote.joined = true;
                 remote.has_logical_player = true;
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::ZERO,
+                    ));
                 game.client.screen = Screen::Playing;
                 game.open_chat_method(lp, "");
                 assert!(game.client.screen == Screen::Chat);

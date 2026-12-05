@@ -19,7 +19,7 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
         || {
             observed(false, false, |game, seen| {
                 game.with_turn(|game, lp| {
-                    lp.common.pl.player = None;
+                    lp.common.pl.player.clear();
                     sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
                     game.server.next_entity = 100;
                     let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
@@ -74,10 +74,10 @@ pub(crate) fn player(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(4.5, 80.0, 4.5),
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 80.0, 4.5)));
     bind_local_player(game, lp, 11, 123);
     game.set_mode_id(lp, 0);
     game.server.next_entity = 100;

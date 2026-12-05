@@ -59,8 +59,10 @@ mod tests {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
                     let _server = logged_client(game, lp);
-                    lp.common.pl.player =
-                        Some(Box::new(PlayerMotion::new(game.common.motion, Vec3::ZERO)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.common.motion, Vec3::ZERO));
                     let local = game.local_player().unwrap();
                     let other = mod_api::__private::game::player_ref(
                         mod_api::EntityRef::new(local.entity().epoch(), 99),

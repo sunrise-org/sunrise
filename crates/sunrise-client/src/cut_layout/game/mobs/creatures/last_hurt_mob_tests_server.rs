@@ -53,10 +53,10 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             assert!(game.entity_ticking_area(lp)(1, 0));
             game.level_data.game_time = 6000;
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(0.5, 80.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 80.0, 0.5)));
             bind_local_player(game, lp, PLAYER, 123);
             lp.common.pl.player.as_mut().unwrap().health.tick_count = PLAYER_AGE;
             add_mob(game, lp, PIG, "minecraft:pig", 4.0);

@@ -402,7 +402,10 @@ fn a_server_side_turning_shove_never_moves_the_local_player() {
                     let holder = holder(game, lp, 4.5);
                     let from = Vec3::new(5.2, 70.0, 4.5);
                     let velocity = Vec3::new(-0.4, 0.0, 0.25);
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, from)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, from));
                     lp.common.pl.player.as_mut().unwrap().velocity = velocity;
                     turn(game, lp, holder, 90.0);
                     assert_eq!(lp.common.pl.player.as_ref().unwrap().position, from);
@@ -428,7 +431,7 @@ fn a_client_side_turning_shove_moves_the_local_player() {
                     player.entity_id = PLAYER as i32;
                     player.client_side = true;
                     player.velocity = Vec3::new(-0.4, 0.0, 0.25);
-                    lp.common.pl.player = Some(Box::new(player));
+                    lp.common.pl.player.set_live(player);
                     let source = 80;
                     game.spawn_entity(lp, source, "minecraft:pig", [4.5, PIG_Y, 4.5], [0.0; 3]);
                     let remote = game.client.remote.as_mut().unwrap();
@@ -526,7 +529,7 @@ fn a_vanilla_piston_shove_leaves_the_players_velocity_alone() {
                     lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(5.5, 200.0, 5.5));
                     player.velocity = Vec3::new(-0.4, -0.2, 0.1);
-                    lp.common.pl.player = Some(Box::new(player));
+                    lp.common.pl.player.set_live(player);
                     let pos = BlockPos::new(5, 200, 5);
                     let piston = MovingPiston {
                         moved_state: stone,
@@ -585,7 +588,7 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
                         let mut player = PlayerMotion::new(game.motion, from);
                         player.entity_id = PLAYER as i32;
                         player.client_side = true;
-                        lp.common.pl.player = Some(Box::new(player));
+                        lp.common.pl.player.set_live(player);
                         let source = 80;
                         game.spawn_entity(lp, source, "minecraft:pig", [4.0, PIG_Y, 4.5], [0.0; 3]);
                         let remote = game.client.remote.as_mut().unwrap();
@@ -644,7 +647,10 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
                 game.with_turn(|game, lp| {
                     empty_chunk(&mut lp.common.lv.world);
                     holder(game, lp, 4.75);
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, from)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, from));
                     game.server.players.forged_actor().conn = Some(CONN);
                     game.server.players.forged_actor().entity = Some(PLAYER);
                     game.server.players.forged_actor().uuid = Some(11);

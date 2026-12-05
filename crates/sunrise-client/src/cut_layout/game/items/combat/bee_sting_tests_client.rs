@@ -120,10 +120,10 @@ fn a_refused_sting_leaves_the_bee_alone() {
         lp.common.lv.entities.mobs.clear();
         game.start_audio_capture();
         lp.common.pl.creative = true;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         lp.common.pl.player.as_mut().unwrap().invulnerable = true;
         let bee = spawn(game, lp, 43, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));
         sting(game, lp, bee, Who::Player);
@@ -141,10 +141,10 @@ fn a_refused_sting_leaves_the_bee_alone() {
         lp.common.lv.entities.mobs.clear();
         game.start_audio_capture();
         lp.common.pl.creative = false;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         lp.common.pl.yaw = 0.0;
         lp.common.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
         // `BlocksAttacks.blockDelayTicks` of the shield: 0.25s.

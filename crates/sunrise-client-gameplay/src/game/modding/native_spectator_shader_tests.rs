@@ -80,7 +80,10 @@ fn a_mods_entity_type_puts_its_chain_on_while_spectated() {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let _server = logged_client(game, lp);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
 
                 add_entity(game, lp, 31, "minecraft:cow");
                 game.remote_set_camera(lp, 31);

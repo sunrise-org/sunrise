@@ -5,7 +5,6 @@
 //! handle or a player who isn't online here.
 use crate::game::ServerGame;
 use mod_api::{BlockFace, GameMode, PlayerRef};
-use sunrise_gameplay_common::game::native_server::PlayerRead;
 use sunrise_gameplay_common::game::native_world_read_common::block_face_direction;
 use sunrise_items::items::ItemStack;
 
@@ -19,27 +18,15 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<u8> {
-        Some(match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Guest(g)) => g.mode.permission,
-            // The command being executed keeps its source snapshot in `ui.registries`.
-            // A live handle instead sees the same permission as the outgoing tree.
-            Some(PlayerRead::Acting { .. }) => match self.server.players.actor_conn() {
-                Some(_) => lp.pl.permission,
-                None if self.common.allow_commands() => 4,
-                None => 0,
-            },
-            None => {
-                let key = self
-                    .player_handle_key(lp, player)
-                    .or_else(|| self.online_player_record(lp, player).map(|g| g.player))?;
-                let players = crate::game::server_side::players::ServerPlayersRef::new(
-                    &self.server.players,
-                    &lp.common.pl,
-                    &lp.pl,
-                );
-                sunrise_sim::lan::PlayerRecords::mode_view(&players, key)?.permission
-            }
-        })
+        let key = self
+            .player_handle_key(lp, player)
+            .or_else(|| self.online_player_record(lp, player).map(|g| g.player))?;
+        // The command being executed keeps its source snapshot in `ui.registries`.
+        // A live handle instead sees the same permission as the outgoing tree.
+        if self.player_in_turn(key) && self.server.players.actor_conn().is_none() {
+            return Some(if self.common.allow_commands() { 4 } else { 0 });
+        }
+        Some(self.view_player(lp, key).ok()?.mode().permission)
     }
     /// `Player.hasInfiniteMaterials`: the `instabuild` ability, which
     /// creative mode gives.
@@ -48,7 +35,12 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<bool> {
-        Some(self.player_handle_read(lp, player)?.instabuild())
+        Some(
+            self.player_handle_view(lp, player)?
+                .mode()
+                .abilities
+                .instabuild,
+        )
     }
     /// `Player.canUseGameMasterBlocks`: `abilities.instabuild` and a permission
     /// level of at least 2, as command blocks, structure blocks and jigsaws ask.
@@ -57,7 +49,11 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<bool> {
-        let instabuild = self.player_handle_read(lp, player)?.instabuild();
+        let instabuild = self
+            .player_handle_view(lp, player)?
+            .mode()
+            .abilities
+            .instabuild;
         Some(instabuild && self.player_permission_level(lp, player)? >= 2)
     }
     /// `ServerPlayerGameMode.getPreviousGameModeForPlayer`: the mode the
@@ -69,11 +65,7 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<Option<GameMode>> {
-        Some(match self.player_handle_read(lp, player)? {
-            // The acting player's own: a guest's turn swaps theirs in.
-            PlayerRead::Acting { .. } => lp.common.pl.previous_mode,
-            PlayerRead::Guest(guest) => guest.mode.previous_mode,
-        })
+        Some(self.player_handle_view(lp, player)?.mode().previous_mode)
     }
     /// `Player.mayUseItemAt(pos, face, stack)`: the game's own check for an
     /// item used on a block (`Game::may_use_item_at`), with the player's
@@ -88,8 +80,11 @@ impl ServerGame<'_> {
         face: BlockFace,
         stack: &ItemStack,
     ) -> Option<bool> {
-        if let PlayerRead::Guest(guest) = self.player_handle_read(lp, player)?
-            && guest.dimension != lp.common.lv.dim().id()
+        let key = self.player_handle_view(lp, player)?.key();
+        if !self.player_in_turn(key)
+            && self
+                .player_key_row(key)
+                .is_some_and(|guest| guest.dimension != lp.common.lv.dim().id())
         {
             return None;
         }
@@ -105,8 +100,8 @@ impl ServerGame<'_> {
         player: PlayerRef,
         other: PlayerRef,
     ) -> Option<bool> {
-        self.player_handle_read(lp, player)?;
-        self.player_handle_read(lp, other)?;
+        self.player_handle_view(lp, player)?;
+        self.player_handle_view(lp, other)?;
         let attacker =
             self.native_target_team(lp, self.native_entity_target(lp, player.entity())?)?;
         let victim = self.native_target_team(lp, self.native_entity_target(lp, other.entity())?)?;

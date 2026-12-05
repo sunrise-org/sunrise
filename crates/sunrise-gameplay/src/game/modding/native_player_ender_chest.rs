@@ -7,7 +7,6 @@ use mod_api::{InventoryView, OpenMenuError, PlayerDataRefusal, PlayerRef};
 use sunrise_core::nbt::Tag;
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::api_values::{project_stack, stack_read_metadata};
-use sunrise_gameplay_common::game::native_server::PlayerRead;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::lan::{PlayerRecords, data::component_nbt, menu::Slots};
 
@@ -25,10 +24,8 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return None;
         }
-        let items: &[Option<ItemStack>] = match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => &lp.pl.ender_items,
-            PlayerRead::Guest(g) => g.player.ender,
-        };
+        let view = self.player_handle_view(lp, player)?;
+        let items: &[Option<ItemStack>] = &view.server().ender_items;
         let stack_at = |slot| items.get(slot as usize)?.as_ref();
         read(InventoryView::new(
             0..SLOTS as u32,

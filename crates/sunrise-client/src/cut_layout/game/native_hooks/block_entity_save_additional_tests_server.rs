@@ -57,10 +57,10 @@ pub(crate) mod tests {
                             .block_ticks
                             .add_empty_chunk(ChunkPos::new(0, 0))
                             .unwrap();
-                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                            game.motion,
-                            Vec3::new(4.5, 64.0, 4.5),
-                        )));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
                         game.server.players.forged_actor().uuid = Some(123);
                         game.server.players.forged_actor().entity = Some(20);
                         lp.pl.permission = 0;

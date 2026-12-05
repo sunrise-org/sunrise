@@ -62,10 +62,10 @@ fn player_and_dispenser_apply_only_the_context_seen_by_the_veto() {
                                 lp.common.lv.world.set(x, 65, z, glass).unwrap();
                             }
                         }
-                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                            game.motion,
-                            Vec3::new(12.5, 64.0, 12.5),
-                        )));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
                         bind_local_player(game, lp, 20, 123);
                         game.server.players.forged_actor().name = Some("Placer".into());
                         lp.pl.permission = 0;
@@ -212,10 +212,10 @@ fn state_for_placement_distinguishes_player_and_dispenser_sources() {
                         let stone = registry.default_state("minecraft:stone").unwrap();
                         lp.common.lv.world.set(4, 63, 4, stone).unwrap();
                         lp.common.lv.world.set(8, 63, 5, stone).unwrap();
-                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                            game.motion,
-                            Vec3::new(12.5, 64.0, 12.5),
-                        )));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
                         bind_local_player(game, lp, 20, 123);
                         game.server.players.forged_actor().name = Some("Placer".into());
                         lp.pl.permission = 0;
@@ -373,10 +373,10 @@ fn substituted_placement_uses_the_held_item_preclear_and_selected_placed_by() {
                     .block_ticks
                     .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
                     .unwrap();
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(12.5, 64.0, 12.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
                 bind_local_player(game, lp, 20, 123);
                 game.server.players.forged_actor().name = Some("Placer".into());
                 lp.pl.permission = 0;

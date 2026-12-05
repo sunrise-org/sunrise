@@ -118,10 +118,10 @@ pub(crate) fn run_every_accepted_hurt_counts_for_its_own_attacker() {
             }
             lp.common.lv.persist.uuids.insert(92, [0, 0, 0, 4]);
             game.admit_new_mobs(lp, 0);
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                at,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
             let player_hit = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                               lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                               uuid,
@@ -248,10 +248,10 @@ pub(crate) fn run_hurt_gossip_belongs_to_the_hits_own_player() {
             let at = Vec3::new(1.0, 100.0, 1.0);
             lp.common.lv.entities.mobs.push(Mob::new(91, kind, at, 0.0));
             game.admit_new_mobs(lp, 0);
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                at,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
             bind_local_player(game, lp, 301, 9);
             game.server.players.forged_actor().conn = Some(7);
             game.server.players.forged_actor().name = Some("Cloud owner".into());

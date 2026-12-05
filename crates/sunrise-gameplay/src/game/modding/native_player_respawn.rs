@@ -3,7 +3,6 @@
 use super::{Dim, respawn_anchor::RespawnConfig};
 use mod_api::{PlayerRef, RespawnRefusal, RespawnTarget, RespawnTargetUnavailable};
 use sunrise_core::geometry::Vec3;
-use sunrise_gameplay_common::game::native_server::PlayerRead;
 
 impl crate::game::ServerGame<'_> {
     /// The Respawn button for a dead player (`handleClientCommand`'s `PERFORM_RESPAWN`), outside
@@ -21,7 +20,18 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(RespawnRefusal::InPlayerHook);
         }
-        let (conn, has_health, won_game) = match self.player_handle_read(lp, player) {
+        let view = self.player_handle_view(lp, player);
+        // The world's own player has no connection: it respawns through its own screen.
+        if view
+            .as_ref()
+            .is_some_and(|view| self.player_in_turn(view.key()))
+        {
+            return Err(RespawnRefusal::NoConnection);
+        }
+        let row = view
+            .as_ref()
+            .and_then(|view| Some((view, self.player_key_row(view.key())?)));
+        let (conn, has_health, won_game) = match row {
             None => {
                 let guest = self
                     .online_player_read(lp, player)
@@ -33,15 +43,11 @@ impl crate::game::ServerGame<'_> {
                     guest.progress.data.won_game,
                 )
             }
-            // The world's own player has no connection: it respawns through its own screen.
-            Some(PlayerRead::Acting { .. }) => return Err(RespawnRefusal::NoConnection),
-            Some(PlayerRead::Guest(guest)) if guest.is_fake() => {
-                return Err(RespawnRefusal::NoConnection);
-            }
-            Some(PlayerRead::Guest(guest)) => (
+            Some((_, guest)) if guest.is_fake() => return Err(RespawnRefusal::NoConnection),
+            Some((view, guest)) => (
                 guest.conn,
-                guest.body.body.health() > 0.0,
-                guest.progress.data.won_game,
+                view.body().body.health() > 0.0,
+                view.server().data.won_game,
             ),
         };
         // `handleClientCommand`: the credits button respawns even a living player.
@@ -63,12 +69,13 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<RespawnTarget, RespawnTargetUnavailable> {
-        let saved = match self
-            .player_handle_read(lp, player)
-            .ok_or(RespawnTargetUnavailable::Stale)?
-        {
-            PlayerRead::Acting { .. } => lp.pl.respawn.live().map(|c| c.saved()),
-            PlayerRead::Guest(guest) => guest.mode.respawn_saved.cloned(),
+        let view = self
+            .player_handle_view(lp, player)
+            .ok_or(RespawnTargetUnavailable::Stale)?;
+        let saved = if self.player_in_turn(view.key()) {
+            view.server().respawn.live().map(|c| c.saved())
+        } else {
+            view.mode().respawn_saved.cloned()
         };
         let config = saved.as_ref().and_then(RespawnConfig::from_saved);
         let back = lp.common.lv.dim();

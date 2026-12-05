@@ -139,10 +139,13 @@ pub mod tests {
         game: &mut crate::game::ClientGame<'_>,
         lp: &mut crate::game::ClientTurn,
     ) {
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            sunrise_core::geometry::Vec3::ZERO,
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                sunrise_core::geometry::Vec3::ZERO,
+            ));
         game.tick_player_model(lp);
     }
 
@@ -197,10 +200,13 @@ pub mod tests {
             }
         }
         fn hold_a_sword(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) {
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::ZERO,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::ZERO,
+                ));
             lp.common.pl.inventory[lp.common.pl.selected] = Some(
                 sunrise_items::items::ItemStack::new("minecraft:iron_sword", 1),
             );
@@ -400,10 +406,13 @@ pub mod tests {
                     );
                     assert_eq!(game.item_use_animation(lp, &removed), UseAnimation::None);
                     assert_eq!(calls.load(Ordering::Relaxed), 9);
-                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                        game.motion,
-                        sunrise_core::geometry::Vec3::ZERO,
-                    )));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(sunrise_sim::motion::PlayerMotion::new(
+                            game.motion,
+                            sunrise_core::geometry::Vec3::ZERO,
+                        ));
                     lp.common.pl.inventory[lp.common.pl.selected] =
                         Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
                     lp.common.pl.using = Some((lp.common.pl.selected, 0));
@@ -438,10 +447,13 @@ pub mod tests {
         sunrise_gameplay_common::game::api_values::install_parts(&[]).unwrap();
         super::super::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::ZERO,
+                    ));
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
                 lp.common.pl.using = Some((lp.common.pl.selected, 0));

@@ -642,7 +642,7 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.player_read_both(lp, player)?.last_death().cloned()
     }
 
-    /// `player_handle_read` for the reads that work on both sides.
+    /// `player_handle_view` for the reads that work on both sides.
     fn player_read_both<'a>(
         &'a self,
         lp: &'a crate::game::Turn<Self::TurnSide>,
@@ -823,8 +823,7 @@ pub fn system_chat(line: &Text) -> C {
 /// The temporary state of the same persistent guest, not another player or action engine.
 /// Swapped back after the ordinary guest action has restored the server's outer state.
 pub struct ScopedPlayerState {
-    pub(in crate::game) motion: Option<Box<PlayerMotion>>,
-    pub(in crate::game) bodyless: Option<Bodyless>,
+    pub(in crate::game) body: sunrise_sim::lan::BodyState,
     pub(in crate::game) yaw: f32,
     pub(in crate::game) pitch: f32,
     pub(in crate::game) head_yaw: f32,
@@ -862,19 +861,7 @@ impl ScopedPlayerState {
             .try_into_engine(items)
             .map_err(ActionRefused::InvalidStack)?;
         Ok(Self {
-            motion: Some(Box::new(motion)),
-            bodyless: Some(Bodyless {
-                position,
-                on_ground: false,
-                sprinting: false,
-                fall_flying: false,
-                health: 20.0,
-                food: 20,
-                saturation: 5.0,
-                impulse_grace: None,
-                fall_particles: None,
-                collision_exclusions: Default::default(),
-            }),
+            body: sunrise_sim::lan::BodyState::live(motion),
             yaw: setup.yaw,
             pitch: setup.pitch,
             head_yaw: setup.yaw,
@@ -898,18 +885,12 @@ impl ScopedPlayerState {
         progress: ProgressParts<'_>,
         mut mode: ModeParts<'_>,
     ) {
-        let (mut motion, mut bodyless) = (None, None);
-        body.body.swap_raw(&mut motion, &mut bodyless);
         // The record's collision exclusions act with whichever body it holds.
-        if let (Some(theirs), Some(ours)) = (
-            held_exclusions(&mut motion, &mut bodyless),
-            held_exclusions(&mut self.motion, &mut self.bodyless),
-        ) {
-            std::mem::swap(theirs, ours);
-        }
-        std::mem::swap(&mut motion, &mut self.motion);
-        std::mem::swap(&mut bodyless, &mut self.bodyless);
-        body.body.swap_raw(&mut motion, &mut bodyless);
+        std::mem::swap(
+            body.body.collision_exclusions_mut(),
+            held_exclusions(&mut self.body),
+        );
+        body.body.swap_raw(&mut self.body);
         std::mem::swap(&mut self.yaw, body.yaw);
         std::mem::swap(&mut self.pitch, body.pitch);
         std::mem::swap(&mut self.head_yaw, &mut body.presence.head_yaw);
@@ -927,15 +908,13 @@ impl ScopedPlayerState {
     }
 }
 
-fn held_exclusions<'a>(
-    motion: &'a mut Option<Box<PlayerMotion>>,
-    bodyless: &'a mut Option<Bodyless>,
-) -> Option<&'a mut sunrise_world::collision_exclusions::CollisionExclusions> {
-    match bodyless.as_mut() {
-        Some(held) => Some(&mut held.collision_exclusions),
-        None => motion
-            .as_deref_mut()
-            .map(|body| &mut body.collision_exclusions),
+fn held_exclusions(
+    body: &mut sunrise_sim::lan::BodyState,
+) -> &mut sunrise_world::collision_exclusions::CollisionExclusions {
+    match body {
+        sunrise_sim::lan::BodyState::Live(entity) => &mut entity.motion.collision_exclusions,
+        sunrise_sim::lan::BodyState::Staging { pending, .. }
+        | sunrise_sim::lan::BodyState::Bodyless(pending) => &mut pending.collision_exclusions,
     }
 }
 

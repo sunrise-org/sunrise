@@ -8,7 +8,7 @@ use core::ops::ControlFlow;
 use mod_api::{
     AdvancementError, AdvancementProgress, EntityReadError, Identifier, PlayerRef, StatType,
 };
-use sunrise_gameplay_common::game::{native_server::PlayerRead, transactions::DeferredEffect};
+use sunrise_gameplay_common::game::transactions::DeferredEffect;
 use sunrise_gameplay_common::stats::StatValues;
 use sunrise_sim::advancements::Progress;
 
@@ -20,17 +20,8 @@ impl crate::game::ServerGame<'_> {
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
-    ) -> Option<Option<&'a Stats>> {
-        match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Guest(g)) => Some(
-                self.server
-                    .players
-                    .get(g.row.player)
-                    .map(|p| &p.common.stats),
-            ),
-            Some(PlayerRead::Acting { .. }) => Some(Some(&lp.common.pl.stats)),
-            None => None,
-        }
+    ) -> Option<&'a Stats> {
+        Some(&self.player_handle_view(lp, player)?.common().stats)
     }
 
     /// The value of statistic `stat_type` for `key` (`minecraft:stone`,
@@ -44,8 +35,10 @@ impl crate::game::ServerGame<'_> {
         key: &str,
     ) -> Option<i32> {
         let ty = stat_type.path();
-        let stats = self.native_player_stats(lp, player)?;
-        Some(stats.map_or(0, |s| s.get(ty, &namespaced(key))))
+        Some(
+            self.native_player_stats(lp, player)?
+                .get(ty, &namespaced(key)),
+        )
     }
     /// `ServerStatsCounter.toJson` for this player's live counter.
     pub(in crate::game) fn player_statistics(
@@ -56,10 +49,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return None;
         }
-        let json = self
-            .native_player_stats(lp, player)?
-            .map_or_else(|| Stats::default().to_json(), Stats::to_json);
-        Some(json.to_string())
+        Some(self.native_player_stats(lp, player)?.to_json().to_string())
     }
 
     /// The player's live advancement progress, including progress held by a nested turn.
@@ -69,19 +59,13 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<&'a Progress> {
-        match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Guest(g)) => g
-                .progress
-                .data
-                .disk_loaded
-                .then_some(g.progress.advancements),
-            Some(PlayerRead::Acting { .. }) => lp
-                .common
-                .pl
-                .adv_loaded
-                .then_some(&lp.common.pl.adv_progress),
-            None => None,
-        }
+        let view = self.player_handle_view(lp, player)?;
+        let loaded = if self.player_in_turn(view.key()) {
+            view.common().adv_loaded
+        } else {
+            view.server().data.disk_loaded
+        };
+        loaded.then_some(&view.common().adv_progress)
     }
 
     /// `ServerPlayer.getAdvancements().getOrStartProgress(holder)` for one loaded
@@ -292,13 +276,13 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> bool {
-        match self.player_handle_read(lp, player) {
-            None => false,
-            Some(PlayerRead::Acting { .. }) => true,
-            Some(PlayerRead::Guest(g)) => {
-                !g.body.death.dead && !self.server.players.conn_suspended(g.conn)
-            }
-        }
+        let Some(view) = self.player_handle_view(lp, player) else {
+            return false;
+        };
+        self.player_in_turn(view.key())
+            || self.player_key_row(view.key()).is_some_and(|guest| {
+                !view.body().death.dead && !self.server.players.conn_suspended(guest.conn)
+            })
     }
 
     /// `Player.awardStat(stat, amount)`: adds `amount`, as the game does
@@ -409,7 +393,9 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> bool {
-        self.player_handle_read(lp, player).is_some()
+        self.player_handle_view(lp, player).is_some_and(|view| {
+            self.player_in_turn(view.key()) || self.player_key_row(view.key()).is_some()
+        })
     }
 
     /// The guest record `player` reads from outside their turn, or None
@@ -419,10 +405,11 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<sunrise_sim::lan::GuestRead<'a>> {
-        match self.player_handle_read(lp, player)? {
-            PlayerRead::Guest(guest) => Some(guest),
-            PlayerRead::Acting { .. } => None,
+        let view = self.player_handle_view(lp, player)?;
+        if self.player_in_turn(view.key()) {
+            return None;
         }
+        Some(self.parked_guest_read(self.player_key_row(view.key())?))
     }
 
     /// Every recipe the player's recipe book knows (`ServerRecipeBook.recipes`), qualified ids in
@@ -436,13 +423,10 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(EntityReadError::Unavailable);
         }
-        let book = match self
-            .player_handle_read(lp, player)
-            .ok_or(EntityReadError::Stale)?
-        {
-            PlayerRead::Guest(guest) => &guest.progress.data.recipe_book.recipes,
-            PlayerRead::Acting { .. } => &lp.pl.data.recipe_book.recipes,
-        };
+        let view = self
+            .player_handle_view(lp, player)
+            .ok_or(EntityReadError::Stale)?;
+        let book = &view.server().data.recipe_book.recipes;
         Ok(book.iter().map(String::as_str).try_for_each(visit))
     }
 }

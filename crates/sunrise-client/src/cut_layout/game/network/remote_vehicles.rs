@@ -109,10 +109,10 @@ pub(crate) mod tests {
                 let (mut peer, _writer) = crate::game::remote::tests::connect_menu_test(game, lp);
                 peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
                     .unwrap();
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 64.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                 let types = MobTypes::load(&root).unwrap();
                 let pig = std::sync::Arc::new(types.types["minecraft:pig"].clone());
                 let mut m = Mob::new(7, pig, Vec3::new(3.5, 64.0, 2.5), 0.0);
@@ -235,10 +235,10 @@ pub(crate) mod tests {
         game.with_here(|game, lp| {
             game.connect_local(lp, client, "SteeringTest").unwrap();
             game.client.remote.as_mut().unwrap().joined = true;
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(0.5, 300.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 300.0, 0.5)));
             let types = MobTypes::load(&root).unwrap();
             for row in &rows {
                 let kind = row["kind"].as_str().unwrap();
@@ -325,10 +325,10 @@ pub(crate) mod tests {
             )
             .unwrap();
             server.with_turn(|server, lp2| {
-                lp2.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    server.motion,
-                    Vec3::new(0.5, 300.0, 0.5),
-                )));
+                lp2.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(server.motion, Vec3::new(0.5, 300.0, 0.5)));
                 for row in &rows {
                     let kind = row["kind"].as_str().unwrap();
                     let t = std::sync::Arc::new(types.types[&format!("minecraft:{kind}")].clone());
@@ -505,10 +505,10 @@ pub(crate) mod tests {
             game.connect_local(lp, client, "RiderTest").unwrap();
             game.client.remote.as_mut().unwrap().joined = true;
             game.client.remote.as_mut().unwrap().first_passenger = true;
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(0.5, 300.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 300.0, 0.5)));
             let types = MobTypes::load(&root).unwrap();
             let t = std::sync::Arc::new(types.types["minecraft:horse"].clone());
             let mut horse = Mob::new(7, t, Vec3::new(0.5, 300.0, 0.5), 0.0);
@@ -558,7 +558,7 @@ pub(crate) mod tests {
                             player.entity_id = 42;
                             player.applied_input = [0.0, 0.98];
                             player.set_sprinting(true).unwrap();
-                            lp.common.pl.player = Some(Box::new(player));
+                            lp.common.pl.player.set_live(player);
                             let root =
                                 sunrise_gameplay::game::native_entity_refs::tests::fixture_root();
                             let types = MobTypes::load(&root).unwrap();
@@ -713,7 +713,10 @@ mod plugin_seat_tests {
         )
         .unwrap();
         game.with_here(|game, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             let mut stand =
                 sunrise_sim::entities::ArmorStand::new(42, Vec3::new(2.0, 64.0, 3.0), 0.0);
             stand.marker = true;

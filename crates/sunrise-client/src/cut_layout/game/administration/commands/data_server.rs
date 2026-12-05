@@ -315,10 +315,13 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(AT[0], AT[1], AT[2]),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(AT[0], AT[1], AT[2]),
+                    ));
                 bind_local_player(game, lp, 77, 0x6772);
                 load_pig_on(game, lp, 77);
                 let tag = game.command_target_nbt(lp, Target::Player).unwrap();

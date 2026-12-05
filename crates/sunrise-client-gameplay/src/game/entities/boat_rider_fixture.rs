@@ -31,10 +31,10 @@ impl crate::game::ClientGame<'_> {
         let (client, peer) = Pipe::pair();
         self.connect_local(lp, client, "BoatSeatFixture")?;
         self.client.remote.as_mut().unwrap().entity_id = 1;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player.set_live(PlayerMotion::new(
             self.common.motion,
             Vec3::new(0.0, 100.0, 0.0),
-        )));
+        ));
         self.spawn_entity(lp, 2, "minecraft:marker", [0.0, 100.0, 0.0], [0.0; 3]);
         self.spawn_entity(lp, 3, "minecraft:oak_boat", [0.0, 100.0, 0.0], [0.0; 3]);
 

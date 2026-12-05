@@ -374,7 +374,7 @@ pub(crate) mod tests {
                             sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                         local.entity_id = 7;
                         local.position = Vec3::new(15.5, 65.5, 3.0);
-                        lp.common.pl.player = Some(Box::new(local));
+                        lp.common.pl.player.set_live(local);
                         game.bind_local_player_residency(lp);
                         add(game, lp, 92, "minecraft:block_display", [15.5, 65.5, 3.0]);
                         game.handle_packet(lp, C::SetPassengers(play::SetPassengers {

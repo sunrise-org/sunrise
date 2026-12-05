@@ -106,7 +106,11 @@ fn run_command(
             &mut clp.common.lv.block_ticks,
             &mut slp.common.lv.block_ticks,
         );
-        slp.common.pl.player.clone_from(&clp.common.pl.player);
+        if let Some(motion) = clp.common.pl.player.as_ref() {
+            slp.common.pl.player.set_live(motion.clone());
+        } else {
+            slp.common.pl.player.clear();
+        }
         slp.common.pl.yaw = clp.common.pl.yaw;
         slp.common.pl.pitch = clp.common.pl.pitch;
         let succeeded = server.run_command(slp, command);
@@ -130,10 +134,10 @@ fn mod_raycasts_hit_loaded_blocks_only_with_far_terrain_on_or_off() {
         let at = |game: &mut ClientGame<'_>,
                   lp: &mut sunrise_client_gameplay::game::ClientTurn,
                   x: f64| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(x, 100.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(x, 100.0, 0.5)));
         };
         at(game, lp, 0.5);
         let without = game.view_hit(lp).expect("the stone below");

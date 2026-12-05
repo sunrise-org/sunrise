@@ -42,10 +42,10 @@ fn game<'a>(resources: &'a mut Option<Arc<Resources>>) -> sunrise_gameplay::game
     )
     .unwrap();
     game.with_turn(|game, lp| {
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         // Facing the goat, which stands to the south.
         lp.common.pl.yaw = 0.0;
         game.build_registries();

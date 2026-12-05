@@ -99,10 +99,10 @@ pub(crate) mod tests {
                         lp.common.lv.entities.boats[0].core.velocity,
                         Vec3::new(-2e-323, 0.0, -2e-323)
                     );
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                        g.motion,
-                        Vec3::new(-77.75, 64.0, -55.67),
-                    )));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(g.motion, Vec3::new(-77.75, 64.0, -55.67)));
                     lp.common
                         .lv
                         .world

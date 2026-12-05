@@ -47,10 +47,10 @@ fn prepare(
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(8.5, 70.0, 8.5),
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 70.0, 8.5)));
     game.update_chunk_tickets(lp);
     assert!(game.entity_ticking_area(lp)(4, 4));
 }

@@ -78,7 +78,10 @@ fn client_epochs_follow_level_replacement_and_logout() {
             let current = EntityRef::new(replaced, 12);
             game.client.remote.as_mut().unwrap().logged_in = true;
             game.spawn_entity(lp, 12, "minecraft:pig", [0.0, 1.0, 2.0], [0.0; 3]);
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             lp.common.pl.yaw = 0.0;
             lp.common.pl.pitch = 0.0;
             game.refresh_client_pick(lp, 1.0);

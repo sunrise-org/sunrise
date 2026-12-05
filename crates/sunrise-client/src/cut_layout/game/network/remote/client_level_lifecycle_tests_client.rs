@@ -504,7 +504,7 @@ fn a_reconfiguring_client_plays_menu_music_and_never_indexes_past_the_biomes() {
         let r = game.client.remote.as_mut().unwrap();
         r.logged_in = true;
         r.reconfiguring = Some(ticks);
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
         assert_eq!(game.situational_music(lp).0, Some(Music::menu()));
         // A new manager waits its first 100 ticks, then starts the menu track.
         let menu = (0..=100).any(|_| {

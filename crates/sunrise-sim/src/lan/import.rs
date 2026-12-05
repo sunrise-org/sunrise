@@ -680,7 +680,7 @@ pub fn import_player(
             saved.velocity = velocity;
         }
         if let Some(previous) = previous_effects
-            && let Some(motion) = body.body.motion_mut()
+            && let Some(motion) = body.body.loading_motion_mut()
         {
             for effect in previous.list {
                 motion.write_effect_modifiers(effect.registry_index, None);
@@ -689,7 +689,7 @@ pub fn import_player(
                 motion.write_effect_modifiers(effect.registry_index, Some(effect.amplifier));
             }
         }
-        if whole && let Some(motion) = body.body.motion_mut() {
+        if whole && let Some(motion) = body.body.loading_motion_mut() {
             motion.attributes.reset_to_supplier();
         }
         g.apply_loaded_motion(&mut body, progress.as_ref(), mode.view(), whole);

@@ -429,7 +429,7 @@ fn release_drag_and_wheel_cancellation_preserve_input_bookkeeping() {
             );
 
             let selected = lp.common.pl.selected;
-            let player = lp.common.pl.player.take();
+            let player = std::mem::take(&mut lp.common.pl.player);
             send_scroll(game, lp, id, 0.0, 1.0);
             lp.common.pl.player = player;
             lp.common.pl.sleeping = Some([0, 64, 0]);

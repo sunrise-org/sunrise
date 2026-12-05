@@ -1,6 +1,5 @@
 //! Server-side player food and experience writes for native mods.
 use crate::game::ServerGame;
-use crate::game::server_side::player_resolve::FoodWrite;
 use mod_api::PlayerRef;
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 use sunrise_sim::entities::Experience;
@@ -22,46 +21,23 @@ fn set_experience_points(experience: &mut Experience, points: i32) {
 }
 
 impl ServerGame<'_> {
-    /// A class (c) food write: resting runs `action`; suspended writes its body and `food_heard` publishes at its own S3.
+    /// A class (c) food write: through the record's body cell in every home, so a staged value is the one written; refused for a dead or departing record.
     fn native_player_write(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         player: PlayerRef,
-        action: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
-        suspended: impl FnOnce(&mut BodyCell<'_>),
+        write: impl FnOnce(&mut BodyCell<'_>),
     ) -> bool {
         let Some(key) = self.player_handle_key(lp, player) else {
             return false;
         };
-        let food = self
-            .view_player_mut(lp, key)
-            .ok()
-            .and_then(|view| view.food);
-        match food {
-            Some(FoodWrite::SuspendedBody) => self.write_suspended_body(key, suspended),
-            Some(FoodWrite::Direct | FoodWrite::RecordAction) => {
-                self.native_as_player_handle(lp, player, action)
-            }
-            None => false,
-        }
-    }
-
-    /// A living suspended record's body, written with no turn and its `food_heard` baseline kept.
-    fn write_suspended_body(
-        &mut self,
-        key: PlayerKey,
-        write: impl FnOnce(&mut BodyCell<'_>),
-    ) -> bool {
-        let Some(record) = self.server.players.get_mut(key) else {
+        let Ok(mut view) = self.view_player_mut(lp, key) else {
             return false;
         };
-        if record.body_view().death.dead {
+        if view.body().is_none_or(|body| body.death.dead) {
             return false;
         }
-        let heard = record.server.food_heard;
-        write(&mut record.body_parts().body);
-        record.server.food_heard = heard;
-        true
+        view.write_food(write).is_ok()
     }
 
     /// A living suspended record's experience, written with no turn.
@@ -80,14 +56,6 @@ impl ServerGame<'_> {
         true
     }
 
-    /// The acting player's food data, inside `native_player_write`.
-    fn native_food_mut<'a>(
-        &mut self,
-        lp: &'a mut crate::game::server_side::ServerTurn,
-    ) -> Option<&'a mut sunrise_world::food::FoodData> {
-        lp.common.pl.player.as_mut().map(|p| &mut p.health.food)
-    }
-
     /// `FoodData.eat(nutrition, saturationModifier)`.
     pub fn player_feed(
         &mut self,
@@ -96,20 +64,9 @@ impl ServerGame<'_> {
         nutrition: i32,
         saturation_modifier: f32,
     ) -> bool {
-        self.native_player_write(
-            lp,
-            player,
-            |game, lp| {
-                if let Some(food) = game.native_food_mut(lp) {
-                    food.eat(nutrition, saturation_modifier);
-                }
-            },
-            |body| {
-                if let Some(p) = body.motion_mut() {
-                    p.health.food.eat(nutrition, saturation_modifier);
-                }
-            },
-        )
+        self.native_player_write(lp, player, |body| {
+            body.edit_food(|food| food.eat(nutrition, saturation_modifier));
+        })
     }
 
     /// `Player.causeFoodExhaustion`.
@@ -119,20 +76,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         amount: f32,
     ) -> bool {
-        self.native_player_write(
-            lp,
-            player,
-            |_game, lp| {
-                if let Some(p) = lp.common.pl.player.as_mut() {
-                    p.cause_food_exhaustion(amount);
-                }
-            },
-            |body| {
-                if let Some(p) = body.motion_mut() {
-                    p.cause_food_exhaustion(amount);
-                }
-            },
-        )
+        self.native_player_write(lp, player, |body| body.cause_food_exhaustion(amount))
     }
 
     /// `FoodData.setFoodLevel`.
@@ -142,22 +86,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         level: i32,
     ) -> bool {
-        self.native_player_write(
-            lp,
-            player,
-            |game, lp| {
-                if let Some(food) = game.native_food_mut(lp) {
-                    food.food = level;
-                }
-            },
-            |body| match body.motion_mut() {
-                Some(p) => p.health.food.food = level,
-                None => {
-                    let saturation = body.view().saturation();
-                    body.set_food(level, saturation);
-                }
-            },
-        )
+        self.native_player_write(lp, player, |body| body.edit_food(|food| food.food = level))
     }
 
     /// `FoodData.setSaturation`.
@@ -167,22 +96,9 @@ impl ServerGame<'_> {
         player: PlayerRef,
         saturation: f32,
     ) -> bool {
-        self.native_player_write(
-            lp,
-            player,
-            |game, lp| {
-                if let Some(food) = game.native_food_mut(lp) {
-                    food.saturation = saturation;
-                }
-            },
-            |body| match body.motion_mut() {
-                Some(p) => p.health.food.saturation = saturation,
-                None => {
-                    let level = body.view().food();
-                    body.set_food(level, saturation);
-                }
-            },
-        )
+        self.native_player_write(lp, player, |body| {
+            body.edit_food(|food| food.saturation = saturation);
+        })
     }
 
     /// Sets the exhaustion as it is (Paper's `HumanEntity#setExhaustion`).
@@ -192,20 +108,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         exhaustion: f32,
     ) -> bool {
-        self.native_player_write(
-            lp,
-            player,
-            |game, lp| {
-                if let Some(food) = game.native_food_mut(lp) {
-                    food.exhaustion = exhaustion;
-                }
-            },
-            |body| {
-                if let Some(p) = body.motion_mut() {
-                    p.health.food.exhaustion = exhaustion;
-                }
-            },
-        )
+        self.native_player_write(lp, player, |body| body.set_exhaustion(exhaustion))
     }
 
     /// `ServerPlayer.setExperiencePoints`.

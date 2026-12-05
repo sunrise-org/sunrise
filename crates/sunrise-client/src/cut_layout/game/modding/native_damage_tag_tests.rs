@@ -87,7 +87,10 @@ fn a_hit_listener_reads_its_damage_type_tags_as_bound() {
                 let mut tags: Vec<String> = catalog.tags().map(str::to_owned).collect();
                 tags.sort();
                 reads.lock().unwrap().tags = tags.clone();
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 bind_local_player(game, lp, 7, 7);
                 game.set_game_mode(lp, GameMode::Survival);
                 for damage_type in TYPES {

@@ -50,10 +50,10 @@ pub(crate) fn game<'a>(
     )
     .unwrap();
     game.with_turn(|game, lp| {
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         game.build_registries();
         game.set_allow_commands(true);
         lp.common

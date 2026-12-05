@@ -32,7 +32,7 @@ impl TagSources {
             .into_iter()
             .filter_map(|key| {
                 let name = mod_vocab::__private::entity_type_key_id(key)?;
-                Some((key, Identifier::parse(&*name).ok()?))
+                Some((key, Identifier::parse(&name).ok()?))
             })
             .collect()
     }

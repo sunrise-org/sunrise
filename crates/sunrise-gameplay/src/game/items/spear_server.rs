@@ -129,7 +129,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         sound: &str,
     ) {
-        if let Some(p) = &lp.common.pl.player {
+        if let Some(p) = lp.common.pl.player.as_ref() {
             let at = [p.position.x, p.position.y, p.position.z];
             self.server_play_sound(sound, at, 1.0, 1.0);
         }
@@ -448,7 +448,7 @@ impl crate::game::ServerGame<'_> {
         if self.start_using_item(lp) {
             let actor = self.server.players.actor_conn();
             self.server.stabbed.retain(|(who, _), _| *who != actor);
-            if let Some(p) = &lp.common.pl.player {
+            if let Some(p) = lp.common.pl.player.as_ref() {
                 let at = [p.position.x, p.position.y, p.position.z];
                 self.server_play_sound(kinetic.sound, at, 1.0, 1.0);
             }

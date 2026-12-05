@@ -465,17 +465,18 @@ fn the_off_walk_movers_fire_too() {
                     .as_ref()
                     .is_none_or(|p| p.position.y < 20.0 || p.position.y > 45.0)
                 {
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                    lp.common.pl.player.set_live(PlayerMotion::new(
                         game.motion,
                         sunrise_core::geometry::Vec3::new(5.5, 30.0, 5.5),
-                    )));
+                    ));
                 }
                 lp.common.pl.player.as_mut().unwrap().velocity =
                     sunrise_core::geometry::Vec3::new(0.5, 0.0, 0.0);
                 log.lock().unwrap().clear();
                 {
                     use sunrise_sim::motion::MotionWorld;
-                    let mut player = lp.common.pl.player.take().unwrap();
+                    let mut entity = lp.common.pl.player.take_live().unwrap();
+                    let player = &mut entity.motion;
                     let mut world = std::mem::replace(
                         &mut lp.common.lv.world,
                         sunrise_level::world::World::new(stone, 0),
@@ -483,7 +484,7 @@ fn the_off_walk_movers_fire_too() {
                     MotionWorld {
                         side: sunrise_sim::motion::dry_side(),
                         entities: &[],
-                        player: &mut player,
+                        player,
                         scene: &mut world,
                         assets: &game.pack.assets,
                         collision_binding: game.collision,
@@ -499,7 +500,7 @@ fn the_off_walk_movers_fire_too() {
                     .server_travel()
                     .unwrap();
                     std::mem::swap(&mut lp.common.lv.world, &mut world);
-                    lp.common.pl.player.replace(player);
+                    lp.common.pl.player.set_entity(entity);
                 }
                 let heard = std::mem::take(&mut *log.lock().unwrap());
                 assert!(

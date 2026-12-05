@@ -41,7 +41,10 @@ pub(crate) mod teleport_hook_tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let at = Vec3::new(0.0, 65.0, 0.0);
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, at)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, at));
                     // This body belongs to the guest record installed below, never
                     // to a separately admitted local player with the same runtime ID.
                     lp.common.pl.player.as_mut().unwrap().entity_id = 2;

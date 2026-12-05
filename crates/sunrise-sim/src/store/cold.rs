@@ -6,14 +6,11 @@ use sunrise_core::{
     nbt::{JavaString, Tag},
     random::EntityRandom,
 };
+use sunrise_level::random_source::fresh_entity_random;
 
 use super::codec::RetainedBranch;
 
 pub type CustomName = Tag;
-
-pub fn fresh_entity_random() -> EntityRandom {
-    EntityRandom::own(sunrise_level::random_source::entity())
-}
 
 pub struct ColdBase {
     tags: JavaHashSet<JavaString>,

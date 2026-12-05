@@ -48,10 +48,10 @@ fn selectors_reject_criteria_absent_from_the_selected_definition() {
     std::fs::create_dir_all(&scratch).unwrap();
     game.with_turn(|game, lp| {
         game.server.session.install_fixture_root(scratch.clone());
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(10.5, 64.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 0.5)));
 
         const ROOT: &str = "minecraft:story/root";
         let tree = game.advancement_tree();

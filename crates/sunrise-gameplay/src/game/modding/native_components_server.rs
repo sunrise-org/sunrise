@@ -41,7 +41,7 @@ impl ServerGame<'_> {
 
     /// `ItemStack.hurtAndBreak(amount, level, player, onBreak)` on a stack nobody wears: the
     /// stack after the wear, None once it broke away. A named player is checked as the other
-    /// player reads check it (`player_handle_read`) and must be in `level`, so the wear and its
+    /// player reads check it (`player_handle_view`) and must be in `level`, so the wear and its
     /// random draws stay in the level in place; the player is then swapped in for the wear
     /// (their infinite materials, their durability trigger) without changing levels. Refused
     /// off the server, for another level than the one in place, or for a player who is not
@@ -66,7 +66,7 @@ impl ServerGame<'_> {
         let (worn, _broken) = match player {
             None => self.damage_stack_worn(lp, stack, amount, Wearer::Nobody),
             Some(player) => {
-                self.player_handle_read(lp, player).ok_or(Unavailable)?;
+                self.player_handle_view(lp, player).ok_or(Unavailable)?;
                 let target = self
                     .native_entity_target(lp, player.entity())
                     .ok_or(Unavailable)?;

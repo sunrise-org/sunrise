@@ -5,9 +5,10 @@
 //! isn't online here; a resting guest reads its saved body.
 use crate::game::ServerGame;
 use crate::game::server_side::lan_actions_server::Struck;
+use crate::game::server_side::player_resolve::PlayerView;
 use mod_api::__private::game::Fields;
 use mod_api::{ActionRefused, AttackRefused, EntityRef, PlayerRef};
-use sunrise_gameplay_common::game::native_server::{Acting, PlayerRead};
+use sunrise_gameplay_common::game::native_server::Acting;
 use sunrise_sim::attack_strength::{BASE_ATTACK_SPEED, delay};
 
 impl ServerGame<'_> {
@@ -22,14 +23,12 @@ impl ServerGame<'_> {
         if !partial.is_finite() {
             return None;
         }
-        let read = self.player_handle_read(lp, player)?;
-        Some(match read {
-            PlayerRead::Acting { .. } => return self.attack_strength_scale_at(lp, partial),
-            PlayerRead::Guest(guest) => {
-                let (ticks, speed) = self.guest_attack_charge(guest)?;
-                ((ticks as f32 + partial) / delay(speed)).clamp(0.0, 1.0)
-            }
-        })
+        let view = self.player_handle_view(lp, player)?;
+        if self.player_in_turn(view.key()) {
+            return self.attack_strength_scale_at(lp, partial);
+        }
+        let (ticks, speed) = self.parked_attack_charge(&view)?;
+        Some(((ticks as f32 + partial) / delay(speed)).clamp(0.0, 1.0))
     }
 
     /// `Player.getCurrentItemAttackStrengthDelay()` for `player` on the server (#5691).
@@ -38,9 +37,11 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<f32> {
-        Some(delay(match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => self.main_hand_attack_speed(lp),
-            PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.1,
+        let view = self.player_handle_view(lp, player)?;
+        Some(delay(if self.player_in_turn(view.key()) {
+            self.main_hand_attack_speed(lp)
+        } else {
+            self.parked_attack_charge(&view)?.1
         }))
     }
 
@@ -54,9 +55,11 @@ impl ServerGame<'_> {
         if !self.common.is_logical_server() {
             return None;
         }
-        Some(match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => lp.pl.attack_ticks,
-            PlayerRead::Guest(guest) => self.guest_attack_charge(guest)?.0,
+        let view = self.player_handle_view(lp, player)?;
+        Some(if self.player_in_turn(view.key()) {
+            lp.pl.attack_ticks
+        } else {
+            self.parked_attack_charge(&view)?.0
         })
     }
 
@@ -101,7 +104,7 @@ impl ServerGame<'_> {
         });
         let Some((gi, conn)) = found else {
             // Not in the hub's list as itself: the player whose turn runs now, or gone.
-            return Err(match self.player_handle_read(lp, player) {
+            return Err(match self.player_handle_view(lp, player) {
                 Some(_) => AttackRefused::Busy,
                 None => AttackRefused::Stale,
             });
@@ -134,6 +137,11 @@ impl ServerGame<'_> {
             Err(ActionRefused::InvalidTarget) => Err(AttackRefused::Unsupported),
             Err(_) => Err(AttackRefused::Stale),
         }
+    }
+
+    /// `guest_attack_charge` of the guest row `view` is.
+    fn parked_attack_charge(&self, view: &PlayerView<'_>) -> Option<(i32, f64)> {
+        self.guest_attack_charge(self.parked_guest_read(self.player_key_row(view.key())?))
     }
 
     /// A guest between turns: its attack ticker and its attack speed with the main-hand item of

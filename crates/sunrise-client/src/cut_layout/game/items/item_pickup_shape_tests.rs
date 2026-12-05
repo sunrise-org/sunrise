@@ -92,10 +92,10 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 game.server.session.install_fixture_root(scratch.clone());
                 game.set_root_dim(lp, dimension).unwrap();
                 loaded += 1;
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                lp.common.pl.player.set_live(PlayerMotion::new(
                     game.motion,
                     Vec3::new(1.5, 64.0, 1.5),
-                )));
+                ));
                 lp.common.pl
                     .inventory
                     .fill(Some(ItemStack::new("minecraft:stone", 64)));
@@ -268,8 +268,11 @@ fn indexed_pickup_keeps_bound_survivors_and_processes_shifted_tail() {
                 // The same production pass must restore its binding on all early returns.
                 for mode in 0..3 {
                     lp.common.pl.player = match mode {
-                        0 => None,
-                        _ => Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO))),
+                        0 => sunrise_sim::lan::BodyState::default(),
+                        _ => sunrise_sim::lan::BodyState::live(PlayerMotion::new(
+                            game.motion,
+                            Vec3::ZERO,
+                        )),
                     };
                     if mode == 1 {
                         lp.common.pl

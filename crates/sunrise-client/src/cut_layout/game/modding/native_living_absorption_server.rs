@@ -43,7 +43,7 @@ mod tests {
                         true,
                     )
                     .unwrap();
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 bind_local_player(game, lp, 20, 123);
                 let living = game.living(lp, game.entity(lp, 20).unwrap()).unwrap();
                 assert_eq!(
@@ -243,7 +243,7 @@ mod tests {
                         true,
                     )
                     .unwrap();
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 bind_local_player(game, lp, 20, 123);
                 let zombie = absorbing_zombie(game);
                 lp.common.lv.entities.mobs.push(zombie);

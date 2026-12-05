@@ -22,10 +22,10 @@ fn rail_world(
     ));
     std::fs::create_dir_all(&scratch).unwrap();
     game.server.session.install_fixture_root(scratch.clone());
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(8.5, 64.0, 12.5),
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 12.5)));
     game.build_registries();
     game.set_allow_commands(true);
     lp.common

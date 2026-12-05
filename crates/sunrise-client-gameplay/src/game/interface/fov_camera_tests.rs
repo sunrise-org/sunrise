@@ -60,7 +60,7 @@ fn with_spectator(
                 let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
                 player.flying = true;
                 player.speed = 0.4;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 game.spawn_entity(lp, 31, kind, [10.0, 64.0, 12.0], [0.0; 3]);
                 game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id: 31 }))
                     .unwrap();

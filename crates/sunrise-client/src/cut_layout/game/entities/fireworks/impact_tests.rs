@@ -202,10 +202,10 @@ fn rocket_impact_rechecks_subscriptions_per_impact_moment() {
                 game.build_registries();
                 game.set_allow_commands(true);
                 assert!(game.run_command(lp, "forceload add 0 0"));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 64.0, 8.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 8.5)));
                 bind_local_player(game, lp, 7, 7);
                 let stone = game
                     .pack

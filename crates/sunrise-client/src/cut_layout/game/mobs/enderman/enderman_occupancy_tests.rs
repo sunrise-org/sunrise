@@ -73,8 +73,14 @@ fn a_carried_block_is_not_placed_into_an_entity() {
         for (what, summon) in summons {
             lp.common.lv.entities.dropped.clear();
             lp.common.lv.entities.armor_stands.clear();
-            lp.common.pl.player = (what == "the player")
-                .then(|| Box::new(PlayerMotion::new(game.motion, Vec3::new(5.5, 100.0, 5.5))));
+            if what == "the player" {
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(5.5, 100.0, 5.5)));
+            } else {
+                lp.common.pl.player.clear();
+            }
             if let Some(command) = summon {
                 assert!(game.run_command(lp, command), "{what}");
             }

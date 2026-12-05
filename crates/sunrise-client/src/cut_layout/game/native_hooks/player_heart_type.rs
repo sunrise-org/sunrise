@@ -34,10 +34,10 @@ mod player_heart_type_tests {
         lp: &mut sunrise_client_gameplay::game::ClientTurn,
     ) {
         let at = sunrise_core::geometry::Vec3::ZERO;
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            at,
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, at));
     }
 
     /// `PlayerHeartTypeEvent`: the mod gets vanilla's pick and its answer is drawn; without a

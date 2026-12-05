@@ -89,18 +89,17 @@ pub(in crate::game) mod text_commands;
 #[path = "world_cmds_server.rs"]
 pub mod world_cmds;
 
-/// One resolved `/give` delivery: its target, UUID, record and exact level.
+/// One checked `/give` delivery: its target, UUID and record; the level and body are admitted at delivery.
 struct GiveStep {
     target: Target,
     uuid: Option<[i32; 4]>,
     key: PlayerKey,
-    level: LevelId,
 }
 
 /// What `/give` delivered: each completed target in selector order, and the one that faulted.
 #[derive(Default)]
 struct GiveOutcome {
-    completed: Vec<(PlayerKey, LevelId)>,
+    completed: Vec<PlayerKey>,
     faulted: Option<PlayerKey>,
 }
 
@@ -576,7 +575,7 @@ impl crate::game::ServerGame<'_> {
         }
         // An air stack is empty: nothing is given (but the message still is).
         let empty = id == "minecraft:air";
-        // Every target and its exact loaded level resolve before anything is given.
+        // Every target and its loaded level are checked before anything is given; each is admitted again at its own delivery.
         let mut plan = Vec::new();
         for &t in targets.iter().filter(|_| !empty) {
             // The player's UUID, which an item they could not hold is set to.
@@ -593,9 +592,9 @@ impl crate::game::ServerGame<'_> {
             // An acting player in another level than the command's (`execute in`) gets
             // what does not fit dropped, and the trigger's rewards, in their own.
             let dim = self.target_level(lp, t);
-            let Some(level) = LevelId::loaded(lp, self, dim) else {
+            if LevelId::loaded(lp, self, dim).is_none() {
                 return Err(err("argument.dimension.invalid", &[&dim.id()]));
-            };
+            }
             let key = match t {
                 Target::Guest(conn) => self.record_of_conn(conn).map(|(key, _)| key),
                 _ => Some(self.server.players.actor().unwrap_or(PlayerKey::CONSOLE)),
@@ -607,51 +606,39 @@ impl crate::game::ServerGame<'_> {
                 target: t,
                 uuid,
                 key,
-                level,
             });
         }
         let mut outcome = GiveOutcome::default();
         let mut delivered = Vec::new();
         for step in plan {
-            let GiveStep {
-                target,
-                uuid,
-                key,
-                level,
-            } = step;
+            let GiveStep { target, uuid, key } = step;
             let given = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.for_player(lp, target, |g, lp| {
-                    let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
-                        let mut remaining = count;
-                        while remaining > 0 {
-                            let size = remaining.min(max_stack);
-                            remaining -= size;
-                            let rest = g.give_acting_stack(
-                                lp,
-                                ItemStack {
-                                    count: size as u32,
-                                    ..prototype.clone()
-                                },
-                                uuid,
-                            );
-                            debug_assert!(rest.is_none(), "the player's own level is in place");
-                        }
-                        // containerMenu.broadcastChanges: InventoryChangeTrigger
-                        // (and its announcement) comes before the command's message.
-                        if lp.common.pl.player.is_some() {
-                            g.check_inventory_trigger(lp);
-                        }
-                    };
-                    g.run_in_level(lp, level, body)
+                self.for_player_in_own_level(lp, target, |g, lp| {
+                    let mut remaining = count;
+                    while remaining > 0 {
+                        let size = remaining.min(max_stack);
+                        remaining -= size;
+                        let rest = g.give_acting_stack(
+                            lp,
+                            ItemStack {
+                                count: size as u32,
+                                ..prototype.clone()
+                            },
+                            uuid,
+                        );
+                        debug_assert!(rest.is_none(), "the player's own level is in place");
+                    }
+                    // containerMenu.broadcastChanges: InventoryChangeTrigger
+                    // (and its announcement) comes before the command's message.
+                    if lp.common.pl.player.is_some() {
+                        g.check_inventory_trigger(lp);
+                    }
                 })
             }));
             match given {
-                Ok(Some(Ok(()))) => {
-                    outcome.completed.push((key, level));
+                Ok(Some(())) => {
+                    outcome.completed.push(key);
                     delivered.push(target);
-                }
-                Ok(Some(Err(why))) => {
-                    log::warn!("/give skipped a target, its level cannot be entered: {why}");
                 }
                 Ok(None) => log::warn!("/give skipped a target that is no longer reachable"),
                 Err(payload) => {
@@ -2284,7 +2271,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(s) = &self.server.command_source {
             return s.pos;
         }
-        match &lp.common.pl.player {
+        match lp.common.pl.player.as_ref() {
             Some(p) => [p.position.x, p.position.y, p.position.z],
             None => self.server_position(lp),
         }

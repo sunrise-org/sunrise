@@ -18,10 +18,13 @@ fn game_loading<'a>(
     fixture.game_mut().with_turn(|game, lp| {
         game.server.settings.simulation_distance = 5;
         game.server.settings.render_distance = 8;
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(8.5, 65.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(8.5, 65.0, 8.5),
+            ));
         lp.common.lv.world.chunks.clear();
         for &(x, z) in order {
             let mut chunk = Chunk::empty(x, z);

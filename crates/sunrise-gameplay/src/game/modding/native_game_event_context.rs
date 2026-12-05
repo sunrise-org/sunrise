@@ -1,4 +1,5 @@
 use super::commands::Target;
+use crate::game::server_side::sculk_server::PlayerSource;
 use sunrise_gameplay_common::game::api_values::TryIntoEngine;
 use sunrise_gameplay_common::game::journal_level_effects::{DeferredGameEventPlayer, PendingWrite};
 use sunrise_gameplay_common::game::transactions::After;
@@ -60,16 +61,12 @@ impl crate::game::ServerGame<'_> {
         true
     }
 
-    /// The installed actor as a deferred event's source, captured by record and never by connection.
+    /// The installed actor as a deferred event's source: its exact lock and facts, never reduced to a record or a connection.
     fn deferred_player_source(
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<DeferredGameEventPlayer> {
-        let source = self.capture_player_source(lp)?;
-        Some(match source.lock.key {
-            sunrise_sim::lan::PlayerKey::CONSOLE => DeferredGameEventPlayer::Local,
-            key => DeferredGameEventPlayer::Guest(key),
-        })
+        self.capture_player_source(lp).map(PlayerSource::deferred)
     }
 
     /// Posts the event now, or queues it for the root commit with its context, hook cause and source player frozen while a transaction is open.

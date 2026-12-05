@@ -117,7 +117,7 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
         let index = hub.guests.connection_index(1).unwrap();
         let mut slot = None;
         with_game(|game| { game.with_turn(|game, lp2| {
-            lp2.common.pl.player = None;
+            lp2.common.pl.player.clear();
             game.build_registries();
             for at in 0..hub.guests.len() {
                 let (conn, uuid, entity_id, name) = {

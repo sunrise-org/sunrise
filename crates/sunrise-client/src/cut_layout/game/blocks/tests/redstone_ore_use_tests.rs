@@ -117,7 +117,7 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                         // Hungry so a consumable block item (`sweet_berries`) would start eating
                         // if `use_redstone_ore` mistakenly passed and let placement fail.
                         player.health.food.food = 6;
-                        lp.common.pl.player = Some(Box::new(player));
+                        lp.common.pl.player.set_live(player);
                         game.set_mode_id(lp, 0);
 
                         let click_server =
@@ -314,10 +314,10 @@ fn redstone_ore_use_checks_block_place_context_can_place() {
                             .block_ticks
                             .add_empty_chunk(ChunkPos::new(0, 0))
                             .unwrap();
-                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                            game.motion,
-                            Vec3::new(12.5, 64.0, 12.5),
-                        )));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
                         game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
 
                         let registry = game.pack.assets.registry;

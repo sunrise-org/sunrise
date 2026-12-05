@@ -560,7 +560,7 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn client_command_position(&self, lp: &crate::game::ClientTurn) -> [f64; 3] {
-        match &lp.common.pl.player {
+        match lp.common.pl.player.as_ref() {
             Some(p) => [p.position.x, p.position.y, p.position.z],
             None => lp.common.pl.spawn.map_or([0.0, 64.0, 0.0], |s| {
                 [s.x.floor(), s.y.floor(), s.z.floor()]

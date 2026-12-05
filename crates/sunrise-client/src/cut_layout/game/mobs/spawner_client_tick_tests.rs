@@ -436,7 +436,7 @@ fn start_case(
     let mut player =
         sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(at(0), at(1), at(2)));
     player.health.dead = p["dead"].as_bool().unwrap();
-    lp.common.pl.player = Some(Box::new(player));
+    lp.common.pl.player.set_live(player);
     lp.common.pl.mode = if p["spectator"].as_bool().unwrap() {
         sunrise_command::args::GameMode::Spectator
     } else {

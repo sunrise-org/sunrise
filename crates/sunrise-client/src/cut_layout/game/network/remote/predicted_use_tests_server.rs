@@ -42,10 +42,10 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                         lp.common.pl.yaw = 0.0;
                         lp.common.pl.pitch = 0.0;
                         let player_z = if path >= 3 { 0.5 } else { 3.5 };
-                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                        lp.common.pl.player.set_live(PlayerMotion::new(
                             game.motion,
                             Vec3::new(0.5, 64.0, player_z),
-                        )));
+                        ));
                         if path >= 3 {
                             game.spawn_entity(
                                 lp,

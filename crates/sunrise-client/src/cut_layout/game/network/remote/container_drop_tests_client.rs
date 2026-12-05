@@ -375,7 +375,7 @@ fn playing_menu_throw_uses_only_container_click_and_server_drops_once() {
             let index = hub.guests.connection_index(1).unwrap();
             with_game(|server| {
                 server.with_turn(|server, lp| {
-                    lp.common.pl.player = None;
+                    lp.common.pl.player.clear();
                     server.build_registries();
                     for at in 0..hub.guests.len() {
                         let (conn, uuid, entity_id, name) = {

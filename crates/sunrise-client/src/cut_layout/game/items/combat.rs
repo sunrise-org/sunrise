@@ -54,10 +54,10 @@ pub(crate) mod guest_hit_tests {
     fn an_effect_hit_on_a_guest_credits_the_mob_that_swung() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 100.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
                 for (id, kind, y) in [
                     (4, "minecraft:zombie", 90.0),
                     (5, "minecraft:cave_spider", 100.0),

@@ -101,10 +101,10 @@ fn game<'a>(
     game.native_lifecycle
         .begin_open(Some(Authority::IntegratedServer));
     // The player the command's `@s` is.
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player.set_live(PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 100.0, 8.5),
-    )));
+    ));
     lp.common.lv
         .world
         .chunks

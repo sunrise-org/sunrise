@@ -229,10 +229,10 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 65.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5)));
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(marked(SHIELD, 1, Tag::Byte(23)));
                 assert!(game.use_hand(lp, None).unwrap());

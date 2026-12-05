@@ -198,10 +198,13 @@ pub(crate) fn player(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        Vec3::ZERO,
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            Vec3::ZERO,
+        ));
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 11, 123);
 }
 #[test]

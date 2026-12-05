@@ -731,10 +731,13 @@ fn client_host_input_injection_and_screen_reads_work_end_to_end() {
             sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(
                 game, lp,
             );
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.common.motion,
-                sunrise_core::geometry::Vec3::ZERO,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    sunrise_core::geometry::Vec3::ZERO,
+                ));
             assert!(!ClientViewClientHost::turn_player(
                 &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                 f64::NAN,

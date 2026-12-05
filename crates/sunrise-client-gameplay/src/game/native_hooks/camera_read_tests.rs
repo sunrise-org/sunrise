@@ -123,7 +123,7 @@ fn no_level_reads_no_camera() {
     }
     with_client_game(|game| {
         game.with_here(|game, lp| {
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
             game.client.native_camera_frame = Some(camera());
             assert!(game.camera(lp).is_none());
         });

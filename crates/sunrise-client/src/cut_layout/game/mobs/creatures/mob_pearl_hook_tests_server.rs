@@ -24,7 +24,10 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let from = Vec3::new(0.0, 65.0, 0.0);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, from)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, from));
                 game.server.players.forged_actor().conn = Some(12);
                 game.server.players.forged_actor().uuid = Some(7);
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(

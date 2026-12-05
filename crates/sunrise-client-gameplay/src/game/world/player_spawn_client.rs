@@ -28,7 +28,7 @@ impl crate::game::ClientGame<'_> {
         lp.common.pl.hook.discard();
         lp.pl.attachments.retire();
         self.common.resident_entities.local_player.renew();
-        lp.common.pl.player = Some(Box::new(player));
+        lp.common.pl.player.set_live(player);
         self.bind_local_player_residency(lp);
         self.client.sway = Default::default();
         self.apply_equipment(lp);

@@ -447,10 +447,10 @@ pub(crate) mod attribute_modifier_command_tests {
     fn a_command_modifier_is_saved_with_the_player() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 64.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                 game.reset_entity_residency(lp);
                 game.native_lifecycle
                     .begin_open(Some(mod_api::Authority::IntegratedServer));

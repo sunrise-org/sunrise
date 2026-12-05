@@ -524,10 +524,13 @@ mod tests {
             game.with_turn(|game, lp| {
                 let (entity, _) = dragon_in(game, lp);
                 let mob = game.mob(lp, entity).unwrap();
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::ZERO,
+                    ));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 30, 7,
                 );
@@ -752,10 +755,13 @@ mod tests {
                 remote.logged_in = true;
                 remote.entity_id = 7;
                 remote.profile = 42;
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::ZERO,
+                    ));
                 game.spawn_entity(lp, 15, "minecraft:ender_dragon", [0.0; 3], [0.0; 3]);
                 place_parts(&mut lp.common);
                 // The server tells this client of the dragon alone; the parts are its copies of it.

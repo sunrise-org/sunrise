@@ -170,10 +170,10 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
         game.with_turn(|game, lp| {game.build_registries();
         game.set_allow_commands(true);
         game.level.health = 20.0;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player.set_live(PlayerMotion::new(
             game.motion,
             Vec3::new(14.5, 200.0, 14.5),
-        )));
+        ));
         lp.common.lv
             .block_ticks
             .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())

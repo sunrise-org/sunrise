@@ -47,7 +47,10 @@ fn connect(
     remote.logged_in = true;
     remote.entity_id = 1;
     remote.level_load.finish();
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, position)));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, position));
     game.previous_position = position;
     server
 }
@@ -365,7 +368,10 @@ fn block_waypoints_use_live_non_player_eyes_within_manhattan_three() {
                     // Re-place the local player in the replacement level (enter_remote_dimension clears it
                     // until the server's PlayerPosition packet arrives) so the locator bar has a camera entity.
                     let new_pos = Vec3::new(100.0, 64.0, 0.0);
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, new_pos)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, new_pos));
                     game.previous_position = new_pos;
                     track_block(game, 3, 3, [122, 64, 6]);
                     assert_eq!(

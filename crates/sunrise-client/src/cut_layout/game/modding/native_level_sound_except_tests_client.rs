@@ -306,11 +306,14 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
 
             crate::game::integrated_pair::with_integrated_pair(|pair| {
                 let at = [3.0, 64.0, 5.0];
-                pair.client_turn.common.pl.player =
-                    Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                pair.client_turn
+                    .common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
                         pair.client.motion,
                         sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
-                    )));
+                    ));
                 pair.client
                     .test_audio_mut()
                     .set_listener(at, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
@@ -334,11 +337,11 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 let entity13_id = i32::try_from(entity13.id()).unwrap();
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let pos = [3, 64, 5];
-                lp.common.pl.player = Some(
-                    Box::new(sunrise_sim::motion::PlayerMotion::new(
+                lp.common.pl.player.set_live(
+                    sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
-                    )),
+                    ),
                 );
                 let mut portal_plays = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                     fence(game, lp);

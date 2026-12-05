@@ -35,10 +35,10 @@ mod client_lid_tests {
                         lp.common.lv.world.set(x, 199, z, stone).unwrap();
                     }
                 }
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(2.5, 200.0, 2.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
                 let kind = game
                     .res
                     .mob_types()

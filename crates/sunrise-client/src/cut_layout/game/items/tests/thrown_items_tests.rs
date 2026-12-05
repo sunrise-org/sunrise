@@ -23,10 +23,10 @@ pub(crate) fn standing_game<'a>(
     {
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                feet,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, feet));
             lp.common
                 .lv
                 .world

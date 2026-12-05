@@ -29,7 +29,10 @@ pub(crate) mod tests {
                 remote.logged_in = true;
                 remote.entity_id = 7;
                 remote.profile = 42;
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let me = game.living(lp, game.entity(lp, 7).unwrap()).unwrap();
                 assert_eq!(
                     me.effect_blend_factor(

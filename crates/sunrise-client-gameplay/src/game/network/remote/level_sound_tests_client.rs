@@ -63,7 +63,7 @@ fn game_events_ask_client_level_before_playback() {
                 let _server = logged_client(game, lp);
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(1.0, 64.0, 1.0));
                 player.dimensions.eye_height = 1.25;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 for (event, param) in [(6, 1.0), (9, 1.0), (10, 1.4)] {
                     game.handle_packet(lp, C::GameEvent(play::GameEvent { event, param }))
                         .unwrap();
@@ -140,10 +140,10 @@ fn local_level_requests_can_mute_sound_without_undoing_prediction() {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let _server = logged_client(game, lp);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(1.0, 64.0, 1.0),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(1.0, 64.0, 1.0)));
                 game.client
                     .streaming
                     .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));

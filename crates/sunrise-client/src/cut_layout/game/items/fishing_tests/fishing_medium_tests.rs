@@ -91,10 +91,10 @@ fn caster(
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player.set_live(PlayerMotion::new(
         game.motion,
         Vec3::new(FEET[0], FEET[1], FEET[2]),
-    )));
+    ));
     lp.common.pl.inventory[lp.common.pl.selected] =
         Some(ItemStack::new("minecraft:fishing_rod", 1));
     game.server.players.forged_actor().uuid = Some(7);

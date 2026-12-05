@@ -49,7 +49,10 @@ pub(crate) fn dependent_entity_bundle_body() {
                 sea_level: 63,
             };
             game.enter_remote_dimension(lp, &spawn, RemoteDimensionEntry::Login, Reason::Other);
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             let (session, mut peer) = Session::play_loop_probe();
             let remote = game.client.remote.as_mut().unwrap();
             remote.session = session;

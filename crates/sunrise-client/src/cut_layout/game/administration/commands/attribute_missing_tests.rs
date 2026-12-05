@@ -20,10 +20,10 @@ pub(crate) fn game<'a>(
             .world
             .chunks
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 100.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
         game.reset_entity_residency(lp);
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
     });

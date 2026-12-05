@@ -213,7 +213,7 @@ impl ClientGame<'_> {
                 Ticker::Lid => self.tick_chest_lid(pos),
                 Ticker::Book => {
                     // The player where earlier tickers (a lid's push) left it.
-                    let player = match &lp.common.pl.player {
+                    let player = match lp.common.pl.player.as_ref() {
                         Some(p) if !self.common.spectator(&lp.common) => {
                             Some([p.position.x, p.position.y, p.position.z])
                         }

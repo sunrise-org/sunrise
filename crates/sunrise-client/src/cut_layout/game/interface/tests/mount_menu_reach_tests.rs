@@ -71,10 +71,10 @@ fn game_with_open_donkey<'a>(
     )
     .unwrap();
     game.with_here(|game, lp| {
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(8.5, 64.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
         let kind = game
             .res
             .mob_types()

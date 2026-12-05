@@ -130,7 +130,7 @@ pub(in crate::game::client_side) fn burning_player(
     let mut player = PlayerMotion::new(game.common.motion, Vec3::ZERO);
     player.position = Vec3::new(0.5, 64.0, 0.5);
     player.fire_ticks = 100;
-    lp.common.pl.player = Some(Box::new(player));
+    lp.common.pl.player.set_live(player);
 }
 #[allow(unused_imports)]
 pub(in crate::game) use crate::game::server_side::block_screen_effect_draw_tests_server::sample_eye_in_water;
@@ -675,10 +675,10 @@ fn a_dead_players_water_overlay_uses_the_last_sample_after_removal() {
             remote.level_load.finish();
             game.client.screen = Screen::Playing;
             game.client.camera_type = CameraType::FirstPerson;
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(8.5, 64.0, 8.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
             let chunk = Chunk::with_layout(0, 0, lp.common.lv.world.layout());
             game.client
                 .streaming

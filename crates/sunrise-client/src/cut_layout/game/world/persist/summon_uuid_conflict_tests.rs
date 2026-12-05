@@ -500,10 +500,10 @@ fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, u32)
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command(lp, "forceload add 0 0"));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player.set_live(PlayerMotion::new(
             game.motion,
             Vec3::new(2.5, 200.0, 2.5),
-        )));
+        ));
         lp.common.pl.creative = true;
         // Setup controls: the live actors the later trees name.
         assert!(summon(game, lp, "h160_existing", 100, ""));

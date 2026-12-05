@@ -82,10 +82,10 @@ fn host_pickup_tells_whole_and_partial_pickups_and_keeps_listener_changes() {
                     &mut lp.common.lv.world,
                     (0, 0),
                 );
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(1.5, 64.0, 1.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(1.5, 64.0, 1.5)));
                 game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(7));
                 game.server.players.forged_actor().uuid = Some(7);
                 game.server.players.forged_actor().name = Some("pickup_post".into());

@@ -260,7 +260,10 @@ fn a_hit_listener_reads_its_victim_and_causer_live_and_their_attachments_read_on
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let mark = mark.lock().unwrap().clone().expect("probe:mark registered");
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 bind_local_player(game, lp, 7, 7);
                 game.set_game_mode(lp, GameMode::Survival);
                 let pig = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b}");

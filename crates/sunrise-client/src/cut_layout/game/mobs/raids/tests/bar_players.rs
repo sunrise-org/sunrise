@@ -59,10 +59,13 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
         // The local player, at the raid's centre.
         let ints = [0, 0, 0, 1];
         game.level.player_uuid = Some(ints);
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(8.5, 200.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(8.5, 200.0, 8.5),
+            ));
         assert!(game.raid_command_create(lp, [8, 200, 8], 1));
         // The first tick is a beat (the countdown is 300 ticks): the player joins.
         game.tick_raids(lp);

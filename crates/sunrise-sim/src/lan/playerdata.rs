@@ -604,7 +604,7 @@ fn draw_loaded_enchantment_seed(
     if progress.data.xp_seed != 0 {
         return;
     }
-    if let Some(motion) = body.body.motion_mut() {
+    if let Some(motion) = body.body.loading_motion_mut() {
         progress.data.xp_seed = motion.random.next_int();
         return;
     }
@@ -2596,8 +2596,7 @@ mod tests {
         };
         for (restore_all, step) in [(false, 0.6), (true, 1.0)] {
             let mut g = guest();
-            g.record.body = Some(Box::new(small_body(&resources)));
-            g.record.bodyless = None;
+            g.record.body.set_live(small_body(&resources));
             g.record.body_parts().take_body(restore_all);
             assert!(g.record.body.is_none());
             let mut m = next(&g);
@@ -2623,8 +2622,7 @@ mod tests {
             return;
         };
         let mut g = guest();
-        g.record.body = Some(Box::new(small_body(&resources)));
-        g.record.bodyless = None;
+        g.record.body.set_live(small_body(&resources));
         g.record.body_parts().take_body(false);
         let mut level = Level::default();
         g.store_in(&mut level, None);
@@ -2651,8 +2649,7 @@ mod tests {
         let mut motion =
             crate::motion::PlayerMotion::new(&resources, sunrise_core::geometry::Vec3::ZERO);
         motion.air = 99;
-        g.record.body = Some(Box::new(motion));
-        g.record.bodyless = None;
+        g.record.body.set_live(motion);
         let mut level = Level::default();
         g.store_in(&mut level, None);
         let tag = level.player_tag(&Default::default());

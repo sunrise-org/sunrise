@@ -422,7 +422,10 @@ mod tests {
                     game.native_lifecycle.epoch().unwrap(),
                     lp.common.lv.dim().key(),
                 );
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 super::super::native_entity_refs::tests::bind_local_player(game, lp, 100, 100);
                 let player = game.entity(lp, 100).unwrap();
                 calls.store(0, Ordering::SeqCst);

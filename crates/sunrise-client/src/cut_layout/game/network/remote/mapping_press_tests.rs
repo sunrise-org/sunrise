@@ -422,7 +422,7 @@ fn the_host_presses_by_name_and_refuses_the_others() {
             );
             assert_eq!(game.pending_mapping_clicks("key.hotbar.3"), 0);
             // An open screen suppresses polling, not changes to the logical mappings.
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
             game.test_show_title_screen();
             assert!(game.mod_mappings_screen_open());
             let hotbar_slot = game.vanilla_mapping_slot(hotbar).unwrap();

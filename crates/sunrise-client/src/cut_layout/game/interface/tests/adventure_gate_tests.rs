@@ -20,7 +20,7 @@ fn game<'a>(
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
-            lp.common.pl.player = None;
+            lp.common.pl.player.clear();
         });
     }
     fixture
@@ -79,7 +79,7 @@ fn client_game<'a>(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
     });
     game
 }

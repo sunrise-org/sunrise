@@ -270,7 +270,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
                     _ => None,
                 })
                 .collect();
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
                 .with(|events| *events.borrow_mut() = Some(Vec::new()));
             for fall in &landing {

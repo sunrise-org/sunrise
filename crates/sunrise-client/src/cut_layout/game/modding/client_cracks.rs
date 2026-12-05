@@ -301,10 +301,13 @@ pub(crate) mod tests {
                     game.client.title.0 = None;
                     game.client.screen = sunrise_gameplay_common::game::Screen::Playing;
                     game.client.remote.as_mut().unwrap().loaded_sent = true;
-                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                        game.motion,
-                        sunrise_core::geometry::Vec3::new(4.5, 65.0, 4.5),
-                    )));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(sunrise_sim::motion::PlayerMotion::new(
+                            game.motion,
+                            sunrise_core::geometry::Vec3::new(4.5, 65.0, 4.5),
+                        ));
                     game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
                     game.level_data.game_time = 519;
                     game.vanilla_key_mapping("key.attack")

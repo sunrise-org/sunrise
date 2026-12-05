@@ -22,10 +22,10 @@ pub(crate) mod tests {
             || {
                 with_client_game(|game| {
                     game.with_here(|game, lp| {
-                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    lp.common.pl.player.set_live(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(0.5, 64.0, 0.5),
-                    )));
+                    ));
                     game.client.camera_type = CameraType::FirstPerson;
                     game.client.chat_ui.hide_gui = false;
                     game.client.gui.atlas.sprites.clear();

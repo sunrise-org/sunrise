@@ -162,10 +162,13 @@ fn bad_ratios_never_break_the_repair() {
 fn orb_pickup_repairs_through_the_part() {
     with_parts(|game, pickaxe, _| {
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::ZERO,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::ZERO,
+                ));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
             let player = game.player(lp, 123).unwrap();
             for (damage, answer, after, experience) in [

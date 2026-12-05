@@ -949,7 +949,10 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                         };
                         let seat = Vec3::new(8.5, 64.0, 4.5);
                         lp.common.lv.world.set(8, 63, 4, stone).unwrap();
-                        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, seat)));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, seat));
                         bind_local_player(game, lp, 80, 1);
                         game.server.players.forged_actor().conn = Some(2);
                         game.server.players.forged_actor().name = Some("boat_step".into());
@@ -1691,7 +1694,7 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                         player.invulnerable = creative;
                         player
                     };
-                    lp2.common.pl.player = Some(Box::new(new_player()));
+                    lp2.common.pl.player.set_live(new_player());
                     // Equip or remove the boots and hit immediately, without a body tick.
                     lp2.common.pl.armor[3] = wears_boots.then(|| boots.clone());
                     game.hurt_player_by(lp2, "test:stove_burn", 40.0);
@@ -1700,7 +1703,7 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                         health,
                         "direct hit, boots: {wears_boots}, bypass tag: {bypass}"
                     );
-                    lp2.common.pl.player = Some(Box::new(new_player()));
+                    lp2.common.pl.player.set_live(new_player());
                     let (common, state) =
                         sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);
                     let items = match (

@@ -200,10 +200,10 @@ fn music_selection_and_gain_follow_the_camera_across_a_biome_boundary() {
                     Dim::Overworld,
                     sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
                 );
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                lp.common.pl.player.set_live(PlayerMotion::new(
                     game.motion,
                     Vec3::new(-20.0, 64.0, 0.0),
-                )));
+                ));
 
                 let biome = |sound, volume, min, max, replace| {
                     json!({"attributes": {

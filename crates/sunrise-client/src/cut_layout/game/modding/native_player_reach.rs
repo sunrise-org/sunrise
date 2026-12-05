@@ -253,7 +253,10 @@ mod tests {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let _server = logged_client(game, lp);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let player = game.local_player().unwrap();
                 let me = player.entity();
                 let eye_height =

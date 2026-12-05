@@ -81,10 +81,10 @@ pub(crate) mod destroyed_contents_tests {
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             let feet = Vec3::new(8.5, 70.0, 8.5);
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                feet,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, feet));
             game.update_chunk_tickets(lp);
             let boxed = sunrise_items::item_data::parse_stack(
                 r#"{id:"minecraft:shulker_box",count:1,components:{"minecraft:container":[
@@ -141,10 +141,10 @@ pub(crate) mod escape_tests {
         let game = fixture.game_mut();
         let feet = sunrise_core::geometry::Vec3::new(8.5, 70.0, 8.5);
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                feet,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, feet));
             crate::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                 game,
                 lp,
@@ -532,10 +532,10 @@ pub(crate) mod expire_tests {
                 game.with_turn(|game, lp| {
                     expiry_level(game, lp);
                     prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                    lp.common.pl.player.set_live(PlayerMotion::new(
                         game.motion,
                         Vec3::new(AT[0], AT[1], AT[2]),
-                    )));
+                    ));
                     game.update_chunk_tickets(lp);
                     assert!(game.entity_ticking_area(lp)(2, 2));
 

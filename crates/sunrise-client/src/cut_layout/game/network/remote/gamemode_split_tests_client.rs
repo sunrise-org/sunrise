@@ -183,7 +183,7 @@ pub(crate) fn run_split_local_and_player_info_physics_matrix_26_3() {
                                     remote.own_player_info = std::cell::OnceCell::new();
                                     remote.has_logical_player = false;
                                 }
-                                lp.common.pl.player = None;
+                                lp.common.pl.player.clear();
                                 game.handle_packet(
                                     lp,
                                     login_packet(83081, mode_id_from_name(local), None),
@@ -240,7 +240,7 @@ pub(crate) fn run_split_local_and_player_info_physics_matrix_26_3() {
                                 remote.own_player_info = std::cell::OnceCell::new();
                                 remote.has_logical_player = false;
                             }
-                            lp.common.pl.player = None;
+                            lp.common.pl.player.clear();
                             game.handle_packet(
                                 lp,
                                 login_packet(83081, mode_id_from_name(local), None),

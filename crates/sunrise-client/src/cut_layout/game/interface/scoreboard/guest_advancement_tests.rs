@@ -23,10 +23,10 @@ fn selector_reads_independent_host_and_guest_progress() {
             ));
             std::fs::create_dir_all(&scratch).unwrap();
             game.server.session.install_fixture_root(scratch.clone());
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(10.5, 64.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(10.5, 64.0, 0.5)));
             let net = NetConfig {
                 announce: false,
                 ..NetConfig::lan(0, "selector-test".into(), 2)

@@ -3175,7 +3175,10 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
         with_machines(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 for cx in 6..=10 {
                     for cz in 6..=10 {
                         let mut chunk = Chunk::empty(cx, cz);

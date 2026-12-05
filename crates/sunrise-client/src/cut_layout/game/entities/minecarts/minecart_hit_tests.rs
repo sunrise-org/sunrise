@@ -21,10 +21,13 @@ fn game_with_player(
         game.with_turn(|game, lp| {
             game.build_registries();
             game.set_allow_commands(true);
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                Vec3::new(8.5, 64.0, 8.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(8.5, 64.0, 8.5),
+                ));
         });
     }
     fixture

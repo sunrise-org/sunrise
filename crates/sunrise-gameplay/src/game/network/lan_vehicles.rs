@@ -340,7 +340,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let p = game.position_boat_player(lp, i);
                 // AbstractBoat.positionRider's clampRotation sets the raw body yaw.
-                if let Some(player) = &mut lp.common.pl.player {
+                if let Some(player) = lp.common.pl.player.as_mut() {
                     player.body_yaw = lp.common.lv.entities.boats[i].yaw;
                 }
                 return Some([p.x, p.y, p.z]);

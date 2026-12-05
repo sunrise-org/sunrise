@@ -49,10 +49,13 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
             .block_ticks
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(2.5, 200.0, 2.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(2.5, 200.0, 2.5),
+            ));
         lp.common.lv.world.random =
             sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(114));
     });

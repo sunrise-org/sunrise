@@ -68,10 +68,10 @@ pub(crate) mod pickup_tests {
         let mut fixture = server_game(&mut resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {game.options.dedicated = None;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player.set_live(PlayerMotion::new(
             game.motion,
             Vec3::new(4.5, 100.0, 4.5),
-        )));
+        ));
         game.level.player_uuid = Some(THROWER);
         game.level.health = 20.0;
         lp.common.pl.creative = false;

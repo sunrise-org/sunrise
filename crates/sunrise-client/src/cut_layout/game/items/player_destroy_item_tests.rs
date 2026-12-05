@@ -355,10 +355,10 @@ fn run_isolated() {
         const PLAYER: u128 = 0x0000_0001_0000_0002_0000_0003_0000_0004;
         native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 64.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                 native_entity_refs::tests::bind_local_player(game, lp, 71, PLAYER);
                 game.set_mode_id(lp, 0);
                 lp.common.pl.selected = 0;
@@ -490,7 +490,7 @@ fn run_isolated() {
                 remote.profile = PLAYER;
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
                 player.entity_id = 71;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
                 lp.common.pl.selected = 0;
                 game.client.screen = Screen::Playing;

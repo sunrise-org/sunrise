@@ -18,10 +18,10 @@ fn items_fall_to_each_dimensions_own_void_floor() {
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(8.5, 70.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 70.0, 8.5)));
         for x in -2..=2 {
             for z in -2..=2 {
                 lp.common

@@ -679,10 +679,13 @@ pub mod tests {
             // In the world, past the level load: the inventory is a screen hooks see.
             game.client.remote.as_mut().unwrap().level_load.finish();
             game.client.title.0 = None;
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
+                ));
             game.client.screen = super::super::Screen::Inventory;
             let menu = game
                 .player_container_menu(lp, game.local_player().unwrap())
@@ -805,7 +808,7 @@ pub mod tests {
             sunrise_core::geometry::Vec3::ZERO,
         );
         body.entity_id = remote.entity_id;
-        lp.common.pl.player = Some(Box::new(body));
+        lp.common.pl.player.set_live(body);
         event_loop
     }
 

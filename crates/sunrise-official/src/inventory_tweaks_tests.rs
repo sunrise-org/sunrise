@@ -25,10 +25,10 @@ fn with_guest_inventory(run: impl FnOnce(&mut ClientGame<'_>, &mut ClientTurn)) 
                 let _server = logged_client(game, lp);
                 game.client.remote.as_mut().unwrap().level_load.finish();
                 game.client.title.0 = None;
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 64.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                 game.client.screen = Screen::Inventory;
                 lp.common.pl.craft_size = 2;
                 lp.common.pl.craft_grid[0] = Some(ItemStack::new("minecraft:oak_log", 1));

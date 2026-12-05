@@ -49,10 +49,10 @@ fn a_withers_nether_star_lives_12000_ticks() {
                     lp.common.lv.world.set(x, 199, z, stone).unwrap();
                 }
             }
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(8.5, 200.0, 8.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 200.0, 8.5)));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
             game.update_chunk_tickets(lp);
             assert!(game.entity_ticking_area(lp)(4, 4), "the drops tick");

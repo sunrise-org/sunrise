@@ -954,7 +954,7 @@ pub mod audience_tests {
         game: &mut crate::game::ServerGame<'_>,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
         let config = HubConfig {
             default_game_mode: 0,
             guest_commands: false,

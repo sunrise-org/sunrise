@@ -47,7 +47,7 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(cx, cz));
             }
         }
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+        lp.common.pl.player.set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
         game.update_chunk_tickets(lp);
         bind_local_player(game, lp, 1, 99);
         game.set_allow_commands(true);

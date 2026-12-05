@@ -1329,7 +1329,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn in_water_or_rain(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) -> bool {
-        let Some(p) = &lp.common.pl.player else {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return false;
         };
         let (x, y, z) = (

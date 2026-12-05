@@ -256,7 +256,7 @@ pub fn frame_scene(
     let mut player = sunrise_sim::motion::PlayerMotion::new(game.common.motion, Vec3::ZERO);
     player.position = Vec3::new(0.5, 64.0, 0.5);
     game.common.previous_position = player.position;
-    lp.common.pl.player = Some(Box::new(player));
+    lp.common.pl.player.set_live(player);
     game.client.particles.0.camera = [0.5, 65.5, 1.5];
     // Ordinary (non-particle) entity geometry and an unrelated item light.
     lp.common

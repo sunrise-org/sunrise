@@ -97,7 +97,10 @@ mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 game.options.dedicated = Some(Vec::new());
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Easy;
                 let boat_id = game.take_entity_id();
                 lp.common.lv.entities.boats.push(
@@ -517,7 +520,10 @@ mod tests {
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ) -> EntityRef {
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
         game.entity(lp, 20).unwrap()
     }

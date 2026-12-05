@@ -372,10 +372,10 @@ fn item_parts_rewrite_or_refuse_context_and_control_survival_on_both_sides() {
                 remote.logged_in = true;
                 remote.entity_id = 7;
                 remote.profile = 42;
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(12.5, 64.0, 12.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
                 lp.common
                     .lv
                     .world

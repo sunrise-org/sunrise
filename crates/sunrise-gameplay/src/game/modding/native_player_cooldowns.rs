@@ -23,17 +23,8 @@ impl ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<&'a Cooldowns> {
-        match self.player_handle_read(lp, player)? {
-            sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
-                Some(&lp.common.pl.cooldowns)
-            }
-            sunrise_gameplay_common::game::native_server::PlayerRead::Guest(g) => Some(
-                self.server
-                    .players
-                    .get(g.row.player)
-                    .map_or(&EMPTY, |p| &p.common.cooldowns),
-            ),
-        }
+        let key = self.player_handle_key(lp, player)?;
+        Some(&self.view_player(lp, key).ok()?.common().cooldowns)
     }
 
     /// Every group the player waits on and its ticks left, ordered by
@@ -124,17 +115,8 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<u32> {
-        match self.player_handle_read(lp, player)? {
-            sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
-                Some(lp.pl.xp_delay)
-            }
-            sunrise_gameplay_common::game::native_server::PlayerRead::Guest(g) => Some(
-                self.server
-                    .players
-                    .get(g.row.player)
-                    .map_or(0, |p| p.server.xp_delay),
-            ),
-        }
+        let key = self.player_handle_key(lp, player)?;
+        Some(self.view_player(lp, key).ok()?.server().xp_delay)
     }
     /// Sets `Player.takeXpDelay`: no orb is taken for `ticks` ticks. The
     /// change is not reported to `player_exp_cooldown_change`.
@@ -185,6 +167,3 @@ impl ServerGame<'_> {
         })
     }
 }
-
-/// What a guest with no play state yet waits on: nothing.
-static EMPTY: std::sync::LazyLock<Cooldowns> = std::sync::LazyLock::new(Cooldowns::default);

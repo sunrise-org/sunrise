@@ -88,7 +88,10 @@ pub(crate) fn run_a_stand_breaks_on_low_health_only_through_damage_and_a_dead_on
     let rows = parse_witness_26_3(&witness);
     with_game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             game.update_chunk_tickets(lp);
             let mut i = 0;
             while i < rows.len() {

@@ -224,10 +224,13 @@ fn harvest_game<'a>(
     let (published, mut game) = isolated_server_game(resources);
     game.with_turn(|game, lp| {
         set_up(game, lp);
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            sunrise_core::geometry::Vec3::new(12.5, 100.0, 2.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                sunrise_core::geometry::Vec3::new(12.5, 100.0, 2.5),
+            ));
         game.server.server_loot.0.set(Some(std::sync::Arc::new(
             sunrise_world::loot::LootData::load(
                 &game.options.resources,

@@ -36,10 +36,10 @@ fn stopping_a_retained_client_dig_aborts_only_once() {
                 game.connect_local(lp, client, "MiningTest").unwrap();
                 let pos = [0, 64, 0];
                 game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 64.0, 3.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5)));
                 lp.common
                     .lv
                     .world

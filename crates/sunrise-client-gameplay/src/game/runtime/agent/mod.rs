@@ -812,7 +812,7 @@ impl crate::game::ClientGame<'_> {
         radius: f64,
         kind: Option<&str>,
     ) -> Value {
-        let Some(p) = &lp.common.pl.player else {
+        let Some(p) = lp.common.pl.player.as_ref() else {
             return json!({ "entities": [] });
         };
         let me = [p.position.x, p.position.y, p.position.z];

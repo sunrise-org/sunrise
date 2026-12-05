@@ -38,7 +38,9 @@ impl PlayerMotion {
             identity = identity.wrapping_add(1);
             identity
         });
-        Self::from_attributes(resources, position, resources.player_supplier.create(next))
+        let attributes = resources.player_supplier.create(next);
+        let random = sunrise_level::random_source::fresh_entity_random();
+        Self::from_attributes(resources, position, attributes, random)
     }
 
     /// Explicit identity allocation for deterministic reference replay.
@@ -52,18 +54,21 @@ impl PlayerMotion {
             .player_supplier
             .with_identities(hashes, next)
             .map_err(attribute_error)?;
-        Ok(Self::from_attributes(resources, position, attributes))
+        let random =
+            sunrise_core::random::EntityRandom::own(crate::mobs::entity_random(0, position));
+        Ok(Self::from_attributes(
+            resources, position, attributes, random,
+        ))
     }
 
     fn from_attributes(
         resources: &MotionResources,
         position: Vec3,
         attributes: crate::living_attributes::Live,
+        random: sunrise_core::random::EntityRandom,
     ) -> Self {
         Self {
-            random: sunrise_core::random::EntityRandom::own(crate::mobs::entity_random(
-                0, position,
-            )),
+            random,
             health: resources.initial_player_health.clone(),
             status: crate::effects::StatusFlags::default(),
             impulse: ImpulseContext::default(),

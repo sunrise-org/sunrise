@@ -69,10 +69,13 @@ fn a_ridden_hopper_cart_takes_one_item_a_tick() {
         let empty = Minecart::new(2, CartKind::Hopper, Vec3::new(12.5, 64.0625, 8.5));
         lp.common.lv.entities.carts.push(ridden);
         lp.common.lv.entities.carts.push(empty);
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(8.5, 64.5, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(8.5, 64.5, 8.5),
+            ));
         // A hopper cart's interact opens its menu (`AbstractMinecartContainer.interact`),
         // so a player only gets in with `/ride`, whose `RideCommand.mount` forces
         // `startRiding` past `isRideable`. `tick_carts` then leaves that cart to

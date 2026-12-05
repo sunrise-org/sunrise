@@ -59,10 +59,10 @@ fn tracking_emitters_follow_the_packet_target() {
         let remote = game.client.remote.as_mut().unwrap();
         remote.entity_id = 7;
         remote.logged_in = true;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.0, 64.0, 0.0),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0)));
         game.client.particles.0.seed_randoms(42, 43, 44);
 
         let check = |game: &sunrise_client_gameplay::game::ClientGame<'_>,

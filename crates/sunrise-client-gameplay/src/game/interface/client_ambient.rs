@@ -422,10 +422,10 @@ mod sprint_handle_tests {
             remote.logged_in = true;
             remote.entity_id = 7;
             remote.profile = 42;
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            lp.common.pl.player.set_live(PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.5, 64.0, 0.5),
-            )));
+            ));
             lp.common
                 .lv
                 .world

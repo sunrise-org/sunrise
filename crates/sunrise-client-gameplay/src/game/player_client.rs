@@ -46,7 +46,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> f64 {
-        if let Some(player) = &lp.common.pl.player
+        if let Some(player) = lp.common.pl.player.as_ref()
             && let Ok(speed) = player
                 .attributes
                 .computed_value_of("minecraft:attack_speed")
@@ -212,7 +212,7 @@ impl crate::game::ClientGame<'_> {
             .map(|player| player.entity_id as u32);
         self.common.resident_entities.local_player.retire();
         lp.pl.attachments.retire();
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
         if self.client.remote.is_some()
             && let Some(id) = id
         {
@@ -225,7 +225,7 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
     ) {
         let journal = self.common.resident_entities.table.borrow().producer();
-        let Some(player) = &lp.common.pl.player else {
+        let Some(player) = lp.common.pl.player.as_ref() else {
             self.common.resident_entities.local_player.retire();
             return;
         };

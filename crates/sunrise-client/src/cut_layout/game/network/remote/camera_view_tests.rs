@@ -56,10 +56,10 @@ pub(crate) fn with_spectator(
             let remote = game.client.remote.as_mut().unwrap();
             remote.logged_in = true;
             remote.entity_id = OWN;
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+            lp.common.pl.player.set_live(PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.5, 64.0, 0.5),
-            )));
+            ));
             add(game, lp, ZOMBIE, "minecraft:zombie", [10.0, 64.0, 12.0]);
             add(game, lp, BOAT, "minecraft:oak_boat", [-6.5, 64.0, 3.5]);
             assert_eq!(lp.common.lv.entities.mobs.len(), 1);

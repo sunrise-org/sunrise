@@ -28,10 +28,10 @@ fn game<'a>(
             .add_empty_chunk(ChunkPos::new(0, 0))
             .unwrap();
         assert!(game.run_command(lp, "forceload add 0 0"));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(8.5, 101.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 101.0, 8.5)));
         lp.common.pl.selected = 0;
         game.set_mode_id(lp, 0);
     });

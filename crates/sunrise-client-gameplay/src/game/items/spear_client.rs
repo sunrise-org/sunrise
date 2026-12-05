@@ -9,7 +9,7 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         sound: &str,
     ) {
-        if let Some(p) = &lp.common.pl.player {
+        if let Some(p) = lp.common.pl.player.as_ref() {
             let at = [p.position.x, p.position.y, p.position.z];
             self.play_audio(lp, sound, Some(at), 1.0, 1.0);
         }

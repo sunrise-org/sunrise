@@ -20,8 +20,10 @@ mod tests {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
                     let _server = logged_client(game, lp);
-                    lp.common.pl.player =
-                        Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                     let local = game.local_player().unwrap().entity();
                     let health = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
                                   lp: &mut sunrise_client_gameplay::game::ClientTurn,
@@ -369,7 +371,7 @@ mod tests {
                     let mut player =
                         sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                     player.entity_id = 7;
-                    lp.common.pl.player = Some(Box::new(player));
+                    lp.common.pl.player.set_live(player);
                     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                         game, lp, 7, 1,
                     );
@@ -682,7 +684,10 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 20, 123,
                 );
@@ -809,7 +814,10 @@ mod tests {
                 lp.common.lv.entities.mobs.clear();
 
                 // The player's two, on the same clock.
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 20, 123,
                 );
@@ -944,7 +952,10 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 20, 123,
                 );
@@ -1053,7 +1064,10 @@ mod tests {
             game.with_turn(|game, lp| {
                 // A player's tickets: chunks out of the simulation distance
                 // around them do not tick entities.
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 game.update_chunk_tickets(lp);
                 let stack = || ItemStack {
                     item: "minecraft:stone".into(),
@@ -1118,7 +1132,10 @@ mod tests {
                     Some(true)
                 );
                 // A player's flag, apart from the abilities.
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 20, 123,
                 );
@@ -1170,7 +1187,10 @@ mod tests {
                     Vec3::new(0.5, 64.0, 0.5),
                     0.0,
                 ));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 20, 123,
                 );
@@ -1259,7 +1279,10 @@ mod tests {
         use sunrise_sim::motion::PlayerMotion;
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 20, 123,
                 );

@@ -30,10 +30,10 @@ fn a_mod_set_look_is_clamped_and_sent_once_by_the_tick() {
                     .unwrap();
                 finish_login(game, lp, &mut server);
                 game.client.title.0 = None;
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 64.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                 // The baseline: the first sync sends the position.
                 game.remote_send_state(lp, 0);
                 sent_moves(game, lp, &mut server);
@@ -100,10 +100,10 @@ fn a_player_dead_for_twenty_ticks_sends_nothing_until_it_respawns() {
                     .unwrap();
                 finish_login(game, lp, &mut server);
                 game.client.title.0 = None;
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 64.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                 game.remote_send_state(lp, 0);
                 sent_packets(game, lp, &mut server);
 

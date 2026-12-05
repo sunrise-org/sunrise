@@ -76,10 +76,10 @@ fn game(
                 .unwrap();
         }
         assert!(game.run_command(lp, "fill 0 99 0 31 99 15 stone"));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(4.5, 100.0, 6.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)));
         let net = NetConfig {
             announce: false,
             ..NetConfig::lan(0, "h038-test".into(), 2)

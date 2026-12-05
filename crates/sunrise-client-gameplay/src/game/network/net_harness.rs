@@ -126,7 +126,7 @@ impl ClientGame<'_> {
                 self.tick_chat_queue(lp);
             }
             let now = Instant::now();
-            if let Some(p) = &lp.common.pl.player {
+            if let Some(p) = lp.common.pl.player.as_ref() {
                 spawned_at.get_or_insert(now);
                 position.get_or_insert([p.position.x, p.position.y, p.position.z]);
             }

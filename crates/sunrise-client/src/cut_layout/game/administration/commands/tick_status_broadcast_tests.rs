@@ -64,10 +64,10 @@ fn lan_game<'a>(
     let rx = fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 66.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 66.0, 0.5)));
         game.lan_host(
             lp,
             sunrise_gameplay::game::lan::LanSettings {

@@ -83,10 +83,13 @@ pub(crate) mod tests {
         .unwrap();
         let feet = game.with_turn(|game, lp| {
             lp.common.pl.creative = true;
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(10.5, 64.0, -3.25),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(10.5, 64.0, -3.25),
+                ));
             let p = lp.common.pl.player.as_ref().expect("a player").position;
             game.start_audio_capture();
             [p.x, p.y, p.z]

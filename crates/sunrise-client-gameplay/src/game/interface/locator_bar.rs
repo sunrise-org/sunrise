@@ -89,7 +89,7 @@ impl ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         uuid: u128,
     ) -> Option<([i32; 3], [f64; 3])> {
-        let (position, previous, eye_height, frozen) = if let Some(p) = &lp.common.pl.player
+        let (position, previous, eye_height, frozen) = if let Some(p) = lp.common.pl.player.as_ref()
             && self.own_profile_uuid(lp) == Some(uuid)
         {
             let vec = |v: sunrise_core::geometry::Vec3| [v.x, v.y, v.z];

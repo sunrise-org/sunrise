@@ -119,10 +119,13 @@ pub(crate) mod tests {
             *game.test_window_mut() = Some(window);
             game.client.title.0 = None;
             game.client.screen = Screen::Playing;
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.common.motion,
-                sunrise_core::geometry::Vec3::ZERO,
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.common.motion,
+                    sunrise_core::geometry::Vec3::ZERO,
+                ));
 
             // Release while playing clears the grab.
             game.client.focused = true;
@@ -151,7 +154,7 @@ pub(crate) mod tests {
             // Grab with no player in a world does nothing: `setScreen(null)` opens the title.
             game.client.focused = true;
             game.client.screen = Screen::Paused;
-            let player = lp.common.pl.player.take();
+            let player = std::mem::take(&mut lp.common.pl.player);
             ClientInputClientHost::set_mouse_grabbed(
                 &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp },
                 true,

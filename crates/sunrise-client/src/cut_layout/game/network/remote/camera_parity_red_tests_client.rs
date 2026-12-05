@@ -2529,10 +2529,10 @@ pub(in crate::game) fn setup_remote_overworld(
     remote.entity_id = player_id;
     remote.view_distance = 8;
     remote.level_load.finish();
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player.set_live(PlayerMotion::new(
         game.motion,
         Vec3::new(player_pos[0], player_pos[1], player_pos[2]),
-    )));
+    ));
     game.client.camera_type = CameraType::FirstPerson;
     game.client.settings.fov = 70.0;
     game.client.settings.render_distance = 8;

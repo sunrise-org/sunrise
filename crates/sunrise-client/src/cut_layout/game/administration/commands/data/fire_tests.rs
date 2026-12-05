@@ -127,7 +127,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         game.with_turn(|game, lp| {
         prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
         prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(20, 0));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+        lp.common.pl.player.set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
         game.update_chunk_tickets(lp);
         bind_local_player(game, lp, 1, 99);
         game.set_allow_commands(true);

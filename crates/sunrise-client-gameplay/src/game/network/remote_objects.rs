@@ -903,7 +903,10 @@ mod tests {
         super::super::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
                 let at = Vec3::new(0.5, 64.0, 0.5);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.common.motion, at)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.common.motion, at));
                 let mut cart = Minecart::new(71, CartKind::Tnt, Vec3::new(2.5, 64.0, 0.5));
                 cart.fuse = 3;
                 lp.common.lv.entities.carts.push(cart);

@@ -106,10 +106,13 @@ fn a_test_instance_from_an_enabled_world_pack_is_found_and_runs() {
                     .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
             }
         }
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(24.5, 100.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(24.5, 100.0, 8.5),
+            ));
         game.server.chat_capture = Some(Vec::new());
         assert!(game.run_command(lp, "test run h275:broken"));
         let said: Vec<String> = game
@@ -275,10 +278,13 @@ fn a_pack_test_instance_runs_and_applies_its_pack_test_environment() {
                     .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
             }
         }
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            Vec3::new(24.5, 100.0, 8.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                Vec3::new(24.5, 100.0, 8.5),
+            ));
         game.level_data.weather.raining = false;
         game.level_data.weather.thundering = false;
         game.ui.rules.set(

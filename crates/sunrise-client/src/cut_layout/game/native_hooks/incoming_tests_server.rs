@@ -41,10 +41,10 @@ fn held_durability_retains_the_stack_hand_and_explicit_break_slot() {
     )
     .unwrap();
     game.with_turn(|game, lp| {
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.0, 70.0, 0.0),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.0, 70.0, 0.0)));
         game.set_mode_id(lp, 0);
         // Stage an acting guest: break events are queued instead of rendering local crumbs.
         game.server.players.forged_actor().conn = Some(1);

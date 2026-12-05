@@ -25,7 +25,7 @@ pub(crate) mod tests {
                 sunrise_gameplay::game::server_side::bossbars::audience_tests::add_real_and_fake(
                     game, lp,
                 );
-                lp.common.pl.player = None;
+                lp.common.pl.player.clear();
                 game.set_day_time(&lp.common.lv, 18000);
                 let host = game.server.lan.as_mut().unwrap();
                 let guests = &mut host.hub.guests;

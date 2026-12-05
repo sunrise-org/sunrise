@@ -183,10 +183,10 @@ fn credit_arena(
 ) {
     floor(game, lp);
     assert!(game.run_command(lp, "difficulty normal"));
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(14.5, 80.0, 14.5),
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, Vec3::new(14.5, 80.0, 14.5)));
     bind_local_player(game, lp, 11, 123);
     game.set_mode_id(lp, 0);
     game.server.next_entity = 100;

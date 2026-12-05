@@ -26,10 +26,13 @@ pub(crate) mod honey_overflow_tests {
                 full.properties.insert("honey_level".into(), "5".into());
                 let full = registry.id(&full).unwrap();
                 lp.common.lv.world.set(8, 64, 10, full).unwrap();
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(8.5, 64.0, 8.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(8.5, 64.0, 8.5),
+                    ));
                 // Facing south (+z), towards the hive.
                 lp.common.pl.yaw = 0.0;
                 lp.common.pl.pitch = 0.0;

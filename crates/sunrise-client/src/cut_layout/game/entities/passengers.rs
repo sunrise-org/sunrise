@@ -1096,10 +1096,10 @@ pub(crate) mod nested_vehicle_discard_tests {
                     game.with_turn(|game, lp| {
                     game.server.settings.simulation_distance = 4;
                     game.server.settings.render_distance = 12;
-                    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                    lp.common.pl.player.set_live(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(8.5, 200.0, 8.5),
-                    )));
+                    ));
                     super::super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                         game,
                         lp, sunrise_core::position::ChunkPos::new(0, 0),
@@ -1170,11 +1170,13 @@ pub(crate) mod nested_vehicle_discard_tests {
                     game.with_turn(|game, lp| {
                         fixture_resident_column(&mut lp.common.lv.world, (0, 1));
                         lp.common.lv.entities.mobs.clear();
-                        lp.common.pl.player =
-                            Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(sunrise_sim::motion::PlayerMotion::new(
                                 game.motion,
                                 Vec3::new(2.0, 190.0, 3.0),
-                            )));
+                            ));
                         super::super::native_entity_refs::tests::bind_local_player(
                             game, lp, 70, 70,
                         );

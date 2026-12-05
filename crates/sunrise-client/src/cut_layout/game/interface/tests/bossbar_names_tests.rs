@@ -55,10 +55,10 @@ fn game_with_two_guests<'a>(
     game.with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+        lp.common.pl.player.set_live(PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(10.5, 64.0, -3.25),
-        )));
+        ));
         game.lan_host(
             lp,
             LanSettings {

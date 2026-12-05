@@ -30,10 +30,10 @@ pub(crate) mod tests {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let eye = sunrise_core::geometry::Vec3::new(0.5, 200.0, 0.5);
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    eye,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, eye));
                 let at = [6.5, 201.5, 10.5];
                 let request = |audible| FireworksRequest {
                     at,

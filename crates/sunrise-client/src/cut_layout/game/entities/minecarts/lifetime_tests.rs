@@ -240,10 +240,13 @@ fn exploding_driven_cart_does_not_reseat_a_player_moved_by_its_dismount_hook() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(0.5, 200.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(0.5, 200.0, 0.5),
+                    ));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 70, 70,
                 );
@@ -304,10 +307,13 @@ fn activator_respects_canceled_player_dismount() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::ZERO,
+                    ));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 70, 70,
                 );
@@ -346,10 +352,13 @@ fn a_bound_cart_commits_the_ridden_tick() {
             .entities
             .carts
             .update(0, |cart| cart.in_water = true);
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            player_cart_seat(Vec3::new(0.5, 70.0, 0.5)),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                player_cart_seat(Vec3::new(0.5, 70.0, 0.5)),
+            ));
         lp.common.pl.riding = Some(71);
         assert!(game.tick_cart_riding(lp, Keys::default()));
         assert!(!lp.common.lv.entities.carts[0].in_water);

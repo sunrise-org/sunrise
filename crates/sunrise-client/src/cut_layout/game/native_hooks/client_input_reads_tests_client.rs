@@ -17,7 +17,10 @@ pub(crate) mod tests {
             game.with_here(|game, lp| {
                 let forward_mapping = game.vanilla_key_mapping("key.forward").unwrap();
                 let attack_mapping = game.vanilla_key_mapping("key.attack").unwrap();
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 assert_eq!(
                     game.vanilla_key_mapping("key.not_a_mapping"),
                     Err(MappingError::Unknown {
@@ -242,7 +245,10 @@ pub(crate) mod tests {
     fn stale_vanilla_mapping_ref_refuses_foreign_client() {
         with_client_game(|game| {
             game.with_here(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 game.client.screen = Screen::Playing;
                 game.client.title.0 = None;
                 let old = game.vanilla_key_mapping("key.attack").unwrap();

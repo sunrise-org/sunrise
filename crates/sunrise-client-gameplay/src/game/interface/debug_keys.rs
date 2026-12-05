@@ -957,7 +957,7 @@ impl crate::game::ClientGame<'_> {
             }
             DebugAction::CopyLocation if player => {
                 self.debug_translated(lp, "debug.copy_location.message");
-                if let Some(p) = &lp.common.pl.player {
+                if let Some(p) = lp.common.pl.player.as_ref() {
                     use sunrise_core::java_number::format_fixed2 as f2;
                     let command = format!(
                         "/execute in {} run tp @s {} {} {} {} {}",
@@ -1660,7 +1660,7 @@ impl crate::game::ClientGame<'_> {
         }
         // The player's own, unless the camera is in its head.
         if (!self.client.camera_type.is_first_person() || !self.controls_camera())
-            && let Some(p) = &lp.common.pl.player
+            && let Some(p) = lp.common.pl.player.as_ref()
         {
             let d = p.dimensions;
             let pos = [

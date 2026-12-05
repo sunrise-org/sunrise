@@ -5,8 +5,7 @@ use mod_api::{
 };
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::{
-    api_values::block_state::block_listens, native_server::PlayerRead,
-    native_world_read_common::block_face_direction,
+    api_values::block_state::block_listens, native_world_read_common::block_face_direction,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
@@ -150,18 +149,24 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Result<(), Refusal> {
-        let (dead, same_level) = match self.player_handle_read(lp, player).ok_or(Refusal::Stale)? {
-            PlayerRead::Guest(guest) if self.server.players.conn_suspended(guest.conn) => {
+        let view = self.player_handle_view(lp, player).ok_or(Refusal::Stale)?;
+        let (dead, same_level) = if self.player_in_turn(view.key()) {
+            (
+                view.body()
+                    .body
+                    .motion()
+                    .is_none_or(|p| p.health.health() <= 0.0),
+                self.acting_in_level_in_place(lp),
+            )
+        } else {
+            let guest = self.player_key_row(view.key()).ok_or(Refusal::Stale)?;
+            if self.server.players.conn_suspended(guest.conn) {
                 return Err(Refusal::Stale);
             }
-            PlayerRead::Acting { body, .. } => (
-                body.is_none_or(|p| p.health.health() <= 0.0),
-                self.acting_in_level_in_place(lp),
-            ),
-            PlayerRead::Guest(guest) => (
-                guest.body.death.dead,
+            (
+                view.body().death.dead,
                 guest.dimension == lp.common.lv.dim().id(),
-            ),
+            )
         };
         if dead {
             Err(Refusal::Dead)

@@ -1073,7 +1073,7 @@ impl Guest {
             carry,
             ..
         } = body;
-        let Some(motion) = cell.motion_mut() else {
+        let Some(motion) = cell.loading_motion_mut() else {
             return;
         };
         if let Some(saved) = carry.loaded_body.take() {

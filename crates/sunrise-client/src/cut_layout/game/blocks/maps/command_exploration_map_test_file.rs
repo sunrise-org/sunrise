@@ -12,10 +12,10 @@ mod command_exploration_map_tests {
         let mut fixture =
             sunrise_gameplay::game::game_tests::tests::server_game(&mut game_resources);
         let game = fixture.game_mut();
-        game.with_turn(|game, lp| {lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+        game.with_turn(|game, lp| {lp.common.pl.player.set_live(sunrise_sim::motion::PlayerMotion::new(
             game.motion,
             sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
-        )));
+        ));
         assert_eq!(
             game.player_source(lp).entity,
             Some(sunrise_gameplay_common::game::commands_common::Target::Player)
@@ -149,10 +149,13 @@ mod added_preservation_tests {
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
+                ));
             game.server.session.install_fixture_root(
                 std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap()).join(label),
             );

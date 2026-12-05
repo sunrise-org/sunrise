@@ -91,10 +91,13 @@ pub(crate) mod tests {
         use sunrise_protocol::packets::play::{Clientbound as C, EntityEvent};
         crate::game::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(2.5, 200.0, 2.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::new(2.5, 200.0, 2.5),
+                    ));
                 let (quiet_at, loud_at) = ([6.5, 201.5, 10.5], [12.5, 201.5, 10.5]);
                 let mut quiet = sunrise_gameplay_common::game::fireworks::Rocket::remote(
                     101,

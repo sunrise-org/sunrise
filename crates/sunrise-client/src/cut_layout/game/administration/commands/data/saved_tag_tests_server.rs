@@ -87,10 +87,10 @@ pub(crate) fn with_command_game(
     std::fs::create_dir_all(&scratch).unwrap();
     game.with_turn(|game, lp| {
         game.server.session.install_fixture_root(scratch.clone());
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(10.5, 200.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(10.5, 200.0, 0.5)));
         game.reset_entity_residency(lp);
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));

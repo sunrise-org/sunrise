@@ -752,10 +752,13 @@ mod tests {
         use sunrise_items::items::ItemStack;
         crate::game::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.common.motion,
-                    Position::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.common.motion,
+                        Position::ZERO,
+                    ));
                 game.ensure_player_model(lp);
                 let drawn = |game: &crate::game::ClientGame<'_>,
                              lp: &crate::game::ClientTurn,
@@ -999,10 +1002,13 @@ mod tests {
                 remote.logged_in = true;
                 remote.entity_id = 7;
                 remote.profile = 42;
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.common.motion,
-                    Position::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.common.motion,
+                        Position::ZERO,
+                    ));
                 game.spawn_entity(lp, 15, DRAGON, [0.0; 3], [0.0; 3]);
                 let tracked = game.entity(lp, 15).expect("tracked dragon handle");
                 let part = game.entity(lp, 16).expect("dragon part handle");

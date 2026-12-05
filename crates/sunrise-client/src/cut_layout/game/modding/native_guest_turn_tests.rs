@@ -1873,7 +1873,7 @@ fn canonical_permissions_preserve_owner_and_fake_player_reads() {
             game.level.player_uuid = Some([0, 0, 0, 99]);
             let mut body = PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
             body.entity_id = 99;
-            lp.common.pl.player = Some(Box::new(body));
+            lp.common.pl.player.set_live(body);
             game.set_mode(lp, sunrise_command::args::GameMode::Creative);
             let owner = NativeServerGameExt1::player(game, lp, 99).unwrap();
             for (allow, permission) in [(false, 0), (true, 4)] {

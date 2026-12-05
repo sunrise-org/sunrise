@@ -129,8 +129,10 @@ pub(crate) mod camera_type_tests {
         with_mods(mods, || {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
-                    lp.common.pl.player =
-                        Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                     game.client.title.0 = None;
                     game.client.spectated_post_effect = Some("minecraft:creeper");
                     let posed = game.test_frame_camera(lp, 1.0).unwrap();
@@ -182,8 +184,10 @@ pub(crate) mod camera_type_tests {
             || {
                 with_client_game(|game| {
                     game.with_here(|game, lp| {
-                        lp.common.pl.player =
-                            Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                         game.previous_position = Vec3::ZERO;
                         game.client.title.0 = None;
                         lp.common.pl.yaw = 180.0;
@@ -246,7 +250,7 @@ pub(crate) mod camera_type_tests {
                     let (client, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, client, "CameraPinProbe").unwrap();
                     game.client.remote.as_mut().unwrap().logged_in = true;
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                    lp.common.pl.player.set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                     game.client.title.0 = None;
                     let (rendered, _, _, _) = game.test_frame_camera(lp, 1.0).unwrap();
                     assert_eq!([rendered.x, rendered.z], [1000.0, 1000.0]);
@@ -313,8 +317,10 @@ pub(crate) mod camera_type_tests {
         with_mods(mods.into(), || {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
-                    lp.common.pl.player =
-                        Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                     game.client.title.0 = None;
                     // The failed edit rolls back and the listener stays disabled on the next frame.
                     for _ in 0..2 {

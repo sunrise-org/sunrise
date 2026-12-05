@@ -101,7 +101,10 @@ mod tests {
         log: &Mutex<Log>,
         helmet: Option<ItemStack>,
     ) {
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
         lp.common.pl.armor[0] = helmet;
         game.apply_equipment(lp);
         game.refresh_armor_protection(lp);

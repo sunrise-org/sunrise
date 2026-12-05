@@ -301,10 +301,10 @@ fn prepare_breaker(
         .world
         .chunks
         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-        game.motion,
-        Vec3::new(4.5, 64.0, 4.5),
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
     game.set_mode(lp, GameMode::Survival);
     lp.common.pl.inventory[lp.common.pl.selected] =
         Some(ItemStack::new("minecraft:diamond_pickaxe", 1));

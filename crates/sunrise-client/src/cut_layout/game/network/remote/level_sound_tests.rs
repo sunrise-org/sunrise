@@ -72,10 +72,10 @@ fn packets_ask_client_level_before_playback_not_ui() {
             {
                 let game = &mut *pair.client;
                 let lp = &mut *pair.client_turn;
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(3.0, 64.0, 4.0),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 4.0)));
                 let inputs = Arc::new(LoadInputs::new(
                     Default::default(),
                     game.options.resources.clone(),

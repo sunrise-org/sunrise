@@ -185,10 +185,10 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                     );
                     game.set_difficulty_forced(lp, 2);
                     game.level_data.game_time = 1;
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(0.5, 70.0, 0.5),
-                    )));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 70.0, 0.5)));
                     let mut chunk = Chunk::empty(0, 0);
                     chunk.lit = true;
                     lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
@@ -372,10 +372,10 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                 game.with_turn(|game, lp| {
                     game.set_difficulty_forced(lp, 2);
                     game.set_day_time(&lp.common.lv, 6000);
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(0.5, 64.0, 0.5),
-                    )));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
                     let stone = game
                         .pack
                         .assets

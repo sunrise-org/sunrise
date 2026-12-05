@@ -71,7 +71,7 @@ fn same_mob_guest_attack_survives_movement_panic() {
                 }
 
                 let far = Vec3::new(12.0, 80.0, 12.0);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, far)));
+                lp.common.pl.player.set_live(PlayerMotion::new(game.motion, far));
                 let host = game.server.lan.as_mut().unwrap();
                 for (conn, position) in [
                     (TARGET_GUEST, [1.5, 80.0, 0.5]),

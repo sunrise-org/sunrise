@@ -82,7 +82,7 @@ pub(in crate::game) mod tests {
                     with_mods(mods(None), || {
                         game.block_loot_at(lp, POS, gravel, None);
                     });
-                    lp.common.pl.player = None;
+                    lp.common.pl.player.clear();
                     assert_eq!(reads.lock().unwrap()[0].entity, Some(7));
                     reads.lock().unwrap().clear();
 

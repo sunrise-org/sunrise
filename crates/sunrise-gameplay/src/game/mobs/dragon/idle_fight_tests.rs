@@ -129,7 +129,7 @@ const OVERWORLD: [f64; 3] = [0.5, 100.0, 0.5];
 fn host(game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     game.build_registries();
     game.set_allow_commands(true);
-    lp.common.pl.player = None;
+    lp.common.pl.player.clear();
     game.lan_host(
         lp,
         LanSettings {

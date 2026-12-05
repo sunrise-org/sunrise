@@ -254,11 +254,13 @@ fn a_mod_blocks_custom_menu_gets_its_registered_screen() {
                     |game| {
                         game.with_here(|game, lp| {
                             seed_native_menu(game, lp, 1, CRATE_MENU);
-                            lp.common.pl.player =
-                                Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                            lp.common
+                                .pl
+                                .player
+                                .set_live(sunrise_sim::motion::PlayerMotion::new(
                                     game.motion,
                                     sunrise_core::geometry::Vec3::new(17.5, 64.0, -8.5),
-                                )));
+                                ));
                             let pos = (17, 63, -9);
                             lp.common.lv.world.chunks.insert(
                                 (1, -1),

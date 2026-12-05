@@ -6,12 +6,17 @@ use super::{
 use crate::{
     motion::PlayerMotion,
     pose::{Dimensions, Pose},
-    store::{base::EntityBase, classes_generated::PlayerSyncedSlots, cold::ColdBase},
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase, SyncedBase},
+        classes_generated::PlayerSyncedSlots,
+        cold::ColdBase,
+        entity_store::{cold_tags_mut, default_player_synced_slots},
+        tags::{LiveTagsMut, TagAuthority, TagSet},
+    },
 };
+use mod_api::{__private::entity_types as vt, EntityId, EntityTags};
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_world::{collision_exclusions::CollisionExclusions, native_load_context::LoopContext};
-
-const NO_BODY: &str = "a guest record has a body or a Bodyless";
 
 /// What a record keeps of its body's values while it has no body, or while a new body waits for them.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,6 +28,10 @@ pub struct Bodyless {
     pub health: f32,
     pub food: i32,
     pub saturation: f32,
+    /// `None` leaves the body's own exhaustion alone at settle, as `impulse_grace` does.
+    pub exhaustion: Option<f32>,
+    /// The body's scoreboard tags in their set order; written through `TagAuthority` only.
+    pub tags: TagSet,
     /// `Level.player_impulse_grace`: the body's `impulse.reset_grace_time` as of its last settle.
     pub impulse_grace: Option<i32>,
     /// `Level.player_fall_particles`: the body's `spawn_extra_particles_on_fall` as of its last settle.
@@ -50,13 +59,15 @@ impl Bodyless {
             health: 20.0,
             food: 20,
             saturation: 5.0,
+            exhaustion: None,
+            tags: TagSet::default(),
             impulse_grace: None,
             fall_particles: None,
             collision_exclusions: CollisionExclusions::default(),
         }
     }
 
-    /// The values a body holds now.
+    /// The values a body holds now, with no tags (a bare motion has none).
     pub fn of(body: &PlayerMotion) -> Self {
         let p = body.position;
         Self {
@@ -67,20 +78,29 @@ impl Bodyless {
             health: body.health.health(),
             food: body.health.food.food,
             saturation: body.health.food.saturation,
+            exhaustion: Some(body.health.food.exhaustion),
+            tags: TagSet::default(),
             impulse_grace: Some(body.impulse.reset_grace_time),
             fall_particles: Some(body.spawn_extra_particles_on_fall),
             collision_exclusions: body.collision_exclusions.clone(),
         }
     }
 
-    /// What a removed body leaves on its record: its values, without the collision exclusions a new body starts without.
-    fn left_by(body: &PlayerMotion) -> Self {
-        let mut left = Self::of(body);
+    /// The values a body holds now, with its tag set cloned bucket history included.
+    pub fn of_entity(entity: &PlayerEntity) -> Self {
+        let mut held = Self::of(&entity.motion);
+        held.tags = entity.cold.tags().clone();
+        held
+    }
+
+    /// What a removed body leaves on its record: its values and tags, without the collision exclusions a new body starts without.
+    fn left_by(entity: &PlayerEntity) -> Self {
+        let mut left = Self::of_entity(entity);
         left.collision_exclusions.clear();
         left
     }
 
-    /// In this order: health (per `HealthApply`), then food, saturation, position, `ground.on_ground`, `fall_flying`, `sprinting`, then the collision exclusions.
+    /// In this order: health (per `HealthApply`), then food, saturation, exhaustion, position, `ground.on_ground`, `fall_flying`, `sprinting`, then the collision exclusions.
     pub fn apply_to(&self, body: &mut PlayerMotion, health: HealthApply) {
         if health == HealthApply::Always || body.health.health().to_bits() != self.health.to_bits()
         {
@@ -88,6 +108,9 @@ impl Bodyless {
         }
         body.health.food.food = self.food;
         body.health.food.saturation = self.saturation;
+        if let Some(exhaustion) = self.exhaustion {
+            body.health.food.exhaustion = exhaustion;
+        }
         let [x, y, z] = self.position;
         body.position = Vec3::new(x, y, z);
         body.ground.on_ground = self.on_ground;
@@ -166,7 +189,40 @@ pub struct PlayerEntity {
     pub cold: ColdBase,
 }
 
-/// A record's one body state; in `Staging` every read and write goes to `pending` until `settle` publishes it.
+impl PlayerEntity {
+    /// A body with default K4 state around `motion`; the store's admission assigns the published identity.
+    pub fn new(motion: PlayerMotion) -> Self {
+        let p = motion.position;
+        let id = EntityId::new(motion.entity_id as u32)
+            .or_else(|| EntityId::new(1))
+            .expect("a nonzero fallback entity id");
+        Self {
+            base: EntityBase::new(id, vt::PLAYER, [0; 4], p, DEFAULT_MAX_AIR),
+            synced: default_player_synced_slots(),
+            cold: ColdBase::new(),
+            motion,
+        }
+    }
+
+    pub fn synced_base(&self) -> &SyncedBase {
+        self.base.synced()
+    }
+
+    pub fn synced_slots(&self) -> &PlayerSyncedSlots {
+        &self.synced
+    }
+
+    pub fn cold(&self) -> &ColdBase {
+        &self.cold
+    }
+
+    /// The one write borrow of this body's tags, outside any journal frame.
+    pub fn tag_authority(&mut self) -> LiveTagsMut<'_> {
+        cold_tags_mut(&mut self.cold)
+    }
+}
+
+/// A record's one body state; in `Bodyless` and `Staging` every effective read and write goes to the held values until `settle` publishes them.
 pub enum BodyState {
     Bodyless(Bodyless),
     Staging {
@@ -176,137 +232,374 @@ pub enum BodyState {
     Live(Box<PlayerEntity>),
 }
 
+impl Default for BodyState {
+    fn default() -> Self {
+        Self::Bodyless(Bodyless::at([0.0; 3]))
+    }
+}
+
+impl BodyState {
+    pub fn live(motion: PlayerMotion) -> Self {
+        Self::Live(Box::new(PlayerEntity::new(motion)))
+    }
+
+    pub fn live_boxed(motion: Box<PlayerMotion>) -> Self {
+        Self::live(*motion)
+    }
+
+    pub fn from_entity(entity: Box<PlayerEntity>) -> Self {
+        Self::Live(entity)
+    }
+
+    /// The held values of a record with no settled body.
+    fn held(&self) -> Option<&Bodyless> {
+        match self {
+            Self::Bodyless(held) | Self::Staging { pending: held, .. } => Some(held),
+            Self::Live(_) => None,
+        }
+    }
+
+    fn held_mut(&mut self) -> Option<&mut Bodyless> {
+        match self {
+            Self::Bodyless(held) | Self::Staging { pending: held, .. } => Some(held),
+            Self::Live(_) => None,
+        }
+    }
+
+    /// The settled body's motion; none for `Bodyless` and `Staging`, whose defaults never leak.
+    pub fn as_ref(&self) -> Option<&PlayerMotion> {
+        self.entity().map(|entity| &entity.motion)
+    }
+
+    pub fn as_mut(&mut self) -> Option<&mut PlayerMotion> {
+        self.entity_mut().map(|entity| &mut entity.motion)
+    }
+
+    pub fn as_deref(&self) -> Option<&PlayerMotion> {
+        self.as_ref()
+    }
+
+    pub fn as_deref_mut(&mut self) -> Option<&mut PlayerMotion> {
+        self.as_mut()
+    }
+
+    pub fn is_some(&self) -> bool {
+        matches!(self, Self::Live(_))
+    }
+
+    pub fn is_none(&self) -> bool {
+        !self.is_some()
+    }
+
+    pub fn iter(&self) -> std::option::IntoIter<&PlayerMotion> {
+        self.as_ref().into_iter()
+    }
+
+    pub fn entity(&self) -> Option<&PlayerEntity> {
+        match self {
+            Self::Live(entity) => Some(&**entity),
+            _ => None,
+        }
+    }
+
+    pub fn entity_mut(&mut self) -> Option<&mut PlayerEntity> {
+        match self {
+            Self::Live(entity) => Some(&mut **entity),
+            _ => None,
+        }
+    }
+
+    pub fn staging_entity(&self) -> Option<&PlayerEntity> {
+        match self {
+            Self::Staging { body, .. } => Some(&**body),
+            _ => None,
+        }
+    }
+
+    pub fn staging_entity_mut(&mut self) -> Option<&mut PlayerEntity> {
+        match self {
+            Self::Staging { body, .. } => Some(&mut **body),
+            _ => None,
+        }
+    }
+
+    /// Whether a body is installed and its held values are not applied yet.
+    pub fn is_staging(&self) -> bool {
+        matches!(self, Self::Staging { .. })
+    }
+
+    pub fn set_live(&mut self, motion: PlayerMotion) {
+        *self = Self::live(motion);
+    }
+
+    pub fn set_live_boxed(&mut self, motion: Box<PlayerMotion>) {
+        *self = Self::live_boxed(motion);
+    }
+
+    pub fn set_entity(&mut self, entity: Box<PlayerEntity>) {
+        *self = Self::Live(entity);
+    }
+
+    /// Goes bodyless with the last values (and tags) the body held, or keeps the held ones; a bodyless state stays as it is.
+    pub fn clear(&mut self) {
+        match std::mem::take(self) {
+            Self::Live(entity) => *self = Self::Bodyless(Bodyless::left_by(&entity)),
+            Self::Staging { pending, .. } => *self = Self::Bodyless(pending),
+            bodyless @ Self::Bodyless(_) => *self = bodyless,
+        }
+    }
+
+    /// Removes a settled body and leaves `Bodyless::left_by` on the record.
+    pub fn take_live(&mut self) -> Option<Box<PlayerEntity>> {
+        if !self.is_some() {
+            return None;
+        }
+        match std::mem::take(self) {
+            Self::Live(entity) => {
+                *self = Self::Bodyless(Bodyless::left_by(&entity));
+                Some(entity)
+            }
+            _ => unreachable!("checked live above"),
+        }
+    }
+
+    /// Installs a new body beside the held values; they stay pending until `settle`. Panics unless the state is `Bodyless`.
+    pub fn stage(&mut self, entity: Box<PlayerEntity>) {
+        match std::mem::take(self) {
+            Self::Bodyless(pending) => {
+                *self = Self::Staging {
+                    body: entity,
+                    pending,
+                };
+            }
+            _ => panic!("a guest record gets one body at a time"),
+        }
+    }
+
+    /// Captures a settled body's values as pending (the loader and import); a no-op unless live.
+    pub fn restage(&mut self) {
+        if let Self::Live(entity) = self {
+            let pending = Bodyless::of_entity(entity);
+            let Self::Live(body) = std::mem::take(self) else {
+                unreachable!("matched live above");
+            };
+            *self = Self::Staging { body, pending };
+        }
+    }
+
+    /// Applies the pending values to the staged body and goes live; returns the body's food as `food_heard`. A no-op unless staging.
+    pub fn settle_with(&mut self, health: HealthApply) -> Option<(i32, f32)> {
+        if !self.is_staging() {
+            return None;
+        }
+        let Self::Staging { mut body, pending } = std::mem::take(self) else {
+            unreachable!("checked staging above");
+        };
+        pending.apply_to(&mut body.motion, health);
+        body.cold.set_initial_tags(pending.tags);
+        let food = &body.motion.health.food;
+        let heard = (food.food, food.saturation);
+        *self = Self::Live(body);
+        Some(heard)
+    }
+
+    pub fn settle(&mut self) {
+        self.settle_with(HealthApply::Always);
+    }
+}
+
 /// The body of one record and the values it holds while it has none or a new one is not settled.
 pub struct BodyCell<'a> {
-    body: &'a mut Option<Box<PlayerMotion>>,
-    bodyless: &'a mut Option<Bodyless>,
+    state: &'a mut BodyState,
     food_heard: &'a mut (i32, f32),
 }
 
 #[derive(Clone, Copy)]
 pub struct BodyRef<'a> {
-    body: Option<&'a PlayerMotion>,
-    bodyless: Option<&'a Bodyless>,
+    state: &'a BodyState,
 }
 
 impl<'a> BodyCell<'a> {
-    pub fn new(
-        body: &'a mut Option<Box<PlayerMotion>>,
-        bodyless: &'a mut Option<Bodyless>,
-        food_heard: &'a mut (i32, f32),
-    ) -> Self {
-        Self {
-            body,
-            bodyless,
-            food_heard,
-        }
+    pub fn new(state: &'a mut BodyState, food_heard: &'a mut (i32, f32)) -> Self {
+        Self { state, food_heard }
     }
 
     pub fn reborrow(&mut self) -> BodyCell<'_> {
         BodyCell {
-            body: &mut *self.body,
-            bodyless: &mut *self.bodyless,
+            state: &mut *self.state,
             food_heard: &mut *self.food_heard,
         }
     }
 
     pub fn view(&self) -> BodyRef<'_> {
-        BodyRef {
-            body: self.body.as_deref(),
-            bodyless: self.bodyless.as_ref(),
-        }
+        BodyRef { state: self.state }
     }
 
+    pub fn state(&self) -> &BodyState {
+        self.state
+    }
+
+    pub fn state_mut(&mut self) -> &mut BodyState {
+        self.state
+    }
+
+    /// The settled body only: a staging body's defaults are not its values.
     pub fn motion(&self) -> Option<&PlayerMotion> {
-        self.body.as_deref()
+        self.state.entity().map(|entity| &entity.motion)
     }
 
     pub fn motion_mut(&mut self) -> Option<&mut PlayerMotion> {
-        self.body.as_deref_mut()
+        self.state.entity_mut().map(|entity| &mut entity.motion)
     }
 
-    /// The body for as long as the borrow of the record lasts.
+    /// The settled body for as long as the borrow of the record lasts.
     pub fn into_motion_mut(self) -> Option<&'a mut PlayerMotion> {
-        self.body.as_deref_mut()
+        match self.state {
+            BodyState::Live(entity) => Some(&mut entity.motion),
+            _ => None,
+        }
+    }
+
+    /// The loader's body, settled or staged, never a body-less record's held values.
+    pub fn loading_motion_mut(&mut self) -> Option<&mut PlayerMotion> {
+        match &mut *self.state {
+            BodyState::Live(entity) | BodyState::Staging { body: entity, .. } => {
+                Some(&mut entity.motion)
+            }
+            BodyState::Bodyless(_) => None,
+        }
     }
 
     /// A body is installed and its Bodyless values are not applied yet.
     pub fn pending(&self) -> bool {
-        self.view().pending()
+        self.state.is_staging()
     }
 
     pub fn set_position(&mut self, at: [f64; 3]) {
-        if let Some(held) = self.bodyless.as_mut() {
-            held.position = at;
-        } else {
-            let [x, y, z] = at;
-            self.body.as_mut().expect(NO_BODY).position = Vec3::new(x, y, z);
+        match &mut *self.state {
+            BodyState::Live(entity) => {
+                let [x, y, z] = at;
+                entity.motion.position = Vec3::new(x, y, z);
+            }
+            held => held.held_mut().expect("not live").position = at,
         }
     }
 
     pub fn set_on_ground(&mut self, on_ground: bool) {
-        if let Some(held) = self.bodyless.as_mut() {
-            held.on_ground = on_ground;
-        } else {
-            self.body.as_mut().expect(NO_BODY).ground.on_ground = on_ground;
+        match &mut *self.state {
+            BodyState::Live(entity) => entity.motion.ground.on_ground = on_ground,
+            held => held.held_mut().expect("not live").on_ground = on_ground,
         }
     }
 
     pub fn set_sprinting(&mut self, sprinting: bool) {
-        if let Some(held) = self.bodyless.as_mut() {
-            held.sprinting = sprinting;
-        } else {
-            self.body.as_mut().expect(NO_BODY).sprinting = sprinting;
+        match &mut *self.state {
+            BodyState::Live(entity) => entity.motion.sprinting = sprinting,
+            held => held.held_mut().expect("not live").sprinting = sprinting,
         }
     }
 
     pub fn set_fall_flying(&mut self, fall_flying: bool) {
-        if let Some(held) = self.bodyless.as_mut() {
-            held.fall_flying = fall_flying;
-        } else {
-            self.body.as_mut().expect(NO_BODY).fall_flying = fall_flying;
+        match &mut *self.state {
+            BodyState::Live(entity) => entity.motion.fall_flying = fall_flying,
+            held => held.held_mut().expect("not live").fall_flying = fall_flying,
         }
     }
 
-    /// Writes `bodyless` if Some; on a settled body, `set_loaded_health` only when the bits differ.
+    /// Writes the held values unless live; on a settled body, `set_loaded_health` only when the bits differ.
     pub fn set_health(&mut self, health: f32) {
-        if let Some(held) = self.bodyless.as_mut() {
-            held.health = health;
-        } else {
-            let body = self.body.as_mut().expect(NO_BODY);
-            if body.health.health().to_bits() != health.to_bits() {
-                body.set_loaded_health(health);
+        match &mut *self.state {
+            BodyState::Live(entity) => {
+                if entity.motion.health.health().to_bits() != health.to_bits() {
+                    entity.motion.set_loaded_health(health);
+                }
             }
+            held => held.held_mut().expect("not live").health = health,
         }
     }
 
     /// Also sets `food_heard = (food, saturation)`: a setter's change is not heard by the mods.
     pub fn set_food(&mut self, food: i32, saturation: f32) {
         *self.food_heard = (food, saturation);
-        if let Some(held) = self.bodyless.as_mut() {
-            (held.food, held.saturation) = (food, saturation);
+        match &mut *self.state {
+            BodyState::Live(entity) => {
+                let eaten = &mut entity.motion.health.food;
+                (eaten.food, eaten.saturation) = (food, saturation);
+            }
+            held => {
+                let held = held.held_mut().expect("not live");
+                (held.food, held.saturation) = (food, saturation);
+            }
+        }
+    }
+
+    /// Writes the food level alone, saturation kept; `food_heard` follows as `set_food` does.
+    pub fn set_food_level(&mut self, food: i32) {
+        let saturation = self.view().saturation();
+        self.set_food(food, saturation);
+    }
+
+    /// Writes the saturation alone, food level kept; `food_heard` follows as `set_food` does.
+    pub fn set_saturation(&mut self, saturation: f32) {
+        let food = self.view().food();
+        self.set_food(food, saturation);
+    }
+
+    pub fn set_exhaustion(&mut self, exhaustion: f32) {
+        match &mut *self.state {
+            BodyState::Live(entity) => entity.motion.health.food.exhaustion = exhaustion,
+            held => held.held_mut().expect("not live").exhaustion = Some(exhaustion),
+        }
+    }
+
+    /// Runs a vanilla food-data mutation (`eat`, exhaustion, ...) on the effective food values: a settled body's own, else the held ones, which `settle` keeps verbatim.
+    pub fn edit_food(&mut self, write: impl FnOnce(&mut sunrise_world::food::FoodData)) {
+        match &mut *self.state {
+            BodyState::Live(entity) => write(&mut entity.motion.health.food),
+            held => {
+                let held = held.held_mut().expect("not live");
+                let mut food = sunrise_world::food::FoodData {
+                    food: held.food,
+                    saturation: held.saturation,
+                    exhaustion: held.exhaustion.unwrap_or(0.0),
+                    timer: 0,
+                };
+                write(&mut food);
+                held.food = food.food;
+                held.saturation = food.saturation;
+                held.exhaustion = Some(food.exhaustion);
+            }
+        }
+    }
+
+    /// `Player.causeFoodExhaustion`: a settled body's abilities gate it; held values have none to consult.
+    pub fn cause_food_exhaustion(&mut self, amount: f32) {
+        if let Some(entity) = self.state.entity_mut() {
+            entity.motion.cause_food_exhaustion(amount);
         } else {
-            let eaten = &mut self.body.as_mut().expect(NO_BODY).health.food;
-            (eaten.food, eaten.saturation) = (food, saturation);
+            self.edit_food(|food| food.add_exhaustion(amount));
         }
     }
 
     pub fn set_impulse_grace(&mut self, grace: Option<i32>) {
-        if let Some(held) = self.bodyless.as_mut() {
-            held.impulse_grace = grace;
-        } else if let Some(grace) = grace {
-            self.body.as_mut().expect(NO_BODY).impulse.reset_grace_time = grace;
+        match &mut *self.state {
+            BodyState::Live(entity) => {
+                if let Some(grace) = grace {
+                    entity.motion.impulse.reset_grace_time = grace;
+                }
+            }
+            held => held.held_mut().expect("not live").impulse_grace = grace,
         }
     }
 
     pub fn set_fall_particles(&mut self, fall_particles: Option<bool>) {
-        if let Some(held) = self.bodyless.as_mut() {
-            held.fall_particles = fall_particles;
-        } else if let Some(fall_particles) = fall_particles {
-            self.body
-                .as_mut()
-                .expect(NO_BODY)
-                .spawn_extra_particles_on_fall = fall_particles;
+        match &mut *self.state {
+            BodyState::Live(entity) => {
+                if let Some(fall_particles) = fall_particles {
+                    entity.motion.spawn_extra_particles_on_fall = fall_particles;
+                }
+            }
+            held => held.held_mut().expect("not live").fall_particles = fall_particles,
         }
     }
 
@@ -314,21 +607,30 @@ impl<'a> BodyCell<'a> {
         self.view().collision_exclusions()
     }
 
-    /// The set a pending or body-less record holds, else the body's: the one value movement and the mods read.
+    /// The set a staging or body-less record holds, else the body's: the one value movement and the mods read.
     pub fn collision_exclusions_mut(&mut self) -> &mut CollisionExclusions {
-        match self.bodyless.as_mut() {
-            Some(held) => &mut held.collision_exclusions,
-            None => &mut self.body.as_mut().expect(NO_BODY).collision_exclusions,
+        match &mut *self.state {
+            BodyState::Live(entity) => &mut entity.motion.collision_exclusions,
+            held => &mut held.held_mut().expect("not live").collision_exclusions,
+        }
+    }
+
+    /// The tags a mod or command reads, in set traversal order.
+    pub fn tags(&self) -> EntityTags<'_> {
+        self.view().tags()
+    }
+
+    /// The one write borrow of the effective tag set: the body's cold set when live, else the held set.
+    pub fn tags_mut(&mut self) -> LiveTagsMut<'_> {
+        match &mut *self.state {
+            BodyState::Live(entity) => entity.tag_authority(),
+            held => LiveTagsMut::new(&mut held.held_mut().expect("not live").tags, None),
         }
     }
 
     /// The loader and import: values written next stay pending until `settle` (keeps attributes-before-health).
     pub fn stage(&mut self) {
-        if self.bodyless.is_none()
-            && let Some(body) = self.body.as_deref()
-        {
-            *self.bodyless = Some(Bodyless::of(body));
-        }
+        self.state.restage();
     }
 
     /// Panics if a body exists. Keeps the Bodyless as pending; the caller settles.
@@ -336,138 +638,165 @@ impl<'a> BodyCell<'a> {
         &mut self,
         make: impl FnOnce(&Bodyless) -> Box<PlayerMotion>,
     ) -> &mut PlayerMotion {
-        assert!(
-            self.body.is_none(),
-            "a guest record gets one body at a time"
-        );
-        let held = self.bodyless.as_ref().expect(NO_BODY);
-        let made = make(held);
-        self.body.insert(made)
+        let made = match &*self.state {
+            BodyState::Bodyless(held) => make(held),
+            _ => panic!("a guest record gets one body at a time"),
+        };
+        self.state.stage(Box::new(PlayerEntity::new(*made)));
+        &mut self.state.staging_entity_mut().expect("just staged").motion
     }
 
     /// Applies a pending Bodyless with `apply_to`, drops it, sets `food_heard`. A no-op if nothing is pending.
     pub fn settle(&mut self, health: HealthApply) {
-        if !self.pending() {
-            return;
+        if let Some(heard) = self.state.settle_with(health) {
+            *self.food_heard = heard;
         }
-        let held = self.bodyless.take().expect("pending has a Bodyless");
-        let body = self.body.as_mut().expect("pending has a body");
-        held.apply_to(body, health);
-        *self.food_heard = (body.health.food.food, body.health.food.saturation);
     }
 
-    /// Removes the body and leaves `Bodyless::left_by(&old)` unless one is pending.
+    /// Removes the body, staged or settled, and leaves `Bodyless::left_by` unless values are pending.
+    pub fn take_entity(&mut self) -> Option<Box<PlayerEntity>> {
+        match std::mem::take(self.state) {
+            BodyState::Live(entity) => {
+                *self.state = BodyState::Bodyless(Bodyless::left_by(&entity));
+                Some(entity)
+            }
+            BodyState::Staging { body, pending } => {
+                *self.state = BodyState::Bodyless(pending);
+                Some(body)
+            }
+            bodyless @ BodyState::Bodyless(_) => {
+                *self.state = bodyless;
+                None
+            }
+        }
+    }
+
+    /// `take_entity`'s motion alone.
     pub fn take(&mut self) -> Option<Box<PlayerMotion>> {
-        let old = self.body.take()?;
-        if self.bodyless.is_none() {
-            *self.bodyless = Some(Bodyless::left_by(&old));
-        }
-        Some(old)
+        self.take_entity().map(|entity| Box::new(entity.motion))
     }
 
-    /// Raw exchange of both cells (fakes' `ScopedPlayerState`, tests). No values are copied.
-    pub fn swap_raw(
-        &mut self,
-        body: &mut Option<Box<PlayerMotion>>,
-        bodyless: &mut Option<Bodyless>,
-    ) {
-        std::mem::swap(self.body, body);
-        std::mem::swap(self.bodyless, bodyless);
+    /// Raw exchange of the whole state (fakes' `ScopedPlayerState`, tests). No values are copied.
+    pub fn swap_raw(&mut self, state: &mut BodyState) {
+        std::mem::swap(self.state, state);
     }
 }
 
 impl<'a> BodyRef<'a> {
-    pub fn new(body: Option<&'a PlayerMotion>, bodyless: Option<&'a Bodyless>) -> Self {
-        Self { body, bodyless }
+    pub fn new(state: &'a BodyState) -> Self {
+        Self { state }
     }
 
+    pub fn state(&self) -> &'a BodyState {
+        self.state
+    }
+
+    /// The settled body only: a staging body's defaults are not its values.
     pub fn motion(&self) -> Option<&'a PlayerMotion> {
-        self.body
+        self.state.entity().map(|entity| &entity.motion)
     }
 
     pub fn pending(&self) -> bool {
-        self.body.is_some() && self.bodyless.is_some()
+        self.state.is_staging()
     }
 
     pub fn position(&self) -> [f64; 3] {
-        match (self.bodyless, self.body) {
-            (Some(held), _) => held.position,
-            (None, Some(body)) => [body.position.x, body.position.y, body.position.z],
-            (None, None) => panic!("{NO_BODY}"),
+        match self.state {
+            BodyState::Live(entity) => {
+                let p = entity.motion.position;
+                [p.x, p.y, p.z]
+            }
+            held => held.held().expect("not live").position,
         }
     }
 
     pub fn on_ground(&self) -> bool {
-        match (self.bodyless, self.body) {
-            (Some(held), _) => held.on_ground,
-            (None, Some(body)) => body.ground.on_ground,
-            (None, None) => panic!("{NO_BODY}"),
+        match self.state {
+            BodyState::Live(entity) => entity.motion.ground.on_ground,
+            held => held.held().expect("not live").on_ground,
         }
     }
 
     pub fn sprinting(&self) -> bool {
-        match (self.bodyless, self.body) {
-            (Some(held), _) => held.sprinting,
-            (None, Some(body)) => body.sprinting,
-            (None, None) => panic!("{NO_BODY}"),
+        match self.state {
+            BodyState::Live(entity) => entity.motion.sprinting,
+            held => held.held().expect("not live").sprinting,
         }
     }
 
     pub fn fall_flying(&self) -> bool {
-        match (self.bodyless, self.body) {
-            (Some(held), _) => held.fall_flying,
-            (None, Some(body)) => body.fall_flying,
-            (None, None) => panic!("{NO_BODY}"),
+        match self.state {
+            BodyState::Live(entity) => entity.motion.fall_flying,
+            held => held.held().expect("not live").fall_flying,
         }
     }
 
     pub fn health(&self) -> f32 {
-        match (self.bodyless, self.body) {
-            (Some(held), _) => held.health,
-            (None, Some(body)) => body.health.health(),
-            (None, None) => panic!("{NO_BODY}"),
+        match self.state {
+            BodyState::Live(entity) => entity.motion.health.health(),
+            held => held.held().expect("not live").health,
         }
     }
 
     pub fn food(&self) -> i32 {
-        match (self.bodyless, self.body) {
-            (Some(held), _) => held.food,
-            (None, Some(body)) => body.health.food.food,
-            (None, None) => panic!("{NO_BODY}"),
+        match self.state {
+            BodyState::Live(entity) => entity.motion.health.food.food,
+            held => held.held().expect("not live").food,
         }
     }
 
     pub fn saturation(&self) -> f32 {
-        match (self.bodyless, self.body) {
-            (Some(held), _) => held.saturation,
-            (None, Some(body)) => body.health.food.saturation,
-            (None, None) => panic!("{NO_BODY}"),
+        match self.state {
+            BodyState::Live(entity) => entity.motion.health.food.saturation,
+            held => held.held().expect("not live").saturation,
+        }
+    }
+
+    /// A staged exhaustion wins; else the staging body's own, else a body-less record's zero.
+    pub fn exhaustion(&self) -> f32 {
+        match self.state {
+            BodyState::Live(entity) => entity.motion.health.food.exhaustion,
+            BodyState::Staging { body, pending } => pending
+                .exhaustion
+                .unwrap_or(body.motion.health.food.exhaustion),
+            BodyState::Bodyless(held) => held.exhaustion.unwrap_or(0.0),
         }
     }
 
     /// What the record holds for `impulse.reset_grace_time` (a pending value wins at settle), else the body's.
     pub fn impulse_grace(&self) -> Option<i32> {
-        let body = self.body.map(|body| body.impulse.reset_grace_time);
-        match self.bodyless {
-            Some(held) => held.impulse_grace.or(body),
-            None => body,
+        match self.state {
+            BodyState::Live(entity) => Some(entity.motion.impulse.reset_grace_time),
+            BodyState::Staging { body, pending } => pending
+                .impulse_grace
+                .or(Some(body.motion.impulse.reset_grace_time)),
+            BodyState::Bodyless(held) => held.impulse_grace,
         }
     }
 
     /// What the record holds for `spawn_extra_particles_on_fall` (a pending value wins at settle), else the body's.
     pub fn fall_particles(&self) -> Option<bool> {
-        let body = self.body.map(|body| body.spawn_extra_particles_on_fall);
-        match self.bodyless {
-            Some(held) => held.fall_particles.or(body),
-            None => body,
+        match self.state {
+            BodyState::Live(entity) => Some(entity.motion.spawn_extra_particles_on_fall),
+            BodyState::Staging { body, pending } => pending
+                .fall_particles
+                .or(Some(body.motion.spawn_extra_particles_on_fall)),
+            BodyState::Bodyless(held) => held.fall_particles,
         }
     }
 
     pub fn collision_exclusions(&self) -> &'a CollisionExclusions {
-        match (self.bodyless, self.body) {
-            (Some(held), _) => &held.collision_exclusions,
-            (None, Some(body)) => &body.collision_exclusions,
-            (None, None) => panic!("{NO_BODY}"),
+        match self.state {
+            BodyState::Live(entity) => &entity.motion.collision_exclusions,
+            held => &held.held().expect("not live").collision_exclusions,
+        }
+    }
+
+    /// The effective tags: the held set until `settle`, else the body's cold set.
+    pub fn tags(&self) -> EntityTags<'a> {
+        match self.state {
+            BodyState::Live(entity) => TagAuthority::view(entity.cold.tags()),
+            held => TagAuthority::view(&held.held().expect("not live").tags),
         }
     }
 }

@@ -132,7 +132,7 @@ pub(crate) fn run_fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not
         prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
         // Loaded but non-entity-ticking chunk neighborhood well outside simulation distance.
         prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(20, 0));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+        lp.common.pl.player.set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
         game.update_chunk_tickets(lp);
         bind_local_player(game, lp, 1, 99);
         game.set_allow_commands(true);
@@ -325,7 +325,7 @@ pub(crate) fn run_fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not
         game.with_turn(|game, lp| {
         prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
         lp.common.lv.world.fast_lava = true;
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+        lp.common.pl.player.set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
         game.update_chunk_tickets(lp);
         bind_local_player(game, lp, 1, 99);
         game.set_allow_commands(true);

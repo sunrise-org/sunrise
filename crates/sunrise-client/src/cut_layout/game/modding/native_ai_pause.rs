@@ -35,7 +35,10 @@ mod tests {
                 lp.common.lv.world.set(x, 64, z, stone).unwrap();
             }
         }
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
         bind_local_player(game, lp, 20, 123);
     }
 

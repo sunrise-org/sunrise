@@ -43,10 +43,13 @@ pub(crate) mod attach_tests {
         .unwrap();
         game.with_turn(|game, lp| {
             lp.common.pl.creative = false;
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                Vec3::new(0.5, 64.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(0.5, 64.0, 0.5),
+                ));
         });
         game
     }

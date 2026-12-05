@@ -455,7 +455,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|o| o.saved.as_deref());
         let root = self.server.session.0.root().map_err(|e| e.to_string())?;
         let saved =
-            playerdata::saved_position_checked(&root, player, owner).map_err(|e| e.to_string())?;
+            playerdata::saved_position_checked(root, player, owner).map_err(|e| e.to_string())?;
         let chosen = saved
             .dimension
             .as_deref()

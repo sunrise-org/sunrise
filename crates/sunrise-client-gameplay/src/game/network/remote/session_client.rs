@@ -451,7 +451,7 @@ impl crate::game::ClientGame<'_> {
             .particles
             .0
             .detach_tracking_target(TrackingTarget::LocalPlayer, || {
-                player.map(|p| player_tracking_body(p))
+                player.map(player_tracking_body)
             });
         if new_logical_player {
             self.drop_remote_player(lp);

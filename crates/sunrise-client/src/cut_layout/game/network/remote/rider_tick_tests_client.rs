@@ -87,7 +87,7 @@ fn a_riders_move_takes_the_look_of_the_tick_and_leaves_it_off_the_ground() {
                     // The player's own copy of the look is the opposite one: only this tick's look,
                     // synced before the rider moves, turns it to the wall or away from it.
                     player.yaw = 180.0 - yaw;
-                    lp.common.pl.player = Some(Box::new(player));
+                    lp.common.pl.player.set_live(player);
                     lp.common.pl.yaw = yaw;
                     game.clear_device_keys();
                     game.insert_device_key(KeyCode::KeyW);
@@ -145,7 +145,7 @@ fn mounted_local_spectator_forces_flight_and_sends_abilities() {
 
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5));
                 player.client_side = true;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
 
                 game.handle_packet(
                     lp,

@@ -141,7 +141,10 @@ pub(crate) mod tests {
                     .entities
                     .mobs
                     .push(Mob::new(23, kind, Vec3::ZERO, 0.0));
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 lp.common.pl.player.as_mut().unwrap().entity_id = 20;
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 20, 123,

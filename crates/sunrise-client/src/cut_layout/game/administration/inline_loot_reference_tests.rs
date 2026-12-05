@@ -54,10 +54,10 @@ fn game<'a>(
     )
     .unwrap();
     game.with_turn(|game, lp| {game.set_allow_commands(true);
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player.set_live(PlayerMotion::new(
         game.motion,
         Vec3::new(8.5, 100.0, 8.5),
-    )));
+    ));
     lp.common.lv
         .world
         .chunks

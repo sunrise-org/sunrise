@@ -80,7 +80,10 @@ pub(crate) fn run_a_mob_saves_its_live_portal_cooldown() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             // A player's tickets make the chunks around the origin entity-ticking.
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             game.update_chunk_tickets(lp);
             let initial = witness.inputs.initial_cooldown;
             let pig = game

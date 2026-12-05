@@ -42,7 +42,10 @@ pub(in crate::game) fn run_local_player_and_camera_entity_draw_like_the_real_cli
             let remote = game.client.remote.as_mut().unwrap();
             remote.logged_in = true;
             remote.entity_id = 7;
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             let villager = game
                 .client
                 .remote

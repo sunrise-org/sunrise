@@ -812,7 +812,7 @@ fn liquid_part_accepts_nonwater_from_bucket_and_predicts_the_same_target() {
         game.with_turn(|game, lp| {
             let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
             player.entity_id = 77;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             let hit = Hit {
                 pos: AT,
                 face: [0, 1, 0],

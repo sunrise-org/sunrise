@@ -48,10 +48,10 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 game.adv.tree = Arc::new(Tree::load(&scratch.join("data")));
                 let origin = sunrise_core::geometry::Vec3::ZERO;
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    origin,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, origin));
                 let mut helmet = ItemStack::new("minecraft:iron_helmet", 1);
                 helmet.damage = 164;
                 lp.common.pl.armor[0] = Some(helmet);

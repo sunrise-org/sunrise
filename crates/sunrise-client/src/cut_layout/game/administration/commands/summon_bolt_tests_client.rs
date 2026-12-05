@@ -19,10 +19,10 @@ fn silent_bolt_suppresses_sound_and_posts_strike_event_on_first_tick() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(8.5, 230.0, 8.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 230.0, 8.5)));
             bind_local_player(game, lp, 1, ORACLE_PLAYER_UUID);
             lp.common.pl.creative = true;
             game.ui.difficulty = 2;

@@ -528,10 +528,13 @@ mod transient_entities {
         with_server(|game| {
             game.with_turn(|game, lp| {
                 let display = display(game, lp);
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::ZERO,
+                    ));
                 bind_local_player(game, lp, 100, 25);
                 let player = game.entity(lp, 100).unwrap();
                 assert_eq!(

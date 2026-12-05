@@ -53,10 +53,10 @@ fn a_cancelling_part_silences_level_event_2001_and_keeps_the_debris() {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let _server = logged_client(game, lp);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+                lp.common.pl.player.set_live(PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::new(4.5, 63.0, 4.5),
-                )));
+                ));
                 lp.common
                     .lv
                     .world

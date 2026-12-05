@@ -27,7 +27,7 @@ pub(crate) fn heard_stone_fall(silent: bool) -> Vec<(f32, f32)> {
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(1.5, 64.1, 1.5));
                 player.fall_distance = 5.0;
                 player.velocity = Vec3::new(0.0, -0.2, 0.0);
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 game.client.audio.0.capture = Some(Vec::new());
                 game.tick_remote(lp).unwrap();
                 out = game

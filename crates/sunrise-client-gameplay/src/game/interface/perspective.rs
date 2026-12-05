@@ -477,7 +477,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn ensure_player_model(&mut self, lp: &mut crate::game::ClientTurn) {
         if self.client.player_model.is_none()
             && let (Some(p), Some(kind)) = (
-                &lp.common.pl.player,
+                lp.common.pl.player.as_ref(),
                 self.client_res().player_type().clone(),
             )
         {

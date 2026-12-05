@@ -19,7 +19,7 @@ fn game<'a>(
     fixture.game_mut().with_turn(|game, lp| {
         game.build_registries();
         game.set_allow_commands(true);
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
     });
     Some(fixture)
 }

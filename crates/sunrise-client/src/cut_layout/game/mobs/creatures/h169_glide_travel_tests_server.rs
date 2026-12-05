@@ -72,10 +72,10 @@ pub(crate) fn with_role_game(
             }
         }
         lp.common.load_ticking_neighbourhood(0, 0);
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(2.5, 200.0, 2.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
         lp.common.pl.creative = true;
         assert!(game.run_command(lp, "fill 0 199 0 31 199 31 stone"));
         lp.common.lv.world.random.set_seed(169);

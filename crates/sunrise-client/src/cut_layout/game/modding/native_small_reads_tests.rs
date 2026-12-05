@@ -749,10 +749,10 @@ fn client_player_state_reads_its_own_copy_only() {
                 game.client
                     .streaming
                     .insert_remote(&mut lp2.common.lv.world, Chunk::empty(0, 0));
-                lp2.common.pl.player = Some(Box::new(PlayerMotion::new(
+                lp2.common.pl.player.set_live(PlayerMotion::new(
                     game.common.motion,
                     Vec3::new(8.5, 64.0, 8.5),
-                )));
+                ));
                 let local = game.local_player().unwrap();
                 let entity = local.entity();
                 let living = mod_api::LivingRef::new(entity);
@@ -936,7 +936,7 @@ fn tick_rate_reads_the_clients_tick_rate_manager() {
                     }),
                 )
                 .unwrap();
-                lp.common.pl.player = None;
+                lp.common.pl.player.clear();
                 let before = read(game, lp).expect("Login makes the client level");
                 assert_eq!(before.tick_rate, 20.0);
                 game.handle_packet(
@@ -1136,7 +1136,10 @@ fn client_abilities_follow_predicted_flying_between_packets() {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let _server = logged_client(game, lp);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 game.handle_packet(
                     lp,
                     play::Clientbound::PlayerAbilities(play::PlayerAbilities {

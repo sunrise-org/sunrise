@@ -328,7 +328,10 @@ fn the_hosts_kill_hands_the_host_as_the_attacker() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.load_server_loot();
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 lp.common.pl.player.as_mut().unwrap().entity_id = 9000;
                 // The host's own turn: the uuid is acting, no guest connection.
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(

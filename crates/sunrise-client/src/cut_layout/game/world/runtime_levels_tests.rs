@@ -1356,10 +1356,13 @@ fn a_level_with_a_player_in_it_is_not_unloaded() {
             let dim = Dim::extra("crowd:a").unwrap();
             game.set_root_dim(lp, dim).unwrap();
             // The player stands in the level in place.
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
+                ));
             assert_eq!(
                 unload_as(game, lp, "crowd", "crowd:a"),
                 Err(RuntimeLevelError::PlayersInside)
@@ -1704,10 +1707,13 @@ fn a_level_with_a_player_in_it_is_not_deleted() {
             game.apply_runtime_levels(lp);
             let dim = Dim::extra("guest:a").unwrap();
             game.set_root_dim(lp, dim).unwrap();
-            lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                game.motion,
-                sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
+                ));
             let marker = game
                 .server
                 .session

@@ -99,7 +99,7 @@ impl ServerGame<'_> {
     ) -> Result<bool, BlockEntityError> {
         self.native_block_entity_target(lp, entity)
             .ok_or(BlockEntityError::Stale)?;
-        if self.player_handle_read(lp, player).is_none()
+        if self.player_handle_view(lp, player).is_none()
             || self.player_suspended(lp, player)
             || !self.handle_is_installed(lp, entity.fields().level)
         {
@@ -147,7 +147,7 @@ impl ServerGame<'_> {
                         || guest.uuid != player.uuid()
                         || guest.dimension != entity.fields().level.dimension_id()
                 })
-            || self.player_handle_read(lp, player).is_none()
+            || self.player_handle_view(lp, player).is_none()
             || self.player_suspended(lp, player)
         {
             return Ok(false);

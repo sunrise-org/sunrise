@@ -94,10 +94,10 @@ pub(crate) fn with_hearts(
                             .insert((cx, cz), Arc::new(Chunk::empty(cx, cz)));
                     }
                 }
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(8.5, 65.0, 8.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 65.0, 8.5)));
                 server
             });
             test(game, &calls);

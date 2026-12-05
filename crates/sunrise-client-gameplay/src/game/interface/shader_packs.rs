@@ -1624,7 +1624,7 @@ impl crate::game::ClientGame<'_> {
         let invisible = self.own_invisible(lp);
         let riding = lp.common.pl.riding.is_some();
         let (glowing, ridden, wet) = self.pack_player_booleans(lp);
-        let Some(p) = &mut lp.common.pl.player else {
+        let Some(p) = lp.common.pl.player.as_mut() else {
             return PlayerStatus::default();
         };
         PlayerStatus {

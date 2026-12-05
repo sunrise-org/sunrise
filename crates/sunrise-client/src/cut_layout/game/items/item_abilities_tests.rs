@@ -383,7 +383,7 @@ where
     let mut player = sunrise_sim::motion::PlayerMotion::new(game.common().motion, start);
     player.ground.on_ground = true;
     player.speed = 0.1;
-    lp.common.pl.player = Some(Box::new(player));
+    lp.common.pl.player.set_live(player);
     [
         "minecraft:blaze_rod",
         "minecraft:diamond_sword",

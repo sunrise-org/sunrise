@@ -49,10 +49,10 @@ fn game<'a>(
     )
     .unwrap();
     game.with_turn(|game, lp| {
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(0.5, 64.0, 0.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
         lp.common.pl.creative = creative;
         lp.common.pl.mode = if creative {
             sunrise_command::args::GameMode::Creative

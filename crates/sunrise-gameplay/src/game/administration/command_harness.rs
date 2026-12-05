@@ -211,7 +211,7 @@ impl ServerGame<'_> {
             // DistanceManager updates); a tick would refresh these too, but a
             // settle runs none, and `/execute if loaded` reads them.
             self.update_chunk_tickets(lp);
-            if let Some(p) = &lp.common.pl.player {
+            if let Some(p) = lp.common.pl.player.as_ref() {
                 let (cx, cz) = (
                     (p.position.x.floor() as i32) >> 4,
                     (p.position.z.floor() as i32) >> 4,

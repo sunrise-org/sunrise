@@ -265,7 +265,7 @@ fn a_part_keeps_the_swing_from_starting() {
             game.with_turn(|game, lp| {
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
                 player.entity_id = 7;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(ItemStack::new("minecraft:stick", 1));
                 lp.common.pl.offhand = Some(ItemStack::new("minecraft:stone", 1));

@@ -325,10 +325,13 @@ mod tests {
                     Some(mod_api::Text::literal("Shiny"))
                 );
 
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    Vec3::ZERO,
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        Vec3::ZERO,
+                    ));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 20, 123,
                 );

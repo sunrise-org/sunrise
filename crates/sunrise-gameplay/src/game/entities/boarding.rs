@@ -171,7 +171,7 @@ fn displaced_player_seats<'a>(
         .into_iter()
         .filter_map(move |spare| {
             if spare.common.riding == Some(vehicle)
-                && let Some(body) = &spare.common.player
+                && let Some(body) = spare.common.player.as_ref()
             {
                 Some((game.server.riding_order, body.entity_id as u32))
             } else {

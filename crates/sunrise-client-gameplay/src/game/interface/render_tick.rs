@@ -1103,7 +1103,7 @@ impl crate::game::ClientGame<'_> {
         laps.lap("tp_level");
         // Resource packs' Polytone entity emitters on the player (#11486): fog, dust and
         // weather around them; nothing without such a pack.
-        if let Some(p) = &lp.common.pl.player {
+        if let Some(p) = lp.common.pl.player.as_ref() {
             let feet = [p.position.x, p.position.y, p.position.z];
             self.client
                 .particles
@@ -1115,12 +1115,9 @@ impl crate::game::ClientGame<'_> {
             .particles
             .0
             .sample_tracking_bodies(|target| match target {
-                TrackingTarget::LocalPlayer => lp
-                    .common
-                    .pl
-                    .player
-                    .as_ref()
-                    .map(|p| player_tracking_body(p)),
+                TrackingTarget::LocalPlayer => {
+                    lp.common.pl.player.as_ref().map(player_tracking_body)
+                }
                 TrackingTarget::Entity(id) => {
                     if self.client.remote.is_some() {
                         return self.remote_entity_tracking_body(lp, id);
@@ -1517,7 +1514,7 @@ mod tests {
                 let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
                 player.position = Vec3::new(0.5, 64.0, 0.5);
                 player.fire_ticks = 100;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 let effects = |game: &mut crate::game::ClientGame<'_>,
                                lp: &mut crate::game::ClientTurn,
                                block| {

@@ -58,10 +58,10 @@ pub(crate) mod tests {
                     finish_login(game, lp, &mut server);
                     game.native_lifecycle.begin_open(None);
                     game.client.title.0 = None;
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(0.5, 1.0, 0.5),
-                    )));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 1.0, 0.5)));
                     lp.common.pl.entity_reach = 3.0;
                     lp.common
                         .lv

@@ -1,7 +1,15 @@
 use super::Target;
+use crate::game::server_side::lan_actions_server::turns::AdmittedGuest;
 use crate::game::server_side::levels::LevelId;
 use sunrise_command::args::Selector;
 use sunrise_game_data::text::Text;
+
+/// Where a command's action on one target runs, resolved in one read.
+enum Placement {
+    Here,
+    Level(LevelId),
+    Guest(AdmittedGuest),
+}
 
 impl crate::game::ServerGame<'_> {
     /// The exact loaded level the guest `conn` is in, or None with one warning.
@@ -32,45 +40,74 @@ impl crate::game::ServerGame<'_> {
         t: Target,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> Option<T> {
-        let conn = match t {
-            Target::Player => return Some(f(self, lp)),
+        let placement = match t {
+            Target::Player => Placement::Here,
+            t => self.place_target(lp, t)?,
+        };
+        self.run_placed(lp, placement, f)
+    }
+    /// `for_player` that also enters the level of the player in place, with `t` admitted fresh as one record, body and level.
+    pub(in crate::game) fn for_player_in_own_level<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
+    ) -> Option<T> {
+        let placement = self.place_target(lp, t)?;
+        self.run_placed(lp, placement, f)
+    }
+    /// Where `t`'s own level and record are now; the guest is admitted in the same read.
+    fn place_target(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<Placement> {
+        match t {
+            Target::Player => {
+                LevelId::loaded(lp, self, self.target_level(lp, t)).map(Placement::Level)
+            }
             // Their body is in place, but a nested call can be in another level: run in theirs.
             Target::Guest(conn) if self.server.players.actor_conn() == Some(conn) => {
-                let theirs = self.guest_level_id(lp, conn)?;
-                return match self.run_in_level(lp, theirs, f) {
-                    Ok(out) => Some(out),
-                    Err(e) => {
-                        log::warn!("could not enter {}: {e}", theirs.key.dim.id());
+                self.guest_level_id(lp, conn).map(Placement::Level)
+            }
+            Target::Guest(conn) => self.admit_guest(lp, conn).map(Placement::Guest),
+            _ => None,
+        }
+    }
+    fn run_placed<T>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        placement: Placement,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
+    ) -> Option<T> {
+        match placement {
+            Placement::Here => Some(f(self, lp)),
+            Placement::Level(theirs) => match self.run_in_level(lp, theirs, f) {
+                Ok(out) => Some(out),
+                Err(e) => {
+                    log::warn!("could not enter {}: {e}", theirs.key.dim.id());
+                    None
+                }
+            },
+            Placement::Guest(admitted) => {
+                let conn = admitted.conn;
+                let back = lp.common.lv.dim();
+                let mut messages = Vec::new();
+                // The guest's scope owns its level entry: the caller's actor and level come back before the drain.
+                let swapped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.with_admitted_swap(lp, admitted, back, |game, lp| {
+                        game.capture_guest_messages(lp, &mut messages, f)
+                    })
+                }));
+                self.send_guest_messages(conn, messages);
+                match swapped {
+                    Err(payload) | Ok(Ok((_, Some(payload)))) => std::panic::resume_unwind(payload),
+                    Ok(Ok((out, None))) => Some(out),
+                    Ok(Err(refused)) => {
+                        log::warn!("could not run for guest {conn}: {refused:?}");
                         None
                     }
-                };
-            }
-            Target::Guest(conn) => conn,
-            _ => return None,
-        };
-        let back = lp.common.lv.dim();
-        let theirs = self.guest_level_id(lp, conn)?;
-        // One scope around the swap and messages: the caller's level comes back when it ends.
-        let turn = self.run_in_level(lp, theirs, |game, lp| -> Option<T> {
-            let mut messages = Vec::new();
-            let swapped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                game.with_player_swap(lp, conn, back, |game, lp| {
-                    game.capture_guest_messages(lp, &mut messages, f)
-                })
-            }));
-            // Messages reach the guest in their level, before the caller's level comes back.
-            game.send_guest_messages(conn, messages);
-            match swapped {
-                Ok(out) => out,
-                // Resumed inside the scope so the guard restores under its own catch.
-                Err(payload) => std::panic::resume_unwind(payload),
-            }
-        });
-        match turn {
-            Ok(out) => out,
-            Err(e) => {
-                log::warn!("could not enter {}: {e}", theirs.key.dim.id());
-                None
+                }
             }
         }
     }

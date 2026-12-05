@@ -50,10 +50,13 @@ fn frame_adoption(glow_first: bool) {
     .unwrap();
     game.with_turn(|game, lp| {
         game.build_registries();
-        lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-            game.motion,
-            sunrise_core::geometry::Vec3::new(4.5, 100.0, 4.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                sunrise_core::geometry::Vec3::new(4.5, 100.0, 4.5),
+            ));
         lp.common.pl.creative = false;
         let empty = ItemStack::new("minecraft:map", 1);
         *game.held_mut(&mut lp.common) = Some(empty.clone());

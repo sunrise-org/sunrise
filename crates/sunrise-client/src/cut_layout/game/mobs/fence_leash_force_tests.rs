@@ -79,10 +79,10 @@ fn game<'a>(
     for x in 0..3 {
         lp.common.load_ticking_neighbourhood(x, 0);
     }
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player.set_live(PlayerMotion::new(
         game.motion,
         Vec3::new(24.5, 201.0, 12.5),
-    )));
+    ));
     let net = NetConfig {
         announce: false,
         ..NetConfig::lan(0, "fence-leash-test".into(), 2)

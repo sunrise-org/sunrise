@@ -2,7 +2,7 @@
 //! Reads lend the current slots; writes go through the authoritative server.
 use super::commands::items::Slot;
 use mod_api::{PlayerDataRefusal, PlayerRef};
-use sunrise_gameplay_common::game::native_server::{PlayerRead, SLOTS, inventory_slot};
+use sunrise_gameplay_common::game::native_server::{SLOTS, inventory_slot};
 use sunrise_items::items::ItemStack;
 
 /// The authority refusals shared by writes to a server player's own state.
@@ -33,9 +33,15 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(PlayerWriteRefusal::Client);
         }
-        match self.player_handle_read(lp, player) {
+        let view = self
+            .player_handle_view(lp, player)
+            .ok_or(PlayerWriteRefusal::Stale)?;
+        if self.player_in_turn(view.key()) {
+            return Ok(());
+        }
+        match self.player_key_row(view.key()) {
             None => Err(PlayerWriteRefusal::Stale),
-            Some(PlayerRead::Guest(g)) if g.body.death.dead => Err(PlayerWriteRefusal::Dead),
+            Some(_) if view.body().death.dead => Err(PlayerWriteRefusal::Dead),
             Some(_) => Ok(()),
         }
     }

@@ -956,7 +956,7 @@ impl crate::game::ClientGame<'_> {
             }
         }
         if self.own_body_in_view(lp)
-            && let Some(p) = &lp.common.pl.player
+            && let Some(p) = lp.common.pl.player.as_ref()
             && p.is_on_fire()
             && !p.spectator
         {
@@ -1487,7 +1487,7 @@ impl crate::game::ClientGame<'_> {
             &self.common.transactions,
         );
         drop(old);
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
         // The last world's camera goes with it: frames without a level extract none.
         self.client.native_camera_frame = None;
         // `LocalPlayer`'s constructor: `KeyMapping.resetToggleKeys`, so a sneak or sprint toggled

@@ -26,7 +26,7 @@ fn enchant_reports_single_target_errors_and_counts_only_compatible_living_target
     }
     with_game(|game| {
         game.with_turn(|game, lp| {
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
         game.build_registries();
         game.set_allow_commands(true);
         for command in [

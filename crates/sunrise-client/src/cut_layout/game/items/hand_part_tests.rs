@@ -260,7 +260,7 @@ fn remote_mining_component_update_restarts_unless_the_part_refuses() {
                         game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
                         let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.5));
                         player.ground.on_ground = true;
-                        lp.common.pl.player = Some(Box::new(player));
+                        lp.common.pl.player.set_live(player);
                         lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
                         lp.common.pl.selected = 0;
                         lp.common

@@ -310,7 +310,7 @@ fn production_login_and_local_body_constructor_admit_profile_and_real_loan() {
             let mut player =
                 sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 65.0, 0.5));
             player.entity_id = 7;
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             game.level.player_uuid = Some(expected);
             game.bind_local_player_residency(lp);
             let EntityLookup::Found {

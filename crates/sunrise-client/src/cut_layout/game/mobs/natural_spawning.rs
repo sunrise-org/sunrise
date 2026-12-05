@@ -297,10 +297,10 @@ pub(crate) mod tests {
                     }
                 }
                 lp.lv.chunk_ticking.tickets.update(None);
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    game.motion,
-                    Vec3::new(8.5, 64.0, 8.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 64.0, 8.5)));
                 lp.common.lv.border.set_center([8.0, 8.0]).unwrap();
                 lp.common.lv.border.set_size(2.0).unwrap();
                 let mut scratch = SpawnScratch::default();

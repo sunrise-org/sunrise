@@ -723,23 +723,23 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<GuestView<'a>> {
-        match self.player_handle_read(lp, player)? {
-            sunrise_gameplay_common::game::native_server::PlayerRead::Guest(guest) => {
-                Some(guest.view())
-            }
-            sunrise_gameplay_common::game::native_server::PlayerRead::Acting { .. } => {
-                let row = self
-                    .server
-                    .lan
-                    .as_ref()?
-                    .hub
-                    .guest(self.server.players.actor_conn()?)?;
-                Some(GuestView {
-                    row,
-                    player: crate::game::server_side::players::turn_view(&lp.common.pl, &lp.pl),
-                })
-            }
+        let view = self.player_handle_view(lp, player)?;
+        if !self.player_in_turn(view.key()) {
+            return Some(
+                self.parked_guest_read(self.player_key_row(view.key())?)
+                    .view(),
+            );
         }
+        let row = self
+            .server
+            .lan
+            .as_ref()?
+            .hub
+            .guest(self.server.players.actor_conn()?)?;
+        Some(GuestView {
+            row,
+            player: view.items(),
+        })
     }
     /// Lend the player's live slots and crafting result, expanding sparse container storage if needed.
     pub(in crate::game) fn with_live_slot_rules<R>(

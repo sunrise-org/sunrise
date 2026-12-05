@@ -54,10 +54,10 @@ pub(crate) fn with_save_game(
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
             lp.common.lv.world.modified.insert((0, 0));
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(2.0, 64.0, 2.0),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(2.0, 64.0, 2.0)));
             game.level.player_uuid = Some([0, 0, 0, 99]);
         });
         test(game);

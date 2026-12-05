@@ -10,10 +10,10 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     let mut fixture = server_game(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {game.options.dedicated = None;
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
+    lp.common.pl.player.set_live(PlayerMotion::new(
         game.motion,
         Vec3::new(4.5, 100.0, 4.5),
-    )));
+    ));
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
         game,
         lp, 1,

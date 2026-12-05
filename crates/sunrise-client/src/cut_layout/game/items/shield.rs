@@ -13,7 +13,10 @@ mod durability_tests {
     fn shield_break_clears_the_active_use() {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let mut shield = ItemStack::new("minecraft:shield", 1);
                 shield.damage = game.items().get(&shield.item).unwrap().max_damage - 1;
                 lp.common.pl.offhand = Some(shield);
@@ -58,7 +61,10 @@ mod durability_tests {
         };
         with_wear_part("minecraft:shield", Rule::Halve, |game, wear| {
             game.with_turn(|game, lp| {
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let block =
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {

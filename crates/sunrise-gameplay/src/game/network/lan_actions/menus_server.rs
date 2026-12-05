@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
             eye_height,
             creative: self.instabuild(lp),
             spectator: self.common.spectator(&lp.common),
-            motion: motion.map(|v| &**v),
+            motion,
             inventory: &lp.common.pl.inventory,
             selected: lp.common.pl.selected,
             offhand: lp.common.pl.offhand.as_ref(),

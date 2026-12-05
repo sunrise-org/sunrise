@@ -38,10 +38,10 @@ pub(crate) fn fixture(
                         .add_empty_chunk(ChunkPos::new(0, 0))
                         .unwrap();
                     assert!(game.run_command(lp, "fill 0 79 0 15 79 15 stone"));
-                    lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                        game.motion,
-                        Vec3::new(4.5, 80.0, 4.5),
-                    )));
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 80.0, 4.5)));
                     bind_local_player(game, lp, 11, 123);
                     game.set_mode_id(lp, 0);
                     game.server.next_entity = 100;

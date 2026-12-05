@@ -1492,8 +1492,6 @@ pub struct ServerPlayer {
     /// The movement a guest's client reported this tick
     /// (`ServerPlayer.getKnownMovement`), for their turn.
     pub(in crate::game) known_movement: Vec3,
-    /// A guest's body values while it has no body or one is being installed.
-    pub bodyless: Option<sunrise_sim::lan::Bodyless>,
     /// The food level and saturation the mods last heard.
     pub food_heard: (i32, f32),
     /// This player's menu owners; retiring the record retires them.
@@ -1726,7 +1724,6 @@ impl ServerState {
             inactive_inventory_carried: None,
             ender_open: None,
             known_movement: Vec3::ZERO,
-            bodyless: None,
             food_heard: (0, 0.0),
             menus: Default::default(),
             menu_publications: Default::default(),

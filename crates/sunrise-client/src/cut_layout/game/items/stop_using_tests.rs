@@ -142,7 +142,7 @@ fn a_replaced_finish_still_stops_the_use() {
                             let mut player =
                                 PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
                             player.entity_id = 71;
-                            lp.common.pl.player = Some(Box::new(player));
+                            lp.common.pl.player.set_live(player);
                             game.bind_local_player_residency(lp);
                             game.set_local_mode(lp, sunrise_command::args::GameMode::Survival);
                             lp.common.pl.selected = 0;

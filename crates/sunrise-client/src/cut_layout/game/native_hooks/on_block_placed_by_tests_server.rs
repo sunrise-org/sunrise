@@ -67,10 +67,10 @@ fn block_items_notify_after_setup_and_before_consumption() {
                     lp.common.lv.world.set(x, 63, z, stone).unwrap();
                 }
             }
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(12.5, 64.0, 12.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(12.5, 64.0, 12.5)));
             bind_local_player(game, lp, 20, 123);
             game.server.players.forged_actor().name = Some("Placer".into());
             lp.pl.permission = 0;

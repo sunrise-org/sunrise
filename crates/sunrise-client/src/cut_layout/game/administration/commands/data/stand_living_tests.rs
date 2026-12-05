@@ -81,7 +81,10 @@ pub(crate) fn run_an_armor_stand_ticks_its_living_counters() {
     assert!(!witness.cases.is_empty());
     with_game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             lp.common
                 .lv
                 .world

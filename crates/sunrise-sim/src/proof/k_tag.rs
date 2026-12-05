@@ -1,6 +1,7 @@
-//! PR-3 W2: the pure K-TAG authority, its live write borrow and the exact UTF-16 tag view.
+//! PR-3 W2: the pure K-TAG authority, its live write borrow, the exact UTF-16 tag view and the record's body route.
 #[cfg(test)]
 mod tests {
+    use crate::lan::{BodyCell, BodyState};
     use crate::store::tags::{
         BodyUndoTags, LiveTagsMut, MAX_ENTITY_TAGS, TagAuthority, TagSet, TagUndoSlot,
     };
@@ -165,5 +166,36 @@ mod tests {
         let traversal: Vec<Vec<u16>> = live.set().iter().map(|tag| tag.0.clone()).collect();
         assert_eq!(viewed, traversal);
         assert_ne!(live.view(), fresh_view);
+    }
+
+    #[test]
+    fn a_record_without_a_settled_body_takes_tag_and_food_writes_through_its_cell() {
+        let mut state = BodyState::default();
+        let mut heard = (20, 5.0);
+        let mut cell = BodyCell::new(&mut state, &mut heard);
+        {
+            let mut tags = cell.tags_mut();
+            assert!(tags.add(js("a")) && !tags.add(js("a")));
+            for tag in numbered(MAX_ENTITY_TAGS - 1) {
+                assert!(tags.add(tag));
+            }
+            assert!(!tags.add(js("overflow")));
+        }
+        assert!(cell.tags().contains("a") && cell.view().tags().contains_utf16(&[0x61]));
+        assert!(!cell.tags().contains("overflow"));
+        assert!(cell.tags_mut().remove(&js("a")));
+        assert!(!cell.tags().contains("a"));
+        cell.set_food_level(7);
+        cell.set_saturation(2.0);
+        cell.set_exhaustion(1.5);
+        cell.edit_food(|food| food.add_exhaustion(0.5));
+        let view = cell.view();
+        assert_eq!(
+            (view.food(), view.saturation(), view.exhaustion()),
+            (7, 2.0, 2.0)
+        );
+        assert!(cell.motion().is_none() && !cell.pending());
+        assert_eq!(heard, (7, 2.0));
+        assert!(state.as_ref().is_none() && state.is_none() && state.entity().is_none());
     }
 }

@@ -169,10 +169,13 @@ fn spawner_batch(
     if installation == "admission-intra" {
         spawner.spawn_count = 1;
     }
-    lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-        game.motion,
-        Vec3::new(4.5, 64.0, z),
-    )));
+    lp.common
+        .pl
+        .player
+        .set_live(sunrise_sim::motion::PlayerMotion::new(
+            game.motion,
+            Vec3::new(4.5, 64.0, z),
+        ));
     let view = sunrise_gameplay::game::server_side::ServerAtRef {
         g: &*game,
         lp: &*lp,

@@ -88,7 +88,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> f64 {
-        if let Some(player) = &lp.common.pl.player
+        if let Some(player) = lp.common.pl.player.as_ref()
             && let Ok(speed) = player
                 .attributes
                 .computed_value_of("minecraft:attack_speed")
@@ -252,7 +252,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(header) = self.server.players.header_mut(PlayerKey::CONSOLE) {
             header.attachments.retire();
         }
-        lp.common.pl.player = None;
+        lp.common.pl.player.clear();
     }
 
     /// Runs `f` with `body` leased as the console's, binding its residency and retiring it on return, error and unwind.
@@ -272,7 +272,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         body: Box<sunrise_sim::motion::PlayerMotion>,
     ) {
-        lp.common.pl.player = Some(body);
+        lp.common.pl.player.set_live_boxed(body);
         if self.server.players.hold_console() {
             self.server.console_lease_depth += 1;
         }
@@ -302,7 +302,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let journal = self.common.resident_entities.table.borrow().producer();
-        let Some(player) = &lp.common.pl.player else {
+        let Some(player) = lp.common.pl.player.as_ref() else {
             self.common.resident_entities.local_player.retire();
             return;
         };
@@ -954,7 +954,7 @@ impl<'s, 'g> ConsoleLease<'s, 'g> {
             "the console already holds a body"
         );
         let entity_id = body.entity_id;
-        lp.common.pl.player = Some(body);
+        lp.common.pl.player.set_live_boxed(body);
         game.server.console_lease_depth += 1;
         let lease = Self { game, lp };
         lease.game.common.resident_entities.local_player.renew();

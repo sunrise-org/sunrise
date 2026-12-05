@@ -1313,11 +1313,13 @@ mod tests {
                         let window_id = window.id();
                         game.client.window.0 = Some(window);
                         game.set_renderer(renderer);
-                        lp.common.pl.player =
-                            Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(sunrise_sim::motion::PlayerMotion::new(
                                 game.common.motion,
                                 sunrise_core::geometry::Vec3::ZERO,
-                            )));
+                            ));
                         game.client.title.0 = None;
                         let frame = GuiFrame::from_insets(target, 1, false, Some([35, 11, 7, 17]));
                         game.client.settings.gui_scale = 1;

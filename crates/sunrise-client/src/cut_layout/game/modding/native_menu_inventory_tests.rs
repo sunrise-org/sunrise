@@ -447,10 +447,13 @@ mod owner {
                 game.level.player_uuid = Some(playerdata::uuid_ints(12));
                 assert_ne!(lp.common.lv.dim().id(), "minecraft:the_nether");
                 // The `Game`'s own player, living and with room: not the owner's, who is a guest.
-                lp.common.pl.player = Some(Box::new(sunrise_sim::motion::PlayerMotion::new(
-                    game.motion,
-                    sunrise_core::geometry::Vec3::new(8.5, 64.0, 8.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::new(8.5, 64.0, 8.5),
+                    ));
                 lp.common.pl.inventory.fill(None);
                 let owner = game
                     .server

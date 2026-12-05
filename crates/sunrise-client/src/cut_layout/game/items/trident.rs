@@ -55,10 +55,10 @@ pub(crate) mod tests {
         )
         .unwrap();
         game.with_turn(|game, lp| {
-            lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                game.motion,
-                Vec3::new(4.5, 200.0, 4.5),
-            )));
+            lp.common
+                .pl
+                .player
+                .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5)));
             let mut stack = ItemStack::new("minecraft:trident", 1);
             stack.damage = 8;
             stack
@@ -165,7 +165,7 @@ pub(crate) mod tests {
             lp.common.lv.world.set(4, 200, 4, water).unwrap();
             let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 200.0, 4.5));
             player.velocity = Vec3::new(0.1, 0.2, 0.3);
-            lp.common.pl.player = Some(Box::new(player));
+            lp.common.pl.player.set_live(player);
             lp.common.pl.yaw = 30.0;
             lp.common.pl.pitch = 20.0;
             let mut stack = ItemStack::new("minecraft:trident", 1);
@@ -205,7 +205,7 @@ pub(crate) mod tests {
                 lp.common.lv.world.set(0, 64, 0, water).unwrap();
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
                 player.ground.on_ground = true;
-                lp.common.pl.player = Some(Box::new(player));
+                lp.common.pl.player.set_live(player);
                 let mut stack = ItemStack::new("minecraft:trident", 1);
                 stack.enchant("minecraft:riptide", 3);
                 *game.held_mut(&mut lp.common) = Some(stack.clone());

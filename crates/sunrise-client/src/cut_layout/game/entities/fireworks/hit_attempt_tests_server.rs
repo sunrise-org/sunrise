@@ -22,7 +22,10 @@ pub(crate) fn fresh_player(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     mode: GameMode,
 ) {
-    lp.common.pl.player = Some(Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+    lp.common
+        .pl
+        .player
+        .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
     bind_local_player(game, lp, 7, 7);
     game.server.players.forged_actor().name = Some("attempts".into());
     lp.pl.permission = 4;

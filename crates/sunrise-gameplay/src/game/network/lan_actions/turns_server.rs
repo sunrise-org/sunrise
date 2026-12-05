@@ -49,11 +49,20 @@ pub(in crate::game) struct InstalledActor {
     pub level: LevelKey,
 }
 
-/// What an `ActorScope` enters: the actor's record and the level its body is in.
+/// What an `ActorScope` enters: the actor's record, its exact body and the exact level that body is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) struct ActorEntry {
     pub key: PlayerKey,
+    pub body: BodyGuard,
     pub level: LevelKey,
+}
+
+/// A guest admitted for one turn: its hub row and the entry resolved from it together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct AdmittedGuest {
+    pub index: usize,
+    pub conn: u32,
+    pub entry: ActorEntry,
 }
 
 /// Why an `ActorScope` did not open; nothing was mutated.
@@ -144,7 +153,7 @@ pub(in crate::game) struct ActorScope<'s, 'g> {
 }
 
 impl<'s, 'g> ActorScope<'s, 'g> {
-    /// Enters `entry.level` (if not installed) then the player; nothing is mutated before the scope exists.
+    /// Records the outer actor and level, enters `entry.level` (if not installed), then the player; nothing is mutated before the scope exists.
     #[allow(dead_code)]
     pub(in crate::game) fn enter(
         game: &'s mut crate::game::ServerGame<'g>,
@@ -169,9 +178,9 @@ impl<'s, 'g> ActorScope<'s, 'g> {
         if players.home(entry.key) != Home::Slot {
             return Err(ActorRefusal::Turn(TurnRefused::Gone));
         }
-        let body = game
-            .record_body(entry.key)
-            .ok_or(ActorRefusal::Turn(TurnRefused::Gone))?;
+        if game.record_body(entry.key) != Some(entry.body) {
+            return Err(ActorRefusal::Turn(TurnRefused::Gone));
+        }
         let outer = OuterFrame {
             key: game.server.players.actor(),
             level: LevelKey::of(&lp.common.lv),
@@ -199,7 +208,7 @@ impl<'s, 'g> ActorScope<'s, 'g> {
         };
         game.server.players.install(Some(InstalledActor {
             key: entry.key,
-            body,
+            body: entry.body,
             level: entry.level,
         }));
         Ok(Self {
@@ -229,6 +238,7 @@ impl<'s, 'g> ActorScope<'s, 'g> {
         let whole = game.server.players.actor() == Some(entry.key)
             && installed.is_some_and(|actor| {
                 actor.key == entry.key
+                    && actor.body == entry.body
                     && Some(actor.body) == body
                     && actor.level == entry.level
                     && actor.level == here
@@ -301,14 +311,15 @@ impl<'s, 'g> ActorScope<'s, 'g> {
         }
     }
 
-    /// Callback-free and idempotent: inverses newest first, then the actor's boxes, then the level token.
+    /// Callback-free and idempotent: inverses newest first, the actor's boxes in its own level, the level token, then the outer actor.
     fn restore(&mut self) {
         while let Some(inverse) = self.undo.pop() {
             self.apply(inverse);
         }
+        let mut outer_back = false;
         if let Some(ticket) = self.ticket.take() {
             match self.game.server.players.exit(ticket, self.lp) {
-                Ok(()) => self.game.server.players.install(self.outer.installed),
+                Ok(()) => outer_back = true,
                 Err(stranded) => {
                     // A frame above this one is still open: the rest checks report it.
                     self.game.server.players.mark_open_turns_faulted();
@@ -318,6 +329,9 @@ impl<'s, 'g> ActorScope<'s, 'g> {
         }
         if let Some(token) = self.level.take() {
             self.game.server.levels.0.swap_out(token, self.lp);
+        }
+        if outer_back {
+            self.game.server.players.install(self.outer.installed);
         }
     }
 
@@ -421,6 +435,7 @@ pub(in crate::game) struct GuestExit {
     index: usize,
     conn: u32,
     key: PlayerKey,
+    level: LevelKey,
     teleport: Option<TurnTeleport>,
     from_mode: (GameMode, sunrise_sim::lan::abilities::PlayerAbilities),
     to_mode: GameMode,
@@ -572,15 +587,19 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    /// A guest's turn in one `ActorScope`, type-erased so every caller shares it; `run` reports whether its action faulted.
+    /// A guest's turn in one `ActorScope` over the admitted record, body and level, type-erased so every caller shares it; `run` reports whether its action faulted.
     pub(in crate::game) fn guest_turn(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
-        conn: u32,
+        admitted: AdmittedGuest,
         outer_dimension: Dim,
         run: &mut dyn FnMut(&mut Self, &mut crate::game::server_side::ServerTurn) -> bool,
     ) -> Result<Option<ExitFault>, TurnRefused> {
+        let AdmittedGuest {
+            index: i,
+            conn,
+            entry,
+        } = admitted;
         let spawn_protection = self.server.lan.as_ref().and_then(|host| {
             host.hub
                 .guests
@@ -594,6 +613,9 @@ impl crate::game::ServerGame<'_> {
             return Err(TurnRefused::Gone);
         };
         let player_key = row.player;
+        if player_key != entry.key {
+            return Err(TurnRefused::Gone);
+        }
         let at_rest = self.server.players.body_view(player_key);
         let fresh = at_rest.is_some_and(|b| b.body.motion().is_none());
         let loaded_cooldown = (fresh && at_rest.is_some_and(|b| b.carry.loaded_body.is_some()))
@@ -615,10 +637,6 @@ impl crate::game::ServerGame<'_> {
             outer_conn.is_none_or(|a| host.hub.guests.connection_index(a).is_some()),
             "an acting guest is in the hub"
         );
-        let entry = ActorEntry {
-            key: player_key,
-            level: LevelKey::of(&lp.common.lv),
-        };
         let mut scope =
             ActorScope::enter_from(self, lp, entry, outer_dimension).map_err(ActorRefusal::turn)?;
         // A body this turn builds is dropped again, with its inputs back in the carry, unless the action starts.
@@ -1111,6 +1129,7 @@ impl crate::game::ServerGame<'_> {
                 index: i,
                 conn,
                 key: player_key,
+                level: entry.level,
                 teleport,
                 from_mode: (baseline.mode, baseline.abilities),
                 to_mode: turn_mode,
@@ -1199,9 +1218,16 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             PostExit::GuestExit(exit) => {
-                let key = exit.key;
+                let (key, level) = (exit.key, exit.level);
                 let published = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    self.publish_guest_exit(lp, *exit)
+                    // The guest's own level, entered by exact key: the outer actor's level is the one back in place.
+                    if let Err(why) =
+                        self.in_level_key(lp, level, |game, lp| game.publish_guest_exit(lp, *exit))
+                    {
+                        log::warn!(
+                            "a guest's turn exit was not published, its level cannot be entered: {why}"
+                        );
+                    }
                 }));
                 if let Err(payload) = published {
                     // The guest has left the stack: a fault publishing its turn still has to mark it.
@@ -1228,6 +1254,7 @@ impl crate::game::ServerGame<'_> {
             index: i,
             conn,
             key: player_key,
+            level: _,
             teleport,
             from_mode,
             to_mode,
@@ -1440,6 +1467,7 @@ impl crate::game::ServerGame<'_> {
         };
         let entry = ActorEntry {
             key,
+            body: self.record_body(key)?,
             level: LevelKey::of(&lp.common.lv),
         };
         let mut scope = ActorScope::reenter_installed(self, lp, entry).ok()?;
@@ -1535,7 +1563,47 @@ impl crate::game::ServerGame<'_> {
         self.swap_at(lp, i, conn, outer_dimension, f, |_| false)
     }
 
-    /// One guest turn around `f`; `faulted` reads from its value whether the action failed.
+    /// The guest at `i` admitted in the level `lp` holds now; none when the row is not `conn` or has no body.
+    fn admit_guest_at(&self, i: usize, conn: u32, level: LevelKey) -> Option<AdmittedGuest> {
+        let row = self
+            .server
+            .lan
+            .as_ref()?
+            .hub
+            .guests
+            .get(i)
+            .filter(|g| g.conn == conn)?;
+        let key = row.player;
+        let body = self.record_body(key)?;
+        Some(AdmittedGuest {
+            index: i,
+            conn,
+            entry: ActorEntry { key, body, level },
+        })
+    }
+
+    /// Guest `conn` admitted fresh as one record, body and exact level; none when it is gone or its level is not loaded.
+    pub(in crate::game) fn admit_guest(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> Option<AdmittedGuest> {
+        let level = self.guest_level_id(lp, conn)?.key;
+        self.admit_guest_at(self.guest_index(conn)?, conn, level)
+    }
+
+    /// `with_player_swap_at` for an admitted guest: its scope enters the admitted level itself and brings the outer one back.
+    pub(in crate::game) fn with_admitted_swap<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        admitted: AdmittedGuest,
+        outer_dimension: Dim,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> Result<(R, Option<ExitFault>), TurnRefused> {
+        self.swap_admitted(lp, admitted, outer_dimension, f, |_| false)
+    }
+
+    /// One guest turn around `f` in the level `lp` holds; `faulted` reads from its value whether the action failed.
     fn swap_at<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1545,9 +1613,24 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
         faulted: fn(&R) -> bool,
     ) -> Result<(R, Option<ExitFault>), TurnRefused> {
+        let admitted = self
+            .admit_guest_at(i, conn, LevelKey::of(&lp.common.lv))
+            .ok_or(TurnRefused::Gone)?;
+        self.swap_admitted(lp, admitted, outer_dimension, f, faulted)
+    }
+
+    /// One guest turn around `f` over an admitted guest; `faulted` reads from its value whether the action failed.
+    fn swap_admitted<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        admitted: AdmittedGuest,
+        outer_dimension: Dim,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+        faulted: fn(&R) -> bool,
+    ) -> Result<(R, Option<ExitFault>), TurnRefused> {
         let mut f = Some(f);
         let mut result = None;
-        let exit_fault = self.guest_turn(lp, i, conn, outer_dimension, &mut |game, lp| {
+        let exit_fault = self.guest_turn(lp, admitted, outer_dimension, &mut |game, lp| {
             let value = f.take().expect("a guest turn runs its action once")(game, lp);
             let failed = faulted(&value);
             result = Some(value);
@@ -2369,8 +2452,9 @@ mod tests {
             game.with_turn(|game, lp| {
                 let key = row_key(game, 12);
                 let level = LevelKey::of(&lp.common.lv);
+                let body = game.record_body(key).expect("the row has a body guard");
                 let fault = catch_unwind(AssertUnwindSafe(|| {
-                    let mut scope = ActorScope::enter(game, lp, ActorEntry { key, level })
+                    let mut scope = ActorScope::enter(game, lp, ActorEntry { key, body, level })
                         .unwrap_or_else(|_| panic!("guest 12 enters"));
                     scope.push_inverse(Inverse::DiscardActorOutput);
                     scope.run(|game, lp| {
@@ -2411,8 +2495,12 @@ mod tests {
             game.with_turn(|game, lp| {
                 let key = row_key(game, 12);
                 let level = LevelKey::of(&lp.common.lv);
-                let entry = ActorEntry { key, level };
                 let row_body = game.record_body(key).expect("the row has a body guard");
+                let entry = ActorEntry {
+                    key,
+                    body: row_body,
+                    level,
+                };
                 let other = BodyGuard::Console(game.common.resident_entities.local_player.join());
                 assert_ne!(other, row_body);
                 let mut scope = ActorScope::enter(game, lp, entry)

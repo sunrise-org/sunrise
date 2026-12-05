@@ -278,7 +278,7 @@ impl crate::game::ServerGame<'_> {
                 (g.bounds(), self.common.score.board.players_team(&g.name))
             }
             Target::Player => {
-                let Some(player) = &lp.common.pl.player else {
+                let Some(player) = lp.common.pl.player.as_ref() else {
                     return false;
                 };
                 if matches!(self.mode_id(&lp.common), 1 | 3)

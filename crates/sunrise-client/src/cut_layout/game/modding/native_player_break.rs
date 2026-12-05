@@ -27,10 +27,10 @@ mod tests {
             .lv
             .block_ticks
             .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0));
-        lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-            game.motion,
-            Vec3::new(4.5, 64.0, 4.5),
-        )));
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5)));
         game.server.players.forged_actor().uuid = Some(123);
         // The host acts, whose entity the hooks name as 0 while no guest acts.
         game.server.players.forged_actor().entity = Some(0);

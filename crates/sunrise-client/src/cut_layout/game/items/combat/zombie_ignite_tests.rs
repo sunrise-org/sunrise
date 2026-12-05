@@ -41,10 +41,10 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
                 g.level_data.health_rules.difficulty = difficulty;
                 lp.common.lv.entities.mobs.clear();
                 // A whole player each blow: the earlier ones took health away.
-                lp.common.pl.player = Some(Box::new(PlayerMotion::new(
-                    g.motion,
-                    Vec3::new(0.5, 64.0, 0.5),
-                )));
+                lp.common
+                    .pl
+                    .player
+                    .set_live(PlayerMotion::new(g.motion, Vec3::new(0.5, 64.0, 0.5)));
                 let p = lp.common.pl.player.as_mut().unwrap();
                 p.entity_id = 77;
                 if !landed {
