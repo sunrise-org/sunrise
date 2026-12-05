@@ -5,30 +5,10 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_visit_parked_dimensions(&self, visit: impl FnMut(Dim)) {
         self.levels.0.parked.keys().copied().for_each(visit);
     }
-    fn side_open_server_data_resource<'a>(
-        &'a self,
-        logical_server: bool,
-        content: &'a ResourceSource,
-        vanilla: Option<&'a ResourceSource>,
-        id: &mod_api::Identifier,
-    ) -> std::io::Result<Option<Box<dyn std::io::Read + 'a>>> {
-        let selected = logical_server
-            .then(|| self.fns.0.enabled_packs_highest_first())
-            .into_iter()
-            .flatten();
-        sunrise_level::datapack::open_resource(
-            selected,
-            std::iter::once(content).chain(vanilla),
-            id,
-        )
-    }
-    fn side_append_function_pack_sources<'a>(&'a self, to: &mut Vec<&'a ResourceSource>) {
-        to.extend(
-            self.fns
-                .0
-                .enabled_packs()
-                .map(sunrise_level::datapack::DataPack::source),
-        );
+    fn side_server_data_packs(&self) -> Option<&sunrise_level::datapack::DataPacks> {
+        // Available only once a world load or reload has published its merged `DataPacks` view,
+        // and cleared again when the world closes.
+        self.fns.0.data.as_deref()
     }
     fn side_function_registry(
         &self,
@@ -49,9 +29,6 @@ impl SideOps for crate::game::server_side::ServerState {
     }
     fn side_allow_custom_components(&self) -> bool {
         true
-    }
-    fn side_vanilla_data_disabled(&self) -> bool {
-        self.cmds.0.vanilla_disabled
     }
     fn side_native_player_body<'a>(
         game: &'a Self::Game<'_>,
@@ -500,7 +477,6 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::sync::Arc;
-use sunrise_assets::resource_source::ResourceSource;
 use sunrise_core::identifier::Identifier;
 use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::commands_common::Target;
