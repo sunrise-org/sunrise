@@ -1399,15 +1399,31 @@ pub struct ScreenFocus {
     /// Whether the focused widget is a slider currently taking horizontal arrow edits
     /// (`AbstractSliderButton.canChangeValue`).
     pub slider_editing: bool,
+    /// The focused child (`ContainerEventHandler.getFocused`) as
+    /// [`ScreenWidgets::children`](crate::ScreenWidgets::children) lists it, so a mod compares
+    /// it with its own widgets' ids. A mounted widget is named by its own id, even when another
+    /// widget has the same rectangle; a widget inside a mounted container is reported as the
+    /// container. One of the screen's own widgets is named when exactly one listed child of the
+    /// screen's own is drawn at the focused rectangle. `None` for focus on something that is not
+    /// a listed child, such as an inventory slot or a list row.
+    pub widget: Option<ScreenWidgetId>,
 }
 
 impl ScreenFocus {
-    /// Construct a focus snapshot from its GUI rectangle and slider-edit state.
+    /// Construct a focus snapshot from its GUI rectangle and slider-edit state, naming no child;
+    /// name one with [`with_widget`](Self::with_widget).
     pub fn new(rect: [f32; 4], slider_editing: bool) -> Self {
         Self {
             rect,
             slider_editing,
+            widget: None,
         }
+    }
+
+    /// The same snapshot naming `widget` as the focused child.
+    pub fn with_widget(mut self, widget: Option<ScreenWidgetId>) -> Self {
+        self.widget = widget;
+        self
     }
 }
 

@@ -9,6 +9,7 @@
 use crate::game::{ClientGame, client_side::saving::ClientQuit, event_loop::EventLoopCtl};
 use mod_api::{
     ClientModifiers, InputType, KeyAction, ScreenFocus, ScreenScrollArea, ScreenTargets,
+    ScreenWidgetId,
 };
 use std::cell::Cell;
 use sunrise_client::{
@@ -189,15 +190,40 @@ impl ClientGame<'_> {
     /// otherwise a click-focused mounted widget on the open screen.
     pub fn screen_focus(&self) -> Option<ScreenFocus> {
         if let Some(target) = self.menu_focus_target() {
-            return Some(ScreenFocus::new(
-                target.rect,
-                self.menu_focus_slider_editing(),
-            ));
+            let widget = match target.kind {
+                Kind::Mounted { id, .. } => Some(ScreenWidgetId::from_raw(id)),
+                _ => self.engine_child_at(target.rect),
+            };
+            return Some(
+                ScreenFocus::new(target.rect, self.menu_focus_slider_editing()).with_widget(widget),
+            );
         }
-        if let Some(rect) = self.client.screen_state.0.widgets.focused_rect() {
-            return Some(ScreenFocus::new(rect, false));
+        let widgets = &self.client.screen_state.0.widgets;
+        if let Some(rect) = widgets.focused_rect() {
+            return Some(ScreenFocus::new(rect, false).with_widget(widgets.focused_id()));
         }
         None
+    }
+
+    /// The listed child of the screen's own drawn at `rect`, when exactly one is: a focus target
+    /// of the screen's own carries its rectangle, not its id.
+    fn engine_child_at(&self, rect: [f32; 4]) -> Option<ScreenWidgetId> {
+        let widgets = &self.client.screen_state.0.widgets;
+        let inner = widgets.inner.borrow();
+        let mut found = widgets
+            .children_cache
+            .iter()
+            .filter(|child| inner.engine_children.iter().any(|slot| slot.id == child.id))
+            .filter(|child| {
+                child
+                    .rect
+                    .iter()
+                    .zip(rect)
+                    .all(|(a, b)| (a - b).abs() < 0.5)
+            })
+            .map(|child| child.id);
+        let first = found.next()?;
+        found.next().is_none().then_some(first)
     }
 
     /// `ScreensClientHost::screen_targets`

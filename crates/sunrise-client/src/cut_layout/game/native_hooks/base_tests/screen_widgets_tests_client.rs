@@ -5542,3 +5542,100 @@ fn a_text_field_formatter_draws_in_place_of_the_value() {
         },
     );
 }
+
+/// #7364: `screen_focus` names the focused child by the id `screen_widgets().children()` lists.
+/// Two mounted buttons at the same rectangle are told apart, by click focus and by Tab, and Tab
+/// onto one of the pause screen's own buttons names that listed child.
+#[test]
+#[ignore = "daily"]
+fn screen_focus_names_the_focused_child() {
+    if run_fresh_cases(
+        "cut_layout::game::client_side::native_hooks_client::base::screen_widgets_tests::screen_focus_names_the_focused_child",
+        "SUNRISE_WIDGET_FOCUS_ID_CHILD",
+        &["twins"],
+    ) {
+        return;
+    }
+    use mod_api::prelude::{ClientInputClientHost, ScreensClientHost};
+    use mod_api::{ClientModifiers, KeyAction};
+    static IDS: Mutex<Vec<ScreenWidgetId>> = Mutex::new(Vec::new());
+    struct Twins;
+    #[mod_api::__subscriptions]
+    impl Hooks for Twins {
+        fn screen_init_post(&self, _: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
+            if event.screen.id != "paused" {
+                return;
+            }
+            let rect = [10.0, 10.0, 80.0, 20.0];
+            let first =
+                event
+                    .widgets
+                    .add_button(Button::new(rect, ApiText::literal("A"), |_, _| {}));
+            let second =
+                event
+                    .widgets
+                    .add_button(Button::new(rect, ApiText::literal("B"), |_, _| {}));
+            assert!(event.widgets.set_initial_focus(second));
+            *IDS.lock().unwrap() = vec![first, second];
+        }
+    }
+    with_mods(
+        vec![ModEntry::new("twin_buttons", Box::new(Twins))].into(),
+        || {
+            with_client_game(|game| {
+                let (_event_loop, _window) = attach_offscreen_window(game);
+                game.client.pause_menu = true;
+                game.set_screen(Screen::Paused);
+                game.observe_screen();
+                let _ = game.hud_layers([640, 480]);
+                sunrise_client::widgets::end_frame(1);
+                let ids = IDS.lock().unwrap().clone();
+                assert_eq!(ids.len(), 2, "the twins are mounted");
+                let focus = ScreensClientHost::screen_focus(&*game).expect("the second twin");
+                assert_eq!(focus.widget, Some(ids[1]), "the second twin, not the first");
+
+                let (mut twins, mut own) = (Vec::new(), false);
+                for serial in 2..42 {
+                    for action in [KeyAction::Press, KeyAction::Release] {
+                        let tab = ClientInputClientHost::inject_key(
+                            game,
+                            "key.keyboard.tab",
+                            action,
+                            ClientModifiers::default(),
+                        );
+                        assert!(tab);
+                    }
+                    let _ = game.hud_layers([640, 480]);
+                    sunrise_client::widgets::end_frame(serial);
+                    let Some(focus) = ScreensClientHost::screen_focus(&*game) else {
+                        continue;
+                    };
+                    let widget = focus.widget.unwrap_or_else(|| {
+                        panic!("Tab on the pause screen names a listed child: {focus:?}")
+                    });
+                    let rect = game
+                        .screen_widgets()
+                        .expect("the pause screen is open")
+                        .child(widget)
+                        .map(|child| child.rect)
+                        .expect("the named child is listed");
+                    assert!(
+                        rect.iter()
+                            .zip(focus.rect)
+                            .all(|(a, b)| (a - b).abs() < 0.5),
+                        "{rect:?} is where focus is: {focus:?}"
+                    );
+                    if ids.contains(&widget) {
+                        if !twins.contains(&widget) {
+                            twins.push(widget);
+                        }
+                    } else {
+                        own = true;
+                    }
+                }
+                assert_eq!(twins.len(), 2, "Tab names each twin by its own id");
+                assert!(own, "Tab names the pause screen's own buttons");
+            });
+        },
+    );
+}
