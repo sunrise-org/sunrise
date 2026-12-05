@@ -4,7 +4,8 @@ use crate::crafting::Ingredient;
 use crate::items::ItemStack;
 use std::{collections::HashMap, sync::Arc};
 
-use super::picker::Picker;
+use super::picker::{Picker, PickerScratch};
+use std::cell::RefCell;
 
 /// `StackedContents<Holder<Item>>`: item counts in an iteration order.
 #[derive(Clone, Debug, Default)]
@@ -12,6 +13,7 @@ pub struct Stacked {
     keys: Vec<Arc<str>>,
     amounts: Vec<i32>,
     index: HashMap<Arc<str>, usize>,
+    scratch: RefCell<PickerScratch>,
 }
 
 /// `Inventory.isUsableForCrafting`: not damaged, enchanted or renamed.
@@ -72,7 +74,74 @@ impl Stacked {
     /// book's craftable test; the answer does not depend on the order; no
     /// ingredients at all can always be found).
     pub fn can_craft(&self, ingredients: &[&Ingredient]) -> bool {
-        self.clone().try_pick(ingredients, 1, None)
+        self.can_craft_list(ingredients)
+    }
+
+    /// The recipe book stores owned placement ingredients, so this form avoids
+    /// allocating a temporary vector of references for each recipe.
+    pub fn can_craft_owned(&self, ingredients: &[Ingredient]) -> bool {
+        self.can_craft_list(ingredients)
+    }
+
+    fn can_craft_list<L: IngredientList + ?Sized>(&self, ingredients: &L) -> bool {
+        if let Some(result) = self.fast_can_craft(ingredients) {
+            return result;
+        }
+
+        // The matching algorithm restores its working counts, so only the
+        // compact amounts vector needs copying for an overlapping recipe.
+        let mut amounts = self.amounts.clone();
+        let scratch = std::mem::take(&mut *self.scratch.borrow_mut());
+        let mut picker = Picker::with_scratch(
+            &mut amounts,
+            ingredients.len(),
+            |key, ingredient| {
+                i32::from(ingredients.get(ingredient).items.contains(&*self.keys[key])) * i32::MAX
+            },
+            scratch,
+        );
+        let result = picker.try_pick(1, None);
+        *self.scratch.borrow_mut() = picker.into_scratch();
+        result
+    }
+
+    fn fast_can_craft<L: IngredientList + ?Sized>(&self, ingredients: &L) -> Option<bool> {
+        if ingredients.is_empty() {
+            return Some(true);
+        }
+
+        let available = self
+            .amounts
+            .iter()
+            .filter(|amount| **amount > 0)
+            .sum::<i32>();
+        if available < ingredients.len() as i32 {
+            return Some(false);
+        }
+
+        let mut disjoint = true;
+        for i in 0..ingredients.len() {
+            let ingredient = ingredients.get(i);
+            let has_match = ingredient.items.iter().any(|item| {
+                self.index
+                    .get(item.as_str())
+                    .is_some_and(|index| self.amounts[*index] > 0)
+            });
+            if !has_match {
+                return Some(false);
+            }
+            for previous in 0..i {
+                if ingredient
+                    .items
+                    .iter()
+                    .any(|item| ingredients.get(previous).items.contains(item))
+                {
+                    disjoint = false;
+                    break;
+                }
+            }
+        }
+        disjoint.then_some(true)
     }
     fn pick(
         &mut self,
@@ -82,13 +151,19 @@ impl Stacked {
         output: Option<&mut Vec<Arc<str>>>,
     ) -> i32 {
         let keys = &self.keys;
-        let mut picker = Picker::new(&mut self.amounts, ingredients.len(), |key, ingredient| {
-            if ingredients[ingredient].items.contains(&*keys[key]) {
-                i32::MAX
-            } else {
-                0
-            }
-        });
+        let scratch = std::mem::take(&mut *self.scratch.borrow_mut());
+        let mut picker = Picker::with_scratch(
+            &mut self.amounts,
+            ingredients.len(),
+            |key, ingredient| {
+                if ingredients[ingredient].items.contains(&*keys[key]) {
+                    i32::MAX
+                } else {
+                    0
+                }
+            },
+            scratch,
+        );
         let mut selected = Vec::new();
         let target = output.as_ref().map(|_| &mut selected);
         let result = if all {
@@ -96,6 +171,8 @@ impl Stacked {
         } else {
             i32::from(picker.try_pick(amount, target))
         };
+        let scratch = picker.into_scratch();
+        *self.scratch.borrow_mut() = scratch;
         if let Some(output) = output {
             output.extend(selected.into_iter().map(|index| keys[index].clone()));
         }
@@ -121,5 +198,141 @@ impl Stacked {
         output: Option<&mut Vec<Arc<str>>>,
     ) -> i32 {
         self.pick(ingredients, max_size, true, output)
+    }
+}
+
+trait IngredientList {
+    fn len(&self) -> usize;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    fn get(&self, index: usize) -> &Ingredient;
+}
+
+impl IngredientList for [&Ingredient] {
+    fn len(&self) -> usize {
+        <[&Ingredient]>::len(self)
+    }
+
+    fn get(&self, index: usize) -> &Ingredient {
+        self[index]
+    }
+}
+
+impl IngredientList for [Ingredient] {
+    fn len(&self) -> usize {
+        <[Ingredient]>::len(self)
+    }
+
+    fn get(&self, index: usize) -> &Ingredient {
+        &self[index]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ingredient(items: &[&str]) -> Ingredient {
+        Ingredient::of(items.iter().map(|item| (*item).to_owned()).collect())
+    }
+
+    fn stock(items: &[(&str, i32)]) -> Stacked {
+        let mut stacked = Stacked::default();
+        for (item, count) in items {
+            stacked.account(&Arc::from(*item), *count);
+        }
+        stacked
+    }
+
+    fn legacy_can_craft(stacked: &Stacked, ingredients: &[&Ingredient]) -> bool {
+        stacked.clone().try_pick(ingredients, 1, None)
+    }
+
+    fn legacy_pick(stacked: &mut Stacked, ingredients: &[&Ingredient]) -> (bool, Vec<Arc<str>>) {
+        let keys = &stacked.keys;
+        let mut picker = Picker::new(
+            &mut stacked.amounts,
+            ingredients.len(),
+            |key, ingredient| {
+                i32::from(ingredients[ingredient].items.contains(&*keys[key])) * i32::MAX
+            },
+        );
+        let mut selected = Vec::new();
+        let crafted = picker.try_pick(1, Some(&mut selected));
+        (
+            crafted,
+            selected
+                .into_iter()
+                .map(|index| keys[index].clone())
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn fast_craftability_matches_the_picker_at_boundaries_and_overlaps() {
+        let any = ingredient(&["stick", "bone"]);
+        let stick = ingredient(&["stick"]);
+        let bone = ingredient(&["bone"]);
+        let missing = ingredient(&["diamond"]);
+        let cases = [
+            vec![&any, &stick],
+            vec![&stick, &stick],
+            vec![&stick, &bone],
+            vec![&missing],
+            Vec::new(),
+        ];
+        for (items, expected) in [
+            (
+                &[("stick", 1), ("bone", 1)][..],
+                [true, false, true, false, true],
+            ),
+            (
+                &[("stick", 2), ("bone", 1)][..],
+                [true, true, true, false, true],
+            ),
+        ] {
+            let stacked = stock(items);
+            for (ingredients, expected) in cases.iter().zip(expected) {
+                assert_eq!(stacked.can_craft(ingredients), expected);
+                assert_eq!(
+                    stacked.can_craft(ingredients),
+                    legacy_can_craft(&stacked, ingredients)
+                );
+            }
+        }
+
+        let mut optimized = stock(&[("stick", 1), ("bone", 1)]);
+        let mut baseline = optimized.clone();
+        let ingredients = [&any, &stick];
+        let mut optimized_used = Vec::new();
+        let optimized_result = optimized.try_pick(&ingredients, 1, Some(&mut optimized_used));
+        let (baseline_result, baseline_used) = legacy_pick(&mut baseline, &ingredients);
+        assert_eq!(
+            (optimized_result, optimized_used),
+            (baseline_result, baseline_used)
+        );
+    }
+
+    #[test]
+    fn large_recipe_sets_reuse_the_same_craftability_contract() {
+        let names: Vec<String> = (0..1024).map(|index| format!("item{index}")).collect();
+        let ingredients: Vec<Ingredient> = names
+            .iter()
+            .map(|name| ingredient(&[name.as_str()]))
+            .collect();
+        let refs: Vec<&Ingredient> = ingredients.iter().collect();
+        let mut stacked = Stacked::default();
+        for name in names.iter().step_by(2) {
+            stacked.account(&Arc::from(name.as_str()), 1);
+        }
+        for (index, ingredient) in refs.iter().enumerate() {
+            let one = [*ingredient];
+            assert_eq!(
+                stacked.can_craft(&one),
+                legacy_can_craft(&stacked, &one),
+                "recipe {index}"
+            );
+        }
     }
 }
