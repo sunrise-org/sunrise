@@ -6,7 +6,7 @@ impl crate::game::ServerGame<'_> {
         hub.payload_player_epoch = self.common.native_lifecycle.epoch();
         hub.guests.bind_residency(
             &self.common.resident_entities.table.borrow().producer(),
-            |id| sunrise_gameplay_common::game::Dim::from_id(id).key(),
+            |id| sunrise_gameplay_common::game::Dim::named(id).key(),
         );
     }
 }

@@ -1264,7 +1264,7 @@ impl crate::game::ServerGame<'_> {
         let Some(guest) = self.server.lan.as_ref().and_then(|h| h.hub.guest(conn)) else {
             return;
         };
-        let source = Dim::from_id(&guest.dimension);
+        let source = Dim::from_id_unchecked(&guest.dimension);
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let mode = players.mode_view(guest.player).expect(NO_RECORD);
         let config = if self.server.players.actor() == Some(guest.player) {
@@ -1757,7 +1757,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let destination = arrival.dim;
+        let destination = arrival.key.dim;
         let Some(id) = self.parked_vehicle_root(source, id) else {
             return;
         };
@@ -1929,7 +1929,7 @@ impl crate::game::ServerGame<'_> {
         let Some(player) = self.command_guest(t.conn) else {
             return;
         };
-        let source = Dim::from_id(&player.dimension);
+        let source = Dim::from_id_unchecked(&player.dimension);
         let id = player.entity_id as u32;
         let applied = self.run_in_level_opening(lp, source, |g, lp| {
             if let LevelTeleportKind::EndExit { missing } = kind

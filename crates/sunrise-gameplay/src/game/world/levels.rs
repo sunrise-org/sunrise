@@ -1,6 +1,7 @@
 //! A server's levels (`MinecraftServer.levels`), kept in deterministic slots while resting and swapped into the active turn one at a time.
 
 use super::entity_residency;
+use super::level_life::{LevelLife, LevelPin, LifePhase, MarkOutcome, PinMiss, SlotFault};
 #[cfg(any(test, feature = "state-digest"))]
 use super::resident_walk::MembershipSources;
 use super::{
@@ -493,7 +494,7 @@ impl crate::game::ServerGame<'_> {
             .any(|g| {
                 g.placed
                     && !g.released
-                    && Dim::from_id(&g.dimension) == lp.common.lv.dim()
+                    && Dim::from_id_unchecked(&g.dimension) == lp.common.lv.dim()
                     && sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == uuid
             })
     }
@@ -743,6 +744,10 @@ pub enum NotEntered {
     Stale,
     ShellLevel,
     ClientRole,
+    Opening,
+    Closing,
+    Faulted,
+    Poisoned,
 }
 
 impl std::fmt::Display for NotEntered {
@@ -751,6 +756,10 @@ impl std::fmt::Display for NotEntered {
             Self::Stale => "the level is not open",
             Self::ShellLevel => "the level is closing",
             Self::ClientRole => "a client holds no levels",
+            Self::Opening => "the level is still opening",
+            Self::Closing => "the level is being closed",
+            Self::Faulted => "the level faulted and takes no more work",
+            Self::Poisoned => "the level registry is broken",
         })
     }
 }
@@ -815,11 +824,15 @@ pub struct Levels {
     travels: HashMap<u32, (u32, i64)>,
     /// A panic was caught around or inside a turn's teardown: rest checks are off for this registry's life.
     unwound: bool,
+    /// Every lifetime a pin, a watch or a fault has named, by instance (I-LVL.1).
+    lives: sunrise_core::fast_hash::FxHashMap<u64, std::rc::Rc<LevelLife>>,
+    /// A registry fault: every entry refuses with `Poisoned` from here on.
+    poisoned: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LevelId {
-    pub(in crate::game) dim: Dim,
+    pub(in crate::game) key: LevelKey,
     slot: LevelSlotId,
     epoch: Option<WorldEpoch>,
     scope: LevelRegistryScope,
@@ -855,14 +868,19 @@ impl Levels {
         &self,
         dim: Dim,
         epoch: Option<WorldEpoch>,
-        installed: Dim,
+        installed: LevelKey,
     ) -> Option<LevelId> {
-        if self.closed_shell == Some(dim) || (dim != installed && !self.is_home(dim)) {
+        if self.closed_shell == Some(dim) || (dim != installed.dim && !self.is_home(dim)) {
             return None;
         }
         let slot = self.slot(dim)?;
+        let instance = if dim == installed.dim {
+            installed.instance
+        } else {
+            self.slot_instance(slot)?
+        };
         Some(LevelId {
-            dim,
+            key: LevelKey { dim, instance },
             slot,
             epoch,
             scope: self.scope,
@@ -870,19 +888,33 @@ impl Levels {
         })
     }
 
+    /// The storage lifetime a slot holds now, at home or in a turn.
+    fn slot_instance(&self, slot: LevelSlotId) -> Option<u64> {
+        match &self.slots.get(slot.index as usize)?.state {
+            SlotState::Home { generation, record } if *generation == slot.generation => {
+                Some(record.common.instance_id())
+            }
+            SlotState::InTurn {
+                generation,
+                instance,
+            } if *generation == slot.generation => Some(*instance),
+            _ => None,
+        }
+    }
+
     pub(in crate::game) fn locate_exact(
         &self,
         id: LevelId,
         epoch: Option<WorldEpoch>,
-        installed: Dim,
+        installed: LevelKey,
     ) -> Option<LevelResidence> {
-        if id.scope != self.scope || self.locate_open(id.dim, epoch, installed)? != id {
+        if id.scope != self.scope || self.locate_open(id.key.dim, epoch, installed)? != id {
             return None;
         }
-        Some(if id.dim == installed {
+        Some(if id.key.dim == installed.dim {
             LevelResidence::Installed
         } else {
-            LevelResidence::Home(id.dim)
+            LevelResidence::Home(id.key.dim)
         })
     }
 
@@ -1148,13 +1180,13 @@ impl Levels {
         let incarnation = self
             .incarnations
             .iter()
-            .find(|level| level.dim == id.dim)
+            .find(|level| level.dim == id.key.dim)
             .map_or(0, |level| level.generation);
-        self.closed_shell == Some(id.dim)
+        self.closed_shell == Some(id.key.dim)
             && id.epoch == epoch
             && id.scope == self.scope
             && id.opened == (self.reset_generation, incarnation)
-            && self.slot(id.dim) == Some(id.slot)
+            && self.slot(id.key.dim) == Some(id.slot)
             && self.slot_is_live(id.slot)
     }
 
@@ -2456,7 +2488,7 @@ impl crate::game::ServerGame<'_> {
         id: LevelId,
         f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
     ) -> std::result::Result<R, NotEntered> {
-        if id.dim == lp.common.lv.dim() {
+        if id.key.dim == lp.common.lv.dim() {
             return match id.residence(lp, self) {
                 Some(LevelResidence::Installed) => Ok(f(self, lp)),
                 _ => Err(NotEntered::Stale),
@@ -4043,8 +4075,120 @@ use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 
 use sunrise_gameplay_common::game::piston_push::carrying::CarryingGameExt1 as _;
 
+#[allow(dead_code)]
+#[path = "level_entry.rs"]
+pub(in crate::game) mod level_entry;
 #[path = "level_parts.rs"]
 pub mod level_parts;
+
+#[allow(dead_code)]
+impl Levels {
+    /// The registry fault every entry now refuses with.
+    pub(in crate::game) fn poisoned(&self) -> Option<&'static str> {
+        self.poisoned
+    }
+
+    /// Records a registry fault; the first one is kept.
+    pub(in crate::game) fn poison(&mut self, why: &'static str) {
+        if self.poisoned.is_none() {
+            log::error!("level registry poisoned: {why}");
+            self.poisoned = Some(why);
+        }
+    }
+
+    /// The slot that holds `key`'s exact lifetime now, at home or in a turn.
+    pub(in crate::game) fn slot_of_key(&self, key: LevelKey) -> Option<LevelSlotId> {
+        let slot = self.slot(key.dim)?;
+        (self.slot_instance(slot)? == key.instance).then_some(slot)
+    }
+
+    pub(in crate::game) fn slot_index(slot: LevelSlotId) -> usize {
+        slot.index as usize
+    }
+
+    /// The lifetime record of the open level `key` names, made on first sight.
+    fn life_of_open(&mut self, key: LevelKey) -> Option<&std::rc::Rc<LevelLife>> {
+        self.slot_of_key(key)?;
+        Some(
+            self.lives
+                .entry(key.instance)
+                .or_insert_with(|| LevelLife::new(key, LifePhase::Live)),
+        )
+    }
+
+    /// The recorded lifetime of `key`, open or not.
+    pub(in crate::game) fn life(&self, key: LevelKey) -> Option<&std::rc::Rc<LevelLife>> {
+        self.lives.get(&key.instance)
+    }
+
+    /// Ends `key`'s lifetime record: watchers read it as retired from here on.
+    pub(in crate::game) fn retire_life(&mut self, key: LevelKey) {
+        if let Some(life) = self.lives.remove(&key.instance) {
+            life.set_phase(LifePhase::Retired);
+        }
+    }
+
+    /// Pins the lifetime `id` names; refused as an entry would be.
+    pub(in crate::game) fn pin(
+        &mut self,
+        lp: &ServerTurn,
+        id: LevelId,
+    ) -> std::result::Result<LevelPin, NotEntered> {
+        if self.poisoned.is_some() {
+            return Err(NotEntered::Poisoned);
+        }
+        if !self.holds_turn(lp) {
+            return Err(NotEntered::Stale);
+        }
+        self.locate_exact(id, id.epoch, LevelKey::of(&lp.common.lv))
+            .ok_or(NotEntered::Stale)?;
+        let life = self.life_of_open(id.key).ok_or(NotEntered::Stale)?;
+        match life.phase() {
+            _ if life.is_faulted() => Err(NotEntered::Faulted),
+            LifePhase::Opening => Err(NotEntered::Opening),
+            LifePhase::Closing(_) => Err(NotEntered::Closing),
+            LifePhase::Retired => Err(NotEntered::Stale),
+            LifePhase::Live => Ok(LevelPin::new(life)),
+        }
+    }
+
+    /// Pins `key`'s exact lifetime without a turn: the lease ledger's entry.
+    pub(in crate::game) fn pin_key(
+        &mut self,
+        key: LevelKey,
+    ) -> std::result::Result<LevelPin, PinMiss> {
+        let life = self.life_of_open(key).ok_or(PinMiss::Retired)?;
+        if life.is_faulted() {
+            return Err(PinMiss::Faulted);
+        }
+        match life.phase() {
+            LifePhase::Retired => Err(PinMiss::Retired),
+            _ => Ok(LevelPin::new(life)),
+        }
+    }
+
+    /// Callback-free and never panics: records the first fault on the lifetime and never moves ownership of installed boxes.
+    pub(in crate::game) fn mark_faulted(&mut self, key: LevelKey, fault: SlotFault) -> MarkOutcome {
+        let Some(slot) = self.slot_of_key(key) else {
+            return MarkOutcome::Retired;
+        };
+        let installed = matches!(
+            self.slots.get(slot.index as usize).map(|slot| &slot.state),
+            Some(SlotState::InTurn { .. })
+        );
+        let Some(life) = self.life_of_open(key) else {
+            return MarkOutcome::Retired;
+        };
+        if !life.record_fault(fault) {
+            return MarkOutcome::AlreadyFaulted;
+        }
+        if installed {
+            MarkOutcome::MarkedInstalled
+        } else {
+            MarkOutcome::MarkedParked
+        }
+    }
+}
 
 #[cfg(test)]
 #[path = "level_open_tests.rs"]
@@ -4394,20 +4538,40 @@ mod tests {
         let other = Levels::default();
         let dim = Dim::Overworld;
         levels.claim_in_turn(dim, 1);
-        let old = levels.locate_open(dim, None, dim).unwrap();
+        let old = levels
+            .locate_open(dim, None, LevelKey { dim, instance: 1 })
+            .unwrap();
         assert!(matches!(
-            levels.locate_exact(old, None, dim),
+            levels.locate_exact(old, None, LevelKey { dim, instance: 1 }),
             Some(LevelResidence::Installed)
         ));
-        assert!(other.locate_exact(old, None, dim).is_none());
+        assert!(
+            other
+                .locate_exact(old, None, LevelKey { dim, instance: 1 })
+                .is_none()
+        );
         levels.close_incarnation(dim);
-        assert!(levels.locate_exact(old, None, dim).is_none());
+        assert!(
+            levels
+                .locate_exact(old, None, LevelKey { dim, instance: 1 })
+                .is_none()
+        );
         levels.open_incarnation(dim);
-        let opened = levels.locate_open(dim, None, dim).unwrap();
+        let opened = levels
+            .locate_open(dim, None, LevelKey { dim, instance: 1 })
+            .unwrap();
         assert_ne!(old, opened);
-        assert!(levels.locate_exact(old, None, dim).is_none());
+        assert!(
+            levels
+                .locate_exact(old, None, LevelKey { dim, instance: 1 })
+                .is_none()
+        );
         levels.clear();
-        assert!(levels.locate_exact(opened, None, dim).is_none());
+        assert!(
+            levels
+                .locate_exact(opened, None, LevelKey { dim, instance: 1 })
+                .is_none()
+        );
     }
 
     #[test]

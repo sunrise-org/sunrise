@@ -598,7 +598,7 @@ impl crate::game::ServerGame<'_> {
                     .lan
                     .as_ref()
                     .and_then(|host| host.hub.guest(conn))
-                    .map(|g| Dim::from_id(&g.dimension))
+                    .and_then(|g| Dim::try_from_id(&g.dimension))
                 else {
                     continue;
                 };
@@ -633,7 +633,7 @@ impl crate::game::ServerGame<'_> {
                 .lan
                 .as_ref()
                 .and_then(|host| host.hub.guest(conns[i]))
-                .map(|g| Dim::from_id(&g.dimension))
+                .and_then(|g| Dim::try_from_id(&g.dimension))
             else {
                 i += 1;
                 continue;
@@ -664,7 +664,7 @@ impl crate::game::ServerGame<'_> {
                         .lan
                         .as_ref()
                         .and_then(|host| host.hub.guest(conn))
-                        .map(|guest| Dim::from_id(&guest.dimension))
+                        .and_then(|guest| Dim::try_from_id(&guest.dimension))
                     else {
                         i += 1;
                         continue;

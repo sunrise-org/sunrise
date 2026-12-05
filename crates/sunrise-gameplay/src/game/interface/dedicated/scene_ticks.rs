@@ -89,7 +89,7 @@ impl SceneTicks {
                     }
                 }
                 ["scene-warm", dimension] => {
-                    let dim = Dim::from_id(dimension);
+                    let dim = Dim::from_id_unchecked(dimension);
                     game.run_in_level_opening(lp, dim, |g, lp| -> Result<()> {
                         let deadline = Instant::now() + Duration::from_secs(120);
                         g.wait_for_ticket_chunks(lp, deadline);

@@ -92,8 +92,8 @@ impl RespawnConfig {
     pub(in crate::game) fn from_saved(
         (dim, pos, yaw, pitch, forced): &SavedRespawn,
     ) -> Option<Self> {
-        Dim::exists(dim).then(|| Self {
-            dim: Dim::from_id(dim),
+        Dim::try_from_id(dim).map(|dim| Self {
+            dim,
             pos: *pos,
             yaw: *yaw,
             pitch: *pitch,

@@ -379,12 +379,15 @@ pub trait NativeSurfaceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if facts.states.get(state.0 as usize).is_none() {
             return Err(LevelReadError::Unavailable);
         }
+        let Some(dim) = Dim::try_from_id(level.dimension_id()) else {
+            return Err(LevelReadError::Unavailable);
+        };
         let level = FrictionLevel {
             world,
             registry: self.pack.assets.registry,
             context: &self.loop_context,
             side: &GameSide {
-                dim: Dim::from_id(level.dimension_id()),
+                dim,
                 level: Some(level),
                 ..game_side!(lp.common;
                     self,

@@ -82,7 +82,9 @@ impl ServerGame<'_> {
             }
         };
         let dim_id = level.dimension_id();
-        let dim = Dim::from_id(dim_id);
+        let Some(dim) = Dim::try_from_id(dim_id) else {
+            return Err(PlacementQueryError::Unavailable);
+        };
         let is_active = std::ptr::eq(world, &lp.common.lv.world);
 
         if is_active

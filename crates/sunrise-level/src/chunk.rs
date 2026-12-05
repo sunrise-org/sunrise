@@ -172,6 +172,10 @@ impl LevelShapes {
                 .map_or(self.overworld, |level| level.shape),
         }
     }
+    /// The shape of the level `id`, or `None` when the world has no such level.
+    pub fn try_get(&self, id: &str) -> Option<LevelShape> {
+        self.has(id).then(|| self.get(id))
+    }
     /// Whether the world has the level `id`.
     pub fn has(&self, id: &str) -> bool {
         matches!(

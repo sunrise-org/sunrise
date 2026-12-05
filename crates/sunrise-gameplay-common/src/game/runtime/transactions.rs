@@ -31,6 +31,8 @@ pub mod decision;
 pub mod entities;
 #[path = "transactions/frame.rs"]
 pub mod frame;
+#[path = "transactions/lease.rs"]
+pub mod lease;
 #[path = "transactions/level_key.rs"]
 pub mod level_key;
 #[allow(unused_imports)]
@@ -853,6 +855,21 @@ pub enum StorageSettlement {
     Committed(Option<scratch::Scratch>),
     Aborted,
     Refused,
+}
+
+impl StorageSettlement {
+    /// The frame settled as asked: a commit or an abort, not a refused commit.
+    pub fn is_clean(&self) -> bool {
+        !matches!(self, Self::Refused)
+    }
+
+    pub fn failure_summary(&self) -> &'static str {
+        match self {
+            Self::Committed(_) => "committed",
+            Self::Aborted => "aborted",
+            Self::Refused => "the commit was refused",
+        }
+    }
 }
 
 /// RAII guard for one open transaction frame. Dropping it without `close` aborts this frame

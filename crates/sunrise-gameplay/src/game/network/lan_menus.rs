@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
         run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
-        let dim = super::Dim::from_id(&guest.dimension);
+        let dim = super::Dim::from_id_unchecked(&guest.dimension);
         match self.run_in_level_opening(lp, dim, run) {
             Ok(value) => Some(value),
             Err(EnterFailure::Open(e)) => {

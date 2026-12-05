@@ -353,7 +353,7 @@ impl crate::game::ClientGame<'_> {
         r.position_sender = Default::default();
         r.predictions.clear();
         self.set_local_mode_with_previous(lp, mode, previous);
-        debug_assert!(!same || lp.common.lv.dim() == Dim::from_id(&spawn.dimension));
+        debug_assert!(!same || lp.common.lv.dim() == Dim::named(&spawn.dimension));
         self.build_level_environments();
         self.sync_timeline_registries();
         if sync_now {
@@ -381,7 +381,7 @@ impl crate::game::ClientGame<'_> {
             self.clear_remote_objects(lp);
             self.clear_remote_projectiles(lp);
             lp.common.lv.entities.dropped.clear();
-            self.install_client_world(lp, level.world, Dim::from_id(&spawn.dimension));
+            self.install_client_world(lp, level.world, Dim::named(&spawn.dimension));
             self.sync_remote_clocks(lp);
             if let Some(remote) = self.client.remote.as_ref() {
                 lp.common

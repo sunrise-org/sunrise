@@ -32,6 +32,7 @@ mod lifecycle_tests;
 pub mod ownership;
 pub mod ownership_log;
 mod respawn;
+pub mod root;
 use lifecycle::{Lifecycle, WriteTicket};
 pub use lifecycle::{RetireFailed, SaveClosed};
 mod writes;

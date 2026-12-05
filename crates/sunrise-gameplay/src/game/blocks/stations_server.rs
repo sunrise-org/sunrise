@@ -355,14 +355,16 @@ impl ServerGame<'_> {
                 .players
                 .actor_conn()
                 .and_then(|conn| host.hub.guest(conn))
-                .map_or(lp.common.lv.dim(), |guest| {
-                    sunrise_gameplay_common::game::Dim::from_id(&guest.dimension)
+                .map_or(Some(lp.common.lv.dim()), |guest| {
+                    sunrise_gameplay_common::game::Dim::try_from_id(&guest.dimension)
                 });
             let sound = sunrise_gameplay_common::game::level_sounds_common::LevelSound::new(
                 event, at, volume, 1.0,
             )
             .in_source(mod_api::SoundSource::Players);
-            let _ = self.queue_level_sound(lp, dimension.id(), sound, None);
+            if let Some(dimension) = dimension {
+                let _ = self.queue_level_sound(lp, dimension.id(), sound, None);
+            }
         } else if let Some(at) = at {
             self.server_play_sound(event, at, volume, 1.0);
         }

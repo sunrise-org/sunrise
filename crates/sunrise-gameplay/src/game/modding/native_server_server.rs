@@ -792,14 +792,14 @@ impl crate::game::ServerGame<'_> {
             let dim = match self.server.players.actor_conn() {
                 Some(conn) => {
                     let g = self.command_guest(conn)?;
-                    Dim::from_id(&g.dimension).key()
+                    Dim::from_id_unchecked(&g.dimension).key()
                 }
                 None => lp.common.lv.dim().key(),
             };
             return Some(dim);
         }
         if let Some(guest) = self.online_player_record(lp, player) {
-            return Some(Dim::from_id(&guest.dimension).key());
+            return Some(Dim::from_id_unchecked(&guest.dimension).key());
         }
         if self.server.serving.is_some()
             && self.server_player(lp, player.uuid()) == Some(player)
@@ -1626,7 +1626,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let at = config.position.pos();
                 Some(RespawnConfig::wrapped(
-                    Dim::from_id(&dimension),
+                    Dim::from_id_unchecked(&dimension),
                     [at.x, at.y, at.z],
                     config.yaw,
                     config.forced,
@@ -2353,7 +2353,7 @@ impl crate::game::ServerGame<'_> {
             self.server
                 .levels
                 .0
-                .home(Dim::from_id(level.dimension_id()))
+                .home(Dim::from_id_unchecked(level.dimension_id()))
                 .map(|l| &*l.common.entities.mobs)
         }
     }

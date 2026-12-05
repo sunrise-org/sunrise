@@ -306,6 +306,8 @@ pub mod data_map_json;
 pub mod debug_lines;
 #[path = "game/blocks/decorated_pot.rs"]
 pub mod decorated_pot;
+#[path = "game/entities/departures.rs"]
+pub mod departures;
 #[path = "game/interface/developer_launch.rs"]
 pub mod developer_launch;
 #[path = "game/world/end_common.rs"]
@@ -2034,9 +2036,7 @@ impl Dim {
             LevelDimension::Overworld => Self::Overworld,
             LevelDimension::Nether => Self::Nether,
             LevelDimension::End => Self::End,
-            LevelDimension::Custom(key) => {
-                Self::exists(key.id()).then(|| Self::from_id(key.id()))?
-            }
+            LevelDimension::Custom(key) => Self::try_from_id(key.id())?,
         })
     }
 
@@ -2060,7 +2060,8 @@ impl Dim {
         level
             .world_spawn_dimension
             .as_deref()
-            .map_or(Self::Overworld, Self::from_id)
+            .and_then(Self::try_from_id)
+            .unwrap_or(Self::Overworld)
     }
 
     /// The level as block behaviour and the mods name it.
@@ -2092,15 +2093,20 @@ impl Dim {
             }
         }
     }
-    pub fn from_id(id: &str) -> Self {
+    /// The level `id` names when the open world has it; `None` for a name it does not know.
+    pub fn try_from_id(id: &str) -> Option<Self> {
         match id {
-            "minecraft:overworld" => Self::Overworld,
-            "minecraft:the_nether" => Self::Nether,
-            "minecraft:the_end" => Self::End,
-            _ => Self::extra(id).unwrap_or(Self::Overworld),
+            "minecraft:overworld" => Some(Self::Overworld),
+            "minecraft:the_nether" => Some(Self::Nether),
+            "minecraft:the_end" => Some(Self::End),
+            _ => Self::extra(id),
         }
     }
-    /// The level `id` names whether or not the world has published it yet, unlike [`Self::from_id`].
+    /// [`Self::try_from_id`] with an unknown name read as the Overworld; the R-A integration commit deletes it.
+    pub fn from_id_unchecked(id: &str) -> Self {
+        Self::try_from_id(id).unwrap_or(Self::Overworld)
+    }
+    /// The level `id` names whether or not the world has published it yet, unlike [`Self::try_from_id`].
     pub fn named(id: &str) -> Self {
         match id {
             "minecraft:overworld" => Self::Overworld,
@@ -2165,7 +2171,7 @@ impl Dim {
         *EXTRA_LEVELS.write().unwrap() = extra;
     }
     /// Adds the dimension `id` a remote server sent, which no local world told of, so that
-    /// [`Self::from_id`] finds it.
+    /// [`Self::try_from_id`] finds it.
     pub fn add_extra(id: &str) {
         if !Self::exists(id) {
             let key = mod_api::__private::dimension_key(id);

@@ -32,7 +32,7 @@ impl Hub {
         players: &impl PlayerProgress,
     ) -> play::SpawnInfo {
         let g = &self.guests[i];
-        let row = self.level(level);
+        let row = self.row(level);
         let mode = players.mode_view(g.player).expect(NO_RECORD);
         let progress = self.progress_of(i, players);
         play::SpawnInfo {

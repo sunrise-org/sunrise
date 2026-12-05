@@ -1631,7 +1631,7 @@ impl crate::game::ServerGame<'_> {
         ) {
             return Err(err("argument.dimension.invalid", &[id]));
         }
-        Ok(Some(Dim::from_id(id)))
+        Ok(Some(Dim::from_id_unchecked(id)))
     }
     /// Run `f` in a scope of `dim`'s level, opening it when closed; a level that cannot be entered fails the clone.
     pub(in crate::game) fn in_clone_level<T>(

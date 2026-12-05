@@ -430,7 +430,7 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
                             }
 
                             for id in order {
-                                game.set_root_dim(lp, Dim::from_id(id)).unwrap();
+                                game.set_root_dim(lp, Dim::from_id_unchecked(id)).unwrap();
                                 lp.lv.streaming.forced.insert((0, 0));
                             }
                             assert_eq!(

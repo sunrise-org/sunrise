@@ -474,14 +474,14 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
                 assert!(
                     resumes
                         .iter()
-                        .any(|(actor, valid)| actor.level.dim == Dim::End
+                        .any(|(actor, valid)| actor.level.key.dim == Dim::End
                             && *valid == expected_valid)
                 );
                 if mode == Travel::DisconnectAtPlatform {
                     assert!(
                         resumes
                             .iter()
-                            .any(|(actor, valid)| actor.level.dim == Dim::End && !valid)
+                            .any(|(actor, valid)| actor.level.key.dim == Dim::End && !valid)
                     );
                 }
             });

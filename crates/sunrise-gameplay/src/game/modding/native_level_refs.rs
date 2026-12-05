@@ -1009,12 +1009,10 @@ impl<'g> ServerGame<'g> {
         {
             return false;
         }
-        self.set_world_spawn(
-            lp,
-            super::Dim::from_id(level.dimension_id()),
-            pos,
-            [yaw, pitch],
-        );
+        let Some(dim) = super::Dim::try_from_id(level.dimension_id()) else {
+            return false;
+        };
+        self.set_world_spawn(lp, dim, pos, [yaw, pitch]);
         true
     }
     /// Visit map `id`'s world-shared saved data (`ServerLevel.getMapData`).
@@ -1069,10 +1067,10 @@ impl<'g> ServerGame<'g> {
         if self.native_level_world(lp, level).is_none() {
             return false;
         }
-        self.server
-            .levels
-            .0
-            .request_save(super::Dim::from_id(level.dimension_id()));
+        let Some(dim) = super::Dim::try_from_id(level.dimension_id()) else {
+            return false;
+        };
+        self.server.levels.0.request_save(dim);
         true
     }
     /// Irrevocable: runs at once; refused with `false` while an open transaction holds state it could touch. The due tick path for the block at `pos` now (`Behaviours::due_block_tick`). False too for a stale handle, a client and an unloaded or out-of-height position.
@@ -1261,7 +1259,7 @@ impl<'g> ServerGame<'g> {
         if !self.common.is_logical_server() {
             return None;
         }
-        let dim = super::Dim::from_id(level.dimension_id());
+        let dim = super::Dim::try_from_id(level.dimension_id())?;
         let name = self.common.dimension_type_of(dim).default_clock.as_ref()?;
         self.common.ui.clocks.total_by_name(name)
     }

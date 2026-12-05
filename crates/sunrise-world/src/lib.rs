@@ -26,6 +26,7 @@ pub mod carrier;
 pub mod chunk;
 pub mod chunk_status;
 pub mod climbing;
+pub mod clock_layout;
 pub mod collision;
 pub mod collision_context;
 pub mod collision_exclusions;

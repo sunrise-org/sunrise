@@ -263,7 +263,7 @@ impl Hub {
         // Wrapped for the level's viewers too: one bound to an entity for those tracking it.
         let emitter = sound.entity.map(|id| id as i32);
         self.send_viewed_sound(
-            self.level(level).key.id(),
+            self.row(level).key.id(),
             sound.position,
             range,
             emitter,
@@ -289,7 +289,7 @@ impl Hub {
         let packet = self.sound_packet(name, at, volume, pitch, source, seed);
         let range = f64::from(volume.max(1.0)) * 16.0;
         self.broadcast_near(level, at, range, &packet, except, players);
-        self.send_viewed_sound(self.level(level).key.id(), at, range, None, || {
+        self.send_viewed_sound(self.row(level).key.id(), at, range, None, || {
             packet.encode()
         });
     }

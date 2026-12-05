@@ -29,7 +29,7 @@ impl crate::game::ServerGame<'_> {
                     let body = record.common.player.as_deref()?;
                     return (!body.health.dead_or_dying()).then(|| body.bounds());
                 }
-                if Dim::from_id(&g.dimension) != dim {
+                if Dim::try_from_id(&g.dimension) != Some(dim) {
                     return None;
                 }
                 let read = GuestRead::of(g, players)?;

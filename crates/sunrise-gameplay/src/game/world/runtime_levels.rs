@@ -861,7 +861,8 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<(), RuntimeLevelError> {
         let owner = self.runtime_caller()?;
         Self::valid_runtime_level_id(id)?;
-        if self.server.levels.0.runtime.is_open(id) && self.level_has_players(lp, Dim::from_id(id))
+        if self.server.levels.0.runtime.is_open(id)
+            && self.level_has_players(lp, Dim::from_id_unchecked(id))
         {
             return Err(RuntimeLevelError::PlayersInside);
         }
@@ -891,7 +892,8 @@ impl crate::game::ServerGame<'_> {
         if !self.server.levels.0.runtime.holds(id) && Dim::exists(id) {
             return Err(RuntimeLevelError::ReservedId);
         }
-        if self.server.levels.0.runtime.is_open(id) && self.level_has_players(lp, Dim::from_id(id))
+        if self.server.levels.0.runtime.is_open(id)
+            && self.level_has_players(lp, Dim::from_id_unchecked(id))
         {
             return Err(RuntimeLevelError::PlayersInside);
         }

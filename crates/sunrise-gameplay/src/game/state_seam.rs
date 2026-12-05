@@ -25,7 +25,7 @@ impl LevelId {
         game.server.levels.0.locate_open(
             dim,
             game.common.native_lifecycle.epoch(),
-            lp.common.lv.dim(),
+            sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
         )
     }
 
@@ -41,7 +41,7 @@ impl LevelId {
         game.server.levels.0.locate_exact(
             self,
             game.common.native_lifecycle.epoch(),
-            lp.common.lv.dim(),
+            sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
         )
     }
 
@@ -137,7 +137,7 @@ impl ActorInLevel {
         self.level.view(lp, game)?;
         let guests = &game.server.lan.as_ref()?.hub.guests;
         let index = self.player.live_slot(guests)?;
-        (guests[index].dimension == self.level.dim.id()).then_some(index)
+        (guests[index].dimension == self.level.key.dim.id()).then_some(index)
     }
 
     #[cfg(test)]
@@ -195,7 +195,7 @@ impl ActorInLevel {
             let source = source.filter(|level| level.current(lp, game))?;
             let guests = &game.server.lan.as_ref()?.hub.guests;
             let slot = self.player.live_slot(guests)?;
-            (slot == legacy && guests[slot].dimension == source.dim.id()).then_some(slot)
+            (slot == legacy && guests[slot].dimension == source.key.dim.id()).then_some(slot)
         });
         slot.unwrap_or(legacy)
     }

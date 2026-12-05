@@ -88,6 +88,7 @@ impl IdleStates {
             return None;
         }
         let now = hub.tracking_ticks(level)?;
+        let dimension = hub.level(level)?.key.id();
         let viewers = hub
             .guests
             .simulation_indexed_iter()
@@ -99,7 +100,7 @@ impl IdleStates {
                 (i, [at[0], at[2]], g.view_distance * 16)
             })
             .collect();
-        let kept = self.levels.entry(hub.level(level).key.id()).or_default();
+        let kept = self.levels.entry(dimension).or_default();
         Some(IdlePass::new(kept, now, viewers, percent))
     }
 }

@@ -31,7 +31,7 @@ impl<'v, 'g, G: crate::game::SideGame<'g>> ReadLevel<'v, 'g, G> {
         level: mod_api::LevelRef,
         world: &'v World,
     ) -> Self {
-        let dim = super::Dim::from_id(level.dimension_id());
+        let dim = super::Dim::named(level.dimension_id());
         Self {
             game,
             level,

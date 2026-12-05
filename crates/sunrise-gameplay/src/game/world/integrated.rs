@@ -618,7 +618,10 @@ impl crate::game::ServerGame<'_> {
         if let Some(g) = host.hub.guests.iter().find(|g| g.uuid == owner && g.placed) {
             let conn = g.conn;
             // Commands.performCommand runs in the player's level.
-            let (back, theirs) = (lp.common.lv.dim(), super::Dim::from_id(&g.dimension));
+            let (back, theirs) = (
+                lp.common.lv.dim(),
+                super::Dim::from_id_unchecked(&g.dimension),
+            );
             let mut run = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                 if let Some((lines, ran)) = game.with_player_swap(lp, conn, back, |game, lp| {
                     let command = command.strip_prefix('/').unwrap_or(command).to_owned();
@@ -703,7 +706,10 @@ impl crate::game::ServerGame<'_> {
             .find(|g| g.uuid == owner && g.placed)
             .ok_or_else(|| "owner player is not present in the world".to_owned())?;
         let conn = guest.conn;
-        let (back, theirs) = (lp.common.lv.dim(), super::Dim::from_id(&guest.dimension));
+        let (back, theirs) = (
+            lp.common.lv.dim(),
+            super::Dim::from_id_unchecked(&guest.dimension),
+        );
         if theirs == back {
             return self
                 .with_player_swap(lp, conn, back, f)
@@ -723,7 +729,7 @@ impl crate::game::ServerGame<'_> {
         let owner = self.server.serving.as_ref().map(|s| s.owner);
         let dim = self.server.lan.as_ref().and_then(|h| {
             let g = h.hub.guests.iter().find(|g| Some(g.uuid) == owner)?;
-            Some(super::Dim::from_id(&g.dimension))
+            Some(super::Dim::from_id_unchecked(&g.dimension))
         });
         let Some(dim) = dim.filter(|dim| *dim != lp.common.lv.dim()) else {
             return Ok(f(self, lp));

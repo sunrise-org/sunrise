@@ -174,7 +174,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(host) = &mut self.server.lan {
             host.hub
                 .guests
-                .bind_residency(journal, |id| super::Dim::from_id(id).key());
+                .bind_residency(journal, |id| super::Dim::named(id).key());
             for conn in self.server.players.stack_conns() {
                 if let Some(index) = host.hub.guests.connection_index(conn) {
                     let guest = &host.hub.guests[index];
@@ -198,7 +198,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|at| (at.owner, at.source))
                     .unwrap_or((
                         Owner {
-                            dimension: super::Dim::from_id(&guest.dimension).key(),
+                            dimension: super::Dim::named(&guest.dimension).key(),
                             kind: Kind::Hook,
                         },
                         Source::Hook { caster: Some(conn) },

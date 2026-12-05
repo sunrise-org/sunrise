@@ -424,7 +424,9 @@ impl LevelTicksHost for JournalLevelWrite<'_, '_> {
         ) else {
             return false;
         };
-        let level = super::Dim::from_id(self.level.dimension_id());
+        let Some(level) = super::Dim::try_from_id(self.level.dimension_id()) else {
+            return false;
+        };
         let priority = sunrise_gameplay_common::game::api_values::engine_tick_priority(priority);
         self.at
             .lp
@@ -460,7 +462,9 @@ impl JournalLevelWrite<'_, '_> {
         priority: mod_api::TickPriority,
     ) -> bool {
         let pos = BlockPos::new(x, y, z);
-        let level = super::Dim::from_id(self.level.dimension_id());
+        let Some(level) = super::Dim::try_from_id(self.level.dimension_id()) else {
+            return false;
+        };
         let priority = sunrise_gameplay_common::game::api_values::engine_tick_priority(priority);
         self.at
             .lp
@@ -585,12 +589,15 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
     }
     #[inline]
     fn level_event(&mut self, id: i32, pos: [i32; 3], data: i32) -> bool {
+        let Some(level) = super::Dim::try_from_id(self.level.dimension_id()) else {
+            return false;
+        };
         sunrise_gameplay_common::game::mod_api_host::level_event_data_ok(
             id,
             data,
             self.at.g.res.facts().states.len(),
         ) && self.queue(PendingWrite::Event {
-            level: super::Dim::from_id(self.level.dimension_id()),
+            level,
             id,
             pos,
             data,

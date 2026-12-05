@@ -52,6 +52,7 @@ pub mod advancements;
 pub(in crate::lan) mod block_changes;
 mod carried_check;
 pub mod chat;
+pub mod clock_sync;
 mod fake_kicks;
 mod item_particles;
 mod joined;
@@ -61,6 +62,7 @@ mod moves;
 pub mod passage_cross;
 mod pending_move;
 mod raw_inbox;
+pub mod registration;
 mod selector_sync;
 mod spawn_info;
 mod tracking;
@@ -520,8 +522,11 @@ pub struct Hub {
     /// the other operators get a command's `[name: ...]` line (vanilla's
     /// broadcastToAdmins). False keeps it to the console's log.
     pub admin_feedback_to_ops: bool,
-    pub(in crate::lan) levels: Vec<levels::HubLevel>,
+    pub(in crate::lan) levels: levels::HubRows,
     level_ids: crate::fast_hash::FxHashMap<&'static str, HubLevelId>,
+    /// The published clock rows every time packet reads (I-CLK.4).
+    pub(in crate::lan) clocks: clock_sync::ClockWireSnapshot,
+    sync_generation: u64,
     clock_ids: Vec<i32>,
     /// Every non-Overworld clock's total and rate by registry id, level clocks included.
     pub(in crate::lan) clock_states: std::collections::HashMap<i32, (i64, f32)>,
@@ -1112,8 +1117,10 @@ impl Hub {
             chat_spam_threshold: 0,
             command_spam_threshold: 0,
             admin_feedback_to_ops: true,
-            levels: Vec::new(),
+            levels: levels::HubRows::new(),
             level_ids: Default::default(),
+            clocks: Default::default(),
+            sync_generation: 0,
             clock_ids,
             clock_states: Default::default(),
             item_ids: Default::default(),
@@ -1149,41 +1156,40 @@ impl Hub {
         }
     }
 
-    /// The row for `key`, made on first sight; a known key gets its shape and dimension type refreshed from `config.levels`.
-    pub fn register_level(&mut self, key: sunrise_core::level_key::LevelKey) -> HubLevelId {
-        let dimension_type = self
-            .sync
-            .id(
-                "minecraft:dimension_type",
-                self.config.levels.dimension_type(key.id()),
-            )
-            .unwrap_or(0);
-        let shape = self.config.levels.get(key.id());
-        if let Some(&id) = self.level_ids.get(key.id()) {
-            let row = &mut self.levels[id.index()];
-            row.dimension_type = dimension_type;
-            row.shape = shape;
-            return id;
-        }
-        let id = HubLevelId::from_index(self.levels.len());
-        self.levels
-            .push(levels::HubLevel::new(key, dimension_type, shape));
-        self.level_ids.insert(key.id(), id);
-        id
-    }
-
     pub fn level_of(&self, dimension: &str) -> Option<HubLevelId> {
         self.level_ids.get(dimension).copied()
     }
 
-    pub fn level(&self, id: HubLevelId) -> &levels::HubLevel {
-        &self.levels[id.index()]
+    /// The live row `id` names: `None` for another hub's id, an older `row_gen`, or a row not `Live`.
+    pub fn level(&self, id: HubLevelId) -> Option<&levels::HubLevel> {
+        self.levels.get(id)
     }
 
-    /// The clock `level` follows (`None`: the Overworld's), by `minecraft:world_clock` name.
-    pub fn set_level_clock(&mut self, level: HubLevelId, clock: Option<&str>) {
-        self.levels[level.index()].clock =
-            clock.and_then(|name| self.sync.id("minecraft:world_clock", name));
+    /// The live row `id` names; the caller holds an id the hub handed out this tick.
+    pub(in crate::lan) fn row(&self, id: HubLevelId) -> &levels::HubLevel {
+        &self.levels[id]
+    }
+
+    /// This hub's process-unique identity, carried by every `HubLevelId` it mints.
+    pub fn identity(&self) -> levels::HubIdentity {
+        self.levels.identity()
+    }
+
+    /// Bumped by every `replace_sync`, for caches built from the negotiated registries.
+    pub fn sync_generation(&self) -> u64 {
+        self.sync_generation
+    }
+
+    /// The one setter of `sync`: installs `new`, keeps the negotiated clock wire ids, and bumps `sync_generation`.
+    pub fn replace_sync(
+        &mut self,
+        new: Arc<SyncData>,
+    ) -> Result<(), clock_sync::ClockRemapRefused> {
+        let kept = self.clocks.check_remap(&new);
+        self.lan.shared.set_sync(new.clone());
+        self.sync = new;
+        self.sync_generation = self.sync_generation.wrapping_add(1);
+        kept
     }
 
     pub fn guest(&self, conn: u32) -> Option<&Guest> {
@@ -1412,7 +1418,7 @@ impl Hub {
     }
     /// Whether an online guest is placed in `level`.
     pub fn here(&self, level: HubLevelId, g: &Guest) -> bool {
-        g.placed_in(self.level(level).key.id())
+        g.placed_in(self.row(level).key.id())
     }
     /// Senders of the clients that see this attachment holder and negotiated sync.
     /// Entity deltas follow the same tracker as pairing, including held viewers.
@@ -1432,7 +1438,7 @@ impl Hub {
         level: HubLevelId,
         holder: Holder,
     ) -> impl Iterator<Item = &Guest> {
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         let owner = match holder {
             Holder::Player(uuid) => self.holder_guest(uuid, dimension),
             _ => None,
@@ -1457,14 +1463,14 @@ impl Hub {
 
     /// How many passes `level`'s entity tracking has run (None before its first).
     pub fn tracking_ticks(&self, level: HubLevelId) -> Option<u32> {
-        let entities = &self.level(level).entities;
+        let entities = &self.row(level).entities;
         let ticks = entities.ticks();
         (ticks > 0 || !entities.is_empty()).then_some(ticks)
     }
     /// Whether a guest is sent `level`: the players placed in it, and
     /// the held ones, which look at it without being part of it.
     pub fn watches(&self, level: HubLevelId, g: &Guest) -> bool {
-        g.watches_level(self.level(level).key.id())
+        g.watches_level(self.row(level).key.id())
     }
     /// The chunk under each player `level` has to keep loaded: the players placed in
     /// it and the held ones, which are sent its chunks too ([`Self::watches`]), whose `loads`
@@ -1764,7 +1770,7 @@ impl Hub {
             *mode.permission = permission;
         }
         guest.joined_tick = self.ticks;
-        guest.dimension = self.level(ctx.level).key.id().to_owned();
+        guest.dimension = self.row(ctx.level).key.id().to_owned();
         self.guests.push(guest, slab);
         Some(conn)
     }
@@ -2643,95 +2649,6 @@ impl Hub {
         })
     }
 
-    /// PlayerList.sendLevelInfo; `load_start` false holds back
-    /// LEVEL_CHUNKS_LOAD_START for a player who has no position yet
-    /// ([`Self::land`] sends it).
-    fn send_level_info(
-        &mut self,
-        i: usize,
-        ctx: &TickCtx,
-        load_start: bool,
-        viewed_weather: Option<weather::State>,
-    ) {
-        let spawn = ctx.spawn;
-        let g = &self.guests[i];
-        if self.sync_attachments {
-            queue_snapshots(
-                &mut self.attachment_snapshots,
-                g.uuid,
-                [Holder::Level, Holder::Player(g.uuid)],
-            );
-        }
-        g.send(&C::InitializeBorder(super::border::initialize(ctx.border)));
-        g.send(&self.time_packet(ctx.game_time, ctx.clock_rate));
-        g.send(&self.default_spawn(spawn, ctx.spawn_angle, ctx.spawn_dimension));
-        let weather = weather::state(ctx.world, &g.dimension);
-        if let Some(previous) = viewed_weather {
-            // Unlike a fresh ClientLevel, a promoted view may still hold the old strengths.
-            weather::send_updates(Some(previous), weather, |packet| g.send(packet));
-        } else if weather.0 {
-            // PlayerList uses the getters for a fresh world, including thunder scaled by rain.
-            let (rain, thunder) = ctx.world.weather.levels(1.0);
-            weather::send_updates(None, (true, rain, thunder), |packet| g.send(packet));
-        }
-        if load_start {
-            g.send(&C::GameEvent(play::GameEvent {
-                event: game_event::LEVEL_CHUNKS_LOAD_START,
-                param: 0.0,
-            }));
-        }
-        // TickRateManager.updateJoiningPlayer.
-        g.send(&ticking_state(ctx.tick_rate, ctx.tick_frozen));
-        g.send(&C::TickingStep(play::TickingStep {
-            steps: ctx.tick_steps.remaining,
-        }));
-    }
-
-    /// ServerClockManager.createFullSyncPacket: every clock, each with its own total and rate
-    /// (the Overworld's and every other clock from `set_clock_state`). Clocks do not advance
-    /// without the advance_time rule.
-    pub(in crate::lan) fn time_packet(&self, game_time: i64, rate: f32) -> C {
-        let overworld = self
-            .sync
-            .id("minecraft:world_clock", "minecraft:overworld")
-            .unwrap_or(0);
-        C::SetTime(play::SetTime {
-            game_time,
-            clocks: self
-                .clock_ids
-                .iter()
-                .map(|&id| {
-                    if id == overworld {
-                        play::ClockState {
-                            clock: id,
-                            total_ticks: self.overworld_day,
-                            partial_tick: 0.0,
-                            rate,
-                        }
-                    } else {
-                        let (total_ticks, rate) =
-                            self.clock_states.get(&id).copied().unwrap_or((0, 0.0));
-                        play::ClockState {
-                            clock: id,
-                            total_ticks,
-                            partial_tick: 0.0,
-                            rate,
-                        }
-                    }
-                })
-                .collect(),
-        })
-    }
-
-    /// The total of `clock` (a `minecraft:world_clock` id) and the rate its guests see, 0 while it
-    /// is paused or `advance_time` is off, for the full time packet. A clock no client was sent
-    /// is not kept.
-    pub fn set_clock_state(&mut self, clock: &str, total: i64, rate: f32) {
-        if let Some(id) = self.sync.id("minecraft:world_clock", clock) {
-            self.clock_states.insert(id, (total, rate));
-        }
-    }
-
     /// ServerPlayer.initInventoryMenu / sendAllDataToRemote for the inventory menu.
     /// ClientboundPlaceGhostRecipePacket: the clicked display `display` faded
     /// into the guest's menu `container`, whose items were missing.
@@ -3213,7 +3130,7 @@ impl Hub {
 
     /// Whether an entity is tracked in `level`.
     pub fn tracks(&self, level: HubLevelId, id: i32) -> bool {
-        self.level(level).entities.tracks(id)
+        self.row(level).entities.tracks(id)
     }
 
     /// All entities as one client sees them: the world's and the other players.
@@ -3227,7 +3144,7 @@ impl Hub {
     ) {
         let prepare_span = crate::spans::guard("lan_track_prepare");
         let lvl = ctx.level;
-        let dimension = self.level(lvl).key.id();
+        let dimension = self.row(lvl).key.id();
         let modified_particles =
             mod_api::__private::listened(mod_api::HookId::EffectParticleModification);
         let mut placed = std::mem::take(&mut self.track_placed);
@@ -3286,13 +3203,13 @@ impl Hub {
         let mut entities: Vec<&EntityState> =
             guest_states.as_slice().iter().chain(ctx.entities).collect();
         // ChunkMap.tick: the level's entities, once for all its players.
-        let mut level = std::mem::take(&mut self.levels[lvl.index()].entities);
-        let prev_joined = std::mem::take(&mut self.levels[lvl.index()].joined);
+        let mut level = std::mem::take(&mut self.levels[lvl].entities);
+        let prev_joined = std::mem::take(&mut self.levels[lvl].joined);
         let mut joined = noted_last_tick(
             (!prev_joined.1.is_empty()).then_some(prev_joined),
             self.ticks,
         );
-        joined.extend(std::mem::take(&mut self.levels[lvl.index()].fresh_joined));
+        joined.extend(std::mem::take(&mut self.levels[lvl].fresh_joined));
         let joined = level.joined_states(&entities, joined);
         Entities::starting_from(&mut entities, &joined);
         let mut outs = std::mem::take(&mut self.entity_out);
@@ -3373,7 +3290,7 @@ impl Hub {
         self.entity_out = outs;
         self.send_view_entities(lvl, views);
         drop(send_span);
-        self.levels[lvl.index()].entities = level;
+        self.levels[lvl].entities = level;
         // `ServerEntity.sendChanges`: a `syncVelocity` player also gets its own motion packet.
         for &i in &placed {
             let sync_vel = self.guests.update(i, |g| {
@@ -3678,8 +3595,9 @@ impl Hub {
         sync: Arc<SyncData>,
         owners: &mut AdvancementOwners<'_, impl PlayerProgress>,
     ) {
-        self.lan.shared.set_sync(sync.clone());
-        self.sync = sync.clone();
+        if let Err(refused) = self.replace_sync(sync.clone()) {
+            log::error!("reload kept the negotiated world clock ids: {refused:?}");
+        }
         *self
             .default_mob_variants
             .lock()
@@ -5988,7 +5906,7 @@ pub(super) mod tests {
             event: game_event::IMMEDIATE_RESPAWN,
             param: 1.0,
         });
-        hub.broadcast_in_level(hub.level(level).key.id(), &packet);
+        hub.broadcast_in_level(hub.row(level).key.id(), &packet);
         hub.broadcast_watching(&packet);
         hub.broadcast(&packet);
         assert_eq!(
@@ -8744,7 +8662,7 @@ pub(super) mod tests {
         let (mut hub, _rx, _slab) = hub_with_a_guest();
         assert_eq!(hub.level_of("minecraft:the_nether"), None);
         let ow = overworld(&hub);
-        assert_eq!(hub.level(ow).key, LevelKey::OVERWORLD);
+        assert_eq!(hub.row(ow).key, LevelKey::OVERWORLD);
         let nether = hub.register_level(LevelKey::NETHER);
         assert_ne!(ow, nether);
         assert_eq!(hub.level_of("minecraft:the_nether"), Some(nether));
@@ -8754,7 +8672,7 @@ pub(super) mod tests {
         };
         hub.config.levels.nether = custom;
         assert_eq!(hub.register_level(LevelKey::NETHER), nether);
-        assert_eq!(hub.level(nether).shape(), custom);
+        assert_eq!(hub.row(nether).shape(), custom);
     }
 
     #[test]
@@ -8862,7 +8780,7 @@ pub(super) mod tests {
         let (mut hub, _rx, mut slab) = hub_with_a_guest();
         let ow = overworld(&hub);
         let nether = hub.register_level(LevelKey::NETHER);
-        hub.levels[ow.index()].held.insert((9, 9), Readiness::Held);
+        hub.levels[ow].held.insert((9, 9), Readiness::Held);
         hub.guests.update(0, |g| {
             g.placed = false;
             g.held = true;
@@ -8881,8 +8799,8 @@ pub(super) mod tests {
             ticking: None,
         };
         assert!(hub.send_arrival_state(0, Some(now), &mut slab));
-        assert_eq!(hub.level(ow).held.get(&(9, 9)), Some(&Readiness::Held));
-        assert_eq!(hub.level(nether).key, LevelKey::NETHER);
+        assert_eq!(hub.row(ow).held.get(&(9, 9)), Some(&Readiness::Held));
+        assert_eq!(hub.row(nether).key, LevelKey::NETHER);
     }
 
     fn drain_wire_bytes(rx: &std::sync::mpsc::Receiver<crate::lan::Out>) -> Vec<Vec<u8>> {
@@ -9022,9 +8940,7 @@ pub(super) mod tests {
             }
             fresh.track_placed = Vec::new();
             fresh.track_guest_states = Default::default();
-            fresh.levels[level.index()]
-                .entities
-                .reset_scratch_for_test();
+            fresh.levels[level].entities.reset_scratch_for_test();
 
             run_track_pass(
                 &mut reused,
@@ -9051,7 +8967,7 @@ pub(super) mod tests {
         }
         assert!(reused.track_placed.capacity() >= 6);
         assert_eq!(reused.track_guest_states.as_slice().len(), 6);
-        assert!(reused.levels[level.index()].entities.active_capacity() >= 6);
+        assert!(reused.levels[level].entities.active_capacity() >= 6);
     }
 
     #[cfg(not(feature = "tracker-send-bench"))]
@@ -9077,12 +8993,12 @@ pub(super) mod tests {
             }
             let level = overworld(&hub);
             let placed_cap = hub.track_placed.capacity();
-            let active_cap = hub.levels[level.index()].entities.active_capacity();
+            let active_cap = hub.levels[level].entities.active_capacity();
             let (_, counts) = sunrise_threads::allocation_probe::measure(|| {
                 run_track_pass(&mut hub, &mut world, &border, &entities, &slab);
             });
             assert!(hub.track_placed.capacity() >= placed_cap && placed_cap >= guests);
-            assert!(hub.levels[level.index()].entities.active_capacity() >= active_cap);
+            assert!(hub.levels[level].entities.active_capacity() >= active_cap);
             if equipped {
                 let slots = &hub.track_guest_states.as_slice()[0].equipment;
                 assert_eq!(slots.len(), 2);

@@ -349,7 +349,7 @@ pub fn arrival_from_tag(a: &Tag) -> Option<Arrival> {
         Some(Tag::Double(v)) => Some(f64::from_bits(*v)),
         _ => None,
     };
-    let dim = Dim::from_id(&sunrise_sim::save::text(a.get("dimension"))?);
+    let dim = Dim::from_id_unchecked(&sunrise_sim::save::text(a.get("dimension"))?);
     let (Some(x), Some(y), Some(z), Some(tag)) = (int("x"), int("y"), int("z"), a.get("entity"))
     else {
         return None;

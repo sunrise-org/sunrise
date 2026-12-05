@@ -72,7 +72,7 @@ impl ServerGame<'_> {
         self.native_level_world_result(lp, level)
             .map_err(Self::portal_error)?;
         let source = self
-            .portal_side(lp, Dim::from_id(level.dimension_id()))
+            .portal_side(lp, Dim::from_id_unchecked(level.dimension_id()))
             .ok_or(PortalError::LevelMissing)?;
         let [x, y, z] = pos;
         // `largest_rectangle_around` reads up to `RECTANGLE` blocks each way around the entry.

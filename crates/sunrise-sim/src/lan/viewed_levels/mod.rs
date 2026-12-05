@@ -289,7 +289,7 @@ impl Hub {
 
     /// Whether a player's client views `level`.
     pub fn viewed_here(&self, level: HubLevelId) -> bool {
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         self.viewed.active() && self.guests.iter().any(|g| g.views_level(dimension))
     }
 
@@ -314,7 +314,7 @@ impl Hub {
 
     /// The view of `level` `g`'s client holds, if it holds one.
     pub(super) fn view_here<'g>(&self, level: HubLevelId, g: &'g Guest) -> Option<&'g View> {
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         if !g.views_level(dimension) {
             return None;
         }

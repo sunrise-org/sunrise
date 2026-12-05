@@ -135,7 +135,7 @@ impl Hub {
         let now = self.ticks;
         let cap = self.viewed.caps.for_client(answer).loaded_per_player as usize;
         let watches = &mut self.chunk_watches;
-        let waiting = &mut self.levels[level.index()].held;
+        let waiting = &mut self.levels[level].held;
         let active = self.viewed.active.clone();
         self.guests.update(i, |g| {
             let released = g.viewed.own.due(now);

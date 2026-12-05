@@ -27,7 +27,9 @@ impl crate::game::ServerGame<'_> {
         if !guest.placed || !guest.participates_online() {
             return;
         }
-        let dim = Dim::from_id(&guest.dimension);
+        let Some(dim) = Dim::try_from_id(&guest.dimension) else {
+            return;
+        };
         let uuid = guest.uuid;
         let holder = AttachmentHolder::Player(mod_api::__private::game::player_ref(
             EntityRef::new(epoch, guest.entity_id as u32),

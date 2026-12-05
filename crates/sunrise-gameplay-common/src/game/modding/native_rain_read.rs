@@ -100,7 +100,7 @@ pub trait NativeRainReadGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if level.dimension() == self.native_level_key(lp) {
             return Some(self.sky_darken(lp));
         }
-        Some(self.sky_darken_in(lp, world, Dim::from_id(level.dimension_id())))
+        Some(self.sky_darken_in(lp, world, Dim::try_from_id(level.dimension_id())?))
     }
 
     /// Dimension shape of a loaded server level, including parked levels.

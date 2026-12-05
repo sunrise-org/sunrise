@@ -15,7 +15,7 @@ impl Hub {
         if joined.is_empty() {
             return;
         }
-        self.levels[level.index()].fresh_joined.extend(joined);
+        self.levels[level].fresh_joined.extend(joined);
     }
 
     /// `ChunkMap.addEntity` for late arrivals, before their sounds are sent.
@@ -32,7 +32,7 @@ impl Hub {
         if entities.is_empty() {
             return;
         }
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         let watches = |g: &Guest| g.watches_level(dimension);
         let mut outs: Vec<Vec<crate::lan::Body>> = self
             .guests
@@ -61,7 +61,7 @@ impl Hub {
         };
         let attachments: Option<&crate::lan::entity::InitialAttachmentLookup<'_>> =
             self.sync_attachments.then_some(&attachment_lookup);
-        let row = &mut self.levels[level.index()].entities;
+        let row = &mut self.levels[level].entities;
         row.range_percent = Some(self.entity_range_percent);
         let (types, sync, codec_context) = (
             &mut self.entity_types,

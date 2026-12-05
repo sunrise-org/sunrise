@@ -137,7 +137,7 @@ impl crate::game::ServerGame<'_> {
             let next = host
                 .hub
                 .packet_resume_dimension()
-                .map_or(source, Dim::from_id);
+                .map_or(source, Dim::from_id_unchecked);
             if next != lp.common.lv.dim() {
                 return (Some(host), Some(next));
             }

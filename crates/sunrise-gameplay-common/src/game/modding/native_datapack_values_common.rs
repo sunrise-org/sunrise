@@ -804,7 +804,9 @@ pub trait GameDatapackValues<'g>: DatapackValuesSide<'g> {
         let world = self
             .native_level_read_world(lp, level)
             .ok_or(DatapackValueError::Unavailable)?;
-        let dimension = Dim::from_id(level.dimension_id()).level();
+        let dimension = Dim::try_from_id(level.dimension_id())
+            .ok_or(DatapackValueError::Unavailable)?
+            .level();
         let sea_level = Dim::sea_level_of_id(level.dimension_id());
         let biomes = common
             .world_biomes

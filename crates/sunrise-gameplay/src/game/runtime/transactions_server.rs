@@ -1,6 +1,6 @@
 //! Server-side transaction close: nested merge, commit in place, physical restore, and journal handlers.
 use super::{BlockEntity, lan_menu_data::MountClickWindow};
-use crate::game::server_side::levels::{LevelId, PhysicalLevel};
+use crate::game::server_side::levels::PhysicalLevel;
 use crate::game::server_side::players::{Home, Players, ServerPlayers, turn_view};
 use mod_api::TransactionLifecycle;
 use std::collections::{HashMap, HashSet};
@@ -263,34 +263,6 @@ fn reinstate(world: &mut World, pos: Pos, row: BlockEntity, generation: u64) {
 }
 
 impl crate::game::ServerGame<'_> {
-    /// Abort any storage transactions left open above `depth`.
-    pub fn abort_abandoned_transactions(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        depth: usize,
-    ) {
-        while self.common.transactions.len() > depth {
-            let _ = self.close_storage_transaction(lp, false);
-        }
-    }
-
-    /// Runs `f` with the level `key` names in place, or not at all when that storage lifetime is gone or closed.
-    pub(in crate::game) fn in_level_key<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        key: LevelKey,
-        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
-    ) -> Option<R> {
-        if self.server.levels.0.level_instance(&lp.common.lv, key.dim) != Some(key.instance) {
-            return None;
-        }
-        if lp.common.lv.instance_id() == key.instance {
-            return Some(f(self, lp));
-        }
-        let id = LevelId::loaded(lp, self, key.dim)?;
-        self.run_in_level(lp, id, f).ok()
-    }
-
     /// Closes the innermost transaction: commit merges outward or settles at the root, abort restores every storage.
     pub(in crate::game) fn server_tx_close_storage_transaction(
         &mut self,

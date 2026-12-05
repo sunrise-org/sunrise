@@ -154,7 +154,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let guest = &host.hub.guests[gi];
-        let (conn, from) = (guest.conn, Dim::from_id(&guest.dimension));
+        let (conn, from) = (guest.conn, Dim::try_from_id(&guest.dimension));
         let uuid = sunrise_sim::lan::playerdata::uuid_ints(uuid);
         let Some((dim, target)) = Dim::all().into_iter().find_map(|dim| {
             self.level_target_by_uuid(lp, dim, uuid)
@@ -176,7 +176,7 @@ impl crate::game::ServerGame<'_> {
         };
         // ServerPlayer.teleportTo resets the spectator's camera before traveling.
         self.guest_set_camera(lp, gi, None);
-        if from != dim {
+        if from != Some(dim) {
             if !self.server_player_travel_allowed(
                 lp,
                 conn,

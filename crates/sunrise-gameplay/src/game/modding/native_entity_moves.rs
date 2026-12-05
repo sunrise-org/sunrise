@@ -77,10 +77,10 @@ impl crate::game::ServerGame<'_> {
         let Some(t) = self.teleport_target(lp, entity, pos, rotation) else {
             return false;
         };
-        if !Dim::exists(dimension) {
+        let Some(dim) = Dim::try_from_id(dimension) else {
             return false;
-        }
-        self.teleport_to_level(lp, t, Dim::from_id(dimension), pos, rotation)
+        };
+        self.teleport_to_level(lp, t, dim, pos, rotation)
     }
     /// A mod sends `t` to `pos` in `level` (`Entity.teleport` with a
     /// `TeleportTransition` that keeps the motion, `TeleportMotion::Keep`): in

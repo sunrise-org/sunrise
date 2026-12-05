@@ -148,7 +148,9 @@ impl crate::game::ServerGame<'_> {
         if time < 0 || self.native_level_world(lp, level).is_none() {
             return false;
         }
-        let dim = Dim::from_id(level.dimension_id());
+        let Some(dim) = Dim::try_from_id(level.dimension_id()) else {
+            return false;
+        };
         let Some(name) = self.common.dimension_type_of(dim).default_clock.clone() else {
             return false;
         };
@@ -184,7 +186,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<String> {
         let level = clock.level();
         self.native_level_world(lp, level)?;
-        let dim = Dim::from_id(level.dimension_id());
+        let dim = Dim::try_from_id(level.dimension_id())?;
         self.common.dimension_type_of(dim).default_clock.clone()
     }
     /// `ServerClockManager.setTotalTicks`: the total, its fraction of a tick restarted.
@@ -281,7 +283,7 @@ impl crate::game::ServerGame<'_> {
             self.common.res.facts(),
             world_biomes!(self),
             self.common.res.behaviours(),
-            Dim::from_id(level.dimension_id()),
+            Dim::try_from_id(level.dimension_id())?,
             self.common.level_data.game_time,
             BlockPos::new(pos[0], pos[1], pos[2]),
         ))

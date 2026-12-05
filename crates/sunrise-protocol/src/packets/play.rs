@@ -628,6 +628,19 @@ packet!(
     ClockState { clock: i32 => VarInt, total_ticks: i64 => VarLong, partial_tick: f32 => Float, rate: f32 => Float }
 );
 packet!(SetTime { game_time: i64 => Long, clocks: Vec<ClockState> => List<ClockState> });
+/// Appends `C::SetTime(SetTime { game_time, clocks: clocks.to_vec() }).encode()` to `out` without building the owned list.
+pub fn encode_set_time(out: &mut Vec<u8>, game_time: i64, clocks: &[ClockState]) {
+    let mut w = Writer {
+        data: std::mem::take(out),
+    };
+    w.varint(crate::ids::play::clientbound::SET_TIME);
+    w.i64(game_time);
+    w.varint(i32::try_from(clocks.len()).expect("clock count fits a VarInt"));
+    for clock in clocks {
+        <ClockState as Codec<ClockState>>::write(clock, &mut w);
+    }
+    *out = w.data;
+}
 packet!(TitlesAnimation { fade_in: i32 => Int, stay: i32 => Int, fade_out: i32 => Int });
 /// SoundEvent holder: a registry id, or an inline location with optional range.
 pub struct SoundHolder;

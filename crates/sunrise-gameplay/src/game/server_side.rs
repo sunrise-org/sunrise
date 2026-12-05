@@ -253,6 +253,15 @@ pub mod lan_vehicles;
 pub(in crate::game) mod lan_waypoints;
 #[path = "entities/leads.rs"]
 pub mod leads;
+#[allow(dead_code)]
+#[path = "world/lease_ledger.rs"]
+pub(in crate::game) mod lease_ledger;
+#[allow(dead_code)]
+#[path = "world/level_life.rs"]
+pub(in crate::game) mod level_life;
+#[allow(dead_code)]
+#[path = "world/level_loan.rs"]
+pub(in crate::game) mod level_loan;
 #[path = "interface/level_particles.rs"]
 pub(in crate::game) mod level_particles;
 #[path = "interface/level_sounds.rs"]
@@ -329,6 +338,9 @@ pub mod native_console;
 pub(in crate::game) mod native_criteria;
 #[path = "modding/native_data_maps.rs"]
 pub(in crate::game) mod native_data_maps;
+#[allow(dead_code)]
+#[path = "modding/native_departures.rs"]
+pub(in crate::game) mod native_departures;
 #[path = "modding/native_display_refs.rs"]
 pub(in crate::game) mod native_display_refs;
 #[path = "modding/native_dragon_refs.rs"]
@@ -379,12 +391,18 @@ pub mod native_guest_turn_tests;
 #[cfg(test)]
 #[path = "modding/native_player_inventory_tests.rs"]
 mod native_player_inventory_tests;
+#[allow(dead_code)]
+#[path = "world/orphaned_work.rs"]
+pub(in crate::game) mod orphaned_work;
 #[cfg(any(test, feature = "state-digest"))]
 #[path = "entities/resident_walk.rs"]
 pub mod resident_walk;
 #[cfg(test)]
 #[path = "entities/resident_walk_tests.rs"]
 mod resident_walk_tests;
+#[allow(dead_code)]
+#[path = "world/respawn_scope.rs"]
+pub(in crate::game) mod respawn_scope;
 
 #[path = "modding/native_hanging.rs"]
 pub(in crate::game) mod native_hanging;
@@ -703,6 +721,9 @@ pub mod zombie_villagers;
 #[allow(dead_code)]
 #[path = "world/actors.rs"]
 pub(in crate::game) mod actors;
+#[allow(dead_code)]
+#[path = "world/admission.rs"]
+pub(in crate::game) mod admission;
 #[path = "runtime/agent/mod_server.rs"]
 pub(in crate::game) mod agent_server;
 #[path = "modding/attachment_sync.rs"]
@@ -1375,6 +1396,17 @@ pub struct ServerState {
     pub server_loot: ServerOnly<sunrise_sim::structure_blocks::LootSnapshot>,
     /// Every open level of the server (game/world/levels.rs); the one a turn holds is in that turn.
     pub levels: ServerOnly<levels::Levels>,
+    /// Every lease on an exact level lifetime gameplay-common data holds (I-SET.1).
+    #[allow(dead_code)]
+    pub(in crate::game) leases: lease_ledger::LeaseLedger,
+    /// Values a broken owner could not take back, kept by exact lifetime.
+    pub(in crate::game) orphaned: orphaned_work::OrphanedWork,
+    /// Prepared joins by connection incarnation, each holding its spawn ticket until it settles (§3.2).
+    #[allow(dead_code)]
+    pub(in crate::game) pending_joins: sunrise_core::fast_hash::FxHashMap<
+        sunrise_sim::lan::track::lifecycle::ConnIncarnation,
+        lan_configuration_tasks::JoinContinuation,
+    >,
     /// After levels: it retires every save directory of the world and the player autosaves before the lock is let go.
     pub session: ServerShared<world_session::WorldSession>,
     /// Item entities spawned and block entities removed while the block
@@ -1869,6 +1901,9 @@ impl ServerState {
             world_tables,
             server_loot,
             levels,
+            leases: Default::default(),
+            orphaned: Default::default(),
+            pending_joins: Default::default(),
             spill: ws.spill,
             creative_catalog,
             game_tests: ws.game_tests,

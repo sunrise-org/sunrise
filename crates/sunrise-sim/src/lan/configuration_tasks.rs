@@ -164,11 +164,14 @@ impl Tasks {
             })
     }
 }
+pub use crate::store::level_lifetime::LevelInstance;
+
 /// The particular open of the destination level, not just its dimension name.
 #[derive(Clone, Copy, Debug)]
 pub struct SpawnLevel {
     pub id: &'static str,
     pub generation: u32,
+    pub instance: LevelInstance,
 }
 
 /// The prepared place and angle survive the configuration acknowledgement.
@@ -668,6 +671,7 @@ mod tests {
             level: SpawnLevel {
                 id: "minecraft:the_nether",
                 generation: 0,
+                instance: LevelInstance::FIRST,
             },
             position: [-0.5, 67.0, 48.5],
             rotation: [135.0, -20.0],

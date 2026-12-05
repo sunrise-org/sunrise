@@ -71,7 +71,7 @@ impl ServerGame<'_> {
         };
         let (conn, dim, back) = (
             guest.conn,
-            super::Dim::from_id(&guest.dimension),
+            super::Dim::from_id_unchecked(&guest.dimension),
             lp.common.lv.dim(),
         );
         self.run_in_level_opening(lp, dim, |g, lp| -> Result<T> {
@@ -1555,7 +1555,7 @@ impl ServerGame<'_> {
                     let dimension = op["dimension"].as_str().unwrap_or("minecraft:overworld");
                     let block = op["block"].as_str().unwrap_or("minecraft:sand");
                     let no_gravity = op["no_gravity"].as_bool().unwrap_or(false);
-                    let dim = super::Dim::from_id(dimension);
+                    let dim = super::Dim::from_id_unchecked(dimension);
                     self.ensure_level_open(lp, dim)?;
                     let facts = self.common.res.facts();
                     let matches = |f: &super::FallingBlock| {

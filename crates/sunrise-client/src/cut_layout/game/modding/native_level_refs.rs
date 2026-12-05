@@ -4629,7 +4629,7 @@ pub(crate) mod environment_read_tests {
             for (input, expected) in inputs.iter().zip(&expected) {
                 assert_eq!(input["name"], expected["name"]);
                 let dimension = input["dimension"].as_str().unwrap_or("minecraft:overworld");
-                let dim = Dim::from_id(dimension);
+                let dim = Dim::try_from_id(dimension).expect("a published level");
                 if lp.common.lv.dim() != dim {
                     game.set_root_dim(lp, dim).unwrap();
                 }

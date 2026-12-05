@@ -220,7 +220,7 @@ impl crate::game::ServerGame<'_> {
         };
         let guest = &host.hub.guests[gi];
         let (conn, own, uuid, name) = (guest.conn, guest.entity_id, guest.uuid, guest.name.clone());
-        let level = super::Dim::from_id(&guest.dimension);
+        let level = super::Dim::from_id_unchecked(&guest.dimension);
         let previous = self.server.cmds.0.guest_cameras.get(&conn).map(|c| c.id);
         let camera = camera.filter(|id| *id != own);
         if self.server.cmds.0.guest_cameras.get(&conn).map(|c| c.id) == camera {

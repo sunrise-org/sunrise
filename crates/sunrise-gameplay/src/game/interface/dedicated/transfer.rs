@@ -220,7 +220,12 @@ impl crate::game::ServerGame<'_> {
             .find(|g| g.uuid == uuid && g.held && !g.placed)
             .map_or_else(|| turn_dimension.to_owned(), |g| g.dimension.clone());
         let parked = (dimension != turn_dimension)
-            .then(|| self.server.levels.0.home(Dim::from_id(&dimension)))
+            .then(|| {
+                self.server
+                    .levels
+                    .0
+                    .home(Dim::from_id_unchecked(&dimension))
+            })
             .flatten();
         let ticking = parked.map_or_else(
             || lp.lv.chunk_ticking.tickets.levels(),
@@ -496,7 +501,7 @@ impl crate::game::ServerGame<'_> {
         let window = host.hub.guests[i].menu.as_ref().map(|m| m.window);
         // The menu closes in the player's own level, as when it leaves (`game/network/lan/mod.rs`'s close of
         // every guest): a chest's lid, a villager's trade and a dropped cursor stack belong there.
-        let level = Dim::from_id(&host.hub.guests[i].dimension);
+        let level = Dim::from_id_unchecked(&host.hub.guests[i].dimension);
         let hold = match self
             .run_in_level_opening(lp, level, |g, lp| g.guest_close_menus_for_save(lp, conn))
         {
@@ -799,6 +804,7 @@ mod tests {
         level: SpawnLevel {
             id: "minecraft:overworld",
             generation: 0,
+            instance: sunrise_sim::lan::configuration_tasks::LevelInstance::FIRST,
         },
         position: PREPARED,
         rotation: [40.0, 10.0],

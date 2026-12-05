@@ -11,7 +11,8 @@ use sunrise_sim::{
     lan::{
         Lan, NetConfig,
         configuration_tasks::{
-            ConfigurationRequest, Configured, PreparedSpawn, Session, SpawnLevel, SpawnTask,
+            ConfigurationRequest, Configured, LevelInstance, PreparedSpawn, Session, SpawnLevel,
+            SpawnTask,
         },
         data::SyncData,
         playerdata,
@@ -22,6 +23,14 @@ use sunrise_sim::{
 pub(in crate::game::server_side) fn start(sync: Arc<SyncData>, net: NetConfig) -> io::Result<Lan> {
     Lan::start_with_spawn_preparation(sync, net)
 }
+
+/// A prepared join, keyed by its connection's incarnation; RA-2 adds the spawn ticket it settles.
+#[allow(dead_code)]
+pub(in crate::game) struct JoinContinuation {
+    pub(in crate::game) conn: sunrise_sim::lan::track::lifecycle::ConnIncarnation,
+    pub(in crate::game) level: SpawnLevel,
+}
+
 impl crate::game::ServerGame<'_> {
     fn configuration_callback(
         &mut self,
@@ -220,6 +229,7 @@ impl crate::game::ServerGame<'_> {
             level: SpawnLevel {
                 id: Dim::Overworld.id(),
                 generation: 0,
+                instance: LevelInstance::FIRST,
             },
             suggestion: self.world_spawn_position().map(|v| v.floor() as i32),
             rotation,
@@ -267,11 +277,12 @@ impl crate::game::ServerGame<'_> {
                     .into_iter()
                     .chain(self.common.level.world_spawn_dimension.as_deref())
                     .find(|id| shapes.has(id))
-                    .map_or(Dim::Overworld, Dim::from_id)
+                    .map_or(Dim::Overworld, Dim::from_id_unchecked)
                     .id();
                 let level = SpawnLevel {
                     id: dimension,
                     generation: self.server.levels.0.runtime.generation_of(dimension),
+                    instance: LevelInstance::FIRST,
                 };
                 let rotation = saved
                     .rotation
@@ -282,7 +293,7 @@ impl crate::game::ServerGame<'_> {
                         position,
                         rotation,
                     };
-                    let dim = Dim::from_id(dimension);
+                    let dim = Dim::from_id_unchecked(dimension);
                     self.ensure_level_open(lp, dim).map_err(|e| e.to_string())?;
                     let parts = self
                         .server
@@ -317,7 +328,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(self.prepare_overworld_spawn(level, rotation));
         }
         let task = self
-            .run_in_level_opening(lp, Dim::from_id(level.id), |g, lp| match task {
+            .run_in_level_opening(lp, Dim::from_id_unchecked(level.id), |g, lp| match task {
                 SpawnTask::Find {
                     level,
                     suggestion,

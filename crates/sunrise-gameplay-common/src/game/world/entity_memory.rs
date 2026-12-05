@@ -213,6 +213,8 @@ impl OffLevel {
 /// What Sunrise remembers about loaded entities to save them faithfully.
 #[derive(Default)]
 pub struct EntityMemory {
+    /// Leave notices this lifetime owes the mods (I-SET.6); retires with the level.
+    pub departures: crate::game::departures::PendingDepartures,
     /// Runtime-only opt-outs from saving the entity as a root.
     pub transient: HashSet<u32>,
     /// UUIDs of entities by Sunrise entity ID: the one each was loaded with,

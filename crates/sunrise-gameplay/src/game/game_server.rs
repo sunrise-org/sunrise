@@ -552,7 +552,7 @@ impl crate::game::ServerGame<'_> {
             rand_sequences,
             ..
         } = prepared;
-        let dim = Dim::from_id(&level.dimension);
+        let dim = Dim::from_id_unchecked(&level.dimension);
         lp.common.lv.end.set_locator(locator);
         self.server.level_shapes = shapes;
         let root = self.common.options.resources.clone();

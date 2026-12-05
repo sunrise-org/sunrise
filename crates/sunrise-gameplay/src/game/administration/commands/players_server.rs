@@ -18,7 +18,7 @@ impl crate::game::ServerGame<'_> {
             Target::Player => return Some(f(self, lp)),
             // Their body is in place, but a nested call can be in another level: run in theirs.
             Target::Guest(conn) if self.server.players.actor_conn() == Some(conn) => {
-                let theirs = super::super::Dim::from_id(
+                let theirs = super::super::Dim::from_id_unchecked(
                     &self.server.lan.as_ref()?.hub.guest(conn)?.dimension,
                 );
                 return match self.run_in_level_opening(lp, theirs, f) {
@@ -33,8 +33,9 @@ impl crate::game::ServerGame<'_> {
             _ => return None,
         };
         let back = lp.common.lv.dim();
-        let theirs =
-            super::super::Dim::from_id(&self.server.lan.as_ref()?.hub.guest(conn)?.dimension);
+        let theirs = super::super::Dim::from_id_unchecked(
+            &self.server.lan.as_ref()?.hub.guest(conn)?.dimension,
+        );
         // One scope around the swap and messages: the caller's level comes back when it ends.
         let turn = self.run_in_level_opening(lp, theirs, |game, lp| -> Option<T> {
             let mut messages = Vec::new();

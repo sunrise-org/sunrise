@@ -377,11 +377,12 @@ impl PreparedWorld {
         growth_features::install_live_features(res, pack, options, &overrides);
         overrides = planned;
         publish_level_shapes(&overrides, &options.resources, &shapes);
-        let configured_levels: Vec<Dim> = configured.into_iter().map(Dim::from_id).collect();
+        let configured_levels: Vec<Dim> =
+            configured.into_iter().map(Dim::from_id_unchecked).collect();
         // The bounded registry-loader leaf slice: fail world preparation before streaming,
         // rather than letting the flat-generator fallback swallow a selected pack's codec error.
         overrides.validate_fill_layers(pack.assets.registry)?;
-        let dim = Dim::from_id(dim_id);
+        let dim = Dim::from_id_unchecked(dim_id);
         level.dimension = dim.id().to_owned();
         let shape = shapes.get(dim.id());
         let streaming_step = startup::step("world.make_streaming");

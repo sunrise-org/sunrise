@@ -388,7 +388,7 @@ impl crate::game::ServerGame<'_> {
                 if !Dim::exists(dim) {
                     return Err(err("argument.dimension.invalid", &[dim]));
                 }
-                let dimension = Dim::from_id(dim);
+                let dimension = Dim::from_id_unchecked(dim);
                 let scale = sunrise_world::dimension_type::DimensionFacts::teleportation_scale(
                     self.common.dimension_type_of(s.dimension),
                     self.common.dimension_type_of(dimension),

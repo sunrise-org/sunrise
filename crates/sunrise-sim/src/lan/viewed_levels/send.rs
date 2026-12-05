@@ -44,7 +44,7 @@ impl Clock {
         Self {
             day: hub.overworld_day,
             rate,
-            level: (hub.level(level).clock).and_then(|id| hub.clock_states.get(&id).copied()),
+            level: (hub.row(level).clock).and_then(|id| hub.clock_states.get(&id).copied()),
         }
     }
 
@@ -238,7 +238,7 @@ impl Hub {
             return;
         }
         let level = ctx.level;
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         let active = self.viewed.active.clone();
         for i in 0..self.guests.len() {
             if !self.guests[i].views_level(dimension) {
@@ -257,7 +257,7 @@ impl Hub {
     /// nothing of it is left. False once closed.
     fn update_viewed(&mut self, level: HubLevelId, i: usize) -> bool {
         let ticks = self.ticks;
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         self.guests.update(i, |g| {
             let v = &mut g.viewed;
             let areas: Vec<_> = v.areas_in(dimension).cloned().collect();
@@ -286,7 +286,7 @@ impl Hub {
     /// clock and weather. False when its client can view no more levels, or cannot name this one
     /// (`Viewed::name_new`).
     fn open_view(&mut self, i: usize, ctx: &TickCtx, players: &impl PlayerProgress) -> bool {
-        let dimension = self.level(ctx.level).key.id();
+        let dimension = self.row(ctx.level).key.id();
         let g = &self.guests[i];
         if g.viewed.views.contains_key(dimension) {
             return true;
@@ -331,8 +331,8 @@ impl Hub {
         world: &World,
         streaming: Option<&ChunkState>,
     ) {
-        let dimension = self.level(level).key.id();
-        let shape = self.level(level).shape();
+        let dimension = self.row(level).key.id();
+        let shape = self.row(level).shape();
         let g = &self.guests[i];
         if self.ticks <= g.placed_at + 1
             || g.unacknowledged >= g.max_unacknowledged
@@ -439,7 +439,7 @@ impl Hub {
         world: &World,
         clock_rate: f32,
     ) {
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         let sync_time = self.ticks.is_multiple_of(20);
         let clock = Clock::now(self, level, clock_rate);
         let state = weather::state(world, dimension);

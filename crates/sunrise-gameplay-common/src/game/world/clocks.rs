@@ -215,6 +215,19 @@ impl WorldClocks {
             .collect()
     }
 
+    /// The canonical totals a loot roll reads (I-CLK.1), one per layout clock; never the wire snapshot.
+    pub fn loot_values(&self) -> sunrise_world::clock_layout::ClockValues {
+        use sunrise_world::clock_layout::{ClockLayout, ClockValues};
+        let layout = ClockLayout::new(self.slots.iter().skip(2).map(|slot| slot.name.clone()));
+        let mut totals = vec![0; layout.len()];
+        for slot in &self.slots {
+            if let Some(id) = layout.resolve(&slot.name) {
+                totals[id.index()] = slot.total;
+            }
+        }
+        ClockValues::new(layout, totals.into()).expect("one total per layout clock")
+    }
+
     /// World-open load: default states for every slot, custom totals 0, OVERWORLD/END totals kept, ids kept.
     pub fn reset_states_for_load(&mut self) {
         for (idx, slot) in self.slots.iter_mut().enumerate() {

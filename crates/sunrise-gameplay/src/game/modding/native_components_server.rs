@@ -78,8 +78,8 @@ impl ServerGame<'_> {
                         .as_ref()
                         .and_then(|lan| lan.hub.guest(conn))
                         .is_some_and(|guest| {
-                            sunrise_gameplay_common::game::Dim::from_id(&guest.dimension)
-                                == lp.common.lv.dim()
+                            sunrise_gameplay_common::game::Dim::try_from_id(&guest.dimension)
+                                == Some(lp.common.lv.dim())
                         }),
                     _ => false,
                 };

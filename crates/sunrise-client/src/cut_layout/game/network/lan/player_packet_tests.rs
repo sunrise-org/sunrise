@@ -104,7 +104,7 @@ fn packet_tick(
     packets: impl IntoIterator<Item = S>,
 ) {
     let back = lp.common.lv.dim();
-    let level = Dim::from_id(&guest(game, conn).dimension);
+    let level = Dim::try_from_id(&guest(game, conn).dimension).expect("a published level");
     game.set_root_dim(lp, level).unwrap();
     game.server
         .lan

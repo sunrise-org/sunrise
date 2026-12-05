@@ -559,7 +559,7 @@ impl crate::game::ServerGame<'_> {
         // join order so listener edits are saved), then
         // `ServerLevel.removePlayerImmediately` -> `Player.remove` closes the menu.
         if guest.placed {
-            let theirs = super::Dim::from_id(&guest.dimension);
+            let theirs = super::Dim::from_id_unchecked(&guest.dimension);
             let mut slot = Some(guest);
             let removed = self.run_in_level_opening(
                 lp,
@@ -713,7 +713,7 @@ impl crate::game::ServerGame<'_> {
                     && g.participates_in_player_simulation()
                     && !self.server.crash_save.excludes(g.conn)
             })
-            .map(|g| (g.conn, super::Dim::from_id(&g.dimension)))
+            .map(|g| (g.conn, super::Dim::from_id_unchecked(&g.dimension)))
             .collect();
         let mut holds = Vec::new();
         for (conn, dim) in open {
@@ -841,7 +841,7 @@ impl crate::game::ServerGame<'_> {
                     .vehicle
             })
             .collect();
-        if host && super::Dim::from_id(dim) == lp.common.lv.dim() {
+        if host && super::Dim::from_id_unchecked(dim) == lp.common.lv.dim() {
             others.extend(lp.common.pl.riding);
         }
         others
@@ -858,7 +858,7 @@ impl crate::game::ServerGame<'_> {
         remove: bool,
     ) -> Option<(sunrise_core::nbt::Tag, [i32; 4])> {
         let vehicle = vehicle?;
-        let theirs = super::Dim::from_id(dim);
+        let theirs = super::Dim::from_id_unchecked(dim);
         match self.run_in_level_opening(lp, theirs, |g, lp| {
             g.snapshot_parent_vehicle(lp, vehicle, others, remove)
         }) {
@@ -3068,7 +3068,7 @@ impl crate::game::ServerGame<'_> {
         // `PrepareSpawnTask.Ready.spawn` waits for saved entities before the player loads.
         // Streaming commits terrain and the corresponding entity records together.
         if let Some(prepared) = prepared {
-            let level = super::Dim::from_id(prepared.level.id);
+            let level = super::Dim::from_id_unchecked(prepared.level.id);
             let spawned = self.run_in_level_opening(lp, level, |g, lp| {
                 lp.lv.chunk_ticking.tickets.add_spawn(
                     prepared.chunk(),
@@ -3236,7 +3236,7 @@ impl crate::game::ServerGame<'_> {
                 break 'decide None;
             };
             let Some((level, elsewhere)) = host.hub.update_guest(conn, |g| {
-                let level = super::Dim::from_id(&g.dimension);
+                let level = super::Dim::from_id_unchecked(&g.dimension);
                 let elsewhere = level != caller;
                 if !elsewhere {
                     g.dimension = in_place;

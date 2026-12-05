@@ -125,52 +125,67 @@ impl Drop for Retiring<'_> {
     }
 }
 
-impl SaveDir {
-    /// Admit a write; `SaveClosed` once retiring. Hold the ticket for the whole write.
-    pub(super) fn admit(&self) -> std::result::Result<WriteTicket<'_>, SaveClosed> {
-        let mut admission = self.lifecycle.lock();
+impl Lifecycle {
+    /// Admit a write to the directory at `root`; `SaveClosed` once retiring. Hold the ticket for the whole write.
+    pub(super) fn admit(&self, root: &Path) -> std::result::Result<WriteTicket<'_>, SaveClosed> {
+        let mut admission = self.lock();
         if admission.state != State::Open {
             drop(admission);
-            if !self.lifecycle.refusal_logged.swap(true, Ordering::Relaxed) {
+            if !self.refusal_logged.swap(true, Ordering::Relaxed) {
                 log::warn!(
                     "{}: the world is closed; a save write was refused",
-                    self.root.display()
+                    root.display()
                 );
             }
             return Err(SaveClosed);
         }
         admission.active_writes += 1;
-        Ok(WriteTicket(&self.lifecycle))
+        Ok(WriteTicket(self))
     }
 
-    /// Finish admitted writes, join the writer, close cached regions; later writes get `SaveClosed`.
-    pub fn retire(&self) -> std::result::Result<(), RetireFailed> {
-        let mut admission = self.lifecycle.lock();
+    /// Stops admitting, waits for admitted writes, then runs `io` once; every caller gets the same outcome.
+    pub(super) fn retire(
+        &self,
+        io: impl FnOnce() -> Vec<String>,
+    ) -> std::result::Result<(), RetireFailed> {
+        let mut admission = self.lock();
         loop {
             match admission.state {
                 State::Retired => return admission.outcome.clone().unwrap_or(Ok(())),
-                State::Retiring => admission = self.lifecycle.wait(admission),
+                State::Retiring => admission = self.wait(admission),
                 State::Open => break,
             }
         }
         admission.state = State::Retiring;
-        let mut guard = Retiring(&self.lifecycle, false);
+        let mut guard = Retiring(self, false);
         while admission.active_writes > 0 {
-            admission = self.lifecycle.wait(admission);
+            admission = self.wait(admission);
         }
         drop(admission);
-        let failures = self.retire_io();
+        let failures = io();
         let outcome = if failures.is_empty() {
             Ok(())
         } else {
             Err(RetireFailed(failures.into()))
         };
-        let mut admission = self.lifecycle.lock();
+        let mut admission = self.lock();
         admission.state = State::Retired;
         admission.outcome = Some(outcome.clone());
-        self.lifecycle.changed.notify_all();
+        self.changed.notify_all();
         guard.1 = true;
         outcome
+    }
+}
+
+impl SaveDir {
+    /// Admit a write; `SaveClosed` once retiring. Hold the ticket for the whole write.
+    pub(super) fn admit(&self) -> std::result::Result<WriteTicket<'_>, SaveClosed> {
+        self.lifecycle.admit(&self.root)
+    }
+
+    /// Finish admitted writes, join the writer, close cached regions; later writes get `SaveClosed`.
+    pub fn retire(&self) -> std::result::Result<(), RetireFailed> {
+        self.lifecycle.retire(|| self.retire_io())
     }
 
     #[doc(hidden)]

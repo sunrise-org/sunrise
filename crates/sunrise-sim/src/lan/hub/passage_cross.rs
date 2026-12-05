@@ -407,7 +407,7 @@ impl Hub {
             view,
         } = change;
         let left = self.guests[i].dimension.clone();
-        let entered = self.level(ctx.level).key.id();
+        let entered = self.row(ctx.level).key.id();
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             // Out of the old level with its chunks (ChunkMap.removeEntity).

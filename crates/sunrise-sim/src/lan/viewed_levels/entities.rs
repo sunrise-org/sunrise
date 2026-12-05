@@ -72,7 +72,7 @@ impl Hub {
         if !self.viewed.active() {
             return Vec::new();
         }
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         let viewers = self.guests.iter().filter(|g| tracks_view(g, dimension));
         viewers.map(|_| Vec::new()).collect()
     }
@@ -87,7 +87,7 @@ impl Hub {
         if outs.is_empty() {
             return;
         }
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         let mut outs = outs.into_iter();
         for i in 0..self.guests.len() {
             if !tracks_view(&self.guests[i], dimension) {

@@ -42,7 +42,7 @@ impl crate::game::ServerGame<'_> {
         marker: &Identifier,
     ) -> Option<i64> {
         let now = self.level_clock_time(lp, level)?;
-        let dim = Dim::from_id(level.dimension_id());
+        let dim = Dim::try_from_id(level.dimension_id())?;
         let clock = self
             .common
             .dimension_type_of(dim)

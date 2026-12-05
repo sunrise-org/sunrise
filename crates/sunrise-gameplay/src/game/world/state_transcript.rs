@@ -517,7 +517,7 @@ fn owner_dim(game: &ServerGame<'_>) -> Option<Dim> {
         .guests
         .iter()
         .find(|g| g.uuid == owner && g.placed)?;
-    Some(Dim::from_id(&guest.dimension))
+    Dim::try_from_id(&guest.dimension)
 }
 
 fn local_player_here(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> bool {

@@ -578,7 +578,7 @@ impl crate::game::ServerGame<'_> {
             // what does not fit dropped, and the trigger's rewards, in their own.
             let theirs = conn
                 .and_then(|conn| self.command_guest(conn))
-                .map(|guest| Dim::from_id(&guest.dimension));
+                .map(|guest| Dim::from_id_unchecked(&guest.dimension));
             if let Some(dim) = theirs
                 && LevelId::loaded(lp, self, dim).is_none()
             {
@@ -593,7 +593,7 @@ impl crate::game::ServerGame<'_> {
                     _ => g.server.players.actor_conn(),
                 }
                 .and_then(|conn| g.command_guest(conn))
-                .map(|guest| Dim::from_id(&guest.dimension));
+                .map(|guest| Dim::from_id_unchecked(&guest.dimension));
                 let body = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
                     let mut remaining = count;
                     while remaining > 0 {

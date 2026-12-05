@@ -27,12 +27,12 @@ impl crate::game::CommonGame<'_> {
         decode_context: sunrise_mod_runtime::attachments::SharedCodecContext,
     ) -> Result<mod_api::AttachmentBatch, mod_api::AttachmentError> {
         let (namespace, name) = key.id();
-        let dim = key
-            .level()
-            .map_or_else(|| lp.lv.dim(), |level| Dim::from_id(level.dimension_id()));
-        let batch = self
-            .attachment_indexes
-            .get(&dim)
+        let dim = key.level().map_or_else(
+            || Some(lp.lv.dim()),
+            |level| Dim::try_from_id(level.dimension_id()),
+        );
+        let batch = dim
+            .and_then(|dim| self.attachment_indexes.get(&dim))
             .map_or_else(AttachmentBatch::empty, |index| {
                 AttachmentBatch::new(index.lock().unwrap().snapshot_named(namespace, name))
             });

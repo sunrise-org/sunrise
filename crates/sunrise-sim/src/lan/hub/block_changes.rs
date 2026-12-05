@@ -414,7 +414,7 @@ impl Hub {
         groups: &[Vec<u8>],
         resend: Option<(i32, i32)>,
     ) {
-        let dimension = self.level(level).key.id();
+        let dimension = self.row(level).key.id();
         for &(i, wrap) in holders {
             self.guests.update(i, |guest| {
                 let groups = if guest.negotiated_connection_groups() {
@@ -476,7 +476,7 @@ impl Hub {
         let mut changes: Vec<_> = log.drain().collect();
         // ORDER: ServerChunkCache.chunkHoldersToBroadcast
         changes.sort_unstable_by_key(|&(column, _)| column);
-        let (dimension, shape) = (self.level(level).key.id(), self.level(level).shape());
+        let (dimension, shape) = (self.row(level).key.id(), self.row(level).shape());
         for ((x, z), sections) in changes {
             let viewers: Vec<(usize, Option<Level>)> = self
                 .chunk_holders(dimension, (x, z))
@@ -514,7 +514,7 @@ impl Hub {
     }
 
     fn broadcast_block_changes_in(&mut self, level: HubLevelId, world: &mut World, whole: bool) {
-        let (dimension, shape) = (self.level(level).key.id(), self.level(level).shape());
+        let (dimension, shape) = (self.row(level).key.id(), self.row(level).shape());
         // LOOKUP
         let deferred: FxHashSet<(i32, i32)> = if whole {
             Default::default()
@@ -789,7 +789,7 @@ impl Hub {
 
     /// [`Self::chunk_holders`] without the chunks they were sent.
     fn holders(&self, level: HubLevelId, key: (i32, i32)) -> Vec<(usize, Option<Level>)> {
-        self.chunk_holders(self.level(level).key.id(), key)
+        self.chunk_holders(self.row(level).key.id(), key)
             .map(|(i, level, _)| (i, level))
             .collect()
     }

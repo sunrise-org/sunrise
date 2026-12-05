@@ -562,8 +562,7 @@ impl Hub {
                         .expect(NO_RECORD)
                         .spectator() =>
                 {
-                    spectator_source
-                        .get_or_insert_with(|| self.level(ctx.level).key.id().to_owned());
+                    spectator_source.get_or_insert_with(|| self.row(ctx.level).key.id().to_owned());
                     events.push(HostEvent::Packet(conn, Box::new(packet)));
                     events.push(HostEvent::InputCredits(credits));
                     return true;

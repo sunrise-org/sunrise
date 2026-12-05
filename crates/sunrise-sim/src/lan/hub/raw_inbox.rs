@@ -14,7 +14,7 @@ pub(super) struct PacketDrain {
 
 impl Hub {
     fn drains_in(&self, level: HubLevelId, g: &Guest) -> bool {
-        self.watches(level, g) || (g.respawning && g.dimension == self.level(level).key.id())
+        self.watches(level, g) || (g.respawning && g.dimension == self.row(level).key.id())
     }
 
     /// Handle the players in the tick's level's packets (`ServerGamePacketListenerImpl`
@@ -80,7 +80,7 @@ impl Hub {
             if pass
                 .spectator_source
                 .as_deref()
-                .is_some_and(|source| source != self.level(level).key.id())
+                .is_some_and(|source| source != self.row(level).key.id())
             {
                 self.packet_drain = Some(pass);
                 return events;
