@@ -5,6 +5,7 @@
 //! applies the modules above the jar's version, oldest first. [`ensure_carried`] keeps the result in a
 //! folder beside the jar, rebuilt when [`CARRY_VERSION`] changes.
 mod conditions;
+mod modded;
 mod snbt;
 pub mod v1_19;
 pub mod v1_19_3;
@@ -35,7 +36,7 @@ use std::{
 };
 
 /// Bumped with every change to what [`carry_jar`] writes, so cached folders are built again.
-pub const CARRY_VERSION: u32 = 8;
+pub const CARRY_VERSION: u32 = 9;
 
 /// The Minecraft version the game is: a jar made for it or later is loaded as it is.
 pub const CURRENT: Version = Version::new(26, 3, 0);
@@ -69,7 +70,27 @@ pub struct Report {
     pub partial: BTreeMap<String, Vec<String>>,
 }
 
+/// The file in a carried folder that holds [`Report::warnings`], one per line.
+pub const WARNINGS: &str = "warnings.txt";
+
 impl Report {
+    /// One line of counts for the load log.
+    pub fn summary(&self) -> String {
+        format!(
+            "converted from {}: {} files copied, {} converted, {} left out, {} with parts not converted, {} item definitions",
+            if self.source.is_empty() {
+                "no version"
+            } else {
+                &self.source
+            },
+            self.copied,
+            self.converted,
+            self.left_out.len(),
+            self.partial.len(),
+            self.item_definitions
+        )
+    }
+
     /// One line per left-out file and unconverted part, for the load log.
     pub fn warnings(&self) -> Vec<String> {
         let files = self
@@ -217,6 +238,13 @@ fn convert(
         if from < v1_21_9::VERSION {
             v1_21_9::renamed_ids(&mut v);
         }
+        if loot {
+            modded::loot_table(&mut v, notes);
+        } else if modifier {
+            modded::item_modifier(&mut v, notes)?;
+        } else if predicate {
+            modded::predicate(&v)?;
+        }
     } else if from < CURRENT && rest.starts_with("font/") {
         let dropped = v1_20::font(&mut v);
         if dropped > 0 {
@@ -271,6 +299,21 @@ fn strip_comments(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Replaces each `minecraft:model` leaf of definition `v` that names a key of `nodes` with that node.
+fn swap_models(v: &mut Value, nodes: &BTreeMap<String, Value>) -> bool {
+    if v["type"] == "minecraft:model"
+        && let Some(node) = v["model"].as_str().and_then(|m| nodes.get(m))
+    {
+        *v = node.clone();
+        return true;
+    }
+    match v {
+        Value::Object(o) => o.values_mut().fold(false, |a, x| swap_models(x, nodes) | a),
+        Value::Array(l) => l.iter_mut().fold(false, |a, x| swap_models(x, nodes) | a),
+        _ => false,
+    }
+}
+
 /// A recipe in 26.3's shape, or why it can't be: 26.3 fails its whole data load on one it can't decode.
 fn recipe(from: Version, recipe: &mut Value) -> Result<(), String> {
     let kind = recipe["type"].as_str().unwrap_or("").to_owned();
@@ -322,6 +365,9 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
     let mut left = MAX_TOTAL;
     let mut wg = BTreeMap::new();
     let mut textures = BTreeSet::new();
+    // The `separate_transforms` item models, by id, as definition nodes, and the definitions written.
+    let mut separate: BTreeMap<String, Value> = BTreeMap::new();
+    let mut definitions: Vec<String> = Vec::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
         let original = entry.name().map_err(|e| e.to_string())?.into_owned();
@@ -373,13 +419,33 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
             v1_19_3::model_textures(&model, &mut textures);
         }
         let mut extra = Vec::new();
+        let mut separate_model = false;
+        if from < v1_21_4::VERSION
+            && let Some((ns, item)) = item_model(&name)
+            && let Ok(model) = serde_json::from_slice::<Value>(&strip_comments(&bytes))
+            && v1_21_4::is_separate_transforms(&model)
+        {
+            // 26.3 has no such loader: the definition chooses the model by display context instead, and the
+            // model file itself is not carried.
+            let id = format!("{ns}:item/{item}");
+            let (node, models) = v1_21_4::separate_transforms(&id, &model);
+            for (suffix, child) in models {
+                write_file(
+                    &out.join(format!("assets/{ns}/models/item/{item}{suffix}.json")),
+                    &pretty(&child),
+                )?;
+            }
+            separate.insert(id, node);
+            separate_model = true;
+            report.converted += 1;
+        }
         if from < v1_21_4::VERSION
             && let Some((ns, item)) = item_model(&name)
         {
             let def = format!("assets/{ns}/items/{item}.json");
             if !present.contains(def.as_str())
                 && (ns != "minecraft" || has_overrides(&bytes))
-                && let Ok(model) = serde_json::from_slice::<Value>(&bytes)
+                && let Ok(model) = serde_json::from_slice::<Value>(&strip_comments(&bytes))
             {
                 let d = v1_21_4::item_definition(&format!("{ns}:item/{item}"), &model);
                 report.item_definitions += 1;
@@ -413,9 +479,23 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
             wg.insert(name, bytes);
             continue;
         }
-        write_file(&out.join(&name), &bytes)?;
+        if !separate_model {
+            write_file(&out.join(&name), &bytes)?;
+        }
         for (name, bytes) in extra {
-            write(&out.join(name), &bytes)?;
+            write(&out.join(&name), &bytes)?;
+            definitions.push(name);
+        }
+    }
+    if !separate.is_empty() {
+        for name in &definitions {
+            let path = out.join(name);
+            let mut def: Value =
+                serde_json::from_slice(&fs::read(&path).map_err(|e| e.to_string())?)
+                    .map_err(|e| format!("{name}: {e}"))?;
+            if swap_models(&mut def, &separate) {
+                write(&path, &pretty(&def))?;
+            }
         }
     }
     if from < v1_19_3::VERSION
@@ -615,6 +695,9 @@ pub fn ensure_carried(
     for (id, answer) in asked.into_inner() {
         stamp.push_str(&format!("\n{id}={answer}"));
     }
+    let mut warnings = report.warnings().join("\n");
+    warnings.push('\n');
+    write(&tmp.join(WARNINGS), warnings.as_bytes())?;
     write(&tmp.join(STAMP), stamp.as_bytes())?;
     // A stale folder goes first; another load may have built it meanwhile, which is as good.
     let _ = fs::remove_dir_all(dest);

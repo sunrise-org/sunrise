@@ -1084,8 +1084,18 @@ fn jar_source(
     let dest = path.with_extension("carried");
     let loaded = |id: &str| mods.iter().any(|m| m.id == id);
     let built = sunrise_jar_carry::ensure_carried(&path, &dest, &loaded)?;
-    for warning in built.iter().flat_map(|r| r.warnings()) {
-        log::warn!("Sunrise: {origin}: {warning}");
+    if let Some(report) = &built {
+        log::info!("Sunrise: {origin}: {}", report.summary());
+        for warning in report.warnings() {
+            log::warn!("Sunrise: {origin}: {warning}");
+        }
+    } else {
+        let list = dest.join(sunrise_jar_carry::WARNINGS);
+        let count = std::fs::read_to_string(&list).map_or(0, |t| t.lines().count());
+        log::info!(
+            "Sunrise: {origin}: carried copy reused, {count} warnings (see {})",
+            list.display()
+        );
     }
     Ok(Source::Dir(dest))
 }

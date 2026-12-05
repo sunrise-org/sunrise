@@ -52,10 +52,6 @@ const TRIM_MATERIALS: [(f64, &str); 10] = [
     (1.0, "minecraft:amethyst"),
 ];
 
-fn model(id: &str) -> Value {
-    json!({"type": "minecraft:model", "model": id})
-}
-
 /// A flag predicate (`pulling`, `damaged`...): matches when the flag is at least `value`.
 fn flag(value: f64, property: &'static str) -> Option<Test> {
     match value {
@@ -286,6 +282,64 @@ pub fn item_definition(base: &str, model_json: &Value) -> Definition {
     }
 }
 
+/// Whether `model` is a Forge or NeoForge `separate_transforms` model.
+pub fn is_separate_transforms(model: &Value) -> bool {
+    matches!(
+        model["loader"].as_str(),
+        Some("neoforge:separate_transforms" | "forge:separate_transforms")
+    )
+}
+
+/// The definition node of a `separate_transforms` item model `id` (`ns:item/name`) and the models it needs
+/// as `(suffix, json)`, written as `ns:item/name<suffix>`: a `select` on the display context with each
+/// `perspectives` model as a case and `base` as the fallback. An inline model takes the outer model's
+/// `parent`, `display` and `textures` where it has none of its own; a model named by a string is used as it is.
+pub fn separate_transforms(id: &str, outer: &Value) -> (Value, Vec<(String, Value)>) {
+    let mut models = Vec::new();
+    let mut leaf = |suffix: &str, m: &Value| match m.as_str() {
+        Some(named) => model(named),
+        None => {
+            let mut child = m.clone();
+            if let Some(o) = child.as_object_mut() {
+                for key in ["parent", "display"] {
+                    if !o.contains_key(key)
+                        && let Some(v) = outer.get(key)
+                    {
+                        o.insert(key.into(), v.clone());
+                    }
+                }
+                if let Some(Value::Object(outer)) = outer.get("textures") {
+                    let t = o.entry("textures").or_insert_with(|| json!({}));
+                    if let Some(t) = t.as_object_mut() {
+                        for (k, v) in outer {
+                            t.entry(k.clone()).or_insert_with(|| v.clone());
+                        }
+                    }
+                }
+            }
+            models.push((suffix.to_owned(), child));
+            model(&format!("{id}{suffix}"))
+        }
+    };
+    let fallback = match outer.get("base") {
+        Some(base) => leaf("_base", base),
+        None => json!({"type": "minecraft:empty"}),
+    };
+    let cases: Vec<Value> = outer["perspectives"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(view, m)| json!({"when": view, "model": leaf(&format!("_{view}"), m)}))
+        .collect();
+    let node = json!({"type": "minecraft:select", "property": "minecraft:display_context",
+        "cases": cases, "fallback": fallback});
+    (node, models)
+}
+
+fn model(id: &str) -> Value {
+    json!({"type": "minecraft:model", "model": id})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,5 +557,28 @@ mod tests {
         assert_eq!(pick(&d.json["model"], &stack), "m:item/arrow");
         stack.text.insert("minecraft:charge_type", "none");
         assert_eq!(pick(&d.json["model"], &stack), "m:item/x");
+    }
+
+    #[test]
+    fn separate_transforms_become_a_display_context_select() {
+        let model = json!({"loader": "neoforge:separate_transforms", "parent": "item/handheld",
+            "display": {"gui": {"scale": [1, 1, 1]}},
+            "base": {"parent": "m:item/book", "textures": {"book": "m:item/b"}},
+            "perspectives": {"gui": {"parent": "item/generated", "textures": {"layer0": "m:item/g"}},
+                "head": "m:item/open"}});
+        assert!(is_separate_transforms(&model));
+        let (node, models) = separate_transforms("m:item/b", &model);
+        assert_eq!(
+            node,
+            json!({"type": "minecraft:select", "property": "minecraft:display_context",
+                "cases": [
+                    {"when": "gui", "model": leaf("m:item/b_gui")},
+                    {"when": "head", "model": leaf("m:item/open")}],
+                "fallback": leaf("m:item/b_base")})
+        );
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].0, "_base");
+        assert_eq!(models[0].1["display"]["gui"]["scale"], json!([1, 1, 1]));
+        assert_eq!(models[1].1["parent"], "item/generated");
     }
 }

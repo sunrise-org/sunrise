@@ -441,3 +441,46 @@ fn block_state_property_values_become_strings() {
         json!({"ropelogged": "false", "age": "3", "type": "double"})
     );
 }
+
+#[test]
+fn separate_transforms_loot_of_mod_types_and_warnings_are_carried() {
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("s.jar");
+    let book = r#"{"loader":"neoforge:separate_transforms","parent":"item/handheld",
+        "base":{"parent":"m:item/tpl","textures":{"t":"m:item/b"}},
+        "perspectives":{"gui":{"parent":"item/generated","textures":{"layer0":"m:item/g"}}},
+        "overrides":[{"predicate":{"pulling":1},"model":"m:item/book2"}]}"#;
+    let loot = r#"{"type":"minecraft:chest","pools":[{"rolls":1,"entries":[
+        {"type":"minecraft:item","name":"m:a","functions":[{"function":"m:rand"},
+          {"function":"minecraft:set_count","count":1}]}]}]}"#;
+    write_jar(
+        &jar,
+        &[
+            ("META-INF/neoforge.mods.toml", NEOFORGE),
+            ("assets/m/models/item/book.json", book),
+            ("assets/m/models/item/book2.json", book),
+            ("data/m/loot_table/c.json", loot),
+        ],
+    );
+    let dest = dir.path().join("s.carried");
+    let report = ensure_carried(&jar, &dest, &|_| true).unwrap().unwrap();
+    assert!(!dest.join("assets/m/models/item/book.json").exists());
+    assert!(dest.join("assets/m/models/item/book_base.json").exists());
+    assert!(dest.join("assets/m/models/item/book_gui.json").exists());
+    let def = json_at(&dest, "assets/m/items/book.json");
+    let text = def.to_string();
+    assert!(text.contains("minecraft:display_context"), "{text}");
+    assert!(
+        text.contains("m:item/book_gui") && text.contains("m:item/book2_base"),
+        "{text}"
+    );
+    let table = json_at(&dest, "data/m/loot_table/c.json");
+    assert_eq!(
+        table["pools"][0]["entries"][0]["modifier"],
+        json!([{"type": "minecraft:set_count", "count": 1}])
+    );
+    assert_eq!(report.warnings().len(), 1, "{:?}", report.warnings());
+    let kept = fs::read_to_string(dest.join(WARNINGS)).unwrap();
+    assert_eq!(kept.lines().count(), 1);
+    assert!(report.summary().contains("converted"));
+}
