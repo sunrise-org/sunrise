@@ -2,7 +2,8 @@
 use sunrise_gameplay_common::game::commands_common::Target;
 
 impl crate::game::ClientGame<'_> {
-    pub(in crate::game) fn target_eye_height(&self, t: Target) -> f64 {
+    /// The eye height above the feet, using the target's current dimensions.
+    pub fn target_eye_height(&self, t: Target) -> f64 {
         match t {
             Target::Player => self
                 .common
@@ -19,20 +20,24 @@ impl crate::game::ClientGame<'_> {
                 .mobs
                 .iter()
                 .find(|m| m.core.id == id)
-                .map_or(0.0, |m| m.eye_y() - m.core.position.y),
+                .map_or(0.0, |m| m.eye_height()),
             // ArmorStand.getDefaultDimensions: a marker's are empty, a small
             // stand's are BABY_DIMENSIONS, whose eye height is 0.9875F.
-            Target::Stand(id) => match self
-                .common
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == id)
-            {
-                Some(a) if a.marker => 0.0,
-                Some(a) if a.small => f64::from(0.9875f32),
-                _ => self.common.type_eye_height("minecraft:armor_stand"),
-            },
+            // LivingEntity.getDimensions scales either by `minecraft:scale`.
+            Target::Stand(id) => {
+                let eye = match self
+                    .common
+                    .entities
+                    .armor_stands
+                    .iter()
+                    .find(|a| a.core.id == id)
+                {
+                    Some(a) if a.marker => 0.0,
+                    Some(a) if a.small => 0.9875,
+                    _ => self.common.type_eye_height("minecraft:armor_stand") as f32,
+                };
+                f64::from(eye * self.remote_entity_living_values(id as i32).0)
+            }
             Target::Other(id) => self
                 .client
                 .interactions

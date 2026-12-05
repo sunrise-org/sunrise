@@ -1667,7 +1667,7 @@ impl ClientGame<'_> {
             .map(|c| c.camera)
     }
 
-    fn remote_entity_living_values(&self, id: i32) -> (f32, f64) {
+    pub(in crate::game) fn remote_entity_living_values(&self, id: i32) -> (f32, f64) {
         let catalog = self.common.motion.attributes();
         let value = |name: &str, default: f64| {
             catalog

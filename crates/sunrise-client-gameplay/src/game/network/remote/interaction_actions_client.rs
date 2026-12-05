@@ -1,4 +1,5 @@
 use super::*;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::item_abilities::{ItemAbilitiesGameExt1 as _, ability};
 use sunrise_gameplay_common::game::remote::dry_level::DryLevelGameExt1 as _;
 
@@ -364,22 +365,110 @@ impl crate::game::ClientGame<'_> {
         let to = p
             .entity
             .as_ref()
-            .and_then(|e| {
-                let m = self
-                    .common
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == e.id as u32)?;
-                let y = if e.anchor == EYES {
-                    m.eye_y()
-                } else {
-                    m.core.position.y
-                };
-                Some([m.core.position.x, y, m.core.position.z])
-            })
+            .and_then(|e| self.look_at_anchor(e.id, e.anchor == EYES))
             .unwrap_or(p.target);
-        (self.common.yaw, self.common.pitch) = look_at_rotation(from, to);
+        let (yaw, pitch) = look_at_rotation(from, to);
+        // Entity.setYRot/setXRot keep the old angle when the packet's is not finite.
+        let yaw = if yaw.is_finite() {
+            yaw
+        } else {
+            self.common.yaw
+        };
+        let pitch = if pitch.is_finite() {
+            pitch
+        } else {
+            self.common.pitch
+        };
+        // Entity.lookAt and LivingEntity.lookAt snap every angle at once.
+        (self.common.yaw, self.common.pitch) = (yaw, pitch);
+        self.client.rope_rot_old = (yaw, pitch);
+        if let Some(player) = self.common.player.as_mut() {
+            (player.yaw, player.head_yaw) = (yaw, yaw);
+        }
+        if let Some(m) = self.client.player_model.as_mut() {
+            (m.yaw, m.previous_yaw) = (yaw, yaw);
+            (m.head_yaw, m.previous_head_yaw) = (yaw, yaw);
+            (m.body_yaw, m.previous_body_yaw) = (yaw, yaw);
+            (m.head_pitch, m.previous_head_pitch) = (pitch, pitch);
+        }
+    }
+
+    /// `ClientboundPlayerLookAtPacket.getPosition`: `Anchor.apply` on `ClientLevel.getEntity(id)`.
+    pub fn look_at_anchor(&self, id: i32, eyes: bool) -> Option<[f64; 3]> {
+        if let Some((mut at, eye)) = self.look_at_client_body(id) {
+            if eyes {
+                at[1] += eye;
+            }
+            return Some(at);
+        }
+        let (kind, row) = self.client.remote.as_ref()?.tracked_entity(id)?;
+        let mut at = self.look_at_live_copy(id).unwrap_or(row);
+        if eyes {
+            at[1] += self.common.type_eye_height(kind);
+        }
+        Some(at)
+    }
+
+    /// `ClientLevel.getEntity(id)` for a body the client holds, and its eye height.
+    fn look_at_client_body(&self, id: i32) -> Option<([f64; 3], f64)> {
+        if self
+            .client
+            .remote
+            .as_ref()
+            .is_some_and(|r| r.entity_id == id)
+        {
+            return Some((
+                self.client_target_position(Target::Player)?,
+                self.target_eye_height(Target::Player),
+            ));
+        }
+        if let Some(target) = self.client_level_entity(id) {
+            return Some((
+                self.client_target_position(target)?,
+                self.target_eye_height(target),
+            ));
+        }
+        // A display keeps its own copy, still easing towards a teleport.
+        let at = self.client.text_displays.0.get(&id)?.position().to_array();
+        Some((at, 0.0))
+    }
+
+    /// Move a thrown potion or bottle for a fixture, as its client copy does between packets.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn move_remote_thrown_for_test(&mut self, id: u32, at: Vec3) -> bool {
+        crate::game::client_side::potions::move_remote_thrown(&mut self.common.potions, id, at)
+    }
+
+    /// Where the client's own copy of a hook or projectile is now, between packets.
+    fn look_at_live_copy(&self, id: i32) -> Option<[f64; 3]> {
+        let uid = id as u32;
+        if let Some(hook) = self.common.hook.as_ref().filter(|h| h.id == uid) {
+            let p = hook.position;
+            return Some([p.x, p.y, p.z]);
+        }
+        if let Some((_, _, _, p, _)) = self
+            .common
+            .potions
+            .thrown_tracked()
+            .find(|tracked| tracked.0 == uid)
+        {
+            return Some([p.x, p.y, p.z]);
+        }
+        if let Some((_, p, _)) = self.common.end.eyes_tracked().find(|eye| eye.0 == uid) {
+            return Some(p);
+        }
+        // The knot's packet carries its fence block; the client copy sits recentred on it.
+        if let Some(&fence) = self.client.remote_knots.get(&uid) {
+            let p = sunrise_sim::mobs::leash::knot_state(fence).position;
+            return Some([p.x, p.y, p.z]);
+        }
+        let p = self
+            .client
+            .remote_hooks
+            .iter()
+            .find(|hook| hook.id() == uid)?
+            .position;
+        Some([p.x, p.y, p.z])
     }
     pub(in crate::game) fn remote_start_attack_inner(&mut self) -> bool {
         if self.client.clicks.miss_time > 0 || self.hands_busy() {

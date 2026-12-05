@@ -1,3 +1,5 @@
+#[cfg(all(test, feature = "client"))]
+pub mod client_look_at_tests;
 #[cfg(any(test, feature = "test-support"))]
 pub mod gamemode_actions_tests;
 pub mod general;
