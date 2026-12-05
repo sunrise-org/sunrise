@@ -343,7 +343,26 @@ impl VanillaTerrain {
         saved_stem: Option<&serde_json::Value>,
         regions: Option<Arc<RegionLayout>>,
     ) -> crate::Result<Self> {
-        let data: Arc<GeneratorData> = shared_resource_data(resources, overrides)?;
+        Self::for_world_with_settings_with_behaviours(
+            resources, overrides, seed, preset, dimension, structures, saved_stem, regions, None,
+        )
+    }
+    /// [`Self::for_world_with_settings`] reusing already-loaded immutable
+    /// [`sunrise_world::level::BehaviourTables`] when the shared worldgen cache misses.
+    #[allow(clippy::too_many_arguments)]
+    pub fn for_world_with_settings_with_behaviours(
+        resources: TerrainResources<'_>,
+        overrides: &WorldgenOverrides,
+        seed: i64,
+        preset: &str,
+        dimension: &str,
+        structures: bool,
+        saved_stem: Option<&serde_json::Value>,
+        regions: Option<Arc<RegionLayout>>,
+        behaviours: Option<Arc<sunrise_world::level::BehaviourTables>>,
+    ) -> crate::Result<Self> {
+        let data: Arc<GeneratorData> =
+            shared_resource_data_with_behaviours(resources, overrides, behaviours)?;
         let generator = OverworldGenerator::for_world_with_settings(
             data, seed, preset, dimension, structures, saved_stem, regions,
         )?;
@@ -380,7 +399,26 @@ impl VanillaTerrain {
         dimension: &str,
         shape: Option<crate::chunk::LevelShape>,
     ) -> crate::Result<Self> {
-        let data: Arc<GeneratorData> = shared_resource_data(resources, overrides)?;
+        Self::for_flat_level_with_behaviours(
+            resources, overrides, seed, flat, structures, dimension, shape, None,
+        )
+    }
+
+    /// [`Self::for_flat_level`] reusing already-loaded immutable
+    /// [`sunrise_world::level::BehaviourTables`] when the shared worldgen cache misses.
+    #[allow(clippy::too_many_arguments)]
+    pub fn for_flat_level_with_behaviours(
+        resources: TerrainResources<'_>,
+        overrides: &WorldgenOverrides,
+        seed: i64,
+        flat: &sunrise_world::worldgen::generator::FlatSettings,
+        structures: bool,
+        dimension: &str,
+        shape: Option<crate::chunk::LevelShape>,
+        behaviours: Option<Arc<sunrise_world::level::BehaviourTables>>,
+    ) -> crate::Result<Self> {
+        let data: Arc<GeneratorData> =
+            shared_resource_data_with_behaviours(resources, overrides, behaviours)?;
         let generator = OverworldGenerator::flat(
             data,
             seed,
@@ -1090,9 +1128,26 @@ pub fn shared_resource_data(
     resources: TerrainResources<'_>,
     overrides: &WorldgenOverrides,
 ) -> crate::Result<Arc<GeneratorData>> {
+    shared_resource_data_with_behaviours(resources, overrides, None)
+}
+/// [`shared_resource_data`] reusing already-loaded immutable [`sunrise_world::level::BehaviourTables`]
+/// when the cache misses.
+pub fn shared_resource_data_with_behaviours(
+    resources: TerrainResources<'_>,
+    overrides: &WorldgenOverrides,
+    behaviours: Option<Arc<sunrise_world::level::BehaviourTables>>,
+) -> crate::Result<Arc<GeneratorData>> {
     match resources.data {
-        Some(source) => shared_data_from(resources.dir, overrides, resources.registry, source),
-        None => shared_data_with(resources.dir, overrides, resources.registry),
+        Some(source) => shared_data_from_with_behaviours(
+            resources.dir,
+            overrides,
+            resources.registry,
+            source,
+            behaviours,
+        ),
+        None => {
+            shared_data_with_behaviours(resources.dir, overrides, resources.registry, behaviours)
+        }
     }
 }
 /// Shared worldgen tables with lazy passive structure templates below world packs.
@@ -1102,9 +1157,20 @@ pub fn shared_data_from(
     registry: &'static BlockRegistry,
     source: &sunrise_assets::resource_source::ResourceSource,
 ) -> crate::Result<Arc<GeneratorData>> {
+    shared_data_from_with_behaviours(dir, overrides, registry, source, None)
+}
+/// [`shared_data_from`] reusing already-loaded immutable [`sunrise_world::level::BehaviourTables`]
+/// when the cache misses.
+pub fn shared_data_from_with_behaviours(
+    dir: &Path,
+    overrides: &WorldgenOverrides,
+    registry: &'static BlockRegistry,
+    source: &sunrise_assets::resource_source::ResourceSource,
+    behaviours: Option<Arc<sunrise_world::level::BehaviourTables>>,
+) -> crate::Result<Arc<GeneratorData>> {
     let mut resolved = overrides.clone();
     add_passive_structure_templates(&mut resolved, source);
-    shared_data_with(dir, &resolved, registry)
+    shared_data_with_behaviours(dir, &resolved, registry, behaviours)
 }
 
 /// Passive templates sit below selected packs; admission and generation use
@@ -1145,6 +1211,16 @@ pub fn shared_data_with(
     overrides: &WorldgenOverrides,
     registry: &'static BlockRegistry,
 ) -> crate::Result<Arc<GeneratorData>> {
+    shared_data_with_behaviours(dir, overrides, registry, None)
+}
+/// [`shared_data_with`] reusing already-loaded immutable [`sunrise_world::level::BehaviourTables`]
+/// on a cache miss so worldgen does not re-parse `block-behaviours.json`.
+pub fn shared_data_with_behaviours(
+    dir: &Path,
+    overrides: &WorldgenOverrides,
+    registry: &'static BlockRegistry,
+    behaviours: Option<Arc<sunrise_world::level::BehaviourTables>>,
+) -> crate::Result<Arc<GeneratorData>> {
     let mut cache = SHARED_DATA.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, _, data)) = cache.iter().find(|(path, o, data)| {
         path == dir && o == overrides && std::ptr::eq(data.registry(), registry)
@@ -1157,8 +1233,15 @@ pub fn shared_data_with(
     } else {
         biome_modifiers_over_packs(dir, overrides)?
     };
-    let data = GeneratorData::load_with(dir, registry, modified.as_ref().unwrap_or(overrides))?;
+    let reused_behaviours = behaviours.is_some();
+    let data = GeneratorData::load_with_behaviours(
+        dir,
+        registry,
+        modified.as_ref().unwrap_or(overrides),
+        behaviours,
+    )?;
     log::info!("Sunrise: worldgen data loaded in {:?}", started.elapsed());
+    log::debug!("Sunrise: worldgen data cache miss (shared_behaviours={reused_behaviours})");
     for warning in data.warnings() {
         log::warn!("Sunrise: data pack worldgen: {warning}");
     }

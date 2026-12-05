@@ -121,6 +121,7 @@ impl crate::game::ClientGame<'_> {
             &self.common.options.resources,
             &self.common.pack.data_changes,
             self.common.pack.assets.registry,
+            self.common.res.behaviours(),
         );
         if std::mem::take(&mut self.client.pending_pack_reload) {
             self.reload_packs();

@@ -4,7 +4,9 @@ use sunrise_core::identifier::Identifier;
 use sunrise_gameplay_common::game::condition_reload_state::WorldBiomeRegistry;
 use sunrise_gameplay_common::game::growth_features;
 use sunrise_level::{chunk_streamer::ChunkStreamer, sim_settings::SimSettings};
-use sunrise_sim::vanillagen::{TerrainResources, shared_biome_source_data, shared_resource_data};
+use sunrise_sim::vanillagen::{
+    TerrainResources, shared_biome_source_data, shared_resource_data_with_behaviours,
+};
 use sunrise_world::worldgen::{
     biome_source::{BiomeSourceError, ResolvedBiomeSource},
     generator::data::{BiomeSourceData, GeneratorData},
@@ -783,9 +785,11 @@ enum ModLevel {
 }
 
 /// Resolve a packed, saved, or runtime stem and return the registered generator's ID.
+#[allow(clippy::too_many_arguments)]
 fn mod_terrain(
     overrides: &sunrise_world::worldgen::overrides::WorldgenOverrides,
     terrain_resources: TerrainResources<'_>,
+    behaviours: Option<Arc<sunrise_world::level::BehaviourTables>>,
     generators: &ModChunkGenerators,
     dim: Dim,
     shape: sunrise_level::chunk::LevelShape,
@@ -816,8 +820,12 @@ fn mod_terrain(
             })
             .and_then(|stem| {
                 if generator.vanilla_stages().any() {
-                    let data = shared_resource_data(terrain_resources, overrides)
-                        .map_err(|e| e.to_string())?;
+                    let data = shared_resource_data_with_behaviours(
+                        terrain_resources,
+                        overrides,
+                        behaviours,
+                    )
+                    .map_err(|e| e.to_string())?;
                     Ok(stem.with_stage_data(data))
                 } else {
                     Ok(stem)
@@ -1032,7 +1040,7 @@ pub fn make_streaming(
         // `adjustGenerationSettings` decorates independently of generateStructures.
         let staged = FlatTerrain::uses_pipeline(&flat)
             .then(|| {
-                VanillaTerrain::for_flat_level(
+                VanillaTerrain::for_flat_level_with_behaviours(
                     terrain_resources,
                     overrides,
                     seed,
@@ -1040,6 +1048,7 @@ pub fn make_streaming(
                     automatic_structures,
                     dim.id(),
                     Some(shape),
+                    Some(res.behaviours().shared_tables()),
                 )
                 .map(|mut terrain| {
                     terrain.add_mod_signs(res.facts());
@@ -1110,6 +1119,7 @@ pub fn make_streaming(
     } else if let Some((level, id)) = mod_terrain(
         overrides,
         terrain_resources,
+        Some(res.behaviours().shared_tables()),
         sunrise_world::worldgen::mod_generators::mod_chunk_generators(),
         dim,
         shape,
@@ -1165,7 +1175,18 @@ pub fn make_streaming(
         let saved_stem = saved_stem.map(sunrise_game_data::scoreboard::tag_to_json);
         let regions = sunrise_sim::save::biome_regions::layout(world_root, dim.id())
             .map_err(|e| format!("Failed to read the world's biome regions: {e}"))?;
-        let mut inner = VanillaTerrain::for_world_with_settings(terrain_resources, overrides, seed, preset, dim.id(), structures, saved_stem.as_ref(), regions).map_err(|e| {
+        let mut inner = VanillaTerrain::for_world_with_settings_with_behaviours(
+            terrain_resources,
+            overrides,
+            seed,
+            preset,
+            dim.id(),
+            structures,
+            saved_stem.as_ref(),
+            regions,
+            Some(res.behaviours().shared_tables()),
+        )
+        .map_err(|e| {
                 if overrides.is_empty() {
                     format!("{e}\nPrepare the worldgen bundle with the launcher, or: sunrise-prepare --prepare")
                 } else {
@@ -2741,6 +2762,7 @@ mod tests {
             mod_terrain(
                 overrides,
                 resources,
+                None,
                 &generators,
                 dim,
                 sunrise_level::chunk::LevelShape::OVERWORLD,
@@ -2909,6 +2931,7 @@ mod tests {
         let Some(Ok((ModLevel::Terrain(terrain), generator))) = mod_terrain(
             &overrides,
             resources,
+            None,
             &generators,
             pocket,
             sunrise_level::chunk::LevelShape::OVERWORLD,
