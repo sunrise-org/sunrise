@@ -1,5 +1,6 @@
 use sunrise_core::{geometry::Direction, position::BlockPos};
 use sunrise_gameplay_common::game::api_values::block_state::block_listens;
+use sunrise_gameplay_common::game::native_hooks::base::GameHooks as _;
 use sunrise_world::registry::BlockStateId;
 
 #[cfg(feature = "client")]
@@ -47,6 +48,48 @@ impl crate::game::ClientGame<'_> {
                 cancel: &mut cancel,
             });
         });
+        Some(cancel)
+    }
+
+    /// Ask the block parts for a runner's crumb (`Entity.spawnSprintParticle`) before vanilla's
+    /// invisible-state test. `None` when no part is attached to `state`, or while a listener's own
+    /// `sprint_particles` call is drawing the crumb that asked it. `Some(true)` means a part
+    /// replaced or dropped vanilla's crumb.
+    pub(in crate::game) fn mod_add_running_effects(
+        &mut self,
+        state: BlockStateId,
+        pos: [i32; 3],
+        entity: Option<mod_api::EntityRef>,
+    ) -> Option<bool> {
+        if self.client.sprint_hook_active {
+            return None;
+        }
+        if !block_listens(mod_api::HookId::AddRunningEffects, state) {
+            return None;
+        }
+        let Some(entity) = entity else {
+            log::warn!(
+                "Sunrise: the sprint particle at {pos:?} has no entity handle, so add_running_effects was not asked"
+            );
+            return None;
+        };
+        let level = self.native_client_level()?;
+        let mut cancel = false;
+        struct InHook<'g, 'a>(&'g mut crate::game::ClientGame<'a>);
+        impl Drop for InHook<'_, '_> {
+            fn drop(&mut self) {
+                self.0.client.sprint_hook_active = false;
+            }
+        }
+        let in_hook = InHook(self);
+        in_hook.0.client.sprint_hook_active = true;
+        in_hook.0.native_add_running_effects(
+            level,
+            state,
+            BlockPos::new(pos[0], pos[1], pos[2]),
+            entity,
+            &mut cancel,
+        );
         Some(cancel)
     }
 
