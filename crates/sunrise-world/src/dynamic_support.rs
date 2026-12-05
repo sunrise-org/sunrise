@@ -29,6 +29,17 @@ pub trait DynamicSupportWorld {
     ) -> Result<Option<VoxelShape>, Self::Error> {
         Ok(None)
     }
+    /// Precomputed face and support facts of the collision shape published at `position`
+    /// for `state`'s block, if stored alongside the published shape. Worlds that only
+    /// implement [`Self::published_collision_shape`] return `Ok(None)` and callers fall
+    /// back to analysing the collision shape directly with full error propagation.
+    fn published_shape_facts(
+        &mut self,
+        _position: [i32; 3],
+        _state: BlockStateId,
+    ) -> Result<Option<crate::block_support::PublishedShapeFacts>, Self::Error> {
+        Ok(None)
+    }
 }
 #[derive(Debug)]
 pub enum DynamicSupportError<E> {
