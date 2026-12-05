@@ -1039,7 +1039,9 @@ pub struct ScreenView<'a> {
     /// `slots`. The title's own screens report theirs: `title`,
     /// `world_select`, `world_create`, `world_create_flat`, `world_edit`,
     /// `multiplayer`, `add_server`, `direct_connect`…, with no menu, no title
-    /// and no slots.
+    /// and no slots. A failed connection's `disconnected` screen opens
+    /// `confirm_link` for its Report to Server button; its No, Copy Link and
+    /// Escape return to `disconnected`.
     pub id: &'static str,
     /// The mod whose own screen this view represents when `id == "mod"`, or
     /// `None` for vanilla, title, and overlay screens.

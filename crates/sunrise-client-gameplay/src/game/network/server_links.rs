@@ -6,7 +6,7 @@
 //! DialogScreen.WarningScreen ("Note about custom screens").
 //! https://mcsrc.dev/2/26.3/net/minecraft/client/gui/screens/dialog/ServerLinksDialogScreen
 use super::{Screen, packs::open_uri};
-use sunrise_client::{clipboard::Clipboard, hud::HudBatch, ui};
+use sunrise_client::{clipboard::Clipboard, confirm_screen, hud::HudBatch, ui};
 use sunrise_game_data::{Result, text::Text};
 use sunrise_gameplay_common::game::untrusted_uri::valid_untrusted_uri;
 use sunrise_protocol::packets::configuration::{ServerLink, ServerLinkKind};
@@ -40,6 +40,14 @@ pub(in crate::game) struct LinksUi {
 
 /// `ClientCommonPacketListenerImpl.handleServerLinks`: keep only the links
 /// that validate, warning about the dropped ones.
+/// `ServerLinks.findKnownType(BUG_REPORT)`: the first of the server's links (already checked
+/// at the boundary, [`trusted`]) whose type is the known `bug_report` (id 0).
+pub(in crate::game) fn bug_report_link(links: &[ServerLink]) -> Option<&str> {
+    links
+        .iter()
+        .find(|l| matches!(l.kind, ServerLinkKind::Known(0)))
+        .map(|l| l.link.as_str())
+}
 pub(in crate::game::client_side) fn trusted(links: Vec<ServerLink>) -> Vec<ServerLink> {
     links
         .into_iter()
@@ -454,11 +462,11 @@ impl crate::game::ClientGame<'_> {
                 &url,
             )
         });
-        let layout = confirm_link_layout(atlas, (w, h), &url, trusted);
+        let layout = confirm_screen::link_layout(&atlas.font, (w, h), &url, trusted);
         for (line, x, y) in &layout.lines {
             batch.text_styled(atlas, line, *x, *y, u32::MAX, true);
         }
-        let labels = confirm_link_labels(self.client.links_ui.trusted);
+        let labels = confirm_screen::link_labels(self.client.links_ui.trusted);
         for (i, ((x, y), key)) in layout.buttons.iter().zip(labels).enumerate() {
             let hover = ui::hovered(self.client.cursor, *x, *y, 100.0, 20.0);
             sunrise_client::widgets::with_native_action(i as u64, || {
@@ -498,8 +506,8 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn confirm_link_click(&mut self) -> bool {
         let (w, h) = self.gui_size();
         let url = self.client.links_ui.confirm.clone().unwrap_or_default();
-        let layout = confirm_link_layout(
-            &self.client.gui.atlas,
+        let layout = confirm_screen::link_layout(
+            &self.client.gui.atlas.font,
             (w, h),
             &url,
             self.client.links_ui.trusted,
@@ -608,100 +616,11 @@ impl crate::game::ClientGame<'_> {
         Ok(false)
     }
 }
-
-/// A confirm screen's laid-out text (title, message, extra warning lines) and
-/// button corners; the whole column centred (ConfirmScreen.init).
-struct ConfirmLayout {
-    lines: Vec<(Text, f32, f32)>,
-    buttons: Vec<(f32, f32)>,
-}
-/// `ConfirmScreen.init`: title, message wrapped to `width - 50` (15 rows at
-/// most), the extra lines, then a button row `spacing` 4 with `paddingTop` 16.
-fn confirm_layout(
-    font: &sunrise_client::font::Font,
-    (w, h): (f32, f32),
-    title: &Text,
-    message: &Text,
-    extra: &[Text],
-    button_widths: &[f32],
-) -> ConfirmLayout {
-    let message: Vec<Text> = font
-        .split_lines(message, w - 50.0)
-        .into_iter()
-        .take(15)
-        .map(|(line, _)| line)
-        .collect();
-    // LinearLayout vertical spacing 8; the button row's children pad 16 on top.
-    let extra_h = 17.0 * extra.len() as f32;
-    let mh = 9.0 * message.len() as f32;
-    let total = 9.0 + 8.0 + mh + extra_h + 8.0 + 16.0 + 20.0;
-    let mut y = ((h - total) / 2.0).trunc();
-    let mut lines = Vec::new();
-    let mut push = |line: &Text, at: f32| {
-        let lw = font.width_text(line);
-        lines.push((line.clone(), ((w - lw) / 2.0).trunc(), at));
-    };
-    push(title, y);
-    y += 17.0;
-    for line in &message {
-        push(line, y);
-        y += 9.0;
-    }
-    for line in extra {
-        y += 8.0;
-        push(line, y);
-        y += 9.0;
-    }
-    let row_w: f32 = button_widths.iter().sum::<f32>() + 4.0 * (button_widths.len() - 1) as f32;
-    let by = y + 8.0 + 16.0;
-    let mut bx = ((w - row_w) / 2.0).trunc();
-    let buttons = button_widths
-        .iter()
-        .map(|bw| {
-            let p = (bx, by);
-            bx += bw + 4.0;
-            p
-        })
-        .collect();
-    ConfirmLayout { lines, buttons }
-}
-fn confirm_link_layout(
+fn dialog_warning_layout(
     atlas: &sunrise_client::hud::HudAtlas,
     size: (f32, f32),
-    url: &str,
-    trusted: bool,
-) -> ConfirmLayout {
-    // ConfirmLinkScreen: `chat.link.confirm` (`confirmTrusted` when trusted),
-    // the link as the message, and for an untrusted link `chat.link.warning`
-    // in its red (0xFFCCCC).
-    let warning = [Text::translate("chat.link.warning", &[]).with_color(0xFFCCCC)];
-    confirm_layout(
-        &atlas.font,
-        size,
-        &Text::translate(
-            if trusted {
-                "chat.link.confirmTrusted"
-            } else {
-                "chat.link.confirm"
-            },
-            &[],
-        ),
-        &Text::literal(url.to_owned()),
-        if trusted { &[] } else { &warning },
-        &[100.0; 3],
-    )
-}
-/// `ConfirmLinkScreen`'s yes, copy and no labels: Open in Browser and Cancel
-/// when trusted.
-fn confirm_link_labels(trusted: bool) -> [&'static str; 3] {
-    if trusted {
-        ["chat.link.open", "gui.copy_link_to_clipboard", "gui.cancel"]
-    } else {
-        ["gui.yes", "gui.copy_link_to_clipboard", "gui.no"]
-    }
-}
-fn dialog_warning_layout(atlas: &sunrise_client::hud::HudAtlas, size: (f32, f32)) -> ConfirmLayout {
-    confirm_layout(
+) -> confirm_screen::Layout {
+    confirm_screen::layout(
         &atlas.font,
         size,
         &Text::translate("menu.custom_screen_info.title", &[]),
@@ -720,13 +639,26 @@ mod tests {
     fn a_trusted_link_asks_with_open_in_browser_and_cancel() {
         // ConfirmLinkScreen: trusted swaps yes/no for chat.link.open / gui.cancel.
         assert_eq!(
-            confirm_link_labels(true),
+            confirm_screen::link_labels(true),
             ["chat.link.open", "gui.copy_link_to_clipboard", "gui.cancel"]
         );
         assert_eq!(
-            confirm_link_labels(false),
+            confirm_screen::link_labels(false),
             ["gui.yes", "gui.copy_link_to_clipboard", "gui.no"]
         );
+    }
+
+    #[test]
+    fn a_malformed_first_bug_report_link_leaves_the_later_valid_one() {
+        let link = |url: &str| ServerLink {
+            kind: ServerLinkKind::Known(0),
+            link: url.to_owned(),
+        };
+        let kept = trusted(vec![
+            link("https://bad.example/%zz"),
+            link("https://good.example/report"),
+        ]);
+        assert_eq!(bug_report_link(&kept), Some("https://good.example/report"));
     }
 
     #[test]
@@ -735,6 +667,7 @@ mod tests {
             "https://example.net/x",
             "http://example.net",
             "HTTPS://EXAMPLE.NET",
+            "https://example.net/a%20b?q=%7B",
         ] {
             assert!(valid_untrusted_uri(ok), "{ok}");
         }
@@ -744,6 +677,9 @@ mod tests {
             "file:///etc/passwd",
             "javascript:alert(1)",
             "https://exa mple.net",
+            "https://example.net/%zz",
+            "https://example.net/%4",
+            "https://example.net/<x>",
             "://example.net",
             "",
         ] {

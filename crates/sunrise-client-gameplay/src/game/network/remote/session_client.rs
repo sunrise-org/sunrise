@@ -1,6 +1,8 @@
 use super::level_format::{LevelEnvironments, LevelFormat, pack_environment, same_stacks};
 pub(in crate::game) use super::opening::RemoteOpening;
 use super::*;
+#[cfg(feature = "client")]
+use sunrise_client::multiplayer::{Back, DisconnectionDetails};
 use sunrise_level::environment::Environment;
 use sunrise_protocol::packets::configuration::Transfer;
 
@@ -13,11 +15,11 @@ impl crate::game::ClientGame<'_> {
     /// prompt state until that feedback has been processed.
     pub(in crate::game::client_side) fn close_server_session(
         &mut self,
-        reason: Option<Text>,
+        details: Option<DisconnectionDetails>,
         before_pack_cleanup: impl FnOnce(&mut crate::game::server_packs::ServerPackState),
     ) -> Result<()> {
         self.client_logging_out();
-        self.finish_leave_server_with(reason, before_pack_cleanup)
+        self.finish_leave_server_with(details, before_pack_cleanup)
     }
 
     /// Tear down the client's server session without firing `client_logging_out`:
@@ -26,21 +28,23 @@ impl crate::game::ClientGame<'_> {
     /// attempts that never reached `ClientCommonPacketListenerImpl` or
     /// `Minecraft.disconnect`.
     pub(in crate::game) fn finish_leave_server(&mut self, reason: Option<Text>) -> Result<()> {
-        self.finish_leave_server_with(reason, |_| {})
+        self.finish_leave_server_with(reason.map(DisconnectionDetails::new), |_| {})
     }
 
     fn finish_leave_server_with(
         &mut self,
-        reason: Option<Text>,
+        details: Option<DisconnectionDetails>,
         before_pack_cleanup: impl FnOnce(&mut crate::game::server_packs::ServerPackState),
     ) -> Result<()> {
+        // `createDisconnectScreen`'s parent and button text, read before the session's flags go.
+        let realm = self.client.realm_session;
         self.finish_perf();
         // The last world's camera goes with the session: frames without a level extract none.
         self.client.native_camera_frame = None;
         // The one boundary every network session passes when it closes here: the player leaving,
         // or this client ending it with a reason (a raw disconnect closed it already, with the
         // connection's or the server's).
-        match &reason {
+        match details.as_ref().map(|d| &d.reason) {
             None => self.connection_left(sunrise_hooks::connection::Left::Disconnected),
             Some(reason) => self.connection_ended(
                 &reason.plain(),
@@ -166,17 +170,25 @@ impl crate::game::ClientGame<'_> {
             self.capture(false);
             return Err(err);
         }
-        if had_integrated && reason.is_none() {
+        if had_integrated && details.is_none() {
             self.show_title(title);
             self.capture(false);
             return Ok(());
         }
-        title.mode = sunrise_client::title::Mode::Multiplayer(match reason {
-            Some(reason) => sunrise_client::multiplayer::Screen::Disconnected {
-                reason,
-                retry: None,
-                lines: std::cell::Cell::new(1),
-            },
+        // createDisconnectScreen: a world's own server has no ServerData, so Back goes to the
+        // title; a Realm goes back to Realms; DisconnectedScreen.init offers only the title to an
+        // account that may not play multiplayer.
+        let back = if !sunrise_client::title::account_allows_multiplayer() {
+            Back::NoMultiplayer
+        } else if realm {
+            Back::Realms
+        } else if had_integrated {
+            Back::Title
+        } else {
+            Back::List
+        };
+        title.mode = sunrise_client::title::Mode::Multiplayer(match details {
+            Some(details) => sunrise_client::multiplayer::Screen::disconnected(details, back),
             None => sunrise_client::multiplayer::Screen::list(&saves),
         });
         self.show_title(title);
@@ -732,14 +744,76 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         opening: RemoteOpening,
     ) -> Result<()> {
+        // handleTransfer reconnects with the same `ServerData`, so its type carries over.
+        let (lan, realm) = (self.client.lan_session, self.client.realm_session);
         self.connection_left(sunrise_hooks::connection::Left::Transferred);
         self.leave_server(None)?;
-        self.connection_starts(&opening.session.address, &opening.session.name, false);
-        self.install_remote_session(opening, false, false)
+        self.connection_starts(&opening.session.address, &opening.session.name, lan);
+        self.install_remote_session(opening, lan, realm)
+    }
+    /// `ClientCommonPacketListenerImpl.createDisconnectionInfo` (and `onPacketError`): a
+    /// configuration or play connection that failed with `fault` keeps its report and the
+    /// server's bug report link.
+    pub(in crate::game) fn disconnection_info(
+        &self,
+        reason: Text,
+        fault: &str,
+    ) -> DisconnectionDetails {
+        let categories = self
+            .client
+            .remote
+            .as_ref()
+            .map(|r| {
+                // fillListenerSpecificCrashDetails: `Server type` is the ServerData's (none for a
+                // world's own server), and a brand the server never sent is Java's null.
+                let server_type = if self.client.integrated.is_some() {
+                    "<none>"
+                } else if self.client.realm_session {
+                    "REALM"
+                } else if self.client.lan_session {
+                    "LAN"
+                } else {
+                    "OTHER"
+                };
+                let brand = if r.brand_received {
+                    r.brand.as_str()
+                } else {
+                    "~~NULL~~"
+                };
+                let mut connection = r.session.crash_details();
+                connection.push(("Server type".into(), server_type.into()));
+                connection.push(("Server brand".into(), brand.into()));
+                let mut categories = vec![("Connection".to_owned(), connection)];
+                if !r.custom_report_details.is_empty() {
+                    categories.push((
+                        "Custom Server Details".to_owned(),
+                        r.custom_report_details.clone(),
+                    ));
+                }
+                categories
+            })
+            .unwrap_or_default();
+        // Minecraft.gameDirectory, also with a separate player folder.
+        let game_dir = std::env::current_dir().ok();
+        disconnection_details(
+            game_dir.as_deref(),
+            reason,
+            fault,
+            categories,
+            self.server_links(),
+        )
     }
     /// Disconnect and return to the multiplayer screen (DisconnectedScreen).
     pub fn leave_server(&mut self, reason: Option<Text>) -> Result<()> {
-        if reason.is_none()
+        self.leave_server_with(reason.map(DisconnectionDetails::new))
+    }
+    /// [`Self::leave_server`] with the whole `DisconnectionDetails`: a failed connection's
+    /// report and the server's bug report link go to the Disconnected screen's buttons.
+    pub(in crate::game) fn leave_server_with(
+        &mut self,
+        details: Option<DisconnectionDetails>,
+    ) -> Result<()> {
+        if details.is_none()
             && self
                 .client
                 .integrated
@@ -748,7 +822,7 @@ impl crate::game::ClientGame<'_> {
         {
             return self.begin_closing_save(false);
         }
-        self.close_server_session(reason, |_| {})
+        self.close_server_session(details, |_| {})
     }
     pub(in crate::game::client_side) fn open_remote_session(
         &mut self,
@@ -961,6 +1035,7 @@ impl crate::game::ClientGame<'_> {
             display_address: Remote::display_address_for(&init.session.address),
             session: init.session,
             brand: init.brand,
+            brand_received: false,
             datapack_vanilla_values: None,
             particle_packet_random: sunrise_level::random_source::create(),
             recipe_viewer: Default::default(),
@@ -1133,6 +1208,7 @@ impl crate::game::ClientGame<'_> {
             backlog: VecDeque::new(),
             backlog_since: None,
             server_links: Vec::new(),
+            custom_report_details: Vec::new(),
             debug_query: Default::default(),
             synced_attributes: HashMap::new(),
         }
@@ -1170,3 +1246,132 @@ use sunrise_gameplay_common::game::entity_initialization_common::EntityInitializ
 use sunrise_gameplay_common::game::native_hooks::build_creative_mode_tab_contents::GameHooks as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+
+/// `createDisconnectionInfo`'s three parts: the reason, the report `storeDisconnectionReport`
+/// saves in `game_dir`'s `debug/`, and `findKnownType(BUG_REPORT)` of the server's links. A report
+/// that could not be saved leaves only its own button out.
+#[cfg(feature = "client")]
+fn disconnection_details(
+    game_dir: Option<&std::path::Path>,
+    reason: Text,
+    fault: &str,
+    categories: Vec<(String, Vec<(String, String)>)>,
+    links: &[sunrise_protocol::packets::configuration::ServerLink],
+) -> DisconnectionDetails {
+    let bug_report_link = crate::game::server_links::bug_report_link(links);
+    DisconnectionDetails {
+        reason,
+        report: game_dir
+            .and_then(|dir| store_disconnection_report(dir, fault, categories, bug_report_link)),
+        bug_report_link: bug_report_link.map(str::to_owned),
+    }
+}
+
+/// `ClientCommonPacketListenerImpl.storeDisconnectionReport`: a network protocol error report
+/// in `game_dir`'s `debug/`, naming the server's bug report link when it sent one.
+#[cfg(feature = "client")]
+fn store_disconnection_report(
+    game_dir: &std::path::Path,
+    fault: &str,
+    categories: Vec<(String, Vec<(String, String)>)>,
+    bug_report_link: Option<&str>,
+) -> Option<std::path::PathBuf> {
+    use sunrise_client::crash;
+    let report = crash::packet_error_report("client", fault.to_owned(), categories);
+    let file =
+        game_dir
+            .join("debug")
+            .join(crash::stamped_name("disconnect", &report.time, "client"));
+    let extra: Vec<String> = bug_report_link
+        .map(|link| format!("Server bug reporting link: {link}"))
+        .into_iter()
+        .collect();
+    match report.save_as(&file, &crash::NETWORK_PROTOCOL_ERROR, &extra) {
+        Ok(()) => Some(file),
+        Err(e) => {
+            log::warn!(
+                "could not save the disconnect report {}: {e}",
+                file.display()
+            );
+            None
+        }
+    }
+}
+
+#[cfg(all(test, feature = "client"))]
+mod disconnection_tests {
+    use super::*;
+    use sunrise_protocol::packets::configuration::{ServerLink, ServerLinkKind};
+
+    fn bug_link() -> Vec<ServerLink> {
+        vec![
+            ServerLink {
+                kind: ServerLinkKind::Known(1),
+                link: "https://example.net/community".into(),
+            },
+            ServerLink {
+                kind: ServerLinkKind::Known(0),
+                link: "https://example.net/bugs".into(),
+            },
+        ]
+    }
+
+    #[test]
+    fn a_failed_connection_saves_its_report_beside_the_bug_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let categories = vec![
+            (
+                "Connection".to_owned(),
+                vec![
+                    ("Protocol".to_owned(), "play".to_owned()),
+                    ("Server type".to_owned(), "REALM".to_owned()),
+                ],
+            ),
+            (
+                "Custom Server Details".to_owned(),
+                vec![("Shard".to_owned(), "eu-3".to_owned())],
+            ),
+        ];
+        let details = disconnection_details(
+            Some(dir.path()),
+            Text::literal("Internal Exception: reset"),
+            "reset",
+            categories,
+            &bug_link(),
+        );
+        let report = details.report.expect("the report is saved");
+        assert!(report.starts_with(dir.path().join("debug")));
+        let text = std::fs::read_to_string(&report).unwrap();
+        assert!(text.starts_with("---- Minecraft Network Protocol Error Report ----\n"));
+        assert!(text.contains("// Server bug reporting link: https://example.net/bugs\n"));
+        assert!(text.contains(
+            "-- Connection --\nDetails:\n\tProtocol: play\n\tServer type: REALM\n\n\
+             -- Custom Server Details --\nDetails:\n\tShard: eu-3\n"
+        ));
+        assert!(!text.contains("log lines"));
+        assert_eq!(
+            details.bug_report_link.as_deref(),
+            Some("https://example.net/bugs")
+        );
+    }
+
+    #[test]
+    fn a_report_that_cannot_be_saved_keeps_the_bug_link() {
+        // debug/ can't be made under a plain file: Open Report Directory goes, Report to Server stays.
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("not-a-dir");
+        std::fs::write(&file, b"").unwrap();
+        let details = disconnection_details(
+            Some(&file),
+            Text::literal("Internal Exception: reset"),
+            "reset",
+            Vec::new(),
+            &bug_link(),
+        );
+        assert_eq!(details.report, None);
+        assert_eq!(
+            details.bug_report_link.as_deref(),
+            Some("https://example.net/bugs")
+        );
+    }
+}

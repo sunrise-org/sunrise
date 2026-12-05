@@ -371,9 +371,14 @@ impl crate::game::ClientGame<'_> {
                 let reason = Text::translate("multiplayer.requiredTexturePrompt.disconnect", &[]);
                 // The requests still get local DECLINED feedback. The transport is already
                 // closed, so cleanup drops the replies without sending them.
-                return self.close_server_session(Some(reason), |state| {
-                    state.complete_prompt(prompt, None);
-                });
+                return self.close_server_session(
+                    Some(sunrise_client::multiplayer::DisconnectionDetails::new(
+                        reason,
+                    )),
+                    |state| {
+                        state.complete_prompt(prompt, None);
+                    },
+                );
             }
         }
         self.refresh_screen_widgets();

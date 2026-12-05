@@ -25,9 +25,9 @@ ClientChunkCache.Storage.refreshEmptySections	skip:java		empty-section bookkeepi
 ClientChunkCache.Storage.markSectionEmpty	skip:java		empty-section set update; see Storage.onSectionEmptinessChanged
 ClientChunkCache.Storage.markSectionNotEmpty	skip:java		empty-section set update; see Storage.onSectionEmptinessChanged
 ClientChunkCache.Storage.dumpChunks	skip:debug		writes a chunk list file for debugging
-ClientCommonPacketListenerImpl.onPacketError	missing		minor: Sunrise logs an undecodable packet and carries on (Event::DecodeError) instead of disconnecting with a report
-ClientCommonPacketListenerImpl.createDisconnectionInfo	skip:debug		builds the disconnect crash report and its file
-ClientCommonPacketListenerImpl.storeDisconnectionReport	skip:debug		writes the disconnect report file under debug/
+ClientCommonPacketListenerImpl.onPacketError	port	crates/sunrise-client-gameplay/src/game/network/remote/raw_ingress.rs::packet_error_notice	a packet handler's error ends the connection with disconnect.packetError and keeps the error for the report; gap: minor: the report has no Incoming Packet category
+ClientCommonPacketListenerImpl.createDisconnectionInfo	port	crates/sunrise-client-gameplay/src/game/network/remote/session_client.rs::Game::disconnection_info	a configuration or play connection that failed (a read, write or decode fault) gets the report and the bug report link; login failures, timeouts, closed streams, local refusals and the server's reasons get none
+ClientCommonPacketListenerImpl.storeDisconnectionReport	port	crates/sunrise-client-gameplay/src/game/network/remote/session_client.rs::store_disconnection_report	debug/disconnect-<time>-client.txt as a network protocol error report with the Connection and Custom Server Details categories
 ClientCommonPacketListenerImpl.shouldHandleMessage	inline	crates/sunrise-client/src/net.rs::receive_play	minor: receive_play returns at Transfer, so nothing else is read after a transfer starts
 ClientCommonPacketListenerImpl.handleKeepAlive	port	crates/sunrise-client/src/net.rs::receive_play	gap: minor: the keep-alive reply is sent at once; vanilla defers it while the game is frozen at poll events
 ClientCommonPacketListenerImpl.handleCustomPayload	port	crates/sunrise-client/src/net.rs::receive_brand	gap: minor: reads the brand only; other custom payloads go to the game and are ignored
@@ -36,13 +36,13 @@ ClientCommonPacketListenerImpl.handleResourcePackPop	port	crates/sunrise-client-
 ClientCommonPacketListenerImpl.handlePostEffects	inline	crates/sunrise-client-gameplay/src/game/network/remote/mod_client.rs::Game::apply_packet
 ClientCommonPacketListenerImpl.preparePackPrompt	port	crates/sunrise-client-gameplay/src/game/world/server_packs.rs::PackPrompt::texts	builds the server prompt line from the header and the server's prompt
 ClientCommonPacketListenerImpl.handleStoreCookie	port	crates/sunrise-client/src/net.rs::receive_play	stores the cookie for a later transfer or cookie request
-ClientCommonPacketListenerImpl.handleCustomReportDetails	skip:debug		extra lines for crash reports only
+ClientCommonPacketListenerImpl.handleCustomReportDetails	port	crates/sunrise-client-gameplay/src/game/network/remote/raw_ingress_client.rs::Game::handle_remote_event	keeps the server's entries (Remote::custom_report_details) for the disconnect report
 ClientCommonPacketListenerImpl.showDialog	port	crates/sunrise-client-gameplay/src/game/interface/dialogs.rs::Game::show_play_dialog	shows a direct or registry dialog
 ClientCommonPacketListenerImpl.clearDialog	port	crates/sunrise-client-gameplay/src/game/interface/dialogs.rs::Game::clear_dialog	closes the dialog screen
 ClientCommonPacketListenerImpl.sendDeferredPackets	missing		minor: no deferred-packet queue; keep-alive and other packets are sent at once
 ClientCommonPacketListenerImpl.onDisconnect	port	crates/sunrise-client-gameplay/src/game/network/remote/session_client.rs::Game::leave_server	shows the disconnect reason on the multiplayer screen; no telemetry
-ClientCommonPacketListenerImpl.fillListenerSpecificCrashDetails	skip:debug		crash report details only
-ClientCommonPacketListenerImpl.createDisconnectScreen	port	crates/sunrise-client-gameplay/src/game/network/remote/session_client.rs::Game::leave_server	disconnected view with the reason (Screen::Disconnected)
+ClientCommonPacketListenerImpl.fillListenerSpecificCrashDetails	port	crates/sunrise-client-gameplay/src/game/network/remote/session_client.rs::Game::disconnection_info	Is Local, Server type, Server brand and the Custom Server Details category, for the disconnect report
+ClientCommonPacketListenerImpl.createDisconnectScreen	port	crates/sunrise-client-gameplay/src/game/network/remote/session_client.rs::Game::finish_leave_server_with	the Disconnected screen with the details; Back goes to the server list, the title (no ServerData) or Realms, labelled as vanilla's
 ClientCommonPacketListenerImpl.sendWhen	missing		minor: no deferred sends; packets go out at once (see handleKeepAlive)
 ClientCommonPacketListenerImpl.addOrUpdatePackPrompt	port	crates/sunrise-client-gameplay/src/game/world/server_packs.rs::Game::handle_pack_push	one prompt holds every pack pushed before it is answered
 ClientCommonPacketListenerImpl.PackConfirmScreen.<init>	port	crates/sunrise-client-gameplay/src/game/world/server_packs.rs::Game::handle_pack_push	creates the prompt with its pending requests
