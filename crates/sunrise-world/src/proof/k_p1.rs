@@ -36,6 +36,9 @@ impl LootRegistries for ProofRegistries {
     fn item_id(&self, _row: ItemRow) -> Option<&Identifier> {
         None
     }
+    fn id_of(&self, _registry: RowRegistry, _row: u32) -> Option<&Identifier> {
+        None
+    }
 }
 
 pub struct ProofItems {
@@ -203,17 +206,26 @@ impl crate::loot::access::LootBlockDefinition for ProofBlockDef {
 
 pub struct ProofReads {
     pub clocks: ClockValues,
+    level_id: Identifier,
     block_def: ProofBlockDef,
 }
 impl ProofReads {
     pub fn new(clocks: ClockValues) -> Self {
         Self {
             clocks,
+            level_id: Identifier::parse("minecraft:overworld").expect("valid overworld id"),
             block_def: ProofBlockDef(Identifier::parse("minecraft:stone").expect("valid stone id")),
         }
     }
 }
 impl LootLevelReads for ProofReads {
+    fn level(&self) -> crate::loot::access::LevelFacts<'_> {
+        crate::loot::access::LevelFacts {
+            id: &self.level_id,
+            game_time: 0,
+            day_time: 0,
+        }
+    }
     fn clocks(&self) -> &ClockValues {
         &self.clocks
     }
@@ -397,6 +409,7 @@ pub fn run_on(
         set: ParamSet::default(),
         origin: None,
         this: None,
+        interacting: None,
         attacker: None,
         direct_attacker: None,
         last_damage_player: None,

@@ -257,6 +257,17 @@ impl Hub {
         if g.viewed.views.len() >= usize::from(g.sender.viewed_levels.max_levels) {
             return false;
         }
+        // I-CLK.7: the same validated rows as `send_level_info`, never an empty clock list for a level that requires clocks.
+        let time = self.level_clock_rows(dimension).map(|rows| {
+            let mut time = Vec::new();
+            play::encode_set_time(&mut time, ctx.game_time, rows);
+            time
+        });
+        if time.is_none() {
+            log::error!(
+                "a viewer is sent no time for {dimension}: its clock state is not published"
+            );
+        }
         let name = |g: &mut super::super::guest::Guest| {
             let answer = g.sender.viewed_levels;
             g.viewed.name_new(dimension, answer)
@@ -266,9 +277,9 @@ impl Hub {
         };
         let spawn = self.spawn_info(ctx.level, i, 0, ctx.sea_level, players);
         let mut runs = Runs::new(level);
-        let mut time = Vec::new();
-        play::encode_set_time(&mut time, ctx.game_time, self.clock_rows());
-        runs.push(&time);
+        if let Some(time) = &time {
+            runs.push(time);
+        }
         let state = weather::state(ctx.world, dimension);
         weather::send_updates(None, state, |packet| {
             runs.push(&packet.encode());

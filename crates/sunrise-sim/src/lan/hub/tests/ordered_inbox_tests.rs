@@ -22,6 +22,7 @@ fn provider_credit_survives_poll_inbox_and_derived_action_segment() {
     let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     with_input_context_in(level, |ctx| {
         drop(hub.poll(ctx, &mut slab));
+        hub.begin_ingress();
         assert_eq!(provider.stats().queued_items, 0);
         assert_eq!(provider.stats().reserved_bytes, reserved);
         let events = hub.drain_packets(ctx, &mut slab);
@@ -67,6 +68,7 @@ fn derived_action_replies_wait_for_the_next_frozen_receiving_turn() {
     let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     with_input_context_in(level, |ctx| {
         drop(hub.poll(ctx, &mut slab));
+        hub.begin_ingress();
         let events = hub.drain_packets(ctx, &mut slab);
         for event in events {
             if matches!(event, HostEvent::Packet(_, _)) {
@@ -78,6 +80,7 @@ fn derived_action_replies_wait_for_the_next_frozen_receiving_turn() {
         drop(hub.drain_packets(ctx, &mut slab)); // No new receiving turn, no feedback drain.
         assert_eq!(provider.stats().queued_items, 1);
         drop(hub.poll(ctx, &mut slab));
+        hub.begin_ingress();
         drop(hub.drain_packets(ctx, &mut slab));
         assert_eq!(provider.stats().reserved_bytes, 0);
     });
@@ -132,6 +135,7 @@ fn raw_boundary_orders_earlier_actions_callback_effect_and_later_movement() {
         let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
+            hub.begin_ingress();
             let tick = hub.ticks;
             let events = hub.drain_packets(ctx, &mut slab);
             assert!(hub.packets_paused());
@@ -174,6 +178,7 @@ fn raw_boundary_orders_earlier_actions_callback_effect_and_later_movement() {
             assert_eq!(hub.ticks, tick, "resume must not poll or run maintenance");
             assert_eq!(provider.stats().queued_items, 1);
             drop(hub.poll(ctx, &mut slab));
+            hub.begin_ingress();
             drop(hub.drain_packets(ctx, &mut slab));
             assert_eq!(view_of(&hub, &slab, 0).yaw, 99.0);
             assert_eq!(provider.stats().reserved_bytes, 0);
@@ -195,6 +200,7 @@ fn raw_resume_initializes_guest_and_ticks_floating_only_once() {
         let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
+            hub.begin_ingress();
             for expected_paused in [true, true, false] {
                 drop(hub.drain_packets(ctx, &mut slab));
                 assert_eq!(hub.packets_paused(), expected_paused);
@@ -223,6 +229,7 @@ fn frozen_movement_does_not_discard_registered_raw_or_consume_later_movement() {
         with_input_context_in(level, |ctx| {
             let before = view_of(&hub, &slab, 0).yaw;
             drop(hub.poll(ctx, &mut slab));
+            hub.begin_ingress();
             let events = hub.drain_packets(ctx, &mut slab);
             assert!(events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
             assert_eq!(view_of(&hub, &slab, 0).yaw, before);
@@ -249,6 +256,7 @@ fn cancelled_epoch_and_left_physical_connection_never_yield_raw_callbacks() {
         let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
+            hub.begin_ingress();
             let events = hub.drain_packets(ctx, &mut slab);
             assert!(!events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
             drop(events);
@@ -269,6 +277,7 @@ fn cancelled_epoch_and_left_physical_connection_never_yield_raw_callbacks() {
             assert!(!events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
             drop(events);
             assert_eq!(provider.stats().reserved_bytes, 0);
+            hub.begin_ingress();
             drop(hub.drain_packets(ctx, &mut slab));
             assert!(!hub.packets_paused());
         });
@@ -289,6 +298,7 @@ fn large_private_raw_and_thousands_of_tiny_records_use_byte_credit_not_wire_caps
         let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
+            hub.begin_ingress();
             assert_eq!(provider.stats().reserved_bytes, reserved);
             assert_eq!(hub.guests[0].inbox.len(), 2001);
             let first = hub.drain_packets(ctx, &mut slab);
@@ -338,6 +348,7 @@ fn raw_disconnect_rejects_later_input_before_left_notification_is_polled() {
         let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
         with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
+            hub.begin_ingress();
             let first = hub.drain_packets(ctx, &mut slab);
             assert!(hub.packets_paused());
             assert_eq!(view_of(&hub, &slab, 0).yaw, 10.0);
@@ -400,6 +411,7 @@ fn raw_never_overtakes_deferred_movement_and_cannot_reset_its_next_tick_deferral
             let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
             with_input_context_in(level, |ctx| {
                 drop(hub.poll(ctx, &mut slab));
+                hub.begin_ingress();
                 let first = hub.drain_packets(ctx, &mut slab);
                 assert_eq!(
                     view_of(&hub, &slab, 0).yaw,
@@ -430,6 +442,7 @@ fn raw_never_overtakes_deferred_movement_and_cannot_reset_its_next_tick_deferral
                 assert!(!hub.guests[0].inbox.is_empty());
                 // Only the next receiving/tick turn may apply the deferred move.
                 drop(hub.poll(ctx, &mut slab));
+                hub.begin_ingress();
                 let second = hub.drain_packets(ctx, &mut slab);
                 assert_eq!(view_of(&hub, &slab, 0).yaw, 10.0);
                 assert_eq!(

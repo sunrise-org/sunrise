@@ -1224,21 +1224,25 @@ mod tests {
                     .world
                     .block_entities
                     .insert(key, BlockEntity::Chest(vec![None; 27]));
-                lp.common.lv.world.block_log = Some(Vec::new());
+                lp.common.lv.world.open_block_log();
                 let holder = game.block_entity(lp, level, pos).unwrap();
                 let (lease, entity) = lp.common.lv.world.block_entities.take(&key).unwrap();
                 assert!(game.block_entity(lp, level, pos).is_none());
                 assert_eq!(holder.sync(&mut game.at(lp)), Ok(()));
                 assert_eq!(lp.common.lv.world.block_log.as_deref(), Some(&[key][..]));
+                assert!(
+                    !lp.common.lv.world.pending_blocks.is_empty(),
+                    "a notification with no block write is pending for its holder"
+                );
                 assert!(lp.common.lv.world.block_entities.put(lease, entity));
-                lp.common.lv.world.block_log = Some(Vec::new());
+                lp.common.lv.world.open_block_log();
 
                 (lp.common.lv.dim() != Dim::Nether
                     && !game.common.options.execution_role.is_client())
                 .then_some(lp.common.lv.dim())
                 .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                 .expect("entered Nether");
-                lp.common.lv.world.block_log = Some(Vec::new());
+                lp.common.lv.world.open_block_log();
                 assert_eq!(holder.sync(&mut game.at(lp)), Ok(()));
                 assert_eq!(lp.common.lv.dim(), Dim::Nether);
                 assert!(lp.common.lv.world.block_log.as_ref().unwrap().is_empty());

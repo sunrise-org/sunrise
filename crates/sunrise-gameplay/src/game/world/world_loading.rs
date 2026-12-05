@@ -952,11 +952,8 @@ pub fn make_streaming(
     let world = world.as_path();
     let generator = level.generator.as_ref().map(|g| g.settings());
     let saved_stem = generator.and_then(|s| s.get("dimensions")?.get(dim.id()));
-    let mut save = SaveDir::new(
-        sunrise_sim::save::dimension_dir(world, dim.id()),
-        shape,
-        Some(res.shared_items()),
-    );
+    let key = sunrise_core::LevelKey::parse(dim.id()).map_err(|e| format!("{}: {e}", dim.id()))?;
+    let mut save = SaveDir::new_bound(&root.level_storage(key)?, shape, Some(res.shared_items()));
     save.mark_server_owned();
     save.set_save_reporting(world.to_path_buf(), dim.id(), save_reporter, chunk_reports);
     let save = Arc::new(save);

@@ -1435,6 +1435,34 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_description_event_payload_is_decoded_by_its_action() {
+        let refused = |key: &str, event: serde_json::Value| {
+            let meta = serde_json::json!({"pack": {"description": {"text": "x", key: event}}});
+            pack_description(&meta).is_none()
+        };
+        assert!(refused(
+            "click_event",
+            serde_json::json!({"action": "change_page", "page": 0})
+        ));
+        assert!(refused(
+            "click_event",
+            serde_json::json!({"action": "open_url", "url": "ftp://example.com"})
+        ));
+        assert!(refused(
+            "hover_event",
+            serde_json::json!({"action": "show_text", "value": {"type": "bogus"}})
+        ));
+        assert!(!refused(
+            "click_event",
+            serde_json::json!({"action": "change_page", "page": 1})
+        ));
+        assert!(!refused(
+            "click_event",
+            serde_json::json!({"action": "open_url", "url": "https://example.com"})
+        ));
+    }
+
     /// `FolderRepositorySource.discoverPacks` + `PackDetector.detectPackResources`:
     /// an entry that is a link, or holds one, is not a pack the game lists.
     #[cfg(unix)]

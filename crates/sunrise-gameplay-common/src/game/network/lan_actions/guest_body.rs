@@ -9,7 +9,7 @@ use sunrise_sim::{
 /// Installs the first body; its Bodyless values stay pending until the next turn entry settles them.
 pub fn initialize(
     resources: &MotionResources,
-    guest: &Guest,
+    _guest: &Guest,
     body: &mut BodyParts<'_>,
     progress: ProgressPartsRef<'_>,
     mode: ModePartsRef<'_>,
@@ -17,7 +17,13 @@ pub fn initialize(
     let [x, y, z] = body.body.view().position();
     let p = Vec3::new(x, y, z);
     let yaw = *body.yaw;
-    let mut motion = PlayerMotion::new(resources, p);
+    // The stream its saved data's load already drew from, else the one fresh seed this body takes.
+    let random = body
+        .carry
+        .loaded_random
+        .take()
+        .unwrap_or_else(sunrise_level::random_source::fresh_entity_random);
+    let mut motion = PlayerMotion::new_with_random(resources, p, random);
     motion.body_yaw = body.carry.carried_body_yaw.take().unwrap_or_else(|| {
         // Entity.load initializes the joining player's body yaw from its saved view.
         if progress.data.persistent.is_some() {
@@ -32,13 +38,8 @@ pub fn initialize(
     if let Some(tick_count) = body.carry.carried_tick_count.take() {
         motion.health.tick_count = tick_count;
     }
-    let entity_id = guest.entity_id as u32;
     motion.health.accepted_hit = body.carry.carried_hit.take();
     motion.health.last_hurt_mob = body.carry.carried_last_hurt_mob.take();
-    // The stream its saved data's load already drew from, or a fresh one.
-    motion.random = body.carry.loaded_random.take().unwrap_or_else(|| {
-        sunrise_core::random::EntityRandom::own(sunrise_sim::mobs::entity_random(entity_id, p))
-    });
     // The first body after joining burns, breathes and falls on as saved.
     if let Some(saved) = body.carry.loaded_body.take() {
         saved.apply(&mut motion);

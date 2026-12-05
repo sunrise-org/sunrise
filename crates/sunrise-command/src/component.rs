@@ -187,9 +187,140 @@ fn argb_color(t: &Tag) -> R {
         }
     })
 }
-/// A KeyDispatch over an action enum (`Unknown element name:`), with
-/// required fields per action.
-fn action_event(t: &Tag, actions: &[(&str, &[&str])]) -> R {
+/// An action's payload codec over the event compound (`t` is the whole event, for error text).
+type Payload = fn(&Compound, &Tag) -> R;
+/// A required field of an event payload.
+fn required<'t>(map: &'t Compound, t: &Tag, key: &str) -> Result<&'t Tag, E> {
+    get(map, key).ok_or_else(|| E {
+        msg: no_key(key, t),
+        partial: true,
+    })
+}
+fn within(result: Result<(), String>) -> R {
+    result.or_else(partial)
+}
+/// ExtraCodecs.CHAT_STRING.
+fn chat_string(t: &Tag) -> R {
+    let Some(s) = string_of(t) else {
+        return partial("Not a string");
+    };
+    match s
+        .chars()
+        .find(|&c| !sunrise_game_data::text::is_allowed_chat_character(c))
+    {
+        Some(c) => partial(format!("Disallowed chat character: '{c}'")),
+        None => Ok(()),
+    }
+}
+/// Codec.INT validated to `min..=max` (`message` is vanilla's range error).
+fn int_in(t: &Tag, min: i32, max: i32, message: impl FnOnce(i32) -> String) -> R {
+    let Some(n) = sunrise_core::nbt::numeric_int(t) else {
+        return partial("Not a number");
+    };
+    if (min..=max).contains(&n) {
+        Ok(())
+    } else {
+        partial(message(n))
+    }
+}
+/// ExtraCodecs.UNTRUSTED_URI: a `java.net.URI` whose scheme is http or https.
+fn untrusted_uri(t: &Tag) -> R {
+    let Some(s) = string_of(t) else {
+        return partial("Not a string");
+    };
+    let uri = sunrise_core::java_uri::parse(&s).map_err(|e| E {
+        msg: e.to_string(),
+        partial: true,
+    })?;
+    match uri.scheme().map(str::to_ascii_lowercase).as_deref() {
+        None => partial(format!("Missing protocol in URI: {s}")),
+        Some("http" | "https") => Ok(()),
+        Some(_) => partial(format!("Unsupported protocol in URI: {s}")),
+    }
+}
+/// Item.CODEC: an identifier other than `minecraft:air`.
+fn item_id(t: &Tag) -> R {
+    within(identifier(t))?;
+    match string_of(t).as_deref() {
+        Some("air" | "minecraft:air" | ":air") => partial("Item must not be minecraft:air"),
+        _ => Ok(()),
+    }
+}
+/// UUIDUtil.LENIENT_CODEC: four ints (as an int array or a list), or `UUID.fromString` text.
+fn uuid(t: &Tag) -> R {
+    let four = |n: usize| {
+        if n == 4 {
+            Ok(())
+        } else {
+            partial("Input is not a list of 4 ints")
+        }
+    };
+    match t {
+        Tag::IntArray(ints) => four(ints.len()),
+        Tag::List(items) if items.iter().all(super::codec::is_number) => four(items.len()),
+        Tag::String(s) => {
+            let s = s.to_string_lossy();
+            match sunrise_core::text::parse_java_uuid(&s) {
+                Some(_) => Ok(()),
+                None => partial(format!("Invalid UUID {s}")),
+            }
+        }
+        _ => partial("Not a string"),
+    }
+}
+fn open_url(map: &Compound, t: &Tag) -> R {
+    untrusted_uri(required(map, t, "url")?)
+}
+fn open_file(map: &Compound, t: &Tag) -> R {
+    string(required(map, t, "path")?).or_else(|e| partial(e.msg))
+}
+fn command(map: &Compound, t: &Tag) -> R {
+    chat_string(required(map, t, "command")?)
+}
+fn show_dialog(map: &Compound, t: &Tag) -> R {
+    match required(map, t, "dialog")? {
+        Tag::Compound(_) => Ok(()),
+        d => within(identifier(d)),
+    }
+}
+fn change_page(map: &Compound, t: &Tag) -> R {
+    int_in(required(map, t, "page")?, 1, i32::MAX, |n| {
+        format!("Value must be positive: {n}")
+    })
+}
+fn copy_to_clipboard(map: &Compound, t: &Tag) -> R {
+    string(required(map, t, "value")?).or_else(|e| partial(e.msg))
+}
+fn custom(map: &Compound, t: &Tag) -> R {
+    within(identifier(required(map, t, "id")?))
+}
+fn show_text(map: &Compound, t: &Tag) -> R {
+    component(required(map, t, "value")?).or_else(|e| partial(e.msg))
+}
+fn show_item(map: &Compound, t: &Tag) -> R {
+    item_id(required(map, t, "id")?)?;
+    if let Some(count) = get(map, "count") {
+        int_in(count, 1, 99, |n| {
+            format!("Value must be within range [1;99]: {n}")
+        })?;
+    }
+    if let Some(components) = get(map, "components")
+        && !matches!(components, Tag::Compound(_))
+    {
+        return partial(not_map(components));
+    }
+    within(sunrise_world::item_defaults::validate_stack_tag(t))
+}
+fn show_entity(map: &Compound, t: &Tag) -> R {
+    within(identifier(required(map, t, "id")?))?;
+    uuid(required(map, t, "uuid")?)?;
+    match get(map, "name") {
+        Some(name) => component(name).or_else(|e| partial(e.msg)),
+        None => Ok(()),
+    }
+}
+/// A KeyDispatch over an action enum (`Unknown element name:`) that decodes the action's own payload.
+fn action_event(t: &Tag, actions: &[(&str, Payload)]) -> R {
     let Tag::Compound(map) = t else {
         return partial(not_map(t));
     };
@@ -199,30 +330,25 @@ fn action_event(t: &Tag, actions: &[(&str, &[&str])]) -> R {
     let Some(name) = string_of(action) else {
         return partial("Not a string");
     };
-    let Some((_, fields)) = actions.iter().find(|(a, _)| *a == name) else {
+    let Some((_, payload)) = actions.iter().find(|(a, _)| *a == name) else {
         return partial(format!("Unknown element name:{name}"));
     };
-    for f in *fields {
-        if get(map, f).is_none() {
-            return partial(no_key(f, t));
-        }
-    }
-    Ok(())
+    payload(map, t)
 }
-const CLICK_ACTIONS: &[(&str, &[&str])] = &[
-    ("open_url", &["url"]),
-    ("open_file", &["path"]),
-    ("run_command", &["command"]),
-    ("suggest_command", &["command"]),
-    ("show_dialog", &["dialog"]),
-    ("change_page", &["page"]),
-    ("copy_to_clipboard", &["value"]),
-    ("custom", &["id"]),
+const CLICK_ACTIONS: &[(&str, Payload)] = &[
+    ("open_url", open_url),
+    ("open_file", open_file),
+    ("run_command", command),
+    ("suggest_command", command),
+    ("show_dialog", show_dialog),
+    ("change_page", change_page),
+    ("copy_to_clipboard", copy_to_clipboard),
+    ("custom", custom),
 ];
-const HOVER_ACTIONS: &[(&str, &[&str])] = &[
-    ("show_text", &["value"]),
-    ("show_item", &["id"]),
-    ("show_entity", &["id", "uuid"]),
+const HOVER_ACTIONS: &[(&str, Payload)] = &[
+    ("show_text", show_text),
+    ("show_item", show_item),
+    ("show_entity", show_entity),
 ];
 /// The `click_event` and `hover_event` fields of a style: the one validator for SNBT, JSON and pack text.
 fn style_events(map: &Compound) -> R {
@@ -425,5 +551,44 @@ mod tests {
             style("{click_event:{action:copy_to_clipboard,value:\"x\"}}"),
             Ok(())
         );
+    }
+
+    #[test]
+    fn event_payloads_are_decoded_by_their_action() {
+        let accepted = [
+            "{click_event:{action:change_page,page:2}}",
+            "{click_event:{action:open_url,url:\"https://example.com/a\"}}",
+            "{click_event:{action:run_command,command:\"/say hi\"}}",
+            "{click_event:{action:custom,id:\"a:b\"}}",
+            "{hover_event:{action:show_text,value:\"tip\"}}",
+            "{hover_event:{action:show_item,id:\"minecraft:stone\",count:3}}",
+            "{hover_event:{action:show_entity,id:\"minecraft:pig\",uuid:[I;1,2,3,4],name:\"n\"}}",
+            "{hover_event:{action:show_entity,id:\"pig\",uuid:\"00000000-0000-0001-0000-000000000002\"}}",
+        ];
+        for snbt in accepted {
+            assert_eq!(style(snbt), Ok(()), "{snbt}");
+        }
+        let refused = [
+            "{click_event:{action:change_page,page:0}}",
+            "{click_event:{action:change_page,page:-3}}",
+            "{click_event:{action:change_page,page:\"1\"}}",
+            "{click_event:{action:open_url,url:\"ftp://example.com\"}}",
+            "{click_event:{action:open_url,url:\"example.com\"}}",
+            "{click_event:{action:open_url,url:5}}",
+            "{click_event:{action:run_command,command:\"§k\"}}",
+            "{click_event:{action:suggest_command,command:7}}",
+            "{click_event:{action:copy_to_clipboard,value:7}}",
+            "{click_event:{action:custom,id:\"Bad Id\"}}",
+            "{hover_event:{action:show_text,value:{type:\"bogus\"}}}",
+            "{hover_event:{action:show_item,id:\"minecraft:air\"}}",
+            "{hover_event:{action:show_item,id:\"minecraft:stone\",count:0}}",
+            "{hover_event:{action:show_item,id:\"minecraft:stone\",components:1}}",
+            "{hover_event:{action:show_entity,id:\"minecraft:pig\",uuid:[I;1,2,3]}}",
+            "{hover_event:{action:show_entity,id:\"minecraft:pig\",uuid:\"nope\"}}",
+            "{hover_event:{action:show_entity,id:\"minecraft:pig\",uuid:[I;1,2,3,4],name:{type:\"bogus\"}}}",
+        ];
+        for snbt in refused {
+            assert!(style(snbt).is_err(), "{snbt}");
+        }
     }
 }

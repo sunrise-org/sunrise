@@ -413,13 +413,13 @@ impl crate::game::ServerGame<'_> {
                 .players
                 .record_and_attachments(g.player)
                 .expect("an arriving guest's record is at rest");
-            let written = sunrise_sim::lan::playerdata::save_now_with_context(
+            let written = sunrise_sim::lan::playerdata::save_now_checked_with_context(
+                &root,
                 &g,
                 record.view(),
                 record.body_view(),
                 record.progress_view(attachments),
                 record.mode_view(),
-                world_dir,
                 self.common.res.items(),
                 encode_context.as_ref(),
             )

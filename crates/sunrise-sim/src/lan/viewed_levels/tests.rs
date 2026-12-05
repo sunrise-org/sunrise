@@ -311,7 +311,9 @@ fn a_nether_area_is_sent_wrapped_in_a_plain_batch() {
     assert!(g.sent_chunks.is_empty(), "its own level's chunks are apart");
     assert_eq!(g.unacknowledged, 1);
     // A change in a sent column reaches it wrapped; one in a column not sent does not.
-    world.block_log = Some(vec![(3, 64, 3), (40, 64, 40)]);
+    world.open_block_log();
+    world.log_block_change((3, 64, 3));
+    world.log_block_change((40, 64, 40));
     hub.guests.update(0, |g| g.batch_quota = 0.0);
     run_level(&mut hub, level, &mut world);
     let updates: Vec<_> = got(&rx[0])
@@ -1814,7 +1816,8 @@ fn an_own_level_area_past_the_view_reaches_a_revision_5_client() {
             .any(|g| matches!(g, OwnGot::Forget((x, _)) if *x >= 299))
     );
 
-    world.block_log = Some(vec![(300 * 16 + 3, 64, 3)]);
+    world.open_block_log();
+    world.log_block_change((300 * 16 + 3, 64, 3));
     hub.ticks = 12;
     run_level(&mut hub, level, &mut world);
     assert!(got_own(&rx[0]).contains(&OwnGot::Block([4803, 64, 3])));

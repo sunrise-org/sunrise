@@ -726,6 +726,12 @@ pub enum After {
         prototype: ItemStack,
     },
     InventoryTrigger(PlayerKey),
+    /// A player-only criterion deferred while its exact record is suspended beneath another actor.
+    TriggerPlayer {
+        player: PlayerKey,
+        body: BodyGuard,
+        trigger: &'static str,
+    },
     GrindstoneEvent([i32; 3]),
     StationContent(u32, decision::MenuId, i32),
     /// What did not fit of a `/give`, thrown in `level` as it was accepted, or at `eye` if the player is gone.
@@ -850,6 +856,7 @@ impl After {
             | Self::PlayerRespawn { .. }
             | Self::GivePickup { .. }
             | Self::InventoryTrigger(_)
+            | Self::TriggerPlayer { .. }
             | Self::GiveRest { .. }
             | Self::PlayerEquip { .. }
             | Self::RecipeBookSettings(..) => Scope::Global,

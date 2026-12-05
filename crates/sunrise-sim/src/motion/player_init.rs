@@ -32,6 +32,19 @@ pub(super) fn load_player_attributes(
 
 impl PlayerMotion {
     pub fn new(resources: &MotionResources, position: Vec3) -> Self {
+        Self::new_with_random(
+            resources,
+            position,
+            sunrise_level::random_source::fresh_entity_random(),
+        )
+    }
+
+    /// The body's one random is the caller's pick: a carried stream, else a fresh one.
+    pub fn new_with_random(
+        resources: &MotionResources,
+        position: Vec3,
+        random: sunrise_core::random::EntityRandom,
+    ) -> Self {
         // Process-owned identities determine native collection callback order.
         let mut identity = 0i32;
         let next: Box<dyn sunrise_world::attributes::live::Identities> = Box::new(move || {
@@ -39,7 +52,6 @@ impl PlayerMotion {
             identity
         });
         let attributes = resources.player_supplier.create(next);
-        let random = sunrise_level::random_source::fresh_entity_random();
         Self::from_attributes(resources, position, attributes, random)
     }
 

@@ -123,13 +123,38 @@ impl SaveDir {
         {
             return Ok(());
         }
-        write_dat(
+        self.write_level_dat(
             &path,
             Tag::compound([
                 ("data", Tag::Compound(data)),
                 ("DataVersion", Tag::Int(DATA_VERSION)),
             ]),
         )
+    }
+
+    /// Writes a level data file: published through the world's log when this level is bound, as vanilla writes it when no session owns it.
+    fn write_level_dat(&self, path: &Path, tag: Tag) -> Result<()> {
+        match self.outstanding.binding() {
+            Some(binding) => {
+                let bytes = crate::lan::playerdata::encode_dat(tag)?;
+                binding.publish_data(path, Some(bytes.as_slice()))
+            }
+            None => write_dat(path, tag),
+        }
+    }
+
+    /// Removes a level data file; an absent one is not an error.
+    fn remove_level_dat(&self, path: &Path) -> Result<()> {
+        if !path.try_exists()? {
+            return Ok(());
+        }
+        match self.outstanding.binding() {
+            Some(binding) => binding.publish_data(path, None),
+            None => match fs::remove_file(path) {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.into()),
+                _ => Ok(()),
+            },
+        }
     }
 
     fn attachments_path(&self) -> PathBuf {
@@ -196,12 +221,7 @@ impl SaveDir {
         let path = self.entity_metadata_path();
         let _ticket = self.admit()?;
         if uuids.is_empty() {
-            if let Err(err) = fs::remove_file(&path)
-                && err.kind() != std::io::ErrorKind::NotFound
-            {
-                return Err(err.into());
-            }
-            return Ok(());
+            return self.remove_level_dat(&path);
         }
         let mut sorted: Vec<[i32; 4]> = uuids.iter().copied().collect();
         sorted.sort_unstable();
@@ -209,7 +229,7 @@ impl SaveDir {
             .into_iter()
             .map(|u| Tag::IntArray(u.to_vec()))
             .collect();
-        write_dat(
+        self.write_level_dat(
             &path,
             Tag::compound([
                 ("DataVersion", Tag::Int(DATA_VERSION)),
@@ -412,7 +432,10 @@ impl SaveDir {
             ticket
         }));
         put(&mut data, "tickets", Tag::List(tickets));
-        write_saved_data(&self.root, "chunk_tickets", data)
+        self.write_level_dat(
+            &saved_data_path(&self.root, "chunk_tickets"),
+            Tag::compound([("data", data), ("DataVersion", Tag::Int(DATA_VERSION))]),
+        )
     }
     /// The chunk tickets of mods (`data/sunrise/mod_chunk_tickets.dat`), kept
     /// out of vanilla's `chunk_tickets.dat` because vanilla decodes its ticket
@@ -468,7 +491,7 @@ impl SaveDir {
         if list.is_empty() && !path.exists() {
             return Ok(());
         }
-        write_dat(
+        self.write_level_dat(
             &path,
             Tag::compound([
                 ("data", Tag::compound([("tickets", Tag::List(list))])),
@@ -555,6 +578,11 @@ impl SaveDir {
         read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
     ) -> Result<Option<NamedTag>> {
         let kind = Folder::of(folder);
+        let binding = self.outstanding.binding();
+        // A queued snapshot is exposed only once no earlier publication of the record is undecided.
+        if let Some(binding) = &binding {
+            binding.settle_record(kind, x, z)?;
+        }
         let pending = self
             .pending
             .lock()
@@ -566,11 +594,7 @@ impl SaveDir {
         {
             return Ok(tag.map(|t| (*t).clone()));
         }
-        let storage = self.region_storage(kind);
-        if let Some(binding) = self.outstanding.binding() {
-            binding.settle_read(storage, x, z)?;
-        }
-        read_region_record(storage, x, z)
+        region::read_region_record_bound(self.region_storage(kind), binding.as_ref(), x, z)
     }
     /// A record brought to the current version (`upgrade_record`); `Err` when that failed.
     fn try_read_record(
@@ -647,6 +671,10 @@ impl SaveDir {
         registry: &BlockRegistry,
         biomes: &Biomes,
     ) -> Result<Option<Chunk>> {
+        let binding = self.outstanding.binding();
+        if let Some(binding) = &binding {
+            binding.settle_record(Folder::Region, x, z)?;
+        }
         let pending = self
             .pending
             .lock()
@@ -661,10 +689,8 @@ impl SaveDir {
             (*tag).clone()
         } else {
             let storage = self.region_storage(Folder::Region);
-            if let Some(binding) = self.outstanding.binding() {
-                binding.settle_read(storage, x, z)?;
-            }
-            let Some(root) = region::read_region_record_readonly(storage, x, z)? else {
+            let Some(root) = region::read_region_record_readonly(storage, binding.as_ref(), x, z)?
+            else {
                 return Ok(None);
             };
             root
@@ -697,10 +723,8 @@ impl SaveDir {
             }
         }
         let storage = self.region_storage(Folder::Region);
-        if let Some(binding) = self.outstanding.binding() {
-            binding.settle_region(storage, rx, rz)?;
-        }
-        let mut chunks = region::list_region_chunks_readonly(storage, rx, rz)?;
+        let binding = self.outstanding.binding();
+        let mut chunks = region::list_region_chunks_readonly(storage, binding.as_ref(), rx, rz)?;
         if !pending_deleted.is_empty() {
             chunks.retain(|pos| !pending_deleted.contains(pos));
         }

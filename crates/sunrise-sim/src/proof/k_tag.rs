@@ -1,11 +1,14 @@
 //! PR-3 W2: the pure K-TAG authority, its live write borrow, the exact UTF-16 tag view and the record's body route.
 #[cfg(test)]
 mod tests {
-    use crate::lan::{BodyCell, BodyState};
+    use crate::lan::player_record::{BodyGuard, PlayerBody};
+    use crate::lan::{BodyCell, BodyRef, BodyState, HealthApply, PlayerKey};
+    use crate::motion::PlayerMotion;
     use crate::store::tags::{
         BodyUndoTags, LiveTagsMut, MAX_ENTITY_TAGS, TagAuthority, TagSet, TagUndoSlot,
     };
-    use sunrise_core::nbt::JavaString;
+    use std::num::NonZeroU32;
+    use sunrise_core::{geometry::Vec3, nbt::JavaString};
 
     fn js(text: &str) -> JavaString {
         JavaString::from(text)
@@ -197,5 +200,46 @@ mod tests {
         assert!(cell.motion().is_none() && !cell.pending());
         assert_eq!(heard, (7, 2.0));
         assert!(state.as_ref().is_none() && state.is_none() && state.entity().is_none());
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn tag_writes_keep_one_authority_and_set_order_from_bodyless_through_staging_to_live() {
+        let Some(v) = crate::test_fixtures::vanilla() else {
+            eprintln!("skipped k_tag lifecycle: prepared resources unavailable");
+            return;
+        };
+        let mut state = BodyState::default();
+        let mut heard = (20, 5.0);
+        let held_order;
+        {
+            let mut cell = BodyCell::new(&mut state, &mut heard);
+            assert!(cell.tags_mut().add(js("a")));
+            cell.install(|_| Box::new(PlayerMotion::new(&v.motion, Vec3::ZERO)));
+            assert!(cell.pending() && cell.tags().contains("a"));
+            assert!(cell.tags_mut().add(js("b")));
+            let body = cell.state().staging_entity().expect("a staged body");
+            assert!(body.cold().tags().is_empty());
+            held_order = order(&TagAuthority::load_fresh(["a", "b"].map(js)));
+            cell.settle(HealthApply::Always);
+            assert!(!cell.pending() && cell.tags().contains("a") && cell.tags().contains("b"));
+            let live = cell.state().entity().expect("a settled body");
+            assert_eq!(order(live.cold().tags()), held_order);
+            assert!(cell.tags_mut().add(js("c")) && cell.tags_mut().remove(&js("a")));
+            assert!(!cell.tags().contains("a") && cell.tags().contains("c"));
+            let live = cell.state().entity().expect("a settled body");
+            assert!(
+                live.cold().tags().contains(&js("c")) && !live.cold().tags().contains(&js("a"))
+            );
+        }
+        let player = PlayerBody {
+            key: PlayerKey::from_parts(0, NonZeroU32::MIN),
+            guard: BodyGuard::FIRST,
+        };
+        assert_eq!(state.bind(player).map(|bound| bound.player()), Some(player));
+        state.clear();
+        assert!(state.bind(player).is_none());
+        let left = BodyRef::new(&state).tags();
+        assert!(left.contains("b") && left.contains("c") && !left.contains("a"));
     }
 }

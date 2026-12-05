@@ -1593,8 +1593,14 @@ impl Items {
             {
                 return Err(format!("{name}: invalid consume effect component").into());
             }
-            // Item.getDefaultMaxStackSize: a removed component is 1, not 64.
-            let max_stack = prototype_int(name, &prototype, "minecraft:max_stack_size", 1..=99, 1)?;
+            // Item.getDefaultMaxStackSize: a removed component is 1, not 64; the item_defaults producers own the 1..=99 pack and native bounds.
+            let max_stack = prototype_int(
+                name,
+                &prototype,
+                "minecraft:max_stack_size",
+                1..=i32::MAX,
+                1,
+            )?;
             // ItemStack.getMaxDamage: no component is undamageable.
             let max_damage =
                 prototype_int(name, &prototype, "minecraft:max_damage", 1..=i32::MAX, 0)?;

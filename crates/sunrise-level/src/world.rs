@@ -352,7 +352,7 @@ pub struct World {
     /// Writes of this tick's block events and block entities, held out of
     /// the log while it is sent: they go out with the next tick's.
     pub block_log_held: Vec<(i32, i32, i32)>,
-    /// The holders' pending block changes, recorded with `block_log` and drained by the block broadcast.
+    /// The holders' pending block changes: the owner of what the block broadcast sends, `block_log` being the position view derived beside it.
     pub pending_blocks: PendingBlockChanges,
     /// Positions whose connection cell changed or was cleared since publication. Kept only while
     /// the world is open to the network, alongside the vanilla block log.
@@ -1013,10 +1013,12 @@ impl World {
         self.block_log = None;
         self.pending_blocks = PendingBlockChanges::default();
     }
-    /// A block change for the network that storage did not record: logged and pending for its holder.
+    /// A block change for the network that storage did not record (a notification): pending for its holder, the owner, and in the log once.
     pub fn log_block_change(&mut self, pos: (i32, i32, i32)) {
         if let Some(log) = &mut self.block_log {
-            log.push(pos);
+            if !log.contains(&pos) {
+                log.push(pos);
+            }
             self.pend_block_change(pos);
         }
     }

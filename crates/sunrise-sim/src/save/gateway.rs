@@ -46,8 +46,12 @@ impl SaveDir {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::btree_map::Entry::Vacant(e) => {
                     // Propagate damaged/unreadable regions; never discard their legacy exits.
-                    let Some(mut root) =
-                        read_region_record(self.region_storage(Folder::Region), key.0, key.1)?
+                    let Some(mut root) = super::region::read_region_record_bound(
+                        self.region_storage(Folder::Region),
+                        self.outstanding.binding().as_ref(),
+                        key.0,
+                        key.1,
+                    )?
                     else {
                         continue;
                     };

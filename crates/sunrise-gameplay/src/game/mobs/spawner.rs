@@ -628,9 +628,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(BlockEntity::Spawner(s)) = lp.common.lv.world.block_entities.get_mut(&key) {
             s.client_loaded();
         }
-        if let Some(log) = lp.common.lv.world.block_log.as_mut() {
-            log.push(key);
-        }
+        lp.common.lv.world.log_block_change(key);
         lp.common.lv.world.modified.insert((key.0 >> 4, key.2 >> 4));
     }
     /// `LivingEntity.makePoofParticles` (entity event 20) for a mob.

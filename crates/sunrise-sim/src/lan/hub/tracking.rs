@@ -13,7 +13,14 @@ impl Hub {
         ctx: &mut TickCtx,
         slab: &mut (impl PlayerSlab + PlayerProgress),
     ) -> Vec<HostEvent> {
-        let mut events = self.poll(ctx, slab);
+        // A paused pass is resumed as it is; only a fresh tick polls and freezes a new one.
+        let mut events = if self.packets_paused() {
+            Vec::new()
+        } else {
+            let events = self.poll(ctx, slab);
+            self.begin_ingress();
+            events
+        };
         events.extend(self.drain_packets(ctx, slab));
         // A caller that consumes raw events must resume the inbox before
         // running level/maintenance work. Game uses the split methods.
@@ -268,7 +275,7 @@ impl Hub {
                 .iter()
                 .any(|g| g.participates_online() && g.dimension == dimension)
             {
-                let _ = ctx.world.block_log.take();
+                ctx.world.close_block_log();
                 ctx.world.connection_group_log = None;
                 let _ = ctx.world.light_log.take();
                 ctx.world.chunks.track_send_ready(false);
@@ -278,7 +285,7 @@ impl Hub {
             return Vec::new();
         }
         if ctx.world.block_log.is_none() {
-            ctx.world.block_log = Some(Vec::new());
+            ctx.world.open_block_log();
         }
         // What becomes ready to send from here on is an event for `poll_ready`.
         ctx.world.chunks.track_send_ready(true);

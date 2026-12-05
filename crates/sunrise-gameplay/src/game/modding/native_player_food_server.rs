@@ -21,7 +21,7 @@ fn set_experience_points(experience: &mut Experience, points: i32) {
 }
 
 impl ServerGame<'_> {
-    /// A class (c) food write: through the record's body cell in every home, so a staged value is the one written; refused for a dead or departing record.
+    /// A class (c) food write through `write_player_food`'s action boundary; refused for a dead or departing record.
     fn native_player_write(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -31,13 +31,15 @@ impl ServerGame<'_> {
         let Some(key) = self.player_handle_key(lp, player) else {
             return false;
         };
-        let Ok(mut view) = self.view_player_mut(lp, key) else {
-            return false;
-        };
-        if view.body().is_none_or(|body| body.death.dead) {
-            return false;
+        {
+            let Ok(view) = self.view_player_mut(lp, key) else {
+                return false;
+            };
+            if view.body().is_none_or(|body| body.death.dead) {
+                return false;
+            }
         }
-        view.write_food(write).is_ok()
+        self.write_player_food(lp, key, write).is_ok()
     }
 
     /// A living suspended record's experience, written with no turn.

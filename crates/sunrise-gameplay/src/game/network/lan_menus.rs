@@ -1,5 +1,9 @@
 //! A LAN guest's menu owners and open publications, kept on its `ServerPlayer` record.
 use std::collections::VecDeque;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use super::{lan_crafting::GuestCrafting, native_menus::PendingMenuOpen};
 use crate::game::server_side::{
@@ -119,20 +123,35 @@ struct QueuedMenuOpen {
 #[derive(Default)]
 pub(in crate::game) struct MenuPublications {
     queue: VecDeque<QueuedMenuOpen>,
-    holds: usize,
+    holds: Arc<AtomicUsize>,
     publishing: bool,
 }
 
 impl MenuPublications {
+    fn held(&self) -> bool {
+        self.holds.load(Ordering::Relaxed) != 0
+    }
+
     /// An older open, a hold or a running publication keeps a fresh open waiting.
     pub(in crate::game) fn pending(&self) -> bool {
-        !self.queue.is_empty() || self.holds != 0 || self.publishing
+        !self.queue.is_empty() || self.held() || self.publishing
     }
 }
 
 /// Moving or replacing the player's current menu holds publication until teardown and handoff
-/// complete. The hold identifies the same connection on release.
-pub(in crate::game) struct MenuOpenHold(u32);
+/// complete. Dropping the hold releases it, so an unwind never leaves the counter held.
+pub(in crate::game) struct MenuOpenHold {
+    conn: u32,
+    holds: Option<Arc<AtomicUsize>>,
+}
+
+impl Drop for MenuOpenHold {
+    fn drop(&mut self) {
+        if let Some(holds) = self.holds.take() {
+            holds.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
 
 impl crate::game::ServerGame<'_> {
     /// The record behind `conn`: the acting player's from the turn, else a listed or departing one from its slot.
@@ -371,10 +390,11 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> MenuOpenHold {
-        if let Some(stream) = self.menu_publications_mut(lp, conn) {
-            stream.holds += 1;
-        }
-        MenuOpenHold(conn)
+        let holds = self.menu_publications_mut(lp, conn).map(|stream| {
+            stream.holds.fetch_add(1, Ordering::Relaxed);
+            Arc::clone(&stream.holds)
+        });
+        MenuOpenHold { conn, holds }
     }
 
     /// Installation is complete. Keep a hold through notifications only if there are
@@ -386,7 +406,7 @@ impl crate::game::ServerGame<'_> {
         hold: MenuOpenHold,
     ) -> Option<MenuOpenHold> {
         if self
-            .menu_publications_mut(lp, hold.0)
+            .menu_publications_mut(lp, hold.conn)
             .is_some_and(|stream| !stream.queue.is_empty())
         {
             return Some(hold);
@@ -399,23 +419,23 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn discard_menu_opens(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        MenuOpenHold(conn): MenuOpenHold,
+        hold: MenuOpenHold,
     ) {
+        let conn = hold.conn;
         if let Some(stream) = self.menu_publications_mut(lp, conn) {
             stream.queue.clear();
-            stream.holds -= 1;
         }
+        drop(hold);
         self.drain_menu_opens(lp, conn);
     }
 
     pub(in crate::game) fn resume_menu_opens(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        MenuOpenHold(conn): MenuOpenHold,
+        hold: MenuOpenHold,
     ) {
-        if let Some(stream) = self.menu_publications_mut(lp, conn) {
-            stream.holds -= 1;
-        }
+        let conn = hold.conn;
+        drop(hold);
         self.drain_menu_opens(lp, conn);
     }
 
@@ -427,7 +447,7 @@ impl crate::game::ServerGame<'_> {
         let Some(stream) = self.menu_publications_mut(lp, conn) else {
             return;
         };
-        if stream.holds != 0 || stream.publishing {
+        if stream.held() || stream.publishing {
             return;
         }
         stream.publishing = true;
@@ -435,7 +455,7 @@ impl crate::game::ServerGame<'_> {
             let Some(stream) = self.menu_publications_mut(lp, conn) else {
                 return;
             };
-            if stream.holds != 0 {
+            if stream.held() {
                 break;
             }
             let Some(open) = stream.queue.front().and_then(|entry| entry.open.as_deref()) else {

@@ -1,7 +1,7 @@
 //! A guest's body state beside its record: the body cell, what a body-less record holds, and the groups the rows no longer carry.
 use super::{
     GuestView, ModePartsRef, PlayerKey, PlayerParts, PlayerPartsRef, PlayerProgress, PlayerRecords,
-    ProgressPartsRef, guest::Guest,
+    ProgressPartsRef, guest::Guest, player_record::PlayerBody,
 };
 use crate::{
     motion::PlayerMotion,
@@ -10,8 +10,10 @@ use crate::{
         base::{DEFAULT_MAX_AIR, EntityBase, SyncedBase},
         classes_generated::PlayerSyncedSlots,
         cold::ColdBase,
-        entity_store::{cold_tags_mut, default_player_synced_slots},
-        tags::{LiveTagsMut, TagAuthority, TagSet},
+        entity_store::{
+            BoundPlayerBody, cold_restore_tags, cold_tags_mut, default_player_synced_slots,
+        },
+        tags::{BodyUndoTags, LiveTagsMut, TagAuthority, TagSet, TagUndoSlot},
     },
 };
 use mod_api::{__private::entity_types as vt, EntityId, EntityTags};
@@ -31,7 +33,7 @@ pub struct Bodyless {
     /// `None` leaves the body's own exhaustion alone at settle, as `impulse_grace` does.
     pub exhaustion: Option<f32>,
     /// The body's scoreboard tags in their set order; written through `TagAuthority` only.
-    pub tags: TagSet,
+    tags: TagSet,
     /// `Level.player_impulse_grace`: the body's `impulse.reset_grace_time` as of its last settle.
     pub impulse_grace: Option<i32>,
     /// `Level.player_fall_particles`: the body's `spawn_extra_particles_on_fall` as of its last settle.
@@ -186,7 +188,7 @@ pub struct PlayerEntity {
     pub motion: PlayerMotion,
     pub base: EntityBase,
     pub synced: PlayerSyncedSlots,
-    pub cold: ColdBase,
+    cold: ColdBase,
 }
 
 impl PlayerEntity {
@@ -199,7 +201,7 @@ impl PlayerEntity {
         Self {
             base: EntityBase::new(id, vt::PLAYER, [0; 4], p, DEFAULT_MAX_AIR),
             synced: default_player_synced_slots(),
-            cold: ColdBase::new(),
+            cold: ColdBase::for_player(),
             motion,
         }
     }
@@ -218,7 +220,20 @@ impl PlayerEntity {
 
     /// The one write borrow of this body's tags, outside any journal frame.
     pub fn tag_authority(&mut self) -> LiveTagsMut<'_> {
-        cold_tags_mut(&mut self.cold)
+        cold_tags_mut(&mut self.cold, None)
+    }
+
+    /// The tag write borrow of a record's frame: its first write hands the pre-frame set to `undo`.
+    pub(crate) fn tag_authority_in_frame<'a>(
+        &'a mut self,
+        undo: TagUndoSlot<'a>,
+    ) -> LiveTagsMut<'a> {
+        cold_tags_mut(&mut self.cold, Some(undo))
+    }
+
+    /// Puts back an exact pre-frame tag set, bucket history included.
+    pub(crate) fn restore_tags(&mut self, undo: BodyUndoTags) {
+        cold_restore_tags(&mut self.cold, undo);
     }
 }
 
@@ -307,6 +322,12 @@ impl BodyState {
             Self::Live(entity) => Some(&mut **entity),
             _ => None,
         }
+    }
+
+    /// The settled body bound to the exact `(key, guard)` its record owner names, for `ServerEdit::record_player`; none unless live.
+    pub fn bind(&mut self, player: PlayerBody) -> Option<BoundPlayerBody<'_>> {
+        self.entity_mut()
+            .map(|entity| BoundPlayerBody::mint(player, entity))
     }
 
     pub fn staging_entity(&self) -> Option<&PlayerEntity> {
@@ -458,6 +479,11 @@ impl<'a> BodyCell<'a> {
             BodyState::Live(entity) => Some(&mut entity.motion),
             _ => None,
         }
+    }
+
+    /// See `BodyState::bind`: the record's one settled body with its exact identity.
+    pub fn bind(&mut self, player: PlayerBody) -> Option<BoundPlayerBody<'_>> {
+        self.state.bind(player)
     }
 
     /// The loader's body, settled or staged, never a body-less record's held values.

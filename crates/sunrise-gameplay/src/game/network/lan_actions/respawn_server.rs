@@ -700,15 +700,32 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Restores and places the removed player; the operand stays in `slot` until the placement commits.
+    /// Restores and places the removed player; the operand stays in `slot` until the server body is installed and `finish_respawn` has placed it.
     fn place_removed_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         slot: &mut Option<RemovedPlayer>,
         hooks: bool,
     ) {
-        let Some(removed) = slot.as_mut() else {
+        let Some(removed) = slot.as_ref() else {
             return;
+        };
+        let (conn, begun) = (removed.conn, removed.begun);
+        if !begun && !self.begin_removed_player(lp, slot, hooks) {
+            return;
+        }
+        self.finish_removed_player(lp, slot, hooks, conn);
+    }
+
+    /// The replacement's restore and its respawn packets; true once the operand is marked `begun`.
+    fn begin_removed_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: &mut Option<RemovedPlayer>,
+        hooks: bool,
+    ) -> bool {
+        let Some(removed) = slot.as_mut() else {
+            return false;
         };
         let (conn, to, was_death, copy, missing) = (
             removed.conn,
@@ -719,12 +736,12 @@ impl crate::game::ServerGame<'_> {
         );
         let copy_spawn = copy && hooks;
         let Some(key) = self.command_guest(conn).map(|g| g.player) else {
-            return;
+            return false;
         };
         let (old_spawn, old_saved, old_config) = {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             let Some(state) = players.respawn(key) else {
-                return;
+                return false;
             };
             (state.legacy, state.to_saved(), state.live())
         };
@@ -761,7 +778,6 @@ impl crate::game::ServerGame<'_> {
                     let at = sunrise_core::geometry::Vec3::new(0.0, 0.0, 0.0);
                     let mut made = sunrise_sim::motion::PlayerMotion::new(motion, at);
                     made.entity_id = entity_id;
-                    made.random = sunrise_level::random_source::fresh_entity_random();
                     Box::new(made)
                 });
                 if let Some(previous) = previous {
@@ -845,7 +861,7 @@ impl crate::game::ServerGame<'_> {
                 });
             },
         ) {
-            return;
+            return false;
         }
         let Some(i) = self
             .server
@@ -853,19 +869,8 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .and_then(|h| h.hub.guests.connection_index(conn))
         else {
-            return;
+            return false;
         };
-        let Some(committed) = slot.take() else {
-            return;
-        };
-        if let Some(kept) = committed.attachments {
-            // Only the raw placement leaves them: copying runs mod codecs.
-            self.server.orphaned.keep_loan(
-                sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
-                "retained_attachments",
-                Box::new(kept),
-            );
-        }
         let clock_rate = self.network_clock_rate();
         let world_spawn = self.world_spawn_position();
         let ctx = TickCtx {
@@ -908,11 +913,47 @@ impl crate::game::ServerGame<'_> {
                 &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
             );
         }
-        self.send_player_command_tree(lp, conn);
+        if let Some(operand) = slot.as_mut() {
+            operand.begun = true;
+        }
+        true
+    }
+
+    /// The rest of `PlayerList.respawn` after the respawn packets: the command tree (hooked placements only), `finish_respawn`, then the commit that releases the operand.
+    fn finish_removed_player(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        slot: &mut Option<RemovedPlayer>,
+        hooks: bool,
+        conn: u32,
+    ) {
+        let Some(i) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|h| h.hub.guests.connection_index(conn))
+        else {
+            return;
+        };
+        let was_death = slot.as_ref().is_some_and(|removed| removed.was_death);
+        if hooks {
+            self.send_player_command_tree(lp, conn);
+        }
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.finish_respawn(
                 i,
                 &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            );
+        }
+        let Some(committed) = slot.take() else {
+            return;
+        };
+        if let Some(kept) = committed.attachments {
+            // Only the raw placement leaves them: copying runs mod codecs.
+            self.server.orphaned.keep_loan(
+                sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
+                "retained_attachments",
+                Box::new(kept),
             );
         }
         self.bind_player_attachments(lp, conn, false);

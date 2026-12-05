@@ -1755,6 +1755,11 @@ impl crate::game::ServerGame<'_> {
                     self.commit_player_respawn(lp, conn);
                 }
             }
+            After::TriggerPlayer { body, trigger, .. } => {
+                if self.acting_record(lp).1 == body {
+                    self.trigger_player(lp, trigger);
+                }
+            }
             After::Effect(effect) => self.run_effect_in_turn(lp, effect),
             _ => unreachable!("only player effects that need a turn reach here"),
         }

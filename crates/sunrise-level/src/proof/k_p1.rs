@@ -14,9 +14,9 @@ use sunrise_world::enchant_values::{process, select_enchantment};
 use sunrise_world::loot::LootStackEditAccess;
 use sunrise_world::loot::access::{
     BlockFacts, BlockPropertyKind, ClockLayout, ClockValues, ClockValuesMismatch, EnvAttr,
-    EnvValue, HolderSetRef, LootBlockDefinition, LootCx, LootDynamic, LootError, LootFacts,
-    LootItems, LootNbtRead, LootOps, LootParam, LootRegisteredCondition, LootRegisteredFunction,
-    LootStreams, MapId, MapSpec, ParamSet, RegisteredCall, WeatherFacts,
+    EnvValue, HolderSetRef, LevelFacts, LootBlockDefinition, LootCx, LootDynamic, LootError,
+    LootFacts, LootItems, LootNbtRead, LootOps, LootParam, LootRegisteredCondition,
+    LootRegisteredFunction, LootStreams, MapId, MapSpec, ParamSet, RegisteredCall, WeatherFacts,
 };
 use sunrise_world::loot::bind::{
     BindError, DecodedRule, GenerationSources, LootGeneration, LootRegistry, NamedFamily,
@@ -485,7 +485,13 @@ fn with_ops<R>(
     let world = ProofWorld {
         slab: ProofBlock::new(SLAB)?,
     };
+    let level = id("proof:level")?;
     let reads = LevelLootReads {
+        level: LevelFacts {
+            id: &level,
+            game_time: 0,
+            day_time: 0,
+        },
         clocks: &clocks,
         weather: WeatherFacts::default(),
         blocks: &world,
@@ -502,6 +508,7 @@ fn with_ops<R>(
         set,
         origin: None,
         this: None,
+        interacting: None,
         attacker: None,
         direct_attacker: None,
         last_damage_player: None,

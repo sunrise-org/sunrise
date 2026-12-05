@@ -39,7 +39,7 @@ impl crate::game::ServerGame<'_> {
         self.server.levels.0.check_adoption(lp.common.lv.dim(), dim)
     }
 
-    /// Adopts a replacement world under a fresh identity and updates turn-slot ownership before returning the old world to drop.
+    /// Adopts a replacement world under a fresh identity and updates turn-slot ownership before returning the old world to drop; a refused clock or hub row leaves the live level and its row untouched.
     pub(in crate::game::server_side) fn adopt_world(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -48,7 +48,18 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<sunrise_level::world::World> {
         self.check_world_adoption(lp, dim)?;
         debug_assert!(self.common.transactions.is_empty());
-        let clock = self.clock_of_dim(dim);
+        let clock = self.try_clock_of_dim(dim)?;
+        let prepared = match self.server.lan.as_mut() {
+            Some(host) => Some(Self::hub_prepare_level(
+                &mut host.hub,
+                &self.common,
+                dim,
+                clock,
+            )?),
+            None => None,
+        };
+        let old_dim = lp.common.lv.dim();
+        let old_instance = lp.common.lv.instance_id();
         let old = sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
             &mut lp.common.lv,
             dim,
@@ -60,17 +71,20 @@ impl crate::game::ServerGame<'_> {
             .levels
             .0
             .adopt_turn(dim, lp.common.lv.instance_id());
-        if let Some(host) = self.server.lan.as_mut() {
-            // Cleared first: a refused registration leaves the new lifetime with no hub row, never the old one's.
-            lp.lv.set_hub_level(None);
-            let id = Self::hub_register_level(
-                &mut host.hub,
-                &self.common.ui.clocks,
-                dim,
-                clock,
-                lp.common.lv.instance_id(),
-            )?;
-            lp.lv.set_hub_level(Some(id));
+        if let (Some(host), Some(prepared)) = (self.server.lan.as_mut(), prepared) {
+            let hub = &mut host.hub;
+            let old_row = hub.level_of(old_dim.id()).filter(|&row| {
+                hub.level(row)
+                    .and_then(|level| level.instance())
+                    .is_some_and(|instance| instance.get() == old_instance)
+            });
+            if let Some(row) = old_row {
+                hub.retire_row(row);
+            }
+            let instance = Self::hub_level_instance(dim, lp.common.lv.instance_id())
+                .expect("a replaced lifetime mints a level instance");
+            lp.lv
+                .set_hub_level(Some(hub.commit_prepared_row(prepared, instance)));
         }
         Ok(old)
     }
@@ -84,7 +98,9 @@ impl crate::game::ServerGame<'_> {
     ) -> sunrise_level::world::World {
         self.abort_abandoned_transactions(lp, 0);
         let dim = lp.common.lv.dim();
-        let clock = self.clock_of_dim(dim);
+        let clock = self
+            .try_clock_of_dim(dim)
+            .expect("test fixture dimension must declare a known clock");
         let old = sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
             &mut lp.common.lv,
             dim,
@@ -112,7 +128,7 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
     ) -> Result<()> {
         self.check_world_adoption(lp, dim)?;
-        let clock = self.clock_of_dim(dim);
+        let clock = self.try_clock_of_dim(dim)?;
         sunrise_gameplay_common::game::CommonLevel::replace_lifetime_for_test(
             &mut lp.common.lv,
             dim,

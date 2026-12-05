@@ -1,5 +1,6 @@
 //! The server's run/stop boundary, shared by integrated and dedicated servers.
 
+use super::levels::StopOutcome;
 use crate::game::ServerGame;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use sunrise_game_data::Result;
@@ -320,24 +321,37 @@ impl ServerGame<'_> {
         result = result.and(saved);
 
         // Every level reaches its terminal state whether or not the world save succeeded; each one is contained apart.
+        let mut retained = Vec::new();
         if self.server.world_adopted || self.server.levels.0.has_loaded_levels() {
-            let failure = match catch_unwind(AssertUnwindSafe(|| self.stop_levels(lp))) {
-                Ok(failure) => failure.map(|text| format!("the server shutdown panicked: {text}")),
-                Err(payload) => Some(shutdown_panic(payload.as_ref())),
+            let outcome = match catch_unwind(AssertUnwindSafe(|| self.stop_levels(lp))) {
+                Ok(outcome) => outcome,
+                Err(payload) => StopOutcome {
+                    panic: Some(super::dedicated::panic_message(payload.as_ref())),
+                    retained: Vec::new(),
+                },
             };
-            if let Some(failure) = failure
+            if let Some(failure) = outcome.failure()
                 && result.is_ok()
             {
                 result = Err(failure.into());
             }
+            retained = outcome.retained;
         }
 
-        // Retire the session even when a save or close fails.
-        if let Err(payload) =
-            catch_unwind(AssertUnwindSafe(|| self.server_lifecycle_world_closed(lp)))
-            && result.is_ok()
-        {
-            result = Err(shutdown_panic(payload.as_ref()).into());
+        // The session retires even when a save or close fails, unless a level still holds work it owes.
+        match catch_unwind(AssertUnwindSafe(|| self.server_lifecycle_world_closed(lp))) {
+            Ok(kept) => {
+                for level in kept {
+                    if !retained.iter().any(|seen| seen.dim == level.dim) {
+                        retained.push(level);
+                    }
+                }
+            }
+            Err(payload) => {
+                if result.is_ok() {
+                    result = Err(shutdown_panic(payload.as_ref()).into());
+                }
+            }
         }
         self.server.players.clear_faults();
         self.server.crash_save = Default::default();
@@ -354,10 +368,19 @@ impl ServerGame<'_> {
         {
             result = Err(shutdown_panic(payload.as_ref()).into());
         }
-        if let Err(error) = self.finish_close_world_server()
-            && result.is_ok()
-        {
-            result = Err(error);
+        if retained.is_empty() {
+            if let Err(error) = self.finish_close_world_server()
+                && result.is_ok()
+            {
+                result = Err(error);
+            }
+        } else if result.is_ok() {
+            let levels: Vec<String> = retained.iter().map(ToString::to_string).collect();
+            result = Err(format!(
+                "the world session stays open for levels that still hold work: {}",
+                levels.join("; ")
+            )
+            .into());
         }
         result
     }

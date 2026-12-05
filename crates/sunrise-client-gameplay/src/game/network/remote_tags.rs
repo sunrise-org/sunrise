@@ -91,22 +91,62 @@ pub(in crate::game) fn bind_synced_tag_generation(
     TagGeneration::bind_with_rows(rows, &sources)
 }
 
+/// The synced registries with a tag packet applied and the generation bound from them, validated as one value.
+pub(in crate::game) struct StagedTags {
+    registries: Arc<Dynamic>,
+    generation: Arc<TagGeneration>,
+}
+
+/// Binds the synced registries' generation and refuses one lacking a damage type a built-in constructor can pick.
+fn bind_valid_generation(
+    builtin: &Builtin,
+    registries: &Dynamic,
+) -> Result<Arc<TagGeneration>, String> {
+    let generation = bind_synced_tag_generation(builtin, registries);
+    sunrise_sim::mobs::DamageKind::require_rows(&generation).map_err(|error| error.to_string())?;
+    Ok(Arc::new(generation))
+}
+
+/// The candidate for `update` over `current`, bound and validated before anything on `Remote` changes.
+pub(in crate::game) fn stage_tags(
+    builtin: &Builtin,
+    current: &Arc<Dynamic>,
+    update: &UpdateTags,
+) -> Result<StagedTags, String> {
+    let mut registries = Arc::clone(current);
+    Arc::make_mut(&mut registries).add_tags(update);
+    let generation = bind_valid_generation(builtin, &registries)?;
+    Ok(StagedTags {
+        registries,
+        generation,
+    })
+}
+
 impl ClientGame<'_> {
     /// `ClientboundUpdateTagsPacket` in play.
     ///
-    /// Rebinds synced enchantment and datapack holder sets against the candidate tag snapshot
-    /// before publishing any tag or table updates; if either rebind fails, the previous
-    /// `registries`, enchantments, datapacks, and tags remain untouched (no partial update).
+    /// Stages the candidate registries and tag generation, then rebinds synced enchantment and
+    /// datapack holder sets against them, before publishing anything; if the generation or either
+    /// rebind is refused, the previous `registries`, generation, enchantments, datapacks, and
+    /// tags remain untouched (no partial update).
     pub fn remote_update_tags(&mut self, lp: &mut crate::game::ClientTurn, tags: &UpdateTags) {
-        let previous_registries = self
-            .client
-            .remote
-            .as_ref()
-            .map(|r| Arc::clone(&r.registries));
-        if let Some(r) = self.client.remote.as_mut() {
-            Arc::make_mut(&mut r.registries).add_tags(tags);
-            r.refresh_fire_damage();
-        }
+        let Some(r) = self.client.remote.as_mut() else {
+            return;
+        };
+        let staged = match stage_tags(&r.builtin, &r.registries, tags) {
+            Ok(staged) => staged,
+            Err(error) => {
+                log::error!(
+                    "Sunrise: client UpdateTags generation refused; keeping previous tags and bound sets unchanged: {error}"
+                );
+                return;
+            }
+        };
+        let StagedTags {
+            registries: candidate,
+            generation,
+        } = staged;
+        let previous_registries = r.replace_synced_registries(candidate);
         let rebound_enchantments = if tags.registries.iter().any(|t| {
             matches!(
                 t.registry.as_str(),
@@ -119,10 +159,8 @@ impl ClientGame<'_> {
             match self.bind_remote_enchantments(&registries, Some(&builtin)) {
                 Ok(enchantments) => Some(enchantments),
                 Err(error) => {
-                    if let (Some(r), Some(previous)) =
-                        (self.client.remote.as_mut(), previous_registries)
-                    {
-                        r.registries = previous;
+                    if let Some(r) = self.client.remote.as_mut() {
+                        r.replace_synced_registries(previous_registries);
                     }
                     log::warn!(
                         "Sunrise: client UpdateTags enchantment holder-set rebind failed; keeping previous tags and bound sets unchanged: {error}"
@@ -148,10 +186,8 @@ impl ClientGame<'_> {
             match self.bind_client_datapack_set(&received) {
                 Ok(bound) => Some(bound),
                 Err(error) => {
-                    if let (Some(r), Some(previous)) =
-                        (self.client.remote.as_mut(), previous_registries)
-                    {
-                        r.registries = previous;
+                    if let Some(r) = self.client.remote.as_mut() {
+                        r.replace_synced_registries(previous_registries);
                     }
                     log::warn!(
                         "Sunrise: client UpdateTags datapack holder-set rebind failed; keeping previous tags and bound sets unchanged: {error}"
@@ -162,21 +198,20 @@ impl ClientGame<'_> {
         } else {
             None
         };
-        if let Some(enchantments) = rebound_enchantments
-            && let Some(r) = self.client.remote.as_mut()
-        {
-            r.enchantments = enchantments;
-        }
-        if let Some((bound, values)) = rebound_datapacks
-            && let Some(r) = self.client.remote.as_mut()
-        {
-            r.datapacks.replace_received(bound);
-            r.datapack_vanilla_values = values;
+        if let Some(r) = self.client.remote.as_mut() {
+            r.tag_generation = Some(generation);
+            if let Some(enchantments) = rebound_enchantments {
+                r.enchantments = enchantments;
+            }
+            if let Some((bound, values)) = rebound_datapacks {
+                r.datapacks.replace_received(bound);
+                r.datapack_vanilla_values = values;
+            }
         }
         self.install_server_items();
         self.client_refresh_infiniburn(lp);
         self.refresh_creative_search_tags();
-        self.install_remote_tags(lp);
+        self.install_remote_tag_tables(lp);
         self.refresh_tag_meshing(lp);
         if self.common.recipe_tables.server_stations.is_some()
             && tags
@@ -218,10 +253,26 @@ impl ClientGame<'_> {
         self.client.creative_screen.0.set_item_tags(tags.as_ref());
     }
 
+    /// Publishes the configured registries' tag generation, then installs the tables derived from it.
+    /// A generation that fails its damage row check leaves everything the connection already held untouched.
+    pub fn install_remote_tags(&mut self, lp: &mut crate::game::ClientTurn) {
+        if let Some(r) = self.client.remote.as_mut() {
+            match bind_valid_generation(&r.builtin, &r.registries) {
+                Ok(generation) => r.tag_generation = Some(generation),
+                Err(error) => {
+                    log::error!(
+                        "Sunrise: synced tag generation refused; keeping previous tags unchanged: {error}"
+                    );
+                    return;
+                }
+            }
+        }
+        self.install_remote_tag_tables(lp);
+    }
+
     /// Make the server's tags what native mods read, then tell them. Snapshot client
     /// enchant answers only after the tags, rebound parts and tag listeners are published.
-    pub fn install_remote_tags(&mut self, lp: &mut crate::game::ClientTurn) {
-        self.publish_remote_tag_generation();
+    fn install_remote_tag_tables(&mut self, lp: &mut crate::game::ClientTurn) {
         if mod_api::__private::mods().is_empty() {
             self.resolve_enchant_particles(lp);
             return;
@@ -295,21 +346,6 @@ impl ClientGame<'_> {
         );
         self.resolve_primary_items(lp);
         self.resolve_enchant_particles(lp);
-    }
-
-    /// Binds the synced registries' generation and publishes it on `Remote`, with or without native mods.
-    fn publish_remote_tag_generation(&mut self) {
-        let Some(r) = self.client.remote.as_mut() else {
-            return;
-        };
-        let generation = bind_synced_tag_generation(&r.builtin, &r.registries);
-        r.tag_generation = match sunrise_sim::mobs::DamageKind::require_rows(&generation) {
-            Ok(()) => Some(Arc::new(generation)),
-            Err(error) => {
-                log::error!("Sunrise: synced tag generation refused: {error}");
-                None
-            }
-        };
     }
 
     /// Recompile tag-based face rules and connected-texture neighbour entries against the synced
@@ -467,6 +503,7 @@ mod update_tags_rebind_tests {
                 assert!(remote.registries.tags["minecraft:item"].contains_key("minecraft:swords"));
                 let bound = remote.enchantments.clone();
                 assert!(bound.is_some(), "the first update bound the enchantments");
+                let generation = remote.tag_generation().cloned().unwrap();
 
                 // The enchantment now names an unresolvable kind, so the next update cannot rebind.
                 let remote = game.client.remote.as_mut().unwrap();
@@ -484,7 +521,163 @@ mod update_tags_rebind_tests {
                     (None, None) => true,
                     _ => false,
                 });
+                assert!(Arc::ptr_eq(remote.tag_generation().unwrap(), &generation));
             });
         });
+    }
+
+    /// An `UpdateTags` over a damage type registry lacking a built-in type is refused whole: the
+    /// prior generation, tags and bound enchantments stay, though the packet carries new tags.
+    #[test]
+    #[ignore = "daily"]
+    fn update_tags_refused_for_a_missing_damage_type_keeps_the_prior_published_state() {
+        if run_fresh_cases(
+            "game::client_side::remote_tags::update_tags_rebind_tests::update_tags_refused_for_a_missing_damage_type_keeps_the_prior_published_state",
+            "SUNRISE_UPDATE_TAGS_REFUSAL_CHILD",
+            &["game"],
+        ) {
+            return;
+        }
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (client, _server) = Pipe::pair();
+                game.connect_local(lp, client, "UpdateTagsRefusal").unwrap();
+                let remote = game.client.remote.as_ref().unwrap();
+                let sword = remote
+                    .builtin
+                    .get("minecraft:item")
+                    .unwrap()
+                    .names
+                    .iter()
+                    .position(|name| name == "minecraft:diamond_sword")
+                    .unwrap() as i32;
+
+                game.remote_update_tags(lp, &item_tags("minecraft:swords", sword));
+                let remote = game.client.remote.as_ref().unwrap();
+                let generation = remote.tag_generation().cloned().unwrap();
+                let registries = Arc::clone(&remote.registries);
+                let enchantments = remote.enchantments.clone();
+
+                let remote = game.client.remote.as_mut().unwrap();
+                let lacking = Arc::make_mut(&mut remote.registries);
+                lacking
+                    .registries
+                    .get_mut(DAMAGE_TYPE)
+                    .unwrap()
+                    .retain(|(name, _)| name != "minecraft:in_fire");
+                let candidate = Arc::clone(&remote.registries);
+                game.remote_update_tags(lp, &item_tags("minecraft:axes", sword));
+                let remote = game.client.remote.as_ref().unwrap();
+                assert!(Arc::ptr_eq(remote.tag_generation().unwrap(), &generation));
+                assert!(Arc::ptr_eq(&remote.registries, &candidate));
+                assert!(!remote.registries.tags["minecraft:item"].contains_key("minecraft:axes"));
+                assert!(remote.registries.tags["minecraft:item"].contains_key("minecraft:swords"));
+                assert_ne!(remote.registries.registries, registries.registries);
+                assert!(match (&remote.enchantments, &enchantments) {
+                    (Some(now), Some(before)) => Arc::ptr_eq(now, before),
+                    (None, None) => true,
+                    _ => false,
+                });
+            });
+        });
+    }
+}
+
+#[cfg(test)]
+mod staged_tags_tests {
+    use super::*;
+    use sunrise_protocol::packets::configuration::{
+        RegistryData, RegistryEntry, RegistryTags, TagEntry,
+    };
+
+    const HEAT: &str = "test:heat";
+    const IN_FIRE: &str = "minecraft:in_fire";
+
+    /// Every damage type id a built-in constructor can pick, read off the refusal of an empty registry.
+    fn required() -> Vec<&'static str> {
+        let bare = bind_synced_tag_generation(&Builtin::default(), &Dynamic::default());
+        sunrise_sim::mobs::DamageKind::require_rows(&bare)
+            .unwrap_err()
+            .0
+    }
+
+    fn synced(order: &[&str]) -> Arc<Dynamic> {
+        let mut dynamic = Dynamic::default();
+        dynamic.add(RegistryData {
+            registry: DAMAGE_TYPE.into(),
+            entries: order
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: (*name).into(),
+                    data: None,
+                })
+                .collect(),
+        });
+        Arc::new(dynamic)
+    }
+
+    fn damage_tags(ids: Vec<i32>) -> UpdateTags {
+        UpdateTags {
+            registries: vec![RegistryTags {
+                registry: DAMAGE_TYPE.into(),
+                tags: vec![TagEntry {
+                    name: HEAT.into(),
+                    ids,
+                }],
+            }],
+        }
+    }
+
+    /// Builtin carries no registry here: the generation reads only the damage registry the server sent, as with zero mods.
+    #[test]
+    fn a_valid_sync_stages_a_generation_that_follows_the_servers_registry_order() {
+        let heat = Identifier::parse(HEAT).unwrap();
+        let mut order = required();
+        for reversed in [false, true] {
+            if reversed {
+                order.reverse();
+            }
+            let at = order.iter().position(|name| *name == IN_FIRE).unwrap();
+            let current = synced(&order);
+            let staged = stage_tags(
+                &Builtin::default(),
+                &current,
+                &damage_tags(vec![i32::try_from(at).unwrap()]),
+            )
+            .unwrap();
+            let row = staged.generation.damage_row_of(IN_FIRE).unwrap().0;
+            assert_eq!(row as usize, at);
+            assert!(
+                staged
+                    .generation
+                    .named(RowRegistry::DAMAGE_TYPE, &heat, row)
+            );
+            let other = u32::try_from((at + 1) % order.len()).unwrap();
+            assert!(
+                !staged
+                    .generation
+                    .named(RowRegistry::DAMAGE_TYPE, &heat, other)
+            );
+            assert!(current.tags.is_empty(), "staging never edits what is held");
+            assert_eq!(
+                staged.registries.tag(DAMAGE_TYPE, HEAT),
+                Some(&[i32::try_from(at).unwrap()][..])
+            );
+        }
+    }
+
+    #[test]
+    fn a_sync_lacking_a_required_damage_type_is_refused_and_the_held_state_is_unchanged() {
+        let lacking: Vec<_> = required()
+            .into_iter()
+            .filter(|name| *name != IN_FIRE)
+            .collect();
+        let held = synced(&lacking);
+        let error = stage_tags(&Builtin::default(), &held, &damage_tags(vec![0]))
+            .err()
+            .unwrap();
+        assert!(error.contains(IN_FIRE), "{error}");
+        assert!(held.tags.is_empty());
+        assert_eq!(held.registries[DAMAGE_TYPE].len(), lacking.len());
     }
 }

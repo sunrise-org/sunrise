@@ -204,6 +204,16 @@ impl Remote {
     pub fn tag_generation(&self) -> Option<&Arc<sunrise_game_data::tags::TagGeneration>> {
         self.tag_generation.as_ref()
     }
+
+    /// Swaps the synced registries and the state resolved from them together; returns the registries it replaced.
+    pub(in crate::game) fn replace_synced_registries(
+        &mut self,
+        registries: Arc<Dynamic>,
+    ) -> Arc<Dynamic> {
+        let previous = std::mem::replace(&mut self.registries, registries);
+        self.refresh_fire_damage();
+        previous
+    }
 }
 
 pub struct ConstructingClientLevel {
@@ -247,7 +257,7 @@ pub struct Remote {
     /// The block, item and fluid tags of `registries` by name, as native mods read them
     /// (`install_remote_tags`).
     pub tags: Option<sunrise_items::items::Items>,
-    /// The tag generation bound from the synced registries and tags, mods or none (`install_remote_tags`).
+    /// The tag generation bound from the synced registries and tags, mods or none; replaced only by a candidate that passed its damage row check.
     pub(in crate::game) tag_generation: Option<Arc<sunrise_game_data::tags::TagGeneration>>,
     /// The game's enchantments and the server's that it lacks (a data
     /// pack's), from their synced data; `None` when the server has none.

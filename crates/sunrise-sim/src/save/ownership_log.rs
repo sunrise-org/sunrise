@@ -782,6 +782,20 @@ impl WorldLayout {
         self.root.join("sunrise").join("ownership.log")
     }
 
+    /// The record a file inside this world is; a path that leaves the world is refused.
+    pub fn data_file(&self, path: &Path) -> io::Result<SaveFile> {
+        let names = path
+            .strip_prefix(&self.root)
+            .map_err(|_| invalid("a data file is outside the world"))?
+            .components()
+            .map(|part| part.as_os_str().to_str())
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| invalid("a data file name is not UTF-8"))?;
+        let rel = super::root::RelPath::new(&names.join("/"))
+            .map_err(|_| invalid("a data file key leaves the world"))?;
+        Ok(super::root::data_key(&rel))
+    }
+
     pub fn canonical(&self, file: &SaveFile) -> io::Result<Canonical> {
         Ok(match file {
             SaveFile::Region {
@@ -1735,6 +1749,8 @@ impl WorldOwnership {
                 commit: id,
             }));
         }
+        // Live and replayed intents share one lifecycle: pinned and drained from submission until `Retired` is appended.
+        self.unretired.insert(id);
         let attempt = (|| -> io::Result<Reconciled> {
             self.flush_pending()?;
             request
@@ -1789,8 +1805,13 @@ impl WorldOwnership {
                 }
             }
         };
-        if self.authority.may_cleanup(id) {
-            let _ = self.cleanup(id);
+        if self.authority.may_cleanup(id)
+            && let Err(e) = self.cleanup(id)
+        {
+            log::warn!(
+                "Sunrise: ownership cleanup of commit {} is retried: {e}",
+                id.0
+            );
         }
         if let Some(region) = request.cached.as_deref_mut()
             && let Err(e) = self.admit_region(&file.physical_file(), region)
@@ -1935,12 +1956,15 @@ impl WorldOwnership {
     /// Step 8, strictly after `Decided` and replayable: establish `.dat_old`, remove pinned inputs and installs, append `Retired`; the dropped sectors stay pinned until then.
     fn cleanup(&mut self, id: CommitId) -> io::Result<()> {
         let Some(intent) = self.authority.publications().intent(id).cloned() else {
+            // Retired in the authority: only its appended `Retired` entry ends the lifecycle.
+            self.flush_pending()?;
             self.unretired.remove(&id);
             return Ok(());
         };
         if !self.authority.may_cleanup(id) {
             return Err(io::Error::other("cleanup before Decided"));
         }
+        let owner = !self.has_later_publication(&intent);
         let durable = matches!(
             self.authority.publications().decision(id),
             Some(Decision::Durable(_))
@@ -1959,13 +1983,15 @@ impl WorldOwnership {
                     }
                 }
                 region::remove_prefixed(directory, &region::external_install_prefix(chunk, id.0))?;
-                if !matches!(
-                    &kept.at,
-                    Location::Region {
-                        external: Some(_),
-                        ..
-                    }
-                ) {
+                if owner
+                    && !matches!(
+                        &kept.at,
+                        Location::Region {
+                            external: Some(_),
+                            ..
+                        }
+                    )
+                {
                     region::remove_file_if_exists(&region::external_payload_path(
                         directory, chunk,
                     ))?;
@@ -1973,6 +1999,7 @@ impl WorldOwnership {
             }
             Canonical::File { path } => {
                 if durable
+                    && owner
                     && playerdata::keeps_backup(&path)
                     && matches!(intent.prepared.at, Location::File { .. })
                     && let Location::File { path: previous } = &intent.old.at
@@ -1993,8 +2020,20 @@ impl WorldOwnership {
             }
         }
         self.authority.retire_commit(id).map_err(refusal_error)?;
+        self.flush_pending()?;
         self.unretired.remove(&id);
-        self.flush_pending()
+        Ok(())
+    }
+
+    /// Whether a later publication of the same record is still open, so this one no longer owns the canonical pointer or the shared backup.
+    fn has_later_publication(&self, intent: &PublishIntent) -> bool {
+        self.unretired
+            .iter()
+            .filter(|other| **other != intent.id)
+            .filter_map(|other| self.authority.publications().intent(*other))
+            .any(|other| {
+                other.target.file == intent.target.file && other.target.seq > intent.target.seq
+            })
     }
 
     /// Retries the cleanup of every decided publication and compacts a large log; returns the commits still open.

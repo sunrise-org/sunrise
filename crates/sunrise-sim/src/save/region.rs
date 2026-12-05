@@ -1,4 +1,6 @@
+use super::writes::OwnershipBinding;
 use super::*;
+use sunrise_world::region::ChunkRecord;
 
 /// The writer at work on a region, from `writing` until it is dropped.
 struct Writing<'a>(&'a RegionCache, (i32, i32));
@@ -234,13 +236,14 @@ pub(super) fn region_path(root: &Path, folder: &str, rx: i32, rz: i32) -> PathBu
 /// saved section. None when the chunk never had any.
 pub(super) fn resolve_poi(
     storage: RegionStorage<'_>,
+    binding: Option<&OwnershipBinding>,
     (x, z): (i32, i32),
     record: &Record,
 ) -> Option<Record> {
     let Record::Poi(chunk, tables, professions) = record else {
         return Some(record.clone());
     };
-    let old = read_region_record(storage, x, z)
+    let old = read_region_record_bound(storage, binding, x, z)
         .and_then(|old| {
             old.map(|mut old| {
                 upgrade_record(Folder::Poi, &mut old, || None)?;
@@ -263,6 +266,33 @@ pub(super) fn resolve_poi(
     };
     Some(Record::Tag(Arc::new(tag)))
 }
+/// Decodes a captured record; it runs after every lock is released.
+fn decode_stored(stored: Option<ChunkRecord>) -> Result<Option<NamedTag>> {
+    Ok(match stored {
+        Some(r) => Some(r.nbt(Limits::saved())?),
+        None => None,
+    })
+}
+
+fn stored_through(region: Option<&mut RegionFile>, x: i32, z: i32) -> Result<Option<ChunkRecord>> {
+    match region {
+        Some(region) => Ok(region.read(ChunkPos::new(x, z))?),
+        None => Ok(None),
+    }
+}
+
+/// The record's bytes through a fresh read-only handle, for a region no cache holds.
+fn stored_fresh(storage: RegionStorage<'_>, x: i32, z: i32) -> Result<Option<ChunkRecord>> {
+    let path = region_path(storage.root, storage.folder.name(), x >> 5, z >> 5);
+    let mut region = match RegionFile::open(&path) {
+        Ok(region) => region,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(region.read(ChunkPos::new(x, z))?)
+}
+
+/// Reads a record of a folder no world session owns.
 pub(super) fn read_region_record(
     storage: RegionStorage<'_>,
     x: i32,
@@ -271,14 +301,35 @@ pub(super) fn read_region_record(
     let Some(region) = storage.open_cached((x >> 5, z >> 5), false)? else {
         return Ok(None);
     };
-    let record = region
+    let stored = region
         .lock()
         .map_err(|_| "region file poisoned")?
         .read(ChunkPos::new(x, z))?;
-    Ok(match record {
-        Some(r) => Some(r.nbt(Limits::saved())?),
-        None => None,
-    })
+    decode_stored(stored)
+}
+
+/// Reads a record of a bound folder: its fence is settled, its region admitted and its bytes captured in one critical section.
+pub(super) fn read_region_record_admitted(
+    storage: RegionStorage<'_>,
+    binding: &OwnershipBinding,
+    x: i32,
+    z: i32,
+) -> Result<Option<NamedTag>> {
+    let stored = binding.admitted_record(storage, x, z, true, |held| stored_through(held, x, z))?;
+    decode_stored(stored)
+}
+
+/// `read_region_record_admitted` for a bound folder, `read_region_record` for a free one.
+pub(super) fn read_region_record_bound(
+    storage: RegionStorage<'_>,
+    binding: Option<&OwnershipBinding>,
+    x: i32,
+    z: i32,
+) -> Result<Option<NamedTag>> {
+    match binding {
+        Some(binding) => read_region_record_admitted(storage, binding, x, z),
+        None => read_region_record(storage, x, z),
+    }
 }
 
 fn region_write_stamp(cache: &RegionCache, region: (i32, i32)) -> Result<u64> {
@@ -286,30 +337,24 @@ fn region_write_stamp(cache: &RegionCache, region: (i32, i32)) -> Result<u64> {
     Ok(files.written.get(&region).copied().unwrap_or(0))
 }
 
-/// Read a single chunk's NBT record by opening its `.mca` file read-only for this call,
-/// bypassing the gameplay `RegionCache` so scans across many regions do not evict active ones.
-/// Falls back to locked `read_region_record` whenever the region's write stamp is odd (write in
-/// progress) or changes during the read.
+/// One chunk's record read without evicting cached regions: admitted under the log when bound, else stamp-checked against writes.
 pub(super) fn read_region_record_readonly(
     storage: RegionStorage<'_>,
+    binding: Option<&OwnershipBinding>,
     x: i32,
     z: i32,
 ) -> Result<Option<NamedTag>> {
+    if let Some(binding) = binding {
+        let stored = binding.admitted_record(storage, x, z, false, |held| match held {
+            Some(region) => stored_through(Some(region), x, z),
+            None => stored_fresh(storage, x, z),
+        })?;
+        return decode_stored(stored);
+    }
     let key = (x >> 5, z >> 5);
     let before = region_write_stamp(storage.cache, key)?;
     if before & 1 == 0 {
-        let path = region_path(storage.root, storage.folder.name(), key.0, key.1);
-        let direct: Result<Option<NamedTag>> = (|| {
-            let mut region = match RegionFile::open(&path) {
-                Ok(region) => region,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                Err(error) => return Err(error.into()),
-            };
-            match region.read(ChunkPos::new(x, z))? {
-                Some(record) => Ok(Some(record.nbt(Limits::saved())?)),
-                None => Ok(None),
-            }
-        })();
+        let direct = stored_fresh(storage, x, z).and_then(decode_stored);
         if region_write_stamp(storage.cache, key)? == before {
             return direct;
         }
@@ -317,14 +362,26 @@ pub(super) fn read_region_record_readonly(
     read_region_record(storage, x, z)
 }
 
-/// List chunk coordinates present in region `(rx, rz)`'s 8 KiB sector header without decompressing
-/// payloads or entering the gameplay `RegionCache`. Falls back to the locked cached region handle
-/// when a concurrent write is in flight.
+/// The chunks of region `(rx, rz)`'s header without decoding payloads: captured under the log's admission when bound, else stamp-checked against writes.
 pub(super) fn list_region_chunks_readonly(
     storage: RegionStorage<'_>,
+    binding: Option<&OwnershipBinding>,
     rx: i32,
     rz: i32,
 ) -> Result<Vec<[i32; 2]>> {
+    if let Some(binding) = binding {
+        return binding.admitted_header(storage, rx, rz, |held| match held {
+            Some(region) => Ok(region.chunks().map(|(pos, _)| [pos.x, pos.z]).collect()),
+            None => {
+                let path = region_path(storage.root, storage.folder.name(), rx, rz);
+                match RegionFile::open(&path) {
+                    Ok(region) => Ok(region.chunks().map(|(pos, _)| [pos.x, pos.z]).collect()),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+                    Err(error) => Err(error.into()),
+                }
+            }
+        });
+    }
     let key = (rx, rz);
     let before = region_write_stamp(storage.cache, key)?;
     if before & 1 == 0 {

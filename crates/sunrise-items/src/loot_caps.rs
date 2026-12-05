@@ -51,6 +51,12 @@ impl LootRegistries for ItemRegistries<'_> {
     fn item_id(&self, row: ItemRow) -> Option<&Identifier> {
         self.ids.get(row.0 as usize)?.as_ref()
     }
+
+    fn id_of(&self, registry: RowRegistry, row: u32) -> Option<&Identifier> {
+        (registry == RowRegistry::ITEM)
+            .then(|| self.item_id(ItemRow(row)))
+            .flatten()
+    }
 }
 
 /// `LootItems` over live item stacks: candidates keep their resident `ItemStack` and pending edits.

@@ -1425,7 +1425,7 @@ impl crate::game::ServerGame<'_> {
             &lp.common.pl,
             &lp.pl,
         );
-        let mut players: Vec<((i32, i32), bool)> =
+        let mut players: Vec<(sunrise_sim::ticket_levels::Occupant, (i32, i32), bool)> =
             self.server.lan.as_ref().map_or_else(Vec::new, |h| {
                 let level = lp.lv.hub_level();
                 h.hub
@@ -1434,11 +1434,18 @@ impl crate::game::ServerGame<'_> {
                     .filter(|g| h.hub.here(level, g))
                     .filter(|g| !g.is_fake()) // fake players hold small forced tickets below
                     .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-                    .map(|g| (g.ticket_chunk(), g.spectator()))
+                    .map(|g| {
+                        (
+                            sunrise_sim::ticket_levels::Occupant::Guest(g.uuid),
+                            g.ticket_chunk(),
+                            g.spectator(),
+                        )
+                    })
                     .collect()
             });
         if let Some(p) = lp.common.pl.player.as_ref() {
             players.push((
+                sunrise_sim::ticket_levels::Occupant::Local,
                 (
                     (p.position.x.floor() as i32) >> 4,
                     (p.position.z.floor() as i32) >> 4,
@@ -1449,15 +1456,17 @@ impl crate::game::ServerGame<'_> {
         // A spectator the rule skips is still a player: a game that has one
         // must not take the headless fixtures' tick-everywhere case below.
         let any_player = !players.is_empty();
+        let seats: Vec<sunrise_sim::ticket_levels::Seat> = players
+            .into_iter()
+            .filter(|&(_, _, spectator)| {
+                sunrise_gameplay_common::game_modes::loads_chunks(rule, spectator)
+            })
+            .map(|(who, chunk, _)| (who, chunk))
+            .collect();
         let sources = (!self.common.options.execution_role.is_client() || any_player).then(|| {
             sunrise_sim::ticket_levels::Sources {
-                players: players
-                    .into_iter()
-                    .filter(|&(_, spectator)| {
-                        sunrise_gameplay_common::game_modes::loads_chunks(rule, spectator)
-                    })
-                    .map(|(chunk, _)| chunk)
-                    .collect(),
+                // Filled from the seats by `update_occupied`.
+                players: Vec::new(),
                 forced: lp.lv.streaming.forced.iter().copied().collect(),
                 // Filled from the `PORTAL` tickets by `update`.
                 portal: Vec::new(),
@@ -1494,7 +1503,7 @@ impl crate::game::ServerGame<'_> {
                 && self.common.is_logical_server()
                 && mod_api::__private::listened(mod_api::HookId::ChunkTicketLevelUpdated),
         );
-        lp.lv.chunk_ticking.tickets.update(sources);
+        lp.lv.chunk_ticking.tickets.update_occupied(&seats, sources);
         if notify {
             self.run_chunk_ticket_level_updates(lp);
         }

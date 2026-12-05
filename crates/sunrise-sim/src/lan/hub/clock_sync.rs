@@ -68,6 +68,13 @@ pub struct ClockSyncKey {
     pub wire: u64,
 }
 
+/// What one snapshot publication reads: its key, its layout and the clock values `fill(id) = (total, partial, rate)`.
+pub struct ClockSeed<'a, F> {
+    pub key: ClockSyncKey,
+    pub layout: &'a ClockLayout,
+    pub fill: F,
+}
+
 /// The clock rows of the last publication, in wire-id order; game time is never stored here.
 #[derive(Default)]
 pub struct ClockWireSnapshot {
@@ -176,6 +183,11 @@ impl Hub {
             .ok();
         snapshot.key = Some(key);
         Ok(true)
+    }
+
+    /// Whether a snapshot is published that carries the Overworld row and the row of `binding`, so a row bound to it can go live.
+    pub(super) fn clock_snapshot_ready(&self, binding: ClockBinding) -> bool {
+        self.clocks.overworld_row.is_some() && binding.is_none_or(|id| self.clock_row(id).is_some())
     }
 
     pub(in crate::lan) fn clock_rows(&self) -> &[play::ClockState] {

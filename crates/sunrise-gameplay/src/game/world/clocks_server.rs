@@ -3,30 +3,85 @@ use sunrise_gameplay::world_clock::WorldClock;
 use sunrise_gameplay_common::game::clocks::{
     ClockId, ClocksGameExt1 as _, SavedClock, WorldClocks,
 };
-use sunrise_sim::lan::hub::clock_sync::ClockSyncKey;
+use sunrise_sim::lan::hub::clock_sync::{ClockSeed, ClockSyncKey};
+use sunrise_sim::lan::hub::registration::PreparedRow;
 use sunrise_sim::save::root::RelPath;
 
 const WORLD_CLOCKS_DAT: &str = "data/minecraft/world_clocks.dat";
 
 impl crate::game::ServerGame<'_> {
-    /// Publishes `dim`'s hub row for level instance `instance` through the hub's validated boundary: the clock wire map resolves and the binding is checked before the row is live, else nothing is published.
+    /// The clock snapshot a hub publication reads: its key under `hub` at wire generation `wire`, and the live clock values.
+    fn clock_seed<'a>(
+        hub: sunrise_sim::lan::hub::levels::HubIdentity,
+        wire: u64,
+        common: &'a sunrise_gameplay_common::game::CommonGame<'_>,
+    ) -> ClockSeed<'a, impl Fn(ClockId) -> (i64, f32, f32) + 'a> {
+        let clocks = &common.ui.clocks;
+        let advancing = common
+            .ui
+            .rules
+            .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME);
+        ClockSeed {
+            key: ClockSyncKey {
+                hub,
+                world: common
+                    .native_lifecycle
+                    .epoch()
+                    .map_or(0, |epoch| epoch.get()),
+                layout: clocks.layout_id(),
+                clocks: clocks.epoch(),
+                advance_time: advancing,
+                wire,
+            },
+            layout: clocks.layout(),
+            fill: move |id| {
+                let state = clocks.state(id);
+                let rate = if advancing && !state.paused {
+                    state.rate
+                } else {
+                    0.0
+                };
+                (clocks.total(id), state.partial, rate)
+            },
+        }
+    }
+
+    /// Validates `dim`'s hub row and readies its clock snapshot without touching any row, so a refusal leaves every live row as it was; commit it with `commit_prepared_row`.
+    pub(in crate::game) fn hub_prepare_level(
+        hub: &mut sunrise_sim::lan::hub::Hub,
+        common: &sunrise_gameplay_common::game::CommonGame<'_>,
+        dim: sunrise_gameplay_common::game::Dim,
+        clock: ClockId,
+    ) -> sunrise_game_data::Result<PreparedRow> {
+        let binding = (clock != ClockId::NONE).then_some(clock);
+        let seed = Self::clock_seed(hub.identity(), hub.sync_generation(), common);
+        hub.prepare_row(
+            sunrise_core::level_key::LevelKey::from_interned_id(dim.id()),
+            seed,
+            binding,
+        )
+        .map_err(|why| format!("{} cannot be registered: {why:?}", dim.id()).into())
+    }
+
+    /// Publishes `dim`'s hub row for level instance `instance` live through [`Self::hub_prepare_level`], else nothing is published.
     pub(in crate::game) fn hub_register_level(
         hub: &mut sunrise_sim::lan::hub::Hub,
-        clocks: &WorldClocks,
+        common: &sunrise_gameplay_common::game::CommonGame<'_>,
         dim: sunrise_gameplay_common::game::Dim,
         clock: ClockId,
         instance: u64,
     ) -> sunrise_game_data::Result<sunrise_sim::lan::hub::levels::HubLevelId> {
-        let instance = sunrise_sim::store::level_lifetime::LevelInstance::new(instance)
-            .ok_or_else(|| format!("{} has no level instance", dim.id()))?;
-        let binding = (clock != ClockId::NONE).then_some(clock);
-        hub.register_row(
-            sunrise_core::level_key::LevelKey::from_interned_id(dim.id()),
-            instance,
-            clocks.layout(),
-            binding,
-        )
-        .map_err(|why| format!("{} cannot be registered: {why:?}", dim.id()).into())
+        let instance = Self::hub_level_instance(dim, instance)?;
+        let prepared = Self::hub_prepare_level(hub, common, dim, clock)?;
+        Ok(hub.commit_prepared_row(prepared, instance))
+    }
+
+    pub(in crate::game) fn hub_level_instance(
+        dim: sunrise_gameplay_common::game::Dim,
+        instance: u64,
+    ) -> sunrise_game_data::Result<sunrise_sim::store::level_lifetime::LevelInstance> {
+        sunrise_sim::store::level_lifetime::LevelInstance::new(instance)
+            .ok_or_else(|| format!("{} has no level instance", dim.id()).into())
     }
 
     /// Fixture registration for hubs whose registries may carry no clocks: the row is live at once and a refused binding is only logged.
@@ -55,33 +110,12 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return false;
         };
-        let common = &self.common;
-        let clocks = &common.ui.clocks;
-        let advancing = common
-            .ui
-            .rules
-            .bool_at(sunrise_game_data::gamerules::vanilla::ADVANCE_TIME);
-        let key = ClockSyncKey {
-            hub: host.hub.identity(),
-            world: common
-                .native_lifecycle
-                .epoch()
-                .map_or(0, |epoch| epoch.get()),
-            layout: clocks.layout_id(),
-            clocks: clocks.epoch(),
-            advance_time: advancing,
-            wire: host.hub.sync_generation(),
-        };
-        let published = host.hub.publish_clocks(key, clocks.layout(), |id| {
-            let state = clocks.state(id);
-            let rate = if advancing && !state.paused {
-                state.rate
-            } else {
-                0.0
-            };
-            (clocks.total(id), state.partial, rate)
-        });
-        match published {
+        let seed = Self::clock_seed(
+            host.hub.identity(),
+            host.hub.sync_generation(),
+            &self.common,
+        );
+        match host.hub.publish_clocks(seed.key, seed.layout, seed.fill) {
             Ok(_) => true,
             Err(error) => {
                 log::error!("the world clocks were not published: {error:?}");

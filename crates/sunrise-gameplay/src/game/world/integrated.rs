@@ -628,29 +628,44 @@ impl crate::game::ServerGame<'_> {
             Ok(pair) => pair,
             Err(refusal) => return (vec![refusal.to_string()], None),
         };
+        let Some(admitted) = self.admit_guest(lp, conn) else {
+            return (vec![OwnerRefusal::NotPresent.to_string()], None);
+        };
         let mut out = Vec::new();
         let mut outcome = None;
-        // Commands.performCommand runs in the player's level.
+        // Commands.performCommand runs in the player's level; the admitted scope enters it with the outer actor's frame.
         let back = lp.common.lv.dim();
-        let mut run = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
-            if let Some((lines, ran)) = game.with_player_swap(lp, conn, back, |game, lp| {
-                let command = command.strip_prefix('/').unwrap_or(command).to_owned();
-                game.recording_command_outcome(lp, |game, lp| {
-                    game.as_console(lp, |g, lp| {
-                        g.server.chat_capture = Some(Vec::new());
-                        // A command a native mod registered goes to the mods
-                        // first, as the owner's own chat does (the console is
-                        // level 4, so every registered usage is allowed).
-                        if g.perform_native_command(lp, conn, 4, command.trim(), false)
-                            .is_none()
-                        {
-                            g.run_command(lp, &command);
-                        }
-                        g.server.chat_capture.take().unwrap_or_default()
-                    })
+        let swapped = self.with_admitted_swap(lp, admitted, back, |game, lp| {
+            let command = command.strip_prefix('/').unwrap_or(command).to_owned();
+            game.recording_command_outcome(lp, |game, lp| {
+                game.as_console(lp, |g, lp| {
+                    g.server.chat_capture = Some(Vec::new());
+                    // A command a native mod registered goes to the mods
+                    // first, as the owner's own chat does (the console is
+                    // level 4, so every registered usage is allowed).
+                    if g.perform_native_command(lp, conn, 4, command.trim(), false)
+                        .is_none()
+                    {
+                        g.run_command(lp, &command);
+                    }
+                    g.server.chat_capture.take().unwrap_or_default()
                 })
-            }) {
-                outcome = ran;
+            })
+        });
+        let ran = match swapped {
+            Ok((ran, None)) => Some(ran),
+            Ok((_, Some(payload))) => std::panic::resume_unwind(payload),
+            Err(refused) => {
+                log::warn!("could not run the owner's console command: {refused:?}");
+                out.push(OwnerRefusal::NotPresent.to_string());
+                None
+            }
+        };
+        if let Some((lines, ran)) = ran {
+            outcome = ran;
+            // The feedback runs in the owner's level, as the command did.
+            let sent = self.run_in_level(lp, level, |game, lp| {
+                let mut feedback = Vec::new();
                 if let Some(host) = game.server.lan.as_mut() {
                     host.hub.sync_all_effects(
                         &crate::game::server_side::players::ServerPlayersRef::new(
@@ -665,7 +680,7 @@ impl crate::game::ServerGame<'_> {
                 game.run_level_teleports(lp);
                 game.announce_guest_advancements();
                 for line in lines {
-                    out.push(line.plain());
+                    feedback.push(line.plain());
                     if let Some(host) = game.server.lan.as_ref() {
                         host.hub.send_to(
                             conn,
@@ -681,11 +696,15 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 game.send_admin_feedback();
+                feedback
+            });
+            match sent {
+                Ok(feedback) => out.extend(feedback),
+                Err(e) => {
+                    log::error!("could not enter the owner's level: {e:?}");
+                    out.push(OwnerRefusal::LevelNotLoaded.to_string());
+                }
             }
-        };
-        if let Err(e) = self.run_in_level(lp, level, |g, lp| run(g, lp)) {
-            log::error!("could not enter the owner's level: {e:?}");
-            out.push(OwnerRefusal::LevelNotLoaded.to_string());
         }
         (out, outcome)
     }
@@ -696,11 +715,16 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> std::result::Result<T, String> {
-        let (_, conn, level) = self.owner_pair(lp).map_err(|e| e.to_string())?;
+        let (_, conn, _) = self.owner_pair(lp).map_err(|e| e.to_string())?;
+        let admitted = self
+            .admit_guest(lp, conn)
+            .ok_or_else(|| "owner player guest turn unavailable".to_owned())?;
         let back = lp.common.lv.dim();
-        self.run_in_level(lp, level, |g, lp| g.with_player_swap(lp, conn, back, f))
-            .map_err(|e| format!("{e:?}"))?
-            .ok_or_else(|| "owner player guest turn unavailable".to_owned())
+        match self.with_admitted_swap(lp, admitted, back, f) {
+            Ok((out, None)) => Ok(out),
+            Ok((_, Some(payload))) => std::panic::resume_unwind(payload),
+            Err(refused) => Err(format!("owner player guest turn unavailable: {refused:?}")),
+        }
     }
 
     /// Run `f` in a scope of the owner's level, which is never opened; a refusal is the caller's error.

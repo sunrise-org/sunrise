@@ -43,7 +43,7 @@ thread_local! {
     static UNSETTLED: RefCell<Vec<(LevelKey, SpawnLease)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Why a hold is settled; `Placed` hands the ticket to the player's own loading ticket.
+/// Why a hold is settled; `Placed` turns the lease into the row's regular placement timeout, and the others drop only this hold's lease.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) enum TicketSettlement {
     Placed,
@@ -132,7 +132,7 @@ impl SpawnTicketHold {
             Ok(parts) => {
                 let tickets = &mut parts.server.chunk_ticking.tickets;
                 if why == TicketSettlement::Placed {
-                    tickets.detach_spawn(lease);
+                    tickets.hand_off_spawn(lease);
                     TicketOutcome::HandedOff
                 } else {
                     tickets.release_spawn(lease);

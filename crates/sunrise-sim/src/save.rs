@@ -503,7 +503,7 @@ impl RegionStorage<'_> {
 mod region;
 #[cfg(test)]
 use region::{MAX_OPEN_REGIONS, write_chunk_record, write_prepared_region_records};
-use region::{RegionFiles, read_region_record, region_path, resolve_poi, write_region_records};
+use region::{RegionFiles, region_path, resolve_poi, write_region_records};
 
 /// `job(i)` for every `i` below `count`, in order, shared between this thread
 /// and up to `helpers - 1` scoped threads, each taking the next index as it

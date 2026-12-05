@@ -78,6 +78,8 @@ pub(in crate::game) enum PlayerRefusal {
     Stale,
     Gone,
     Client,
+    /// A resting guest's food write reached the view directly: it runs through the action boundary.
+    Resting,
 }
 
 /// How a class (c) food write reaches a record (P-spec §6.3).
@@ -331,12 +333,17 @@ impl PlayerViewMut<'_> {
         from.iter().filter(|tag| tags.add((*tag).clone())).count()
     }
 
-    /// A class (c) food write on any home through the record's body cell; its `food_heard` baseline stays for that player's own S3.
+    /// A class (c) food write on a record whose boxes are here (acting, suspended or the console); a resting guest is refused, for `write_player_food` runs it as that guest's action.
     pub(in crate::game) fn write_food(
         &mut self,
         write: impl FnOnce(&mut BodyCell<'_>),
     ) -> Result<(), PlayerRefusal> {
-        self.food.ok_or(PlayerRefusal::Gone)?;
+        match self.food.ok_or(PlayerRefusal::Gone)? {
+            FoodWrite::RecordAction if self.target.key != PlayerKey::CONSOLE => {
+                return Err(PlayerRefusal::Resting);
+            }
+            _ => {}
+        }
         let mut parts = self.body_mut().ok_or(PlayerRefusal::Gone)?;
         write(&mut parts.body);
         Ok(())
@@ -603,13 +610,35 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    /// A class (c) food write (P-spec §6.3): through the record's body cell in every home, so a staged value is the one written; `food_heard` is left for that player's own S3.
+    /// A class (c) food write (P-spec §6.3): immediate on the acting record, as that guest's action when it rests (its S3 runs at exit), direct on a suspended one; a staged value is the one written.
     pub(in crate::game) fn write_player_food(
         &mut self,
         lp: &mut ServerTurn,
         key: PlayerKey,
         write: impl FnOnce(&mut BodyCell<'_>),
     ) -> Result<(), PlayerRefusal> {
-        self.view_player_mut(lp, key)?.write_food(write)
+        let mut view = self.view_player_mut(lp, key)?;
+        if view.food != Some(FoodWrite::RecordAction) || key == PlayerKey::CONSOLE {
+            return view.write_food(write);
+        }
+        let _ = view;
+        let conn = self
+            .server
+            .players
+            .identity(key)
+            .ok_or(PlayerRefusal::Gone)?
+            .conn;
+        let admitted = self
+            .admit_guest(lp, conn)
+            .filter(|admitted| admitted.entry.key == key)
+            .ok_or(PlayerRefusal::Gone)?;
+        let back = lp.common.lv.dim();
+        match self.with_admitted_swap(lp, admitted, back, |game, lp| {
+            game.view_player_mut(lp, key)?.write_food(write)
+        }) {
+            Ok((written, None)) => written,
+            Ok((_, Some(payload))) => std::panic::resume_unwind(payload),
+            Err(_) => Err(PlayerRefusal::Gone),
+        }
     }
 }

@@ -4382,7 +4382,8 @@ pub(super) mod tests {
         world
             .block_entities
             .insert(pos, BlockEntity::Mod(Box::new(machine)));
-        world.block_log = Some(vec![pos]);
+        world.open_block_log();
+        world.log_block_change(pos);
         // Nobody has the chunk yet: no tag is built, and the fields wait.
         let level = overworld(&hub);
         hub.broadcast_block_changes(level, &mut world);
@@ -4429,14 +4430,15 @@ pub(super) mod tests {
         };
         // The column goes whole in the same broadcast: the change is kept for the fields.
         world.bulk_log.insert((0, 0));
-        world.block_log.as_mut().unwrap().extend([pos, pos]);
+        world.log_block_change(pos);
+        world.log_block_change(pos);
         hub.broadcast_block_changes(level, &mut world);
         let once = Tag::Compound(Compound::from([progress.clone(), effect]));
         for viewer in [&first, &second] {
             assert_eq!(tags(viewer), std::slice::from_ref(&once));
         }
         let built = BUILT.load(Ordering::Relaxed);
-        world.block_log.as_mut().unwrap().push(pos);
+        world.log_block_change(pos);
         hub.broadcast_block_changes(level, &mut world);
         let plain = Tag::Compound(Compound::from([progress.clone()]));
         for viewer in [&first, &second] {
@@ -4551,7 +4553,9 @@ pub(super) mod tests {
         hub.guests.update(0, |g| {
             g.sent_chunks.insert((0, 0));
         });
-        world.block_log = Some(vec![bad_pos, ok_pos]);
+        world.open_block_log();
+        world.log_block_change(bad_pos);
+        world.log_block_change(ok_pos);
         hub.broadcast_block_changes(level, &mut world);
         let mut updates = Vec::new();
         while let Ok(out) = rx.try_recv() {

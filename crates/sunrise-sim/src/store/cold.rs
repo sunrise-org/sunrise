@@ -4,7 +4,7 @@ use mod_api::EntityId;
 use sunrise_core::{
     java_hash_set::JavaHashSet,
     nbt::{JavaString, Tag},
-    random::EntityRandom,
+    random::{EntityRandom, LegacyRandom},
 };
 use sunrise_level::random_source::fresh_entity_random;
 
@@ -35,6 +35,11 @@ impl ColdBase {
         Self::with_random_and_tags(random, JavaHashSet::default())
     }
 
+    /// A player body's cold state: its one random is `PlayerMotion.random`, so this one is never drawn and takes no seed.
+    pub fn for_player() -> Self {
+        Self::with_random(EntityRandom::own(LegacyRandom::new(0)))
+    }
+
     pub fn with_tags(tags: JavaHashSet<JavaString>) -> Self {
         Self::with_random_and_tags(fresh_entity_random(), tags)
     }
@@ -60,8 +65,8 @@ impl ColdBase {
         &self.tags
     }
 
-    /// Initializes tags on an unpublished body; live store entities have no `&mut ColdBase` borrow.
-    pub fn set_initial_tags(&mut self, tags: JavaHashSet<JavaString>) {
+    /// Initializes tags on an unpublished body; a published body's tags change through `TagAuthority` only.
+    pub(crate) fn set_initial_tags(&mut self, tags: JavaHashSet<JavaString>) {
         self.tags = tags;
     }
 

@@ -469,10 +469,10 @@ impl crate::game::ServerGame<'_> {
             .install_attachment_codec_context(codec_context);
         hub.flat_world = lp.common.lv.world_flat;
         hub.debug_world = self.server.world_debug;
-        // Every row publishes through the validated boundary before the hub is installed; a refusal aborts the start.
+        // Every row publishes with its clock snapshot ready before the hub is installed; a refusal aborts the start.
         let turn_row = Self::hub_register_level(
             &mut hub,
-            &self.common.ui.clocks,
+            &self.common,
             lp.common.lv.dim(),
             lp.common.lv.clock(),
             lp.common.lv.instance_id(),
@@ -483,7 +483,7 @@ impl crate::game::ServerGame<'_> {
                 dim,
                 Self::hub_register_level(
                     &mut hub,
-                    &self.common.ui.clocks,
+                    &self.common,
                     dim,
                     record.common.clock(),
                     record.common.instance_id(),
@@ -855,20 +855,28 @@ impl crate::game::ServerGame<'_> {
                     .and_then(|host| host.owner.as_ref())
                     .is_some_and(|o| o.uuid == guest.uuid)
                 {
-                    root.with_dir(|dir| {
-                        playerdata::save_owner_with_context(
-                            guest,
-                            player,
-                            body,
-                            progress,
-                            mode,
-                            &mut self.common.level,
-                            dir,
-                            self.common.res.items(),
-                            encode_context.as_ref(),
-                        )
-                    })
-                    .unwrap_or(false)
+                    playerdata::store_with_context(
+                        guest,
+                        player,
+                        body,
+                        progress,
+                        mode,
+                        &mut self.common.level,
+                        None,
+                        encode_context.as_ref(),
+                    );
+                    self.common.level.player_uuid = Some(playerdata::uuid_ints(guest.uuid));
+                    match playerdata::write_owner(
+                        &root,
+                        &mut self.common.level,
+                        self.common.res.items(),
+                    ) {
+                        Ok(()) => true,
+                        Err(error) => {
+                            log::warn!("Sunrise: the owner's playerdata is not saved: {error}");
+                            false
+                        }
+                    }
                 } else {
                     playerdata::save_checked_with_context(
                         &root,
@@ -3114,6 +3122,7 @@ impl crate::game::ServerGame<'_> {
         };
         // `PrepareSpawnTask.Ready.spawn` waits for saved entities before the player loads.
         // Streaming commits terrain and the corresponding entity records together.
+        let mut hold = None;
         if let Some(prepared) = prepared {
             let continuation = incarnation.and_then(|conn| self.server.pending_joins.remove(&conn));
             let key = match &continuation {
@@ -3133,18 +3142,50 @@ impl crate::game::ServerGame<'_> {
                 }),
                 None => Err(NotEntered::Stale),
             };
-            let settlement = match spawned {
-                Ok(()) => TicketSettlement::Placed,
-                Err(_) => TicketSettlement::Disconnected,
-            };
-            if let Some(held) = continuation {
-                held.ticket.settle(self, lp, settlement);
-            }
             if let Err(e) = spawned {
+                if let Some(held) = continuation {
+                    held.ticket.settle(self, lp, TicketSettlement::Disconnected);
+                }
                 log::error!("could not enter {}: {e}", prepared.level.id);
                 return;
             }
+            hold = continuation;
         }
+        let placed = self.place_joined_guest(
+            lp,
+            conn,
+            uuid,
+            &root,
+            &loaded,
+            spawn_level,
+            entities,
+            spawn,
+            prepared,
+        );
+        // The hold becomes the row's regular timeout only once the body is installed and placed.
+        if let Some(held) = hold {
+            let settlement = if placed {
+                TicketSettlement::Placed
+            } else {
+                TicketSettlement::Disconnected
+            };
+            held.ticket.settle(self, lp, settlement);
+        }
+    }
+
+    /// Installs the joined guest's body, applies its player data and places it in its level; whether it is placed.
+    fn place_joined_guest(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        uuid: u128,
+        root: &sunrise_sim::save::root::RootHandle,
+        loaded: &[super::Dim],
+        spawn_level: super::Dim,
+        entities: &[EntityState],
+        spawn: [f64; 3],
+        prepared: Option<PreparedSpawn>,
+    ) -> bool {
         let motion = self.common.motion;
         if self
             .install_guest_body(conn, |g, _, body| {
@@ -3160,29 +3201,29 @@ impl crate::game::ServerGame<'_> {
             })
             .is_none()
         {
-            return;
+            return false;
         }
         self.initialize_server_player(lp, uuid, conn);
         let Some(host) = self.server.lan.as_mut() else {
-            return;
+            return false;
         };
         let default_mode = host.hub.config.default_game_mode;
         let force = host.hub.config.force_game_mode;
         let in_place = lp.common.lv.dim().id().to_owned();
         let Some(key) = Players::key_of(host, conn) else {
-            return;
+            return false;
         };
         let owner = host.owner.as_ref();
         let mut records =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         let (player, mut body, mut progress, mut mode) =
             records.all(key).expect("a joining guest has a record");
-        let Some((known, name, cooldown)) = host.hub.update_guest(conn, |g| {
+        let Some(admission) = host.hub.update_guest(conn, |g| {
             // PlayerList.loadPlayerData: the owner gets the world's player file,
             // everyone else their own.
-            let known = match owner.filter(|o| o.uuid == g.uuid) {
+            let read = match owner.filter(|o| o.uuid == g.uuid) {
                 Some(o) => playerdata::load_owner_checked(
-                    &root,
+                    root,
                     g,
                     player,
                     &mut body,
@@ -3191,15 +3232,26 @@ impl crate::game::ServerGame<'_> {
                     o.saved.as_deref(),
                 ),
                 None => playerdata::load_checked(
-                    &root,
+                    root,
                     g,
                     player,
                     &mut body,
                     &mut progress,
                     mode.reborrow(),
                 ),
-            }
-            .unwrap_or(false);
+            };
+            let known = match read {
+                Ok(known) => known,
+                // An undecided or closed save is no absent file: the body is not initialized from defaults.
+                Err(
+                    error @ (sunrise_sim::save::root::RootReadError::Undecided { .. }
+                    | sunrise_sim::save::root::RootReadError::Closed(_)),
+                ) => return Err(error),
+                Err(error) => {
+                    log::warn!("Sunrise: {}'s player data is not read: {error}", g.name);
+                    false
+                }
+            };
             // `PrepareSpawnTask.start`: a saved level the world no longer has is the world
             // spawn's (the Overworld when that one is gone too); the saved position and
             // rotation stay.
@@ -3222,9 +3274,23 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .and_then(|tag| sunrise_sim::save::number(tag.get("PortalCooldown")))
                 .unwrap_or(0) as i32;
-            (known, g.name.clone(), cooldown)
+            Ok((known, g.name.clone(), cooldown))
         }) else {
-            return;
+            return false;
+        };
+        let (known, name, cooldown) = match admission {
+            Ok(admitted) => admitted,
+            Err(error) => {
+                log::error!("Connection {conn} is not admitted: {error}");
+                host.hub.kick(
+                    conn,
+                    sunrise_protocol::text::translatable(
+                        "multiplayer.disconnect.invalid_player_data",
+                        &[],
+                    ),
+                );
+                return false;
+            }
         };
         if let Some(play) = self.server.players.by_conn_mut(host, conn) {
             play.common.portal_player.cooldown = cooldown;
@@ -3239,10 +3305,10 @@ impl crate::game::ServerGame<'_> {
             self.native_player_load_from_file(lp, uuid, &name, &directory);
         }
         let Some(host) = self.server.lan.as_mut() else {
-            return;
+            return false;
         };
         let Some(key) = Players::key_of(host, conn) else {
-            return;
+            return false;
         };
         let mut records =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
@@ -3290,7 +3356,7 @@ impl crate::game::ServerGame<'_> {
             })
             .is_none()
         {
-            return;
+            return false;
         }
         // A server places each player in their own level (`PlayerList.placeNewPlayer`).
         enum Place {
@@ -3453,6 +3519,7 @@ impl crate::game::ServerGame<'_> {
         {
             owner.saved = None;
         }
+        placed
     }
 
     /// Level events the game queued, for the guests (`process_level_events`).

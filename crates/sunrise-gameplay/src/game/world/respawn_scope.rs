@@ -47,6 +47,8 @@ pub(in crate::game) struct RemovedPlayer {
     pub(in crate::game) copy: bool,
     pub(in crate::game) missing: bool,
     pub(in crate::game) attachments: Option<RetainedAttachments>,
+    /// The replacement is installed and its respawn packets went out; recovery only finishes the placement.
+    pub(in crate::game) begun: bool,
 }
 
 /// The exact actor, source and destination one transit captured at its ingress.
@@ -322,6 +324,7 @@ impl<'s, 'g> TransitScope<'s, 'g> {
             copy,
             missing: trip.missing().is_some(),
             attachments,
+            begun: false,
         };
         scope.remove(entity, removed);
         let placed = scope.arrive(|g, lp, _, removed| g.place_cloned_player(lp, removed));

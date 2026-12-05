@@ -1,7 +1,7 @@
 //! World-owned loot capabilities: items, level reads, sequences and effects are supplied by their owners.
 use super::roll_random::{InvalidBound, RollRandom};
 use super::{LootStackAccess, LootStackEditAccess, LootToolAccess};
-use crate::rows::{BlockRow, DamageTypeRow, EntityTypeRow, ItemRow, RegistryRows};
+use crate::rows::{BlockRow, DamageTypeRow, EntityTypeRow, ItemRow, RegistryRows, RowRegistry};
 use std::num::NonZeroI64;
 use std::sync::Arc;
 use sunrise_core::{
@@ -167,7 +167,25 @@ pub struct EntityFlagFacts {
     pub baby: bool,
 }
 
+/// The type-specific facts a mod's entity view reads beyond the shared flags, borrowed from the entity's owner.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EntityKindFacts<'a> {
+    /// A `LivingEntity`.
+    pub living: bool,
+    /// `AbstractCubeMob.getSize`.
+    pub cube_size: Option<i32>,
+    /// A sheep's colour name and whether it is sheared.
+    pub sheep: Option<(&'a str, bool)>,
+    /// A raider's captain flag.
+    pub captain: Option<bool>,
+    pub frog_variant: Option<&'a str>,
+    pub chicken_variant: Option<&'a str>,
+    /// `Creeper.isPowered`.
+    pub powered: bool,
+}
+
 pub trait LootEntityReads {
+    fn kind_facts(&self) -> EntityKindFacts<'_>;
     fn equipment(&self, slot: EquipmentSlot) -> Option<&dyn LootStackAccess>;
     fn effects(&self) -> &dyn LootEffectsRead;
     fn vehicle(&self) -> Option<LootEntityFacts<'_>>;
@@ -226,7 +244,7 @@ pub struct BlockFacts<'a> {
 /// One registered rule's operands: the roll's facts, its rows and reads, and the selected stream.
 pub struct RegisteredCall<'c> {
     pub facts: &'c LootFacts<'c>,
-    pub rows: &'c dyn RegistryRows,
+    pub rows: &'c dyn LootRegistries,
     pub reads: &'c dyn LootLevelReads,
     pub stream: &'c mut dyn RollRandom,
 }
@@ -250,6 +268,7 @@ pub struct LootFacts<'a> {
     pub set: ParamSet,
     pub origin: Option<Vec3>,
     pub this: Option<LootEntityFacts<'a>>,
+    pub interacting: Option<LootEntityFacts<'a>>,
     pub attacker: Option<LootEntityFacts<'a>>,
     pub direct_attacker: Option<LootEntityFacts<'a>>,
     pub last_damage_player: Option<LootEntityFacts<'a>>,
@@ -263,6 +282,8 @@ pub struct LootFacts<'a> {
 
 pub trait LootRegistries: RegistryRows {
     fn item_id(&self, row: ItemRow) -> Option<&Identifier>;
+    /// The entry `row` names in `registry`, the inverse of `RegistryRows::row` over the same generation.
+    fn id_of(&self, registry: RowRegistry, row: u32) -> Option<&Identifier>;
 }
 
 /// Used generically (`I: LootItems`), never as `dyn`; world names neither `ItemStack` nor `LootCandidate`.
@@ -338,8 +359,18 @@ pub fn apply_root_modifiers<I: LootItems>(
     Ok(refusals)
 }
 
+/// The level a roll takes place in: its dimension id and `Level.getGameTime` / `Level.getDayTime`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LevelFacts<'a> {
+    pub id: &'a Identifier,
+    pub game_time: i64,
+    /// Counts on from day to day, so the time of day is `day_time % 24000`.
+    pub day_time: i64,
+}
+
 /// Shared `&self` reads only: no method reaches a random stream.
 pub trait LootLevelReads {
+    fn level(&self) -> LevelFacts<'_>;
     fn clocks(&self) -> &ClockValues;
     fn weather(&self) -> WeatherFacts;
     fn block(&self, at: BlockPos) -> BlockFacts<'_>;

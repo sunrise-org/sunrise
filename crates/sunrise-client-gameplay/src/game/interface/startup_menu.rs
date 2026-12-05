@@ -735,6 +735,8 @@ impl Loading {
                 }
                 Event::Language(code) => {
                     if self.menu.publish_language(&code) {
+                        self.settings.language = code;
+                        self.menu.options.layout_changed();
                         self.save_menu_settings();
                     }
                 }

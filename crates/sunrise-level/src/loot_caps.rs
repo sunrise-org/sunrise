@@ -1,7 +1,7 @@
 //! Level-owned K-P1 capabilities: the shared reads and the mutating effects of a loot roll, as structs of disjoint borrows.
 use sunrise_core::{geometry::Vec3, identifier::Identifier, position::BlockPos};
 use sunrise_world::loot::access::{
-    BlockFacts, ClockValues, EnvAttr, EnvValue, HolderSetRef, LootEffects, LootError,
+    BlockFacts, ClockValues, EnvAttr, EnvValue, HolderSetRef, LevelFacts, LootEffects, LootError,
     LootLevelReads, LootNbtRead, MapId, MapSpec, WeatherFacts,
 };
 
@@ -27,6 +27,7 @@ pub trait LootScoreSource {
 
 /// `LootLevelReads` as shared borrows of the level's own parts: no field reaches a random stream.
 pub struct LevelLootReads<'a> {
+    pub level: LevelFacts<'a>,
     pub clocks: &'a ClockValues,
     pub weather: WeatherFacts,
     pub blocks: &'a dyn LootBlockSource,
@@ -37,6 +38,10 @@ pub struct LevelLootReads<'a> {
 }
 
 impl LootLevelReads for LevelLootReads<'_> {
+    fn level(&self) -> LevelFacts<'_> {
+        self.level
+    }
+
     fn clocks(&self) -> &ClockValues {
         self.clocks
     }

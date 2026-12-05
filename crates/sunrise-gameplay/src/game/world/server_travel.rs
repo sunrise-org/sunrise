@@ -2166,7 +2166,16 @@ impl crate::game::ServerGame<'_> {
                 );
                 change.keep_motion =
                     matches!(t.motion, crate::teleport_transition::TeleportMotion::Keep);
-                g.send_player_command_tree(lp, conn);
+                // The destination Respawn packet is out: the hook's unwind waits until the server-side move commits.
+                let heard = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    g.send_player_command_tree(lp, conn);
+                }));
+                let heard = match heard {
+                    Err(payload) if g.resolve_lock(&t.actor) != Some(conn) => {
+                        std::panic::resume_unwind(payload);
+                    }
+                    other => other,
+                };
                 let ctx = server_ctx!(lp; g);
                 if let Some(host) = g.server.lan.as_mut() {
                     host.hub.finish_level_change(
@@ -2183,6 +2192,9 @@ impl crate::game::ServerGame<'_> {
                     let mut players =
                         ServerPlayers::new(&mut g.server.players, &mut lp.common.pl, &mut lp.pl);
                     *players.body_parts(key).expect(NO_RECORD).vehicle = t.vehicle;
+                }
+                if let Err(payload) = heard {
+                    std::panic::resume_unwind(payload);
                 }
                 g.bind_player_attachments(lp, conn, false);
                 if let Some(hold) = menu_hold.take() {

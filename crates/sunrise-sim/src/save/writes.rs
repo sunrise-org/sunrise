@@ -1,8 +1,10 @@
 //! The writer thread: what a folder queues to be written, and waiting for it to be on disk.
 use super::*;
 use super::{
-    ownership::{RegionFolder, SaveFile, WriteOutcome, WriterFailed},
-    ownership_log::{PublicationCandidate, Published, RegionChange, SharedOwnership},
+    ownership::{PhysicalSaveFile, RegionFolder, SaveFile, WriteOutcome, WriterFailed},
+    ownership_log::{
+        PublicationCandidate, Published, RegionChange, SharedOwnership, WorldOwnership,
+    },
     region::RegionWriteOutcome,
     root::LevelStorage,
 };
@@ -69,48 +71,106 @@ impl OwnershipBinding {
             .and_then(|(file, _)| file.clone()))
     }
 
-    /// The reader fence of one record: its undecided publications are reconciled and a cached header of its region admitted before it is read.
-    pub(super) fn settle_read(&self, storage: RegionStorage<'_>, x: i32, z: i32) -> Result<()> {
-        let file = self.record(storage.folder, (x, z));
-        let cached = Self::cached(storage, (x >> 5, z >> 5))?;
-        let mut held = match &cached {
-            Some(region) => Some(region.lock().map_err(|_| "region file poisoned")?),
+    /// The one reader admission: the region handle (cached, or opened when `open`) and the world are held while `settle` decides the fence, the cached header is admitted and `capture` takes the bytes; callers decode after it returns.
+    fn admitted<R>(
+        &self,
+        storage: RegionStorage<'_>,
+        region: (i32, i32),
+        open: bool,
+        physical: &PhysicalSaveFile,
+        settle: impl FnOnce(&mut WorldOwnership) -> std::io::Result<()>,
+        capture: impl FnOnce(Option<&mut RegionFile>) -> Result<R>,
+    ) -> Result<R> {
+        let handle = if open {
+            storage.open_cached(region, false)?
+        } else {
+            Self::cached(storage, region)?
+        };
+        let mut held = match &handle {
+            Some(handle) => Some(handle.lock().map_err(|_| "region file poisoned")?),
             None => None,
         };
         let mut world = self
             .world
             .lock()
             .map_err(|_| "the ownership log is poisoned")?;
-        world.settle_readers(&file)?;
-        if let Some(region) = held.as_deref_mut() {
-            world.admit_region(&file.physical_file(), region)?;
+        settle(&mut world)?;
+        if let Some(cached) = held.as_deref_mut() {
+            world.admit_region(physical, cached)?;
         }
-        Ok(())
+        capture(held.as_deref_mut())
     }
 
-    /// `settle_read` for every record of region `(rx, rz)`, before its header is listed.
-    pub(super) fn settle_region(&self, storage: RegionStorage<'_>, rx: i32, rz: i32) -> Result<()> {
+    /// One record's bytes, captured in the admission that settles its undecided publications and refreshes its region.
+    pub(super) fn admitted_record<R>(
+        &self,
+        storage: RegionStorage<'_>,
+        x: i32,
+        z: i32,
+        open: bool,
+        capture: impl FnOnce(Option<&mut RegionFile>) -> Result<R>,
+    ) -> Result<R> {
+        let file = self.record(storage.folder, (x, z));
+        let physical = file.physical_file();
+        self.admitted(
+            storage,
+            (x >> 5, z >> 5),
+            open,
+            &physical,
+            |world| world.settle_readers(&file),
+            capture,
+        )
+    }
+
+    /// The header of region `(rx, rz)`, captured in the admission that settles every record of it.
+    pub(super) fn admitted_header<R>(
+        &self,
+        storage: RegionStorage<'_>,
+        rx: i32,
+        rz: i32,
+        capture: impl FnOnce(Option<&mut RegionFile>) -> Result<R>,
+    ) -> Result<R> {
         let physical = self
             .record(storage.folder, (rx << 5, rz << 5))
             .physical_file();
-        let cached = Self::cached(storage, (rx, rz))?;
-        let mut held = match &cached {
-            Some(region) => Some(region.lock().map_err(|_| "region file poisoned")?),
-            None => None,
-        };
+        self.admitted(
+            storage,
+            (rx, rz),
+            false,
+            &physical,
+            |world| world.settle_physical(&physical),
+            capture,
+        )
+    }
+
+    /// The logical fence of one record, decided before any queued snapshot of it is exposed.
+    pub(super) fn settle_record(&self, folder: Folder, x: i32, z: i32) -> Result<()> {
+        let file = self.record(folder, (x, z));
+        self.world
+            .lock()
+            .map_err(|_| "the ownership log is poisoned")?
+            .settle_readers(&file)?;
+        Ok(())
+    }
+
+    /// Publishes a level's data file (`None` deletes it) through the world's log; only a durable decision succeeds.
+    pub(super) fn publish_data(&self, path: &Path, bytes: Option<&[u8]>) -> Result<()> {
         let mut world = self
             .world
             .lock()
             .map_err(|_| "the ownership log is poisoned")?;
-        world.settle_physical(&physical)?;
-        if let Some(region) = held.as_deref_mut() {
-            world.admit_region(&physical, region)?;
+        let file = world.layout().data_file(path)?;
+        match world.publish_file(&file, bytes, None).outcome {
+            WriteOutcome::Durable { .. } => Ok(()),
+            WriteOutcome::RolledBack { error, .. } => Err(std::io::Error::from(error).into()),
+            WriteOutcome::Uncertain { commit, .. } => {
+                Err(format!("publication {} is undecided", commit.0).into())
+            }
         }
-        Ok(())
     }
 }
 
-/// Coalescing of a superseded job: true when its candidate is absorbed by the replacement's own index and the job may be cancelled; false when it must be published itself.
+/// Coalescing of a superseded job: true when its candidate is absorbed by the replacement's own index and the job may be cancelled; false when it must be published itself, after which the authority refuses a replacement that omits the occurrences it made durable.
 fn forward_superseded(
     outstanding: &Outstanding,
     folder: Folder,
@@ -149,7 +209,7 @@ fn forward_superseded(
         Ok(()) => true,
         Err((why, superseded)) => {
             log::warn!(
-                "Sunrise: {} record [{}, {}] is published before its replacement: {why:?}",
+                "Sunrise: {} record [{}, {}] is published first and its replacement waits for a replan: {why:?}",
                 folder.name(),
                 key.0,
                 key.1
@@ -850,15 +910,16 @@ impl SaveDir {
                                     job.refuse_eviction();
                                     return None;
                                 }
-                                let fenced = match (&job.record, outstanding.binding()) {
+                                let binding = outstanding.binding();
+                                let fenced = match (&job.record, &binding) {
                                     (Record::Poi(..), Some(binding)) => binding
-                                        .settle_read(storage, job.key.0, job.key.1)
+                                        .settle_record(kind, job.key.0, job.key.1)
                                         .map_err(|e| std::io::Error::other(e.to_string())),
                                     _ => Ok(()),
                                 };
                                 match compression_pool::catch_encoding_panic(|| {
                                     fenced?;
-                                    Ok(resolve_poi(storage, job.key, &job.record))
+                                    Ok(resolve_poi(storage, binding.as_ref(), job.key, &job.record))
                                 }) {
                                     Ok(record) => record.map(|record| (job, record)),
                                     Err(error) => {

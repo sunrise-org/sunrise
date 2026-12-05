@@ -1,8 +1,8 @@
 use super::ownership::{
     AssignmentToken, CommitId, DecideRefusal, Decision, ForcedDecision, HandoffGen, HandoffPhase,
     HandoffRecord, HeldOccurrence, IntentRefusal, LineageState, LogEntry, MissingRemap,
-    Obligations, OccurrenceRef, OwnershipAuthority, PublishIntent, Receipt, RetireRefusal,
-    Retirement, SaveFile, TreeState, Uuid,
+    Obligations, OccPath, OccurrenceRef, OwnershipAuthority, PublishIntent, Receipt, RecordGen,
+    RetireRefusal, Retirement, SaveFile, TreeState, Uuid,
 };
 use smallvec::SmallVec;
 use std::collections::BTreeMap;
@@ -65,6 +65,8 @@ pub enum ObligationRefusal {
     Retire(Box<Retirement>, RetirementRefusal),
     Hold(Box<HeldOccurrence>, HoldRefusal),
     TargetMismatch,
+    /// The overwritten generation holds this durable tree copy and the successor carries no hold edge for it.
+    Unaccounted(Box<OccurrenceRef>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -206,6 +208,36 @@ fn check_obligations(trees: &TreeState, intent: &PublishIntent) -> Result<(), Ob
         }
         check_hold(trees, held)
             .map_err(|why| ObligationRefusal::Hold(Box::new(held.clone()), why))?;
+    }
+    Ok(())
+}
+
+/// Authorizes a successor against the lineage of the generation it overwrites: every durable tree copy there is carried by a hold, or the overwrite waits for a replan.
+fn check_lineage(
+    trees: &TreeState,
+    current: Option<u64>,
+    intent: &PublishIntent,
+) -> Result<(), ObligationRefusal> {
+    let Some(seq) = current else {
+        return Ok(());
+    };
+    let overwritten = RecordGen {
+        file: intent.target.file.clone(),
+        seq,
+    };
+    let from = OccurrenceRef {
+        r#gen: overwritten.clone(),
+        path: OccPath::new(),
+        root_uuid: [i32::MIN; 4],
+    };
+    for (occ, state) in trees.lineage.range(from..) {
+        if occ.r#gen != overwritten {
+            break;
+        }
+        let carried = intent.holds.iter().any(|held| held.previous == *occ);
+        if matches!(state, LineageState::Durable { .. }) && !carried {
+            return Err(ObligationRefusal::Unaccounted(Box::new(occ.clone())));
+        }
     }
     Ok(())
 }
@@ -603,6 +635,8 @@ impl OwnershipAuthority {
     /// Validates the intent's tree obligations, registers it under the file fence, and queues its log entry.
     pub fn submit(&mut self, intent: PublishIntent) -> Result<(), SubmitRefusal> {
         check_obligations(&self.trees, &intent).map_err(SubmitRefusal::Obligation)?;
+        let current = self.publications.last_decided_seq(&intent.target.file);
+        check_lineage(&self.trees, current, &intent).map_err(SubmitRefusal::Obligation)?;
         self.publications
             .submit_intent(intent.clone())
             .map_err(SubmitRefusal::Publication)?;

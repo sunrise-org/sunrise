@@ -18,7 +18,7 @@ use sunrise_level::effects::PlayerEffects;
 use sunrise_protocol::packets::play::Clientbound as C;
 use sunrise_sim::{
     advancements::{self as adv, EntityView, Frame, ItemView, Progress, Tree},
-    lan::{PlayerBodies as _, PlayerProgress as _},
+    lan::{PlayerBodies as _, PlayerKey, PlayerProgress as _},
     motion::PlayerMotion,
 };
 
@@ -2743,6 +2743,38 @@ impl crate::game::ServerGame<'_> {
                 g.trigger_player(lp, "minecraft:started_riding");
             }
         });
+    }
+    /// `trigger_player` for the exact record `key` names: the installed actor in place, a parked guest in its own turn, and no one when it cannot take one (suspended or gone); `None` is the actor.
+    pub(in crate::game) fn trigger_player_of(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: Option<PlayerKey>,
+        name: &'static str,
+    ) {
+        let Some(key) = key else {
+            return self.trigger_player(lp, name);
+        };
+        if self.server.players.actor().unwrap_or(PlayerKey::CONSOLE) == key {
+            return self.trigger_player(lp, name);
+        }
+        if self.server.players.is_suspended(key) {
+            if let Some(body) = self.record_body(key)
+                && let Some(record) = self.server.players.get_mut(key)
+            {
+                record.server.deferred.push(
+                    sunrise_gameplay_common::game::transactions::After::TriggerPlayer {
+                        player: key,
+                        body,
+                        trigger: name,
+                    },
+                );
+            }
+            return;
+        }
+        let Some(conn) = self.server.players.identity(key).map(|id| id.conn) else {
+            return;
+        };
+        self.as_player(lp, conn, |game, lp| game.trigger_player(lp, name));
     }
     /// A trigger with only the player condition (slept_in_bed, started_riding).
     pub(in crate::game) fn trigger_player(

@@ -449,9 +449,7 @@ impl crate::game::ServerGame<'_> {
             .lv
             .world
             .path_type_block_updated(sunrise_core::position::BlockPos::new(key.0, key.1, key.2));
-        if let Some(log) = lp.common.lv.world.block_log.as_mut() {
-            log.push(key);
-        }
+        lp.common.lv.world.log_block_change(key);
         lp.common.lv.world.modified.insert((key.0 >> 4, key.2 >> 4));
     }
 }
