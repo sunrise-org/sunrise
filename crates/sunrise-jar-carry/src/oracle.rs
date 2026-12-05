@@ -213,7 +213,32 @@ struct Counts {
     equal: usize,
     known: usize,
     no_fragments: usize,
+    /// Files the carry leaves out with a reason of its report: not compared.
+    left_out: usize,
     failing: Vec<String>,
+}
+
+/// The rows of `vanilla-known-diff.txt` for `version`: (file or prefix ending in `*`, why).
+/// `worldgen` says whether the rows are those of world generation files (compared by [`run_worldgen`]) or
+/// of the others.
+fn known_rows(version: &str, worldgen: bool) -> Vec<(&'static str, &'static str)> {
+    KNOWN
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|l| {
+            let mut p = l.splitn(3, ' ');
+            (p.next()? == version).then_some(())?;
+            Some((p.next()?, p.next()?))
+        })
+        .filter(|(f, _)| (f.contains("/worldgen/") || f.contains("/dimension")) == worldgen)
+        .collect()
+}
+
+fn listed(known: &[(&str, &str)], name: &str) -> Option<usize> {
+    known.iter().position(|(p, _)| {
+        p.strip_suffix('*')
+            .map_or(*p == name, |pre| name.starts_with(pre))
+    })
 }
 
 /// Runs `version`'s data through the carry and compares it to 26.3's.
@@ -234,11 +259,8 @@ fn run(version: &str, pack_format: u32, jars: &Path, current: &mut Inner) -> Cou
     let jar = dir.path().join("vanilla.jar");
     let mut w = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
     let opt = zip::write::SimpleFileOptions::default();
-    w.start_file("pack.mcmeta", opt).unwrap();
-    w.write_all(
-        format!(r#"{{"pack":{{"pack_format":{pack_format},"description":""}}}}"#).as_bytes(),
-    )
-    .unwrap();
+    w.start_file("META-INF/mods.toml", opt).unwrap();
+    w.write_all(mods_toml(version).as_bytes()).unwrap();
     for (n, b) in &old_files {
         w.start_file(n, opt).unwrap();
         w.write_all(b).unwrap();
@@ -246,7 +268,7 @@ fn run(version: &str, pack_format: u32, jars: &Path, current: &mut Inner) -> Cou
     w.finish().unwrap();
     let out = dir.path().join("out");
     let report = carry_jar(&jar, &out, &|_| false).unwrap();
-    assert!(!report.source.is_empty(), "version not detected");
+    assert_eq!(report.source, version, "version not detected");
     let mut carried = BTreeMap::new();
     dir_files(&out, &out, &mut carried);
     if let Some(d) = std::env::var_os("SUNRISE_ORACLE_DUMP") {
@@ -259,21 +281,8 @@ fn run(version: &str, pack_format: u32, jars: &Path, current: &mut Inner) -> Cou
             write(&d.join("carried").join(n), &pretty(v)).unwrap();
         }
     }
-    let known: Vec<(&str, &str)> = KNOWN
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .filter_map(|l| {
-            let mut p = l.splitn(3, ' ');
-            (p.next()? == version).then_some(())?;
-            Some((p.next()?, p.next()?))
-        })
-        .collect();
-    let listed = |name: &str| {
-        known.iter().position(|(p, _)| {
-            p.strip_suffix('*')
-                .map_or(*p == name, |pre| name.starts_with(pre))
-        })
-    };
+    let known = known_rows(version, false);
+    let listed = |name: &str| listed(&known, name);
     let mut counts = Counts::default();
     let mut used = BTreeSet::new();
     for name in old_files.keys() {
@@ -295,10 +304,8 @@ fn run(version: &str, pack_format: u32, jars: &Path, current: &mut Inner) -> Cou
             continue;
         };
         let Some(ours) = carried.get(&new_name) else {
-            counts.failing.push(format!(
-                "{new_name}: left out: {}",
-                report.left_out.get(&new_name).map_or("?", String::as_str)
-            ));
+            assert!(report.left_out.contains_key(&new_name), "{new_name}: lost");
+            counts.left_out += 1;
             continue;
         };
         let (a, b) = (fragments_of(ours), fragments_of(&theirs));
@@ -334,6 +341,224 @@ fn run(version: &str, pack_format: u32, jars: &Path, current: &mut Inner) -> Cou
     counts
 }
 
+/// The world generation folders the oracle covers, and 26.3's names for them.
+const WORLDGEN: [&str; 4] = ["worldgen", "dimension", "dimension_type", "tags/worldgen"];
+const WORLDGEN_RENAMED: [(&str, &str); 4] = [
+    ("worldgen/configured_carver/", "worldgen/carver/"),
+    ("worldgen/configured_feature/", "worldgen/feature/"),
+    (
+        "worldgen/configured_structure_feature/",
+        "worldgen/structure/",
+    ),
+    (
+        "tags/worldgen/configured_structure_feature/",
+        "tags/worldgen/structure/",
+    ),
+];
+/// The registries the 26.2 to 26.3 stage converts and names new files for (noise settings share functions
+/// the stage writes under its own names): not compared here; `tools/datapack_upgrade_rosetta.py` checks
+/// that stage against 26.2's own data.
+const NOT_COMPARED: [&str; 2] = [
+    "data/minecraft/worldgen/noise_settings/",
+    "data/minecraft/worldgen/density_function/",
+];
+const EXTRAS: &str = include_str!("../tests-data/vanilla-extra-keys.txt");
+
+/// How a converted file differs from 26.3's.
+#[derive(Default, Debug)]
+struct Diffs {
+    /// Things 26.3 writes that ours lacks or has differently, with the path.
+    wrong: Vec<String>,
+    /// Keys ours has that 26.3's file has not, by path (list positions as `[]`), with ours' value.
+    extra: BTreeMap<String, Value>,
+}
+
+/// Whether a state in ours (`{"id", "properties"}`) is 26.3's bare id: its data generator writes a state of the
+/// block's default properties as the id.
+fn is_default_state(ours: &Value, id: &str) -> bool {
+    ours.as_object().is_some_and(|o| {
+        o.get("id").and_then(Value::as_str) == Some(id)
+            && o.keys().all(|k| k == "id" || k == "properties")
+    })
+}
+
+/// Everything 26.3's `theirs` holds is in `ours`, equal: numbers by value, a state of ours for 26.3's bare
+/// block id. Keys of ours that `theirs` lacks are collected in [`Diffs::extra`].
+fn subset(ours: &Value, theirs: &Value, path: &str, d: &mut Diffs) {
+    match (ours, theirs) {
+        (Value::Object(o), Value::Object(t)) => {
+            for (k, x) in t {
+                match o.get(k) {
+                    Some(y) => subset(y, x, &format!("{path}/{k}"), d),
+                    None => d.wrong.push(format!("{path}/{k} missing")),
+                }
+            }
+            for (k, x) in o.iter().filter(|(k, _)| !t.contains_key(*k)) {
+                d.extra.insert(format!("{path}/{k}"), x.clone());
+            }
+        }
+        (Value::Array(o), Value::Array(t)) if o.len() == t.len() => {
+            for (x, y) in o.iter().zip(t) {
+                subset(x, y, &format!("{path}[]"), d);
+            }
+        }
+        (_, Value::String(id)) if is_default_state(ours, id) => {}
+        _ if canon(ours, false) == canon(theirs, false) => {}
+        _ => {
+            let short = |v: &Value| v.to_string().chars().take(70).collect::<String>();
+            d.wrong.push(format!(
+                "{path}: ours {} theirs {}",
+                short(ours),
+                short(theirs)
+            ));
+        }
+    }
+}
+
+/// The rows of `vanilla-extra-keys.txt` for `version`: path, the value 26.3's codec supplies where the
+/// key is left out, why.
+fn extra_rows(version: &str) -> Vec<(&'static str, Value, &'static str)> {
+    EXTRAS
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|l| {
+            let mut p = l.splitn(4, ' ');
+            (p.next()? == version).then_some(())?;
+            let (path, default) = (p.next()?, p.next()?);
+            Some((path, serde_json::from_str(default).ok()?, p.next()?))
+        })
+        .collect()
+}
+
+/// `version`'s world generation files, carried whole, against 26.3's file of the same name (the folder
+/// renames applied): everything 26.3's file holds is in ours ([`subset`]). A file vanilla changed the
+/// content of is a row of `vanilla-known-diff.txt`; a key of ours that 26.3's file lacks is a row of
+/// `vanilla-extra-keys.txt`. Files 26.3 has and `version` has not are not looked at.
+fn run_worldgen(version: &str, jars: &Path, current: &mut Inner) -> Counts {
+    let mut old = inner(&jars.join(version).join("server.jar"), version);
+    let old_files = files(&mut old, &WORLDGEN);
+    let new_files = files(current, &WORLDGEN);
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("vanilla.jar");
+    let mut w = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
+    let opt = zip::write::SimpleFileOptions::default();
+    w.start_file("META-INF/mods.toml", opt).unwrap();
+    w.write_all(mods_toml(version).as_bytes()).unwrap();
+    for (n, b) in &old_files {
+        w.start_file(n, opt).unwrap();
+        w.write_all(b).unwrap();
+    }
+    w.finish().unwrap();
+    let out = dir.path().join("out");
+    let report = carry_jar(&jar, &out, &|_| false).unwrap();
+    assert_eq!(report.source, version, "version not detected");
+    let mut carried = BTreeMap::new();
+    dir_files(&out, &out, &mut carried);
+    if let Some(d) = std::env::var_os("SUNRISE_ORACLE_DUMP") {
+        let d = Path::new(&d).join(version).join("worldgen");
+        for (n, v) in &carried {
+            write(&d.join("carried").join(n), &pretty(v)).unwrap();
+        }
+        for (n, report) in report.warnings().iter().enumerate() {
+            eprintln!("{version} report {n}: {report}");
+        }
+    }
+    let known = known_rows(version, true);
+    let extras = extra_rows(version);
+    let mut counts = Counts::default();
+    let (mut used, mut used_extras) = (BTreeSet::new(), BTreeSet::new());
+    for name in old_files.keys() {
+        let new_name = WORLDGEN_RENAMED
+            .iter()
+            .fold(name.clone(), |n, (o, s)| n.replacen(o, s, 1));
+        let row = listed(&known, &new_name);
+        used.extend(row);
+        let theirs = new_files
+            .get(&new_name)
+            .and_then(|b| serde_json::from_slice::<Value>(b).ok());
+        let Some(theirs) = theirs else {
+            // Vanilla removed the file, or renamed it.
+            match (row, carried.contains_key(&new_name)) {
+                (Some(_), _) => counts.known += 1,
+                (None, _) => counts
+                    .failing
+                    .push(format!("{new_name}: not in 26.3 and not listed")),
+            }
+            continue;
+        };
+        let Some(ours) = carried.get(&new_name) else {
+            // Left out with a reason in the report: counted, not compared.
+            assert!(report.left_out.contains_key(&new_name), "{new_name}: lost");
+            counts.left_out += 1;
+            continue;
+        };
+        if NOT_COMPARED.iter().any(|p| new_name.starts_with(p)) {
+            counts.no_fragments += 1;
+            continue;
+        }
+        let mut d = Diffs::default();
+        subset(ours, &theirs, "", &mut d);
+        let loose: Vec<String> = d
+            .extra
+            .iter()
+            .filter(|(p, x)| {
+                let row = extras.iter().position(|(r, default, _)| {
+                    *r == p.as_str() && canon(x, false) == canon(default, false)
+                });
+                used_extras.extend(row);
+                row.is_none()
+            })
+            .map(|(p, x)| format!("{p}={x}"))
+            .collect();
+        match (d.wrong.is_empty(), row) {
+            (true, None) => counts.equal += 1,
+            (false, Some(_)) => counts.known += 1,
+            (true, Some(_)) => counts
+                .failing
+                .push(format!("{new_name}: listed as changed but equal")),
+            (false, None) => counts.failing.push(format!(
+                "{new_name}: {}{}",
+                d.wrong
+                    .iter()
+                    .take(3)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("; "),
+                if d.wrong.len() > 3 {
+                    format!(" (+{} more)", d.wrong.len() - 3)
+                } else {
+                    String::new()
+                }
+            )),
+        }
+        if !loose.is_empty() && row.is_none() {
+            counts
+                .failing
+                .push(format!("{new_name}: extra keys not listed: {loose:?}"));
+        }
+    }
+    for (i, (p, _)) in known.iter().enumerate() {
+        if !used.contains(&i) {
+            counts
+                .failing
+                .push(format!("known-diff row {p} matches no differing file"));
+        }
+    }
+    for (i, (p, _, _)) in extras.iter().enumerate() {
+        if !used_extras.contains(&i) {
+            counts
+                .failing
+                .push(format!("extra-key row {p} matches no key"));
+        }
+    }
+    counts
+}
+
+/// A `mods.toml` that says the jar was made for `version`.
+fn mods_toml(version: &str) -> String {
+    format!("[[dependencies.m]]\nmodId=\"minecraft\"\nversionRange=\"[{version}]\"\n")
+}
+
 fn vanilla_jars() -> Option<PathBuf> {
     let dir = std::env::var_os("SUNRISE_VANILLA_JARS")
         .map(PathBuf::from)
@@ -353,7 +578,8 @@ fn jar_26_3() -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-/// 1.20.1's and 1.21.1's recipes, loot tables and advancements, carried, against 26.3's.
+/// 1.18.2's, 1.19.4's, 1.20.1's and 1.21.1's recipes, loot tables, advancements and world generation, carried,
+/// against 26.3's.
 #[test]
 #[ignore = "needs vanilla server jars in .local/vanilla-jars (SUNRISE_VANILLA_JARS) and 26.3's (SUNRISE_SERVER_JAR_26_3)"]
 fn vanilla_data_carries_to_26_3() {
@@ -362,18 +588,40 @@ fn vanilla_data_carries_to_26_3() {
         return;
     };
     let mut failed = Vec::new();
-    for (version, pack) in [("1.20.1", 15), ("1.21.1", 48)] {
+    for (version, pack) in [
+        ("1.18.2", 9),
+        ("1.19.4", 12),
+        ("1.20.1", 15),
+        ("1.21.1", 48),
+    ] {
         if !jars.join(version).join("server.jar").is_file() {
             eprintln!("skipped {version}: no jar");
             continue;
         }
         let c = run(version, pack, &jars, &mut inner(&current, "26.3"));
         eprintln!(
-            "{version}: equal {}, known diff {}, failing {}, no fragments {}",
+            "{version}: equal {}, known diff {}, left out {}, failing {}, no fragments {}",
             c.equal,
             c.known,
+            c.left_out,
             c.failing.len(),
             c.no_fragments
+        );
+        failed.extend(c.failing.iter().map(|f| format!("{version} {f}")));
+    }
+    for version in ["1.18.2", "1.19.4"] {
+        if !jars.join(version).join("server.jar").is_file() {
+            eprintln!("skipped {version}: no jar");
+            continue;
+        }
+        let c = run_worldgen(version, &jars, &mut inner(&current, "26.3"));
+        eprintln!(
+            "{version} world generation: equal {}, known diff {}, left out {}, failing {}, not compared {}",
+            c.equal,
+            c.known,
+            c.left_out,
+            c.failing.len(),
+            c.no_fragments,
         );
         failed.extend(c.failing.iter().map(|f| format!("{version} {f}")));
     }

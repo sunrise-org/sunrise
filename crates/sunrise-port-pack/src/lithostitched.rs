@@ -29,7 +29,7 @@ pub(crate) fn upgrade(
     lost: &mut BTreeMap<String, usize>,
 ) -> Option<bool> {
     if v["type"] == "lithostitched:weighted_selector" {
-        return Some(weighted_selector(v));
+        return Some(sunrise_jar_carry::v26_3::features::weighted_selector(v));
     }
     if kind != "structure" || v["type"] != JIGSAW {
         return None;
@@ -130,25 +130,6 @@ pub(crate) fn conditions_pass(v: &Value, loaded: &dyn Fn(&str) -> bool) -> bool 
         }
     }
     (v["neoforge:conditions"].as_array().into_iter().flatten()).all(|c| pass(c, loaded))
-}
-
-/// A `weighted_selector` feature in 26.3's form (`config` unwrapped) as
-/// 26.3's `weighted_random_selector`, which reads only `{data, weight}`
-/// entries: an entry without a weight weighs 1. Whether it was one.
-pub(crate) fn weighted_selector(v: &mut Value) -> bool {
-    let Some(features) = (v["type"] == "lithostitched:weighted_selector")
-        .then(|| v["features"].as_array_mut())
-        .flatten()
-    else {
-        return false;
-    };
-    for f in features.iter_mut() {
-        if f.get("weight").is_none() || f.get("data").is_none() {
-            *f = json!({"data": f.take(), "weight": 1});
-        }
-    }
-    v["type"] = "minecraft:weighted_random_selector".into();
-    true
 }
 
 /// A worldgen modifier as a file the game merges: `("template_pool", file)`

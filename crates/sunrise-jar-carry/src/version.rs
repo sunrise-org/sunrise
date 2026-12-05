@@ -105,8 +105,12 @@ const PACK_FORMATS: [(u32, Version); 20] = [
 
 fn from_pack_format(format: u64) -> Option<Version> {
     match u32::try_from(format).ok()? {
-        // 1.19.4 and older: all before every format this crate converts.
-        ..15 => Some(Version::new(1, 19, 0)),
+        // Before 1.20: a resource and a data format of one number can name two versions; the older is
+        // taken, as every converter only changes what is in the old shape.
+        ..=9 => Some(Version::new(1, 18, 2)),
+        10..=11 => Some(Version::new(1, 19, 0)),
+        12 => Some(Version::new(1, 19, 3)),
+        13..=14 => Some(Version::new(1, 19, 4)),
         n => PACK_FORMATS.iter().find(|(f, _)| *f == n).map(|(_, v)| *v),
     }
 }
@@ -176,7 +180,10 @@ mod tests {
     fn pack_formats_name_their_version() {
         assert_eq!(from_pack_format(34), Some(Version(1, 21, 0)));
         assert_eq!(from_pack_format(48), Some(Version(1, 21, 0)));
-        assert_eq!(from_pack_format(8), Some(Version(1, 19, 0)));
+        assert_eq!(from_pack_format(8), Some(Version(1, 18, 2)));
+        assert_eq!(from_pack_format(10), Some(Version(1, 19, 0)));
+        assert_eq!(from_pack_format(12), Some(Version(1, 19, 3)));
+        assert_eq!(from_pack_format(13), Some(Version(1, 19, 4)));
         assert_eq!(from_pack_format(500), None);
     }
 }

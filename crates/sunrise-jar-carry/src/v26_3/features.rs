@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 /// Feature types 26.3 dropped for compositions of other features; a pack
 /// using them needs vanilla's composition, which the upgrade does not
 /// write.
-const REPLACED_FEATURES: [&str; 10] = [
+pub const REPLACED_FEATURES: [&str; 10] = [
     "basalt_columns",
     "basalt_pillar",
     "coral_mushroom",
@@ -97,7 +97,7 @@ fn placement(m: &mut Value) {
 
 /// A configured feature in 26.3's form: `config` unwrapped, block state
 /// providers renamed, nested features and placements upgraded.
-pub(crate) fn feature(v: &Value, report: &mut Report) -> Value {
+pub fn feature(v: &Value, report: &mut Report) -> Value {
     let Value::Object(o) = v else {
         return v.clone();
     };
@@ -123,7 +123,7 @@ pub(crate) fn feature(v: &Value, report: &mut Report) -> Value {
     let mut v = Value::Object(n);
     states(&mut v);
     nested(&mut v, report);
-    crate::lithostitched::weighted_selector(&mut v);
+    weighted_selector(&mut v);
     v
 }
 
@@ -167,7 +167,7 @@ fn nested(v: &mut Value, report: &mut Report) {
 
 /// A placed feature: its feature (an id or inline) and its placement
 /// modifiers.
-pub(crate) fn placed(v: &Value, report: &mut Report) -> Value {
+pub fn placed(v: &Value, report: &mut Report) -> Value {
     let mut v = v.clone();
     states(&mut v);
     if let Some(f) = v.get("feature").cloned()
@@ -181,4 +181,23 @@ pub(crate) fn placed(v: &Value, report: &mut Report) -> Value {
         }
     }
     v
+}
+
+/// A `weighted_selector` feature in 26.3's form (`config` unwrapped) as
+/// 26.3's `weighted_random_selector`, which reads only `{data, weight}`
+/// entries: an entry without a weight weighs 1. Whether it was one.
+pub fn weighted_selector(v: &mut Value) -> bool {
+    let Some(features) = (v["type"] == "lithostitched:weighted_selector")
+        .then(|| v["features"].as_array_mut())
+        .flatten()
+    else {
+        return false;
+    };
+    for f in features.iter_mut() {
+        if f.get("weight").is_none() || f.get("data").is_none() {
+            *f = json!({"data": f.take(), "weight": 1});
+        }
+    }
+    v["type"] = "minecraft:weighted_random_selector".into();
+    true
 }

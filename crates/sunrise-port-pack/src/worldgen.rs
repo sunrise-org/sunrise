@@ -134,9 +134,9 @@ fn features(kind: &str, v: &mut Value, report: &mut Upgrade) -> bool {
     let new = match kind {
         // Every 1.21.1 configured feature has `config`; one without is 26.3's.
         "configured_feature" if v.get("config").is_some() => {
-            crate::upgrade::features::feature(v, &mut r)
+            sunrise_jar_carry::v26_3::features::feature(v, &mut r)
         }
-        "placed_feature" => crate::upgrade::features::placed(v, &mut r),
+        "placed_feature" => sunrise_jar_carry::v26_3::features::placed(v, &mut r),
         _ => return false,
     };
     for (t, n) in r.unknown {

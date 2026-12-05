@@ -28,7 +28,7 @@ fn wrapped(predicate: Value) -> Value {
 
 /// A pre-1.20.2 advancement in the list form, in place: an entity predicate object in a trigger's entity
 /// field ([`CONTEXT_KEYS`], and each of `victims`) is an `entity_properties` condition on it, and a
-/// `placed_block` or `item_used_on_block` trigger's `block`, `state`, `item` and `location` predicates are
+/// `placed_block`, `item_used_on_block` or `allay_drop_item_on_block` trigger's `block`, `state`, `item` and `location` predicates are
 /// the `block_state_property`, `match_tool` and `location_check` conditions of its `location` list.
 pub fn upgrade_advancement(v: &mut Value) {
     let criteria = v.get_mut("criteria").and_then(Value::as_object_mut);
@@ -53,11 +53,13 @@ pub fn upgrade_advancement(v: &mut Value) {
                 *slot = wrapped(slot.take());
             }
         }
-        let legacy = matches!(trigger.as_str(), "placed_block" | "item_used_on_block")
-            && (conditions.get("location").is_some_and(Value::is_object)
-                || ["block", "state", "item"]
-                    .iter()
-                    .any(|k| conditions.contains_key(*k)));
+        let legacy = matches!(
+            trigger.as_str(),
+            "placed_block" | "item_used_on_block" | "allay_drop_item_on_block"
+        ) && (conditions.get("location").is_some_and(Value::is_object)
+            || ["block", "state", "item"]
+                .iter()
+                .any(|k| conditions.contains_key(*k)));
         if legacy {
             let mut list = Vec::new();
             if let Some(block) = conditions.remove("block") {

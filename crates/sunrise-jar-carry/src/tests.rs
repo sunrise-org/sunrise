@@ -232,3 +232,137 @@ fn the_copy_is_rebuilt_when_a_mod_a_condition_asked_about_is_loaded_or_not() {
     assert!(ensure_carried(&jar, &dest, &|_| false).unwrap().is_some());
     assert!(!recipe.exists());
 }
+
+/// A 1.18.2 jar: old folder names, a structure feature, tree and biome shapes, a dimension type, an
+/// advancement with the flat location trigger, a model texture outside the block atlas's folders and a
+/// legacy font provider.
+#[test]
+fn a_1_18_2_jar_is_carried_as_26_3_reads_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("old.jar");
+    let toml = "[[dependencies.m]]\nmodId=\"minecraft\"\nversionRange=\"[1.18.2]\"\n";
+    let biome = |features: &str| {
+        format!(
+            r#"{{"precipitation":"rain","category":"forest","temperature":0.8,"downfall":0.4,
+            "effects":{{"sky_color":1,"fog_color":2,"water_color":3,"water_fog_color":4}},
+            "spawners":{{}},"spawn_costs":{{}},"carvers":{{}},"features":{features}}}"#
+        )
+    };
+    let (fine, cut) = (
+        biome("[]"),
+        biome(r#"[[],[],[],[],[],[],[],[],[],["m:k"]]"#),
+    );
+    write_jar(
+        &jar,
+        &[
+            ("META-INF/mods.toml", toml),
+            (
+                "data/m/recipes/gem.json",
+                r##"{"type":"minecraft:crafting_shaped","pattern":["#"],"key":{"#":{"item":"m:gem"}},
+                "result":{"item":"m:block"}}"##,
+            ),
+            (
+                "data/m/advancements/loc.json",
+                r#"{"criteria":{"c":{"trigger":"minecraft:location",
+                "conditions":{"location":{"feature":"m:s"}}},
+                "h":{"trigger":"minecraft:player_hurt_entity",
+                "conditions":{"damage":{"type":{"is_projectile":true}}}}}}"#,
+            ),
+            (
+                "data/m/worldgen/configured_structure_feature/mine.json",
+                r##"{"type":"minecraft:mineshaft","config":{"probability":0.004,"type":"mesa"},
+                "biomes":"#m:b"}"##,
+            ),
+            ("data/m/worldgen/biome/b.json", &fine),
+            ("data/m/worldgen/biome/c.json", &cut),
+            (
+                "data/m/worldgen/configured_feature/oak.json",
+                r#"{"type":"minecraft:tree","config":{"force_dirt":false,
+                "dirt_provider":{"type":"minecraft:simple_state_provider","state":{"Name":"minecraft:dirt"}},
+                "trunk_provider":{"type":"minecraft:simple_state_provider","state":{"Name":"minecraft:oak_log"}},
+                "foliage_provider":{"type":"minecraft:simple_state_provider","state":{"Name":"minecraft:oak_leaves"}},
+                "ignore_vines":false,"decorators":[],"minimum_size":{"type":"minecraft:two_layers_feature_size"},
+                "trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":4,"height_rand_a":2,"height_rand_b":0},
+                "foliage_placer":{"type":"minecraft:blob_foliage_placer","radius":2,"offset":0,"height":3}}}"#,
+            ),
+            (
+                "data/m/worldgen/configured_feature/kelp.json",
+                r#"{"type":"minecraft:kelp","config":{}}"#,
+            ),
+            (
+                "data/m/worldgen/placed_feature/k.json",
+                r#"{"feature":"m:kelp","placement":[]}"#,
+            ),
+            (
+                "data/m/dimension_type/d.json",
+                r#"{"ultrawarm":false,"natural":true,"coordinate_scale":1.0,"has_skylight":true,
+                "has_ceiling":false,"ambient_light":0.0,"piglin_safe":false,"bed_works":true,
+                "respawn_anchor_works":false,"has_raids":true,"logical_height":384,"min_y":-64,
+                "height":384,"infiniburn":"minecraft:infiniburn_overworld","effects":"minecraft:overworld"}"#,
+            ),
+            (
+                "assets/m/models/block/x.json",
+                r#"{"textures":{"all":"m:custom/stuff"}}"#,
+            ),
+            ("assets/m/textures/custom/stuff.png", "png"),
+            (
+                "assets/minecraft/font/default.json",
+                r#"{"providers":[{"type":"legacy_unicode","sizes":"m:s","template":"m:t"},
+                {"type":"bitmap","file":"m:f.png","height":8,"chars":["a"]}]}"#,
+            ),
+        ],
+    );
+    let out = dir.path().join("out");
+    let report = carry_jar(&jar, &out, &|_| false).unwrap();
+    assert_eq!(report.source, "1.18.2");
+    // Recipes and advancements: folder names, 26.3 shapes.
+    assert_eq!(
+        json_at(&out, "data/m/recipe/gem.json")["key"],
+        json!({"#": "m:gem"})
+    );
+    let adv = json_at(&out, "data/m/advancement/loc.json");
+    assert_eq!(
+        adv["criteria"]["c"]["conditions"]["player"]["predicate"]["minecraft:location"]["structures"],
+        "m:s"
+    );
+    assert_eq!(
+        adv["criteria"]["h"]["conditions"]["damage"]["type"]["tags"],
+        json!([{"id": "#minecraft:is_projectile", "expected": true}])
+    );
+    // World generation: structure, biome, tree, dimension type.
+    let mine = json_at(&out, "data/m/worldgen/structure/mine.json");
+    assert_eq!(
+        (mine["mineshaft_type"].as_str(), mine["step"].as_str()),
+        (Some("mesa"), Some("underground_structures"))
+    );
+    let b = json_at(&out, "data/m/worldgen/biome/b.json");
+    assert!(b.get("category").is_none() && b.get("precipitation").is_none());
+    assert_eq!(b["has_precipitation"], true);
+    let oak = json_at(&out, "data/m/worldgen/feature/oak.json");
+    assert_eq!(oak["below_trunk_provider"], "minecraft:soil_beneath_tree");
+    let d = json_at(&out, "data/m/dimension_type/d.json");
+    assert_eq!(d["monster_spawn_block_light_limit"], 0);
+    assert_eq!(d["infiniburn"], "#minecraft:infiniburn_overworld");
+    // A feature 26.3 writes as data is left out with what names it.
+    for gone in [
+        "data/m/worldgen/feature/kelp.json",
+        "data/m/worldgen/placed_feature/k.json",
+        "data/m/worldgen/biome/c.json",
+    ] {
+        assert!(!out.join(gone).exists(), "{gone}");
+        assert!(report.left_out.contains_key(gone), "{gone}");
+    }
+    // The model's texture folder is in the block atlas; the legacy font provider is not carried.
+    let atlas = json_at(&out, "assets/minecraft/atlases/blocks.json");
+    assert_eq!(
+        atlas["sources"],
+        json!([{"type": "minecraft:directory", "source": "custom", "prefix": "custom/"}])
+    );
+    let font = json_at(&out, "assets/minecraft/font/default.json");
+    assert_eq!(font["providers"].as_array().unwrap().len(), 1);
+    assert!(
+        report.partial["assets/minecraft/font/default.json"]
+            .iter()
+            .any(|n| n.contains("legacy_unicode"))
+    );
+}

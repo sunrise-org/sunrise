@@ -319,6 +319,52 @@ pub fn upgrade_loot(v: &mut Value) {
     }
 }
 
+/// What each int and float provider of world generation held in a `value` object before 1.21 (the
+/// `uniform` of a feature's radius, a carver's `yScale`, a placement's `count`), with the keys it
+/// held: 1.21 writes them beside `type`. Vanilla 1.20.1's data has the object, 1.21.1's has not.
+const WRAPPED_PROVIDERS: [(&str, &[&str]); 7] = [
+    ("uniform", &["max_inclusive", "min_inclusive"]),
+    ("uniform", &["max_exclusive", "min_inclusive"]),
+    ("biased_to_bottom", &["max_inclusive", "min_inclusive"]),
+    ("clamped", &["max_inclusive", "min_inclusive", "source"]),
+    ("clamped_normal", &["deviation", "max", "mean", "min"]),
+    (
+        "clamped_normal",
+        &["deviation", "max_inclusive", "mean", "min_inclusive"],
+    ),
+    ("trapezoid", &["max", "min", "plateau"]),
+];
+
+/// Moves the `value` object of the world generation providers of [`WRAPPED_PROVIDERS`] up beside
+/// their `type`. Only an object that holds exactly the keys its provider holds is touched, so a
+/// 1.21 file passes as it is.
+pub fn flat_providers(v: &mut Value) {
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(flat_providers),
+        Value::Object(o) => {
+            o.values_mut().for_each(flat_providers);
+            let kind = o.get("type").and_then(Value::as_str);
+            let kind = kind.map(|k| k.strip_prefix("minecraft:").unwrap_or(k));
+            let wrapped = kind.is_some_and(|kind| {
+                o.len() == 2
+                    && o.get("value")
+                        .and_then(Value::as_object)
+                        .is_some_and(|inner| {
+                            WRAPPED_PROVIDERS.iter().any(|(k, keys)| {
+                                *k == kind
+                                    && inner.len() == keys.len()
+                                    && keys.iter().all(|key| inner.contains_key(*key))
+                            })
+                        })
+            });
+            if wrapped && let Some(Value::Object(inner)) = o.remove("value") {
+                o.extend(inner);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -553,5 +599,27 @@ mod tests {
             json!({"function": "minecraft:enchanted_count_increase",
             "enchantment": "minecraft:looting", "count": {"min": 0, "max": 1}})
         );
+    }
+    #[test]
+    fn wrapped_providers_come_up() {
+        let mut v = json!({"a": {"type": "minecraft:uniform", "value": {"min_inclusive": 1, "max_inclusive": 2}},
+            "b": {"type": "minecraft:clamped", "value": {"source": {"type": "minecraft:uniform",
+                "value": {"min_inclusive": -1, "max_inclusive": 3}}, "min_inclusive": 0, "max_inclusive": 2}},
+            "c": {"type": "minecraft:constant", "value": 4}, "d": {"type": "minecraft:uniform", "value": 4},
+            "e": {"type": "minecraft:weighted_state_provider", "value": {"min_inclusive": 1, "max_inclusive": 2}}});
+        let once = {
+            flat_providers(&mut v);
+            v.clone()
+        };
+        assert_eq!(
+            once,
+            json!({"a": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 2},
+                "b": {"type": "minecraft:clamped", "source": {"type": "minecraft:uniform",
+                    "min_inclusive": -1, "max_inclusive": 3}, "min_inclusive": 0, "max_inclusive": 2},
+                "c": {"type": "minecraft:constant", "value": 4}, "d": {"type": "minecraft:uniform", "value": 4},
+                "e": {"type": "minecraft:weighted_state_provider", "value": {"min_inclusive": 1, "max_inclusive": 2}}})
+        );
+        flat_providers(&mut v);
+        assert_eq!(v, once);
     }
 }

@@ -1,0 +1,40 @@
+# <version> <path of a key (list positions as []) of the carried file that 26.3's file lacks> <the value the key has in ours> <why 26.3's file lacks it>
+# One row per key and value: 26.3's data generator leaves a key out where it holds the default its codec supplies; the row holds only where ours has that value.
+1.18.2 /replace false 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:audio/ambient_sounds {"mood":{"block_search_extent":8,"offset":2.0,"sound":"minecraft:ambient.cave","tick_delay":6000}} 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:gameplay/natural_mob_spawns/argument/spawns_by_category/ambient [] 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:gameplay/natural_mob_spawns/argument/spawns_by_category/axolotls [] 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:gameplay/natural_mob_spawns/argument/spawns_by_category/creature [] 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:gameplay/natural_mob_spawns/argument/spawns_by_category/misc [] 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:gameplay/natural_mob_spawns/argument/spawns_by_category/underground_water_creature [] 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:gameplay/natural_mob_spawns/argument/spawns_by_category/water_ambient [] 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:gameplay/natural_mob_spawns/argument/spawns_by_category/water_creature [] 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:visual/fog_color "#c0d8ff" 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:visual/water_fog_color "#050533" 26.3 omits the key at its codec default
+1.19.4 /crack/base_crack_size 2.0 26.3 omits the key at its codec default
+1.19.4 /crack/crack_point_offset 2 26.3 omits the key at its codec default
+1.19.4 /crystal_invulnerable false 26.3 omits the key at its codec default
+1.19.4 /distribution_points {"max_inclusive":4,"min_inclusive":3,"type":"minecraft:uniform"} 26.3 omits the key at its codec default
+1.19.4 /hole_count 1 26.3 omits the key at its codec default
+1.19.4 /layers/filling 1.7 26.3 omits the key at its codec default
+1.19.4 /layers/inner_layer 2.2 26.3 omits the key at its codec default
+1.19.4 /layers/middle_layer 3.2 26.3 omits the key at its codec default
+1.19.4 /layers/outer_layer 4.2 26.3 omits the key at its codec default
+1.19.4 /max_gen_offset 16 26.3 omits the key at its codec default
+1.19.4 /min_gen_offset -16 26.3 omits the key at its codec default
+1.19.4 /minimum_size/limit 1 26.3 omits the key at its codec default
+1.19.4 /minimum_size/lower_size 0 26.3 omits the key at its codec default
+1.19.4 /minimum_size/middle_size 1 26.3 omits the key at its codec default
+1.19.4 /minimum_size/upper_limit 1 26.3 omits the key at its codec default
+1.19.4 /minimum_size/upper_size 1 26.3 omits the key at its codec default
+1.19.4 /noise_multiplier 0.05 26.3 omits the key at its codec default
+1.19.4 /placements_require_layer0_alternate true 26.3 omits the key at its codec default
+1.19.4 /point_offset {"max_inclusive":2,"min_inclusive":1,"type":"minecraft:uniform"} 26.3 omits the key at its codec default
+1.19.4 /processors[]/rules[]/position_predicate/axis "y" 26.3 omits the key at its codec default
+1.19.4 /processors[]/rules[]/position_predicate/min_chance 0.0 26.3 omits the key at its codec default
+1.19.4 /processors[]/rules[]/position_predicate/min_dist 0 26.3 omits the key at its codec default
+1.19.4 /requires_block_below true 26.3 omits the key at its codec default
+1.19.4 /rock_count 4 26.3 omits the key at its codec default
+1.19.4 /use_potential_placements_chance 0.35 26.3 omits the key at its codec default
+1.19.4 /attributes/minecraft:visual/fog_color "#a080a0" 26.3 holds the end fog color in the end dimension, not in its biomes
+1.19.4 /attributes/minecraft:visual/sky_color "#000000" 26.3 holds the end sky color in the end dimension, not in its biomes

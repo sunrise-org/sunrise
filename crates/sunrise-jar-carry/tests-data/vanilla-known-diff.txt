@@ -319,3 +319,695 @@
 1.21.1 data/minecraft/advancement/recipes/building_blocks/weathered_chiseled_copper.json vanilla changed the recipe unlock criterion to a slab pickup
 1.21.1 data/minecraft/loot_table/entities/husk.json vanilla replaced the rare-drop looting chance with an enchanted count increase
 1.21.1 data/minecraft/loot_table/entities/zombie.json vanilla replaced the rare-drop looting chance with an enchanted count increase
+1.18.2 data/minecraft/advancement/adventure/adventuring_time.json vanilla renamed and added biomes in the list
+1.18.2 data/minecraft/advancement/adventure/hero_of_the_village.json vanilla turned the ominous banner NBT into banner_patterns
+1.18.2 data/minecraft/advancement/adventure/kill_a_mob.json vanilla added mobs to the list
+1.18.2 data/minecraft/advancement/adventure/kill_all_mobs.json vanilla added mobs to the list
+1.18.2 data/minecraft/advancement/adventure/play_jukebox_in_meadows.json vanilla matches the jukebox_playable component, not the music_discs tag
+1.18.2 data/minecraft/advancement/adventure/voluntary_exile.json vanilla turned the ominous banner NBT into banner_patterns
+1.18.2 data/minecraft/advancement/husbandry/bred_all_animals.json vanilla added breedable animals
+1.18.2 data/minecraft/advancement/husbandry/make_a_sign_glow.json vanilla lists the sign check before the tool check and renamed the sign tag to all_signs
+1.18.2 data/minecraft/advancement/husbandry/plant_seed.json vanilla added the pitcher crop
+1.18.2 data/minecraft/advancement/husbandry/ride_a_boat_with_a_goat.json vanilla matches the boat tag, not one boat type
+1.18.2 data/minecraft/advancement/husbandry/safely_harvest_honey.json vanilla lists the beehive check before the tool check
+1.18.2 data/minecraft/advancement/husbandry/wax_off.json vanilla added the copper axe
+1.18.2 data/minecraft/advancement/husbandry/wax_on.json vanilla added chiseled copper, doors and trapdoors to the waxable list
+1.18.2 data/minecraft/advancement/nether/charge_respawn_anchor.json vanilla lists the anchor check before the tool check
+1.18.2 data/minecraft/advancement/nether/distract_piglin.json vanilla matches the piglin_safe_armor tag
+1.18.2 data/minecraft/advancement/nether/use_lodestone.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/black_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/blue_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/brown_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/chiseled_stone_bricks_stone_from_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/cyan_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/end_stone_brick_slab_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/end_stone_brick_stairs_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/glass.json vanilla matches the smelts_to_glass tag
+1.18.2 data/minecraft/advancement/recipes/building_blocks/gray_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/green_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/light_blue_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/light_gray_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/lime_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/magenta_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/mossy_stone_brick_slab_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/mossy_stone_brick_stairs_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/orange_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/pink_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/prismarine_brick_slab_from_prismarine_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/prismarine_brick_stairs_from_prismarine_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/purple_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/quartz_slab_from_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/red_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/building_blocks/yellow_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/combat/crossbow.json vanilla unlocks the crossbow recipe on string
+1.18.2 data/minecraft/advancement/recipes/combat/diamond_sword.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/combat/golden_sword.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/combat/iron_sword.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/combat/netherite_boots_smithing.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/combat/netherite_chestplate_smithing.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/combat/netherite_helmet_smithing.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/combat/netherite_leggings_smithing.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/combat/netherite_sword_smithing.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/combat/turtle_helmet.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/decorations/black_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/black_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/blue_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/blue_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/brown_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/brown_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/chain.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/crafting_table.json vanilla unlocks the recipe with the recipe_unlocked trigger
+1.18.2 data/minecraft/advancement/recipes/decorations/cyan_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/cyan_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/end_stone_brick_wall_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/gray_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/gray_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/green_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/green_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/light_blue_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/light_blue_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/light_gray_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/light_gray_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/lime_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/lime_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/lodestone.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/decorations/magenta_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/magenta_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/mossy_stone_brick_wall_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/orange_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/orange_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/pink_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/pink_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/purple_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/purple_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/red_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/red_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/soul_campfire.json vanilla unlocks the recipe with the recipe_unlocked trigger
+1.18.2 data/minecraft/advancement/recipes/decorations/stone_brick_walls_from_stone_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/yellow_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/decorations/yellow_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/advancement/recipes/food/cake.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/food/mushroom_stew.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/misc/bowl.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/misc/gold_nugget_from_blasting.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/misc/gold_nugget_from_smelting.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/misc/iron_nugget_from_blasting.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/misc/iron_nugget_from_smelting.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/diamond_axe.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/diamond_hoe.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/diamond_pickaxe.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/diamond_shovel.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/golden_axe.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/golden_hoe.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/golden_pickaxe.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/golden_shovel.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/iron_axe.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/iron_hoe.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/iron_pickaxe.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/iron_shovel.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/lead.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/netherite_axe_smithing.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/netherite_hoe_smithing.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/netherite_pickaxe_smithing.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/advancement/recipes/tools/netherite_shovel_smithing.json vanilla changed the recipe's trigger item
+1.18.2 data/minecraft/loot_table/blocks/bee_nest.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/beehive.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/black_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/black_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/blue_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/blue_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/brown_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/brown_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/chain.json vanilla removed or renamed the file
+1.18.2 data/minecraft/loot_table/blocks/cyan_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/cyan_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/glow_lichen.json vanilla lists the lichen sides in another order
+1.18.2 data/minecraft/loot_table/blocks/grass.json vanilla removed or renamed the file
+1.18.2 data/minecraft/loot_table/blocks/gray_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/gray_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/green_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/green_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/light_blue_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/light_blue_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/light_gray_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/light_gray_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/lime_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/lime_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/magenta_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/magenta_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/orange_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/orange_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/pink_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/pink_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/player_head.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/purple_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/purple_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/red_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/red_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/snow.json vanilla lists the snow layers in another order
+1.18.2 data/minecraft/loot_table/blocks/white_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/white_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/yellow_banner.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/blocks/yellow_shulker_box.json vanilla copies components (copy_components), not NBT
+1.18.2 data/minecraft/loot_table/chests/bastion_treasure.json vanilla added an enchant_randomly entry
+1.18.2 data/minecraft/loot_table/chests/end_city_treasure.json vanilla added an enchant_randomly entry
+1.18.2 data/minecraft/loot_table/chests/shipwreck_map.json vanilla changed the table's map entries
+1.18.2 data/minecraft/loot_table/chests/underwater_ruin_big.json vanilla changed the table's map entries
+1.18.2 data/minecraft/loot_table/chests/underwater_ruin_small.json vanilla changed the table's map entries
+1.18.2 data/minecraft/loot_table/entities/chicken.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/cod.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/cow.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/dolphin.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/elder_guardian.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/guardian.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/hoglin.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/husk.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/mooshroom.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/pig.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/polar_bear.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/rabbit.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/salmon.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/sheep.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/zombie.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/entities/zombie_villager.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.18.2 data/minecraft/loot_table/gameplay/fishing/junk.json vanilla changed the junk entries
+1.18.2 data/minecraft/recipe/armor_dye.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/banner_duplicate.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/black_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/black_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/black_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/blue_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/blue_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/blue_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/book_cloning.json vanilla made the special recipe a data recipe with a result
+1.18.2 data/minecraft/recipe/brown_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/brown_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/brown_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/chain.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/chiseled_stone_bricks_stone_from_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/cyan_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/cyan_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/cyan_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/end_stone_brick_slab_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/end_stone_brick_stairs_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/end_stone_brick_wall_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/firework_rocket.json vanilla made the special recipe a data recipe with a result
+1.18.2 data/minecraft/recipe/firework_star.json vanilla made the special recipe a data recipe with a result
+1.18.2 data/minecraft/recipe/firework_star_fade.json vanilla made the special recipe a data recipe with a result
+1.18.2 data/minecraft/recipe/gray_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/gray_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/gray_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/green_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/green_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/green_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/light_blue_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/light_blue_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/light_blue_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/light_gray_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/light_gray_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/light_gray_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/lime_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/lime_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/lime_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/magenta_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/magenta_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/magenta_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/map_cloning.json vanilla made the special recipe a data recipe with a result
+1.18.2 data/minecraft/recipe/map_extending.json vanilla made the special recipe a data recipe with a result
+1.18.2 data/minecraft/recipe/mossy_stone_brick_slab_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/mossy_stone_brick_stairs_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/mossy_stone_brick_wall_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/orange_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/orange_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/orange_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/pink_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/pink_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/pink_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/prismarine_brick_slab_from_prismarine_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/prismarine_brick_stairs_from_prismarine_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/purple_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/purple_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/purple_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/quartz_slab_from_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/red_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/red_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/red_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/shield_decoration.json vanilla made the special recipe a data recipe with a result
+1.18.2 data/minecraft/recipe/shulker_box_coloring.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/stone_brick_walls_from_stone_stonecutting.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/suspicious_stew.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/tipped_arrow.json vanilla made the special recipe a data recipe with a result
+1.18.2 data/minecraft/recipe/yellow_bed_from_white_bed.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/yellow_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.18.2 data/minecraft/recipe/yellow_wool.json vanilla removed or renamed the file
+1.18.2 data/minecraft/tags/worldgen/biome/has_structure/mineshaft.json vanilla changed the tag's members
+1.18.2 data/minecraft/tags/worldgen/biome/has_structure/ruined_portal_standard.json vanilla changed the tag's members
+1.18.2 data/minecraft/tags/worldgen/biome/has_structure/ruined_portal_swamp.json vanilla changed the tag's members
+1.18.2 data/minecraft/tags/worldgen/biome/has_structure/stronghold.json vanilla changed the tag's members
+1.18.2 data/minecraft/tags/worldgen/biome/has_structure/woodland_mansion.json vanilla changed the tag's members
+1.18.2 data/minecraft/tags/worldgen/biome/is_forest.json vanilla changed the tag's members
+1.18.2 data/minecraft/tags/worldgen/biome/is_mountain.json vanilla changed the tag's members
+1.18.2 data/minecraft/tags/worldgen/biome/is_nether.json vanilla changed the tag's members
+1.18.2 data/minecraft/tags/worldgen/structure/on_ocean_explorer_maps.json vanilla removed or renamed the file
+1.18.2 data/minecraft/tags/worldgen/structure/on_woodland_explorer_maps.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/adventure/adventuring_time.json vanilla renamed and added biomes in the list
+1.19.4 data/minecraft/advancement/adventure/hero_of_the_village.json vanilla turned the ominous banner NBT into banner_patterns
+1.19.4 data/minecraft/advancement/adventure/kill_a_mob.json vanilla added mobs to the list
+1.19.4 data/minecraft/advancement/adventure/kill_all_mobs.json vanilla added mobs to the list
+1.19.4 data/minecraft/advancement/adventure/play_jukebox_in_meadows.json vanilla matches the jukebox_playable component, not the music_discs tag
+1.19.4 data/minecraft/advancement/adventure/voluntary_exile.json vanilla turned the ominous banner NBT into banner_patterns
+1.19.4 data/minecraft/advancement/husbandry/allay_deliver_cake_to_note_block.json vanilla lists the note block check before the tool check
+1.19.4 data/minecraft/advancement/husbandry/bred_all_animals.json vanilla added breedable animals
+1.19.4 data/minecraft/advancement/husbandry/make_a_sign_glow.json vanilla lists the sign check before the tool check and renamed the sign tag to all_signs
+1.19.4 data/minecraft/advancement/husbandry/plant_seed.json vanilla added the pitcher crop
+1.19.4 data/minecraft/advancement/husbandry/ride_a_boat_with_a_goat.json vanilla matches the boat tag, not one boat type
+1.19.4 data/minecraft/advancement/husbandry/safely_harvest_honey.json vanilla lists the beehive check before the tool check
+1.19.4 data/minecraft/advancement/husbandry/wax_off.json vanilla added the copper axe
+1.19.4 data/minecraft/advancement/husbandry/wax_on.json vanilla added chiseled copper, doors and trapdoors to the waxable list
+1.19.4 data/minecraft/advancement/nether/charge_respawn_anchor.json vanilla lists the anchor check before the tool check
+1.19.4 data/minecraft/advancement/nether/distract_piglin.json vanilla matches the piglin_safe_armor tag
+1.19.4 data/minecraft/advancement/nether/use_lodestone.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/black_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/blue_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/brown_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/chiseled_stone_bricks_stone_from_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/cyan_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/end_stone_brick_slab_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/end_stone_brick_stairs_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/gray_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/green_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/light_blue_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/light_gray_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/lime_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/magenta_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/mossy_stone_brick_slab_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/mossy_stone_brick_stairs_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/orange_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/pink_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/prismarine_brick_slab_from_prismarine_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/prismarine_brick_stairs_from_prismarine_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/purple_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/quartz_slab_from_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/red_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/building_blocks/yellow_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/combat/diamond_sword.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/combat/golden_sword.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/combat/iron_sword.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/combat/netherite_boots_smithing.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/combat/netherite_chestplate_smithing.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/combat/netherite_helmet_smithing.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/combat/netherite_leggings_smithing.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/combat/netherite_sword_smithing.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/combat/turtle_helmet.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/decorations/black_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/black_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/blue_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/blue_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/brown_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/brown_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/chain.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/cyan_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/cyan_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/end_stone_brick_wall_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/gray_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/gray_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/green_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/green_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/light_blue_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/light_blue_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/light_gray_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/light_gray_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/lime_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/lime_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/lodestone.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/decorations/magenta_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/magenta_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/mossy_stone_brick_wall_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/orange_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/orange_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/pink_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/pink_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/purple_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/purple_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/red_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/red_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/stone_brick_walls_from_stone_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/yellow_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/decorations/yellow_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/advancement/recipes/food/cake.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/food/mushroom_stew.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/misc/bowl.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/misc/gold_nugget_from_blasting.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/misc/gold_nugget_from_smelting.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/misc/iron_nugget_from_blasting.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/misc/iron_nugget_from_smelting.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/diamond_axe.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/diamond_hoe.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/diamond_pickaxe.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/diamond_shovel.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/golden_axe.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/golden_hoe.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/golden_pickaxe.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/golden_shovel.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/iron_axe.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/iron_hoe.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/iron_pickaxe.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/iron_shovel.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/lead.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/netherite_axe_smithing.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/netherite_hoe_smithing.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/netherite_pickaxe_smithing.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/advancement/recipes/tools/netherite_shovel_smithing.json vanilla changed the recipe's trigger item
+1.19.4 data/minecraft/dimension_type/the_end.json vanilla changed the file since 1.19.4
+1.19.4 data/minecraft/loot_table/blocks/bamboo_door.json vanilla 1.19.4's table is empty (it needed a feature flag); 26.3 fills it
+1.19.4 data/minecraft/loot_table/blocks/bamboo_mosaic_slab.json vanilla 1.19.4's table is empty (it needed a feature flag); 26.3 fills it
+1.19.4 data/minecraft/loot_table/blocks/bamboo_slab.json vanilla 1.19.4's table is empty (it needed a feature flag); 26.3 fills it
+1.19.4 data/minecraft/loot_table/blocks/bee_nest.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/beehive.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/black_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/black_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/blue_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/blue_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/brown_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/brown_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/chain.json vanilla removed or renamed the file
+1.19.4 data/minecraft/loot_table/blocks/cherry_door.json vanilla 1.19.4's table is empty (it needed a feature flag); 26.3 fills it
+1.19.4 data/minecraft/loot_table/blocks/cherry_leaves.json vanilla 1.19.4's table is empty (it needed a feature flag); 26.3 fills it
+1.19.4 data/minecraft/loot_table/blocks/cherry_slab.json vanilla 1.19.4's table is empty (it needed a feature flag); 26.3 fills it
+1.19.4 data/minecraft/loot_table/blocks/cyan_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/cyan_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/decorated_pot.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/grass.json vanilla removed or renamed the file
+1.19.4 data/minecraft/loot_table/blocks/gray_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/gray_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/green_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/green_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/light_blue_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/light_blue_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/light_gray_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/light_gray_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/lime_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/lime_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/magenta_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/magenta_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/orange_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/orange_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/pink_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/pink_petals.json vanilla 1.19.4's table is empty (it needed a feature flag); 26.3 fills it
+1.19.4 data/minecraft/loot_table/blocks/pink_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/player_head.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/purple_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/purple_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/red_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/red_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/white_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/white_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/yellow_banner.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/blocks/yellow_shulker_box.json vanilla copies components (copy_components), not NBT
+1.19.4 data/minecraft/loot_table/chests/bastion_treasure.json vanilla added an enchant_randomly entry
+1.19.4 data/minecraft/loot_table/chests/end_city_treasure.json vanilla added an enchant_randomly entry
+1.19.4 data/minecraft/loot_table/chests/shipwreck_map.json vanilla changed the table's map entries
+1.19.4 data/minecraft/loot_table/chests/underwater_ruin_big.json vanilla changed the table's map entries
+1.19.4 data/minecraft/loot_table/chests/underwater_ruin_small.json vanilla changed the table's map entries
+1.19.4 data/minecraft/loot_table/entities/chicken.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/cod.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/cow.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/dolphin.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/elder_guardian.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/guardian.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/hoglin.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/husk.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/mooshroom.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/pig.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/polar_bear.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/rabbit.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/salmon.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/sheep.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/zombie.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/entities/zombie_villager.json vanilla smelts drops with a match_tool predicate, not furnace_smelt alone
+1.19.4 data/minecraft/loot_table/gameplay/fishing/junk.json vanilla changed the junk entries
+1.19.4 data/minecraft/recipe/armor_dye.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/banner_duplicate.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/black_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/black_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/black_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/blue_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/blue_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/blue_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/book_cloning.json vanilla made the special recipe a data recipe with a result
+1.19.4 data/minecraft/recipe/brown_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/brown_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/brown_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/chain.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/chiseled_stone_bricks_stone_from_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/cyan_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/cyan_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/cyan_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/end_stone_brick_slab_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/end_stone_brick_stairs_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/end_stone_brick_wall_from_end_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/firework_rocket.json vanilla made the special recipe a data recipe with a result
+1.19.4 data/minecraft/recipe/firework_star.json vanilla made the special recipe a data recipe with a result
+1.19.4 data/minecraft/recipe/firework_star_fade.json vanilla made the special recipe a data recipe with a result
+1.19.4 data/minecraft/recipe/gray_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/gray_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/gray_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/green_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/green_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/green_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/light_blue_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/light_blue_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/light_blue_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/light_gray_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/light_gray_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/light_gray_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/lime_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/lime_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/lime_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/magenta_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/magenta_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/magenta_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/map_cloning.json vanilla made the special recipe a data recipe with a result
+1.19.4 data/minecraft/recipe/map_extending.json vanilla made the special recipe a data recipe with a result
+1.19.4 data/minecraft/recipe/mossy_stone_brick_slab_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/mossy_stone_brick_stairs_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/mossy_stone_brick_wall_from_mossy_stone_brick_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/orange_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/orange_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/orange_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/pink_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/pink_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/pink_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/prismarine_brick_slab_from_prismarine_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/prismarine_brick_stairs_from_prismarine_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/purple_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/purple_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/purple_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/quartz_slab_from_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/red_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/red_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/red_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/shield_decoration.json vanilla made the special recipe a data recipe with a result
+1.19.4 data/minecraft/recipe/shulker_box_coloring.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/stone_brick_walls_from_stone_stonecutting.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/suspicious_stew.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/tipped_arrow.json vanilla made the special recipe a data recipe with a result
+1.19.4 data/minecraft/recipe/yellow_bed_from_white_bed.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/yellow_carpet_from_white_carpet.json vanilla removed or renamed the file
+1.19.4 data/minecraft/recipe/yellow_wool.json vanilla removed or renamed the file
+1.19.4 data/minecraft/tags/worldgen/biome/has_closer_water_fog.json vanilla removed or renamed the file
+1.19.4 data/minecraft/tags/worldgen/biome/has_structure/mineshaft.json vanilla changed the tag's members
+1.19.4 data/minecraft/tags/worldgen/biome/has_structure/ruined_portal_standard.json vanilla changed the tag's members
+1.19.4 data/minecraft/tags/worldgen/biome/has_structure/woodland_mansion.json vanilla changed the tag's members
+1.19.4 data/minecraft/tags/worldgen/biome/increased_fire_burnout.json vanilla removed or renamed the file
+1.19.4 data/minecraft/tags/worldgen/biome/is_forest.json vanilla changed the tag's members
+1.19.4 data/minecraft/tags/worldgen/biome/is_mountain.json vanilla changed the tag's members
+1.19.4 data/minecraft/tags/worldgen/biome/is_overworld.json vanilla changed the tag's members
+1.19.4 data/minecraft/tags/worldgen/biome/plays_underwater_music.json vanilla removed or renamed the file
+1.19.4 data/minecraft/tags/worldgen/biome/snow_golem_melts.json vanilla removed or renamed the file
+1.19.4 data/minecraft/tags/worldgen/biome/stronghold_biased_to.json vanilla changed the tag's members
+1.19.4 data/minecraft/tags/worldgen/biome/without_patrol_spawns.json vanilla removed or renamed the file
+1.19.4 data/minecraft/tags/worldgen/structure/on_ocean_explorer_maps.json vanilla removed or renamed the file
+1.19.4 data/minecraft/tags/worldgen/structure/on_woodland_explorer_maps.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/biome/badlands.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/bamboo_jungle.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/beach.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/birch_forest.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/deep_dark.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/deep_frozen_ocean.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/eroded_badlands.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/flower_forest.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/forest.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/frozen_ocean.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/frozen_peaks.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/frozen_river.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/grove.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/jagged_peaks.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/jungle.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/lush_caves.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/meadow.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/old_growth_birch_forest.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/plains.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/savanna.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/savanna_plateau.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/snowy_beach.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/snowy_plains.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/snowy_slopes.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/snowy_taiga.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/sparse_jungle.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/stony_peaks.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/stony_shore.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/sunflower_plains.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/taiga.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/the_end.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/windswept_forest.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/windswept_gravelly_hills.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/windswept_hills.json vanilla changed the biome's feature lists
+1.19.4 data/minecraft/worldgen/biome/windswept_savanna.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/biome/wooded_badlands.json vanilla changed the biome's music, spawns or attributes
+1.19.4 data/minecraft/worldgen/feature/bamboo_vegetation.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/birch_tall.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/cave_vine.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/cave_vine_in_moss.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/crimson_forest_vegetation_bonemeal.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/dripleaf.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/fancy_oak_bees_0002.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/flower_cherry.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/flower_default.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/flower_flower_forest.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/flower_meadow.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/flower_plain.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/flower_swamp.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/forest_flowers.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/glow_lichen.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/lake_lava.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/mangrove.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/nether_sprouts.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/nether_sprouts_bonemeal.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/oak_bees_0002.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/ore_coal.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_coal_buried.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_copper_large.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_copper_small.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_diamond_buried.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_diamond_large.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_diamond_small.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_emerald.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_gold.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_gold_buried.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_infested.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_iron.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_iron_small.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_lapis.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_lapis_buried.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/ore_redstone.json vanilla's ore targets use any_of height-specific rules
+1.19.4 data/minecraft/worldgen/feature/patch_berry_bush.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_brown_mushroom.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_cactus.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_crimson_roots.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_dead_bush.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_fire.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/patch_grass.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_grass_jungle.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_large_fern.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_melon.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_pumpkin.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_red_mushroom.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_soul_fire.json vanilla writes the patch as a simple_block with a weighted provider; the carry keeps the selector of the existing 26.2 upgrade
+1.19.4 data/minecraft/worldgen/feature/patch_sugar_cane.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_sunflower.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_taiga_grass.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_tall_grass.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/patch_waterlily.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/rooted_azalea_tree.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/sculk_patch_ancient_city.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/sculk_patch_deep_dark.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/seagrass_simple.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/single_piece_of_grass.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/tall_mangrove.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/trees_birch_and_oak.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/trees_flower_forest.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/trees_jungle.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/trees_old_growth_pine_taiga.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/trees_old_growth_spruce_taiga.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/trees_plains.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/trees_savanna.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/trees_sparse_jungle.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/trees_taiga.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/trees_windswept_hills.json vanilla changed the feature since 1.19.4
+1.19.4 data/minecraft/worldgen/feature/twisting_vines_bonemeal.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/feature/warped_forest_vegetation_bonemeal.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/placed_feature/brown_mushroom_nether.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/brown_mushroom_normal.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/brown_mushroom_old_growth.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/brown_mushroom_swamp.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/brown_mushroom_taiga.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/cave_vines.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/fancy_oak_bees_0002.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/placed_feature/flower_cherry.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/flower_default.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/flower_flower_forest.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/flower_meadow.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/flower_plain.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/flower_plains.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/flower_swamp.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/flower_warm.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/grass_bonemeal.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/lake_lava_underground.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/lush_caves_ceiling_vegetation.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/lush_caves_clay.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/lush_caves_vegetation.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/nether_sprouts.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/oak_bees_0002.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/placed_feature/patch_berry_bush.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_berry_common.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_berry_rare.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_cactus.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_cactus_decorated.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_cactus_desert.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_crimson_roots.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_dead_bush.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_dead_bush_2.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_dead_bush_badlands.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_fire.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_grass_badlands.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_grass_forest.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_grass_jungle.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_grass_normal.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_grass_plain.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_grass_savanna.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_grass_taiga.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_grass_taiga_2.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_large_fern.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_melon.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_melon_sparse.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_pumpkin.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_soul_fire.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_sugar_cane.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_sugar_cane_badlands.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_sugar_cane_desert.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_sugar_cane_swamp.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_sunflower.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_taiga_grass.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_tall_grass.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_tall_grass_2.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/patch_waterlily.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/red_mushroom_nether.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/red_mushroom_normal.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/red_mushroom_old_growth.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/red_mushroom_swamp.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/red_mushroom_taiga.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/rooted_azalea_tree.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/seagrass_simple.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/placed_feature/spore_blossom.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/trees_badlands.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/trees_birch.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/trees_birch_and_oak.json vanilla removed or renamed the file
+1.19.4 data/minecraft/worldgen/placed_feature/trees_mangrove.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/placed_feature/trees_snowy.json vanilla changed the placed feature's feature or placement modifiers
+1.19.4 data/minecraft/worldgen/structure/ruined_portal.json vanilla changed the portal setup (air pocket probability)
+1.19.4 data/minecraft/worldgen/structure/ruined_portal_jungle.json vanilla changed the portal setup (air pocket probability)
+1.19.4 data/minecraft/worldgen/structure/ruined_portal_mountain.json vanilla changed the portal setup (air pocket probability)
+1.19.4 data/minecraft/worldgen/structure/ruined_portal_nether.json vanilla changed the portal setup (air pocket probability)

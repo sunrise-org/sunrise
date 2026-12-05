@@ -5,6 +5,66 @@ use serde_json::{Value, json};
 /// The first Minecraft version with this format.
 pub const VERSION: Version = Version::new(1, 21, 5);
 
+/// A tree's ground in 26.3's shape, in place wherever a tree configuration holds the `dirt_provider` and
+/// `force_dirt` of 1.21.1 (and an `alter_ground` of podzol is the `podzol_beneath_tree` provider): dirt, not forced, is the `soil_beneath_tree` provider (vanilla's own trees
+/// are written that way); a provider that is always placed is `below_trunk_provider` itself. Any other
+/// combination has no form in 26.3.
+pub fn tree_ground(v: &mut Value) -> Result<(), String> {
+    match v {
+        Value::Array(a) => a.iter_mut().try_for_each(tree_ground)?,
+        Value::Object(o) => {
+            if o.contains_key("dirt_provider") && o.contains_key("force_dirt") {
+                let provider = o.remove("dirt_provider").unwrap_or_default();
+                let forced = o.remove("force_dirt").and_then(|f| f.as_bool());
+                let dirt = provider["state"]["Name"].as_str() == Some("minecraft:dirt")
+                    && provider["state"].get("Properties").is_none();
+                let below = match (forced, dirt) {
+                    (Some(false), true) => json!("minecraft:soil_beneath_tree"),
+                    (Some(true), _) => provider,
+                    _ => return Err("a tree ground with no 26.3 form".into()),
+                };
+                o.entry("below_trunk_provider").or_insert(below);
+            }
+            // vanilla's own `alter_ground` of podzol is the `podzol_beneath_tree` provider
+            let alter = o
+                .get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.ends_with("alter_ground"));
+            if alter && o["provider"]["state"]["Name"] == "minecraft:podzol" {
+                o.insert("provider".into(), json!("minecraft:podzol_beneath_tree"));
+            }
+            o.values_mut().try_for_each(tree_ground)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A feature's `state_provider` that holds a rule list (`fallback` and `rules`, with no `type`, as a disk
+/// of 1.21.1 writes it) as 26.3's `rule_based` provider; with no rules it is its `fallback`, as
+/// vanilla's own disks are written. In place.
+pub fn rule_based_provider(v: &mut Value) {
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(rule_based_provider),
+        Value::Object(o) => {
+            if let Some(Value::Object(p)) = o.get_mut("state_provider")
+                && !p.contains_key("type")
+                && p.contains_key("fallback")
+                && let Some(rules) = p.get("rules").and_then(Value::as_array)
+            {
+                if rules.is_empty() {
+                    let fallback = p.remove("fallback").unwrap_or_default();
+                    o.insert("state_provider".into(), fallback);
+                } else {
+                    p.insert("type".into(), json!("minecraft:rule_based"));
+                }
+            }
+            o.values_mut().for_each(rule_based_provider);
+        }
+        _ => {}
+    }
+}
+
 /// A 1.21.1 advancement in 26.3's shape, in place: an `enter_block`
 /// criterion names its block as `blocks`, which 26.3 reads as a block list.
 /// 26.3 skips the old `block` field, so the criterion matched any block the
@@ -513,6 +573,43 @@ fn named_tool_condition(predicate: &Value) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_rule_list_provider_is_rule_based() {
+        let mut v =
+            json!({"config": {"state_provider": {"fallback": {"Name": "m:a"}, "rules": []}}});
+        super::rule_based_provider(&mut v);
+        assert_eq!(v["config"]["state_provider"], json!({"Name": "m:a"}));
+        let mut v =
+            json!({"state_provider": {"fallback": {"Name": "m:a"}, "rules": [{"then": 1}]}});
+        super::rule_based_provider(&mut v);
+        assert_eq!(v["state_provider"]["type"], "minecraft:rule_based");
+    }
+
+    #[test]
+    fn a_tree_ground_takes_26_3s_provider() {
+        let dirt =
+            json!({"type": "minecraft:simple_state_provider", "state": {"Name": "minecraft:dirt"}});
+        let mut v = json!({"type": "minecraft:tree", "config": {"dirt_provider": dirt, "force_dirt": false}});
+        super::tree_ground(&mut v).unwrap();
+        assert_eq!(
+            v["config"],
+            json!({"below_trunk_provider": "minecraft:soil_beneath_tree"})
+        );
+        let rooted = json!({"type": "minecraft:simple_state_provider", "state": {"Name": "minecraft:rooted_dirt"}});
+        let mut v = json!({"config": {"dirt_provider": rooted.clone(), "force_dirt": true}});
+        super::tree_ground(&mut v).unwrap();
+        assert_eq!(v["config"]["below_trunk_provider"], rooted);
+        let mut v = json!({"config": {"dirt_provider": rooted, "force_dirt": false}});
+        assert!(super::tree_ground(&mut v).is_err());
+        let podzol = json!({"type": "minecraft:simple_state_provider", "state": {"Name": "minecraft:podzol"}});
+        let mut v = json!({"decorators": [{"type": "minecraft:alter_ground", "provider": podzol}]});
+        super::tree_ground(&mut v).unwrap();
+        assert_eq!(
+            v["decorators"][0]["provider"],
+            "minecraft:podzol_beneath_tree"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

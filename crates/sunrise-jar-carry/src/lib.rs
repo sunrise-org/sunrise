@@ -6,16 +6,22 @@
 //! folder beside the jar, rebuilt when [`CARRY_VERSION`] changes.
 mod conditions;
 mod snbt;
+pub mod v1_19;
+pub mod v1_19_3;
+pub mod v1_19_4;
 pub mod v1_20;
 pub mod v1_20_2;
 pub mod v1_20_3;
 pub mod v1_20_5;
 pub mod v1_21;
+pub mod v1_21_11;
 pub mod v1_21_2;
 pub mod v1_21_4;
 pub mod v1_21_5;
 pub mod v1_21_9;
+pub mod v26_3;
 mod version;
+mod worldgen;
 
 pub use version::Version;
 
@@ -29,7 +35,7 @@ use std::{
 };
 
 /// Bumped with every change to what [`carry_jar`] writes, so cached folders are built again.
-pub const CARRY_VERSION: u32 = 3;
+pub const CARRY_VERSION: u32 = 4;
 
 /// The Minecraft version the game is: a jar made for it or later is loaded as it is.
 pub const CURRENT: Version = Version::new(26, 3, 0);
@@ -149,6 +155,9 @@ fn convert(
         if from < v1_21::VERSION {
             v1_21::convention_tags(&mut v, notes);
         }
+        if worldgen::is_file(name) {
+            worldgen::convert(from, name, &mut v, notes)?;
+        }
         if from < v1_20_3::VERSION {
             v1_20_3::renamed_ids(&mut v);
         }
@@ -159,6 +168,12 @@ fn convert(
         let loot = rest.starts_with("loot_table/");
         let modifier = rest.starts_with("item_modifier/");
         let predicate = rest.starts_with("predicate/");
+        if from < v1_19_4::VERSION && (advancement || loot || predicate) {
+            if advancement {
+                v1_19_4::upgrade_advancement(&mut v);
+            }
+            v1_19_4::upgrade(&mut v);
+        }
         if advancement && from < v1_20_2::VERSION {
             v1_20_2::upgrade_advancement(&mut v);
         }
@@ -196,6 +211,13 @@ fn convert(
         }
         if from < v1_21_9::VERSION {
             v1_21_9::renamed_ids(&mut v);
+        }
+    } else if from < CURRENT && rest.starts_with("font/") {
+        let dropped = v1_20::font(&mut v);
+        if dropped > 0 {
+            notes.push(format!(
+                "{dropped} legacy_unicode font provider(s) dropped: 26.3 has no such provider"
+            ));
         }
     } else if from < v1_21_9::VERSION
         && (rest.starts_with("models/") || rest.starts_with("blockstates/"))
@@ -254,6 +276,8 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
     // A 1.20 jar's data goes under 1.21's folder names, unless the jar also holds it under the new one.
     let present: BTreeSet<&str> = names.iter().map(String::as_str).collect();
     let mut left = MAX_TOTAL;
+    let mut wg = BTreeMap::new();
+    let mut textures = BTreeSet::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
         let original = entry.name().map_err(|e| e.to_string())?.into_owned();
@@ -267,6 +291,12 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
         let name = (from < v1_21::VERSION)
             .then_some(&name)
             .and_then(|n| v1_21::convention_path(n))
+            .unwrap_or(name);
+        // A pre-1.19.3 jar's structure features and their tags go under the folder that renamed them.
+        let name = (from < v1_19_3::VERSION)
+            .then(|| v1_19_3::renamed(&name))
+            .flatten()
+            .filter(|n| !present.contains(n.as_str()))
             .unwrap_or(name);
         if !safe(&name) {
             report.left_out.insert(name, "its path is not safe".into());
@@ -291,6 +321,13 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
             ));
         }
         report.folders_renamed += usize::from(renamed.is_some());
+        if from < v1_19_3::VERSION
+            && name.ends_with(".json")
+            && name.contains("/models/")
+            && let Ok(model) = serde_json::from_slice::<Value>(&bytes)
+        {
+            v1_19_3::model_textures(&model, &mut textures);
+        }
         let mut extra = Vec::new();
         if from < v1_21_4::VERSION
             && let Some((ns, item)) = item_model(&name)
@@ -328,9 +365,34 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
                 .or_default()
                 .extend(notes);
         }
+        if from < CURRENT && worldgen::is_file(&name) {
+            wg.insert(name, bytes);
+            continue;
+        }
         write_file(&out.join(&name), &bytes)?;
         for (name, bytes) in extra {
             write(&out.join(name), &bytes)?;
+        }
+    }
+    if from < v1_19_3::VERSION
+        && let Some(atlas) = v1_19_3::blocks_atlas(&textures, &present)
+    {
+        let name = "assets/minecraft/atlases/blocks.json";
+        // The jar's own list, if it has one, comes first.
+        let own = fs::read(out.join(name))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        let mut atlas = atlas;
+        if let Some(Value::Array(old)) = own.as_ref().and_then(|o| o.get("sources")) {
+            let new = atlas["sources"].as_array().cloned().unwrap_or_default();
+            atlas["sources"] = Value::Array(old.iter().chain(&new).cloned().collect());
+        }
+        write(&out.join(name), &pretty(&atlas))?;
+        report.converted += 1;
+    }
+    if !wg.is_empty() {
+        for (name, bytes) in worldgen::finish(&wg, &mut report) {
+            write_file(&out.join(name), &bytes)?;
         }
     }
     Ok(report)
