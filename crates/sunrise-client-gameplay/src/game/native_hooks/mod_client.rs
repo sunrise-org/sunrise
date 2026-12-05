@@ -856,11 +856,8 @@ impl crate::game::ClientGame<'_> {
         let Some(r) = self.client.renderer.0.as_ref() else {
             return false;
         };
-        let batch = HudBatch::new(
-            [r.config.width, r.config.height],
-            self.client.settings.gui_scale_inputs(),
-        );
-        self.native_screen_press_at(lp, &batch, right)
+        let frame = self.gui_frame_for([r.config.width, r.config.height]);
+        self.native_screen_press_at_in(lp, frame.size(), right)
     }
     /// Dispatch a press in the given GUI viewport, with inventory slots taking priority.
     pub fn native_screen_press_at(
@@ -869,17 +866,27 @@ impl crate::game::ClientGame<'_> {
         batch: &HudBatch,
         right: bool,
     ) -> bool {
+        self.native_screen_press_at_in(lp, batch.size(), right)
+    }
+
+    #[inline(always)]
+    pub fn native_screen_press_at_in(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        gui: (f32, f32),
+        right: bool,
+    ) -> bool {
         let Some(screen) = self.shown_native_screen(lp) else {
             return false;
         };
         if self
-            .slot_at(lp, batch, self.client.cursor.0, self.client.cursor.1)
+            .slot_at_in(lp, gui, self.client.cursor.0, self.client.cursor.1)
             .is_some()
         {
             return false;
         }
         let opening = (screen.menu.window, screen.menu.generation);
-        let frame = screen.frame(batch, self.inventory_origin(lp, batch), self.client.cursor);
+        let frame = screen.frame_in(gui, self.inventory_origin_in(lp, gui), self.client.cursor);
         let Some(button) = screen.screen.click(
             &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
             frame,
@@ -1195,7 +1202,7 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game) fn observe_view(&self, view: ScreenView<'_>) -> ObservedScreen {
         let screen_size = if self.client.renderer.0.is_some() {
-            self.gui_frame_now().1.size.map(|size| size as f32)
+            self.gui_frame().gui.size.map(|size| size as f32)
         } else {
             [view.rect[2], view.rect[3]]
         };
@@ -1490,12 +1497,10 @@ impl crate::game::ClientGame<'_> {
         screen: Screen,
     ) -> ScreenView<'_> {
         let rect = match &self.client.renderer.0 {
-            Some(renderer) => self.screen_rect(
+            Some(renderer) => self.screen_rect_for_size(
                 lp,
-                &HudBatch::new(
-                    [renderer.config.width, renderer.config.height],
-                    self.client.settings.gui_scale_inputs(),
-                ),
+                self.gui_frame_for([renderer.config.width, renderer.config.height])
+                    .size(),
                 screen,
             ),
             None => [0.0; 4],
@@ -1852,8 +1857,8 @@ impl crate::game::ClientGame<'_> {
     }
     pub(crate) fn screen_overlay_view(&self, id: &'static str) -> ScreenView<'_> {
         let rect = self.renderer_framebuffer().map_or([0.0; 4], |framebuffer| {
-            let batch = HudBatch::new(framebuffer, self.client.settings.gui_scale_inputs());
-            [0.0, 0.0, batch.width, batch.height]
+            let (w, h) = self.gui_frame_for(framebuffer).size();
+            [0.0, 0.0, w, h]
         });
         self.screen_overlay_view_rect(id, rect)
     }
@@ -1873,18 +1878,29 @@ impl crate::game::ClientGame<'_> {
     /// The open screen's container panel in GUI pixels (`screen`'s, the one
     /// this frame draws), or the whole window for a screen with none
     /// (`ScreenView.rect`).
+    #[allow(dead_code)]
     pub(in crate::game) fn screen_rect(
         &self,
         lp: &crate::game::ClientTurn,
         batch: &HudBatch,
         screen: Screen,
     ) -> [f32; 4] {
+        self.screen_rect_for_size(lp, batch.size(), screen)
+    }
+
+    #[inline(always)]
+    pub(in crate::game) fn screen_rect_for_size(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+        screen: Screen,
+    ) -> [f32; 4] {
         if screen != Screen::Inventory && screen != Screen::Creative {
-            return [0.0, 0.0, batch.width, batch.height];
+            return [0.0, 0.0, gui.0, gui.1];
         }
         // The window the game itself draws (`container_image`): the merchant
         // and the beacon are wider and shifted, creative is its own size.
-        let image = self.container_image(lp, batch);
+        let image = self.container_image_in(lp, gui);
         [
             image.left as f32,
             image.top as f32,
@@ -1921,18 +1937,16 @@ impl crate::game::ClientGame<'_> {
     /// when `screen_hooks_open` says no screen is. `screen.mouse` is the
     /// pointer the hook's event is at, so a hook takes no position, and
     /// `partial_tick` is the clock's fraction at this event, not a frame's.
-    /// The `HudBatch` built here is only what `screen.rect` needs: the
-    /// window's GUI scale, no allocation.
     pub(crate) fn screen_view_now(&self, lp: &crate::game::ClientTurn) -> Option<ScreenView<'_>> {
         if !self.screen_hooks_open(lp) {
             return None;
         }
         let framebuffer = self.renderer_framebuffer()?;
-        let batch = HudBatch::new(framebuffer, self.client.settings.gui_scale_inputs());
+        let frame = self.gui_frame_for(framebuffer);
         if self.client.screen != Screen::Playing {
-            return Some(self.screen_view(lp, &batch, self.client.screen));
+            return Some(self.screen_view_for_size(lp, frame.size(), self.client.screen));
         }
-        self.title_screen_view(&batch)
+        self.title_screen_view_in(frame.size())
     }
     /// `set_screen`, with `before` run once the hooks let the change go ahead and
     /// before it applies: what a screen's own `onClose` does only when it really
@@ -2305,13 +2319,18 @@ impl crate::game::ClientGame<'_> {
     /// title, the whole window as its rectangle and no slots (no menu is
     /// open). None while no title screen is up.
     pub fn title_screen_view(&self, batch: &HudBatch) -> Option<ScreenView<'static>> {
+        self.title_screen_view_in(batch.size())
+    }
+
+    #[inline(always)]
+    pub fn title_screen_view_in(&self, gui: (f32, f32)) -> Option<ScreenView<'static>> {
         let title = self.client.title.0.as_ref()?;
         Some(ScreenView::from(mod_api::__private::built::ScreenView {
             id: title.mode.id(),
             mod_screen: None,
             menu: None,
             title: None,
-            rect: [0.0, 0.0, batch.width, batch.height],
+            rect: [0.0, 0.0, gui.0, gui.1],
             slots: 0,
             mouse: self.cursor(),
             partial_tick: self.common.clock.fraction() as f32,
@@ -2506,7 +2525,17 @@ impl crate::game::ClientGame<'_> {
         batch: &HudBatch,
         screen: Screen,
     ) -> ScreenView<'_> {
-        self.screen_view_at(lp, screen, self.screen_rect(lp, batch, screen))
+        self.screen_view_for_size(lp, batch.size(), screen)
+    }
+
+    #[inline(always)]
+    pub fn screen_view_for_size(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+        screen: Screen,
+    ) -> ScreenView<'_> {
+        self.screen_view_at(lp, screen, self.screen_rect_for_size(lp, gui, screen))
     }
     /// `screen_view` with an explicit panel `rect` for container layout.
     pub fn screen_view_at(

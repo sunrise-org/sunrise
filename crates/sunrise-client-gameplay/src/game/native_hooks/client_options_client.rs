@@ -20,6 +20,11 @@ impl crate::game::ClientGame<'_> {
             .0
             .as_ref()
             .and_then(|_| self.renderer_framebuffer());
+        if let Some(frame) = framebuffer.map(|target| self.gui_frame_for(target))
+            && frame.geometry().is_some()
+        {
+            return Some(frame.gui.scale);
+        }
         resolved_gui_scale(
             framebuffer,
             self.client.settings.gui_scale,
@@ -639,11 +644,15 @@ pub(in crate::game) fn gui_options_snapshot(
 }
 
 /// `Window.getGuiScale` for a framebuffer (`None` without a window): the
-/// window's own `GuiSize` resolution, the same one it draws with.
+/// window's own GUI scale resolution, the same one it draws with.
 pub(in crate::game) fn resolved_gui_scale(
     framebuffer: Option<[u32; 2]>,
     gui_scale: u32,
     unicode: bool,
 ) -> Option<u32> {
-    framebuffer.map(|size| sunrise_client::window::GuiSize::new(size, gui_scale, unicode).scale)
+    framebuffer.map(|size| {
+        sunrise_client::window::GuiFrame::new(size, gui_scale, unicode)
+            .gui
+            .scale
+    })
 }

@@ -34,10 +34,20 @@ pub(in crate::game::client_side) fn room_offset(
 
 impl crate::game::ClientGame<'_> {
     /// Ask once per frame for left and right room beside an eligible inventory screen.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn mod_room(
         &self,
         lp: &crate::game::ClientTurn,
         batch: &HudBatch,
+    ) -> [f32; 2] {
+        self.mod_room_in(lp, batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn mod_room_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
     ) -> [f32; 2] {
         let kind = lp.common.pl.station.as_ref().map(|s| s.kind);
         if self.client.screen != Screen::Inventory
@@ -45,7 +55,7 @@ impl crate::game::ClientGame<'_> {
                 kind,
                 Some(stations::Kind::Merchant | stations::Kind::Beacon)
             )
-            || self.book_covers_menu(lp, batch.width)
+            || self.book_covers_menu(lp, gui.0)
             || !mod_api::__private::listened(mod_api::HookId::ScreenRoom)
         {
             return [0.0; 2];
@@ -61,13 +71,8 @@ impl crate::game::ClientGame<'_> {
         }
         let image = self.native_screen_width(lp).unwrap_or(176.0);
         let height = self.screen_height(lp);
-        let (x, y) = batch.centered_origin(image, height);
-        let rect = [
-            x + self.recipe_book_shift(lp, batch.width),
-            y,
-            image,
-            height,
-        ];
+        let (x, y) = sunrise_client::window::centered_gui_origin(gui, image, height);
+        let rect = [x + self.recipe_book_shift(lp, gui.0), y, image, height];
         // Asked while the screen is laid out: nothing is drawn beside it yet.
         let view = super::screen_backgrounds::without_regions(&self.screen_view_at(
             lp,
@@ -85,23 +90,34 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The signed offset of the container and open book after the mods reserve room.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn screen_room_offset(
         &self,
         lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> f32 {
-        let rooms = self.mod_room(lp, batch);
+        self.screen_room_offset_in(lp, batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn screen_room_offset_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+    ) -> f32 {
+        let rooms = self.mod_room_in(lp, gui);
         if rooms == [0.0; 2] {
             return 0.0;
         }
         let image = self.native_screen_width(lp).unwrap_or(176.0);
-        let (x, _) = batch.centered_origin(image, self.screen_height(lp));
-        let x = x + self.recipe_book_shift(lp, batch.width);
+        let (x, _) =
+            sunrise_client::window::centered_gui_origin(gui, image, self.screen_height(lp));
+        let x = x + self.recipe_book_shift(lp, gui.0);
         let (book, toggle) = (
-            self.open_book_left(lp, batch),
-            self.mod_book_toggle_span(lp, batch),
+            self.open_book_left_in(lp, gui),
+            self.mod_book_toggle_span_in(lp, gui),
         );
-        room_offset(batch.width, x, image, book, toggle, rooms)
+        room_offset(gui.0, x, image, book, toggle, rooms)
     }
 }
 

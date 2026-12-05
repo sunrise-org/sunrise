@@ -142,7 +142,9 @@ impl mod_api::RandomSource for Context<'_> {
         self.random.next_int()
     }
     fn next_int_bound(&mut self, bound: i32) -> i32 {
-        self.random.next_int_bound(bound)
+        self.random
+            .next_int_bound(bound)
+            .expect("RandomSource::next_int_bound requires positive bound")
     }
     fn next_long(&mut self) -> i64 {
         self.random.next_long()

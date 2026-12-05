@@ -357,16 +357,70 @@ impl crate::game::ClientGame<'_> {
             }
         }
     }
+    #[inline(always)]
+    pub fn renderer_gui_frame(&self) -> Option<sunrise_client::window::GuiFrame> {
+        let renderer = self.client.renderer.0.as_ref()?;
+        Some(self.gui_frame_for([renderer.config.width, renderer.config.height]))
+    }
+
+    #[inline(always)]
+    pub fn gui_frame_for(&self, framebuffer: [u32; 2]) -> sunrise_client::window::GuiFrame {
+        if self.client.renderer.0.is_none()
+            && let Some(frame) = self
+                .client
+                .render_snapshot
+                .get()
+                .and_then(|snapshot| snapshot.gui_frame)
+                .filter(|frame| frame.target == framebuffer)
+        {
+            return frame;
+        }
+        let insets = self
+            .client
+            .gui_safe_area
+            .filter(|(target, _)| *target == framebuffer)
+            .map(|(_, insets)| insets);
+        self.client
+            .settings
+            .gui_frame_with_insets(framebuffer, insets)
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn sample_gui_safe_area(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
+        let before = self.renderer_gui_frame().and_then(|frame| frame.geometry());
+        self.client.gui_safe_area = self.client.renderer.0.as_ref().and_then(|renderer| {
+            let target = [renderer.config.width, renderer.config.height];
+            sunrise_hooks::engine::safe_area(target)
+                .filter(|insets| insets.edges() != [0; 4])
+                .map(|insets| (target, insets))
+        });
+        if before != self.renderer_gui_frame().and_then(|frame| frame.geometry()) {
+            self.refresh_window_cursor();
+            self.notify_window_resize(lp);
+        }
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn pointer_in_gui_margin(&self) -> bool {
+        self.client.gui_safe_area.is_some()
+            && !self.client.captured
+            && self.renderer_gui_frame().is_some_and(|frame| {
+                self.project_window_cursor_in(frame)
+                    .is_some_and(|pointer| !frame.contains(pointer.subpixel()))
+            })
+    }
     pub fn pointer_projection(
         &self,
         framebuffer: [u32; 2],
     ) -> sunrise_client::window::PointerProjection {
-        use sunrise_client::window::{GuiSize, PointerProjection};
-        let inputs = self.client.settings.gui_scale_inputs();
-        PointerProjection {
-            gui: GuiSize::new(framebuffer, inputs.requested, inputs.unicode),
-            window: self.pointer_space(framebuffer),
-        }
+        use sunrise_client::window::PointerProjection;
+        PointerProjection::new(
+            self.gui_frame_for(framebuffer)
+                .with_pointer_space(self.pointer_space(framebuffer)),
+        )
     }
     pub(in crate::game) fn render_frame(
         &mut self,
@@ -1583,21 +1637,26 @@ impl crate::game::ClientGame<'_> {
                             .map_or([0.0; 2], |previous| projection.drag_delta(previous, sample));
                         self.set_window_cursor(sample, projection);
                         let [w, h] = projection.gui.size.map(|v| v as f32);
-                        if self.context_menu_hover(lp, [w, h]) {
+                        let margin = self.pointer_in_gui_margin();
+                        if !margin && self.context_menu_hover(lp, [w, h]) {
                             return Ok(());
                         }
                         let overlay = self.observed_overlay_now();
                         let button = self
                             .client
                             .drag_button
-                            .filter(|b| self.client.physical_buttons.contains(b));
-                        if self.screen_mouse_moved(lp, delta) {
+                            .filter(|b| self.client.physical_buttons.contains(b))
+                            .filter(|b| !self.client.gui_margin_buttons.contains(b));
+                        if margin && button.is_none() {
+                            return Ok(());
+                        }
+                        if !margin && self.screen_mouse_moved(lp, delta) {
                             return Ok(());
                         }
                         if self.client.screen_state.0.screen_instance != initial_instance {
                             return Ok(());
                         }
-                        if self.observed_screen_view(lp).is_some() {
+                        if !margin && self.observed_screen_view(lp).is_some() {
                             self.mounted_widget_mouse_moved(lp, self.cursor());
                             if self.client.screen_state.0.screen_instance != initial_instance {
                                 return Ok(());
@@ -1741,20 +1800,18 @@ impl crate::game::ClientGame<'_> {
                     }
                     let mut screen_scrolled = false;
                     if self.client.screen == Screen::Playing
-                        && let Some(title) = &mut self.client.title.0
+                        && let Some(gui) = self.client.title.0.as_ref().map(|_| {
+                            let size = self
+                                .client
+                                .window
+                                .0
+                                .as_ref()
+                                .map(|w| w.inner_size())
+                                .unwrap_or_default();
+                            self.gui_frame_for([size.width, size.height]).size()
+                        })
+                        && let Some(title) = self.client.title.0.as_mut()
                     {
-                        let size = self
-                            .client
-                            .window
-                            .0
-                            .as_ref()
-                            .map(|w| w.inner_size())
-                            .unwrap_or_default();
-                        let batch = HudBatch::new(
-                            [size.width, size.height],
-                            self.client.settings.gui_scale_inputs(),
-                        );
-                        let gui = (batch.width, batch.height);
                         screen_scrolled = title.scroll_worlds(d, self.client.cursor, gui);
                     }
                     // MouseHandler.onScroll: the hotbar (or the spectator
@@ -2391,21 +2448,36 @@ impl crate::game::ClientGame<'_> {
         }
         title_settled
     }
+    #[allow(dead_code)]
     pub fn hud_layers(&mut self, lp: &mut crate::game::ClientTurn, size: [u32; 2]) -> HudBatch {
+        self.hud_layers_for_frame(lp, self.gui_frame_for(size))
+    }
+
+    #[inline(always)]
+    pub fn hud_layers_for_frame(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        frame: sunrise_client::window::GuiFrame,
+    ) -> HudBatch {
         let standalone = !sunrise_client::widgets::in_override_pass();
-        let mut batch = self.with_screen_widget_overrides(|this| this.hud_layers_body(lp, size));
+        let mut batch = self.with_screen_widget_overrides(|this| this.hud_layers_body(lp, frame));
         if standalone {
             self.draw_pending_widget_tooltip(lp, &mut batch);
         }
         batch
     }
-    fn hud_layers_body(&mut self, lp: &mut crate::game::ClientTurn, size: [u32; 2]) -> HudBatch {
+    #[inline(always)]
+    fn hud_layers_body(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        frame: sunrise_client::window::GuiFrame,
+    ) -> HudBatch {
         use sunrise_client::gui_layers::VanillaGuiLayer;
 
         self.client.hud_status_heights = Default::default();
         self.client.hud_status_heights_set.set(None);
         self.client.subtitles.deferred.set(false);
-        let mut batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
+        let mut batch = HudBatch::for_frame(&frame);
         // GlobalSettingsUniform's GameTime, for a resource pack's text shader.
         batch.game_time = ((self.level_data.game_time.rem_euclid(24000)) as f32
             + self.common.clock.fraction() as f32)
@@ -2582,13 +2654,21 @@ impl crate::game::ClientGame<'_> {
                                 g.crosshair_living(lp),
                             )
                         });
+                        let [_, _, width, height] = batch.target_rect();
+                        let (crosshair_w, crosshair_h) = if batch.content_clip().is_some() {
+                            (width.ceil() as i32, height.ceil() as i32)
+                        } else {
+                            (wi, hi)
+                        };
+                        let start = batch.vertices.len();
                         let draws = hud_layout::crosshair(
-                            wi,
-                            hi,
+                            crosshair_w,
+                            crosshair_h,
                             crosshair_attack.map(|(strength, _)| strength),
                             full,
                         );
                         hud_layout::paint(batch, &g.client.gui.atlas, &draws);
+                        batch.shift_to_target_since(start, [0.0; 2]);
                     }
                 },
             );
@@ -2848,8 +2928,17 @@ impl crate::game::ClientGame<'_> {
                 VanillaGuiLayer::SleepOverlay,
                 &mut batch,
                 &mut |g, lp, batch| {
-                    let draws = hud_overlays::sleep_overlay(wi, hi, lp.common.pl.sleep_timer);
+                    let [_, _, width, height] = batch.target_rect();
+                    let start = batch.vertices.len();
+                    let (width, height) = if batch.content_clip().is_some() {
+                        (width.ceil() as i32, height.ceil() as i32)
+                    } else {
+                        (wi, hi)
+                    };
+                    let draws =
+                        hud_overlays::sleep_overlay(width, height, lp.common.pl.sleep_timer);
                     hud_layout::paint(batch, &g.client.gui.atlas, &draws);
+                    batch.shift_to_target_since(start, [0.0; 2]);
                 },
             );
             self.gui_layer(
@@ -3032,14 +3121,16 @@ impl crate::game::ClientGame<'_> {
     ) -> HudBatch {
         // Gui.extractRenderState passes integer coordinates to the HUD and screen. Keep
         // the projected fractions for input, but draw and hit-test hover at the frame's pixel.
-        let pointer = self.project_window_cursor(size);
-        if let Some(pointer) = pointer {
-            self.client.cursor = pointer.pixel();
+        let frame = self.gui_frame_for(size);
+        let pointer = self.project_window_cursor_in(frame);
+        let hover = pointer.map(|pointer| frame.hover(pointer));
+        if let Some(hover) = hover {
+            self.client.cursor = hover;
         }
         // Off a world (title, options, Win, a prompt before joining) the HUD shows nothing to
         // keep clear of; `hud_layers` fills it in once the world's HUD draws.
-        let gui = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        self.client.chat_ui.room = sunrise_client::hud_kit::room::Room::new(gui.width, gui.height);
+        let (w, h) = frame.size();
+        self.client.chat_ui.room = sunrise_client::hud_kit::room::Room::new(w, h);
         // The pack prompt replaces the connecting screen (setScreen), but
         // in game it opens over the world.
         self.settle_title_toasts(lp);
@@ -3049,9 +3140,9 @@ impl crate::game::ClientGame<'_> {
                 || this.dialog_open())
                 && lp.common.pl.player.is_none()
             {
-                gui
+                HudBatch::for_frame(&frame)
             } else {
-                this.hud_layers(lp, size)
+                this.hud_layers_for_frame(lp, frame)
             };
             // Vanilla's confirmation replaces the dialog as the screen.
             if this.client.command_prompt.0.is_none() {
@@ -3083,10 +3174,9 @@ impl crate::game::ClientGame<'_> {
             &self.client.gui.atlas,
         );
         self.draw_menu_focus(&mut batch);
-        if let Some(pointer) = pointer {
+        if let Some((pointer, hover)) = pointer.zip(hover) {
             debug_assert_eq!(
-                self.client.cursor,
-                pointer.pixel(),
+                self.client.cursor, hover,
                 "drawing changed the input cursor"
             );
             self.client.cursor = pointer.subpixel();
@@ -3217,6 +3307,7 @@ impl crate::game::ClientGame<'_> {
             self.client.modifiers = winit::keyboard::ModifiersState::empty();
             self.client.physical_keys.clear();
             self.client.physical_buttons.clear();
+            self.client.gui_margin_buttons.clear();
             self.client.drag_button = None;
             self.client.container_buttons.clear();
             self.client.screen_state.0.context_menu_input.clear();
@@ -3407,7 +3498,7 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
                 WindowEvent::RedrawRequested => {
-                    if let Err(error) = self.render_closing_save() {
+                    if let Err(error) = self.render_closing_save(lp) {
                         self.common.error = Some(error);
                         event_loop.exit();
                     }
@@ -4049,13 +4140,23 @@ impl crate::game::ClientGame<'_> {
             self.play_audio(lp, name, c, volume, pitch);
         }
     }
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn project_window_cursor(
         &self,
         framebuffer: [u32; 2],
     ) -> Option<sunrise_client::window::GuiPointer> {
+        self.project_window_cursor_in(self.gui_frame_for(framebuffer))
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn project_window_cursor_in(
+        &self,
+        frame: sunrise_client::window::GuiFrame,
+    ) -> Option<sunrise_client::window::GuiPointer> {
         self.client.window_cursor.map(|position| {
-            self.pointer_projection(framebuffer)
-                .project_pointer(position)
+            frame
+                .with_pointer_space(self.pointer_space(frame.target))
+                .pointer_to_gui(position)
         })
     }
     /// Rebuild GPU-owned state after the backend reports device loss.
@@ -4260,10 +4361,12 @@ impl crate::game::ClientGame<'_> {
             self.apply_ui_settings(lp);
         }
         self.follow_frame(lp);
+        self.sample_gui_safe_area(lp);
         self.observe_screen(lp);
         // `Gui.setScreen` clears the focus of the screen it leaves: a menu
         // that comes back starts with no widget highlighted.
         self.drop_left_screen_focus();
+        let loading_gui = self.renderer_gui_frame();
         // Minecraft.doWorldLoad: the LevelLoadingScreen while single player's
         // server starts, with the server's chunk map and progress.
         if let Some(starting) = &self.client.integrated_starting {
@@ -4277,16 +4380,13 @@ impl crate::game::ClientGame<'_> {
                         screen_info::tr("upgradeWorld.title", &[]),
                     )
                 });
-                let cursor = self
-                    .client
-                    .renderer
-                    .0
-                    .as_ref()
-                    .and_then(|r| self.project_window_cursor([r.config.width, r.config.height]))
-                    .map_or(self.client.cursor, |p| p.pixel());
-                if let Some(renderer) = &mut self.client.renderer.0 {
-                    let size = [renderer.config.width, renderer.config.height];
-                    let mut hud = HudBatch::new(size, self.client.settings.gui_scale_inputs());
+                let frame = self.renderer_gui_frame();
+                let cursor = frame.map_or(self.client.cursor, |frame| {
+                    self.project_window_cursor_in(frame)
+                        .map_or(self.client.cursor, |pointer| frame.hover(pointer))
+                });
+                if let (Some(frame), Some(renderer)) = (frame, &mut self.client.renderer.0) {
+                    let mut hud = HudBatch::for_frame(&frame);
                     sunrise_client::level_loading::draw_file_fixer(
                         &mut hud,
                         &self.client.gui.atlas,
@@ -4306,17 +4406,12 @@ impl crate::game::ClientGame<'_> {
             sunrise_client::widgets::begin_screen(|| {
                 screen_info::level_loading(progress, &screen_info::tr)
             });
-            if let Some(renderer) = &mut self.client.renderer.0 {
-                let mut hud = HudBatch::new(
-                    [renderer.config.width, renderer.config.height],
-                    self.client.settings.gui_scale_inputs(),
-                );
+            if let (Some(renderer), Some(frame)) = (&mut self.client.renderer.0, loading_gui) {
+                let mut hud = HudBatch::for_frame(&frame);
                 let (w, h) = (hud.width, hud.height);
-                sunrise_client::ui::menu_background(
+                sunrise_client::ui::menu_background_full(
                     &mut hud,
                     &self.client.gui.atlas,
-                    0.0,
-                    0.0,
                     w,
                     h,
                     false,
@@ -4345,16 +4440,15 @@ impl crate::game::ClientGame<'_> {
             return Ok(false);
         }
         if self.client.pending_entry.0.is_some() {
-            if let (Some(renderer), Some(loader)) =
-                (&mut self.client.renderer.0, &self.common.rest_loader)
-            {
+            if let (Some(renderer), Some(loader), Some(frame)) = (
+                &mut self.client.renderer.0,
+                &self.common.rest_loader,
+                loading_gui,
+            ) {
                 sunrise_client::widgets::begin_screen(|| {
                     screen_info::level_loading(Some(loader.progress.fraction()), &screen_info::tr)
                 });
-                let mut hud = HudBatch::new(
-                    [renderer.config.width, renderer.config.height],
-                    self.client.settings.gui_scale_inputs(),
-                );
+                let mut hud = HudBatch::for_frame(&frame);
                 sunrise_client::level_loading::draw_progress(
                     &mut hud,
                     &self.client.gui.atlas,
@@ -4380,7 +4474,7 @@ impl crate::game::ClientGame<'_> {
         // ToastManager still draws in front of it.
         let reload_overlay = self.reload_overlay_frame();
         if let Some((bar, fade)) = reload_overlay.filter(|(_, fade)| fade.opaque()) {
-            let mut hud = HudBatch::new(size, self.client.settings.gui_scale_inputs());
+            let mut hud = HudBatch::for_frame(&self.gui_frame_for(size));
             self.draw_reload_overlay(&mut hud, bar, fade);
             self.draw_every_toast(lp, &mut hud);
             self.client.client_pack.item_renderer.end_gui_frame();
@@ -4655,7 +4749,7 @@ impl crate::game::ClientGame<'_> {
             self.shows_panorama(lp),
             self.overlay_holds_view(),
         ) {
-            let scale = HudBatch::new(size, self.client.settings.gui_scale_inputs()).scale;
+            let scale = self.gui_frame_for(size).scale();
             crosshair.debug_crosshair(at, view_pitch, view_yaw, scale);
         }
         let debug_lines = sunrise_client::gizmos::camera_relative(&lines, at, view);
@@ -5265,6 +5359,9 @@ impl crate::game::ClientGame<'_> {
         let lightmap_chart = self.debug_shows_lightmap();
         let mut prepared_draws =
             std::mem::take(&mut *self.client.prepared_model_draws.borrow_mut());
+        let gui_frame = self
+            .renderer_gui_frame()
+            .filter(|frame| frame.clip().is_some());
         let mut renderer_slot = self.client.renderer.0.take();
         let result = match renderer_slot.as_mut() {
             Some(renderer) => {
@@ -5285,6 +5382,7 @@ impl crate::game::ClientGame<'_> {
                 });
                 renderer.stage_prepared_draws(&prepared_draws);
                 self.client.render_snapshot.set(Some(RenderSnapshot {
+                    gui_frame,
                     framebuffer: [renderer.config.width, renderer.config.height],
                     prepared_generation: renderer.prepared_generation(),
                     staged_prepared_draws: prepared_draws.len() as u64,
@@ -5434,16 +5532,12 @@ impl crate::game::ClientGame<'_> {
                 .0
                 .as_ref()
                 .map_or([1, 1], |r| [r.config.width, r.config.height]);
-            let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
+            let gui = self.gui_frame_for(size).size();
             if button == MouseButton::Middle {
                 // The world list takes any button; middle selects without joining.
                 return Ok(self.preset_editor_mouse_clicked(lp, code, double_click)
                     || self.client.title.0.as_mut().is_some_and(|title| {
-                        title.select_world_at(
-                            self.client.cursor.0,
-                            self.client.cursor.1,
-                            (b.width, b.height),
-                        )
+                        title.select_world_at(self.client.cursor.0, self.client.cursor.1, gui)
                     }));
             }
             let atlas = &self.client.gui.atlas;
@@ -5457,19 +5551,11 @@ impl crate::game::ClientGame<'_> {
                         let (action, sound, widget) = title.click_with_outcome(
                             self.client.cursor.0,
                             self.client.cursor.1,
-                            (b.width, b.height),
+                            gui,
                         );
-                        let field = title.press_field(
-                            atlas,
-                            self.client.cursor,
-                            (b.width, b.height),
-                            shift,
-                        );
-                        let (rule_sound, rules) = title.press_rules_with_outcome(
-                            atlas,
-                            self.client.cursor,
-                            (b.width, b.height),
-                        );
+                        let field = title.press_field(atlas, self.client.cursor, gui, shift);
+                        let (rule_sound, rules) =
+                            title.press_rules_with_outcome(atlas, self.client.cursor, gui);
                         (action, sound || rule_sound, widget || field || rules)
                     });
             // Done/Cancel are the bound editor's normal widgets. They take the click even
@@ -5615,8 +5701,8 @@ impl crate::game::ClientGame<'_> {
             Screen::WorldOptions if left => self.world_options_drag(),
             Screen::Options if left => self.options_drag(lp)?,
             Screen::Creative => {
-                let batch = HudBatch::new(framebuffer, self.client.settings.gui_scale_inputs());
-                let (_, oy) = Self::creative_origin(&batch);
+                let frame = self.gui_frame_for(framebuffer);
+                let (_, oy) = Self::creative_origin_in(frame.size());
                 (left
                     && self
                         .client

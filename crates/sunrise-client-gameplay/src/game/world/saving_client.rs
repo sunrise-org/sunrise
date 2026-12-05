@@ -188,7 +188,10 @@ impl crate::game::ClientGame<'_> {
             }
         }
     }
-    pub(in crate::game::client_side) fn render_closing_save(&mut self) -> Result<()> {
+    pub(in crate::game::client_side) fn render_closing_save(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<()> {
         if matches!(
             self.client.pending_save.0.as_ref().map(|save| &save.stage),
             Some(Stage::Quit)
@@ -222,13 +225,14 @@ impl crate::game::ClientGame<'_> {
             )
             .without_navigation()
         });
+        self.sample_gui_safe_area(lp);
+        let Some(frame) = self.renderer_gui_frame() else {
+            return Ok(());
+        };
         let Some(renderer) = &mut self.client.renderer.0 else {
             return Ok(());
         };
-        let mut hud = HudBatch::new(
-            [renderer.config.width, renderer.config.height],
-            self.client.settings.gui_scale_inputs(),
-        );
+        let mut hud = HudBatch::for_frame(&frame);
         let progress = match self.client.pending_save.0.as_ref().map(|save| &save.stage) {
             Some(Stage::Chunks(_)) => 0.25,
             Some(Stage::Entities(_)) => 0.5,

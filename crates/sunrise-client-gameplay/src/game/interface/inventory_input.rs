@@ -143,14 +143,15 @@ impl crate::game::ClientGame<'_> {
         else {
             return false;
         };
-        let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let hover = match self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1) {
-            None => Hover::Nothing,
-            Some(slot) if slot >= Creative::DISPLAY => Hover::Display {
-                filled: self.creative_display_stack(slot).is_some(),
-            },
-            Some(_) => Hover::Slot,
-        };
+        let frame = self.gui_frame_for(size);
+        let hover =
+            match self.slot_at_in(lp, frame.size(), self.client.cursor.0, self.client.cursor.1) {
+                None => Hover::Nothing,
+                Some(slot) if slot >= Creative::DISPLAY => Hover::Display {
+                    filled: self.creative_display_stack(slot).is_some(),
+                },
+                Some(_) => Hover::Slot,
+            };
         search_key_swaps(numeric, true, hover, lp.common.pl.carried.is_some())
             && self.inventory_hotkey(lp, key)
     }
@@ -172,8 +173,9 @@ impl crate::game::ClientGame<'_> {
         else {
             return false;
         };
-        let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let Some(slot) = self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1)
+        let frame = self.gui_frame_for(size);
+        let Some(slot) =
+            self.slot_at_in(lp, frame.size(), self.client.cursor.0, self.client.cursor.1)
         else {
             return false;
         };
@@ -214,9 +216,9 @@ impl crate::game::ClientGame<'_> {
         else {
             return;
         };
-        let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
+        let frame = self.gui_frame_for(size);
         let Some(slot) = self
-            .slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1)
+            .slot_at_in(lp, frame.size(), self.client.cursor.0, self.client.cursor.1)
             .filter(|_| menu)
         else {
             return;
@@ -380,11 +382,9 @@ impl crate::game::ClientGame<'_> {
         let Some(r) = self.client.renderer.0.as_ref() else {
             return true;
         };
-        let batch = HudBatch::new(
-            [r.config.width, r.config.height],
-            self.client.settings.gui_scale_inputs(),
-        );
-        if let Some(slot) = self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1)
+        let frame = self.gui_frame_for([r.config.width, r.config.height]);
+        if let Some(slot) =
+            self.slot_at_in(lp, frame.size(), self.client.cursor.0, self.client.cursor.1)
             && slot != 200
             && slot < Creative::DISPLAY
             && !slots.contains(&slot)
@@ -412,23 +412,29 @@ impl crate::game::ClientGame<'_> {
         let Some(r) = self.client.renderer.0.as_ref() else {
             return (None, false);
         };
-        let batch = HudBatch::new(
-            [r.config.width, r.config.height],
-            self.client.settings.gui_scale_inputs(),
-        );
-        self.target_at(lp, &batch)
+        let frame = self.gui_frame_for([r.config.width, r.config.height]);
+        self.target_at_in(lp, frame.size())
     }
-    /// `inventory_target` for the frame `batch` describes.
+    /// `inventory_target` for an explicit GUI size.
     pub fn target_at(
         &self,
         lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> (Option<usize>, bool) {
-        let slot = self.slot_at(lp, batch, self.client.cursor.0, self.client.cursor.1);
+        self.target_at_in(lp, batch.size())
+    }
+
+    #[inline(always)]
+    pub fn target_at_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+    ) -> (Option<usize>, bool) {
+        let slot = self.slot_at_in(lp, gui, self.client.cursor.0, self.client.cursor.1);
         // A mod screen may place a slot beyond its image: a click on one is
         // not a click outside the window.
         let outside =
-            self.clicked_outside(lp, batch) && !(slot.is_some() && self.native_screen_shown(lp));
+            self.clicked_outside_in(lp, gui) && !(slot.is_some() && self.native_screen_shown(lp));
         (slot, outside)
     }
     pub(in crate::game::client_side) fn screen_button(
@@ -465,15 +471,25 @@ impl crate::game::ClientGame<'_> {
         );
     }
     /// `hasClickedOutside` of the open screen at the cursor.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn clicked_outside(
         &self,
         lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> bool {
+        self.clicked_outside_in(lp, batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn clicked_outside_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+    ) -> bool {
         use sunrise_client::container_screen::{Book, clicked_outside};
-        let image = self.container_image(lp, batch);
+        let image = self.container_image_in(lp, gui);
         let book = self
-            .recipe_book_area(lp, batch)
+            .recipe_book_area_in(lp, gui)
             .map(|(visible, tab_hovered)| Book {
                 visible,
                 selected_tab_hovered: tab_hovered,
@@ -491,20 +507,39 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> sunrise_client::container_screen::Image {
-        match self.built_container(batch) {
+        self.container_image_in(lp, batch.size())
+    }
+
+    #[inline(always)]
+    pub fn container_image_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+    ) -> sunrise_client::container_screen::Image {
+        match self.built_container_in(gui) {
             Some(layout) => Self::image_of(layout.image),
-            None => Self::image_of(self.container_image_parts(lp, batch)),
+            None => Self::image_of(self.container_image_parts_in(lp, gui)),
         }
     }
     /// `leftPos`, `topPos`, `imageWidth`, `imageHeight` from the game's state
     /// alone: the container build's own arithmetic, and the fallback when no
     /// build holds this size.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn container_image_parts(
         &self,
         lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> [f32; 4] {
-        let (ox, oy) = self.inventory_origin_unbuilt(lp, batch);
+        self.container_image_parts_in(lp, batch.size())
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn container_image_parts_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+    ) -> [f32; 4] {
+        let (ox, oy) = self.inventory_origin_unbuilt_in(lp, gui);
         let (shift, width, height) = if self.client.screen == Screen::Creative {
             (0.0, Creative::WIDTH, Creative::HEIGHT)
         } else {

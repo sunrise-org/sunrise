@@ -1402,6 +1402,7 @@ pub struct ClientState {
     /// Keys whose first press a mod cancelled (`key_mapping_pre`): their repeats are never held.
     pub rejected_keys: HashSet<KeyCode>,
     pub physical_buttons: HashSet<MouseButton>,
+    pub(in crate::game::client_side) gui_margin_buttons: HashSet<MouseButton>,
     pub drag_button: Option<MouseButton>,
     /// Control + left click as a right click (macOS).
     pub(in crate::game::client_side) right_click_emulation:
@@ -1480,6 +1481,8 @@ pub struct ClientState {
     pub screen: Screen,
     /// What `window_resize` last reported: the physical size and the GUI settings behind the scaled size.
     pub(in crate::game::client_side) resize_state: Option<ResizeState>,
+    pub(in crate::game::client_side) resize_gui_geometry:
+        Option<sunrise_client::window::GuiGeometry>,
     /// Avoid an endless rebuild loop if the new device is lost as well.
     pub(in crate::game::client_side) last_device_recovery: Option<Instant>,
     /// CPU geometry storage retained across frames, including empty/title frames.
@@ -1540,6 +1543,7 @@ pub struct ClientState {
     pub(in crate::game::client_side) world_geometry:
         Option<sunrise_client::world_geometry::WorldGeometry>,
     /// Read-only renderer snapshot cached while `self.renderer` is temporarily taken for `Renderer::render` so `ClientHost` queries still see framebuffer size and prepared-model limits.
+    pub(in crate::game) gui_safe_area: Option<([u32; 2], sunrise_hooks::Insets)>,
     pub(in crate::game) render_snapshot: std::cell::Cell<Option<RenderSnapshot>>,
     /// A session VSync change came while `Renderer::render` had the renderer out: the surface is reconfigured once it is back (`apply_pending_present_mode`).
     pub(in crate::game) present_mode_pending: bool,
@@ -2158,6 +2162,7 @@ impl ClientState {
             physical_keys: HashSet::new(),
             rejected_keys: HashSet::new(),
             physical_buttons: HashSet::new(),
+            gui_margin_buttons: HashSet::new(),
             drag_button: None,
             right_click_emulation: Default::default(),
             cursor: (0.0, 0.0),
@@ -2195,6 +2200,7 @@ impl ClientState {
             gpu_pass_detail: false,
             screen: Screen::Playing,
             resize_state: None,
+            resize_gui_geometry: None,
             last_device_recovery: None,
             entity_vertices: Vec::new(),
             dynamic_lights: Vec::new(),
@@ -2224,6 +2230,7 @@ impl ClientState {
             prepared_model_draws: Default::default(),
             model_copy_order: RefCell::default(),
             world_geometry: Some(Default::default()),
+            gui_safe_area: None,
             render_snapshot: std::cell::Cell::new(None),
             present_mode_pending: false,
             debug_renderers_version: None,

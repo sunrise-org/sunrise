@@ -270,6 +270,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// The rectangle `draw_inventory_effects` covers, none with no effects
     /// or too little room right of the window, laid out as `layout` says.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn inventory_effects_rect(
         &self,
         lp: &crate::game::ClientTurn,
@@ -278,7 +279,19 @@ impl crate::game::ClientGame<'_> {
         image_width: f32,
         layout: &inventory_effects::EffectsLayout,
     ) -> Option<[f32; 4]> {
-        let space = Self::effects_space(batch, origin, image_width);
+        self.inventory_effects_rect_in(lp, batch.size(), origin, image_width, layout)
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn inventory_effects_rect_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+        origin: [f32; 2],
+        image_width: f32,
+        layout: &inventory_effects::EffectsLayout,
+    ) -> Option<[f32; 4]> {
+        let space = Self::effects_space_in(gui, origin, image_width);
         let panels = self.effect_panels(lp, &space, layout);
         let first = panels.first()?;
         let width = panels.iter().map(|p| p.width).max()?;
@@ -292,8 +305,17 @@ impl crate::game::ClientGame<'_> {
         origin: [f32; 2],
         image_width: f32,
     ) -> inventory_effects::EffectsSpace {
+        Self::effects_space_in(batch.size(), origin, image_width)
+    }
+
+    #[inline(always)]
+    pub(in crate::game::client_side) fn effects_space_in(
+        gui: (f32, f32),
+        origin: [f32; 2],
+        image_width: f32,
+    ) -> inventory_effects::EffectsSpace {
         inventory_effects::EffectsSpace {
-            screen_width: batch.width as i32,
+            screen_width: gui.0 as i32,
             origin: [origin[0] as i32, origin[1] as i32],
             image_width: image_width as i32,
         }

@@ -918,11 +918,9 @@ impl crate::game::ClientGame<'_> {
                         ui::tooltip(batch, &self.client.gui.atlas, &tooltip, self.client.cursor);
                     }
                 } else {
-                    ui::menu_background(
+                    ui::menu_background_full(
                         batch,
                         &self.client.gui.atlas,
-                        0.0,
-                        0.0,
                         batch.width,
                         batch.height,
                         true,
@@ -962,9 +960,8 @@ impl crate::game::ClientGame<'_> {
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
         // Screen.extractTransparentBackground.
-        batch.fill_gradient(
+        batch.fill_gradient_target(
             atlas,
-            (0.0, 0.0, w, h),
             rgba(0x10, 0x10, 0x10, 0xC0),
             rgba(0x10, 0x10, 0x10, 0xD0),
         );
@@ -1013,7 +1010,7 @@ impl crate::game::ClientGame<'_> {
         });
         let atlas = &self.client.gui.atlas;
         let (w, h) = (batch.width, batch.height);
-        ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
+        ui::menu_background_full(batch, atlas, w, h, true);
         self.draw_screen_phase(
             lp,
             batch,
@@ -1082,7 +1079,7 @@ impl crate::game::ClientGame<'_> {
         let (w, h) = (batch.width, batch.height);
         // extractMenuBackground: the in-world background, the list
         // background under the content, then the separators over it.
-        ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
+        ui::menu_background_full(batch, atlas, w, h, true);
         ui::list_background(batch, atlas, HEADER, h - FOOTER, true);
         ui::separators(batch, atlas, HEADER, h - FOOTER, true);
         if active_screen {

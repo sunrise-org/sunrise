@@ -780,16 +780,7 @@ impl crate::game::ClientGame<'_> {
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 std::mem::take(&mut game.client.gui.atlas.blinks);
-            // Read with the language in use when the reload started: one picked since then wins.
-            let code = lang::code_snapshot();
-            lang::set(if language.code == code {
-                language
-            } else {
-                lang::Language::load(&[&game.pack.source], &code)
-            });
-            // Book search terms and resolved result icons belong to these resources.
-            game.client.recipe_ui.0.reset_screen();
-            game.refresh_remote_language();
+            game.publish_language(language);
             game.client
                 .audio
                 .0
@@ -911,7 +902,7 @@ fn stage_pack_with_emissive(
                     || {
                         (
                             sunrise_level::sound_events::SoundRegistry::load(&source),
-                            lang::Language::load(&[&source], &lang::code()),
+                            StagedLanguage::prepare(&source),
                         )
                     },
                 );
@@ -1012,9 +1003,9 @@ pub struct StagedPack {
     pub cem: Arc<sunrise_client::mobs::cem::CemModels>,
     /// The block entities' models, the packs' custom entity models over vanilla's.
     pub block_entity_shapes: Arc<sunrise_client::block_entity_render::BlockEntityShapes>,
-    /// The root's sound events and current language.
+    /// The root's sound events and the language it prepared for the published code.
     pub sounds: sunrise_level::sound_events::SoundRegistry,
-    pub language: lang::Language,
+    pub language: StagedLanguage,
     pub(in crate::game) entity_models: super::EntityModels,
     pub(in crate::game) settings: Option<sunrise_world::native_load_context::SettingsCapture>,
 }
@@ -1087,6 +1078,150 @@ impl ReloadOverlay {
         }
     }
 }
+/// A language code as the player selected it.
+#[cfg(feature = "client")]
+pub type LangCode = Arc<str>;
+
+/// The language that is live and the resource generation it was prepared from.
+#[cfg(feature = "client")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Published {
+    pub code: LangCode,
+    pub generation: packs::ResourceGeneration,
+}
+
+/// What [`LanguagePublisher::publish`] did with a prepared stack.
+#[cfg(feature = "client")]
+#[derive(Debug, PartialEq, Eq)]
+pub enum Publication {
+    Applied(Published),
+    /// The stack failed: the previous language and the state derived from it stay.
+    Kept(lang::LangStackError),
+    /// The player selected another code since the stack was prepared: prepare that one.
+    Superseded(LangCode),
+}
+
+/// The one boundary a language is published through, for pack reloads and manual selection alike.
+#[cfg(feature = "client")]
+#[derive(Default)]
+pub struct LanguagePublisher {
+    selected: Option<LangCode>,
+    current: Option<Published>,
+}
+
+#[cfg(feature = "client")]
+impl LanguagePublisher {
+    /// The player's pick, which a stack prepared for another code no longer matches.
+    pub fn select(&mut self, code: LangCode) {
+        self.selected = Some(code);
+    }
+    /// The picked code, else the one that is live.
+    pub fn selected(&self) -> LangCode {
+        self.selected.clone().unwrap_or_else(lang::code_snapshot)
+    }
+    pub fn current(&self) -> Option<&Published> {
+        self.current.as_ref()
+    }
+    /// Publishes `stack` for `requested`, unless the selection moved on or a failure keeps the previous language.
+    pub fn publish(
+        &mut self,
+        requested: &LangCode,
+        generation: packs::ResourceGeneration,
+        stack: Result<packs::PreparedLanguage, lang::LangStackError>,
+    ) -> Publication {
+        let selected = self.selected();
+        if *requested != selected {
+            return Publication::Superseded(selected);
+        }
+        match stack {
+            Ok(language) => {
+                lang::set(lang::Language::clone(&language));
+                let published = Published {
+                    code: requested.clone(),
+                    generation,
+                };
+                self.current = Some(published.clone());
+                Publication::Applied(published)
+            }
+            Err(error) => {
+                log::warn!("Sunrise: kept the previous language, {requested} was refused: {error}");
+                Publication::Kept(error)
+            }
+        }
+    }
+}
+
+#[cfg(feature = "client")]
+thread_local! {
+    static LANGUAGE: std::cell::RefCell<LanguagePublisher> = std::cell::RefCell::default();
+}
+
+/// A language prepared by a pack reload's worker for the code published when it started.
+#[cfg(feature = "client")]
+pub struct StagedLanguage {
+    pub requested: LangCode,
+    pub generation: packs::ResourceGeneration,
+    pub stack: Result<packs::PreparedLanguage, lang::LangStackError>,
+}
+
+#[cfg(feature = "client")]
+impl StagedLanguage {
+    pub fn prepare(source: &sunrise_assets::resource_source::ResourceSource) -> Self {
+        let requested = lang::code_snapshot();
+        let (generation, stack) = packs::prepared_language(source, &requested);
+        Self {
+            requested,
+            generation,
+            stack,
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.stack.as_ref().ok()?.get(key)
+    }
+}
+
+#[cfg(feature = "client")]
+impl crate::game::ClientGame<'_> {
+    /// Publishes a reload's language, re-preparing the selected code if it changed; a refused stack changes nothing.
+    pub(in crate::game) fn publish_language(&mut self, staged: StagedLanguage) -> bool {
+        let StagedLanguage {
+            requested,
+            generation,
+            stack,
+        } = staged;
+        let publication =
+            LANGUAGE.with_borrow_mut(|publisher| publisher.publish(&requested, generation, stack));
+        let publication = match publication {
+            Publication::Superseded(selected) => {
+                let (generation, stack) = packs::prepared_language(&self.pack.source, &selected);
+                LANGUAGE
+                    .with_borrow_mut(|publisher| publisher.publish(&selected, generation, stack))
+            }
+            settled => settled,
+        };
+        if !matches!(publication, Publication::Applied(_)) {
+            return false;
+        }
+        // Book search terms and resolved result icons belong to these resources.
+        self.client.recipe_ui.0.reset_screen();
+        self.refresh_remote_language();
+        true
+    }
+
+    /// `LanguageManager.setSelected` through the shared publisher: false when the stack was refused.
+    pub fn select_language(&mut self, code: &str) -> bool {
+        let code: LangCode = code.into();
+        LANGUAGE.with_borrow_mut(|publisher| publisher.select(code.clone()));
+        let (generation, stack) = packs::prepared_language(&self.pack.source, &code);
+        self.publish_language(StagedLanguage {
+            requested: code,
+            generation,
+            stack,
+        })
+    }
+}
+
 /// The longest a player's reload waits for its overlay's fade-in to be drawn.
 pub const OVERLAY_FADE_IN_DEADLINE: Duration = Duration::from_millis(1000);
 /// Worker-relative minimum hold kept for server reloads.
@@ -1199,3 +1334,116 @@ mod overlay_gate_tests {
 
 #[cfg(all(test, feature = "client"))]
 mod reload_overlay_deadline_tests;
+
+#[cfg(all(test, feature = "client"))]
+mod language_publisher_tests {
+    use super::*;
+    use lang::{LangLayers, LangStackError, LayerRead};
+
+    /// One language file's layers, read as the stack read them.
+    struct Stack(Vec<LayerRead>);
+    impl lang::ResourceSource for Stack {
+        fn read(&self, _: &str) -> Option<Vec<u8>> {
+            None
+        }
+        fn namespaces(&self) -> Vec<String> {
+            vec!["minecraft".into()]
+        }
+        fn lang_file(&self, path: &str) -> Result<Option<Arc<LangLayers>>, LangStackError> {
+            if path != "assets/minecraft/lang/en_us.json" {
+                return Ok(None);
+            }
+            lang::merge_lang_file(path, self.0.clone().into_iter()).map(|l| Some(Arc::new(l)))
+        }
+    }
+
+    fn bytes(pack: &str, json: &str) -> LayerRead {
+        LayerRead::Bytes {
+            pack: pack.into(),
+            bytes: json.as_bytes().to_vec(),
+        }
+    }
+
+    fn prepared(layers: Vec<LayerRead>) -> Result<packs::PreparedLanguage, LangStackError> {
+        lang::Language::try_load(&[&Stack(layers)], "en_us").map(Arc::new)
+    }
+
+    fn generation(
+        source: &sunrise_assets::resource_source::ResourceSource,
+    ) -> packs::ResourceGeneration {
+        packs::prepared_language(source, "en_us").0
+    }
+
+    #[test]
+    fn a_refused_stack_keeps_the_language_and_an_unreadable_layer_only_skips_itself() {
+        let _isolated = lang::isolate_publication(lang::Language::of(
+            "en_us",
+            [("k".into(), "previous".into())],
+        ));
+        let generation = generation(&Default::default());
+        let en: LangCode = "en_us".into();
+        let mut publisher = LanguagePublisher::default();
+        publisher.select(en.clone());
+        let unreadable = || LayerRead::IoFailed {
+            pack: "broken".into(),
+            error: std::io::ErrorKind::InvalidData,
+        };
+        let good = || bytes("low", r#"{"k":"low","only":"low"}"#);
+
+        let published = publisher.publish(
+            &en,
+            generation,
+            prepared(vec![good(), unreadable(), bytes("high", r#"{"k":"high"}"#)]),
+        );
+        assert!(matches!(published, Publication::Applied(_)));
+        assert_eq!(
+            (lang::get("k"), lang::get("only")),
+            ("high".to_owned(), "low".to_owned())
+        );
+        let live = publisher.current().cloned();
+
+        for (refused, error) in [
+            (
+                bytes("syntax", "{ not json"),
+                LangStackError::Syntax {
+                    pack: "syntax".into(),
+                    path: "assets/minecraft/lang/en_us.json".into(),
+                },
+            ),
+            (
+                bytes("value", r#"{"k":{"text":"no"}}"#),
+                LangStackError::Value {
+                    pack: "value".into(),
+                    key: "k".into(),
+                },
+            ),
+        ] {
+            let stack = prepared(vec![
+                good(),
+                unreadable(),
+                refused,
+                bytes("high", r#"{"k":"newer"}"#),
+            ]);
+            assert_eq!(
+                publisher.publish(&en, generation, stack),
+                Publication::Kept(error)
+            );
+            assert_eq!(lang::get("k"), "high");
+            assert_eq!(publisher.current().cloned(), live);
+        }
+    }
+
+    #[test]
+    fn a_stack_prepared_for_another_code_is_superseded_by_the_selection() {
+        let _isolated = lang::isolate_publication(lang::Language::of("en_us", []));
+        let generation = generation(&Default::default());
+        let mut publisher = LanguagePublisher::default();
+        publisher.select("de_de".into());
+        let stack = prepared(vec![bytes("low", r#"{"k":"english"}"#)]);
+        assert_eq!(
+            publisher.publish(&"en_us".into(), generation, stack),
+            Publication::Superseded("de_de".into())
+        );
+        assert_eq!(lang::get("k"), "k");
+    }
+}

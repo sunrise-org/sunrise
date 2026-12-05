@@ -2,13 +2,13 @@
 //! sent those chunks, and, wrapped with the level, to the players whose client views it
 //! (`viewed_levels`).
 use super::{Hub, levels::HubLevelId};
-use crate::{
-    chunk::{Chunk, ConnectionCell},
-    fast_hash::FxHashSet,
-    lan::viewed_levels::send::Runs,
-    world::{ChunkResend, World},
-};
+use crate::chunk::{Chunk, ConnectionCell, LevelShape};
+use crate::fast_hash::{FxHashMap, FxHashSet};
+use crate::lan::viewed_levels::send::Runs;
+use crate::world::{ChunkResend, World};
 use std::collections::BTreeMap;
+use sunrise_core::position::{BlockPos, ChunkPos, SectionPos};
+use sunrise_core::short_open_set::ShortOpenHashSet;
 use sunrise_protocol::{
     connection_groups::{self, Cell, Entry, Section},
     packets::{
@@ -18,6 +18,219 @@ use sunrise_protocol::{
     },
     viewed_levels::Level,
 };
+
+/// Per-holder pending block-change sets matching `ChunkHolder.changedBlocksPerSection`.
+#[derive(Clone, Debug)]
+pub struct HolderChanges {
+    // ORDER: ChunkHolder.changedBlocksPerSection
+    sections: Box<[Option<ShortOpenHashSet>]>,
+    has_changed_sections: bool,
+    min_section: i32,
+}
+
+impl HolderChanges {
+    pub fn new(min_section: i32, section_count: usize) -> Self {
+        Self {
+            sections: vec![None; section_count].into_boxed_slice(),
+            has_changed_sections: false,
+            min_section,
+        }
+    }
+
+    pub fn for_shape(shape: LevelShape) -> Self {
+        Self::new(shape.min_section(), shape.section_count())
+    }
+
+    #[allow(dead_code)]
+    pub fn min_section(&self) -> i32 {
+        self.min_section
+    }
+
+    #[allow(dead_code)]
+    pub fn section_count(&self) -> usize {
+        self.sections.len()
+    }
+
+    pub fn has_changed_sections(&self) -> bool {
+        self.has_changed_sections
+    }
+
+    /// Record a block change and return true when this holder had no changed section yet.
+    pub fn blocks_changed(&mut self, pos: BlockPos) -> bool {
+        let Some(index) = (pos.y >> 4)
+            .checked_sub(self.min_section)
+            .and_then(|offset| usize::try_from(offset).ok())
+            .filter(|&index| index < self.sections.len())
+        else {
+            return false;
+        };
+        let had = self.has_changed_sections;
+        let set = self.sections[index].get_or_insert_with(|| {
+            self.has_changed_sections = true;
+            ShortOpenHashSet::default()
+        });
+        set.add(pos.section_relative() as i16);
+        !had
+    }
+
+    /// Drain changed sections in ascending section-index order, nulling each slot on rollover.
+    pub fn take_sections(&mut self) -> DrainSections<'_> {
+        self.has_changed_sections = false;
+        DrainSections {
+            sections: &mut self.sections,
+            next_index: 0,
+            min_section: self.min_section,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn clear(&mut self) {
+        self.has_changed_sections = false;
+        for slot in &mut self.sections {
+            *slot = None;
+        }
+    }
+}
+
+/// Ascending section-index drain over a [`HolderChanges`] that nulls every slot on rollover.
+pub struct DrainSections<'a> {
+    // ORDER: ChunkHolder.changedBlocksPerSection
+    sections: &'a mut [Option<ShortOpenHashSet>],
+    next_index: usize,
+    min_section: i32,
+}
+
+impl Iterator for DrainSections<'_> {
+    type Item = (i32, ShortOpenHashSet);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.next_index < self.sections.len() {
+            let index = self.next_index;
+            self.next_index += 1;
+            if let Some(set) = self.sections[index].take() {
+                return Some((self.min_section + index as i32, set));
+            }
+        }
+        None
+    }
+}
+
+impl Drop for DrainSections<'_> {
+    fn drop(&mut self) {
+        for slot in &mut self.sections[self.next_index..] {
+            *slot = None;
+        }
+    }
+}
+
+/// Chunk holders queued for broadcast in first-change order.
+#[derive(Clone, Debug, Default)]
+pub struct BroadcastQueue {
+    holders: Vec<ChunkPos>,
+}
+
+impl BroadcastQueue {
+    pub fn new() -> Self {
+        Self {
+            holders: Vec::new(),
+        }
+    }
+
+    pub fn enqueue(&mut self, chunk: ChunkPos) {
+        self.holders.push(chunk);
+    }
+
+    #[allow(dead_code)]
+    pub fn len(&self) -> usize {
+        self.holders.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.holders.is_empty()
+    }
+
+    #[allow(dead_code)]
+    pub fn holders(&self) -> &[ChunkPos] {
+        &self.holders
+    }
+
+    pub fn drain(&mut self) -> std::vec::Drain<'_, ChunkPos> {
+        self.holders.drain(..)
+    }
+
+    #[allow(dead_code)]
+    pub fn clear(&mut self) {
+        self.holders.clear();
+    }
+}
+
+/// Level-scoped owner of per-holder section change sets and their first-change broadcast queue.
+#[derive(Clone, Debug)]
+pub struct PendingBlockChanges {
+    shape: LevelShape,
+    // LOOKUP
+    by_chunk: FxHashMap<ChunkPos, HolderChanges>,
+    queue: BroadcastQueue,
+}
+
+impl PendingBlockChanges {
+    pub fn new(shape: LevelShape) -> Self {
+        Self {
+            shape,
+            by_chunk: FxHashMap::default(),
+            queue: BroadcastQueue::new(),
+        }
+    }
+
+    pub fn blocks_changed(&mut self, pos: BlockPos) -> bool {
+        let chunk = pos.chunk();
+        let shape = self.shape;
+        let holder = self
+            .by_chunk
+            .entry(chunk)
+            .or_insert_with(|| HolderChanges::for_shape(shape));
+        if holder.blocks_changed(pos) {
+            self.queue.enqueue(chunk);
+            true
+        } else {
+            false
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn queue(&self) -> &BroadcastQueue {
+        &self.queue
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    #[allow(dead_code)]
+    pub fn remove_holder(&mut self, chunk: ChunkPos) {
+        self.by_chunk.remove(&chunk);
+    }
+
+    /// Visit each queued holder in first-change order and roll over its section sets.
+    pub fn for_each_holder(&mut self, mut visit: impl FnMut(ChunkPos, DrainSections<'_>)) {
+        for chunk in self.queue.drain() {
+            if let Some(holder) = self.by_chunk.get_mut(&chunk)
+                && holder.has_changed_sections()
+            {
+                visit(chunk, holder.take_sections());
+            }
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn clear(&mut self) {
+        for chunk in self.queue.drain() {
+            if let Some(holder) = self.by_chunk.get_mut(&chunk) {
+                holder.clear();
+            }
+        }
+    }
+}
 
 fn encode_groups(section: Section) -> Vec<u8> {
     C::CustomPayload(CustomPayload {
@@ -59,6 +272,7 @@ fn entry(at: [i32; 3], value: ConnectionCell) -> Entry {
 }
 
 pub(in crate::lan) fn encode_chunk_connection_groups(chunk: &Chunk) -> Vec<Vec<u8>> {
+    // ORDER: ChunkHolder.changedBlocksPerSection
     let mut sections: BTreeMap<i32, Vec<Entry>> = BTreeMap::new();
     for (&cell, &value) in &chunk.connection_groups {
         let (x, y, z) = chunk.dynamic_cell_coords(cell);
@@ -260,7 +474,7 @@ impl Hub {
             return;
         }
         let mut changes: Vec<_> = log.drain().collect();
-        // One entry per column, so the order is the columns'.
+        // ORDER: ServerChunkCache.chunkHoldersToBroadcast
         changes.sort_unstable_by_key(|&(column, _)| column);
         let (dimension, shape) = (self.level(level).key.id(), self.level(level).shape());
         for ((x, z), sections) in changes {
@@ -301,8 +515,8 @@ impl Hub {
 
     fn broadcast_block_changes_in(&mut self, level: HubLevelId, world: &mut World, whole: bool) {
         let (dimension, shape) = (self.level(level).key.id(), self.level(level).shape());
-        // Columns whose whole send waits for the next full broadcast.
-        let deferred: crate::fast_hash::FxHashSet<(i32, i32)> = if whole {
+        // LOOKUP
+        let deferred: FxHashSet<(i32, i32)> = if whole {
             Default::default()
         } else {
             (world.bulk_log.iter())
@@ -310,17 +524,14 @@ impl Hub {
                 .copied()
                 .collect()
         };
-        // Chunks changed in bulk (`World::edit_runs`) go whole to those who see them: one packet each, where a
-        // change of each block would be thousands (the client lights and meshes them once, on its workers).
         let mut bulk = Vec::new();
         if whole && !world.bulk_log.is_empty() {
             bulk.extend(world.bulk_log.drain());
+            // ORDER: ServerChunkCache.chunkHoldersToBroadcast
             bulk.sort_unstable();
         }
         let mut resends = Vec::new();
         if whole && !world.chunk_resends.is_empty() {
-            // Release only resends whose preceding light completion marker reached `Ready`
-            // (`ChunkMap.waitForLightBeforeSending` / `ThreadedLevelLightEngine.waitForPendingTasks`).
             world.chunk_resends.retain(|&key, state| {
                 if !world.chunks.contains_key(&key) {
                     return false;
@@ -335,12 +546,14 @@ impl Hub {
                     }
                 }
             });
+            // ORDER: ChunkMap.waitForLightBeforeSending
             resends.sort_unstable();
         }
         let mut sent_whole = Vec::new();
         if !bulk.is_empty() || !resends.is_empty() {
             let mut whole = bulk.clone();
             whole.extend_from_slice(&resends);
+            // ORDER: ServerChunkCache.chunkHoldersToBroadcast
             whole.sort_unstable();
             whole.dedup();
             let columns: Vec<&Chunk> = whole
@@ -412,94 +625,25 @@ impl Hub {
             });
         }
         if !log.is_empty() {
-            log.sort_unstable();
-            log.dedup();
-            // Group by section.
-            let mut sections: std::collections::BTreeMap<(i32, i32, i32), Vec<(i32, i32, i32)>> =
-                Default::default();
-            for p in log {
-                sections
-                    .entry((p.0 >> 4, p.1 >> 4, p.2 >> 4))
-                    .or_default()
-                    .push(p);
+            let mut pending = PendingBlockChanges::new(shape);
+            for (x, y, z) in log {
+                pending.blocks_changed(BlockPos::new(x, y, z));
             }
-            for ((sx, sy, sz), positions) in sections {
-                let key = (sx, sz);
-                let holders = self.holders(level, key);
-                let mut entries = Vec::new();
-                if !group_changes.is_empty()
-                    || world
-                        .chunks
-                        .get(&key)
-                        .is_some_and(|c| !c.connection_groups.is_empty())
-                {
-                    let negotiated = self.has_group_holders(&holders);
-                    for &(x, y, z) in &positions {
-                        let changed = group_changes.remove(&(x, y, z));
-                        if negotiated {
-                            let cell = world.connection_cell(x, y, z);
-                            if changed || !cell.is_empty() {
-                                entries.push(entry([x, y, z], cell));
-                            }
-                        }
-                    }
-                }
-                if holders.is_empty() {
-                    continue;
-                }
-                let body = block_packet(world, (sx, sy, sz), &positions).encode();
-                let groups = (!entries.is_empty()).then(|| {
-                    encode_groups(Section {
-                        pos: [sx, sy, sz],
-                        entries,
-                    })
-                });
-                self.send_to_holders_grouped(level, &holders, &body, groups.as_slice(), None);
-                // Block entities with data the client shows.
-                for &(x, y, z) in &positions {
-                    let state = world.block(x, y, z).0;
-                    if !self
-                        .encoder
-                        .entity_matches(state, world.block_entities.get(&(x, y, z)))
-                    {
-                        continue;
-                    }
-                    // A decorated pot is no block entity: its tag is the chunk's saved one.
-                    let state = world.block(x, y, z).0;
-                    let tag = match world.block_entities.get(&(x, y, z)) {
-                        Some(entity) => self.encoder.change_tag((x, y, z), state, entity),
-                        None => world
-                            .chunks
-                            .get(&(x >> 4, z >> 4))
-                            .and_then(|c| crate::lan::chunks::pot_tag(c, (x, y, z))),
-                    };
-                    let Some(tag) = tag else {
-                        continue;
-                    };
-                    let Some(kind) = self.encoder.entity_type(state) else {
-                        continue;
-                    };
-                    match C::BlockEntityData(play::BlockEntityData {
-                        pos: [x, y, z],
-                        kind,
-                        tag,
-                    })
-                    .try_encode()
-                    {
-                        Ok(body) => self.send_to_holders(level, &holders, &body),
-                        Err(error) => log::warn!(
-                            "[lan] block entity update at ({x}, {y}, {z}) could not be encoded: {error}"
-                        ),
-                    }
-                }
+            if !pending.is_empty() {
+                self.broadcast_pending_block_changes(
+                    level,
+                    world,
+                    &mut pending,
+                    &mut group_changes,
+                );
             }
         }
         if !group_changes.is_empty() {
-            // A block scheduled for the next broadcast is still held by the
-            // existing block log. Leave its group in the same dirty set.
-            let held: crate::fast_hash::FxHashSet<_> =
-                world.block_log_held.iter().copied().collect();
+            // LOOKUP
+            let held: FxHashSet<_> = world.block_log_held.iter().copied().collect();
+            // ORDER: ChunkHolder.changedBlocksPerSection
             let mut sections: BTreeMap<Block, Vec<Block>> = BTreeMap::new();
+            // ORDER-FREE: filtered into section BTreeMap and sorted per section.
             group_changes.retain(|&(x, y, z)| {
                 let key = (x >> 4, z >> 4);
                 if sent_whole.binary_search(&key).is_ok() || !world.is_loaded_at(x, y, z) {
@@ -520,9 +664,8 @@ impl Hub {
                 if holders.is_empty() {
                     continue;
                 }
+                // ORDER: ChunkHolder.changedBlocksPerSection
                 positions.sort_unstable();
-                // Without a scheduled vanilla update, send the current state
-                // rather than risk decorating an older block on the client.
                 let body = block_packet(world, section, &positions).encode();
                 let groups = encode_groups(Section {
                     pos: [x, y, z],
@@ -543,6 +686,101 @@ impl Hub {
         }
     }
 
+    /// Broadcast queued holders in first-change order, sections by index, positions by ShortOpenHashSet.
+    pub(in crate::lan) fn broadcast_pending_block_changes(
+        &mut self,
+        level: HubLevelId,
+        world: &World,
+        pending: &mut PendingBlockChanges,
+        // LOOKUP
+        group_changes: &mut FxHashSet<Block>,
+    ) {
+        pending.for_each_holder(|chunk, sections| {
+            let key = (chunk.x, chunk.z);
+            let holders = self.holders(level, key);
+            let has_chunk_groups = world
+                .chunks
+                .get(&key)
+                .is_some_and(|c| !c.connection_groups.is_empty());
+            let negotiated = !holders.is_empty() && self.has_group_holders(&holders);
+            for (sy, changed) in sections {
+                let section_pos = SectionPos::new(chunk.x, sy, chunk.z);
+                let mut positions = Vec::with_capacity(changed.len());
+                for rel in changed.iter() {
+                    let pos = section_pos.relative_to_block(rel as u16);
+                    positions.push((pos.x, pos.y, pos.z));
+                }
+                let mut entries = Vec::new();
+                if !group_changes.is_empty() || has_chunk_groups {
+                    for &(x, y, z) in &positions {
+                        let was_changed = group_changes.remove(&(x, y, z));
+                        if negotiated {
+                            let cell = world.connection_cell(x, y, z);
+                            if was_changed || !cell.is_empty() {
+                                entries.push(entry([x, y, z], cell));
+                            }
+                        }
+                    }
+                }
+                if holders.is_empty() {
+                    continue;
+                }
+                let body = block_packet(world, (chunk.x, sy, chunk.z), &positions).encode();
+                let groups = (!entries.is_empty()).then(|| {
+                    encode_groups(Section {
+                        pos: [chunk.x, sy, chunk.z],
+                        entries,
+                    })
+                });
+                self.send_to_holders_grouped(level, &holders, &body, groups.as_slice(), None);
+                self.send_block_entities(level, world, &holders, &positions);
+            }
+        });
+    }
+
+    fn send_block_entities(
+        &mut self,
+        level: HubLevelId,
+        world: &World,
+        holders: &[(usize, Option<Level>)],
+        positions: &[Block],
+    ) {
+        for &(x, y, z) in positions {
+            let state = world.block(x, y, z).0;
+            if !self
+                .encoder
+                .entity_matches(state, world.block_entities.get(&(x, y, z)))
+            {
+                continue;
+            }
+            let tag = match world.block_entities.get(&(x, y, z)) {
+                Some(entity) => self.encoder.change_tag((x, y, z), state, entity),
+                None => world
+                    .chunks
+                    .get(&(x >> 4, z >> 4))
+                    .and_then(|c| crate::lan::chunks::pot_tag(c, (x, y, z))),
+            };
+            let Some(tag) = tag else {
+                continue;
+            };
+            let Some(kind) = self.encoder.entity_type(state) else {
+                continue;
+            };
+            match C::BlockEntityData(play::BlockEntityData {
+                pos: [x, y, z],
+                kind,
+                tag,
+            })
+            .try_encode()
+            {
+                Ok(body) => self.send_to_holders(level, holders, &body),
+                Err(error) => log::warn!(
+                    "[lan] block entity update at ({x}, {y}, {z}) could not be encoded: {error}"
+                ),
+            }
+        }
+    }
+
     fn has_group_holders(&self, holders: &[(usize, Option<Level>)]) -> bool {
         holders
             .iter()
@@ -554,5 +792,148 @@ impl Hub {
         self.chunk_holders(self.level(level).key.id(), key)
             .map(|(i, level, _)| (i, level))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn holder_changes_enqueues_once_orders_sections_and_rolls_over() {
+        let mut holder = HolderChanges::for_shape(LevelShape::OVERWORLD);
+        assert!(!holder.has_changed_sections());
+        assert!(!holder.blocks_changed(BlockPos::new(0, 320, 0)));
+        assert!(!holder.has_changed_sections());
+
+        assert!(holder.blocks_changed(BlockPos::new(1, 80, 2)));
+        assert!(!holder.blocks_changed(BlockPos::new(3, -64, 4)));
+        assert!(!holder.blocks_changed(BlockPos::new(5, 80, 6)));
+        assert!(holder.has_changed_sections());
+
+        let drained: Vec<(i32, Vec<i16>)> = holder
+            .take_sections()
+            .map(|(sy, set)| (sy, set.iter().collect()))
+            .collect();
+        assert!(!holder.has_changed_sections());
+        assert_eq!(drained.len(), 2);
+        assert_eq!(drained[0].0, -4);
+        assert_eq!(drained[1].0, 5);
+        assert!(holder.take_sections().next().is_none());
+
+        // After rollover, the next change signals enqueue again; dropping DrainSections early nulls the rest.
+        assert!(holder.blocks_changed(BlockPos::new(0, 0, 0)));
+        assert!(!holder.blocks_changed(BlockPos::new(0, 64, 0)));
+        {
+            let mut iter = holder.take_sections();
+            assert_eq!(iter.next().map(|(sy, _)| sy), Some(0));
+        }
+        assert!(!holder.has_changed_sections());
+        assert!(holder.take_sections().next().is_none());
+    }
+
+    #[test]
+    fn pending_block_changes_matches_first_change_holder_and_short_open_set_order() {
+        let mut pending = PendingBlockChanges::new(LevelShape::OVERWORLD);
+        let section_coords: Vec<BlockPos> = [
+            (15, 79, 15),
+            (0, 64, 0),
+            (1, 65, 1),
+            (2, 66, 2),
+            (3, 67, 3),
+            (4, 68, 4),
+            (5, 69, 5),
+            (6, 70, 6),
+            (7, 71, 7),
+            (8, 72, 8),
+            (9, 73, 9),
+            (10, 74, 10),
+            (11, 75, 11),
+            (12, 76, 12),
+            (13, 77, 13),
+            (14, 78, 14),
+            (0, 65, 2),
+            (4, 70, 12),
+            (0, 64, 0),
+        ]
+        .into_iter()
+        .map(|(x, y, z)| BlockPos::new(x, y, z))
+        .collect();
+
+        // Interleave chunk (2, -1) first, then chunk (0, 0), then chunk (2, -1) again.
+        assert!(pending.blocks_changed(BlockPos::new(33, 96, -15)));
+        for &pos in &section_coords {
+            pending.blocks_changed(pos);
+        }
+        assert!(!pending.blocks_changed(BlockPos::new(34, -48, -14)));
+        assert_eq!(
+            pending.queue().holders(),
+            &[ChunkPos::new(2, -1), ChunkPos::new(0, 0)]
+        );
+
+        let mut reference = ShortOpenHashSet::default();
+        for &pos in &section_coords {
+            reference.add(pos.section_relative() as i16);
+        }
+        let expected_rel: Vec<i16> = reference.iter().collect();
+        assert_eq!(expected_rel[0], 0);
+
+        let mut observed = Vec::new();
+        pending.for_each_holder(|chunk, sections| {
+            let secs: Vec<(i32, Vec<i16>)> = sections
+                .map(|(sy, set)| (sy, set.iter().collect()))
+                .collect();
+            observed.push((chunk, secs));
+        });
+        assert!(pending.is_empty());
+        assert_eq!(observed.len(), 2);
+        assert_eq!(observed[0].0, ChunkPos::new(2, -1));
+        assert_eq!(observed[0].1.len(), 2);
+        assert_eq!(observed[0].1[0].0, -3);
+        assert_eq!(observed[0].1[1].0, 6);
+        assert_eq!(observed[1].0, ChunkPos::new(0, 0));
+        assert_eq!(observed[1].1, vec![(4, expected_rel)]);
+    }
+
+    #[test]
+    fn block_packet_emits_single_update_or_section_update_in_short_open_set_order() {
+        let world = World::new(sunrise_world::registry::BlockStateId(0), 0);
+        let single = block_packet(&world, (0, 4, 0), &[(3, 66, 5)]);
+        assert!(matches!(
+            single,
+            C::BlockUpdate(play::BlockUpdate {
+                pos: [3, 66, 5],
+                ..
+            })
+        ));
+
+        let mut set = ShortOpenHashSet::default();
+        let inputs = [
+            BlockPos::new(15, 79, 15),
+            BlockPos::new(0, 64, 0),
+            BlockPos::new(2, 65, 7),
+            BlockPos::new(9, 71, 3),
+        ];
+        for pos in inputs {
+            set.add(pos.section_relative() as i16);
+        }
+        let section = SectionPos::new(0, 4, 0);
+        let positions: Vec<Block> = set
+            .iter()
+            .map(|rel| {
+                let p = section.relative_to_block(rel as u16);
+                (p.x, p.y, p.z)
+            })
+            .collect();
+        let C::SectionBlocksUpdate(packet) = block_packet(&world, (0, 4, 0), &positions) else {
+            panic!("expected SectionBlocksUpdate");
+        };
+        let packet_rels: Vec<i16> = packet
+            .changes
+            .iter()
+            .map(|&entry| (entry & 0xfff) as i16)
+            .collect();
+        let set_rels: Vec<i16> = set.iter().collect();
+        assert_eq!(packet_rels, set_rels);
     }
 }

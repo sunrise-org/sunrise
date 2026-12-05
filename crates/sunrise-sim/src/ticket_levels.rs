@@ -36,6 +36,8 @@
 //! server's players), they count the same.
 use crate::fast_hash::FxHashMap;
 use std::sync::Arc;
+use sunrise_core::long_byte_open_map::Long2ByteOpenHashMap;
+use sunrise_core::position::{ChunkPos, SectionPos};
 
 /// `ChunkLevel`'s levels.
 pub const ENTITY_TICKING: u8 = 31;
@@ -201,12 +203,9 @@ impl Map {
             Self::Tiled(map) => map.get(x, z),
         }
     }
-    /// Every chunk whose ticket levels allow random ticking
-    /// (`loading <= BLOCK_TICKING && sim <= ENTITY_TICKING`), sorted in lexical
-    /// `(x, z)` order. Computed once per `ChunkTickets` rebuild so
-    /// `random_tick_chunks` does not scan all loaded chunks or re-sort each tick.
+    #[cfg(test)]
     fn random_tick_keys(&self) -> Arc<[(i32, i32)]> {
-        let mut keys = Vec::new();
+        let mut raw = Vec::new();
         match self {
             Self::Grid {
                 x0,
@@ -215,39 +214,51 @@ impl Map {
                 depth,
                 cells,
             } => {
-                // Iterating x outer, z inner yields lexical (x, z) order directly.
                 let (w, d) = (*width as usize, *depth as usize);
                 for dx in 0..w {
                     let x = x0.wrapping_add(dx as i32);
                     for dz in 0..d {
                         let (loading, sim) = cells[dz * w + dx];
                         if loading <= BLOCK_TICKING && sim <= ENTITY_TICKING {
-                            keys.push((x, z0.wrapping_add(dz as i32)));
+                            raw.push((x, z0.wrapping_add(dz as i32)));
                         }
                     }
                 }
             }
-            #[cfg(test)]
             Self::Sparse(map) => {
+                // ORDER-FREE: sorted into canonical input order before fastutil insertion.
                 for (&(x, z), &(loading, sim)) in map {
                     if loading <= BLOCK_TICKING && sim <= ENTITY_TICKING {
-                        keys.push((x, z));
+                        raw.push((x, z));
                     }
                 }
-                keys.sort_unstable();
+                raw.sort_unstable();
             }
             Self::Tiled(Tiled(tiles)) => {
                 for (&(tx, tz), tile) in tiles {
                     for (i, &(loading, sim)) in tile.iter().enumerate() {
                         if loading <= BLOCK_TICKING && sim <= ENTITY_TICKING {
-                            keys.push((tx * 16 + (i as i32 & 15), tz * 16 + (i as i32 >> 4)));
+                            raw.push((tx * 16 + (i as i32 & 15), tz * 16 + (i as i32 >> 4)));
                         }
                     }
                 }
-                keys.sort_unstable();
+                raw.sort_unstable();
             }
         }
-        Arc::from(keys)
+        // ORDER: SimulationChunkTracker.chunks
+        let mut ordered = sunrise_core::long_open_set::LongOpenHashSet::default();
+        for (x, z) in raw {
+            ordered.add(ChunkPos::new(x, z).pack());
+        }
+        Arc::from(
+            ordered
+                .iter()
+                .map(|packed| {
+                    let pos = ChunkPos::unpack(packed);
+                    (pos.x, pos.z)
+                })
+                .collect::<Vec<_>>(),
+        )
     }
     /// Each chunk whose loading level is `FULL` or better, with that level.
     fn for_each_loaded(&self, mut visit: impl FnMut(i32, i32, u8)) {
@@ -348,6 +359,7 @@ struct Tiled(FxHashMap<(i32, i32), Tile>);
 impl Tiled {
     /// The same levels as the grid, for tickets too far apart for one.
     fn new(s: &Sources, recording: bool) -> Self {
+        // LOOKUP
         let mut map = Self(FxHashMap::default());
         let (view, sim, reach) = reach(s, recording);
         for &p in &s.players {
@@ -457,9 +469,7 @@ impl Levels {
     pub fn random_tick_bounds(&self) -> Option<(i32, i32, i32, i32)> {
         self.1
     }
-    /// Pre-sorted `(x, z)` coordinates of every chunk `random_ticking` answers
-    /// `true` for, or `None` when there are no tickets at all (every loaded
-    /// chunk random-ticks).
+    /// Random-ticking chunk coordinates in `SimulationChunkTracker` fastutil order, or `None` without tickets.
     pub fn random_tick_keys(&self) -> Option<&[(i32, i32)]> {
         self.2.as_deref()
     }
@@ -490,6 +500,741 @@ impl Levels {
     }
 }
 
+const INVALID_CHUNK_POS: i64 = ChunkPos::new(1_875_066, 1_875_066).pack();
+const NO_COMPUTED_LEVEL: i32 = 255;
+const FIFO_NONE: usize = usize::MAX;
+
+#[derive(Clone, Copy, Debug)]
+struct FifoNode {
+    value: i64,
+    prev: usize,
+    next: usize,
+}
+
+#[derive(Clone, Debug)]
+struct LongFifoSet {
+    nodes: Vec<FifoNode>,
+    free: Vec<usize>,
+    head: usize,
+    tail: usize,
+    // LOOKUP
+    by_key: FxHashMap<i64, usize>,
+}
+
+impl Default for LongFifoSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LongFifoSet {
+    fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            free: Vec::new(),
+            head: FIFO_NONE,
+            tail: FIFO_NONE,
+            by_key: FxHashMap::default(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.head == FIFO_NONE
+    }
+
+    fn insert(&mut self, key: i64) -> bool {
+        if self.by_key.contains_key(&key) {
+            return false;
+        }
+        let node = FifoNode {
+            value: key,
+            prev: self.tail,
+            next: FIFO_NONE,
+        };
+        let slot = if let Some(slot) = self.free.pop() {
+            self.nodes[slot] = node;
+            slot
+        } else {
+            let slot = self.nodes.len();
+            self.nodes.push(node);
+            slot
+        };
+        if self.tail != FIFO_NONE {
+            self.nodes[self.tail].next = slot;
+        } else {
+            self.head = slot;
+        }
+        self.tail = slot;
+        self.by_key.insert(key, slot);
+        true
+    }
+
+    fn unlink(&mut self, slot: usize) {
+        let prev = self.nodes[slot].prev;
+        let next = self.nodes[slot].next;
+        if prev != FIFO_NONE {
+            self.nodes[prev].next = next;
+        } else {
+            self.head = next;
+        }
+        if next != FIFO_NONE {
+            self.nodes[next].prev = prev;
+        } else {
+            self.tail = prev;
+        }
+    }
+
+    fn remove(&mut self, key: i64) -> bool {
+        let Some(slot) = self.by_key.remove(&key) else {
+            return false;
+        };
+        self.unlink(slot);
+        self.free.push(slot);
+        true
+    }
+
+    fn pop_front(&mut self) -> Option<i64> {
+        let slot = self.head;
+        if slot == FIFO_NONE {
+            return None;
+        }
+        let key = self.nodes[slot].value;
+        self.unlink(slot);
+        self.by_key.remove(&key);
+        self.free.push(slot);
+        Some(key)
+    }
+
+    fn clear(&mut self) {
+        self.nodes.clear();
+        self.free.clear();
+        self.head = FIFO_NONE;
+        self.tail = FIFO_NONE;
+        self.by_key.clear();
+    }
+}
+
+#[derive(Clone, Debug)]
+struct LeveledPriorityQueue {
+    level_count: usize,
+    queues: Vec<LongFifoSet>,
+    first_queued_level: usize,
+}
+
+impl LeveledPriorityQueue {
+    fn new(level_count: usize) -> Self {
+        Self {
+            level_count,
+            queues: (0..level_count).map(|_| LongFifoSet::new()).collect(),
+            first_queued_level: level_count,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.first_queued_level >= self.level_count
+    }
+
+    fn remove_first(&mut self) -> i64 {
+        let queue = &mut self.queues[self.first_queued_level];
+        let result = queue.pop_front().expect("non-empty leveled priority queue");
+        if queue.is_empty() {
+            self.check_first_queued_level(self.level_count);
+        }
+        result
+    }
+
+    fn dequeue(&mut self, node: i64, key: usize, upper_bound: usize) {
+        let queue = &mut self.queues[key];
+        queue.remove(node);
+        if queue.is_empty() && self.first_queued_level == key {
+            self.check_first_queued_level(upper_bound);
+        }
+    }
+
+    fn enqueue(&mut self, node: i64, key: usize) {
+        self.queues[key].insert(node);
+        if self.first_queued_level > key {
+            self.first_queued_level = key;
+        }
+    }
+
+    fn check_first_queued_level(&mut self, upper_bound: usize) {
+        let old = self.first_queued_level;
+        self.first_queued_level = upper_bound;
+        if let Some((i, _)) = self
+            .queues
+            .iter()
+            .enumerate()
+            .take(upper_bound)
+            .skip(old + 1)
+            .find(|(_, queue)| !queue.is_empty())
+        {
+            self.first_queued_level = i;
+        }
+    }
+
+    fn clear(&mut self) {
+        for queue in &mut self.queues {
+            queue.clear();
+        }
+        self.first_queued_level = self.level_count;
+    }
+}
+
+struct EdgeCheck {
+    from: i64,
+    to: i64,
+    new_level_from: i32,
+    level_to: i32,
+    old_computed: i32,
+    only_decreased: bool,
+}
+
+struct GraphRead<'a, F> {
+    // ORDER: DistanceManager.FixedPlayerDistanceChunkTracker.chunks
+    chunks: &'a Long2ByteOpenHashMap,
+    source_level: &'a F,
+}
+
+#[derive(Clone, Debug)]
+struct ChunkGraph {
+    level_count: i32,
+    priority_queue: LeveledPriorityQueue,
+    // LOOKUP
+    computed_levels: FxHashMap<i64, u8>,
+}
+
+fn set_chunk_level(chunks: &mut Long2ByteOpenHashMap, node: i64, level: i32, max_level: i32) {
+    if level >= max_level {
+        chunks.remove(node);
+    } else {
+        chunks.put(node, level as i8);
+    }
+}
+
+impl ChunkGraph {
+    fn new(level_count: i32) -> Self {
+        Self {
+            level_count,
+            priority_queue: LeveledPriorityQueue::new(level_count as usize),
+            computed_levels: FxHashMap::default(),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.priority_queue.clear();
+        self.computed_levels.clear();
+    }
+
+    fn calculate_priority(&self, level: i32, computed: i32) -> usize {
+        level.min(computed).min(self.level_count - 1) as usize
+    }
+
+    fn update<F: Fn(i64) -> i32>(
+        &mut self,
+        read: &GraphRead<'_, F>,
+        node: i64,
+        new_level_from: i32,
+        only_decreased: bool,
+    ) {
+        self.check_edge(
+            read,
+            INVALID_CHUNK_POS,
+            node,
+            new_level_from,
+            only_decreased,
+        );
+    }
+
+    fn check_edge<F: Fn(i64) -> i32>(
+        &mut self,
+        read: &GraphRead<'_, F>,
+        from: i64,
+        to: i64,
+        new_level_from: i32,
+        only_decreased: bool,
+    ) {
+        let level_to = i32::from(read.chunks.get(to));
+        let old_computed = self
+            .computed_levels
+            .get(&to)
+            .copied()
+            .map_or(NO_COMPUTED_LEVEL, i32::from);
+        self.check_edge_inner(
+            read,
+            EdgeCheck {
+                from,
+                to,
+                new_level_from,
+                level_to,
+                old_computed,
+                only_decreased,
+            },
+        );
+    }
+
+    fn check_edge_inner<F: Fn(i64) -> i32>(&mut self, read: &GraphRead<'_, F>, edge: EdgeCheck) {
+        if edge.to == INVALID_CHUNK_POS {
+            return;
+        }
+        let max_level = self.level_count - 1;
+        let new_level_from = edge.new_level_from.clamp(0, max_level);
+        let level_to = edge.level_to.clamp(0, max_level);
+        let was_consistent = edge.old_computed == NO_COMPUTED_LEVEL;
+        let old_computed = if was_consistent {
+            level_to
+        } else {
+            edge.old_computed
+        };
+        let new_computed = if edge.only_decreased {
+            old_computed.min(new_level_from)
+        } else {
+            self.get_computed_level(read, edge.to, edge.from, new_level_from)
+                .clamp(0, max_level)
+        };
+        let old_priority = self.calculate_priority(level_to, old_computed);
+        if level_to != new_computed {
+            let new_priority = self.calculate_priority(level_to, new_computed);
+            if old_priority != new_priority && !was_consistent {
+                self.priority_queue
+                    .dequeue(edge.to, old_priority, new_priority);
+            }
+            self.priority_queue.enqueue(edge.to, new_priority);
+            self.computed_levels.insert(edge.to, new_computed as u8);
+        } else if !was_consistent {
+            self.priority_queue
+                .dequeue(edge.to, old_priority, self.level_count as usize);
+            self.computed_levels.remove(&edge.to);
+        }
+    }
+
+    fn get_computed_level<F: Fn(i64) -> i32>(
+        &self,
+        read: &GraphRead<'_, F>,
+        node: i64,
+        known_parent: i64,
+        known_level_from_parent: i32,
+    ) -> i32 {
+        let mut computed = known_level_from_parent;
+        let pos = ChunkPos::unpack(node);
+        for offset_x in -1..=1 {
+            for offset_z in -1..=1 {
+                let mut neighbor =
+                    ChunkPos::new(pos.x.wrapping_add(offset_x), pos.z.wrapping_add(offset_z))
+                        .pack();
+                if neighbor == node {
+                    neighbor = INVALID_CHUNK_POS;
+                }
+                if neighbor != known_parent {
+                    let cost = if neighbor == INVALID_CHUNK_POS {
+                        (read.source_level)(node)
+                    } else {
+                        i32::from(read.chunks.get(neighbor)) + 1
+                    };
+                    if computed > cost {
+                        computed = cost;
+                    }
+                    if computed == 0 {
+                        return 0;
+                    }
+                }
+            }
+        }
+        computed
+    }
+
+    fn check_neighbor<F: Fn(i64) -> i32>(
+        &mut self,
+        read: &GraphRead<'_, F>,
+        from: i64,
+        to: i64,
+        level: i32,
+        only_decreased: bool,
+    ) {
+        let max_level = self.level_count - 1;
+        let stored_old = self
+            .computed_levels
+            .get(&to)
+            .copied()
+            .map_or(NO_COMPUTED_LEVEL, i32::from);
+        let cost = if from == INVALID_CHUNK_POS {
+            (read.source_level)(to)
+        } else {
+            level + 1
+        };
+        let level_from = cost.clamp(0, max_level);
+        if only_decreased {
+            self.check_edge_inner(
+                read,
+                EdgeCheck {
+                    from,
+                    to,
+                    new_level_from: level_from,
+                    level_to: i32::from(read.chunks.get(to)),
+                    old_computed: stored_old,
+                    only_decreased,
+                },
+            );
+        } else {
+            let was_consistent = stored_old == NO_COMPUTED_LEVEL;
+            let old_computed = if was_consistent {
+                i32::from(read.chunks.get(to)).clamp(0, max_level)
+            } else {
+                stored_old
+            };
+            if level_from == old_computed {
+                let level_to = if was_consistent {
+                    old_computed
+                } else {
+                    i32::from(read.chunks.get(to))
+                };
+                self.check_edge_inner(
+                    read,
+                    EdgeCheck {
+                        from,
+                        to,
+                        new_level_from: max_level,
+                        level_to,
+                        old_computed: stored_old,
+                        only_decreased,
+                    },
+                );
+            }
+        }
+    }
+
+    fn check_neighbors_after_update<F: Fn(i64) -> i32>(
+        &mut self,
+        read: &GraphRead<'_, F>,
+        node: i64,
+        level: i32,
+        only_decrease: bool,
+    ) {
+        if !only_decrease || level < self.level_count - 2 {
+            let pos = ChunkPos::unpack(node);
+            for offset_x in -1..=1 {
+                for offset_z in -1..=1 {
+                    let neighbor =
+                        ChunkPos::new(pos.x.wrapping_add(offset_x), pos.z.wrapping_add(offset_z))
+                            .pack();
+                    if neighbor != node {
+                        self.check_neighbor(read, node, neighbor, level, only_decrease);
+                    }
+                }
+            }
+        }
+    }
+
+    fn run_all_updates<F: Fn(i64) -> i32>(
+        &mut self,
+        // ORDER: DistanceManager.FixedPlayerDistanceChunkTracker.chunks
+        chunks: &mut Long2ByteOpenHashMap,
+        source_level: &F,
+    ) {
+        let max_level = self.level_count - 1;
+        while !self.priority_queue.is_empty() {
+            let node = self.priority_queue.remove_first();
+            let level = i32::from(chunks.get(node)).clamp(0, max_level);
+            let computed = self
+                .computed_levels
+                .remove(&node)
+                .map_or(NO_COMPUTED_LEVEL, i32::from);
+            if computed < level {
+                set_chunk_level(chunks, node, computed, max_level);
+                let read = GraphRead {
+                    chunks,
+                    source_level,
+                };
+                self.check_neighbors_after_update(&read, node, computed, true);
+            } else if computed > level {
+                set_chunk_level(chunks, node, max_level, max_level);
+                if computed != max_level {
+                    let prio = self.calculate_priority(max_level, computed);
+                    self.priority_queue.enqueue(node, prio);
+                    self.computed_levels.insert(node, computed as u8);
+                }
+                let read = GraphRead {
+                    chunks,
+                    source_level,
+                };
+                self.check_neighbors_after_update(&read, node, level, false);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct PlayerDistanceTracker {
+    graph: ChunkGraph,
+    // LOOKUP
+    players_per_chunk: FxHashMap<i64, u32>,
+}
+
+impl PlayerDistanceTracker {
+    fn new(max_distance: i32) -> Self {
+        Self {
+            graph: ChunkGraph::new(max_distance + 2),
+            players_per_chunk: FxHashMap::default(),
+        }
+    }
+
+    fn add_player(&mut self, chunks: &Long2ByteOpenHashMap, section: SectionPos) {
+        let key = ChunkPos::new(section.x, section.z).pack();
+        *self.players_per_chunk.entry(key).or_insert(0) += 1;
+        let players = &self.players_per_chunk;
+        let source = |node: i64| {
+            if players.contains_key(&node) {
+                0
+            } else {
+                i32::MAX
+            }
+        };
+        let read = GraphRead {
+            chunks,
+            source_level: &source,
+        };
+        self.graph.update(&read, key, 0, true);
+    }
+
+    fn remove_player(&mut self, chunks: &Long2ByteOpenHashMap, section: SectionPos) {
+        let key = ChunkPos::new(section.x, section.z).pack();
+        let Some(count) = self.players_per_chunk.get_mut(&key) else {
+            return;
+        };
+        *count -= 1;
+        if *count == 0 {
+            self.players_per_chunk.remove(&key);
+            let players = &self.players_per_chunk;
+            let source = |node: i64| {
+                if players.contains_key(&node) {
+                    0
+                } else {
+                    i32::MAX
+                }
+            };
+            let read = GraphRead {
+                chunks,
+                source_level: &source,
+            };
+            self.graph.update(&read, key, i32::MAX, false);
+        }
+    }
+
+    fn run_all_updates(&mut self, chunks: &mut Long2ByteOpenHashMap) {
+        let players = &self.players_per_chunk;
+        let source = |node: i64| {
+            if players.contains_key(&node) {
+                0
+            } else {
+                i32::MAX
+            }
+        };
+        self.graph.run_all_updates(chunks, &source);
+    }
+}
+
+/// Natural-spawn candidate chunk set matching vanilla's fixed player-distance tracker.
+#[derive(Clone, Debug)]
+pub struct NaturalSpawnChunks {
+    tracker: PlayerDistanceTracker,
+    // ORDER: DistanceManager.FixedPlayerDistanceChunkTracker.chunks
+    chunks: Long2ByteOpenHashMap,
+}
+
+impl Default for NaturalSpawnChunks {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl NaturalSpawnChunks {
+    pub const MAX_DISTANCE: i32 = 8;
+
+    pub fn new() -> Self {
+        // ORDER: DistanceManager.FixedPlayerDistanceChunkTracker.chunks
+        let mut chunks = Long2ByteOpenHashMap::default();
+        chunks.set_default_return_value((Self::MAX_DISTANCE + 2) as i8);
+        Self {
+            tracker: PlayerDistanceTracker::new(Self::MAX_DISTANCE),
+            chunks,
+        }
+    }
+
+    pub fn add_player(&mut self, section: SectionPos) {
+        self.tracker.add_player(&self.chunks, section);
+    }
+
+    pub fn remove_player(&mut self, section: SectionPos) {
+        self.tracker.remove_player(&self.chunks, section);
+    }
+
+    pub fn run_all_updates(&mut self) {
+        self.tracker.run_all_updates(&mut self.chunks);
+    }
+
+    pub fn candidates(&mut self) -> impl Iterator<Item = ChunkPos> + '_ {
+        self.run_all_updates();
+        self.chunks.keys().map(ChunkPos::unpack)
+    }
+
+    pub fn count(&mut self) -> usize {
+        self.run_all_updates();
+        self.chunks.len()
+    }
+
+    pub fn distance(&mut self, chunk: ChunkPos) -> u8 {
+        self.run_all_updates();
+        self.chunks.get(chunk.pack()) as u8
+    }
+}
+
+struct SimulationChunkTracker {
+    graph: ChunkGraph,
+    source_list: Vec<(i64, u8)>,
+    // LOOKUP
+    sources: FxHashMap<i64, u8>,
+    // ORDER: SimulationChunkTracker.chunks
+    chunks: Long2ByteOpenHashMap,
+}
+
+impl Default for SimulationChunkTracker {
+    fn default() -> Self {
+        // ORDER: SimulationChunkTracker.chunks
+        let mut chunks = Long2ByteOpenHashMap::default();
+        chunks.set_default_return_value(FULL as i8);
+        Self {
+            graph: ChunkGraph::new(i32::from(FULL) + 1),
+            source_list: Vec::new(),
+            sources: FxHashMap::default(),
+            chunks,
+        }
+    }
+}
+
+impl SimulationChunkTracker {
+    fn reset(&mut self) {
+        self.graph.clear();
+        self.source_list.clear();
+        self.sources.clear();
+        // ORDER: SimulationChunkTracker.chunks
+        let mut fresh = Long2ByteOpenHashMap::default();
+        fresh.set_default_return_value(FULL as i8);
+        self.chunks = fresh;
+    }
+
+    fn sync(&mut self, s: &Sources) {
+        let player_sim =
+            (i32::from(ENTITY_TICKING) - s.simulation_distance.clamp(0, 32)).max(0) as u8;
+        let mut next_list = Vec::with_capacity(
+            s.players.len() + s.forced.len() + s.portal.len() + usize::from(s.dragon.is_some()),
+        );
+        for &(px, pz) in &s.players {
+            next_list.push((ChunkPos::new(px, pz).pack(), player_sim));
+        }
+        for &(fx, fz) in &s.forced {
+            next_list.push((ChunkPos::new(fx, fz).pack(), ENTITY_TICKING));
+        }
+        for &((cx, cz), level) in &s.portal {
+            if level < i32::from(FULL) {
+                next_list.push((ChunkPos::new(cx, cz).pack(), level.max(0) as u8));
+            }
+        }
+        if let Some((ax, az)) = s.dragon {
+            next_list.push((ChunkPos::new(ax, az).pack(), ARENA_LEVEL as u8));
+        }
+        for t in &s.viewed {
+            if t.ticking {
+                for dx in -t.radius..=t.radius {
+                    for dz in -t.radius..=t.radius {
+                        let key =
+                            ChunkPos::new(t.center.0.wrapping_add(dx), t.center.1.wrapping_add(dz))
+                                .pack();
+                        next_list.push((key, ENTITY_TICKING));
+                    }
+                }
+            }
+        }
+        next_list.sort_unstable();
+        next_list.dedup_by_key(|(key, _)| *key);
+
+        let mut removals = Vec::new();
+        let mut additions = Vec::new();
+        let (mut i, mut j) = (0usize, 0usize);
+        while i < self.source_list.len() && j < next_list.len() {
+            let (ok, ol) = self.source_list[i];
+            let (nk, nl) = next_list[j];
+            match ok.cmp(&nk) {
+                std::cmp::Ordering::Less => {
+                    removals.push((ok, i32::from(FULL)));
+                    i += 1;
+                }
+                std::cmp::Ordering::Greater => {
+                    additions.push((nk, i32::from(nl)));
+                    j += 1;
+                }
+                std::cmp::Ordering::Equal => {
+                    if nl > ol {
+                        removals.push((ok, i32::from(nl)));
+                    } else if nl < ol {
+                        additions.push((nk, i32::from(nl)));
+                    }
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+        for &(ok, _) in &self.source_list[i..] {
+            removals.push((ok, i32::from(FULL)));
+        }
+        for &(nk, nl) in &next_list[j..] {
+            additions.push((nk, i32::from(nl)));
+        }
+
+        for &(key, level) in &removals {
+            if level >= i32::from(FULL) {
+                self.sources.remove(&key);
+            } else {
+                self.sources.insert(key, level as u8);
+            }
+        }
+        for &(key, level) in &additions {
+            self.sources.insert(key, level as u8);
+        }
+        let sources = &self.sources;
+        let source_fn = |node: i64| {
+            sources
+                .get(&node)
+                .copied()
+                .map_or(i32::from(FULL), i32::from)
+        };
+        let read = GraphRead {
+            chunks: &self.chunks,
+            source_level: &source_fn,
+        };
+        for (key, level) in removals {
+            self.graph.update(&read, key, level, false);
+        }
+        for (key, level) in additions {
+            self.graph.update(&read, key, level, true);
+        }
+        self.graph.run_all_updates(&mut self.chunks, &source_fn);
+        self.source_list = next_list;
+    }
+
+    fn random_tick_keys(&self, map: &Map) -> Arc<[(i32, i32)]> {
+        let mut keys = Vec::new();
+        for (packed, level) in self.chunks.iter() {
+            if level <= ENTITY_TICKING as i8 {
+                let pos = ChunkPos::unpack(packed);
+                if map.get(pos.x, pos.z).0 <= BLOCK_TICKING {
+                    keys.push((pos.x, pos.z));
+                }
+            }
+        }
+        Arc::from(keys)
+    }
+}
+
 /// A `TicketType.PORTAL` ticket, as `chunk_tickets.dat` saves it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortalTicket {
@@ -504,6 +1249,7 @@ pub struct PortalTicket {
 pub struct ChunkTickets {
     sources: Option<Sources>,
     levels: Levels,
+    sim_tracker: SimulationChunkTracker,
     portal: Vec<PortalTicket>,
     spawn: Vec<SpawnTicket>,
     /// Whether [`Self::update`] keeps the level changes it makes.
@@ -551,16 +1297,19 @@ impl ChunkTickets {
         let levels = match sources.as_ref() {
             Some(s) => {
                 let map = Arc::new(compute(s, self.recording));
-                let keys = map.random_tick_keys();
-                // Tickets with no random tick of their own still get a box, an
-                // empty one: `None` is for a game with no tickets at all.
+                self.sim_tracker.sync(s);
+                let keys = self.sim_tracker.random_tick_keys(&map);
+                // Tickets with no random tick of their own still get an empty box, not `None`.
                 Levels(
                     Some(map),
                     Some(random_bounds(s).unwrap_or((1, 1, 0, 0))),
                     Some(keys),
                 )
             }
-            None => Levels(None, None, None),
+            None => {
+                self.sim_tracker.reset();
+                Levels(None, None, None)
+            }
         };
         if self.recording {
             self.changes
@@ -1749,11 +2498,10 @@ mod tiled_tests {
     }
 
     #[test]
-    fn random_tick_keys_match_random_ticking_and_are_sorted() {
+    fn random_tick_keys_match_random_ticking_in_fastutil_order() {
         let mut tickets = ChunkTickets::default();
         assert!(tickets.levels().random_tick_keys().is_none());
 
-        // Grid case (nearby players) and Tiled case (far-apart players).
         for players in [vec![(0, 0), (5, -3)], vec![(-1000, -1000), (1000, 1000)]] {
             tickets.update(Some(Sources {
                 players,
@@ -1769,15 +2517,17 @@ mod tiled_tests {
             let keys = levels
                 .random_tick_keys()
                 .expect("ticketed levels have keys");
-            assert!(keys.windows(2).all(|w| w[0] < w[1]), "keys strictly sorted");
+            let set: std::collections::HashSet<(i32, i32)> = keys.iter().copied().collect();
+            assert_eq!(set.len(), keys.len(), "keys must be unique");
+            if set.contains(&(0, 0)) {
+                assert_eq!(keys[0], (0, 0), "fastutil yields null key 0 first");
+            }
             for &(x, z) in keys {
                 assert!(
                     levels.random_ticking(x, z),
                     "key ({x},{z}) must random tick"
                 );
             }
-            // Also verify no chunk outside `keys` answers true inside the bounding box of a player.
-            let set: std::collections::HashSet<(i32, i32)> = keys.iter().copied().collect();
             for &(px, pz) in &[(-1000, -1000), (0, 0), (5, -3), (20, 20), (1000, 1000)] {
                 for dz in -10..=10 {
                     for dx in -10..=10 {
@@ -1791,5 +2541,68 @@ mod tiled_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn natural_spawn_chunks_matches_vanilla_fixed_distance_tracker_order() {
+        let mut spawn = NaturalSpawnChunks::new();
+        assert_eq!(spawn.count(), 0);
+        assert_eq!(spawn.distance(ChunkPos::new(0, 0)), 10);
+
+        spawn.add_player(SectionPos::new(0, 4, 0));
+        let first: Vec<ChunkPos> = spawn.candidates().collect();
+        assert_eq!(first.len(), 17 * 17);
+        assert_eq!(first[0], ChunkPos::new(0, 0));
+        assert_eq!(spawn.distance(ChunkPos::new(0, 0)), 0);
+        assert_eq!(spawn.distance(ChunkPos::new(8, -8)), 8);
+        assert_eq!(spawn.distance(ChunkPos::new(9, 0)), 10);
+
+        // Rebuild the exact BFS insertion sequence into a raw Long2ByteOpenHashMap to verify order parity.
+        let mut reference = Long2ByteOpenHashMap::default();
+        reference.set_default_return_value(10);
+        let mut queue = std::collections::VecDeque::new();
+        reference.put(ChunkPos::new(0, 0).pack(), 0);
+        queue.push_back((0i32, 0i32, 0i8));
+        while let Some((cx, cz, level)) = queue.pop_front() {
+            if level >= 8 {
+                continue;
+            }
+            for ox in -1..=1 {
+                for oz in -1..=1 {
+                    if ox == 0 && oz == 0 {
+                        continue;
+                    }
+                    let (nx, nz) = (cx + ox, cz + oz);
+                    let key = ChunkPos::new(nx, nz).pack();
+                    if reference.get(key) > level + 1 {
+                        reference.put(key, level + 1);
+                        queue.push_back((nx, nz, level + 1));
+                    }
+                }
+            }
+        }
+        let expected: Vec<ChunkPos> = reference.keys().map(ChunkPos::unpack).collect();
+        assert_eq!(first, expected);
+
+        // Two players in one chunk: removing one keeps the chunk at distance 0 until the last leaves.
+        spawn.add_player(SectionPos::new(0, 8, 0));
+        spawn.remove_player(SectionPos::new(0, 4, 0));
+        assert_eq!(spawn.count(), 17 * 17);
+        assert_eq!(spawn.distance(ChunkPos::new(0, 0)), 0);
+
+        // Moving the remaining player shifts the square via fastutil backward-shift removals and puts.
+        spawn.remove_player(SectionPos::new(0, 8, 0));
+        spawn.add_player(SectionPos::new(1, 4, 0));
+        let moved: Vec<ChunkPos> = spawn.candidates().collect();
+        assert_eq!(moved.len(), 17 * 17);
+        assert_eq!(spawn.distance(ChunkPos::new(-8, 0)), 10);
+        assert_eq!(spawn.distance(ChunkPos::new(9, 0)), 8);
+        assert_eq!(spawn.distance(ChunkPos::new(1, 0)), 0);
+        assert_eq!(moved[0], ChunkPos::new(0, 0));
+
+        // Removing the last player empties the candidate set completely.
+        spawn.remove_player(SectionPos::new(1, 4, 0));
+        assert_eq!(spawn.count(), 0);
+        assert!(spawn.candidates().next().is_none());
     }
 }

@@ -18,44 +18,12 @@ pub(crate) use shapes::validate_environment_value;
 #[cfg(test)]
 #[path = "loot_types/tests.rs"]
 mod tests;
+pub use super::roll_random::{InvalidBound, RollRandom};
 use std::{
     collections::{HashMap, HashSet},
     io,
     sync::Arc,
 };
-/// Object-safe borrowing of the actual engine random; no cloned or seeded stream.
-pub trait RollRandom {
-    fn next_int(&mut self) -> i32;
-    fn next_int_bound(&mut self, bound: i32) -> i32;
-    fn next_long(&mut self) -> i64;
-    fn next_float(&mut self) -> f32;
-    fn next_double(&mut self) -> f64;
-    fn next_boolean(&mut self) -> bool;
-    fn next_gaussian(&mut self) -> f64;
-}
-impl<R: sunrise_core::random::RandomSource> RollRandom for R {
-    fn next_int(&mut self) -> i32 {
-        sunrise_core::random::RandomSource::next_int(self)
-    }
-    fn next_int_bound(&mut self, bound: i32) -> i32 {
-        sunrise_core::random::RandomSource::next_int_bound(self, bound).unwrap_or(0)
-    }
-    fn next_long(&mut self) -> i64 {
-        sunrise_core::random::RandomSource::next_long(self)
-    }
-    fn next_float(&mut self) -> f32 {
-        sunrise_core::random::RandomSource::next_float(self)
-    }
-    fn next_double(&mut self) -> f64 {
-        sunrise_core::random::RandomSource::next_double(self)
-    }
-    fn next_boolean(&mut self) -> bool {
-        sunrise_core::random::RandomSource::next_boolean(self)
-    }
-    fn next_gaussian(&mut self) -> f64 {
-        sunrise_core::random::RandomSource::next_gaussian(self)
-    }
-}
 
 static CAPTURE: std::sync::OnceLock<fn() -> Types> = std::sync::OnceLock::new();
 /// Install the executable's registry adapter before any loot data loads.

@@ -9,11 +9,15 @@
 //! need an entity, tool or damage source fail when the context has none, as
 //! they do for containers.
 pub mod access;
+pub mod bind;
 mod component_validation;
 mod fill;
 pub mod global_modifiers;
+pub mod kinds;
 mod location;
 pub mod roll_random;
+pub mod schema;
+pub mod tree;
 pub use location::{
     LootLocation, block_entity_matches, components_match, location_offset, location_offset_tag,
     reads_block_entity,

@@ -168,8 +168,9 @@ impl crate::game::ClientGame<'_> {
         else {
             return false;
         };
-        let batch = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let Some(internal) = self.slot_at(lp, &batch, self.client.cursor.0, self.client.cursor.1)
+        let frame = self.gui_frame_for(size);
+        let Some(internal) =
+            self.slot_at_in(lp, frame.size(), self.client.cursor.0, self.client.cursor.1)
         else {
             return false;
         };

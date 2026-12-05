@@ -24,12 +24,21 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> Vec<[f32; 4]> {
+        self.screen_own_exclusion_in(lp, batch.size())
+    }
+
+    #[inline(always)]
+    pub fn screen_own_exclusion_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+    ) -> Vec<[f32; 4]> {
         if !matches!(self.client.screen, Screen::Inventory | Screen::Creative) {
             return Vec::new();
         }
-        match self.built_container(batch) {
+        match self.built_container_in(gui) {
             Some(layout) => layout.exclusion(),
-            None => self.container_layout(lp, batch).exclusion(),
+            None => self.container_layout_in(lp, gui).exclusion(),
         }
     }
 }

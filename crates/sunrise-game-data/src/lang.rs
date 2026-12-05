@@ -5,6 +5,7 @@
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
+    io,
     sync::{
         Arc, LazyLock, RwLock,
         atomic::{AtomicBool, Ordering},
@@ -237,6 +238,17 @@ pub trait ResourceSource {
     fn namespaces(&self) -> Vec<String> {
         vec!["minecraft".into()]
     }
+    /// The language file at `path` with every layer read and merged lowest first, `None` when no layer has it.
+    fn lang_file(&self, path: &str) -> Result<Option<Arc<LangLayers>>, LangStackError> {
+        let Some(bytes) = self.read(path) else {
+            return Ok(None);
+        };
+        let pack = PackId::from("resources");
+        merge_lang_file(path, std::iter::once(LayerRead::Bytes { pack, bytes })).map(arc_some)
+    }
+}
+fn arc_some(layers: LangLayers) -> Option<Arc<LangLayers>> {
+    Some(Arc::new(layers))
 }
 /// The bundled file a language reads, and whether it drops `ß`: a regional variant reads its
 /// language's file (Swiss German writes "ss" for "ß", as vanilla's de_ch does).
@@ -584,6 +596,23 @@ impl ResourceSource for sunrise_assets::resource_source::ResourceSource {
     fn namespaces(&self) -> Vec<String> {
         self.namespaces("assets")
     }
+    fn lang_file(&self, path: &str) -> Result<Option<Arc<LangLayers>>, LangStackError> {
+        let stack = self.stack(path);
+        if stack.is_empty() {
+            return Ok(None);
+        }
+        let reads = stack.iter().enumerate().map(|(index, layer)| {
+            let pack = PackId::from(format!("layer {index}"));
+            match layer.read() {
+                Ok(bytes) => LayerRead::Bytes { pack, bytes },
+                Err(error) => LayerRead::IoFailed {
+                    pack,
+                    error: error.kind(),
+                },
+            }
+        });
+        merge_lang_file(path, reads).map(arc_some)
+    }
 }
 impl ResourceSource for std::path::PathBuf {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
@@ -651,18 +680,122 @@ pub fn read_lang_file(bytes: &[u8], map: &mut HashMap<String, String>) {
     }
 }
 
-/// Merges `lang/<code>.json` layers lowest-first via [`read_lang_file`]: unparseable files add nothing, and a non-primitive keeps earlier entries.
-pub fn merge_lang_file(layers: &[Vec<u8>]) -> Option<Vec<u8>> {
-    let mut strings = HashMap::new();
-    for layer in layers {
-        read_lang_file(layer, &mut strings);
+/// The pack (or resource layer) a language file layer came from.
+pub type PackId = Arc<str>;
+
+/// One layer of a language file as its resource read: bytes, or the I/O failure that skips the layer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayerRead {
+    Bytes { pack: PackId, bytes: Vec<u8> },
+    IoFailed { pack: PackId, error: io::ErrorKind },
+}
+
+/// A language file's layers, lowest first, each parsed on its own; layers whose read failed are listed as skipped.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LangLayers {
+    layers: Vec<(PackId, HashMap<String, String>)>,
+    skipped: Vec<(PackId, io::ErrorKind)>,
+}
+
+impl LangLayers {
+    pub fn layers(&self) -> &[(PackId, HashMap<String, String>)] {
+        &self.layers
     }
-    serde_json::to_vec(&serde_json::Map::from_iter(
-        strings
-            .into_iter()
-            .map(|(key, value)| (key, serde_json::Value::String(value))),
-    ))
-    .ok()
+    pub fn skipped(&self) -> &[(PackId, io::ErrorKind)] {
+        &self.skipped
+    }
+    /// Every layer's entries into `map`, a later layer's text over an earlier one's.
+    pub fn merged_into(&self, map: &mut HashMap<String, String>) {
+        for (_, entries) in &self.layers {
+            map.extend(entries.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+    }
+    /// The merged entries as one JSON object, for readers that take a single file.
+    pub fn merged_json(&self) -> Option<Vec<u8>> {
+        let mut strings = HashMap::new();
+        self.merged_into(&mut strings);
+        serde_json::to_vec(&serde_json::Map::from_iter(
+            strings
+                .into_iter()
+                .map(|(key, value)| (key, serde_json::Value::String(value))),
+        ))
+        .ok()
+    }
+}
+
+/// Why a language stack is refused whole, which leaves the previous language in place (`LanguageManager`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LangStackError {
+    /// The layer is not JSON an object reads from (`JsonParseException`/`JsonSyntaxException`).
+    Syntax { pack: PackId, path: String },
+    /// An entry's value is not a string, number or boolean (`GsonHelper.convertToString`).
+    Value { pack: PackId, key: String },
+    /// The stack holds no translations at all (`EmptyTranslationsException`).
+    Empty,
+}
+
+impl std::fmt::Display for LangStackError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Syntax { pack, path } => write!(f, "{path} in {pack} is not valid language JSON"),
+            Self::Value { pack, key } => write!(f, "{key} in {pack} is not a string value"),
+            Self::Empty => f.write_str("the language stack has no translations"),
+        }
+    }
+}
+
+impl std::error::Error for LangStackError {}
+
+/// `ClientLanguage.appendFrom` over the layers of `path`: a failed read skips its layer, a malformed or non-primitive one fails the stack.
+pub fn merge_lang_file(
+    path: &str,
+    layers: impl Iterator<Item = LayerRead>,
+) -> Result<LangLayers, LangStackError> {
+    let mut merged = LangLayers::default();
+    for layer in layers {
+        match layer {
+            LayerRead::IoFailed { pack, error } => {
+                log::warn!("Skipped language file {path} in {pack}: {error}");
+                merged.skipped.push((pack, error));
+            }
+            LayerRead::Bytes { pack, bytes } => {
+                let entries = read_layer(path, &pack, &bytes)?;
+                merged.layers.push((pack, entries));
+            }
+        }
+    }
+    Ok(merged)
+}
+
+fn read_layer(
+    path: &str,
+    pack: &PackId,
+    bytes: &[u8],
+) -> Result<HashMap<String, String>, LangStackError> {
+    if let Ok(mut entries) = serde_json::from_slice::<HashMap<String, String>>(bytes) {
+        entries
+            .values_mut()
+            .for_each(normalize_numeric_placeholders);
+        return Ok(entries);
+    }
+    let Some(entries) = lang_entries(bytes) else {
+        return Err(LangStackError::Syntax {
+            pack: pack.clone(),
+            path: path.to_owned(),
+        });
+    };
+    let mut map = HashMap::new();
+    for (key, value) in entries {
+        let key = String::from_utf16_lossy(&key);
+        let Some(value) = lang_primitive(value) else {
+            return Err(LangStackError::Value {
+                pack: pack.clone(),
+                key,
+            });
+        };
+        map.insert(key, value);
+    }
+    Ok(map)
 }
 
 fn lang_entries(bytes: &[u8]) -> Option<Vec<(Vec<u16>, sunrise_world::datafix::json::Json)>> {
@@ -828,12 +961,46 @@ impl Language {
         Self::load(sources, DEFAULT).map
     }
 
+    /// [`Language::load`] that refuses the whole stack on a malformed layer, a non-primitive value or no translations.
+    pub fn try_load(sources: &[&dyn ResourceSource], code: &str) -> Result<Self, LangStackError> {
+        let crate_files = CRATE_FILES.get().copied().unwrap_or_default();
+        Self::assemble(sources, code, crate_files, true)
+    }
+
     /// [`Language::load`] with these crates' lang files.
     fn load_with(
         sources: &[&dyn ResourceSource],
         code: &str,
         crate_files: &[&[(&str, &str)]],
     ) -> Self {
+        match Self::assemble(sources, code, crate_files, false) {
+            Ok(language) => language,
+            Err(error) => unreachable!("lenient reading does not fail: {error}"),
+        }
+    }
+
+    fn assemble(
+        sources: &[&dyn ResourceSource],
+        code: &str,
+        crate_files: &[&[(&str, &str)]],
+        strict: bool,
+    ) -> Result<Self, LangStackError> {
+        let read = |source: &dyn ResourceSource,
+                    path: &str|
+         -> Result<Option<HashMap<String, String>>, LangStackError> {
+            if strict {
+                return Ok(source.lang_file(path)?.map(|file| {
+                    let mut entries = HashMap::new();
+                    file.merged_into(&mut entries);
+                    entries
+                }));
+            }
+            Ok(source.read(path).map(|bytes| {
+                let mut entries = HashMap::new();
+                read_lang_file(&bytes, &mut entries);
+                entries
+            }))
+        };
         let mut map = HashMap::new();
         // What vanilla's client would load from the same sources: everything but the engine's.
         let mut vanilla = HashMap::new();
@@ -854,13 +1021,14 @@ impl Language {
             for namespace in &namespaces {
                 for (i, source) in sources.iter().enumerate() {
                     let engine = i == 0 && namespace == "sunrise";
-                    if let Some(bytes) = source.read(&format!("assets/{namespace}/lang/{c}.json")) {
+                    let path = format!("assets/{namespace}/lang/{c}.json");
+                    if let Some(entries) = read(*source, &path)? {
                         if engine {
                             engine_keys = true;
                         } else {
-                            read_lang_file(&bytes, &mut vanilla);
+                            vanilla.extend(entries.iter().map(|(k, v)| (k.clone(), v.clone())));
                         }
-                        read_lang_file(&bytes, &mut map);
+                        map.extend(entries);
                     }
                     // The crates' text right after the engine's own (`Bundled`, the first source).
                     if engine {
@@ -880,6 +1048,9 @@ impl Language {
             apply_deprecated(&mut map, &bytes);
             apply_deprecated(&mut vanilla, &bytes);
         }
+        if strict && vanilla.is_empty() {
+            return Err(LangStackError::Empty);
+        }
         let bidirectional = available(sources)
             .iter()
             .any(|info| info.code == code && info.bidirectional);
@@ -892,13 +1063,13 @@ impl Language {
                 ..Self::default()
             })
         });
-        Self {
+        Ok(Self {
             code,
             bidirectional,
             map,
             vanilla,
             ..Self::default()
-        }
+        })
     }
     pub fn get(&self, key: &str) -> Option<&str> {
         self.map.get(key).map(String::as_str)
@@ -2295,5 +2466,92 @@ mod shared_source_tests {
         assert_eq!(language.map["reader.hello"], "Bonjour");
         assert_eq!(language.map["reader.only"], "English fallback");
         assert_eq!(language.map["mod_fixture.menu"], "Mod layer");
+    }
+
+    fn bytes(pack: &str, json: &str) -> LayerRead {
+        LayerRead::Bytes {
+            pack: pack.into(),
+            bytes: json.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_failed_read_skips_the_layer_and_the_stack_continues() {
+        let path = "assets/a/lang/en_us.json";
+        let layers = merge_lang_file(
+            path,
+            [
+                bytes("low", r#"{"k":"low","only":"low"}"#),
+                LayerRead::IoFailed {
+                    pack: "broken".into(),
+                    error: io::ErrorKind::PermissionDenied,
+                },
+                bytes("high", r#"{"k":"high","n":1.50}"#),
+            ]
+            .into_iter(),
+        )
+        .unwrap();
+        let mut map = HashMap::new();
+        layers.merged_into(&mut map);
+        assert_eq!(map["k"], "high");
+        assert_eq!(map["only"], "low");
+        assert_eq!(map["n"], "1.50");
+        assert_eq!(
+            layers.skipped(),
+            [(PackId::from("broken"), io::ErrorKind::PermissionDenied)]
+        );
+    }
+
+    #[test]
+    fn malformed_json_and_non_primitive_values_fail_the_whole_stack() {
+        let path = "assets/a/lang/en_us.json";
+        let syntax = merge_lang_file(
+            path,
+            [bytes("low", r#"{"k":"low"}"#), bytes("bad", "not json")].into_iter(),
+        );
+        assert_eq!(
+            syntax.unwrap_err(),
+            LangStackError::Syntax {
+                pack: "bad".into(),
+                path: path.into()
+            }
+        );
+        let value = merge_lang_file(
+            path,
+            [
+                bytes("low", r#"{"k":"low"}"#),
+                bytes("bad", r#"{"ok":"x","b":{"text":"no"}}"#),
+                bytes("high", r#"{"h":"high"}"#),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            value.unwrap_err(),
+            LangStackError::Value {
+                pack: "bad".into(),
+                key: "b".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_stack_without_translations_is_empty_and_one_with_a_bad_layer_is_refused() {
+        use sunrise_assets::resource_source::{Resource, ResourceSource};
+        let source = |json: &str| {
+            ResourceSource::indexed(std::collections::BTreeMap::from([(
+                "assets/minecraft/lang/en_us.json".to_owned(),
+                Resource::bytes(json.as_bytes().to_vec()),
+            )]))
+        };
+        assert_eq!(
+            Language::try_load(&[&source("{}")], "en_us").err(),
+            Some(LangStackError::Empty)
+        );
+        assert!(matches!(
+            Language::try_load(&[&source(r#"{"k":[1]}"#)], "en_us"),
+            Err(LangStackError::Value { .. })
+        ));
+        let language = Language::try_load(&[&source(r#"{"k":"v"}"#)], "en_us").unwrap();
+        assert_eq!(language.get("k"), Some("v"));
     }
 }

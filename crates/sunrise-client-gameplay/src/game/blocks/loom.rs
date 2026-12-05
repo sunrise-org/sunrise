@@ -166,10 +166,7 @@ impl crate::game::ClientGame<'_> {
         else {
             return false;
         };
-        let (_, oy) = self.inventory_origin(
-            lp,
-            &HudBatch::new(size, self.client.settings.gui_scale_inputs()),
-        );
+        let (_, oy) = self.inventory_origin_in(lp, self.gui_frame_for(size).size());
         let cursor_y = self.client.cursor.1;
         if lp.common.pl.station.is_none() {
             return false;

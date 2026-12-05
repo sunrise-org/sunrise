@@ -223,6 +223,27 @@ impl crate::game::ClientGame<'_> {
         // Who caused it, before the event is handled: the trace wants the
         // window's own keys, never the ones the socket made up.
         self.trace_window_event(origin, &event, cursor_sample);
+        match &event {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button,
+                ..
+            } if self.pointer_in_gui_margin() => {
+                if !self.client.physical_buttons.contains(button) {
+                    self.client.gui_margin_buttons.insert(*button);
+                }
+                return;
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button,
+                ..
+            } if self.client.gui_margin_buttons.remove(button) => {
+                return;
+            }
+            WindowEvent::MouseWheel { .. } if self.pointer_in_gui_margin() => return,
+            _ => {}
+        }
         if let WindowEvent::KeyboardInput { event, .. } = &event
             && let PhysicalKey::Code(key) = event.physical_key
         {

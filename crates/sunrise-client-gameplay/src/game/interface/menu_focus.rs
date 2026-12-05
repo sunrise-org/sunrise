@@ -246,12 +246,8 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub fn gui_batch(&self) -> Option<HudBatch> {
-        self.client.renderer.0.as_ref().map(|r| {
-            HudBatch::new(
-                [r.config.width, r.config.height],
-                self.client.settings.gui_scale_inputs(),
-            )
-        })
+        self.renderer_gui_frame()
+            .map(|frame| HudBatch::for_frame(&frame))
     }
 
     /// The targets the keyboard reaches: no slots, no inventory tabs, paired with
@@ -268,8 +264,9 @@ impl crate::game::ClientGame<'_> {
                 Screen::Inventory | Screen::Creative | Screen::Advancements | Screen::Stats
             );
         let mut entries = self.all_focus_targets_with_meta(lp);
-        if let Some(batch) = self.gui_batch() {
-            let (w, h) = (batch.width + 0.5, batch.height + 0.5);
+        if let Some(frame) = self.renderer_gui_frame() {
+            let (w, h) = frame.size();
+            let (w, h) = (w + 0.5, h + 0.5);
             entries.retain(|(t, _)| {
                 let [x, y, tw, th] = t.rect;
                 x >= -0.5 && y >= -0.5 && x + tw <= w && y + th <= h
@@ -306,8 +303,8 @@ impl crate::game::ClientGame<'_> {
 
     pub fn visible_focus_targets(&self, lp: &crate::game::ClientTurn) -> Vec<Target> {
         let targets = self.all_focus_targets(lp);
-        match self.gui_batch() {
-            Some(batch) => key_focus::on_screen(targets, (batch.width, batch.height)),
+        match self.renderer_gui_frame() {
+            Some(frame) => key_focus::on_screen(targets, frame.size()),
             None => targets,
         }
     }
@@ -319,7 +316,16 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         batch: &HudBatch,
     ) -> Vec<Target> {
-        let (ox, oy) = self.inventory_origin(lp, batch);
+        self.inventory_slot_targets_in(lp, batch.size())
+    }
+
+    #[inline(always)]
+    fn inventory_slot_targets_in(
+        &self,
+        lp: &crate::game::ClientTurn,
+        gui: (f32, f32),
+    ) -> Vec<Target> {
+        let (ox, oy) = self.inventory_origin_in(lp, gui);
         self.slots(lp)
             .into_iter()
             .map(|i| {
@@ -356,7 +362,7 @@ impl crate::game::ClientGame<'_> {
         {
             return targets;
         }
-        let Some(batch) = self.gui_batch() else {
+        let Some(frame) = self.renderer_gui_frame() else {
             return targets;
         };
         let slot = |x: f32, y: f32| {
@@ -370,9 +376,9 @@ impl crate::game::ClientGame<'_> {
         };
         match self.client.screen {
             Screen::Inventory => {
-                let (ox, oy) = self.inventory_origin(lp, &batch);
+                let (ox, oy) = self.inventory_origin_in(lp, frame.size());
                 targets.extend(
-                    self.inventory_slot_targets(lp, &batch)
+                    self.inventory_slot_targets_in(lp, frame.size())
                         .into_iter()
                         .map(|t| (t, widgets::TargetMeta::default())),
                 );
@@ -392,7 +398,7 @@ impl crate::game::ClientGame<'_> {
                 );
             }
             Screen::Creative => {
-                let (ox, oy) = Self::creative_origin(&batch);
+                let (ox, oy) = Self::creative_origin_in(frame.size());
                 if self.creative_inventory_open() {
                     targets.extend(self.slots(lp).into_iter().map(|i| {
                         let (x, y) = self.slot_position(lp, i);
@@ -1050,10 +1056,10 @@ impl crate::game::ClientGame<'_> {
     /// (window resize or GUI scale), hold off normal focus follow until the new
     /// layout is drawn and re-find the focused widget.
     fn menu_focus_follow_resize(&mut self, lp: &mut crate::game::ClientTurn) -> bool {
-        let Some(batch) = self.gui_batch() else {
+        let Some(frame) = self.renderer_gui_frame() else {
             return false;
         };
-        let (screen, size) = (self.key_screen(), (batch.width, batch.height));
+        let (screen, size) = (self.key_screen(), frame.size());
         let Some(mut layout) = self
             .client
             .menu_focus
@@ -1828,9 +1834,17 @@ impl crate::game::ClientGame<'_> {
         self.client
             .menu_focus
             .real_pointer
-            .zip(self.renderer_pointer_projection())
-            .map_or((0.0, 0.0), |(sample, projection)| {
-                projection.project_pointer(sample).subpixel()
+            .zip(self.renderer_gui_frame())
+            .map_or((0.0, 0.0), |(sample, frame)| {
+                let cursor = frame
+                    .with_pointer_space(self.pointer_space(frame.target))
+                    .pointer_to_gui(sample)
+                    .subpixel();
+                if frame.contains(cursor) {
+                    cursor
+                } else {
+                    (-1.0e6, -1.0e6)
+                }
             })
     }
 

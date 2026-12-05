@@ -281,7 +281,7 @@ fn node(source: Source<'_>, lenient: bool) -> Result<Node<'_>, Error> {
             node.content = content(fields, lenient)?;
             node.fields = Some(fields);
             node.style = Style::Json(fields);
-            node.hover_fields = component::style_event_object(fields, "hover_event", "hoverEvent");
+            node.hover_fields = event_object(fields, "hover_event");
             node.hover = node.hover_fields.and_then(hover);
             if let Some(values) = fields.get("extra").and_then(Value::as_array) {
                 node.edges
@@ -424,6 +424,11 @@ fn metadata<'a>(
         .map(Tag::Compound)
         .map_err(error)
 }
+/// The `click_event` or `hover_event` object of a style (`Style.Serializer.MAP_CODEC` knows no other spelling).
+fn event_object<'a>(fields: &'a Map<String, Value>, key: &str) -> Option<&'a Map<String, Value>> {
+    fields.get(key).and_then(Value::as_object)
+}
+/// A key the capture decodes or deliberately drops; the pre-1.21.5 event keys are dropped, never carried as metadata.
 fn reserved(key: &str) -> bool {
     [
         "type",
@@ -710,7 +715,7 @@ fn captured_style(node: &Node<'_>, lenient: bool) -> Result<TextStyle, Error> {
                 .get("insertion")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
-            let parsed_click = component::style_event_object(fields, "click_event", "clickEvent")
+            let parsed_click = event_object(fields, "click_event")
                 .map(component::parse_click_event)
                 .transpose();
             style.click = match parsed_click {
@@ -742,9 +747,7 @@ fn captured_style(node: &Node<'_>, lenient: bool) -> Result<TextStyle, Error> {
         }),
     };
     let click_fields = match node.style {
-        Style::Json(fields) if style.click.is_some() => {
-            component::style_event_object(fields, "click_event", "clickEvent")
-        }
+        Style::Json(fields) if style.click.is_some() => event_object(fields, "click_event"),
         _ => None,
     };
     let hover_fields = node.hover_fields.filter(|_| node.hover.is_some());

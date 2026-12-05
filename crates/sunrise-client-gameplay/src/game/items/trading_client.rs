@@ -415,10 +415,7 @@ impl ClientGame<'_> {
         else {
             return false;
         };
-        let (_, oy) = self.inventory_origin(
-            lp,
-            &HudBatch::new(size, self.client.settings.gui_scale_inputs()),
-        );
+        let (_, oy) = self.inventory_origin_in(lp, self.gui_frame_for(size).size());
         let y = self.client.cursor.1 - oy;
         if let Some(m) = lp
             .common

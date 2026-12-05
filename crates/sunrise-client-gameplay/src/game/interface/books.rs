@@ -1007,8 +1007,8 @@ impl ClientGame<'_> {
             .0
             .as_ref()
             .map_or([1, 1], |r| [r.config.width, r.config.height]);
-        let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let left = ((b.width - 192.0) / 2.0).floor();
+        let (width, _) = self.gui_frame_for(size).size();
+        let left = ((width - 192.0) / 2.0).floor();
         let click = |game: &mut Self, lp: &mut crate::game::ClientTurn| {
             game.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0)
         };
@@ -1159,8 +1159,8 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         size: [u32; 2],
     ) -> bool {
-        let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let (w, left) = (b.width, ((b.width - 192.0) / 2.0).floor());
+        let (w, _) = self.gui_frame_for(size).size();
+        let left = ((w - 192.0) / 2.0).floor();
         let (mx, my) = self.client.cursor;
         // MouseHandler: a click within 250 ms of the last one on this screen is a double click.
         let now = std::time::Instant::now();

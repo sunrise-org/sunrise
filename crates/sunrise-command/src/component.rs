@@ -170,6 +170,23 @@ fn color(t: &Tag) -> R {
         partial(format!("Invalid color name: {s}"))
     }
 }
+/// ExtraCodecs.ARGB_COLOR_CODEC: an int, or a list of four floats.
+fn argb_color(t: &Tag) -> R {
+    either(bool_value(t), || {
+        let floats = list(t, &|e| {
+            if super::codec::is_number(e) {
+                Ok(())
+            } else {
+                err("Not a number")
+            }
+        })?;
+        match floats {
+            4 => Ok(()),
+            n if n > 4 => partial("Input is not a list of 4 elements"),
+            _ => err("Input is not a list of 4 elements"),
+        }
+    })
+}
 /// A KeyDispatch over an action enum (`Unknown element name:`), with
 /// required fields per action.
 fn action_event(t: &Tag, actions: &[(&str, &[&str])]) -> R {
@@ -212,6 +229,11 @@ fn style_fields(map: &Compound) -> R {
     if let Some(c) = get(map, "color") {
         color(c)?;
     }
+    if let Some(c) = get(map, "shadow_color")
+        && let Err(e) = argb_color(c)
+    {
+        return partial(e.msg);
+    }
     for key in [
         "bold",
         "italic",
@@ -226,6 +248,13 @@ fn style_fields(map: &Compound) -> R {
         }
     }
     if let Some(v) = get(map, "click_event") {
+        let action = match v {
+            Tag::Compound(m) => get(m, "action").and_then(string_of),
+            _ => None,
+        };
+        if action.as_deref() == Some("open_file") {
+            return partial("Click event type not allowed: OPEN_FILE");
+        }
         action_event(v, CLICK_ACTIONS)?;
     }
     if let Some(v) = get(map, "hover_event") {
@@ -362,5 +391,30 @@ pub fn decode_style(t: &Tag) -> Result<(), String> {
     match t {
         Tag::Compound(map) => style_fields(map).map_err(|e| e.msg),
         _ => Err(not_map(t)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn style(snbt: &str) -> Result<(), String> {
+        decode_style(&sunrise_core::nbt::parse_snbt(snbt).unwrap().0)
+    }
+
+    #[test]
+    fn shadow_color_and_server_click_actions_are_checked() {
+        assert_eq!(style("{shadow_color:-1}"), Ok(()));
+        assert_eq!(style("{shadow_color:[1.0f,0.5f,0.0f,1.0f]}"), Ok(()));
+        assert!(style("{shadow_color:\"red\"}").is_err());
+        assert!(style("{shadow_color:[1.0f,0.5f]}").is_err());
+        assert_eq!(
+            style("{click_event:{action:open_file,path:\"x\"}}"),
+            Err("Click event type not allowed: OPEN_FILE".to_owned())
+        );
+        assert_eq!(
+            style("{click_event:{action:copy_to_clipboard,value:\"x\"}}"),
+            Ok(())
+        );
     }
 }

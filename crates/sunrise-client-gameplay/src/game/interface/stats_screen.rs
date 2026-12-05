@@ -467,7 +467,7 @@ impl crate::game::ClientGame<'_> {
         });
         let (w, h) = (batch.width, batch.height);
         let atlas = &self.client.gui.atlas;
-        ui::menu_background(batch, atlas, 0.0, 0.0, w, h, true);
+        ui::menu_background_full(batch, atlas, w, h, true);
         let (top, bottom) = (TAB_H, h - FOOTER);
         ui::separators(batch, atlas, top, bottom, true);
         self.draw_screen_phase(
@@ -901,8 +901,7 @@ impl crate::game::ClientGame<'_> {
         if self.stats_press_scrollbar(lp, size) {
             return true;
         }
-        let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let (w, h) = (b.width, b.height);
+        let (w, h) = self.gui_frame_for(size).size();
         let (x0, tw) = tabs(w);
         for i in 0..3 {
             if ui::hovered(self.client.cursor, x0 + tw * i as f32, 0.0, tw, TAB_H)
@@ -970,8 +969,7 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         size: [u32; 2],
     ) -> bool {
-        let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let (w, h) = (b.width, b.height);
+        let (w, h) = self.gui_frame_for(size).size();
         let content = self.stats_content(lp);
         self.client.stats_ui.scroll.press(
             self.client.cursor,

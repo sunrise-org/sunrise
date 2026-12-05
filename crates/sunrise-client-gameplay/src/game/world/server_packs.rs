@@ -525,16 +525,9 @@ impl crate::game::ClientGame<'_> {
         let (w, h) = (batch.width, batch.height);
         if lp.common.pl.player.is_none() {
             // In place of the connecting screen, on its background.
-            batch.fill(
-                atlas,
-                0.0,
-                0.0,
-                w,
-                h,
-                sunrise_client::hud::rgba(20, 20, 20, 255),
-            );
+            batch.fill_target(atlas, sunrise_client::hud::rgba(20, 20, 20, 255));
         }
-        ui::menu_background(batch, atlas, 0.0, 0.0, w, h, lp.common.pl.player.is_some());
+        ui::menu_background_full(batch, atlas, w, h, lp.common.pl.player.is_some());
         let (title, message, [yes, no]) = prompt.texts();
         // PackConfirmScreen is a ConfirmScreen.
         sunrise_client::widgets::begin_screen(|| {

@@ -282,17 +282,7 @@ impl crate::game::ServerGame<'_> {
         Ok(sent)
     }
 
-    /// The ticks shown by this frame; still mode follows world time.
-    /// `ChunkMap.forEachBlockTickingChunk`: the chunks that random tick this
-    /// tick, empty ones included (`tickChunk` still draws for precipitation in
-    /// those).
-    ///
-    /// Vanilla walks the simulation tracker's own table, whose order doesn't
-    /// follow chunk loading. The world map's order does: it is filled as the
-    /// streaming workers finish, so the level random's draws landed on other
-    /// blocks from one run of a world to the next (#15164). Chunk position
-    /// order is the same every run; vanilla's exact order is its fastutil
-    /// table's slot order, which follows that table's whole history.
+    /// Chunks that random-tick this tick in vanilla simulation-tracker fastutil order.
     pub fn random_tick_chunks(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -308,16 +298,15 @@ impl crate::game::ServerGame<'_> {
             );
             return;
         }
-        out.extend(
+        order_ticketless_chunks(
             lp.common
                 .lv
                 .world
                 .chunks
-                .keys()
-                .copied()
+                .ordered_keys()
                 .filter(|&(x, z)| ticking_chunk(&lp.common.lv.world, x, z)),
+            out,
         );
-        out.sort_unstable();
     }
     /// Track which chunks are ticking (Ticks needs chunk load/unload).
     pub fn sync_tick_chunks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
@@ -422,6 +411,18 @@ impl crate::game::ServerGame<'_> {
             .scheduled_finish(&mut lp.common.lv.block_ticks, fluids);
         self.server_after_with_level(lp);
     }
+}
+
+fn order_ticketless_chunks(keys: impl IntoIterator<Item = (i32, i32)>, out: &mut Vec<(i32, i32)>) {
+    // ORDER: SimulationChunkTracker.chunks
+    let mut order = sunrise_core::long_open_set::LongOpenHashSet::default();
+    for (x, z) in keys {
+        order.add(sunrise_core::position::ChunkPos::new(x, z).pack());
+    }
+    out.extend(order.iter().map(|packed| {
+        let pos = sunrise_core::position::ChunkPos::unpack(packed);
+        (pos.x, pos.z)
+    }));
 }
 
 /// Visit touched positions once each in `(x, y, z)` order, skipping non-sensing blocks until a write.
@@ -664,5 +665,32 @@ mod tests {
                 assert_eq!(allocs, 0);
             });
         });
+    }
+
+    #[test]
+    fn ticketless_random_tick_order_matches_fastutil_long_open_set() {
+        let grid = (-3..=3).flat_map(|x| (-3..=3).map(move |z| (x, z)));
+        let mut out = Vec::new();
+        order_ticketless_chunks(grid, &mut out);
+        assert_eq!(out.len(), 49);
+        assert_eq!(out[0], (0, 0));
+        let packed: Vec<i64> = out
+            .iter()
+            .map(|&(x, z)| sunrise_core::position::ChunkPos::new(x, z).pack())
+            .collect();
+        // Fastutil 8.5.18 LongOpenHashSet order for (-3..=3)x(-3..=3) across rehash.
+        assert_eq!(
+            &packed[..8],
+            &[
+                0i64,
+                -12884901887,
+                12884901887,
+                8589934589,
+                8589934591,
+                -8589934589,
+                -8589934591,
+                -8589934593,
+            ]
+        );
     }
 }

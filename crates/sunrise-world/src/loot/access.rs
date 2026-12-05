@@ -14,6 +14,91 @@ use sunrise_core::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ParamSet(pub u32);
 
+/// One of the vanilla 26.3 loot context parameters, in `LootContextParams` order; its bit in a `ParamSet` is its index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum LootParam {
+    ThisEntity,
+    InteractingEntity,
+    TargetEntity,
+    LastDamagePlayer,
+    DamageSource,
+    AttackingEntity,
+    DirectAttackingEntity,
+    Origin,
+    BlockState,
+    BlockEntity,
+    Tool,
+    ExplosionRadius,
+    EnchantmentLevel,
+    EnchantmentActive,
+    AdditionalCostComponentAllowed,
+    Container,
+}
+
+impl LootParam {
+    pub const ALL: [Self; 16] = [
+        Self::ThisEntity,
+        Self::InteractingEntity,
+        Self::TargetEntity,
+        Self::LastDamagePlayer,
+        Self::DamageSource,
+        Self::AttackingEntity,
+        Self::DirectAttackingEntity,
+        Self::Origin,
+        Self::BlockState,
+        Self::BlockEntity,
+        Self::Tool,
+        Self::ExplosionRadius,
+        Self::EnchantmentLevel,
+        Self::EnchantmentActive,
+        Self::AdditionalCostComponentAllowed,
+        Self::Container,
+    ];
+
+    pub const fn bit(self) -> u32 {
+        1 << self as u32
+    }
+
+    /// The bare vanilla name, as a context-set `required` or `optional` list spells it.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::ThisEntity => "this_entity",
+            Self::InteractingEntity => "interacting_entity",
+            Self::TargetEntity => "target_entity",
+            Self::LastDamagePlayer => "last_damage_player",
+            Self::DamageSource => "damage_source",
+            Self::AttackingEntity => "attacking_entity",
+            Self::DirectAttackingEntity => "direct_attacking_entity",
+            Self::Origin => "origin",
+            Self::BlockState => "block_state",
+            Self::BlockEntity => "block_entity",
+            Self::Tool => "tool",
+            Self::ExplosionRadius => "explosion_radius",
+            Self::EnchantmentLevel => "enchantment_level",
+            Self::EnchantmentActive => "enchantment_active",
+            Self::AdditionalCostComponentAllowed => "additional_cost_component_allowed",
+            Self::Container => "container",
+        }
+    }
+
+    /// Accepts the bare name or `minecraft:name`.
+    pub fn from_id(id: &str) -> Option<Self> {
+        let bare = id.strip_prefix("minecraft:").unwrap_or(id);
+        Self::ALL.into_iter().find(|param| param.id() == bare)
+    }
+}
+
+impl ParamSet {
+    pub const fn contains(self, param: LootParam) -> bool {
+        self.0 & param.bit() != 0
+    }
+
+    #[must_use]
+    pub const fn with(self, param: LootParam) -> Self {
+        Self(self.0 | param.bit())
+    }
+}
+
 /// An arena id of a bound holder set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HolderSetRef(pub u32);

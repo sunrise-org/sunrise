@@ -1601,7 +1601,9 @@ impl Items {
                 ItemInfo {
                     id: id.clone(),
                     component_prototype,
-                    max_stack: c["minecraft:max_stack_size"].as_u64().unwrap_or(64) as u32,
+                    // Item.getDefaultMaxStackSize: a removed component is 1, not 64.
+                    max_stack: c["minecraft:max_stack_size"].as_u64().unwrap_or(1) as u32,
+                    // ItemStack.getMaxDamage: no component is undamageable.
                     max_damage: c["minecraft:max_damage"].as_u64().unwrap_or(0) as u32,
                     damage: c["minecraft:damage"].as_i64().unwrap_or(0).max(0) as i32,
                     block: block_for_item.get(name.as_str()).copied(),

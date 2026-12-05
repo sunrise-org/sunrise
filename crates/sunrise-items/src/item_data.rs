@@ -2044,7 +2044,7 @@ impl WrittenBook {
         for tag in &self.page_tags {
             let resolved = resolve_page_tag(tag, &mut text);
             let plain = sunrise_game_data::component::name_text(&resolved).plain();
-            if plain.chars().count() > 32767 {
+            if sunrise_core::java_string::utf16_len(&plain) > 32767 {
                 return false;
             }
             pages.push(plain);
@@ -5126,6 +5126,14 @@ mod written_book_tests {
         assert!(!changed);
         assert!(book.resolved, "the book is still marked resolved");
         assert_eq!(book.pages, ["x"], "the raw pages stay");
+        // `String.length()` counts UTF-16 units: 16384 emoji are 32768 of them.
+        let mut emoji = WrittenBook {
+            pages: vec!["x".into()],
+            page_tags: vec![Tag::compound([("selector", Tag::String("@p".into()))])],
+            ..Default::default()
+        };
+        assert!(!emoji.resolve(|_| Some("\u{1f600}".repeat(16384))));
+        assert_eq!(emoji.pages, ["x"]);
     }
 
     /// `WrittenBookContent.CODEC` keeps the resolved flag through a save and a

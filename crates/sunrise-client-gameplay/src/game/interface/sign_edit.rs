@@ -394,15 +394,15 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         size: [u32; 2],
     ) -> bool {
-        let b = HudBatch::new(size, self.client.settings.gui_scale_inputs());
-        let (x, y) = done_button(b.width, b.height);
+        let (w, h) = self.gui_frame_for(size).size();
+        let (x, y) = done_button(w, h);
         let (mx, my) = self.client.cursor;
         if mx >= x && mx < x + 200.0 && my >= y && my < y + 20.0 {
             self.play_audio_button_click(lp);
             self.close_sign_editor(lp);
             return true;
         }
-        let Some((cx, top, line_height, max_width, lines)) = self.sign_lines(lp, b.width) else {
+        let Some((cx, top, line_height, max_width, lines)) = self.sign_lines(lp, w) else {
             return false;
         };
         let shift = self.has_shift_down();
