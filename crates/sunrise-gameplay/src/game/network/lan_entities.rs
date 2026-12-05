@@ -1018,9 +1018,10 @@ impl ServerGame<'_> {
                 t.core.id,
                 "minecraft:tnt",
                 at(t.core.position),
-                0.0,
+                t.rotation[0],
                 t.ground.on_ground,
             );
+            e.pitch = t.rotation[1];
             e.velocity = at(t.core.velocity);
             // PrimedTnt.DATA_FUSE_ID (80) and DATA_BLOCK_STATE_ID (`minecraft:tnt`);
             // requiresPrecisePosition while it touches a block.
@@ -1039,9 +1040,10 @@ impl ServerGame<'_> {
                 f.core.id,
                 "minecraft:falling_block",
                 at(f.core.position),
-                0.0,
+                f.rotation[0],
                 f.ground.on_ground,
             );
+            e.pitch = f.rotation[1];
             e.velocity = at(f.core.velocity);
             e.sync_velocity = f.sync_velocity;
             // getAddEntityPacket: the block state; DATA_START_POS.

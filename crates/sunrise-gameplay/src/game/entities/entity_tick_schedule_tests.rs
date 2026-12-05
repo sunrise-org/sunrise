@@ -3191,3 +3191,199 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
         assert_eq!(game.entities.falling[0].age, 1);
     });
 }
+
+#[inline(always)]
+fn watch_ordered_bodies(
+    game: &mut ServerGame<'_>,
+) -> std::sync::mpsc::Receiver<sunrise_sim::lan::Out> {
+    let rx = crate::game::server_side::lan::world_spawn_sync_tests::host_for(game);
+    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+        g.dimension = Dim::Overworld.id().into();
+        g.position = [5.5, 100.0, 5.5];
+        g.previous_position = g.position;
+        g.center = Some((0, 0));
+        g.sent_chunks.insert((0, 0));
+        g.loaded = true;
+        g.loading = false;
+        g.load_timeout = 0;
+    });
+    rx
+}
+
+#[inline(always)]
+fn ordered_body_packets(
+    rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>,
+) -> Vec<sunrise_protocol::packets::play::Clientbound> {
+    use sunrise_protocol::{buf::Reader, packets::play::Clientbound};
+
+    guest_packet_bodies(rx)
+        .iter()
+        .map(|bytes| {
+            let mut reader = Reader::new(bytes);
+            Clientbound::decode(reader.varint().unwrap(), reader.rest()).unwrap()
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "daily"]
+fn ordered_body_spawn_packets_use_stored_rotation() {
+    use sunrise_protocol::packets::play::Clientbound;
+
+    run_with_game_stack(|| {
+        with_level(|game| {
+            let fall = id(summon(
+                game,
+                "minecraft:falling_block",
+                5.5,
+                5.5,
+                r#"{Tags:["rotate_fall"],BlockState:{Name:"minecraft:sand"},Rotation:[45f,-22.5f]}"#,
+            ));
+            let tnt = id(summon(
+                game,
+                "minecraft:tnt",
+                8.5,
+                5.5,
+                r#"{Tags:["rotate_me"]}"#,
+            ));
+            assert!(game.as_console(|g| {
+                g.run_command(
+                    "data merge entity @e[tag=rotate_me,limit=1] {Rotation:[4294967296f,100f]}",
+                )
+            }));
+
+            let rx = watch_ordered_bodies(game);
+            game.tick_world(false).unwrap();
+            let packets = ordered_body_packets(&rx);
+            for (id, expected) in [(fall, [32, -16, 0]), (tnt, [-74, 64, 0])] {
+                let angles: Vec<_> = packets
+                    .iter()
+                    .filter_map(|packet| match packet {
+                        Clientbound::AddEntity(add) if add.id == id as i32 => {
+                            Some([add.yaw, add.pitch, add.head_yaw])
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(angles, [expected]);
+            }
+
+            game.tick_world(false).unwrap();
+            drop(ordered_body_packets(&rx));
+            for tag in ["rotate_fall", "rotate_me"] {
+                assert!(game.as_console(|g| g.run_command(&format!(
+                    "data merge entity @e[tag={tag},limit=1] {{Rotation:[-10f,-20f]}}"
+                ))));
+            }
+            game.tick_world(false).unwrap();
+            let packets = ordered_body_packets(&rx);
+            for id in [fall, tnt] {
+                let rotations: Vec<_> = packets
+                    .iter()
+                    .filter_map(|packet| match packet {
+                        Clientbound::MoveEntityRot(move_) if move_.0.id == id as i32 => {
+                            move_.0.rotation
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(rotations, [(-8, -15)], "body {id}");
+            }
+        })
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn tnt_rotation_survives_entity_nbt_reload_and_dimension_transfer() {
+    use sunrise_core::nbt::{Limits, NamedTag, read_named, write_named};
+    use sunrise_protocol::packets::play::Clientbound;
+    use sunrise_sim::lan::playerdata::ints_uuid;
+
+    const ROTATED: [i32; 4] = [11, 12, 13, 14];
+    const ZERO: [i32; 4] = [21, 22, 23, 24];
+
+    run_with_game_stack(|| {
+        with_level(|game| {
+            let rx = watch_ordered_bodies(game);
+            let tnt = id(summon(
+                game,
+                "minecraft:tnt",
+                5.5,
+                5.5,
+                r#"{Tags:["round_trip"],UUID:[I;11,12,13,14],Rotation:[405f,100f]}"#,
+            ));
+            let zero = id(summon(
+                game,
+                "minecraft:tnt",
+                8.5,
+                5.5,
+                "{UUID:[I;21,22,23,24]}",
+            ));
+            let save = |game: &mut ServerGame<'_>, index| {
+                write_named(
+                    &NamedTag {
+                        name: "".into(),
+                        tag: game.tnt_nbt(index),
+                    },
+                    Limits::default(),
+                )
+                .unwrap()
+            };
+            let angles = |packets: &[Clientbound], uuid, expected| {
+                let matches: Vec<_> = packets
+                    .iter()
+                    .filter_map(|packet| match packet {
+                        Clientbound::AddEntity(add) if add.uuid == ints_uuid(uuid) => {
+                            Some([add.yaw, add.pitch, add.head_yaw])
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(matches, [expected], "UUID {uuid:?}");
+            };
+
+            game.tick_world(false).unwrap();
+            let summoned = ordered_body_packets(&rx);
+            angles(&summoned, ZERO, [0, 0, 0]);
+            assert!(game.as_console(|g| g.run_command(
+                "data merge entity @e[tag=round_trip,limit=1] {Rotation:[45f,-22.5f]}"
+            )));
+            let rotated_nbt = save(game, 0);
+            let zero_nbt = save(game, 1);
+            game.common
+                .persist
+                .removals
+                .extend([Target::Tnt(tnt), Target::Tnt(zero)]);
+            game.native_leaves_flush();
+            assert!(game.common.entities.tnts.is_empty());
+            for bytes in [&rotated_nbt, &zero_nbt] {
+                let (root, end) = read_named(bytes, Limits::default()).unwrap();
+                assert_eq!(end, bytes.len());
+                game.spawn_loaded_entity((0, 0), root.tag, None);
+            }
+            assert_eq!(save(game, 1), zero_nbt);
+
+            game.tick_world(false).unwrap();
+            let reloaded_packets = ordered_body_packets(&rx);
+            angles(&reloaded_packets, ZERO, [0, 0, 0]);
+            angles(&reloaded_packets, ROTATED, [32, -16, 0]);
+            let reloaded = game.common.entities.tnts[0].core.id;
+            assert!(game.teleport_to_level(
+                Target::Tnt(reloaded),
+                Dim::Nether,
+                [5.5, 100.0, 5.5],
+                None,
+            ));
+            game.enter_level(Dim::Nether).unwrap();
+            prepare_entity_ticking_neighborhood(game, ChunkPos::new(0, 0));
+            game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
+                g.dimension = Dim::Nether.id().into();
+                g.sent_chunks.insert((0, 0));
+            });
+            game.tick_world(false).unwrap();
+            angles(&ordered_body_packets(&rx), ROTATED, [32, -16, 0]);
+            angles(&summoned, ROTATED, [32, 64, 0]);
+        })
+    });
+}
