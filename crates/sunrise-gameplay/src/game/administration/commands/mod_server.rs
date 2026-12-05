@@ -1381,7 +1381,7 @@ impl crate::game::ServerGame<'_> {
                 .entities
                 .dropped
                 .iter()
-                .find(|i| i.core.id == id)
+                .find(|i| !self.common.persist.is_item_removed(i.core.id) && i.core.id == id)
                 .is_some_and(|i| {
                     self.common
                         .res
@@ -1471,6 +1471,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Item(id) => {
+                if self.common.persist.is_item_removed(id) {
+                    return false;
+                }
                 if let Some(i) = self
                     .common
                     .entities
@@ -1677,7 +1680,9 @@ impl crate::game::ServerGame<'_> {
         use super::entity::{Entity as _, entity_lists_of, for_each_entity};
         let mut candidates = Vec::new();
         for_each_entity!(entity_lists_of!(self), entity => {
-            if !alive_only || entity.is_alive() {
+            if (!alive_only || entity.is_alive())
+                && !self.common.persist.is_item_removed(entity.id())
+            {
                 candidates.extend(entity.selector_target());
             }
         });

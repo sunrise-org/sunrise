@@ -416,6 +416,7 @@ impl crate::game::ServerGame<'_> {
         let mut best: Option<(Slot, u32, JoinSeq)> = None;
         let mut offer = |slot: Slot, id: u32, seq: JoinSeq| {
             if skipped.contains(&id)
+                || self.common.persist.is_item_removed(id)
                 || self
                     .common
                     .persist
@@ -692,8 +693,12 @@ impl crate::game::ServerGame<'_> {
         for l in &mut self.common.persist.live {
             l.2 = false;
         }
+        let removing_items = &self.common.persist.removing_items;
         let live = &mut self.common.persist.live;
         let mut seen = |id: u32| {
+            if !removing_items.is_empty() && removing_items.contains(&id) {
+                return;
+            }
             if let Ok(i) = live.binary_search_by_key(&id, |l| l.0) {
                 live[i].2 = true;
             }
