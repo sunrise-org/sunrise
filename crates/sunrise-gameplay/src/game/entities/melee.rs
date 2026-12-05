@@ -102,15 +102,7 @@ impl crate::game::ServerGame<'_> {
             && self.mob_hit().is_none_or(|m| d < m.1)
             && self.before_block(d)
         {
-            // `BlockAttachedEntity.hurtServer` refuses first through `isInvulnerableToBase`.
-            if self.native_player_hit_invulnerable(
-                self.common.entities.paintings[i].id,
-                "minecraft:painting",
-            ) {
-                self.server.attack_ticks = 0;
-            } else {
-                self.break_painting(i, true);
-            }
+            self.attack_painting_at(i);
             return true;
         }
         // A ghast's fireball or a wind charge in front: turned back.
@@ -137,6 +129,19 @@ impl crate::game::ServerGame<'_> {
         // Minecraft.startAttack swings after the attack.
         self.swing_arm();
         true
+    }
+
+    /// `BlockAttachedEntity.hurtServer` on painting `i` after the target is chosen.
+    pub(in crate::game::server_side) fn attack_painting_at(&mut self, i: usize) {
+        // `BlockAttachedEntity.hurtServer` refuses first through `isInvulnerableToBase`.
+        if self.native_player_hit_invulnerable(
+            self.common.entities.paintings[i].id,
+            "minecraft:painting",
+        ) {
+            self.server.attack_ticks = 0;
+        } else {
+            self.break_painting(i, true);
+        }
     }
 }
 

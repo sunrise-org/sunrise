@@ -150,14 +150,19 @@ impl crate::game::ServerGame<'_> {
         if !self.before_block(d) || self.mob_hit().is_some_and(|m| m.1 < d) {
             return false;
         }
+        self.attack_cushion_at(i);
+        true
+    }
+
+    /// `Cushion.hurtServer` on cushion `i` after the target is chosen.
+    pub(in crate::game::server_side) fn attack_cushion_at(&mut self, i: usize) {
         // `Cushion.hurtServer` refuses a player who may not build, so
         // skipAttackInteraction is false and Player.attack goes on to onAttack.
         if !self.may_build() {
             self.server.attack_ticks = 0;
-            return true;
+            return;
         }
         self.break_cushion(i, true);
-        true
     }
 
     /// `BlockAttachedEntity.hurtServer`: `kill` (the `entity_die` event), then

@@ -148,28 +148,6 @@ impl crate::game::ServerGame<'_> {
         Some((lo, hi, at(row.core.position)))
     }
 
-    /// Whether a block outline occludes the straight line from `eye` to `point`.
-    pub(in crate::game::server_side) fn block_between(
-        &self,
-        eye: [f64; 3],
-        point: [f64; 3],
-    ) -> bool {
-        let d = [point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]];
-        let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        if dist < 1e-9 {
-            return false;
-        }
-        let dir = [d[0] / dist, d[1] / dist, d[2] / dist];
-        self.clip_ray(eye, dir, dist).is_some_and(|h| {
-            let hd = [
-                h.point[0] - eye[0],
-                h.point[1] - eye[1],
-                h.point[2] - eye[2],
-            ];
-            let hit_dist = (hd[0] * hd[0] + hd[1] * hd[1] + hd[2] * hd[2]).sqrt();
-            hit_dist < dist - 1e-6
-        })
-    }
     /// `ServerGamePacketListenerImpl.handleAttack` for guest `conn` (at `gi`) hitting
     /// entity `id`: the border and the attack range, the native mods' `attack_entity`, then
     /// `Player.attack` for a player, a mob or another entity, and the deflection of a fireball,
@@ -336,45 +314,115 @@ impl crate::game::ServerGame<'_> {
             }
             return Ok(Struck::Landed);
         }
-        let Some(host) = self.server.lan.as_ref() else {
+        if self.server.lan.is_none() {
             return Err(ActionRefused::Stale);
-        };
-        let (old_yaw, old_pitch) = (host.hub.guests[gi].yaw, host.hub.guests[gi].pitch);
-        let boat = self
+        }
+        enum NamedAttack {
+            Boat(usize),
+            Tnt(u32),
+            General(u32, &'static str),
+            Painting(usize),
+            Frame(usize),
+            ArmorStand(usize),
+            Cushion(usize),
+            Cart(usize),
+            DragonSpecial(u32),
+            Noop,
+        }
+        // A packet names its target already: `Player.attack(entity)` strikes that entity
+        // directly (after `handleAttack`'s border and `isWithinAttackRange` checks above)
+        // and never casts a crosshair ray or synthesizes a hit point/distance.
+        let target = if let Some(i) = self
             .common
             .entities
             .boats
             .iter()
-            .position(|boat| boat.core.id as i32 == id);
-        let tnt = self
+            .position(|boat| boat.core.id as i32 == id)
+        {
+            NamedAttack::Boat(i)
+        } else if let Some(tnt_id) = self
             .common
             .entities
             .tnts
             .iter()
             .find(|tnt| tnt.core.id as i32 == id)
-            .map(|tnt| tnt.core.id);
-        let general = match u32::try_from(id)
+            .map(|tnt| tnt.core.id)
+        {
+            NamedAttack::Tnt(tnt_id)
+        } else if let Some(row) = u32::try_from(id)
             .ok()
             .and_then(|id| self.common.general_row(id))
         {
-            Some(row) => {
-                let catalog = sunrise_gameplay_common::game::general::general_type_catalog();
-                if !catalog.pickable(row.type_slot) {
-                    return Ok(Struck::Stopped);
-                }
-                Some((row.core.id, catalog.key(row.type_slot)))
+            let catalog = sunrise_gameplay_common::game::general::general_type_catalog();
+            if !catalog.pickable(row.type_slot) {
+                return Ok(Struck::Stopped);
             }
-            None => None,
-        };
-        // A packet names its target already. Boats, primed TNT and general rows use that target
-        // with the attacker's actual aim instead of casting a new ray at its center.
-        if boat.is_none()
-            && tnt.is_none()
-            && general.is_none()
-            && self.look_at_entity(gi, id, None).is_none()
-        {
+            NamedAttack::General(row.core.id, catalog.key(row.type_slot))
+        } else if let Ok(uid) = u32::try_from(id) {
+            if let Some(i) = self
+                .common
+                .entities
+                .paintings
+                .iter()
+                .position(|p| p.id == uid)
+            {
+                NamedAttack::Painting(i)
+            } else if let Some(i) = self
+                .common
+                .entities
+                .item_frames
+                .iter()
+                .position(|f| f.id == uid)
+            {
+                NamedAttack::Frame(i)
+            } else if let Some(i) = self
+                .common
+                .entities
+                .armor_stands
+                .iter()
+                .position(|a| !a.marker && a.core.id == uid)
+            {
+                NamedAttack::ArmorStand(i)
+            } else if let Some(i) = self
+                .common
+                .entities
+                .cushions
+                .iter()
+                .position(|c| c.id == uid)
+            {
+                NamedAttack::Cushion(i)
+            } else if let Some(i) = self
+                .common
+                .entities
+                .carts
+                .iter()
+                .position(|c| c.core.id == uid)
+            {
+                NamedAttack::Cart(i)
+            } else if let Some(part) = self
+                .common
+                .entities
+                .dragon
+                .as_ref()
+                .filter(|d| d.id != 0 && d.alive())
+                .and_then(|d| {
+                    sunrise_gameplay_common::game::dragon_common::dragon_part_index(d.id, uid)
+                })
+            {
+                NamedAttack::DragonSpecial(
+                    sunrise_gameplay_common::game::dragon_common::SPECIAL + part as u32,
+                )
+            } else if self.common.is_crystal_id(uid) {
+                NamedAttack::DragonSpecial(uid)
+            } else if self.has_attack_target(id) {
+                NamedAttack::Noop
+            } else {
+                return Err(ActionRefused::InvalidTarget);
+            }
+        } else {
             return Err(ActionRefused::InvalidTarget);
-        }
+        };
+        let spent_only = matches!(target, NamedAttack::Tnt(_) | NamedAttack::General(_, _));
         // A mace's smash sets the attacker's velocity and sends it at once, before the
         // Wind Burst's push (MaceItem.hurtEnemy, then the post-attack effects).
         let sent = self
@@ -384,15 +432,26 @@ impl crate::game::ServerGame<'_> {
                     .player
                     .as_mut()
                     .is_some_and(|p| std::mem::take(&mut p.health.sync_velocity));
-                if let Some(index) = boat {
-                    g.strike_boat(index);
-                    g.swing_arm();
-                } else if let Some(tnt_id) = tnt {
-                    g.strike_general_row(tnt_id, "minecraft:tnt");
-                } else if let Some((id, kind)) = general {
-                    g.strike_general_row(id, kind);
-                } else {
-                    g.attack();
+                match target {
+                    NamedAttack::Boat(index) => {
+                        g.strike_boat(index);
+                        g.swing_arm();
+                    }
+                    NamedAttack::Tnt(tnt_id) => {
+                        g.strike_general_row(tnt_id, "minecraft:tnt");
+                    }
+                    NamedAttack::General(id, kind) => {
+                        g.strike_general_row(id, kind);
+                    }
+                    NamedAttack::Painting(i) => g.attack_painting_at(i),
+                    NamedAttack::Frame(i) => g.attack_frame_at(i),
+                    NamedAttack::ArmorStand(i) => {
+                        g.attack_armor_stand_at(i);
+                    }
+                    NamedAttack::Cushion(i) => g.attack_cushion_at(i),
+                    NamedAttack::Cart(i) => g.attack_cart_at(i),
+                    NamedAttack::DragonSpecial(special_id) => g.attack_dragon_target(special_id),
+                    NamedAttack::Noop => {}
                 }
                 let p = g.common.player.as_mut()?;
                 let sent = std::mem::replace(&mut p.health.sync_velocity, marked);
@@ -401,7 +460,7 @@ impl crate::game::ServerGame<'_> {
             .ok()
             .flatten();
         self.send_guest_motion(conn, sent);
-        if tnt.is_some() || general.is_some() {
+        if spent_only {
             // Primed TNT and plain rows refuse damage, even though the attack spent its charge.
             return Ok(Struck::Spent);
         }
@@ -413,14 +472,6 @@ impl crate::game::ServerGame<'_> {
             && let Ok(id) = u32::try_from(id)
         {
             host.mob_players.insert(id, conn);
-        }
-        {
-            let value = old_yaw;
-            host.hub.guests.update(gi, |guest| guest.yaw = value);
-        }
-        {
-            let value = old_pitch;
-            host.hub.guests.update(gi, |guest| guest.pitch = value);
         }
         Ok(Struck::Landed)
     }
@@ -466,11 +517,8 @@ impl crate::game::ServerGame<'_> {
         }
         let host = self.server.lan.as_ref().ok_or(ActionRefused::Stale)?;
         let before = host.hub.guests[gi].vehicle;
-        // Packet interactions aim the server's ray at the clicked entity. A fake already
-        // supplies its own viewpoint; its explicit target must not change that rotation.
-        if !host.hub.guests[gi].is_fake() && self.look_at_entity(gi, id, Some(location)).is_none() {
-            return Ok(false);
-        }
+        // `Player.interactOn(entity, hand, location)`: the packet names the entity and the
+        // point clicked, so the guest's own look is never changed to aim at it.
         let target = InteractTarget { id, location };
         let used = self
             .as_guest_at(gi, conn, |g| {
@@ -905,86 +953,25 @@ impl crate::game::ServerGame<'_> {
             .find(|&(_, &knot)| knot as i32 == id)
             .map(|(&fence, _)| fence)
     }
-    /// Aim the swapped-in player at an entity; returns where it aims and the
-    /// eye. A boat, minecart, armor stand, item frame or painting is aimed at
-    /// the point the client hit (the interact packet's location) when that
-    /// is on it, else at its centre.
-    pub(in crate::game::server_side) fn look_at_entity(
-        &mut self,
-        gi: usize,
-        id: i32,
-        location: Option<[f64; 3]>,
-    ) -> Option<([f64; 3], [f64; 3])> {
-        let eye = {
-            let g = &self.server.lan.as_ref()?.hub.guests[gi];
-            [g.position[0], g.position[1] + g.eye_height(), g.position[2]]
-        };
-        let object = || {
-            let (lo, hi, origin) = self.server_object_target(id)?;
-            let middle = [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0);
-            let Some(l) = location else {
-                // A boat's mobs sit over its middle: aim low at its near
-                // side, so the ray meets the boat before them (the server
-                // attacks the entity it is sent).
-                let carries = u32::try_from(id).is_ok_and(|v| {
-                    self.common.entities.boats.iter().any(|b| b.core.id == v)
-                        && !self.boat_mobs(v).is_empty()
-                });
-                if carries {
-                    let near = |k: usize| eye[k].clamp(lo[k] + 0.01, hi[k] - 0.01);
-                    return Some([near(0), lo[1] + 0.05, near(2)]);
-                }
-                return Some(middle);
-            };
-            let point = [0, 1, 2].map(|k| origin[k] + l[k]);
-            // A little inside the box, so the ray from the eye meets it.
-            let inside = [0, 1, 2].map(|k| {
-                let margin = ((hi[k] - lo[k]) / 2.0).min(0.01);
-                point[k].clamp(lo[k] + margin, hi[k] - margin)
-            });
-            let on = (0..3).all(|k| (point[k] - inside[k]).abs() < 0.1);
-            Some(if on { inside } else { middle })
-        };
-        let mob_box = self
-            .common
+    /// Whether `id` names an entity the fallback `attack()` can strike: a mob, a
+    /// server object (a boat, minecart, armor stand, cushion, hanging decoration,
+    /// primed TNT, falling block or general row) or a dragon part or end crystal.
+    /// Players, projectiles, boats, primed TNT and general rows are dispatched by
+    /// their own path before this, and `handleAttack` returns for anything else.
+    pub(in crate::game::server_side) fn has_attack_target(&self, id: i32) -> bool {
+        self.common
             .entities
             .mobs
             .iter()
-            .find(|m| m.core.id as i32 == id)
-            .map(|m| {
-                let b = m.bounds();
-                let (mn, mx) = (b.min_position(), b.max_position());
-                ([mn.x, mn.y, mn.z], [mx.x, mx.y, mx.z])
-            });
-        let centre = match mob_box {
-            Some((lo, hi)) => visible_aim_point(eye, lo, hi, |p| self.block_between(eye, p)),
-            None if self.server_object_target(id).is_some() => object()?,
-            // A dragon part or an end crystal (game/mobs/dragon.rs).
-            None => {
-                let b = self.tracked_special_box(id)?;
-                let (lo, hi) = (b.min_position(), b.max_position());
-                [
-                    (lo.x + hi.x) / 2.0,
-                    (lo.y + hi.y) / 2.0,
-                    (lo.z + hi.z) / 2.0,
-                ]
-            }
-        };
-        let d = [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]];
-        let horizontal = (d[0] * d[0] + d[2] * d[2]).sqrt();
-        self.server.lan.as_mut()?.hub.guests.update(gi, |g| {
-            g.yaw = (-d[0].atan2(d[2])).to_degrees() as f32;
-            g.pitch = (-d[1].atan2(horizontal)).to_degrees() as f32;
-        });
-        Some((centre, eye))
+            .any(|m| m.core.id as i32 == id)
+            || self.server_object_target(id).is_some()
+            || self.tracked_special_box(id).is_some()
     }
 }
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
 
 use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
-
-use sunrise_gameplay_common::game::GameGameExt1 as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
@@ -1095,5 +1082,169 @@ mod tests {
                 proj.core.velocity
             );
         }
+    }
+
+    /// A guest's interact and attack packets name their entity directly. Vanilla `handleInteract`
+    /// and `handleAttack` pass that entity straight through without changing the player's look,
+    /// whether a mod cancels the interaction or lets it run.
+    #[test]
+    #[ignore = "daily"]
+    fn a_guest_entity_interaction_leaves_the_guest_look_alone() {
+        use crate::game::native_guest_turn_tests::with_guests_at;
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        use sunrise_core::geometry::Vec3;
+        use sunrise_core::prepared_test_support::{SERVER_INPUTS, WORLDGEN_INPUTS};
+        use sunrise_gameplay_common::game::creatures::SpawnSite;
+        use sunrise_gameplay_common::game::in_own_process;
+        use sunrise_sim::entities::ArmorStand;
+
+        const NAME: &str = "game::server_side::lan_actions_server::interaction::tests::a_guest_entity_interaction_leaves_the_guest_look_alone";
+        in_own_process(NAME, || {
+            mod_platform::__private::test_platform::install();
+            struct Claim(Arc<AtomicBool>);
+            #[mod_api::__subscriptions]
+            impl mod_api::Hooks for Claim {
+                fn entity_interact_specific(
+                    &self,
+                    _: &mut dyn mod_api::ServerHost,
+                    _: &mut mod_api::EntityInteractSpecificEvent<'_>,
+                ) -> mod_api::Flow {
+                    if self.0.load(Ordering::Relaxed) {
+                        mod_api::Flow::Cancel
+                    } else {
+                        mod_api::Flow::Continue
+                    }
+                }
+            }
+            let claim = Arc::new(AtomicBool::new(false));
+            let mods = vec![mod_api::ModEntry::new(
+                "claim",
+                Box::new(Claim(Arc::clone(&claim))),
+            )];
+            let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
+            mod_platform::testing::with_mods(mods.into(), || {
+                with_guests_at(root, |game| {
+                    game.common.world.game_time = 10;
+                    game.common
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                    let id = game
+                        .spawn_mob("minecraft:zombie", [5.5, 64.0, 5.0], true, SpawnSite::Raw)
+                        .expect("a zombie beside the guest");
+                    let mut stand = ArmorStand::new(900, Vec3::new(5.0, 64.0, 5.0), 0.0);
+                    stand.show_arms = true;
+                    game.common.entities.armor_stands.push(stand);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| {
+                            // Looking away from the entities at +x.
+                            guest.yaw = 123.0;
+                            guest.pitch = 17.0;
+                            guest.inventory[0] = Some(ItemStack::new("minecraft:stick", 1));
+                        });
+                    let look = |game: &crate::game::ServerGame<'_>| {
+                        let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                        (guest.yaw, guest.pitch)
+                    };
+                    for claimed in [false, true] {
+                        claim.store(claimed, Ordering::Relaxed);
+                        let _ =
+                            game.guest_interact(12, 0, id as i32, Hand::Main, [0.25, 1.0, -0.25]);
+                        assert_eq!(look(game), (123.0, 17.0), "claimed={claimed}");
+                    }
+                    claim.store(false, Ordering::Relaxed);
+                    assert_eq!(
+                        game.guest_interact(12, 0, 900, Hand::Main, [0.0, 1.0, 0.0]),
+                        Ok(true)
+                    );
+                    assert_eq!(look(game), (123.0, 17.0));
+                    assert_eq!(
+                        game.common.entities.armor_stands[0]
+                            .equipment
+                            .get(0)
+                            .map(|s| &*s.item),
+                        Some("minecraft:stick")
+                    );
+                    assert_eq!(game.guest_attack(12, 0, 900), Ok(true));
+                    assert_eq!(look(game), (123.0, 17.0));
+                    assert_eq!(game.common.entities.armor_stands[0].last_hit, 10);
+                });
+            });
+        });
+    }
+
+    /// The listener hears the packet's entity and hit location while the guest still faces the
+    /// way its last move left it, even though the entity is off that look.
+    #[test]
+    #[ignore = "daily"]
+    fn the_entity_interact_hook_reads_the_guests_real_look_and_the_packets_target() {
+        use crate::game::native_guest_turn_tests::with_guests_at;
+        use std::sync::{Arc, Mutex};
+        use sunrise_core::prepared_test_support::{SERVER_INPUTS, WORLDGEN_INPUTS};
+        use sunrise_gameplay_common::game::creatures::SpawnSite;
+        use sunrise_gameplay_common::game::in_own_process;
+
+        const NAME: &str = "game::server_side::lan_actions_server::interaction::tests::the_entity_interact_hook_reads_the_guests_real_look_and_the_packets_target";
+        in_own_process(NAME, || {
+            mod_platform::__private::test_platform::install();
+            #[derive(Clone, Default)]
+            struct Seen(Arc<Mutex<Vec<(i32, [f64; 3], [f32; 2])>>>);
+            #[mod_api::__subscriptions]
+            impl mod_api::Hooks for Seen {
+                fn entity_interact_specific(
+                    &self,
+                    host: &mut dyn mod_api::ServerHost,
+                    event: &mut mod_api::EntityInteractSpecificEvent<'_>,
+                ) -> mod_api::Flow {
+                    let player = host.players().acting_player().expect("the guest acts");
+                    let rotation = player.entity().rotation(host).expect("its rotation");
+                    self.0
+                        .lock()
+                        .unwrap()
+                        .push((event.entity, event.location, rotation));
+                    mod_api::Flow::Continue
+                }
+            }
+            let seen = Seen::default();
+            let mods = vec![mod_api::ModEntry::new("seen", Box::new(seen.clone()))];
+            let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
+            mod_platform::testing::with_mods(mods.into(), || {
+                with_guests_at(root, |game| {
+                    game.common
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                    let id = game
+                        .spawn_mob("minecraft:zombie", [5.5, 64.0, 5.0], true, SpawnSite::Raw)
+                        .expect("a zombie beside the guest");
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| {
+                            guest.yaw = 123.0;
+                            guest.pitch = 17.0;
+                        });
+                    let location = [0.25, 1.0, -0.25];
+                    let _ = game.guest_interact(12, 0, id as i32, Hand::Main, location);
+                    assert_eq!(
+                        *seen.0.lock().unwrap(),
+                        [(id as i32, location, [123.0, 17.0])]
+                    );
+                    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
+                    assert_eq!((guest.yaw, guest.pitch), (123.0, 17.0));
+                });
+            });
+        });
     }
 }
