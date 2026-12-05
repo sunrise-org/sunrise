@@ -395,6 +395,11 @@ pub struct ClimateSearch<'a, T> {
     last: Option<usize>,
 }
 impl<'a, T> ClimateSearch<'a, T> {
+    /// Clears the previous-leaf cache so the next lookup breaks exact ties in
+    /// tree preorder, matching a fresh searcher.
+    pub fn reset(&mut self) {
+        self.last = None;
+    }
     pub fn find(&mut self, target: TargetPoint) -> Result<&'a T, IndexError> {
         let parameters = target.parameters();
         let values = std::array::from_fn(|i| parameters[i]);

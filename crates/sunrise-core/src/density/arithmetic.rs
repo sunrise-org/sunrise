@@ -340,7 +340,8 @@ impl DensitySampler for BinarySampler {
         volume: DensityVolume,
     ) -> Result<(), SampleError> {
         check_exact_buffer(buffer, volume)?;
-        // Vanilla reads a volume-sized temporary through every output index.
+        // Vanilla reads a volume-sized temporary through every output index and
+        // never short-circuits `right` by `right_min`/`right_max` in bulk.
         // Restrict this API to the valid equal-size case before invoking children.
         self.left.sample_volume(context, buffer, volume)?;
         context.with_buffer(volume.size(), |context, right| {
