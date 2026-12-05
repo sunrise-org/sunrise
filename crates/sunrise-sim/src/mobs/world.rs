@@ -1,7 +1,7 @@
 //! What mobs read from the level: block solidity, ray clipping for line of
 //! sight (`ClipContext.Block.COLLIDER`), sky visibility, light-dependent
 //! values and the positions of other entities.
-use super::{MobWorld, Seen, Who, data};
+use super::{Mob, MobWorld, Seen, Who, data};
 use crate::{
     blocks::{BlockFacts, Fluid},
     collisions::SceneCollisions,
@@ -587,6 +587,41 @@ impl MobWorld<'_> {
         };
         self.collision
             .collision_shape(&mut scene, state, p)
+            .ok()?
+            .bounds()
+    }
+    /// `getCollisionShape(level, p, CollisionContext.of(mob))` bounds, relative
+    /// to the block: scaffolding and the like answer for the mob's height.
+    pub(crate) fn collision_bounds_in_context(
+        &self,
+        mob: &Mob,
+        p: [i32; 3],
+    ) -> Option<sunrise_core::geometry::Aabb> {
+        use sunrise_world::collision_context::{
+            CollisionContext, CollisionEntity, CollisionItem, EntityContextKind,
+        };
+        let mut scene = SceneCollisions {
+            world: self.world,
+            binding: self.collision,
+            subject: None,
+        };
+        let context = CollisionContext::for_entity(
+            CollisionEntity {
+                identity: sunrise_world::entity_obstruction::EntityIdentity(u64::from(mob.core.id)),
+                kind: EntityContextKind::Living,
+                y: mob.core.position.y,
+                descending: false,
+                main_hand: Some(CollisionItem::EMPTY),
+            },
+            false,
+        );
+        self.collision
+            .collision_shape_with_context(
+                &mut scene,
+                self.world.block(p[0], p[1], p[2]),
+                BlockPos::new(p[0], p[1], p[2]),
+                &context,
+            )
             .ok()?
             .bounds()
     }
