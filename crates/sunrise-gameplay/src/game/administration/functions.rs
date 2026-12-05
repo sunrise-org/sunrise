@@ -195,14 +195,10 @@ impl FnState {
 impl crate::game::ServerGame<'_> {
     // ---- loading -----------------------------------------------------------
 
-    /// The world directory for the lower crates' path-based pack discovery; empty without a world.
-    fn pack_world_dir(&self) -> std::path::PathBuf {
-        self.server
-            .session
-            .root()
-            .ok()
-            .and_then(|root| root.mod_world_dir().ok())
-            .unwrap_or_default()
+    /// Runs the lower crates' path-based pack discovery `f` on the world directory under one admission; an empty path without a world.
+    fn with_pack_world_dir<T>(&self, f: impl Fn(&std::path::Path) -> T) -> T {
+        self.with_world_dir(&f)
+            .unwrap_or_else(|| f(std::path::Path::new("")))
     }
     /// Discover and load the data packs of the world (once, or on `/reload`).
     pub fn ensure_datapacks(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
@@ -273,29 +269,33 @@ impl crate::game::ServerGame<'_> {
             .map_or(&self.common.pack.data_changes, |root| root.data_changes())
             .clone();
         // An opening world's state is the server's only once its level is known to fit.
-        let world_dir = opening
-            .as_deref()
-            .map_or_else(|| self.pack_world_dir(), |world| world.save_root.clone());
-        let vanilla_disabled = if opening_world {
-            // `DataPackConfig` keeps `vanilla` in Disabled across opens.
-            datapack::vanilla_disabled(&world_dir)
-        } else {
-            self.server.cmds.0.vanilla_disabled
+        let additional =
+            sunrise_gameplay_common::game::pack_discovery::data_packs(&self.common.mods);
+        let discover = |world_dir: &std::path::Path| {
+            let vanilla_disabled = if opening_world {
+                // `DataPackConfig` keeps `vanilla` in Disabled across opens.
+                datapack::vanilla_disabled(world_dir)
+            } else {
+                self.server.cmds.0.vanilla_disabled
+            };
+            let stack = pack_stack(
+                world_dir,
+                &resources,
+                data,
+                &changes,
+                vanilla_disabled,
+                enabled_features,
+                &additional,
+            );
+            (vanilla_disabled, stack)
+        };
+        let (vanilla_disabled, stack) = match opening.as_deref() {
+            Some(world) => discover(&world.save_root),
+            None => self.with_pack_world_dir(discover),
         };
         if opening_world && opening.is_none() {
             self.server.cmds.0.vanilla_disabled = vanilla_disabled;
         }
-        let additional =
-            sunrise_gameplay_common::game::pack_discovery::data_packs(&self.common.mods);
-        let stack = pack_stack(
-            &world_dir,
-            &resources,
-            data,
-            &changes,
-            vanilla_disabled,
-            enabled_features,
-            &additional,
-        );
         let prepared = self.begin_condition_reload(lp, &stack, &resources)?;
         let context = self
             .common
@@ -338,6 +338,9 @@ impl crate::game::ServerGame<'_> {
                         .map_err(|error| ReloadStageError::DataSource(error.to_string()))?,
                 );
                 self.commit_world_open(lp, opening, vanilla_disabled);
+                if let Some(refused) = &opening.refused {
+                    return Err(ReloadStageError::DataSource(refused.to_string()));
+                }
             }
             let wire = super::lan::sync::prepare_world_sync_data(
                 &resources,
@@ -1476,11 +1479,13 @@ impl crate::game::ServerGame<'_> {
     fn reload_pack_repository(&mut self) {
         let additional =
             sunrise_gameplay_common::game::pack_discovery::data_packs(&self.common.mods);
-        let packs = sunrise_gameplay_common::game::pack_discovery::data_repository(
-            &self.pack_world_dir(),
-            &self.common.options.resources,
-            &additional,
-        );
+        let packs = self.with_pack_world_dir(|world_dir| {
+            sunrise_gameplay_common::game::pack_discovery::data_repository(
+                world_dir,
+                &self.common.options.resources,
+                &additional,
+            )
+        });
         self.server.fns.0.packs = packs.into_iter().map(Arc::new).collect();
         self.server.fns.0.enabled = datapack::selected_ids(
             self.server.fns.0.packs.iter().map(Arc::as_ref),
@@ -1692,15 +1697,17 @@ impl crate::game::ServerGame<'_> {
         // (`ServerFunctionManager` keeps its queue over a pack change).
         let additional =
             sunrise_gameplay_common::game::pack_discovery::data_packs(&self.common.mods);
-        let mut stack = pack_stack(
-            &self.pack_world_dir(),
-            &self.common.options.resources,
-            &self.common.pack.data_source,
-            &self.common.pack.data_changes,
-            vanilla_disabled,
-            &self.common.level.enabled_features,
-            &additional,
-        );
+        let mut stack = self.with_pack_world_dir(|world_dir| {
+            pack_stack(
+                world_dir,
+                &self.common.options.resources,
+                &self.common.pack.data_source,
+                &self.common.pack.data_changes,
+                vanilla_disabled,
+                &self.common.level.enabled_features,
+                &additional,
+            )
+        });
         stack.enabled = datapack::selected_ids(stack.packs.iter().map(Arc::as_ref), enabled);
         let prepared = self
             .prepare_pack_condition_reload(lp, &stack)

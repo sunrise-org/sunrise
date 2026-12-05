@@ -810,7 +810,7 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> std::result::Result<T, SourceRefused> {
         let (level, dimension) = (source.level, source.dim());
-        let out = self.with_command_source(source, |g| g.run_in_level_exact(lp, level, f));
+        let out = self.with_command_source(source, |g| g.run_in_level(lp, level, f));
         out.map_err(|e| {
             log::warn!("could not enter {}: {e}", dimension.id());
             SourceRefused { dimension }

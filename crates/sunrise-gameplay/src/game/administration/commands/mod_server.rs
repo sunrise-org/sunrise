@@ -642,7 +642,7 @@ impl crate::game::ServerGame<'_> {
                             g.check_inventory_trigger(lp);
                         }
                     };
-                    g.run_in_level_exact(lp, level, body)
+                    g.run_in_level(lp, level, body)
                 })
             }));
             match given {
@@ -1472,7 +1472,7 @@ impl crate::game::ServerGame<'_> {
         let Some(origin) = self.server.command_source.as_ref().map(|s| s.origin) else {
             return Ok(f(self, lp));
         };
-        self.run_in_level_exact(lp, origin, f)
+        self.run_in_level(lp, origin, f)
     }
     pub(in crate::game) fn can_kill_target_in_level(
         &self,

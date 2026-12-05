@@ -684,8 +684,7 @@ impl crate::game::ServerGame<'_> {
         key: sunrise_gameplay_common::game::transactions::LevelKey,
     ) {
         let conn = removed.conn;
-        match self.in_level_key_exact(lp, key, |g, lp| g.place_removed_player(lp, &removed, false))
-        {
+        match self.in_level_key(lp, key, |g, lp| g.place_removed_player(lp, &removed, false)) {
             Ok(()) => {}
             Err(refused) => log::error!(
                 "the removed player of connection {conn} could not be placed in {}: {refused:?}",
@@ -931,7 +930,7 @@ impl crate::game::ServerGame<'_> {
                 // column to FULL (unless it is outside the level's addressable bounds).
                 let anchor = match LevelId::loaded(lp, self, config.dim) {
                     None => false,
-                    Some(level) => match self.run_in_level_exact(lp, level, |g, lp| {
+                    Some(level) => match self.run_in_level(lp, level, |g, lp| {
                         let [x, y, z] = config.pos;
                         let chunk = (x >> 4, z >> 4);
                         if !lp.common.lv.world.shape.contains_y(y) {

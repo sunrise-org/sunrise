@@ -897,10 +897,10 @@ impl crate::game::ServerGame<'_> {
         dimension: &str,
     ) -> Option<LevelRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
-        let closed = self.server.levels.0.closed_shell();
+        let levels = &self.server.levels.0;
         let dim = std::iter::once(lp.common.lv.dim())
-            .chain(self.server.levels.0.iter_home().map(|(d, _)| d))
-            .filter(|d| closed != Some(*d))
+            .chain(levels.iter_home().map(|(d, _)| d))
+            .filter(|d| !levels.is_shell(*d))
             .find(|d| d.id() == dimension)?;
         Some(self.level_ref(epoch, dim.key()))
     }

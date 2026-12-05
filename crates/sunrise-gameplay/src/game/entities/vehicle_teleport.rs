@@ -499,7 +499,7 @@ impl ServerGame<'_> {
             }
             // ServerLevel.addDuringTeleport: a fresh add, not loaded from disk.
             super::persist::mark_fresh(&mut tag);
-            game.run_in_level_exact(lp, destination, |g, lp| {
+            game.run_in_level(lp, destination, |g, lp| {
                 g.spawn_teleported_entity(lp, Self::chunk_of(to), tag.into(), Some(state));
             })
             .map_err(|e| format!("could not enter the destination level: {e:?}"))?;
@@ -658,7 +658,7 @@ impl ServerGame<'_> {
             }
             game.extract_vehicle_rows_for_reconstruction(lp, tree);
             game.native_leaves_flush(lp);
-            game.run_in_level_exact(lp, destination, |g, lp| -> sunrise_game_data::Result<()> {
+            game.run_in_level(lp, destination, |g, lp| -> sunrise_game_data::Result<()> {
                 // restoreFrom reloads saved state into fresh entities, rather than
                 // retaining navigation paths or goals from the old level.
                 let restored_objects = g

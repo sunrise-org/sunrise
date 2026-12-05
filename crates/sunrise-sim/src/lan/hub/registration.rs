@@ -8,16 +8,6 @@ use crate::store::level_lifetime::LevelInstance;
 /// A dimension's wire and registry name: it addresses hub rows.
 pub type DimName = sunrise_core::level_key::LevelKey;
 
-/// Everything a row needs before it is staged, resolved by the opener.
-#[derive(Clone, Copy, Debug)]
-pub struct LevelRegistration {
-    pub name: DimName,
-    pub instance: LevelInstance,
-    pub dimension_type: i32,
-    pub shape: LevelShape,
-    pub clock: ClockBinding,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegistrationError {
     UnknownDimensionType(DimName),
@@ -98,41 +88,24 @@ impl Hub {
         Ok(())
     }
 
-    /// Stages `name` for `instance` from the hub's own level configuration; the integration commit folds it into `stage_row`.
-    pub fn register_level_staged(
+    /// Stages `name`'s row for `instance` from the hub's own level configuration (§3.3 open step 3): views, tracking and joins skip it until `commit_row`.
+    pub fn stage_row(
         &mut self,
         name: DimName,
         instance: LevelInstance,
         clock: ClockBinding,
     ) -> Result<HubLevelId, RegistrationError> {
         let (dimension_type, shape) = self.level_facts(name)?;
-        self.stage_row(LevelRegistration {
-            name,
-            instance,
-            dimension_type,
-            shape,
-            clock,
-        })
-    }
-
-    /// Stages the row (§3.3 open step 3): views, tracking and joins skip it until `commit_row`.
-    pub fn stage_row(&mut self, reg: LevelRegistration) -> Result<HubLevelId, RegistrationError> {
-        let types = self.sync.dynamic.len("minecraft:dimension_type");
-        if usize::try_from(reg.dimension_type).map_or(true, |ty| ty >= types) {
-            return Err(RegistrationError::UnknownDimensionType(reg.name));
-        }
-        self.check_clock_bound(reg.clock)?;
-        let id = match self.level_ids.get(reg.name.id()) {
-            Some(&old) => self.levels.rebind_at(
-                old.index(),
-                reg.dimension_type,
-                reg.shape,
-                HubRowState::Staged,
-            ),
+        self.check_clock_bound(clock)?;
+        let id = match self.level_ids.get(name.id()) {
+            Some(&old) => {
+                self.levels
+                    .rebind_at(old.index(), dimension_type, shape, HubRowState::Staged)
+            }
             None => self.levels.push(HubLevel::new(
-                reg.name,
-                reg.dimension_type,
-                reg.shape,
+                name,
+                dimension_type,
+                shape,
                 HubRowState::Staged,
             )),
         };
@@ -140,9 +113,9 @@ impl Hub {
             .levels
             .row_any_mut(id)
             .expect("the row was just staged");
-        row.instance = Some(reg.instance);
-        row.binding = reg.clock;
-        self.level_ids.insert(reg.name.id(), id);
+        row.instance = Some(instance);
+        row.binding = clock;
+        self.level_ids.insert(name.id(), id);
         Ok(id)
     }
 

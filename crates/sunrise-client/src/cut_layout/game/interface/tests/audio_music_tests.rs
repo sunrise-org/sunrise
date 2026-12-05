@@ -195,7 +195,8 @@ fn music_selection_and_gain_follow_the_camera_across_a_biome_boundary() {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
                 game.client.title.0 = None;
-                lp.common.lv.begin_lifetime_for_test(
+                sunrise_gameplay_common::game::CommonLevel::replace_lifetime_for_test(
+&mut lp.common.lv,
                     Dim::Overworld,
                     sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
                 );

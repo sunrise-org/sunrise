@@ -140,7 +140,8 @@ fn game_gateway_phases() -> [[i32; 2]; 4] {
                     .insert((x, z), Arc::new(Chunk::empty(x, z)));
             }
         }
-        lp.common.lv.begin_lifetime_for_test(
+        sunrise_gameplay_common::game::CommonLevel::replace_lifetime_for_test(
+            &mut lp.common.lv,
             sunrise_gameplay_common::game::Dim::End,
             sunrise_gameplay_common::game::clocks::ClockId::END,
         );

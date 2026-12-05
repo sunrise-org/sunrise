@@ -1508,7 +1508,7 @@ impl crate::game::ServerGame<'_> {
                     let ran = self.in_level_key(lp, level, move |game, lp| {
                         game.give_pickup(lp, prototype);
                     });
-                    if ran.is_none() {
+                    if ran.is_err() {
                         log::warn!("Sunrise: a pickup effect found its level gone");
                     }
                 }
@@ -1625,7 +1625,7 @@ impl crate::game::ServerGame<'_> {
             (false, Throw::Drop) => game.give_remainder_unheld(lp, stack, None, eye),
             (false, Throw::Rest(owner)) => game.give_remainder_unheld(lp, stack, owner, eye),
         });
-        if ran.is_none() {
+        if ran.is_err() {
             log::warn!(
                 "discarding {count} x {item}: {} cannot be entered",
                 level.dim.id()

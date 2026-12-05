@@ -17,7 +17,6 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         epoch: WorldEpoch,
     ) {
-        self.server.levels.0.reopen_closed_shell();
         if self
             .server
             .levels

@@ -71,10 +71,13 @@ impl crate::game::ClientGame<'_> {
                 resolve(default_clock.as_deref())
             }
         };
-        let old = lp
-            .common
-            .lv
-            .begin_storage_lifetime(dim, clock, world, &self.common.transactions);
+        let old = sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+            &mut lp.common.lv,
+            dim,
+            clock,
+            world,
+            &self.common.transactions,
+        );
         drop(old);
     }
 

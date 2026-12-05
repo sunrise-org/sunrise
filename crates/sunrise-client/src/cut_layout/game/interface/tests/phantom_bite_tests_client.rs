@@ -8,12 +8,16 @@ use sunrise_gameplay_common::game::World;
 pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_>)) {
     sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|g| {
         g.with_here(|g, lp| {
-            drop(lp.common.lv.begin_storage_lifetime(
-                lp.common.lv.dim(),
-                lp.common.lv.clock(),
-                World::new(g.res.facts().air, 1),
-                &g.common.transactions,
-            ));
+            let (dim, clock) = (lp.common.lv.dim(), lp.common.lv.clock());
+            drop(
+                sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+                    &mut lp.common.lv,
+                    dim,
+                    clock,
+                    World::new(g.res.facts().air, 1),
+                    &g.common.transactions,
+                ),
+            );
             g.client.audio.0.capture = Some(Vec::new());
         });
         test(g);

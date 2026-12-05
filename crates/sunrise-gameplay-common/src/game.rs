@@ -1969,31 +1969,44 @@ impl CommonLevel {
         self.clock
     }
 
-    /// Starts a new storage lifetime for `dim` with a fresh identity and returns the old world to drop.
-    pub fn begin_storage_lifetime(
-        &mut self,
+    /// Ends `slot`'s storage lifetime and installs `dim`'s next one, a new level on `world` with `slot`'s other parts; returns the old world to drop.
+    pub fn replace_lifetime(
+        slot: &mut Self,
         dim: Dim,
         clock_id: clocks::ClockId,
-        world: sunrise_level::world::World,
+        world: World,
         tx: &transactions::OpenTransactions,
-    ) -> sunrise_level::world::World {
+    ) -> World {
         assert!(
-            tx.releases(self.instance_id),
+            tx.releases(slot.instance_id),
             "cannot replace world storage while referenced by an open transaction"
         );
-        self.dim = dim;
-        self.clock = clock_id;
-        self.instance_id = Self::next_instance_id();
-        self.composter_randoms.clear();
-        std::mem::replace(&mut self.world, world)
+        let next = Self::succeeding(slot, dim, clock_id, world);
+        std::mem::replace(slot, next).world
     }
 
+    /// Ends a test fixture's storage lifetime and installs `dim`'s next one on the same world.
     #[cfg(any(test, feature = "test-support"))]
-    /// Re-tags a test fixture's level with a fresh identity without rebuilding its world.
-    pub fn begin_lifetime_for_test(&mut self, dim: Dim, clock_id: clocks::ClockId) {
-        self.dim = dim;
-        self.clock = clock_id;
-        self.instance_id = Self::next_instance_id();
+    pub fn replace_lifetime_for_test(slot: &mut Self, dim: Dim, clock_id: clocks::ClockId) {
+        let air = slot.world.air;
+        let world = std::mem::replace(&mut slot.world, World::new(air, 0));
+        let next = Self::succeeding(slot, dim, clock_id, world);
+        *slot = next;
+    }
+
+    /// A new level for `dim` on `world` that takes `old`'s entities, End state, ticks, events, memory and border.
+    fn succeeding(old: &mut Self, dim: Dim, clock_id: clocks::ClockId, world: World) -> Self {
+        Self::new(
+            world,
+            std::mem::take(&mut old.entities),
+            dim,
+            clock_id,
+            std::mem::take(&mut old.end),
+            std::mem::take(&mut old.block_ticks),
+            std::mem::take(&mut old.level_events),
+            std::mem::take(&mut old.persist),
+            std::mem::take(&mut old.border),
+        )
     }
 
     fn next_instance_id() -> u64 {
@@ -2101,10 +2114,6 @@ impl Dim {
             "minecraft:the_end" => Some(Self::End),
             _ => Self::extra(id),
         }
-    }
-    /// [`Self::try_from_id`] with an unknown name read as the Overworld; the R-A integration commit deletes it.
-    pub fn from_id_unchecked(id: &str) -> Self {
-        Self::try_from_id(id).unwrap_or(Self::Overworld)
     }
     /// The level `id` names whether or not the world has published it yet, unlike [`Self::try_from_id`].
     pub fn named(id: &str) -> Self {
@@ -3911,7 +3920,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             player_attachments: Default::default(),
             death_cause: Default::default(),
         });
-        let mut game = CommonGame {
+        let game = CommonGame {
             world_biomes: None,
             world_biomes_base: None,
             res: res.clone(),
@@ -3975,7 +3984,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             score,
             adv,
         };
-        game.ensure_known_clocks();
         (game, CommonTurn { lv, pl })
     }
 }

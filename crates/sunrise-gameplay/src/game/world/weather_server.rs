@@ -94,7 +94,7 @@ mod tests {
                     lp,
                     crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
                 );
-                game.run_in_level_exact(lp, nether, |game, lp| {
+                game.run_in_level(lp, nether, |game, lp| {
                     assert!(game.common.ui.rules.set_string("advance_weather", "true"));
                     lp.common.lv.world.shape = LevelShape::OVERWORLD;
                     game.common.level_data.weather = WeatherParams {
@@ -210,7 +210,7 @@ mod tests {
                     lp,
                     crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
                 );
-                game.run_in_level_exact(lp, nether, |game, lp| {
+                game.run_in_level(lp, nether, |game, lp| {
                     assert!(game.common.ui.rules.set_string("advance_weather", "true"));
                     lp.common.lv.world.shape = LevelShape::OVERWORLD;
                     game.common.level_data.weather = WeatherParams {

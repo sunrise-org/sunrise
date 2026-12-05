@@ -80,16 +80,6 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Forwards to `in_level_key_exact`; Stage B2 converts its callers and the integration commit renames it.
-    pub(in crate::game) fn in_level_key<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        key: LevelKey,
-        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
-    ) -> Option<R> {
-        self.in_level_key_exact(lp, key, f).ok()
-    }
-
     /// Aborts every frame above `depth`; a frame that does not settle cleanly stops it with the fault.
     pub(in crate::game) fn settle_frames(
         &mut self,
@@ -111,8 +101,8 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    /// The staged `run_in_level`: every refusal comes from `LevelLocator::check`, the installed fast path included.
-    pub(in crate::game) fn run_in_level_exact<R>(
+    /// Enters `id`: every refusal comes from `LevelLocator::check`, the installed fast path included.
+    pub(in crate::game) fn run_in_level<R>(
         &mut self,
         lp: &mut ServerTurn,
         id: LevelId,
@@ -130,8 +120,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// The staged `in_level_key`: the exact storage lifetime `key` names, or why it was not entered.
-    pub(in crate::game) fn in_level_key_exact<R>(
+    /// Enters the exact storage lifetime `key` names, or why it was not entered.
+    pub(in crate::game) fn in_level_key<R>(
         &mut self,
         lp: &mut ServerTurn,
         key: LevelKey,
@@ -147,6 +137,6 @@ impl crate::game::ServerGame<'_> {
             .0
             .id_of_key(key, epoch)
             .ok_or(NotEntered::Stale)?;
-        self.run_in_level_exact(lp, id, f)
+        self.run_in_level(lp, id, f)
     }
 }

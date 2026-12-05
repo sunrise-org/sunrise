@@ -2029,7 +2029,7 @@ mod exit_contract {
                         lp,
                         crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
                     );
-                    game.run_in_level_exact(lp, nether, |game, lp| {
+                    game.run_in_level(lp, nether, |game, lp| {
                         put_chest(game, lp, KEY, diamond(23));
                     })
                     .unwrap();
@@ -2081,7 +2081,7 @@ mod exit_contract {
                     assert!(packets(&b).is_empty());
 
                     let nether_chest = game
-                        .run_in_level_exact(lp, nether, |_, lp| {
+                        .run_in_level(lp, nether, |_, lp| {
                             match lp.common.lv.world.block_entities.get(&KEY) {
                                 Some(BlockEntity::Chest(items)) => items[0].clone(),
                                 _ => panic!("nether chest disappeared"),

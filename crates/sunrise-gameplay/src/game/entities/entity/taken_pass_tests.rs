@@ -51,8 +51,7 @@ pub fn in_both_dimensions(
         sunrise_gameplay_common::game::Dim::Overworld,
         sunrise_gameplay_common::game::Dim::Nether,
     ] {
-        // with_game isolates the initial SaveDir; newly opened dimensions use
-        // world_root instead. Keep that root alive until the Game is dropped.
+        // Newly opened dimensions save under this root, so it must outlive the Game.
         let root = ScratchDirectory(std::env::temp_dir().join(format!(
             "sunrise-caller-balance-{}-{:?}-{dimension:?}",
             std::process::id(),

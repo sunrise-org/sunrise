@@ -159,7 +159,7 @@ mod tests {
                     lp,
                     crate::game::server_side::admission::LevelChoice::fixture(Dim::Nether),
                 );
-                game.run_in_level_exact(lp, nether_id, |game, lp| {
+                game.run_in_level(lp, nether_id, |game, lp| {
                     let nether = game.level(lp, Dim::Nether.id()).unwrap();
                     let registry = game.common.pack.assets.registry;
                     let air = registry.default_state("minecraft:air").unwrap();

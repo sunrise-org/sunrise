@@ -1652,7 +1652,7 @@ impl crate::game::ServerGame<'_> {
         let choice = LevelChoice::argument(arg, ArgumentUse::CloneArgument);
         let entered = self
             .admit_level(lp, choice)
-            .and_then(|id| Ok(self.run_in_level_exact(lp, id, f)?));
+            .and_then(|id| Ok(self.run_in_level(lp, id, f)?));
         match entered {
             Ok(result) => result,
             Err(e) => {

@@ -876,7 +876,14 @@ fn teammsg_fails_without_a_panic_when_a_chat_type_is_missing() {
             sync.dynamic
                 .registries
                 .insert("minecraft:chat_type".to_owned(), Vec::new());
-            game.server.lan.as_mut().unwrap().hub.sync = Arc::new(sync);
+            // A clock remap refusal still installs the fixture's registries.
+            let _ = game
+                .server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .replace_sync(Arc::new(sync));
             game.guest_command(lp, 12, "teammsg hi", None);
             game.run_guest_commands(lp);
             assert_eq!(lines(&sender), 0);

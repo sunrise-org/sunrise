@@ -76,7 +76,7 @@ impl ServerGame<'_> {
         let level = super::Dim::try_from_id(&theirs)
             .and_then(|dim| LevelId::loaded(lp, self, dim))
             .ok_or_else(|| format!("command harness: the owner's level {theirs} is not loaded"))?;
-        self.run_in_level_exact(lp, level, |g, lp| -> Result<T> {
+        self.run_in_level(lp, level, |g, lp| -> Result<T> {
             let Some(result) = g.with_player_swap(lp, conn, back, f) else {
                 return Err("command harness: owner is already acting".into());
             };

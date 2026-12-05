@@ -1041,7 +1041,7 @@ impl crate::game::ServerGame<'_> {
         let mut pending = notices.into_iter();
         while let Some(QuickMoveNotice { level, holder }) = pending.next() {
             let entered = catch_unwind(AssertUnwindSafe(|| {
-                self.in_level_key_exact(lp, level, |g, lp| {
+                self.in_level_key(lp, level, |g, lp| {
                     g.publish_holder_changed(lp, holder, false)
                 })
             }));
@@ -1327,7 +1327,7 @@ impl crate::game::ServerGame<'_> {
                         game.committed_block_items_before(lp, kept, slots, pos)
                     })
                 });
-                if notified.is_none() {
+                if notified.is_err() {
                     log::error!("Sunrise: a level left before its menu notice");
                 }
             }
@@ -1370,7 +1370,7 @@ impl crate::game::ServerGame<'_> {
             commit.state = TellState::Telling;
             if self
                 .in_level_key(lp, key, |game, lp| game.tell_commit(lp, index))
-                .is_none()
+                .is_err()
             {
                 log::error!("Sunrise: a level left before its joins and leaves were told");
             }
@@ -1524,7 +1524,7 @@ impl crate::game::ServerGame<'_> {
                         game.notify_in_level(lp, run, after);
                     }
                 });
-                if ran.is_none() {
+                if ran.is_err() {
                     log::error!("Sunrise: a level left before its queued effects ran");
                 }
             }
@@ -1703,7 +1703,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 targets
             });
-            if resolved.is_none() {
+            if resolved.is_err() {
                 log::error!("Sunrise: a level left before its unwound commit settled");
             }
             if (removals.iter()).any(|removal| matches!(removal, entities::Removal::Kill(_))) {
@@ -1819,7 +1819,7 @@ impl crate::game::ServerGame<'_> {
                         });
                     }
                 });
-                if told.is_none() {
+                if told.is_err() {
                     log::error!("Sunrise: a level left before its restored shapes were told");
                 }
             }
@@ -2431,7 +2431,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     game.mob_equip_event(lp, id, at, equips);
                 });
-                if ran.is_none() {
+                if ran.is_err() {
                     log::warn!("Sunrise: a mount's equip effect found its level gone");
                 }
             }

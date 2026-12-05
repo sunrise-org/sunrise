@@ -5,9 +5,6 @@
 #[cfg(any(test, feature = "test-support"))]
 pub mod proof;
 #[cfg(any(test, feature = "test-support"))]
-#[path = "proof/k_p1.rs"]
-pub mod proof_k_p1;
-#[cfg(any(test, feature = "test-support"))]
 pub mod test_log;
 
 pub use sunrise_assets::resource_source;

@@ -196,9 +196,6 @@ impl crate::game::CommonGame<'_> {
         self.ui.clocks.set_total(lv.clock(), total);
     }
 
-    // Stage B2 deletes this no-op with its call in `game.rs` construction.
-    pub fn ensure_known_clocks(&mut self) {}
-
     /// A world's frozen layout: builtin, `registry`'s admitted clocks, mod declarations and every dimension's default clock.
     pub fn frozen_clock_layout(
         &self,

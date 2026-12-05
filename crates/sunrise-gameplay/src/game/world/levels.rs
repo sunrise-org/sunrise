@@ -72,7 +72,7 @@ impl LevelScopeTestExt for crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> Option<R> {
         let id = self.test_admit(lp, super::admission::LevelChoice::fixture(dim));
-        Some(self.run_in_level_exact(lp, id, f).expect("fixture level"))
+        Some(self.run_in_level(lp, id, f).expect("fixture level"))
     }
 }
 
@@ -1849,20 +1849,13 @@ impl Levels {
         report
     }
 
-    /// The dimension of the root shell stop left, if any; Stage B2 deletes this with its last callers.
+    /// Whether `dim`'s slot is the root shell stop left behind.
     #[inline(always)]
-    pub(in crate::game) fn closed_shell(&self) -> Option<Dim> {
+    pub(in crate::game) fn is_shell(&self, dim: Dim) -> bool {
         self.slots
             .iter()
-            .find(|slot| matches!(slot.state, SlotState::Shell { .. }))
-            .map(|slot| slot.dim)
+            .any(|slot| slot.dim == dim && matches!(slot.state, SlotState::Shell { .. }))
     }
-
-    /// Kept for its last caller in world open; a shell is never reopened, so this changes nothing.
-    pub(in crate::game) fn reopen_closed_shell(&mut self) {}
-
-    /// Kept for its last callers; rest checks no longer switch off after an unwind.
-    pub(in crate::game) fn note_unwound(&mut self) {}
 
     /// The resting level in `dim`: `None` if absent, in turn, faulted or a shell.
     #[inline(always)]
@@ -2517,7 +2510,7 @@ impl crate::game::ServerGame<'_> {
         let binding = declared.then(|| record.common.clock());
         let row = host
             .hub
-            .register_level_staged(
+            .stage_row(
                 sunrise_core::level_key::LevelKey::from_interned_id(dim.id()),
                 instance,
                 binding,
@@ -2578,15 +2571,13 @@ impl crate::game::ServerGame<'_> {
         #[cfg(any(test, feature = "test-support"))]
         {
             let levels = &self.server.levels.0;
-            let shell = levels.closed_shell();
-            let shell_present =
-                shell.is_some_and(|shell| shell == lp.common.lv.dim() || levels.is_home(shell));
+            let shell_present = levels.is_shell(lp.common.lv.dim());
             if levels.order.len() != levels.home_count() + 1 - usize::from(shell_present) {
                 // Isolated Game fixtures can populate level storage without running createLevels.
                 let mut dims = levels.order.clone();
                 let mut unannounced: Vec<_> = std::iter::once(lp.common.lv.dim())
                     .chain(levels.iter_home().map(|(dim, _)| dim))
-                    .filter(|dim| shell != Some(*dim) && !dims.contains(dim))
+                    .filter(|dim| !levels.is_shell(*dim) && !dims.contains(dim))
                     .collect();
                 unannounced.sort_by_key(|dim| dim_fallback_key(*dim));
                 dims.extend(unannounced);
@@ -2697,7 +2688,7 @@ impl crate::game::ServerGame<'_> {
         let dims = self.loaded_level_order(lp);
         for &dim in &dims {
             let id = LevelId::loaded(lp, self, dim).ok_or(NotEntered::Stale)?;
-            self.run_in_level_exact(lp, id, |g, lp| {
+            self.run_in_level(lp, id, |g, lp| {
                 Self::load_saved_level_tickets(
                     &lp.lv.save.0,
                     &mut lp.lv.streaming,
@@ -2710,7 +2701,7 @@ impl crate::game::ServerGame<'_> {
         let deadline = Instant::now() + Duration::from_secs(600);
         for dim in dims {
             let id = LevelId::loaded(lp, self, dim).ok_or(NotEntered::Stale)?;
-            self.run_in_level_exact(lp, id, |g, lp| {
+            self.run_in_level(lp, id, |g, lp| {
                 g.wait_for_ticket_chunks(lp, deadline);
             })?;
         }
@@ -2850,16 +2841,6 @@ impl crate::game::ServerGame<'_> {
         let value = f(&mut *guard.game, &mut *guard.lp);
         drop(guard);
         Ok(value)
-    }
-
-    /// Forwards to `run_in_level_exact`; the integration commit renames it in place.
-    pub(in crate::game) fn run_in_level<R>(
-        &mut self,
-        lp: &mut ServerTurn,
-        id: LevelId,
-        f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
-    ) -> std::result::Result<R, NotEntered> {
-        self.run_in_level_exact(lp, id, f)
     }
 
     /// The hooks a newly opened level runs once, with it as the turn's level.

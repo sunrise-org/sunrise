@@ -108,12 +108,16 @@ fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_
     )
     .unwrap();
     g.with_here(|g, lp| {
-        drop(lp.common.lv.begin_storage_lifetime(
-            lp.common.lv.dim(),
-            lp.common.lv.clock(),
-            World::new(g.res.facts().air, 1),
-            &g.common.transactions,
-        ));
+        let (dim, clock) = (lp.common.lv.dim(), lp.common.lv.clock());
+        drop(
+            sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+                &mut lp.common.lv,
+                dim,
+                clock,
+                World::new(g.res.facts().air, 1),
+                &g.common.transactions,
+            ),
+        );
     });
     test(&mut g);
 }

@@ -71,7 +71,7 @@ impl crate::game::ServerGame<'_> {
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
         let dim = super::Dim::try_from_id(&guest.dimension)?;
         let level = crate::game::server_side::levels::LevelId::loaded(lp, self, dim)?;
-        self.run_in_level_exact(lp, level, run).ok()
+        self.run_in_level(lp, level, run).ok()
     }
 
     pub(in crate::game::server_side) fn reply_predicted_menu_click(

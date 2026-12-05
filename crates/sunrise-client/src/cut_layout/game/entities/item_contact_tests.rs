@@ -359,12 +359,16 @@ fn item_restitution_uses_the_legacy_contact_on_both_simulating_sides() {
                         ),
                     ];
                     for (floor, above, ceiling, x, y, vy, landed_y, expected_y, calls) in cases {
-                        drop(lp.common.lv.begin_storage_lifetime(
-                            lp.common.lv.dim(),
-                            lp.common.lv.clock(),
-                            World::new(game.res.facts().air, 1),
-                            &game.transactions,
-                        ));
+                        let (dim, clock) = (lp.common.lv.dim(), lp.common.lv.clock());
+                        drop(
+                            sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+                                &mut lp.common.lv,
+                                dim,
+                                clock,
+                                World::new(game.res.facts().air, 1),
+                                &game.transactions,
+                            ),
+                        );
                         lp.common
                             .lv
                             .world
@@ -499,9 +503,11 @@ fn tnt_cart_fall_dispatches_restitution_only_if_the_cart_survives() {
                         Some(MoveCause::ShulkerBox),
                     ] {
                         for (id, fall, survives) in [(71, 0.0, true), (72, 3.5, false)] {
-                            drop(lp.common.lv.begin_storage_lifetime(
-                            lp.common.lv.dim(),
-                            lp.common.lv.clock(),
+                            let (dim, clock) = (lp.common.lv.dim(), lp.common.lv.clock());
+                            drop(sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+                            &mut lp.common.lv,
+                            dim,
+                            clock,
                             World::new(game.res.facts().air, 1),
                             &game.transactions,
                         ));
@@ -601,12 +607,16 @@ fn item_support_survives_idle_then_clears_on_an_airborne_move() {
                         .default_state("minecraft:stone")
                         .unwrap();
                     let support = BlockPos::new(4, 63, 4);
-                    drop(lp.common.lv.begin_storage_lifetime(
-                        lp.common.lv.dim(),
-                        lp.common.lv.clock(),
-                        World::new(air, 1),
-                        &game.transactions,
-                    ));
+                    let (dim, clock) = (lp.common.lv.dim(), lp.common.lv.clock());
+                    drop(
+                        sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+                            &mut lp.common.lv,
+                            dim,
+                            clock,
+                            World::new(air, 1),
+                            &game.transactions,
+                        ),
+                    );
                     lp.common
                         .lv
                         .world
@@ -775,12 +785,16 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                     let web = registry.default_state("minecraft:cobweb").unwrap();
                     let air = game.res.facts().air;
                     let floor = [4, 63, 4];
-                    drop(lp.common.lv.begin_storage_lifetime(
-                        lp.common.lv.dim(),
-                        lp.common.lv.clock(),
-                        World::new(air, 1),
-                        &game.transactions,
-                    ));
+                    let (dim, clock) = (lp.common.lv.dim(), lp.common.lv.clock());
+                    drop(
+                        sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+                            &mut lp.common.lv,
+                            dim,
+                            clock,
+                            World::new(air, 1),
+                            &game.transactions,
+                        ),
+                    );
                     lp.common
                         .lv
                         .world

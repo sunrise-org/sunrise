@@ -49,10 +49,13 @@ impl crate::game::ServerGame<'_> {
         self.check_world_adoption(lp, dim)?;
         debug_assert!(self.common.transactions.is_empty());
         let clock = self.clock_of_dim(dim);
-        let old = lp
-            .common
-            .lv
-            .begin_storage_lifetime(dim, clock, world, &self.common.transactions);
+        let old = sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+            &mut lp.common.lv,
+            dim,
+            clock,
+            world,
+            &self.common.transactions,
+        );
         self.server
             .levels
             .0
@@ -74,10 +77,13 @@ impl crate::game::ServerGame<'_> {
         self.abort_abandoned_transactions(lp, 0);
         let dim = lp.common.lv.dim();
         let clock = self.clock_of_dim(dim);
-        let old = lp
-            .common
-            .lv
-            .begin_storage_lifetime(dim, clock, world, &self.common.transactions);
+        let old = sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+            &mut lp.common.lv,
+            dim,
+            clock,
+            world,
+            &self.common.transactions,
+        );
         self.server
             .levels
             .0
@@ -98,7 +104,11 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         self.check_world_adoption(lp, dim)?;
         let clock = self.clock_of_dim(dim);
-        lp.common.lv.begin_lifetime_for_test(dim, clock);
+        sunrise_gameplay_common::game::CommonLevel::replace_lifetime_for_test(
+            &mut lp.common.lv,
+            dim,
+            clock,
+        );
         self.server
             .levels
             .0

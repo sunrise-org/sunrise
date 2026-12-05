@@ -215,7 +215,8 @@ fn an_unserved_build_is_still_taken_across_a_dimension_change() {
                 .unwrap()
                 .test_hooks
                 .pack_loads;
-            lp.common.lv.begin_lifetime_for_test(
+            sunrise_gameplay_common::game::CommonLevel::replace_lifetime_for_test(
+                &mut lp.common.lv,
                 super::Dim::Nether,
                 sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
             );

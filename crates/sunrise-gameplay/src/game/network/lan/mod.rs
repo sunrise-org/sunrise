@@ -610,7 +610,7 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|dim| LevelId::loaded(lp, self, dim).map(|id| (dim, id)));
             let mut slot = Some(guest);
             let removed = match resolved {
-                Some((_theirs, id)) => self.run_in_level_exact(
+                Some((_theirs, id)) => self.run_in_level(
                     lp,
                     id,
                     |g, lp| -> Option<Box<sunrise_sim::lan::guest::Guest>> {
@@ -782,7 +782,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             if let Ok(hold) =
-                self.run_in_level_exact(lp, id, |g, lp| g.guest_close_menus_for_save(lp, conn))
+                self.run_in_level(lp, id, |g, lp| g.guest_close_menus_for_save(lp, conn))
             {
                 holds.push(hold);
             }
@@ -933,7 +933,7 @@ impl crate::game::ServerGame<'_> {
         let vehicle = vehicle?;
         let entered =
             match super::Dim::try_from_id(dim).and_then(|dim| LevelId::loaded(lp, self, dim)) {
-                Some(id) => self.run_in_level_exact(lp, id, |g, lp| {
+                Some(id) => self.run_in_level(lp, id, |g, lp| {
                     g.snapshot_parent_vehicle(lp, vehicle, others, remove)
                 }),
                 None => Err(NotEntered::Stale),
@@ -3177,7 +3177,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|id| id.key),
             };
             let spawned = match key {
-                Some(key) => self.in_level_key_exact(lp, key, |g, lp| {
+                Some(key) => self.in_level_key(lp, key, |g, lp| {
                     lp.lv.chunk_ticking.tickets.add_spawn(
                         prepared.chunk(),
                         sunrise_sim::ticket_levels::SpawnTicketKind::Player,
@@ -6038,7 +6038,7 @@ pub(in crate::game) mod tests {
         let types = sunrise_sim::mobs::MobTypes::load_for_server(&root, &attributes).unwrap();
         let _ = std::fs::remove_dir_all(&root);
         let mut hub = meta_hub("StaticDefaultsParityTest");
-        let absent_sync = hub.sync.clone();
+        let absent_sync = hub.sync().clone();
         let chunks = [(0, 0)].into_iter().collect();
         let mut pig_reset_packets = [Vec::new(), Vec::new()];
         for (phase, next_sync) in [
@@ -6046,7 +6046,8 @@ pub(in crate::game) mod tests {
             (1, variant_sync(false)),
             (2, variant_sync(true)),
         ] {
-            hub.sync = next_sync;
+            // A clock remap refusal still installs the fixture's registries.
+            let _ = hub.replace_sync(next_sync);
             for &kind in &kinds {
                 let mob_type = std::sync::Arc::new(types.types[kind].clone());
                 let mut mob = Mob::new(1, mob_type, sunrise_core::geometry::Vec3::ZERO, 0.0);

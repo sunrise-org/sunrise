@@ -403,48 +403,51 @@ impl crate::game::ServerGame<'_> {
         // Its completion fires save hooks, so the Host must still see the server.
         let _ = self.finish_player_autosaves(lp, true);
         let encode_context = self.attachment_codec_context(lp);
-        let world_dir = self.world_dir_for_path_io()?;
-        let host = self.server.lan.as_mut().expect("server host is present");
-        let i = host.hub.imported_arrival(uuid, id)?;
-        let g = host.hub.guests.take_for_save(i, &mut self.server.players);
-        let record = self
-            .server
-            .players
-            .get(g.player)
-            .expect("an arriving guest's record is at rest");
-        let written = sunrise_sim::lan::playerdata::save_now_with_context(
-            &g,
-            record.view(),
-            record.body_view(),
-            record.progress_view(),
-            record.mode_view(),
-            &world_dir,
-            self.common.res.items(),
-            encode_context.as_ref(),
-        )
-        .and_then(|()| {
-            self.write_arrival_records(
-                self.server.lan.as_ref().expect("server host is present"),
+        let root = self.path_io_root()?;
+        root.with_dir(|world_dir| {
+            let host = self.server.lan.as_mut().expect("server host is present");
+            let i = host.hub.imported_arrival(uuid, id)?;
+            let g = host.hub.guests.take_for_save(i, &mut self.server.players);
+            let record = self
+                .server
+                .players
+                .get(g.player)
+                .expect("an arriving guest's record is at rest");
+            let written = sunrise_sim::lan::playerdata::save_now_with_context(
                 &g,
+                record.view(),
+                record.body_view(),
+                record.progress_view(),
+                record.mode_view(),
+                &world_dir,
+                self.common.res.items(),
+                encode_context.as_ref(),
             )
-        });
-        let name = g.name.clone();
-        let host = self.server.lan.as_mut().expect("server host is present");
-        host.hub.guests.insert(i, g, &mut self.server.players);
-        written?;
-        let announced = host.hub.confirm_arrival(
-            uuid,
-            id,
-            &mut crate::game::server_side::players::ServerPlayers::new(
-                &mut self.server.players,
-                &mut lp.common.pl,
-                &mut lp.pl,
-            ),
-        )?;
-        let directory = sunrise_sim::lan::playerdata::directory(&world_dir);
-        self.native_player_save_to_file(lp, uuid, &name, &directory);
-        self.arrival_placed(lp, uuid, &name, announced);
-        Ok(true)
+            .and_then(|()| {
+                self.write_arrival_records(
+                    self.server.lan.as_ref().expect("server host is present"),
+                    &g,
+                )
+            });
+            let name = g.name.clone();
+            let host = self.server.lan.as_mut().expect("server host is present");
+            host.hub.guests.insert(i, g, &mut self.server.players);
+            written?;
+            let announced = host.hub.confirm_arrival(
+                uuid,
+                id,
+                &mut crate::game::server_side::players::ServerPlayers::new(
+                    &mut self.server.players,
+                    &mut lp.common.pl,
+                    &mut lp.pl,
+                ),
+            )?;
+            let directory = sunrise_sim::lan::playerdata::directory(&world_dir);
+            self.native_player_save_to_file(lp, uuid, &name, &directory);
+            self.arrival_placed(lp, uuid, &name, announced);
+            Ok(true)
+        })
+        .map_err(|e| e.to_string())?
     }
 
     /// What the game does once a held player is placed: the log's lines, and the mods' "logged
@@ -503,7 +506,7 @@ impl crate::game::ServerGame<'_> {
             return json!({ "error": "the player's level is not loaded" });
         };
         let hold = match self
-            .run_in_level_exact(lp, level, |g, lp| g.guest_close_menus_for_save(lp, conn))
+            .run_in_level(lp, level, |g, lp| g.guest_close_menus_for_save(lp, conn))
         {
             Ok(hold) => hold,
             Err(e) => {
@@ -838,8 +841,11 @@ mod tests {
                 ),
             ),
         ]);
-        let world_dir = game.world_dir_for_path_io().unwrap();
-        sunrise_sim::save::write_dat(&playerdata::path(&world_dir, player), tag).unwrap();
+        game.with_world_dir(|world_dir| {
+            sunrise_sim::save::write_dat(&playerdata::path(world_dir, player), tag)
+        })
+        .unwrap()
+        .unwrap();
     }
 
     fn join_held_player(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
@@ -1189,9 +1195,12 @@ mod tests {
                     game.player_request(lp, "player-confirm", &format!("{uuid} {handover}"));
                 assert_eq!(confirmed["ok"], true, "{confirmed}");
                 assert_eq!(confirmed["placed"], true);
-                let world_dir = game.world_dir_for_path_io().unwrap();
-                let saved =
-                    sunrise_sim::save::read_dat(&playerdata::path(&world_dir, UUID)).unwrap();
+                let saved = game
+                    .with_world_dir(|world_dir| {
+                        sunrise_sim::save::read_dat(&playerdata::path(world_dir, UUID))
+                    })
+                    .unwrap()
+                    .unwrap();
                 let mut level = sunrise_sim::save::Level::default();
                 level.read_player(&saved);
                 assert_eq!(level.xp_level, 28);

@@ -1479,7 +1479,8 @@ impl crate::game::ClientGame<'_> {
                 log::error!("level {} follows unknown clock {default_clock:?}", dim.id());
                 sunrise_gameplay_common::game::clocks::ClockId::NONE
             });
-        let old = lp.common.lv.begin_storage_lifetime(
+        let old = sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+            &mut lp.common.lv,
             dim,
             clock,
             sunrise_gameplay_common::game::world_for_mods(self.common.res.facts().air, 0),

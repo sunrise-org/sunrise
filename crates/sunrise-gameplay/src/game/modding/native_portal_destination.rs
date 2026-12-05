@@ -281,7 +281,7 @@ impl ServerGame<'_> {
             .map_err(|_| PortalError::LevelMissing)?;
         // Building works on the level in place, so the destination runs as the turn's level.
         let answer = self
-            .run_in_level_exact(lp, dest, |g, lp| {
+            .run_in_level(lp, dest, |g, lp| {
                 g.create_exit_portal(lp, &plan)
                     .map(|exit| g.nether_exit(lp, level, &plan, exit))
             })

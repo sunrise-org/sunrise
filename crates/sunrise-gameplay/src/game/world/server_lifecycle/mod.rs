@@ -67,7 +67,6 @@ impl ServerGame<'_> {
             if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
                 self.native_server_stopping(lp, dedicated)
             })) {
-                self.server.levels.0.note_unwound();
                 remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
             }
             self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
@@ -85,21 +84,18 @@ impl ServerGame<'_> {
                 failure.get_or_insert(error);
             }
             Err(payload) => {
-                self.server.levels.0.note_unwound();
                 remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
             }
         }
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
             self.native_server_stopped(lp, dedicated)
         })) {
-            self.server.levels.0.note_unwound();
             remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
         }
         // ServerLifecycleHooks.handleServerStopped posts the event before
         // unloading the world's SYNCED configs, even on a failed run.
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_configs_server_stop(lp)))
         {
-            self.server.levels.0.note_unwound();
             remember_shutdown(&mut failure, shutdown_panic(payload.as_ref()).into());
         }
         match failure {
@@ -200,7 +196,6 @@ impl ServerGame<'_> {
                 self.abort_abandoned_transactions(lp, open - 1);
             })) {
                 settlement_failed = true;
-                self.server.levels.0.note_unwound();
                 if result.is_ok() {
                     result = Err(shutdown_panic(payload.as_ref()).into());
                 }
@@ -220,7 +215,6 @@ impl ServerGame<'_> {
         }
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_players_leaving(lp))) {
-            self.server.levels.0.note_unwound();
             if result.is_ok() {
                 result = Err(shutdown_panic(payload.as_ref()).into());
             }
@@ -231,7 +225,6 @@ impl ServerGame<'_> {
             && let Err(payload) =
                 catch_unwind(AssertUnwindSafe(|| self.award_leave_game_to_all(lp)))
         {
-            self.server.levels.0.note_unwound();
             if result.is_ok() {
                 result = Err(shutdown_panic(payload.as_ref()).into());
             }
@@ -250,7 +243,6 @@ impl ServerGame<'_> {
                 }
             }
             Err(payload) => {
-                self.server.levels.0.note_unwound();
                 if result.is_ok() {
                     result = Err(shutdown_panic(payload.as_ref()).into());
                 }
@@ -267,10 +259,7 @@ impl ServerGame<'_> {
         {
             let started = match catch_unwind(AssertUnwindSafe(|| self.begin_world_save(lp, true))) {
                 Ok(started) => started,
-                Err(payload) => {
-                    self.server.levels.0.note_unwound();
-                    Err(shutdown_panic(payload.as_ref()).into())
-                }
+                Err(payload) => Err(shutdown_panic(payload.as_ref()).into()),
             };
             self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
             started
@@ -282,7 +271,6 @@ impl ServerGame<'_> {
         })) {
             Ok(saved) => saved,
             Err(payload) => {
-                self.server.levels.0.note_unwound();
                 if result.is_ok() {
                     result = Err(shutdown_panic(payload.as_ref()).into());
                 }
@@ -291,7 +279,6 @@ impl ServerGame<'_> {
         };
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.lan_disconnect(lp, false))) {
-            self.server.levels.0.note_unwound();
             if result.is_ok() {
                 result = Err(shutdown_panic(payload.as_ref()).into());
             }
@@ -312,10 +299,7 @@ impl ServerGame<'_> {
                 }
             })) {
                 Ok(result) => result,
-                Err(payload) => {
-                    self.server.levels.0.note_unwound();
-                    Err(shutdown_panic(payload.as_ref()).into())
-                }
+                Err(payload) => Err(shutdown_panic(payload.as_ref()).into()),
             },
         };
         let save_ok = saved.is_ok();
@@ -336,7 +320,6 @@ impl ServerGame<'_> {
             && let Err(payload) =
                 catch_unwind(AssertUnwindSafe(|| self.close_loaded_levels_for_stop(lp)))
         {
-            self.server.levels.0.note_unwound();
             if result.is_ok() {
                 result = Err(shutdown_panic(payload.as_ref()).into());
             }
@@ -346,7 +329,6 @@ impl ServerGame<'_> {
         if let Err(payload) =
             catch_unwind(AssertUnwindSafe(|| self.server_lifecycle_world_closed(lp)))
         {
-            self.server.levels.0.note_unwound();
             if result.is_ok() {
                 result = Err(shutdown_panic(payload.as_ref()).into());
             }
@@ -363,7 +345,6 @@ impl ServerGame<'_> {
         if let Err(payload) =
             catch_unwind(AssertUnwindSafe(|| self.finish_player_autosaves(lp, true)))
         {
-            self.server.levels.0.note_unwound();
             if result.is_ok() {
                 result = Err(shutdown_panic(payload.as_ref()).into());
             }

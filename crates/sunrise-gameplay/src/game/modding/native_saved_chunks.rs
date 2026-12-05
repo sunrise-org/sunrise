@@ -204,8 +204,8 @@ mod tests {
     fn saved_chunk_reader_reads_off_thread_last_saved_vs_dirty_and_closes_cleanly() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let world_root = temp_world_dir("basic");
-                let dim_root = dimension_dir(&world_root, "minecraft:overworld");
+                let world_dir = temp_world_dir("basic");
+                let dim_root = dimension_dir(&world_dir, "minecraft:overworld");
                 std::fs::create_dir_all(&dim_root).unwrap();
                 let save = Arc::new(SaveDir::new(
                     dim_root.clone(),
@@ -332,7 +332,7 @@ mod tests {
                 );
 
                 drop(save);
-                let _ = std::fs::remove_dir_all(&world_root);
+                let _ = std::fs::remove_dir_all(&world_dir);
             });
         });
     }
@@ -342,8 +342,8 @@ mod tests {
     fn saved_chunk_reader_concurrent_pending_writes_and_multithread_datafix_upgrade() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-            let world_root = temp_world_dir("concurrent");
-            let dim_root = dimension_dir(&world_root, "minecraft:overworld");
+            let world_dir = temp_world_dir("concurrent");
+            let dim_root = dimension_dir(&world_dir, "minecraft:overworld");
             std::fs::create_dir_all(dim_root.join("region")).unwrap();
             let save = Arc::new(SaveDir::new(
                 dim_root.clone(),
@@ -476,7 +476,7 @@ mod tests {
             let dim = lp.common.lv.dim();
             game.close_saved_chunk_readers_for_dim(dim);
             drop(save);
-            let _ = std::fs::remove_dir_all(&world_root);
+            let _ = std::fs::remove_dir_all(&world_dir);
           });
         });
     }
@@ -486,8 +486,8 @@ mod tests {
     fn saved_chunk_reader_respects_nether_level_shape_and_rejects_malformed_nbt() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-            let world_root = temp_world_dir("shape_and_malformed");
-            let nether_root = dimension_dir(&world_root, "minecraft:the_nether");
+            let world_dir = temp_world_dir("shape_and_malformed");
+            let nether_root = dimension_dir(&world_dir, "minecraft:the_nether");
             std::fs::create_dir_all(nether_root.join("region")).unwrap();
             let save = Arc::new(SaveDir::new(
                 nether_root.clone(),
@@ -613,7 +613,7 @@ mod tests {
             game.close_saved_chunk_readers_for_dim(Dim::Nether);
             game.set_root_dim(lp, back).unwrap();
             drop(save);
-            let _ = std::fs::remove_dir_all(&world_root);
+            let _ = std::fs::remove_dir_all(&world_dir);
           });
         });
     }

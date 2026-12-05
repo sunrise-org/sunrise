@@ -57,7 +57,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             let _span = sunrise_level::spans::guard("view_pass");
-            self.run_in_level_exact(lp, level, |g, lp| -> Result<()> {
+            self.run_in_level(lp, level, |g, lp| -> Result<()> {
                 g.share_spawn_conditions(lp);
                 g.update_dedicated_streaming(lp);
                 g.lan_update_streaming(lp);

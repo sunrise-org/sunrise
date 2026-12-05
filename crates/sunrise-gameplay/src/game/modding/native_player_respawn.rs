@@ -118,7 +118,7 @@ impl crate::game::ServerGame<'_> {
             log::warn!("{} is not loaded for a respawn target", dim.id());
             return Some(Err(RespawnTargetUnavailable::Stale));
         };
-        match self.run_in_level_exact(lp, id, read) {
+        match self.run_in_level(lp, id, read) {
             Err(e) => {
                 log::error!("could not enter {} for a respawn target: {e:?}", dim.id());
                 Some(Err(RespawnTargetUnavailable::Stale))

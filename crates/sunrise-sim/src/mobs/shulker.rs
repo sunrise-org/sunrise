@@ -1370,7 +1370,7 @@ mod tests {
     /// `Shulker.hurtServer` returns false for an `AbstractArrow` while
     /// `isClosed` (raw peek 0). An open shell takes the same arrow.
     #[test]
-    fn a_closed_shell_refuses_an_arrow() {
+    fn a_shut_shulker_refuses_an_arrow() {
         let mut fixture = crate::health::TestLevel::new(0);
         let attack = crate::health::Attack {
             projectile: Some(2),

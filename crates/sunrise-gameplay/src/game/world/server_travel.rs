@@ -750,7 +750,7 @@ impl crate::game::ServerGame<'_> {
                 return false;
             }
         };
-        self.run_in_level_exact(lp, dest, |g, lp| g.find_exit_portal(lp, plan).is_some())
+        self.run_in_level(lp, dest, |g, lp| g.find_exit_portal(lp, plan).is_some())
             .unwrap_or(false)
     }
 
@@ -1255,7 +1255,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
         };
-        let started = self.run_in_level_exact(lp, arrival, |g, lp| {
+        let started = self.run_in_level(lp, arrival, |g, lp| {
             let Some(i) = g.guest_index(conn) else {
                 if let Some(hold) = menu_hold.take() {
                     g.resume_menu_opens(lp, hold);
@@ -1463,7 +1463,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
         };
-        let searched = self.run_in_level_exact(lp, arrival, |g, lp| {
+        let searched = self.run_in_level(lp, arrival, |g, lp| {
             g.server.server_trips.retain(|t| !t.is(conn));
             let trip = Trip {
                 spectator: None,
@@ -1561,7 +1561,7 @@ impl crate::game::ServerGame<'_> {
                 found
             } else {
                 let landed = self
-                    .run_in_level_exact(lp, trip.arrival, |g, lp| {
+                    .run_in_level(lp, trip.arrival, |g, lp| {
                         if missing_block && trip.world_spawn && !g.trip_destination_ready(lp, &trip)
                         {
                             return None;
@@ -1601,7 +1601,7 @@ impl crate::game::ServerGame<'_> {
                 pitch,
             };
             let outcome = self
-                .run_in_level_exact(lp, trip.departure, |g, lp| {
+                .run_in_level(lp, trip.departure, |g, lp| {
                     RespawnScope::run(g, lp, &trip, action, found)
                 })
                 .map_err(EnterFailure::from)?;
@@ -2086,7 +2086,7 @@ impl crate::game::ServerGame<'_> {
             return stale(StaleWhich::Dest);
         }
         let (source, dest_dim) = (t.source.key.dim, t.dest.key.dim);
-        let applied = self.run_in_level_exact(lp, t.source, |g, lp| {
+        let applied = self.run_in_level(lp, t.source, |g, lp| {
             if let LevelTeleportKind::EndExit { missing } = kind
                 && let Some(host) = g.server.lan.as_mut()
             {
@@ -2121,7 +2121,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 (None, None)
             };
-            let arrived = g.run_in_level_exact(lp, t.dest, |g, lp| {
+            let arrived = g.run_in_level(lp, t.dest, |g, lp| {
                 let Some(i) = g.guest_index(conn) else {
                     if let Some(hold) = menu_hold.take() {
                         g.resume_menu_opens(lp, hold);

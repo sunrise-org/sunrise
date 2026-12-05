@@ -297,7 +297,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         };
-        if let Err(error) = self.run_in_level_exact(lp, level, body) {
+        if let Err(error) = self.run_in_level(lp, level, body) {
             log::error!(
                 "could not enter {} for a camera: {error:?}",
                 level.key.dim.id()

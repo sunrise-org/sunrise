@@ -652,12 +652,19 @@ pub(crate) mod tests {
         let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
         client.with_here(|client, lp| {
             client.connect_local(lp, pipe, "AliasTest").unwrap();
-            drop(lp.common.lv.begin_storage_lifetime(
+            let (dim, clock) = (
                 lp.common.lv.dim(),
                 sunrise_gameplay_common::game::clocks::ClockId::OVERWORLD,
-                World::new(client.res.facts().air, 1),
-                &client.common.transactions,
-            ));
+            );
+            drop(
+                sunrise_gameplay_common::game::CommonLevel::replace_lifetime(
+                    &mut lp.common.lv,
+                    dim,
+                    clock,
+                    World::new(client.res.facts().air, 1),
+                    &client.common.transactions,
+                ),
+            );
             for x in -1..=1 {
                 for z in -1..=1 {
                     lp.common

@@ -269,13 +269,20 @@ impl Outbox {
             end,
         )
     }
+    /// `push_drain_for` with each body's capture tick; a refused drain clears `trace` too.
     #[cfg(feature = "net-trace")]
-    pub(super) fn push_drain_traced(
+    pub(super) fn push_drain_traced_for(
         &self,
+        to: ConnIncarnation,
         bodies: &mut Vec<Body>,
         trace: &mut Vec<Option<i64>>,
         end: Option<End>,
     ) -> bool {
+        if to != self.incarnation {
+            trace.clear();
+            self.refund_drain(bodies);
+            return false;
+        }
         self.push_drain_inner(bodies, Some(trace), end)
     }
     fn push_drain_inner(
@@ -392,13 +399,10 @@ impl Outbox {
         self.finish_list(q);
         true
     }
-    // Read by PlayerSender (conn.rs) once Stage B2 wires it; no caller in this file's lane yet.
-    #[allow(dead_code)]
     pub(super) fn incarnation(&self) -> ConnIncarnation {
         self.incarnation
     }
     /// `push_drain` for the connection `to` names: another incarnation's bodies are refunded and refused.
-    #[allow(dead_code)]
     pub(super) fn push_drain_for(
         &self,
         to: ConnIncarnation,
@@ -412,7 +416,6 @@ impl Outbox {
         self.push_drain(bodies, end)
     }
     /// `push_one` for the connection `to` names: another incarnation's body is dropped and refused.
-    #[allow(dead_code)]
     pub(super) fn push_one_for(&self, to: ConnIncarnation, body: Body, end: Option<End>) -> bool {
         if to != self.incarnation {
             drop(self.queued_body(body));

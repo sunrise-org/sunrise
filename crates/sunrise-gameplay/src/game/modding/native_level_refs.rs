@@ -643,8 +643,7 @@ impl<'g> ServerGame<'g> {
                     .server
                     .levels
                     .0
-                    .closed_shell()
-                    .is_some_and(|shell| level.dimension() == shell.key()))
+                    .is_shell(super::Dim::from_key(level.dimension())))
             && (!self.common.is_logical_server()
                 || self
                     .server

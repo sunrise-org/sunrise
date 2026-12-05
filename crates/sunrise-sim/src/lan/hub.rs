@@ -456,7 +456,7 @@ pub struct Hub {
     pub loop_context: Arc<LoopContext>,
     pub encoder: ChunkEncoder,
     pub guests: super::guest_list::GuestList,
-    pub sync: Arc<SyncData>,
+    pub(in crate::lan) sync: Arc<SyncData>,
     default_mob_variants: Mutex<(Arc<SyncData>, DefaultMobVariants)>,
     /// The active world session rule definitions.
     pub rule_registry: Arc<crate::gamerules::RuleRegistry>,
@@ -1161,6 +1161,11 @@ impl Hub {
     /// This hub's process-unique identity, carried by every `HubLevelId` it mints.
     pub fn identity(&self) -> levels::HubIdentity {
         self.levels.identity()
+    }
+
+    /// The negotiated registries; `replace_sync` is the one way to change them.
+    pub fn sync(&self) -> &Arc<SyncData> {
+        &self.sync
     }
 
     /// Bumped by every `replace_sync`, for caches built from the negotiated registries.

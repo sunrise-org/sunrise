@@ -16,6 +16,7 @@ use super::{
     admission::{LoginAttempt, LoginWait, SHUTDOWN},
     data::{CORE_PACK, SyncData},
     io_pool::{self, Session as _},
+    track::ConnIncarnation,
 };
 use crate::raw_payloads::{Side, Transport};
 use mod_api::{PayloadFrameStage, PayloadId, PayloadSendError, VirtualHost};
@@ -287,6 +288,7 @@ struct HeldSlot {
 struct HeldFor {
     held: Arc<HeldSlot>,
     to: To,
+    incarnation: ConnIncarnation,
     pending: Arc<AtomicUsize>,
     owner: std::thread::ThreadId,
 }
@@ -335,7 +337,13 @@ fn shrink_held_if_oversized(held: &mut Held) {
     }
 }
 
-fn publish_held_locked(held: &mut Held, held_bytes: &AtomicUsize, to: &To, pending: &AtomicUsize) {
+fn publish_held_locked(
+    held: &mut Held,
+    held_bytes: &AtomicUsize,
+    to: &To,
+    incarnation: ConnIncarnation,
+    pending: &AtomicUsize,
+) {
     if held.bodies.is_empty() {
         #[cfg(feature = "net-trace")]
         held.trace.clear();
@@ -363,9 +371,9 @@ fn publish_held_locked(held: &mut Held, held_bytes: &AtomicUsize, to: &To, pendi
         }
         To::Pool(outbox, _) => {
             #[cfg(feature = "net-trace")]
-            outbox.push_drain_traced(&mut held.bodies, &mut held.trace, None);
+            outbox.push_drain_traced_for(incarnation, &mut held.bodies, &mut held.trace, None);
             #[cfg(not(feature = "net-trace"))]
-            outbox.push_drain(&mut held.bodies, None);
+            outbox.push_drain_for(incarnation, &mut held.bodies, None);
         }
     }
     shrink_held_if_oversized(held);
@@ -381,7 +389,13 @@ fn release_entries(entries: &mut Vec<HeldFor>) {
         if held.owner == Some(entry.owner) {
             held.owner = None;
         }
-        publish_held_locked(&mut held, &entry.held.bytes, &entry.to, &entry.pending);
+        publish_held_locked(
+            &mut held,
+            &entry.held.bytes,
+            &entry.to,
+            entry.incarnation,
+            &entry.pending,
+        );
     }
 }
 
@@ -491,6 +505,8 @@ pub struct PlayerSender {
     held: Arc<HeldSlot>,
     framing: sunrise_protocol::connection::Framing,
     to: To,
+    /// The connection incarnation every send addresses: its outbox's, or a fresh one with no outbox.
+    incarnation: ConnIncarnation,
     /// The connection's bytes on the wire (after compression and encryption), counted by its
     /// network thread: `sunrise-report`'s network use per player. None for a test's channel.
     wire: Option<Arc<Counters>>,
@@ -580,6 +596,7 @@ impl PlayerSender {
             cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing: sunrise_protocol::connection::Framing::Network(None),
+            incarnation: io_pool::mint_incarnation(),
             to: To::Channel(tx),
             wire: None,
             payload_transport: Transport::empty(),
@@ -619,6 +636,7 @@ impl PlayerSender {
             cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing: sunrise_protocol::connection::Framing::Memory,
+            incarnation: outbox.incarnation(),
             to: To::Pool(
                 outbox,
                 Arc::new(KeepAliveWatch {
@@ -670,6 +688,7 @@ impl PlayerSender {
             cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing: sunrise_protocol::connection::Framing::Network(None),
+            incarnation: io_pool::mint_incarnation(),
             to: To::Disabled,
             wire: None,
             payload_transport: Transport::empty(),
@@ -703,18 +722,22 @@ impl PlayerSender {
             To::Disabled => false,
         }
     }
+    /// The connection incarnation this sender's packets are addressed to.
+    pub fn incarnation(&self) -> ConnIncarnation {
+        self.incarnation
+    }
     pub fn close(&self) {
         self.payload_transport.close();
         if let To::Pool(outbox, _) = &self.to {
             let mut empty = Vec::new();
-            outbox.push_drain(&mut empty, Some(io_pool::End::Close));
+            outbox.push_drain_for(self.incarnation, &mut empty, Some(io_pool::End::Close));
         }
     }
     #[cfg(test)]
     pub(crate) fn retire_test_writer(&self) {
         if let To::Pool(outbox, _) = &self.to {
             let mut empty = Vec::new();
-            outbox.push_drain(&mut empty, Some(io_pool::End::Close));
+            outbox.push_drain_for(self.incarnation, &mut empty, Some(io_pool::End::Close));
         }
     }
     fn held(&self) -> std::sync::MutexGuard<'_, Held> {
@@ -738,7 +761,13 @@ impl PlayerSender {
         if held.bodies.is_empty() {
             return false;
         }
-        publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
+        publish_held_locked(
+            &mut held,
+            &self.held.bytes,
+            &self.to,
+            self.incarnation,
+            &self.pending,
+        );
         true
     }
     fn reserve(&self, cost: usize) -> bool {
@@ -790,6 +819,7 @@ impl PlayerSender {
                         reg.entries.push(HeldFor {
                             held: Arc::clone(&self.held),
                             to: self.to.clone(),
+                            incarnation: self.incarnation,
                             pending: Arc::clone(&self.pending),
                             owner: tid,
                         });
@@ -806,7 +836,13 @@ impl PlayerSender {
         }
         push(&mut held);
         if held.bytes > io_pool::HELD_FLUSH {
-            publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
+            publish_held_locked(
+                &mut held,
+                &self.held.bytes,
+                &self.to,
+                self.incarnation,
+                &self.pending,
+            );
         } else {
             self.held.bytes.store(held.bytes, Ordering::Relaxed);
         }
@@ -833,7 +869,13 @@ impl PlayerSender {
     }
     fn publish_unheld_one(&self, body: Body, cost: usize) -> bool {
         let mut held = self.held();
-        publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
+        publish_held_locked(
+            &mut held,
+            &self.held.bytes,
+            &self.to,
+            self.incarnation,
+            &self.pending,
+        );
         match &self.to {
             To::Disabled => {
                 self.pending.fetch_sub(cost, Ordering::Relaxed);
@@ -846,12 +888,18 @@ impl PlayerSender {
                 }
                 true
             }
-            To::Pool(outbox, _) => outbox.push_one(body, None),
+            To::Pool(outbox, _) => outbox.push_one_for(self.incarnation, body, None),
         }
     }
     fn publish_unheld_drain(&self, bodies: &mut Vec<Body>, bytes: usize) {
         let mut held = self.held();
-        publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
+        publish_held_locked(
+            &mut held,
+            &self.held.bytes,
+            &self.to,
+            self.incarnation,
+            &self.pending,
+        );
         match &self.to {
             To::Disabled => {
                 bodies.clear();
@@ -864,7 +912,7 @@ impl PlayerSender {
                 }
             }
             To::Pool(outbox, _) => {
-                outbox.push_drain(bodies, None);
+                outbox.push_drain_for(self.incarnation, bodies, None);
             }
         }
     }
@@ -1122,7 +1170,8 @@ impl PlayerSender {
         if prepared {
             if let Some(epoch) = self.payload_transport.epoch() {
                 bodies.retain(|body| body.pairing_epoch().is_none_or(|e| Arc::ptr_eq(e, &epoch)));
-                let published = epoch.with_active(|| outbox.push_drain(bodies, None));
+                let published =
+                    epoch.with_active(|| outbox.push_drain_for(self.incarnation, bodies, None));
                 if published.is_some() {
                     return;
                 }
@@ -1130,11 +1179,17 @@ impl PlayerSender {
             // Expiring mod attachments never suppress vanilla pairing packets.
             bodies.retain(|body| !body.is_prepared());
         }
-        outbox.push_drain(bodies, None);
+        outbox.push_drain_for(self.incarnation, bodies, None);
     }
     pub fn flush(&self) {
         let mut held = self.held();
-        publish_held_locked(&mut held, &self.held.bytes, &self.to, &self.pending);
+        publish_held_locked(
+            &mut held,
+            &self.held.bytes,
+            &self.to,
+            self.incarnation,
+            &self.pending,
+        );
     }
     pub fn disconnect(&self, reason: sunrise_core::nbt::Tag) {
         self.payload_transport.close();
@@ -1149,7 +1204,7 @@ impl PlayerSender {
                     self.close();
                     return;
                 }
-                outbox.push_one(body, Some(io_pool::End::Disconnect));
+                outbox.push_one_for(self.incarnation, body, Some(io_pool::End::Disconnect));
             }
         }
     }
@@ -1347,7 +1402,7 @@ impl Drop for PreparedPayload {
 pub fn flush_all<'a>(senders: impl IntoIterator<Item = &'a PlayerSender>) {
     for s in senders {
         let mut held = s.held();
-        publish_held_locked(&mut held, &s.held.bytes, &s.to, &s.pending);
+        publish_held_locked(&mut held, &s.held.bytes, &s.to, s.incarnation, &s.pending);
     }
 }
 
@@ -2830,6 +2885,7 @@ fn play(
         cap: io_pool::PENDING_CAP,
         held: Arc::default(),
         framing: c.writer.framing(),
+        incarnation: outbox.incarnation(),
         to: To::Pool(outbox.clone(), watch.clone()),
         wire: Some(c.reader.counters.clone()),
         payload_transport: parts.payload_transport.clone(),
@@ -4898,6 +4954,7 @@ mod outgoing_budget_tests {
             cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing,
+            incarnation: outbox.incarnation(),
             to: To::Pool(
                 outbox,
                 Arc::new(KeepAliveWatch {
@@ -5139,6 +5196,7 @@ mod hold_and_budget_tests {
             cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing,
+            incarnation: outbox.incarnation(),
             to: To::Pool(
                 outbox,
                 Arc::new(KeepAliveWatch {
@@ -5168,6 +5226,7 @@ mod hold_and_budget_tests {
             cap: io_pool::PENDING_CAP,
             held: Arc::default(),
             framing,
+            incarnation: outbox.incarnation(),
             to: To::Pool(
                 outbox.clone(),
                 Arc::new(KeepAliveWatch {

@@ -105,7 +105,7 @@ impl SceneTicks {
                     let level = game
                         .admit_level(lp, choice)
                         .map_err(|e| format!("scene-warm: {dimension} was not admitted: {e}"))?;
-                    game.run_in_level_exact(lp, level, |g, lp| -> Result<()> {
+                    game.run_in_level(lp, level, |g, lp| -> Result<()> {
                         let deadline = Instant::now() + Duration::from_secs(120);
                         g.wait_for_ticket_chunks(lp, deadline);
                         loop {

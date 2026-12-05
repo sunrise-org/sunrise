@@ -279,7 +279,7 @@ impl crate::game::ServerGame<'_> {
         #[cfg(feature = "state-digest")]
         let source_dim = lp.common.lv.dim();
         let mut pending = Some(extracted);
-        let placed = self.run_in_level_exact(lp, destination, |g, lp| {
+        let placed = self.run_in_level(lp, destination, |g, lp| {
             let extracted = pending.take().expect("the tree is placed once");
             #[cfg(feature = "state-digest")]
             if crate::game::state_transcript::is_recording() {

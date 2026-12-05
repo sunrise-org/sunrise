@@ -89,7 +89,7 @@ impl ServerGame<'_> {
 }
 
 impl<'s, 'g> RespawnScope<'s, 'g> {
-    /// Inside `run_in_level_exact(trip.departure)`: the hook, the pre-removal callbacks, revalidation, one removal, placement.
+    /// Inside `run_in_level(trip.departure)`: the hook, the pre-removal callbacks, revalidation, one removal, placement.
     pub(in crate::game) fn run(
         game: &'s mut ServerGame<'g>,
         lp: &'s mut ServerTurn,
@@ -159,7 +159,7 @@ impl<'s, 'g> RespawnScope<'s, 'g> {
         let RespawnScope {
             game, lp, removed, ..
         } = &mut scope;
-        let placed = game.run_in_level_exact(lp, dest, |g, lp| {
+        let placed = game.run_in_level(lp, dest, |g, lp| {
             g.place_cloned_player(lp, removed.take().expect("removed once"));
         });
         match placed {

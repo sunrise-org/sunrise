@@ -37,7 +37,7 @@ impl crate::game::ServerGame<'_> {
             // Their body is in place, but a nested call can be in another level: run in theirs.
             Target::Guest(conn) if self.server.players.actor_conn() == Some(conn) => {
                 let theirs = self.guest_level_id(lp, conn)?;
-                return match self.run_in_level_exact(lp, theirs, f) {
+                return match self.run_in_level(lp, theirs, f) {
                     Ok(out) => Some(out),
                     Err(e) => {
                         log::warn!("could not enter {}: {e}", theirs.key.dim.id());
@@ -51,7 +51,7 @@ impl crate::game::ServerGame<'_> {
         let back = lp.common.lv.dim();
         let theirs = self.guest_level_id(lp, conn)?;
         // One scope around the swap and messages: the caller's level comes back when it ends.
-        let turn = self.run_in_level_exact(lp, theirs, |game, lp| -> Option<T> {
+        let turn = self.run_in_level(lp, theirs, |game, lp| -> Option<T> {
             let mut messages = Vec::new();
             let swapped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 game.with_player_swap(lp, conn, back, |game, lp| {

@@ -345,13 +345,9 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(failure) = failure {
             let finished = self.with_turn(|g, lp| {
-                let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     g.finish_server_capture(lp);
-                }));
-                if finished.is_err() {
-                    g.server.levels.0.note_unwound();
-                }
-                finished
+                }))
             });
             if let Err(payload) = finished {
                 log::error!(
@@ -687,7 +683,7 @@ impl crate::game::ServerGame<'_> {
                 game.send_admin_feedback();
             }
         };
-        if let Err(e) = self.run_in_level_exact(lp, level, |g, lp| run(g, lp)) {
+        if let Err(e) = self.run_in_level(lp, level, |g, lp| run(g, lp)) {
             log::error!("could not enter the owner's level: {e:?}");
             out.push(OwnerRefusal::LevelNotLoaded.to_string());
         }
@@ -702,7 +698,7 @@ impl crate::game::ServerGame<'_> {
     ) -> std::result::Result<T, String> {
         let (_, conn, level) = self.owner_pair(lp).map_err(|e| e.to_string())?;
         let back = lp.common.lv.dim();
-        self.run_in_level_exact(lp, level, |g, lp| g.with_player_swap(lp, conn, back, f))
+        self.run_in_level(lp, level, |g, lp| g.with_player_swap(lp, conn, back, f))
             .map_err(|e| format!("{e:?}"))?
             .ok_or_else(|| "owner player guest turn unavailable".to_owned())
     }
@@ -714,7 +710,7 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> T,
     ) -> std::result::Result<T, OwnerRefusal> {
         let (_, _, level) = self.owner_pair(lp)?;
-        self.run_in_level_exact(lp, level, f)
+        self.run_in_level(lp, level, f)
             .map_err(|_| OwnerRefusal::LevelNotLoaded)
     }
 

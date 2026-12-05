@@ -792,7 +792,7 @@ impl Guest {
             body: super::bodies::BodySeq::next(),
             kind,
             conn: j.conn,
-            incarnation: super::io_pool::mint_incarnation(),
+            incarnation: j.sender.incarnation(),
             address: j.address,
             ip_address: j.address.ip().to_string(),
             last_action_tick: 0,

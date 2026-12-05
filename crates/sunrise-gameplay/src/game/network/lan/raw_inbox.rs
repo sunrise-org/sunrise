@@ -74,7 +74,7 @@ impl crate::game::ServerGame<'_> {
             };
             // The hub waits in `server.lan` so a refused entry keeps it.
             self.server.lan = Some(host);
-            let scoped = self.run_in_level_exact(lp, id, |g, lp| {
+            let scoped = self.run_in_level(lp, id, |g, lp| {
                 let mut hub = g.server.lan.take();
                 let other_spawn = g.world_spawn_position();
                 let ran = g.with_lan_states(lp, |g, lp, other| {

@@ -582,7 +582,7 @@ impl crate::game::ServerGame<'_> {
             .pending_joins
             .remove(&conn)
             .ok_or("The join has no continuation")?;
-        let stepped = self.in_level_key_exact(lp, key, |g, lp| -> Result<SpawnTask, String> {
+        let stepped = self.in_level_key(lp, key, |g, lp| -> Result<SpawnTask, String> {
             let ticket = &mut continuation.ticket;
             let missed = |miss: PartsMiss| format!("{} is not open: {miss:?}", key.dim.id());
             Ok(match task {

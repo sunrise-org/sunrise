@@ -6,8 +6,8 @@ use sunrise_core::nbt::{Compound, Tag};
 use sunrise_level::chunk::{Chunk, ChunkExtras};
 use sunrise_mod_runtime::attachments::Attachments;
 
-fn fixture_world_dir(game: &crate::game::ServerGame<'_>) -> Option<std::path::PathBuf> {
-    game.server.session.root().ok()?.mod_world_dir().ok()
+fn fixture_world_dir(game: &crate::game::ServerGame<'_>) -> std::path::PathBuf {
+    game.server.session.fixture_root_path()
 }
 
 fn saved() -> Attachments {
