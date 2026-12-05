@@ -228,7 +228,7 @@ fn credits_respawn_is_not_subject_to_the_end_travel_veto() {
                     None,
                 ));
             });
-            game.tick_lan_packets(lp);
+            game.tick_lan_ingress(lp);
             let host = game.server.lan.as_ref().unwrap();
             let player = &host.hub.guests[0];
             assert!(

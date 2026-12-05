@@ -125,56 +125,37 @@ impl ArmorStandAssets {
                 else {
                     continue;
                 };
-                let Ok(v) = root
-                    .read(&path)
-                    .map(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes))
-                else {
+                let id = format!("{namespace}:{name}");
+                let Ok(bytes) = root.read(&path) else {
                     continue;
                 };
-                let Ok(v) = v else { continue };
-                let id = format!("{namespace}:{name}");
-                let mut kinds = HashMap::new();
-                for kind in [
-                    "humanoid",
-                    "humanoid_leggings",
-                    "humanoid_baby",
-                    "wings",
-                    "horse_body",
-                    "nautilus_body",
-                ] {
-                    // Every layer of the kind: leather's overlay is layer 1.
-                    let layers: Vec<super::equipment_piece::EquipmentAssetLayer> = v["layers"]
-                        [kind]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(|layer| {
-                            let tex = layer["texture"].as_str().unwrap_or(&id);
-                            let (tex_namespace, tex) =
-                                tex.split_once(':').unwrap_or(("minecraft", tex));
-                            let sprite = match tex_namespace {
-                                "minecraft" => format!("entity/equipment/{kind}/{tex}"),
-                                other => format!("{other}:entity/equipment/{kind}/{tex}"),
-                            };
-                            let undyed = layer["dyeable"]["color_when_undyed"]
-                                .as_i64()
-                                .map(|c| c as u32 & 0xFF_FFFF);
-                            super::equipment_piece::EquipmentAssetLayer {
-                                texture: sprite,
-                                dyeable: layer
-                                    .get("dyeable")
-                                    .is_some_and(serde_json::Value::is_object),
-                                color_when_undyed: undyed,
-                                use_player_texture: layer["use_player_texture"]
-                                    .as_bool()
-                                    .unwrap_or(false),
-                            }
-                        })
-                        .collect();
-                    if !layers.is_empty() {
-                        kinds.insert(kind.to_owned(), layers);
+                let v = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+                    Ok(v) => v,
+                    Err(error) => {
+                        log::warn!("equipment asset {id} is not JSON: {error}");
+                        continue;
                     }
-                }
+                };
+                let decoded = match sunrise_client_render::equipment_layer::decode(&v) {
+                    Ok(decoded) => decoded,
+                    Err(error) => {
+                        log::warn!("equipment asset {id} refused: {error}");
+                        continue;
+                    }
+                };
+                let kinds = decoded
+                    .layers
+                    .iter()
+                    .map(|(kind, layers)| {
+                        (
+                            kind.name().to_owned(),
+                            layers
+                                .iter()
+                                .map(super::equipment_piece::EquipmentAssetLayer::from)
+                                .collect(),
+                        )
+                    })
+                    .collect();
                 trim_overrides.insert(id.clone(), TrimOverride::list(&v));
                 equipment.insert(id, kinds);
             }

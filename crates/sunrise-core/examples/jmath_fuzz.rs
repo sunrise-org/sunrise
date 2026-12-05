@@ -4,8 +4,8 @@
 //!
 //!     jmath_fuzz FUNCTION SEED COUNT FILE
 //!
-//! Prints one JSON line per variant: mismatches, the largest distance in ulps, and up to 8 sample inputs with
-//! both results. NaN results compare equal whatever their payload.
+//! Prints one JSON line per variant: whether this platform requires it to match, mismatches, the largest
+//! distance in ulps, and up to 8 sample inputs with both results. NaN results compare equal whatever their payload.
 use std::{env, fs};
 use sunrise_core::jmath;
 
@@ -190,6 +190,18 @@ fn variants(f: &str) -> Vec<Variant> {
     }
 }
 
+/// Whether `variant` must match the JVM on this platform contract; every other variant is diagnostic.
+fn required(f: &str, variant: &str) -> bool {
+    let fdlibm_pow = jmath::PLATFORM == jmath::Platform::Aarch64;
+    match (f, variant) {
+        ("pow", "jmath") | ("strict_pow", "fdlibm") => true,
+        ("pow", "fdlibm") | ("strict_pow", "jmath") => fdlibm_pow,
+        ("pow" | "strict_pow", _) => false,
+        (_, "jmath" | "table") => true,
+        _ => false,
+    }
+}
+
 /// Distance in ulps between two finite doubles of the same sign; u64::MAX otherwise.
 fn ulps(a: f64, b: f64) -> u64 {
     if !a.is_finite() || !b.is_finite() || a.is_sign_negative() != b.is_sign_negative() {
@@ -242,7 +254,8 @@ fn main() {
     }
     for (v, (name, _)) in variants.iter().enumerate() {
         println!(
-            "{{\"function\":\"{f}\",\"variant\":\"{name}\",\"seed\":{seed},\"count\":{count},\"mismatches\":{},\"by_class\":{:?},\"worst_ulps\":{},\"samples\":[{}]}}",
+            "{{\"function\":\"{f}\",\"variant\":\"{name}\",\"required\":{},\"seed\":{seed},\"count\":{count},\"mismatches\":{},\"by_class\":{:?},\"worst_ulps\":{},\"samples\":[{}]}}",
+            required(f, name),
             mismatches[v],
             by_class[v],
             if worst[v] == u64::MAX {

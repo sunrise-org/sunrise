@@ -238,7 +238,7 @@ fn guest_walks(
             None,
         ));
     });
-    game.tick_lan_packets(lp);
+    game.tick_lan_ingress(lp);
 }
 
 /// The driver's client moves its vehicle `by` blocks east: one
@@ -260,7 +260,7 @@ fn driver_moves_vehicle(
             None,
         ));
     });
-    game.tick_lan_packets(lp);
+    game.tick_lan_ingress(lp);
 }
 
 /// Whether the guest's client was sent a correction: the teleport the client

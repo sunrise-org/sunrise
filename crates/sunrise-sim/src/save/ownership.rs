@@ -392,6 +392,14 @@ impl OwnershipState {
         }
     }
 
+    pub fn release_fence(&mut self, file: &SaveFile, id: CommitId) {
+        if let Some(entry) = self.files.get_mut(file)
+            && entry.fence == (FileFenceState::Held { commit: id })
+        {
+            entry.fence = FileFenceState::Free;
+        }
+    }
+
     /// Registers the intent before its log append is attempted, so a failed append stays fenced.
     pub fn submit_intent(&mut self, intent: PublishIntent) -> Result<(), IntentRefusal> {
         let file = &intent.target.file;
@@ -835,6 +843,10 @@ impl OwnershipAuthority {
 
     pub fn acquire_fence(&mut self, file: &SaveFile, id: CommitId) -> Result<(), FenceRefusal> {
         self.publications.acquire_fence(file, id)
+    }
+
+    pub fn release_fence(&mut self, file: &SaveFile, id: CommitId) {
+        self.publications.release_fence(file, id);
     }
 
     pub fn mark_uncertain(&mut self, id: CommitId) -> bool {

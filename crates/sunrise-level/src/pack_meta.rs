@@ -203,11 +203,12 @@ fn decode_style(o: &serde_json::Map<String, serde_json::Value>) -> Decoded<Style
     if o.get("insertion").is_some_and(|v| !v.is_string()) {
         return Err("`insertion` is not a string".into());
     }
-    for key in ["click_event", "hover_event"] {
-        if o.get(key).is_some_and(|v| !v.is_object()) {
-            return Err(format!("`{key}` is not an object"));
-        }
-    }
+    let event_fields = ["click_event", "hover_event"]
+        .into_iter()
+        .filter_map(|key| Some((key, o.get(key)?)));
+    let events = sunrise_core::json_nbt::json_fields_to_compound(event_fields, 0)
+        .map_err(|error| error.to_string())?;
+    sunrise_command::component::validate_style_events(&events)?;
     Ok(Style {
         color,
         bold: flag("bold")?,
@@ -1419,6 +1420,20 @@ impl SelectionModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_description_event_needs_its_action_and_payload() {
+        let refused = |event: serde_json::Value| {
+            let meta =
+                serde_json::json!({"pack": {"description": {"text": "x", "hover_event": event}}});
+            pack_description(&meta).is_none()
+        };
+        assert!(refused(serde_json::json!({})));
+        assert!(refused(serde_json::json!({"action": "show_text"})));
+        assert!(!refused(
+            serde_json::json!({"action": "show_text", "value": "tip"})
+        ));
+    }
 
     /// `FolderRepositorySource.discoverPacks` + `PackDetector.detectPackResources`:
     /// an entry that is a link, or holds one, is not a pack the game lists.

@@ -1103,7 +1103,7 @@ mod tests {
                     let deadline = Instant::now() + WAIT;
                     loop {
                         game.server.level_pass = Default::default();
-                        game.tick_lan_packets(lp);
+                        game.tick_lan_ingress(lp);
                         if let Some(key) = game
                             .server
                             .lan

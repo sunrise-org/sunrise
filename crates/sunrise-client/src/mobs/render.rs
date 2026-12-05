@@ -12,9 +12,6 @@ use crate::mesher::Vertex;
 use crate::mobs_render::{ClientMobData, ClientMobModels, ClientMobRender, ClientMobVisuals};
 use std::borrow::Cow;
 use std::f32::consts::PI;
-use sunrise_client_render::equipment_layer::{
-    LayerType, SADDLE_ASSET, VanillaSprite, WOLF_ARMOR_ASSET,
-};
 use sunrise_core::geometry::trig::Mth;
 
 mod frame_model;
@@ -318,22 +315,18 @@ pub fn jeb_wool_rgb(age: f32) -> u32 {
     mix(16) | mix(8) | mix(0)
 }
 pub use super::villager::VILLAGER_TYPES;
-/// The saddle equipment layer type of a species.
-fn saddle_layer_type(s: Species) -> LayerType {
-    match s {
-        Species::Donkey => LayerType::DonkeySaddle,
-        Species::Mule => LayerType::MuleSaddle,
-        Species::SkeletonHorse => LayerType::SkeletonHorseSaddle,
-        Species::ZombieHorse => LayerType::ZombieHorseSaddle,
-        Species::Camel => LayerType::CamelSaddle,
-        Species::CamelHusk => LayerType::CamelHuskSaddle,
-        _ => LayerType::HorseSaddle,
-    }
-}
-
-/// The saddle asset's texture on a layer type.
-fn saddle_sprite(layer: LayerType) -> Cow<'static, str> {
-    interned(format_args!("{}", VanillaSprite(layer, SADDLE_ASSET)))
+/// `WolfArmorLayer.maybeRenderCracks`: the crack texture of the worn wolf armour's damage (`Crackiness.WOLF_ARMOR`).
+pub fn wolf_armor_cracks(armor: &crate::items::ItemStack) -> Option<&'static str> {
+    let left = (super::WOLF_ARMOR_DURABILITY - armor.damage as i32) as f32
+        / super::WOLF_ARMOR_DURABILITY as f32;
+    [
+        (0.32, "entity/wolf/wolf_armor_crackiness_high"),
+        (0.69, "entity/wolf/wolf_armor_crackiness_medium"),
+        (0.95, "entity/wolf/wolf_armor_crackiness_low"),
+    ]
+    .into_iter()
+    .find(|(threshold, _)| left < *threshold)
+    .map(|(_, texture)| texture)
 }
 
 fn baby_or<'a>(
@@ -803,40 +796,13 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
         })
     }
     match m.species() {
-        // WolfArmorLayer, then WolfCollarLayer.
+        // WolfCollarLayer; the armour and its cracks are equipment layers.
         S::Wolf if m.extra.tame => {
             let (model, texture) = if m.is_baby() {
                 ("wolf_baby#main", "entity/wolf/wolf_collar_baby")
             } else {
                 ("wolf#main", "entity/wolf/wolf_collar")
             };
-            // The armor, then the cracks of its damage (`Crackiness.WOLF_ARMOR`).
-            if !m.is_baby() && m.extra.body_id() == Some("minecraft:wolf_armor") {
-                let left = (super::WOLF_ARMOR_DURABILITY - m.extra.body_damage()) as f32
-                    / super::WOLF_ARMOR_DURABILITY as f32;
-                push(
-                    &mut v,
-                    "wolf_armor#main",
-                    interned(format_args!(
-                        "{}",
-                        VanillaSprite(LayerType::WolfBody, WOLF_ARMOR_ASSET)
-                    )),
-                    white,
-                    false,
-                );
-                let crack = [(0.32, "high"), (0.69, "medium"), (0.95, "low")]
-                    .iter()
-                    .find(|(t, _)| left < *t);
-                if let Some((_, level)) = crack {
-                    push(
-                        &mut v,
-                        "wolf_armor#main",
-                        interned(format_args!("entity/wolf/wolf_armor_crackiness_{level}")),
-                        white,
-                        false,
-                    );
-                }
-            }
             push(
                 &mut v,
                 model,
@@ -908,7 +874,7 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
                 push(&mut v, model, texture, white, false);
             }
         }
-        // HorseMarkingLayer and the saddle; the body armour is an equipment layer.
+        // HorseMarkingLayer; the body armour and saddle are equipment layers.
         s if super::equine::is_equine(s) => {
             let name = super::equine::model_name(s);
             let body = if m.is_baby() {
@@ -919,31 +885,7 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
             if let Some(tex) = super::equine::markings(m) {
                 push(&mut v, body, tex, white, false);
             }
-            if m.extra.saddled() && !m.is_baby() {
-                push(
-                    &mut v,
-                    interned(format_args!("{name}#saddle")),
-                    saddle_sprite(saddle_layer_type(s)),
-                    white,
-                    false,
-                );
-            }
         }
-        // SimpleEquipmentLayer: pig and strider saddles.
-        S::Pig if m.extra.saddled() && !m.is_baby() => push(
-            &mut v,
-            "pig#saddle",
-            saddle_sprite(LayerType::PigSaddle),
-            white,
-            false,
-        ),
-        S::Strider if m.extra.saddled() && !m.is_baby() => push(
-            &mut v,
-            "strider#saddle",
-            saddle_sprite(LayerType::StriderSaddle),
-            white,
-            false,
-        ),
         // CatCollarLayer.
         S::Cat if m.extra.tame => {
             let (model, texture) = if m.is_baby() {
@@ -963,18 +905,6 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
         S::IronGolem => {
             if let Some(texture) = super::golem::crackiness(m) {
                 push(&mut v, "iron_golem#main", texture, white, false);
-            }
-        }
-        // NautilusRenderer: the saddle SimpleEquipmentLayer; the armour is an equipment layer.
-        S::Nautilus | S::ZombieNautilus if !m.is_baby() => {
-            if m.extra.saddled() {
-                push(
-                    &mut v,
-                    "nautilus#saddle",
-                    saddle_sprite(LayerType::NautilusSaddle),
-                    white,
-                    false,
-                );
             }
         }
         // SulfurCubeInnerLayer.

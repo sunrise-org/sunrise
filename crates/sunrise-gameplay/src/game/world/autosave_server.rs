@@ -113,9 +113,12 @@ impl crate::game::ServerGame<'_> {
                 let _ = self.finish_player_autosaves(lp, true);
                 let items = self.common.res.items();
                 let level = &mut self.common.level;
-                match super::world_session::in_root(self.server.session.0.root(), |world| {
-                    level.write_player(world, items)
-                }) {
+                let written = match self.server.session.0.root() {
+                    Ok(root) => sunrise_sim::lan::playerdata::write_owner(root, level, items)
+                        .map_err(|error| error.to_string()),
+                    Err(closed) => Err(closed.to_string()),
+                };
+                match written {
                     Ok(()) => {
                         owner_saved = true;
                         self.save_stats(lp);

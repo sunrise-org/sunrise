@@ -1,6 +1,6 @@
 //! The row maps one registry generation binds: ids to rows, and entity type keys to rows.
 use mod_vocab::EntityTypeKey;
-use std::collections::HashMap;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::identifier::Identifier;
 use sunrise_world::rows::{EntityTypeRow, RowRegistry};
 
@@ -41,7 +41,8 @@ impl RowBits {
 /// The ids of one registry generation and the row each one holds there.
 #[derive(Clone, Debug, Default)]
 pub struct RowMap {
-    by_id: HashMap<Box<str>, u32>,
+    // LOOKUP
+    by_id: FxHashMap<Box<str>, u32>,
 }
 
 impl RowMap {
@@ -70,13 +71,14 @@ impl RowMap {
 #[derive(Clone, Debug, Default)]
 pub struct RegistryRowMaps {
     maps: [RowMap; 4],
-    entity_keys: HashMap<EntityTypeKey, EntityTypeRow>,
+    // LOOKUP
+    entity_keys: FxHashMap<EntityTypeKey, EntityTypeRow>,
 }
 
 impl RegistryRowMaps {
     pub(super) fn new(
         maps: [RowMap; 4],
-        entity_keys: HashMap<EntityTypeKey, EntityTypeRow>,
+        entity_keys: FxHashMap<EntityTypeKey, EntityTypeRow>,
     ) -> Self {
         Self { maps, entity_keys }
     }

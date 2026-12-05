@@ -1045,6 +1045,8 @@ impl crate::game::ServerGame<'_> {
         // Check again after `StationData::from_sources` (`Trades::load`) and other late
         // condition readers, before live state (`resolve_enchantment_registry`) changes.
         conditions.check_errors()?;
+        // Bound and checked like vanilla's `DamageSources` before any live state changes.
+        let tag_generation = Arc::new(bind_tag_generation(&items, &health.damage, table)?);
         // The API's key order is live state as well: do not change it for a
         // candidate refused by the condition readers.
         api_values::resolve_enchantment_registry(&items)?;
@@ -1100,6 +1102,7 @@ impl crate::game::ServerGame<'_> {
                 gameplay,
                 test_environments,
                 test_instances,
+                tag_generation,
             }),
             advancements,
             health,
@@ -1155,6 +1158,96 @@ impl crate::game::ServerGame<'_> {
 use sunrise_gameplay_common::game::native_data_bound::NativeDataBoundGameExt1 as _;
 
 use sunrise_gameplay_common::game::primary_items::PrimaryItemsGameExt1 as _;
+
+/// This load's tag generation, rows in each registry's synced order, refused when a built-in damage type has no row.
+fn bind_tag_generation(
+    items: &Items,
+    damage: &sunrise_world::damage_source::Catalog,
+    blocks: &sunrise_world::level::StateTable,
+) -> Result<sunrise_game_data::tags::TagGeneration> {
+    use sunrise_game_data::tags::{TagGeneration, TagSources};
+    use sunrise_world::rows::RowRegistry;
+    let damage_ids: Vec<&str> = damage.entries().map(|(_, d)| d.name.as_str()).collect();
+    let item_ids: Vec<&str> = items.registry_order.iter().map(|id| &**id).collect();
+    let block_ids: Vec<&str> = (0..blocks.block_count())
+        .map(|block| {
+            &*blocks
+                .info(sunrise_world::level::BlockId(block as u16))
+                .name
+        })
+        .collect();
+    let sources = TagSources {
+        entity_type: items.entity_type_tags.registry_source(),
+        damage_type: registry_source(
+            &damage_ids,
+            damage
+                .tags()
+                .map(|tag| (tag, damage.tag_members(tag).collect())),
+        )?,
+        block: registry_source(&block_ids, sets(&items.block_tags))?,
+        item: registry_source(&item_ids, sets(&items.item_tags))?,
+        entity_keys: TagSources::registered_entity_keys(),
+    };
+    let entity_ids = sources.entity_keys.iter().map(|(_, id)| id.as_str());
+    let rows = ordered(RowRegistry::ENTITY_TYPE, entity_ids)
+        .chain(ordered(
+            RowRegistry::DAMAGE_TYPE,
+            damage_ids.iter().copied(),
+        ))
+        .chain(ordered(RowRegistry::BLOCK, block_ids.iter().copied()))
+        .chain(ordered(RowRegistry::ITEM, item_ids.iter().copied()));
+    let generation = TagGeneration::bind_with_rows(rows, &sources);
+    sunrise_sim::mobs::DamageKind::require_rows(&generation).map_err(|error| error.to_string())?;
+    Ok(generation)
+}
+
+/// Each tag's members, as `registry_source` reads them.
+fn sets<'a, M: IntoIterator<Item = &'a String>>(
+    tags: impl IntoIterator<Item = (&'a String, M)>,
+) -> Vec<(&'a str, Vec<&'a str>)> {
+    // ORDER-FREE: `TagGeneration::bind` finds each tag by name.
+    tags.into_iter()
+        .map(|(tag, members)| {
+            (
+                tag.as_str(),
+                members.into_iter().map(String::as_str).collect(),
+            )
+        })
+        .collect()
+}
+
+/// Each id's row is its position in `ids`.
+fn ordered<'a>(
+    registry: sunrise_world::rows::RowRegistry,
+    ids: impl IntoIterator<Item = &'a str>,
+) -> impl Iterator<Item = (sunrise_world::rows::RowRegistry, &'a str, u32)> {
+    ids.into_iter()
+        .enumerate()
+        .map(move |(row, id)| (registry, id, row as u32))
+}
+
+/// One registry as `TagGeneration::bind` reads it; an id that does not parse refuses the load.
+fn registry_source<'a>(
+    ids: &[&'a str],
+    tags: impl IntoIterator<Item = (&'a str, Vec<&'a str>)>,
+) -> std::result::Result<sunrise_game_data::tags::RegistrySource, String> {
+    use sunrise_core::identifier::Identifier;
+    let parse =
+        |id: &str| Identifier::parse(id).map_err(|error| format!("tag generation: {id}: {error}"));
+    let parse_all = |ids: &[&str]| {
+        ids.iter()
+            .map(|id| parse(id))
+            .collect::<std::result::Result<Vec<_>, _>>()
+    };
+    let tags = tags
+        .into_iter()
+        .map(|(tag, members)| Ok((parse(tag)?, parse_all(&members)?)))
+        .collect::<std::result::Result<_, String>>()?;
+    Ok(sunrise_game_data::tags::RegistrySource {
+        ids: parse_all(ids)?,
+        tags,
+    })
+}
 
 /// The trial spawner configs and the sulfur cube archetypes of `registries`, published as the
 /// world's tables (each replaces the last); the archetypes take their items from `item_tags`.

@@ -671,36 +671,45 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn place_cloned_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mut removed: RemovedPlayer,
+        removed: &mut Option<RemovedPlayer>,
     ) {
-        self.place_removed_player(lp, &mut removed, true);
+        self.place_removed_player(lp, removed, true);
     }
 
-    /// The unwind fallback: the same placement without any mod callback, at the level `key` names.
+    /// The recovery placement without any mod callback at the level `key` names; an operand it cannot place is quarantined, never dropped.
     pub(in crate::game) fn place_retained_raw(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mut removed: RemovedPlayer,
+        removed: RemovedPlayer,
         key: sunrise_gameplay_common::game::transactions::LevelKey,
     ) {
         let conn = removed.conn;
-        match self.in_level_key(lp, key, |g, lp| {
-            g.place_removed_player(lp, &mut removed, false)
+        let mut slot = Some(removed);
+        if let Err(refused) = self.in_level_key(lp, key, |g, lp| {
+            g.place_removed_player(lp, &mut slot, false)
         }) {
-            Ok(()) => {}
-            Err(refused) => log::error!(
+            log::error!(
                 "the removed player of connection {conn} could not be placed in {}: {refused:?}",
                 key.dim.id()
-            ),
+            );
+        }
+        if let Some(kept) = slot {
+            self.server
+                .orphaned
+                .keep_loan(key, "removed_player", Box::new(kept));
         }
     }
 
+    /// Restores and places the removed player; the operand stays in `slot` until the placement commits.
     fn place_removed_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        removed: &mut RemovedPlayer,
+        slot: &mut Option<RemovedPlayer>,
         hooks: bool,
     ) {
+        let Some(removed) = slot.as_mut() else {
+            return;
+        };
         let (conn, to, was_death, copy, missing) = (
             removed.conn,
             removed.to,
@@ -736,6 +745,7 @@ impl crate::game::ServerGame<'_> {
             lp,
             removed,
             to.dim,
+            hooks,
             |g, player, body, progress, mode| {
                 let previous = body.body.take();
                 body.body.set_impulse_grace(None);
@@ -845,6 +855,17 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
+        let Some(committed) = slot.take() else {
+            return;
+        };
+        if let Some(kept) = committed.attachments {
+            // Only the raw placement leaves them: copying runs mod codecs.
+            self.server.orphaned.keep_loan(
+                sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
+                "retained_attachments",
+                Box::new(kept),
+            );
+        }
         let clock_rate = self.network_clock_rate();
         let world_spawn = self.world_spawn_position();
         let ctx = TickCtx {

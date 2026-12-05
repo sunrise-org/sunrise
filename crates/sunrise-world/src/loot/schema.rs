@@ -2755,7 +2755,7 @@ pub enum ConditionBody {
         entity: EntityTarget,
     },
     MatchBlock {
-        predicate: Value,
+        predicate: BlockPredicate,
     },
     MatchTool {
         predicate: Option<Value>,
@@ -3723,7 +3723,7 @@ impl Binder<'_> {
                 entity: self.b_enum::<EntityTarget>(req(obj, "entity", p)?, &at(p, "entity"))?,
             },
             LootConditionKind::MatchBlock => ConditionBody::MatchBlock {
-                predicate: self.b_block_predicate(obj)?,
+                predicate: self.b_block_predicate(obj, p)?,
             },
             LootConditionKind::MatchTool => ConditionBody::MatchTool {
                 predicate: match opt(obj, "predicate") {

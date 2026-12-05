@@ -986,7 +986,7 @@ pub(crate) mod credits_respawn_tests {
         });
         let key = host.hub.guests[0].player;
         game.server.players.get_mut(key).unwrap().server.data.won_game = true;
-        game.tick_lan_packets(lp);
+        game.tick_lan_ingress(lp);
         let host = game.server.lan.as_mut().unwrap();
         host.hub.sync_guest_after_tick(lp.lv.hub_level(), 2, &mut game.server.players);
         let delivered: Vec<_> = received_packets(&rx).collect();

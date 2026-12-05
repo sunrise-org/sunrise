@@ -177,8 +177,7 @@ fn game_tick(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    game.server.level_pass.packets_drained = false;
-    game.tick_lan_packets(lp);
+    game.tick_lan_ingress(lp);
 }
 
 /// The accepted look of guest 13, its inbox length, and whether a correction waits for it.

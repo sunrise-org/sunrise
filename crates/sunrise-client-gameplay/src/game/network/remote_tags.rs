@@ -1,7 +1,7 @@
 //! The server's tags on this client (`ClientPacketListener.handleUpdateTags`, and configuration's
 //! `RegistryDataCollector`): install gameplay tags, then notify native mods.
 use crate::game::ClientGame;
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 use sunrise_core::identifier::Identifier;
 use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
 use sunrise_items::items::{Items, TagRegistry};
@@ -10,7 +10,7 @@ use sunrise_protocol::{
     packets::configuration::UpdateTags,
     registry::{Builtin, Dynamic, SyncedNames},
 };
-use sunrise_world::rows::{RegistryRows, RowRegistry};
+use sunrise_world::rows::RowRegistry;
 
 /// The registries whose tags the tag helpers read.
 pub(in crate::game) const READ_REGISTRIES: [(&str, TagRegistry); 9] = [
@@ -35,19 +35,6 @@ const GENERATION_REGISTRIES: [(RowRegistry, &str); 4] = [
     (RowRegistry::ITEM, "minecraft:item"),
 ];
 
-/// Rows of the synced registries: a row is the entry's network id.
-struct SyncedRows(HashMap<(RowRegistry, Box<str>), u32>);
-
-impl RegistryRows for SyncedRows {
-    fn row(&self, registry: RowRegistry, id: &Identifier) -> Option<u32> {
-        self.0.get(&(registry, Box::from(id.as_str()))).copied()
-    }
-
-    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
-        false
-    }
-}
-
 /// A registry's entry names by network id: the built-in table, else the one the server synced.
 fn synced_names<'a>(builtin: &'a Builtin, dynamic: &'a Dynamic, key: &str) -> Vec<&'a str> {
     match builtin.get(key) {
@@ -61,18 +48,20 @@ fn synced_names<'a>(builtin: &'a Builtin, dynamic: &'a Dynamic, key: &str) -> Ve
     }
 }
 
-/// Binds a new tag generation from the received registries and their tags.
+/// Binds a new tag generation from the received registries and their tags: a row is the entry's network id.
 pub(in crate::game) fn bind_synced_tag_generation(
     builtin: &Builtin,
     dynamic: &Dynamic,
 ) -> TagGeneration {
-    let mut rows = HashMap::new();
-    let mut sources = TagSources::default();
+    let mut rows = Vec::new();
+    let mut sources = TagSources {
+        entity_keys: TagSources::registered_entity_keys(),
+        ..TagSources::default()
+    };
     for (registry, key) in GENERATION_REGISTRIES {
         let names = synced_names(builtin, dynamic, key);
-        for (row, name) in names.iter().enumerate() {
-            rows.insert((registry, Box::from(*name)), row as u32);
-        }
+        let synced = names.iter().enumerate();
+        rows.extend(synced.map(|(row, name)| (registry, *name, row as u32)));
         let id_at = |id: i32| {
             let name = names.get(usize::try_from(id).ok()?)?;
             Identifier::parse(name).ok()
@@ -99,7 +88,7 @@ pub(in crate::game) fn bind_synced_tag_generation(
             _ => sources.item = source,
         }
     }
-    TagGeneration::bind(&SyncedRows(rows), &sources)
+    TagGeneration::bind_with_rows(rows, &sources)
 }
 
 impl ClientGame<'_> {
@@ -232,6 +221,7 @@ impl ClientGame<'_> {
     /// Make the server's tags what native mods read, then tell them. Snapshot client
     /// enchant answers only after the tags, rebound parts and tag listeners are published.
     pub fn install_remote_tags(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.publish_remote_tag_generation();
         if mod_api::__private::mods().is_empty() {
             self.resolve_enchant_particles(lp);
             return;
@@ -278,18 +268,6 @@ impl ClientGame<'_> {
                     .collect(),
             );
         }
-        let generation = bind_synced_tag_generation(&r.builtin, &r.registries);
-        log::debug!(
-            "Sunrise: bound a tag generation over {} entity types and {} damage types",
-            generation
-                .rows()
-                .map(RowRegistry::ENTITY_TYPE)
-                .map_or(0, |rows| rows.len()),
-            generation
-                .rows()
-                .map(RowRegistry::DAMAGE_TYPE)
-                .map_or(0, |rows| rows.len()),
-        );
         super::class_tags::install(&mut items, self.common.res.facts());
         // Rebuild scoped parts against the received tags before refreshing state-only facts.
         let mut part_items = self.items().clone();
@@ -317,6 +295,21 @@ impl ClientGame<'_> {
         );
         self.resolve_primary_items(lp);
         self.resolve_enchant_particles(lp);
+    }
+
+    /// Binds the synced registries' generation and publishes it on `Remote`, with or without native mods.
+    fn publish_remote_tag_generation(&mut self) {
+        let Some(r) = self.client.remote.as_mut() else {
+            return;
+        };
+        let generation = bind_synced_tag_generation(&r.builtin, &r.registries);
+        r.tag_generation = match sunrise_sim::mobs::DamageKind::require_rows(&generation) {
+            Ok(()) => Some(Arc::new(generation)),
+            Err(error) => {
+                log::error!("Sunrise: synced tag generation refused: {error}");
+                None
+            }
+        };
     }
 
     /// Recompile tag-based face rules and connected-texture neighbour entries against the synced

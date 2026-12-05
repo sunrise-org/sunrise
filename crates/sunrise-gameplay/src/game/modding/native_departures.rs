@@ -37,6 +37,11 @@ impl Drop for DrainGuard {
     }
 }
 
+/// A leave hook is running on this thread: a close started from it is refused before any step runs.
+pub(in crate::game) fn departures_draining() -> bool {
+    DrainGuard::active()
+}
+
 fn kind_name(
     record: sunrise_gameplay_common::game::departures::LiveRecord,
 ) -> Option<mod_api::RegistryName> {
@@ -82,7 +87,7 @@ impl ServerGame<'_> {
         DrainReport::Drained(told)
     }
 
-    /// Stop and faulted-close only: each hook in its own `catch_unwind`; always ends with an empty ledger.
+    /// Stop and faulted-close only: resumes the suffix a cut drain left, each hook in its own `catch_unwind`; always ends with an empty ledger.
     pub(in crate::game) fn drain_departures_contained(
         &mut self,
         lp: &mut ServerTurn,
@@ -90,6 +95,10 @@ impl ServerGame<'_> {
     ) -> DrainReport {
         if lp.common.lv.instance_id() != key.instance {
             return DrainReport::Deferred;
+        }
+        if lp.common.lv.persist.departures.owes_nothing() {
+            lp.common.lv.persist.departures.end_drain();
+            return DrainReport::Empty;
         }
         let _guard = DrainGuard::enter();
         lp.common.lv.persist.departures.begin_drain();
@@ -121,10 +130,6 @@ impl ServerGame<'_> {
             told += u32::from(outcome.is_ok());
         }
         lp.common.lv.persist.departures.end_drain();
-        if told == 0 {
-            DrainReport::Empty
-        } else {
-            DrainReport::Drained(told)
-        }
+        DrainReport::Drained(told)
     }
 }

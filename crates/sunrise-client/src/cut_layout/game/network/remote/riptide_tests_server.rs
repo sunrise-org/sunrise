@@ -37,7 +37,7 @@ pub(crate) fn client_tick_to_server(
     })
     .unwrap();
     server.server.level_pass = Default::default();
-    server.tick_lan_packets(slp);
+    server.tick_lan_ingress(slp);
     let hub = &mut server.server.lan.as_mut().unwrap().hub;
     hub.end_tick();
     hub.guest(OWNER).unwrap().sender.flush();

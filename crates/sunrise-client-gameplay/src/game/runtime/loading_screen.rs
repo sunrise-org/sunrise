@@ -273,8 +273,13 @@ impl Loading {
         let additional = self.options.as_ref().map_or_else(Vec::new, |options| {
             sunrise_gameplay_common::game::pack_discovery::data_packs(&options.mods)
         });
-        self.menu
-            .set_root(root, &self.settings, additional.into(), &gui.splashes);
+        self.menu.set_root(
+            root,
+            source,
+            &self.settings,
+            additional.into(),
+            &gui.splashes,
+        );
         self.gui = Some(gui);
         self.title_drawn = false;
         sunrise_client::ui_theme::reset_atlas();
@@ -421,13 +426,8 @@ impl Loading {
         } else {
             Audio::with_device(&loaded.pack.source, &self.settings.sound_device)
         };
-        // The menu read its language from the prepared root alone (`set_root`) and
-        // `load_resources` skips it on this path: read it again with the mods' layers, in the
-        // language picked in the menu.
-        sunrise_game_data::lang::set(sunrise_game_data::lang::Language::load(
-            &[&loaded.pack.source],
-            &sunrise_game_data::lang::code(),
-        ));
+        // `load_resources` skips the language on this path: publish the menu's pick again with the mods' layers.
+        self.menu.publish_language_from(&loaded.pack.source);
         let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
         // The game borrows its shared resources for the process's lifetime,
         // like the single copy an integrated server would share.

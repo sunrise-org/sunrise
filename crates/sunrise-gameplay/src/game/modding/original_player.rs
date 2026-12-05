@@ -200,12 +200,13 @@ impl crate::game::ServerGame<'_> {
     /// attachments into a fresh replacement map unconditionally, retains the old player
     /// when `player_clone` is listened, assigns the replacement's destination dimension
     /// without placing it, reinitializes the replacement `ServerPlayer`, and dispatches
-    /// `player_clone` with both holders journaled to `host.transaction`.
+    /// `player_clone` with both holders journaled to `host.transaction`; without `hooks` (recovery) no mod code runs.
     pub(in crate::game::server_side) fn restore_cloned_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         removed: &mut crate::game::server_side::respawn_scope::RemovedPlayer,
         destination: Dim,
+        hooks: bool,
         restore_replacement: impl FnOnce(
             &mut sunrise_sim::lan::guest::Guest,
             &mut sunrise_sim::lan::PlayerParts<'_>,
@@ -226,11 +227,15 @@ impl crate::game::ServerGame<'_> {
             self.transactions.is_empty(),
             "respawn must not replace an open journal's player"
         );
-        let _ = self.with_cloning_player(lp, conn, CloneScope::Constructing, |game, lp| {
-            game.reinitialize_server_player(lp, uuid, conn);
-        });
-        let previous = self.place_retained_attachments(lp, removed, key, uuid);
-        let mut original = self.retain_original_player(lp, conn, previous);
+        let mut original = if hooks {
+            let _ = self.with_cloning_player(lp, conn, CloneScope::Constructing, |game, lp| {
+                game.reinitialize_server_player(lp, uuid, conn);
+            });
+            let previous = self.place_retained_attachments(lp, removed, key, uuid);
+            self.retain_original_player(lp, conn, previous)
+        } else {
+            None
+        };
         // NeoForge's clone keeps only the `PlayerPersisted` part of a mod's saved compound.
         self.keep_only_player_persisted(conn);
         if self
@@ -264,7 +269,9 @@ impl crate::game::ServerGame<'_> {
                     std::panic::resume_unwind(panic);
                 }
             }
-            after_clone(game, lp);
+            if hooks {
+                after_clone(game, lp);
+            }
         })
         .is_some()
     }

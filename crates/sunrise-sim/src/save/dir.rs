@@ -249,6 +249,18 @@ impl SaveDir {
             blending_lookup: OnceLock::new(),
         }
     }
+    /// The saves of level `storage`, bound at construction to its world's publication and reader fence.
+    pub fn new_bound(
+        storage: &root::LevelStorage,
+        shape: LevelShape,
+        items: Option<Arc<crate::items::Items>>,
+    ) -> Self {
+        let save = Self::new(storage.dir().to_owned(), shape, items);
+        save.attach_ownership(storage)
+            .expect("a level's own folder binds to its storage");
+        save
+    }
+
     /// Share the world's record diagnostic sink across its levels, before any writes.
     pub fn set_save_reporting(
         &mut self,
@@ -554,7 +566,11 @@ impl SaveDir {
         {
             return Ok(tag.map(|t| (*t).clone()));
         }
-        read_region_record(self.region_storage(kind), x, z)
+        let storage = self.region_storage(kind);
+        if let Some(binding) = self.outstanding.binding() {
+            binding.settle_read(storage, x, z)?;
+        }
+        read_region_record(storage, x, z)
     }
     /// A record brought to the current version (`upgrade_record`); `Err` when that failed.
     fn try_read_record(
@@ -644,9 +660,11 @@ impl SaveDir {
             };
             (*tag).clone()
         } else {
-            let Some(root) =
-                region::read_region_record_readonly(self.region_storage(Folder::Region), x, z)?
-            else {
+            let storage = self.region_storage(Folder::Region);
+            if let Some(binding) = self.outstanding.binding() {
+                binding.settle_read(storage, x, z)?;
+            }
+            let Some(root) = region::read_region_record_readonly(storage, x, z)? else {
                 return Ok(None);
             };
             root
@@ -678,8 +696,11 @@ impl SaveDir {
                 }
             }
         }
-        let mut chunks =
-            region::list_region_chunks_readonly(self.region_storage(Folder::Region), rx, rz)?;
+        let storage = self.region_storage(Folder::Region);
+        if let Some(binding) = self.outstanding.binding() {
+            binding.settle_region(storage, rx, rz)?;
+        }
+        let mut chunks = region::list_region_chunks_readonly(storage, rx, rz)?;
         if !pending_deleted.is_empty() {
             chunks.retain(|pos| !pending_deleted.contains(pos));
         }

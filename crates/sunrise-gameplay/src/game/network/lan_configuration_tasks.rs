@@ -32,17 +32,15 @@ use sunrise_sim::{
         playerdata,
         track::ConnIncarnation,
     },
-    ticket_levels::{PLAYER_SPAWN_RADIUS, SpawnTicketKind},
+    ticket_levels::{PLAYER_SPAWN_RADIUS, SpawnLease, SpawnTicketKind},
 };
 
 pub(in crate::game::server_side) fn start(sync: Arc<SyncData>, net: NetConfig) -> io::Result<Lan> {
     Lan::start_with_spawn_preparation(sync, net)
 }
 
-type HeldTicket = ((i32, i32), SpawnTicketKind);
-
 thread_local! {
-    static UNSETTLED: RefCell<Vec<(LevelKey, HeldTicket)>> = const { RefCell::new(Vec::new()) };
+    static UNSETTLED: RefCell<Vec<(LevelKey, SpawnLease)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Why a hold is settled; `Placed` hands the ticket to the player's own loading ticket.
@@ -65,12 +63,12 @@ pub(in crate::game) enum TicketOutcome {
     Unreachable(PartsMiss),
 }
 
-/// A chunk ticket a prepared join holds in one exact level. Settled exactly once; never dropped unsettled.
+/// A prepared join's own lease on a chunk ticket in one exact level. Settled exactly once; never dropped unsettled.
 #[must_use]
 pub(in crate::game) struct SpawnTicketHold {
     level: LevelKey,
     watch: Weak<LevelLife>,
-    held: Option<HeldTicket>,
+    held: Option<SpawnLease>,
     settled: bool,
 }
 
@@ -89,7 +87,7 @@ impl SpawnTicketHold {
         })
     }
 
-    /// Adds the ticket to the exact level and holds it; an earlier one is left to expire.
+    /// Adds or refreshes the ticket in the exact level under this hold's lease; an earlier row is left to expire.
     pub(in crate::game) fn hold(
         &mut self,
         game: &mut crate::game::ServerGame<'_>,
@@ -102,8 +100,12 @@ impl SpawnTicketHold {
             .levels
             .0
             .physical_parts_mut(lp, LevelAt::Watched(&self.watch))?;
-        parts.server.chunk_ticking.tickets.add_spawn(chunk, kind);
-        self.held = Some((chunk, kind));
+        let lease = parts
+            .server
+            .chunk_ticking
+            .tickets
+            .hold_spawn(self.held, chunk, kind);
+        self.held = Some(lease);
         Ok(())
     }
 
@@ -115,32 +117,36 @@ impl SpawnTicketHold {
         why: TicketSettlement,
     ) -> TicketOutcome {
         self.settled = true;
-        let Some((chunk, kind)) = self.held.take() else {
+        let Some(lease) = self.held.take() else {
             return TicketOutcome::NothingHeld;
         };
-        match why {
-            TicketSettlement::Placed => TicketOutcome::HandedOff,
-            TicketSettlement::RetiredWithLevel => TicketOutcome::RetiredWithLevel,
-            TicketSettlement::Disconnected | TicketSettlement::Retried => {
-                match game
-                    .server
-                    .levels
-                    .0
-                    .physical_parts_mut(lp, LevelAt::Watched(&self.watch))
-                {
-                    Ok(parts) => {
-                        parts.server.chunk_ticking.tickets.remove_spawn(chunk, kind);
-                        TicketOutcome::Released
-                    }
-                    Err(PartsMiss::Retired) => TicketOutcome::RetiredWithLevel,
-                    Err(miss) => {
-                        log::error!(
-                            "spawn ticket {chunk:?} of {:?} cannot be released: {miss:?}",
-                            self.level.dim
-                        );
-                        TicketOutcome::Unreachable(miss)
-                    }
+        if why == TicketSettlement::RetiredWithLevel {
+            return TicketOutcome::RetiredWithLevel;
+        }
+        match game
+            .server
+            .levels
+            .0
+            .physical_parts_mut(lp, LevelAt::Watched(&self.watch))
+        {
+            Ok(parts) => {
+                let tickets = &mut parts.server.chunk_ticking.tickets;
+                if why == TicketSettlement::Placed {
+                    tickets.detach_spawn(lease);
+                    TicketOutcome::HandedOff
+                } else {
+                    tickets.release_spawn(lease);
+                    TicketOutcome::Released
                 }
+            }
+            Err(PartsMiss::Retired) => TicketOutcome::RetiredWithLevel,
+            Err(miss) => {
+                log::error!(
+                    "spawn ticket {:?} of {:?} cannot be settled: {miss:?}",
+                    lease.chunk(),
+                    self.level.dim
+                );
+                TicketOutcome::Unreachable(miss)
             }
         }
     }
@@ -392,7 +398,7 @@ impl crate::game::ServerGame<'_> {
     /// Releases the tickets of holds that were dropped without settling.
     fn release_unsettled_tickets(&mut self, lp: &mut ServerTurn) {
         let pending = UNSETTLED.with(|queue| std::mem::take(&mut *queue.borrow_mut()));
-        for (level, (chunk, kind)) in pending {
+        for (level, lease) in pending {
             let Some(watch) = self.server.levels.0.life(level).map(Rc::downgrade) else {
                 continue;
             };
@@ -402,7 +408,7 @@ impl crate::game::ServerGame<'_> {
                 .0
                 .physical_parts_mut(lp, LevelAt::Watched(&watch))
             {
-                parts.server.chunk_ticking.tickets.remove_spawn(chunk, kind);
+                parts.server.chunk_ticking.tickets.release_spawn(lease);
             }
         }
     }
@@ -448,9 +454,8 @@ impl crate::game::ServerGame<'_> {
             .filter(|o| o.uuid == player)
             .and_then(|o| o.saved.as_deref());
         let root = self.server.session.0.root().map_err(|e| e.to_string())?;
-        let saved = root
-            .with_dir(|dir| playerdata::saved_position(dir, player, owner))
-            .map_err(|e| e.to_string())?;
+        let saved =
+            playerdata::saved_position_checked(&root, player, owner).map_err(|e| e.to_string())?;
         let chosen = saved
             .dimension
             .as_deref()

@@ -1,5 +1,5 @@
-//! Level rows: legacy registration by name, and staged registration bound to one instance (§3.6).
-use super::clock_sync::ClockBinding;
+//! Level rows: validated, staged registration bound to one instance (§3.6), and fixture registration by name.
+use super::clock_sync::{ClockBinding, ClockPublishError};
 use super::levels::{HubLevel, HubLevelId, HubRowState};
 use super::*;
 use crate::chunk::LevelShape;
@@ -13,6 +13,8 @@ pub enum RegistrationError {
     UnknownDimensionType(DimName),
     UnknownClock(Box<str>),
     UnknownShape(DimName),
+    /// No validated clock wire map is live: the negotiated registry lacks the mandatory Overworld clock, or none was resolved.
+    Clocks(ClockPublishError),
 }
 
 /// Why a row's publication step was refused.
@@ -41,7 +43,8 @@ impl Hub {
         Ok((dimension_type, shape))
     }
 
-    /// The row for `key`, made on first sight; a known key gets its shape and dimension type refreshed from `config.levels`.
+    /// Fixture registration: the row for `key`, live at once with no clock validation; a known key gets its shape and dimension type refreshed.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn register_level(&mut self, key: sunrise_core::level_key::LevelKey) -> HubLevelId {
         let (dimension_type, shape) = self.level_facts(key).unwrap_or_else(|error| {
             panic!("the hub cannot register level {}: {error:?}", key.id())
@@ -59,12 +62,17 @@ impl Hub {
         id
     }
 
-    /// Refuses a clock the negotiated registry does not carry; `None` (a level with no clock) is always bound.
+    /// Refuses any row while no validated clock map is live, and a clock the negotiated registry does not carry; `None` (a level with no clock) is bound.
     fn check_clock_bound(&self, clock: ClockBinding) -> Result<(), RegistrationError> {
+        let Some(map) = self.clocks.map() else {
+            return Err(RegistrationError::Clocks(
+                ClockPublishError::MissingOverworld,
+            ));
+        };
         let Some(id) = clock else {
             return Ok(());
         };
-        if self.clocks.map().is_some_and(|map| map.wire(id).is_some()) {
+        if map.wire(id).is_some() {
             return Ok(());
         }
         let name = self
@@ -88,7 +96,23 @@ impl Hub {
         Ok(())
     }
 
-    /// Stages `name`'s row for `instance` from the hub's own level configuration (§3.3 open step 3): views, tracking and joins skip it until `commit_row`.
+    /// The one validated publication of a level row at startup and world adoption: the clock wire map of `layout` resolves (Overworld mandatory), the row stages with its checked binding, then commits. Any refusal publishes nothing.
+    pub fn register_row(
+        &mut self,
+        name: DimName,
+        instance: LevelInstance,
+        layout: &sunrise_world::clock_layout::ClockLayout,
+        clock: ClockBinding,
+    ) -> Result<HubLevelId, RegistrationError> {
+        self.resolve_clock_map(layout)
+            .map_err(RegistrationError::Clocks)?;
+        let id = self.stage_row(name, instance, clock)?;
+        self.commit_row(id)
+            .expect("a row staged by this call commits");
+        Ok(id)
+    }
+
+    /// Stages `name`'s row for `instance` from the hub's own level configuration (§3.3 open step 3): views, tracking and joins skip it until `commit_row`. Refused while no validated clock map is live.
     pub fn stage_row(
         &mut self,
         name: DimName,

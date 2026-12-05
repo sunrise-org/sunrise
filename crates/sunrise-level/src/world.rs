@@ -8,7 +8,9 @@ use crate::{
 use std::sync::{Arc, OnceLock};
 use sunrise_core::{
     identifier::Identifier,
+    position::{BlockPos, ChunkPos},
     random::{LegacyRandom, LevelRandom},
+    short_open_set::ShortOpenHashSet,
 };
 use sunrise_world::registry::BlockStateId;
 
@@ -103,6 +105,172 @@ impl DirtySections {
     }
 }
 
+/// Per-holder pending block-change sets matching `ChunkHolder.changedBlocksPerSection`.
+#[derive(Clone, Debug)]
+pub struct HolderChanges {
+    // ORDER: ChunkHolder.changedBlocksPerSection
+    sections: Box<[Option<ShortOpenHashSet>]>,
+    has_changed_sections: bool,
+    min_section: i32,
+}
+
+impl HolderChanges {
+    pub fn new(min_section: i32, section_count: usize) -> Self {
+        Self {
+            sections: vec![None; section_count].into_boxed_slice(),
+            has_changed_sections: false,
+            min_section,
+        }
+    }
+
+    pub fn for_shape(shape: LevelShape) -> Self {
+        Self::new(shape.min_section(), shape.section_count())
+    }
+
+    pub fn has_changed_sections(&self) -> bool {
+        self.has_changed_sections
+    }
+
+    /// Record a block change and return true when this holder had no changed section yet.
+    pub fn blocks_changed(&mut self, pos: BlockPos) -> bool {
+        let Some(index) = (pos.y >> 4)
+            .checked_sub(self.min_section)
+            .and_then(|offset| usize::try_from(offset).ok())
+            .filter(|&index| index < self.sections.len())
+        else {
+            return false;
+        };
+        let had = self.has_changed_sections;
+        let set = self.sections[index].get_or_insert_with(|| {
+            self.has_changed_sections = true;
+            ShortOpenHashSet::default()
+        });
+        set.add(pos.section_relative() as i16);
+        !had
+    }
+
+    /// Drain changed sections in ascending section-index order, nulling each slot on rollover.
+    pub fn take_sections(&mut self) -> DrainSections<'_> {
+        self.has_changed_sections = false;
+        DrainSections {
+            sections: &mut self.sections,
+            next_index: 0,
+            min_section: self.min_section,
+        }
+    }
+}
+
+/// Ascending section-index drain over a [`HolderChanges`] that nulls every slot on rollover.
+pub struct DrainSections<'a> {
+    // ORDER: ChunkHolder.changedBlocksPerSection
+    sections: &'a mut [Option<ShortOpenHashSet>],
+    next_index: usize,
+    min_section: i32,
+}
+
+impl Iterator for DrainSections<'_> {
+    type Item = (i32, ShortOpenHashSet);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.next_index < self.sections.len() {
+            let index = self.next_index;
+            self.next_index += 1;
+            if let Some(set) = self.sections[index].take() {
+                return Some((self.min_section + index as i32, set));
+            }
+        }
+        None
+    }
+}
+
+impl Drop for DrainSections<'_> {
+    fn drop(&mut self) {
+        for slot in &mut self.sections[self.next_index..] {
+            *slot = None;
+        }
+    }
+}
+
+/// Chunk holders queued for broadcast in first-change order (`ChunkMap.chunksToBroadcast` arrival).
+#[derive(Clone, Debug, Default)]
+pub struct BroadcastQueue {
+    holders: Vec<ChunkPos>,
+}
+
+impl BroadcastQueue {
+    pub fn holders(&self) -> &[ChunkPos] {
+        &self.holders
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.holders.is_empty()
+    }
+}
+
+/// The level's per-holder section change sets and their first-change broadcast queue, kept between sends.
+#[derive(Clone, Debug, Default)]
+pub struct PendingBlockChanges {
+    // LOOKUP
+    by_chunk: FxHashMap<ChunkPos, HolderChanges>,
+    queue: BroadcastQueue,
+}
+
+impl PendingBlockChanges {
+    /// `ChunkHolder.blockChanged` on a holder of `section_count` sections from `min_section`.
+    pub fn blocks_changed(
+        &mut self,
+        pos: BlockPos,
+        min_section: i32,
+        section_count: usize,
+    ) -> bool {
+        let chunk = pos.chunk();
+        let holder = self
+            .by_chunk
+            .entry(chunk)
+            .or_insert_with(|| HolderChanges::new(min_section, section_count));
+        if holder.blocks_changed(pos) {
+            self.queue.holders.push(chunk);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn queue(&self) -> &BroadcastQueue {
+        &self.queue
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    /// Visit each queued holder in first-change order and roll over its section sets.
+    pub fn for_each_holder(&mut self, visit: impl FnMut(ChunkPos, DrainSections<'_>)) {
+        self.drain_except(|_| false, visit);
+    }
+
+    /// [`Self::for_each_holder`] that leaves the holders `defer` names queued with their sets.
+    pub fn drain_except(
+        &mut self,
+        defer: impl Fn(ChunkPos) -> bool,
+        mut visit: impl FnMut(ChunkPos, DrainSections<'_>),
+    ) {
+        let mut kept = Vec::new();
+        for chunk in std::mem::take(&mut self.queue.holders) {
+            if defer(chunk) {
+                kept.push(chunk);
+                continue;
+            }
+            if let Some(mut holder) = self.by_chunk.remove(&chunk)
+                && holder.has_changed_sections()
+            {
+                visit(chunk, holder.take_sections());
+            }
+        }
+        self.queue.holders = kept;
+    }
+}
+
 pub struct World {
     // Initialized only for a logical server level, then borrowed by every AI worker.
     path_type_cache: OnceLock<path_type_cache::PathTypeCache>,
@@ -184,6 +352,8 @@ pub struct World {
     /// Writes of this tick's block events and block entities, held out of
     /// the log while it is sent: they go out with the next tick's.
     pub block_log_held: Vec<(i32, i32, i32)>,
+    /// The holders' pending block changes, recorded with `block_log` and drained by the block broadcast.
+    pub pending_blocks: PendingBlockChanges,
     /// Positions whose connection cell changed or was cleared since publication. Kept only while
     /// the world is open to the network, alongside the vanilla block log.
     pub connection_group_log: Option<FxHashSet<(i32, i32, i32)>>,
@@ -409,6 +579,7 @@ impl World {
             weather: Weather::default(),
             block_log: None,
             block_log_held: Vec::new(),
+            pending_blocks: PendingBlockChanges::default(),
             connection_group_log: None,
             group_lifetime: None,
             path_writes: None,
@@ -832,6 +1003,31 @@ impl World {
         }
         Ok(())
     }
+    /// Start the network block log with nothing pending, as a level opens to players.
+    pub fn open_block_log(&mut self) {
+        self.block_log = Some(Vec::new());
+        self.pending_blocks = PendingBlockChanges::default();
+    }
+    /// Stop the network block log and drop what was pending, as the last player leaves.
+    pub fn close_block_log(&mut self) {
+        self.block_log = None;
+        self.pending_blocks = PendingBlockChanges::default();
+    }
+    /// A block change for the network that storage did not record: logged and pending for its holder.
+    pub fn log_block_change(&mut self, pos: (i32, i32, i32)) {
+        if let Some(log) = &mut self.block_log {
+            log.push(pos);
+            self.pend_block_change(pos);
+        }
+    }
+    /// Queue `pos` on its holder's pending sets only, as a held change returns for the next send.
+    pub fn pend_block_change(&mut self, (x, y, z): (i32, i32, i32)) {
+        if let Some(chunk) = self.chunks.get(&(x >> 4, z >> 4)) {
+            let (min_section, sections) = (chunk.min_y() >> 4, chunk.sections.len());
+            self.pending_blocks
+                .blocks_changed(BlockPos::new(x, y, z), min_section, sections);
+        }
+    }
     /// The bookkeeping of a write storage already holds, without storing it again: metadata, save mark, remesh, light and watched writes.
     pub fn record_stored_write(
         &mut self,
@@ -855,6 +1051,11 @@ impl World {
         self.revision = self.revision.wrapping_add(1);
         if notify && let Some(log) = &mut self.block_log {
             log.push((x, y, z));
+            self.pending_blocks.blocks_changed(
+                BlockPos::new(x, y, z),
+                min_y >> 4,
+                sections as usize,
+            );
         }
         if let Some(writes) = &mut self.path_writes {
             writes.push(((x, y, z), previous, state));

@@ -469,24 +469,35 @@ impl crate::game::ServerGame<'_> {
             .install_attachment_codec_context(codec_context);
         hub.flat_world = lp.common.lv.world_flat;
         hub.debug_world = self.server.world_debug;
+        // Every row publishes through the validated boundary before the hub is installed; a refusal aborts the start.
         let turn_row = Self::hub_register_level(
             &mut hub,
             &self.common.ui.clocks,
             lp.common.lv.dim(),
             lp.common.lv.clock(),
-        );
-        lp.lv.set_hub_level(Some(turn_row));
-        for (dim, record) in self.server.levels.0.iter_home_mut() {
-            let row = Self::hub_register_level(
-                &mut hub,
-                &self.common.ui.clocks,
+            lp.common.lv.instance_id(),
+        )?;
+        let mut home_rows = Vec::new();
+        for (dim, record) in self.server.levels.0.iter_home() {
+            home_rows.push((
                 dim,
-                record.common.clock(),
-            );
-            record.server.set_hub_level(Some(row));
+                Self::hub_register_level(
+                    &mut hub,
+                    &self.common.ui.clocks,
+                    dim,
+                    record.common.clock(),
+                    record.common.instance_id(),
+                )?,
+            ));
+        }
+        lp.lv.set_hub_level(Some(turn_row));
+        for (dim, row) in home_rows {
+            if let Some(record) = self.server.levels.0.home_mut(dim) {
+                record.server.set_hub_level(Some(row));
+            }
         }
         let port = hub.lan.port;
-        lp.common.lv.world.block_log = Some(Vec::new());
+        lp.common.lv.world.open_block_log();
         lp.common.lv.world.connection_group_log = Some(Default::default());
         lp.common.lv.world.light_log = Some(Default::default());
         self.server.lan = Some(LanHost {
@@ -730,7 +741,7 @@ impl crate::game::ServerGame<'_> {
             // Give the network threads a moment to flush the disconnect packets.
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        lp.common.lv.world.block_log = None;
+        lp.common.lv.world.close_block_log();
         lp.common.lv.world.connection_group_log = None;
         lp.common.lv.world.light_log = None;
         self.stop_audio_capture();
@@ -859,19 +870,16 @@ impl crate::game::ServerGame<'_> {
                     })
                     .unwrap_or(false)
                 } else {
-                    root.with_dir(|dir| {
-                        playerdata::save_with_context(
-                            guest,
-                            player,
-                            body,
-                            progress,
-                            mode,
-                            dir,
-                            self.common.res.items(),
-                            encode_context.as_ref(),
-                        )
-                    })
-                    .unwrap_or(false)
+                    playerdata::save_checked_with_context(
+                        &root,
+                        guest,
+                        player,
+                        body,
+                        progress,
+                        mode,
+                        self.common.res.items(),
+                        encode_context.as_ref(),
+                    )
                 }
             } else {
                 false
@@ -2284,34 +2292,15 @@ impl crate::game::ServerGame<'_> {
         self.server.lan.take()
     }
 
-    /// Handle this level's player packets before scheduled block ticks
-    /// (`ServerGamePacketListenerImpl` ahead of `ServerLevel`'s block phase).
-    /// A sand place in the same tick as another sand's fall schedule still
-    /// sees the support (#4510). `tick_lan` then syncs the level; a paused
-    /// tick that never calls this still drains inside `tick_lan`.
-    pub fn tick_lan_packets(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+    /// `MinecraftServer.processQueuedPackets` once per server tick before any level: poll, each connection's packets in its own level, then handshakes and configuration; joins land in the turn's level.
+    pub fn tick_lan_ingress(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let _rng = crate::rng_count::guard_consumer(crate::rng_count::Consumer::LanPackets);
-        if self.server.level_pass.packets_drained {
-            return;
-        }
         let Some(mut host) = self.server.lan.take() else {
             return;
         };
-        let configuration_requests = self
-            .server
-            .level_pass
-            .first
-            .then(|| host.hub.lan.configuration_requests().collect::<Vec<_>>());
-        let handoffs = self
-            .server
-            .level_pass
-            .first
-            .then(|| host.hub.lan.take_handoffs());
-        let login_profiles = self
-            .server
-            .level_pass
-            .first
-            .then(|| host.hub.lan.login_profile_requests().collect::<Vec<_>>());
+        let configuration_requests = host.hub.lan.configuration_requests().collect::<Vec<_>>();
+        let handoffs = host.hub.lan.take_handoffs();
+        let login_profiles = host.hub.lan.login_profile_requests().collect::<Vec<_>>();
         let spawn = self.world_spawn_position();
         // Last tick's tracked entities: enough for place collision and joins before this tick moves anyone.
         let back = self.with_lan_states(lp, |this, lp, entities| {
@@ -2362,21 +2351,15 @@ impl crate::game::ServerGame<'_> {
                         .bool_at(sunrise_game_data::gamerules::vanilla::ELYTRA_MOVEMENT_CHECK),
                 );
                 Self::sync_hub_mod_flags(&mut host.hub);
-                let pass = this.server.level_pass;
-                let mut events = if pass.first {
-                    sunrise_level::spans::time("lan_poll", || {
-                        host.hub.poll(&mut ctx, &mut this.server.players)
-                    })
-                } else {
-                    Vec::new()
-                };
-                if pass.first {
-                    events.extend(
-                        host.spawn_joins
-                            .drain(..)
-                            .map(|(conn, lease)| HostEvent::Joined(conn, Some(lease))),
-                    );
-                }
+                let mut events = sunrise_level::spans::time("lan_poll", || {
+                    host.hub.poll(&mut ctx, &mut this.server.players)
+                });
+                events.extend(
+                    host.spawn_joins
+                        .drain(..)
+                        .map(|(conn, lease)| HostEvent::Joined(conn, Some(lease))),
+                );
+                host.hub.begin_ingress();
                 events.extend(sunrise_level::spans::time("lan_drain", || {
                     host.hub.drain_packets(&mut ctx, &mut this.server.players)
                 }));
@@ -2417,19 +2400,17 @@ impl crate::game::ServerGame<'_> {
                 .take()
                 .expect("the hub is back after the menu events");
         }
-        self.server.level_pass.packets_drained = true;
-        self.server.lan = Some(host);
-        if let Some(handoffs) = handoffs {
-            self.tick_lan_player_handshakes(lp, handoffs);
+        if host.hub.packets_paused() {
+            log::error!("this tick's packet pass stopped before every connection was handled");
         }
-        for request in login_profiles.into_iter().flatten() {
+        self.server.lan = Some(host);
+        self.tick_lan_player_handshakes(lp, handoffs);
+        for request in login_profiles {
             self.answer_login_profile(lp, request);
         }
-        if let Some(requests) = configuration_requests {
-            sunrise_level::spans::time("lan_configuration_tasks", || {
-                self.tick_lan_configuration_tasks(lp, requests)
-            });
-        }
+        sunrise_level::spans::time("lan_configuration_tasks", || {
+            self.tick_lan_configuration_tasks(lp, configuration_requests)
+        });
     }
 
     /// `player_login_profile` for one admitted login: the mods' list when the packet can carry
@@ -2675,15 +2656,9 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.persist.forced_meta.clear();
     }
     pub fn tick_lan(&mut self, lp: &mut crate::game::server_side::ServerTurn, paused: bool) {
-        // A frozen level does not reach tick_lan_packets through tick_world.
-        // Apply its packets before taking the snapshot too.
-        self.tick_lan_packets(lp);
         if self.server.lan.is_none() {
             // No one else to tell: the host's `broadcastToAdmins` lines go.
             self.server.admin_feedback.clear();
-            if self.server.level_pass.running.is_none() {
-                self.server.level_pass.packets_drained = false;
-            }
             return;
         }
         self.register_native_commands(lp);
@@ -2807,7 +2782,7 @@ impl crate::game::ServerGame<'_> {
                     // the clients that could pair are known. The range scale is
                     // the one the tracker gets below.
                     let mut idle_states = std::mem::take(&mut host.idle_states);
-                    let mut kept = if this.server.level_pass.packets_drained {
+                    let mut kept = if !host.hub.packets_paused() {
                         let percent = if host.hub.config.integrated {
                             let scale = this.server.serving.as_ref().map_or(
                                 this.server.settings.entity_distance,
@@ -2971,10 +2946,7 @@ impl crate::game::ServerGame<'_> {
                             .rules
                             .bool_at(sunrise_game_data::gamerules::vanilla::LIMITED_CRAFTING),
                     );
-                    // A server with several levels runs a pass for each
-                    // (`tick_server`): the network is read once, before the first.
-                    // Player packets may already have been drained before
-                    // scheduled block ticks (`tick_lan_packets`).
+                    // The network and every player's packets were handled once, before any level (`tick_lan_ingress`).
                     Self::sync_hub_mod_flags(&mut host.hub);
                     let pass = this.server.level_pass;
                     // Even paused worlds completed their ordered input segments at
@@ -3086,11 +3058,6 @@ impl crate::game::ServerGame<'_> {
         });
         self.flush_attachment_sync(lp);
         self.flush_native_sounds(lp);
-        // `tick_server` resets the pass after all dimensions; outside a pass
-        // the packet gate is per-tick.
-        if self.server.level_pass.running.is_none() {
-            self.server.level_pass.packets_drained = false;
-        }
     }
 
     /// Flush actions made by guest turns while their level is still in place.
@@ -3216,22 +3183,26 @@ impl crate::game::ServerGame<'_> {
         let Some((known, name, cooldown)) = host.hub.update_guest(conn, |g| {
             // PlayerList.loadPlayerData: the owner gets the world's player file,
             // everyone else their own.
-            let known = root
-                .with_dir(|dir| match owner.filter(|o| o.uuid == g.uuid) {
-                    Some(o) => playerdata::load_owner(
-                        g,
-                        player,
-                        &mut body,
-                        &mut progress,
-                        mode.reborrow(),
-                        dir,
-                        o.saved.as_deref(),
-                    ),
-                    None => {
-                        playerdata::load(g, player, &mut body, &mut progress, mode.reborrow(), dir)
-                    }
-                })
-                .unwrap_or(false);
+            let known = match owner.filter(|o| o.uuid == g.uuid) {
+                Some(o) => playerdata::load_owner_checked(
+                    &root,
+                    g,
+                    player,
+                    &mut body,
+                    &mut progress,
+                    mode.reborrow(),
+                    o.saved.as_deref(),
+                ),
+                None => playerdata::load_checked(
+                    &root,
+                    g,
+                    player,
+                    &mut body,
+                    &mut progress,
+                    mode.reborrow(),
+                ),
+            }
+            .unwrap_or(false);
             // `PrepareSpawnTask.start`: a saved level the world no longer has is the world
             // spawn's (the Overworld when that one is gone too); the saved position and
             // rotation stay.
@@ -4080,7 +4051,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         mut hub: Hub,
     ) {
-        let turn_id = Self::hub_register_level(
+        let turn_id = Self::hub_register_fixture_level(
             &mut hub,
             &self.common.ui.clocks,
             lp.common.lv.dim(),
@@ -4088,7 +4059,7 @@ impl crate::game::ServerGame<'_> {
         );
         lp.lv.set_hub_level(Some(turn_id));
         for (dim, record) in self.server.levels.0.iter_home_mut() {
-            let id = Self::hub_register_level(
+            let id = Self::hub_register_fixture_level(
                 &mut hub,
                 &self.common.ui.clocks,
                 dim,
@@ -4377,8 +4348,7 @@ pub(in crate::game) mod tests {
                         let deadline = Instant::now() + WAIT;
                         while seen.lock().unwrap().len() < count {
                             assert!(Instant::now() < deadline, "handshake was not dispatched");
-                            game.server.level_pass = Default::default();
-                            game.tick_lan_packets(lp);
+                            game.tick_lan_ingress(lp);
                             thread::yield_now();
                         }
                         std::mem::take(&mut *seen.lock().unwrap())
@@ -4533,8 +4503,7 @@ pub(in crate::game) mod tests {
                         assert!(reason.reason_json.contains(key));
                         assert_closed(&mut c);
                     }
-                    game.server.level_pass = Default::default();
-                    game.tick_lan_packets(lp);
+                    game.tick_lan_ingress(lp);
                     assert!(seen.lock().unwrap().is_empty());
                     assert_eq!(gate_calls.try_recv(), Err(mpsc::TryRecvError::Empty));
 
@@ -6629,7 +6598,6 @@ pub(in crate::game) mod tests {
                     pushed: Vec::new(),
                     effects: Default::default(),
                 });
-                game.server.level_pass.packets_drained = true;
                 super::DROP_LAN_IN_TICK.with(|drop_once| drop_once.set(true));
                 game.tick_lan(lp, false);
                 assert!(game.server.lan.is_none());

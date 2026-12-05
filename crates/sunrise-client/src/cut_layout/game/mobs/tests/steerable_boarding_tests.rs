@@ -162,7 +162,7 @@ fn scene(
         "fixture seat"
     );
     game.server.level_pass = Default::default();
-    game.tick_lan_packets(lp);
+    game.tick_lan_ingress(lp);
 
     let guest = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
     let mut seats = game

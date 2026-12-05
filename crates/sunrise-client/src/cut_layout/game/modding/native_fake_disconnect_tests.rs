@@ -151,7 +151,7 @@ fn fake_kicks_leave_once_with_the_first_reason() {
                     }
 
                     game.server.level_pass = Default::default();
-                    game.tick_lan_packets(lp);
+                    game.tick_lan_ingress(lp);
                     // Packet draining holds sends until the full tick's flush boundary.
                     sunrise_sim::lan::flush_all(
                         game.server
@@ -185,7 +185,7 @@ fn fake_kicks_leave_once_with_the_first_reason() {
                             .unwrap()
                     );
                     game.server.level_pass = Default::default();
-                    game.tick_lan_packets(lp);
+                    game.tick_lan_ingress(lp);
                     // Packet draining holds sends until the full tick's flush boundary.
                     sunrise_sim::lan::flush_all(
                         game.server

@@ -1158,6 +1158,14 @@ thread_local! {
     static LANGUAGE: std::cell::RefCell<LanguagePublisher> = std::cell::RefCell::default();
 }
 
+/// Runs `f` against the single client-owned language publisher shared by title and in-game UI.
+#[cfg(feature = "client")]
+pub(in crate::game) fn with_language_publisher<R>(
+    f: impl FnOnce(&mut LanguagePublisher) -> R,
+) -> R {
+    LANGUAGE.with_borrow_mut(f)
+}
+
 /// A language prepared by a pack reload's worker for the code published when it started.
 #[cfg(feature = "client")]
 pub struct StagedLanguage {

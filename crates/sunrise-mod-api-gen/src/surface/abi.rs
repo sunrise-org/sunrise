@@ -547,16 +547,6 @@ impl<'c, 'a> Canon<'c, 'a> {
                 .insert(format!("recursive alias {}", alias.ident));
             return None;
         }
-        self.active.push(id);
-        let module = std::mem::replace(&mut self.module, id.module);
-        let params = std::mem::replace(&mut self.params, names(&alias.generics));
-        let owner = self.owner.take();
-        let mut target = (*alias.ty).clone();
-        self.visit_type_mut(&mut target);
-        self.module = module;
-        self.params = params;
-        self.owner = owner;
-        self.active.pop();
         let supplied: Vec<Type> = match &arguments {
             syn::PathArguments::AngleBracketed(list) => list
                 .args
@@ -570,13 +560,34 @@ impl<'c, 'a> Canon<'c, 'a> {
         };
         let mut supplied = supplied.into_iter();
         let mut values = HashMap::new();
+        let mut defaults = Vec::new();
         for param in &alias.generics.params {
-            if let syn::GenericParam::Type(param) = param
-                && let Some(value) = supplied.next().or_else(|| param.default.clone())
-            {
-                values.insert(param.ident.to_string(), value);
+            if let syn::GenericParam::Type(param) = param {
+                let name = param.ident.to_string();
+                match (supplied.next(), &param.default) {
+                    (Some(value), _) => {
+                        values.insert(name, value);
+                    }
+                    (None, Some(default)) => defaults.push((name, default.clone())),
+                    (None, None) => {}
+                }
             }
         }
+        self.active.push(id);
+        let module = std::mem::replace(&mut self.module, id.module);
+        let params = std::mem::replace(&mut self.params, names(&alias.generics));
+        let owner = self.owner.take();
+        let mut target = (*alias.ty).clone();
+        self.visit_type_mut(&mut target);
+        // A default is written in the alias's module: it takes the same traversal as the target.
+        for (name, mut default) in defaults {
+            self.visit_type_mut(&mut default);
+            values.insert(name, default);
+        }
+        self.module = module;
+        self.params = params;
+        self.owner = owner;
+        self.active.pop();
         if !values.is_empty() {
             Subst(&values).visit_type_mut(&mut target);
         }
@@ -695,6 +706,8 @@ mod tests {
         "pub fn tick(cx: &mut Cx, out: &mut Events) -> bool { true }",
         "    pub fn push(&mut self, event: MobEvent) {}",
         "pub fn lost(thing: &Missing) {}",
+        "pub fn direct(out: &mut Vec<MobEvent>, pos: Option<Pos>, kind: Result<Kind, MobEvent>) {}",
+        "pub fn defaulted(list: Defaulted) {}",
     ];
 
     fn library(extra_field: &str) -> String {
@@ -704,10 +717,11 @@ mod tests {
              #[repr(C)] pub struct Pos {{ pub x: f32,{extra_field} pub next: Option<Box<Pos>> }}\n\
              #[repr(u8)] pub enum Kind {{ A = 1, B = 5 }}\n\
              pub type Events = Vec<MobEvent>;\n\
+             pub type Defaulted<T = Kind> = Vec<T>;\n\
              {}\n\
              impl Cx {{\n{}\n}}\n\
-             {}\n",
-            FUNCTIONS[0], FUNCTIONS[1], FUNCTIONS[2]
+             {}\n{}\n{}\n",
+            FUNCTIONS[0], FUNCTIONS[1], FUNCTIONS[2], FUNCTIONS[3], FUNCTIONS[4]
         )
     }
 
@@ -730,6 +744,8 @@ mod tests {
             ("fixture::tick", FUNCTIONS[0]),
             ("fixture::Cx::push", FUNCTIONS[1].trim_start()),
             ("fixture::lost", FUNCTIONS[2]),
+            ("fixture::direct", FUNCTIONS[3]),
+            ("fixture::defaulted", FUNCTIONS[4]),
         ] {
             let start = text.find(source).unwrap();
             functions.functions.insert(
@@ -774,6 +790,23 @@ mod tests {
             abi.types["fixture::Cx"].uses,
             ["fixture::Kind", "fixture::MobEvent", "fixture::Pos"]
         );
+    }
+
+    #[test]
+    fn generic_arguments_and_alias_defaults_are_normalized_and_reached() {
+        let abi = export("");
+        let direct = &abi.slots["fixture::direct"];
+        assert_eq!(
+            direct.signature,
+            "fn(&mut Vec<fixture::MobEvent>, Option<fixture::Pos>, Result<fixture::Kind, fixture::MobEvent>)"
+        );
+        assert_eq!(
+            direct.uses,
+            ["fixture::Kind", "fixture::MobEvent", "fixture::Pos"]
+        );
+        let defaulted = &abi.slots["fixture::defaulted"];
+        assert_eq!(defaulted.signature, "fn(Vec<fixture::Kind>)");
+        assert_eq!(defaulted.uses, ["fixture::Kind"]);
     }
 
     #[test]

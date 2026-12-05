@@ -12,8 +12,7 @@ pub(crate) fn send(
         g.inbox
             .push_back(InboxItem::Packet(S::ClientTickEnd(Empty), None));
     });
-    game.server.level_pass.packets_drained = false;
-    game.tick_lan_packets(lp);
+    game.tick_lan_ingress(lp);
     // The packet phase holds output until the tick's usual network handoff.
     guest(game).sender.flush();
 }

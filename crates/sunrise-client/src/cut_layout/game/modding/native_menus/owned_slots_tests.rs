@@ -2185,7 +2185,7 @@ fn disconnect_reports_logout_then_removed_then_close_with_live_views() {
                     "test disconnect".into(),
                 ))
                 .unwrap();
-            game.tick_lan_packets(lp);
+            game.tick_lan_ingress(lp);
             RECORD_CLOSE.set(false);
             CLOSE_TRACE.with(|trace| {
                 assert_eq!(

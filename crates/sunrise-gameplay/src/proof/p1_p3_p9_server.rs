@@ -3328,4 +3328,39 @@ mod tests {
         assert!(client.server().is_none());
         assert!(client.interp.is_none());
     }
+
+    /// I-LVL.5 over any loaned part: open, run, park, run parked, resume, finish, each through the one scope.
+    fn level_loan_lifecycle<L: crate::game::server_side::level_loan::LevelLoanParts>(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: crate::game::server_side::levels::LevelId,
+    ) -> Result<bool, crate::game::server_side::level_loan::LoanFault> {
+        use crate::game::server_side::level_loan::LevelLoanScope;
+        use crate::game::server_side::levels::LevelId;
+        let mut scope = match LevelLoanScope::<L>::open(game, lp, id) {
+            Ok(scope) => scope,
+            Err(why) => panic!("the loan did not open: {why:?}"),
+        };
+        scope.run(|_, _, _| ())?;
+        scope.park()?;
+        let installed = scope.run_parked(|g, lp| LevelId::loaded(lp, g, id.key.dim) == Some(id))?;
+        scope.resume()?;
+        scope.run(|_, _, _| ())?;
+        scope.finish()?;
+        Ok(installed)
+    }
+
+    #[test]
+    fn level_loan_scope_parks_resumes_and_finishes_on_its_level() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use crate::game::server_side::levels::LevelId;
+        use sunrise_gameplay_common::game::Dim;
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let id = LevelId::loaded(lp, game, Dim::Overworld).expect("the overworld is open");
+                let lived = level_loan_lifecycle::<sunrise_sim::lan::entity::States>(game, lp, id);
+                assert!(matches!(lived, Ok(true)), "{lived:?}");
+            });
+        });
+    }
 }

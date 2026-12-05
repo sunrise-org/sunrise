@@ -1,14 +1,21 @@
 //! Loot conditions: one exhaustive match over the bound condition bodies, drawing in vanilla order.
 #![deny(clippy::wildcard_enum_match_arm)]
-use super::access::{LootCx, LootEntityFacts, LootError, LootFacts, LootItems, LootParam};
+use super::access::{
+    BlockFacts, BlockPropertyKind, LootCx, LootEntityFacts, LootError, LootFacts, LootItems,
+    LootParam, RegisteredCall,
+};
 use super::bind::LootGeneration;
-use super::eval::unsupported;
+use super::eval::{registered_failure, unsupported};
 use super::kinds::EntityTarget;
 use super::providers::{eval_float, eval_int};
 use super::schema::ConditionBody;
-use super::tree::{ConditionId, FloatRange, IntRange};
+use super::tree::{
+    BlockPredicate, BlockSet, ConditionId, FloatRange, IntRange, StatePropertyMatcher,
+    StateValueMatcher,
+};
 use super::visit::VisitStack;
-use sunrise_core::identifier::Identifier;
+use crate::rows::{RegistryRows, RowRegistry};
+use sunrise_core::{identifier::Identifier, nbt::compare_nbt, text::parse_java_integer};
 
 /// Tests one bound predicate; a predicate already on the visit stack is false.
 pub fn test_condition<I: LootItems>(
@@ -106,7 +113,10 @@ fn evaluate<I: LootItems>(
             }
             Ok(true)
         }
-        ConditionBody::MatchBlock { .. } => Err(unsupported("match_block")),
+        ConditionBody::MatchBlock { predicate } => match cx.ops.facts.block {
+            None => Ok(false),
+            Some(block) => block_predicate_holds(predicate, block, cx.ops.items.registries()),
+        },
         ConditionBody::MatchTool { predicate } => match (cx.ops.facts.tool, predicate) {
             (None, _) => Ok(false),
             (Some(_), None) => Ok(true),
@@ -188,10 +198,109 @@ fn evaluate<I: LootItems>(
         ConditionBody::EnvironmentAttributeCheck { attribute, .. } => Err(unsupported(&format!(
             "environment_attribute_check on {attribute}: no attribute id resolver"
         ))),
-        ConditionBody::Registered(rule) => Err(LootError::Registered(format!(
-            "condition {} at {}: callbacks still take the legacy LootContext",
-            rule.kind, rule.location
-        ))),
+        ConditionBody::Registered(rule) => {
+            let call = RegisteredCall {
+                facts: cx.ops.facts,
+                rows: cx.ops.items.registries(),
+                reads: cx.ops.reads,
+                stream: &mut *cx.stream,
+            };
+            rule.rule
+                .test(call)
+                .map_err(|error| registered_failure(error, "condition", &rule.kind, &rule.location))
+        }
+    }
+}
+
+/// `MatchBlock.test` once `BLOCK_STATE` is present: `matchesState`, then `matchesBlockEntity` on `BLOCK_ENTITY`.
+fn block_predicate_holds(
+    predicate: &BlockPredicate,
+    block: BlockFacts<'_>,
+    rows: &dyn RegistryRows,
+) -> Result<bool, LootError> {
+    if let Some(blocks) = &predicate.blocks {
+        let listed = match blocks {
+            BlockSet::Tag(tag) => rows.has_tag(RowRegistry::BLOCK, tag, block.block.0),
+            BlockSet::Rows(listed) => listed.contains(&block.block),
+        };
+        if !listed {
+            return Ok(false);
+        }
+    }
+    for matcher in predicate.state.iter() {
+        if !state_property_holds(matcher, block)? {
+            return Ok(false);
+        }
+    }
+    if let Some(expected) = &predicate.nbt {
+        let Some(entity) = block.entity else {
+            return Ok(false);
+        };
+        let actual = entity.compound();
+        let held = actual.len() >= expected.len()
+            && expected
+                .iter()
+                .all(|(key, value)| compare_nbt(value, actual.get(key)));
+        if !held {
+            return Ok(false);
+        }
+    }
+    match (&predicate.components, block.entity) {
+        (None, _) => Ok(true),
+        (Some(_), None) => Ok(false),
+        (Some(_), Some(_)) => Err(unsupported(
+            "match_block component matchers: the block entity's components",
+        )),
+    }
+}
+
+/// `PropertyMatcher.match`: a property the block's definition lacks fails; values compare as their property type.
+fn state_property_holds(
+    matcher: &StatePropertyMatcher,
+    block: BlockFacts<'_>,
+) -> Result<bool, LootError> {
+    let name = &*matcher.name;
+    let Some(kind) = block.definition.property(name) else {
+        return Ok(false);
+    };
+    let actual = block
+        .properties
+        .iter()
+        .find(|(property, _)| *property == name)
+        .and_then(|&(_, value)| property_order(kind, value))
+        .ok_or_else(|| {
+            LootError::Effect(format!(
+                "block {} declares property {name} but its state has no valid value for it",
+                block.definition.id()
+            ))
+        })?;
+    match &matcher.value {
+        StateValueMatcher::Exact(expected) => Ok(property_order(kind, expected) == Some(actual)),
+        StateValueMatcher::Range { min, max } => {
+            let within = |bound: &Option<Box<str>>, holds: fn(i64, i64) -> bool| match bound {
+                None => true,
+                Some(text) => property_order(kind, text).is_some_and(|bound| holds(actual, bound)),
+            };
+            Ok(within(min, |value, min| value >= min) && within(max, |value, max| value <= max))
+        }
+    }
+}
+
+/// `Property.getValue(text)` as a key that orders like the typed value's `compareTo`; `None` when it does not parse.
+fn property_order(kind: BlockPropertyKind<'_>, text: &str) -> Option<i64> {
+    match kind {
+        BlockPropertyKind::Boolean => match text {
+            "false" => Some(0),
+            "true" => Some(1),
+            _ => None,
+        },
+        BlockPropertyKind::Integer { min, max } => parse_java_integer(text)
+            .filter(|value| (min..=max).contains(value))
+            .map(i64::from),
+        BlockPropertyKind::Enum { values } => values
+            .iter()
+            .position(|value| *value == text)
+            .and_then(|ordinal| i64::try_from(ordinal).ok()),
     }
 }
 

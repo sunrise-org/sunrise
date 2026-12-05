@@ -2,6 +2,9 @@
 use super::*;
 use sunrise_world::clock_layout::{ClockId, ClockLayout};
 
+/// The negotiated registry every clock wire id comes from.
+pub(super) const WORLD_CLOCK_REGISTRY: &str = "minecraft:world_clock";
+
 /// A level's clock binding is a layout id; `None` is a level whose dimension type declares no clock.
 pub type ClockBinding = Option<ClockId>;
 
@@ -23,7 +26,7 @@ pub enum ClockPublishError {
 impl ClockWireMap {
     /// Resolves every layout clock against the negotiated `minecraft:world_clock` registry.
     pub fn resolve(layout: &ClockLayout, sync: &SyncData) -> Result<Self, ClockPublishError> {
-        let wire_of = |id: ClockId| sync.id("minecraft:world_clock", layout.name(id));
+        let wire_of = |id: ClockId| sync.id(WORLD_CLOCK_REGISTRY, layout.name(id));
         let overworld = wire_of(ClockId::OVERWORLD).ok_or(ClockPublishError::MissingOverworld)?;
         Ok(Self {
             layout: layout.id(),
@@ -179,7 +182,6 @@ impl Hub {
         &self.clocks.rows
     }
 
-    #[allow(dead_code)]
     pub(in crate::lan) fn clock_row(&self, id: ClockId) -> Option<&play::ClockState> {
         let snapshot = &self.clocks;
         if id == ClockId::OVERWORLD {
@@ -191,6 +193,16 @@ impl Hub {
             .binary_search_by_key(&wire, |row| row.clock)
             .ok()?;
         snapshot.rows.get(at)
+    }
+
+    /// The published rows a full sync of `dimension` sends, or `None` when that level's required state is missing: no validated map, no Overworld row, no live row for the level, or no row for its bound clock.
+    pub(in crate::lan) fn level_clock_rows(&self, dimension: &str) -> Option<&[play::ClockState]> {
+        self.clocks.overworld_row?;
+        let level = self.level(self.level_of(dimension)?)?;
+        if let Some(id) = level.binding {
+            self.clock_row(id)?;
+        }
+        Some(self.clock_rows())
     }
 
     /// Tells every player and viewer the full clock state when `changes` is not what was last told; true when it did.
@@ -236,9 +248,19 @@ impl Hub {
             ctx.border,
         )));
         if g.participates_online() {
-            let mut body = Vec::new();
-            play::encode_set_time(&mut body, ctx.game_time, self.clock_rows());
-            g.sender.send(body);
+            match self.level_clock_rows(&g.dimension) {
+                Some(rows) => {
+                    let mut body = Vec::new();
+                    play::encode_set_time(&mut body, ctx.game_time, rows);
+                    g.sender.send(body);
+                }
+                // I-CLK.7: never an empty clock list for a level that requires clocks.
+                None => log::error!(
+                    "{} is sent no time: {}'s clock state is not published",
+                    g.name,
+                    g.dimension
+                ),
+            }
         }
         g.send(&self.default_spawn(spawn, ctx.spawn_angle, ctx.spawn_dimension));
         let weather = weather::state(ctx.world, &g.dimension);

@@ -63,6 +63,8 @@ pub struct StartupMenu {
     pub reload_packs: bool,
     /// A committed client pack selection, independent of other reload requests.
     pub pack_selection_revision: u64,
+    /// The resolved resource generation the title's language is prepared from.
+    resources: sunrise_assets::resource_source::ResourceSource,
     perf: sunrise_client::telemetry::Session,
 }
 
@@ -105,19 +107,41 @@ impl StartupMenu {
         Ok(menu)
     }
 
+    /// Publishes `code` prepared from the menu's resources: false when the stack was refused and the live language stays.
+    fn publish_language(&mut self, code: &str) -> bool {
+        let code: packs::LangCode = code.into();
+        packs::with_language_publisher(|publisher| publisher.select(code.clone()));
+        self.publish_selected_language(&code)
+    }
+
+    fn publish_selected_language(&mut self, code: &packs::LangCode) -> bool {
+        let (generation, stack) = sunrise_client::packs::prepared_language(&self.resources, code);
+        matches!(
+            packs::with_language_publisher(|publisher| publisher.publish(code, generation, stack)),
+            packs::Publication::Applied(_)
+        )
+    }
+
+    /// Publishes the picked language again from `resources`, the mods' layers included.
+    pub(in crate::game::client_side) fn publish_language_from(
+        &mut self,
+        resources: &sunrise_assets::resource_source::ResourceSource,
+    ) -> bool {
+        self.resources = resources.clone();
+        let code = packs::with_language_publisher(|publisher| publisher.selected());
+        self.publish_selected_language(&code)
+    }
+
     pub fn set_root(
         &mut self,
         root: PathBuf,
+        resources: sunrise_assets::resource_source::ResourceSource,
         settings: &Settings,
         additional_data: Arc<[Arc<sunrise_level::datapack::DataPack>]>,
         splashes: &str,
     ) {
-        sunrise_game_data::lang::set(sunrise_game_data::lang::Language::load(
-            &[&sunrise_assets::resource_source::ResourceSource::directory(
-                root.clone(),
-            )],
-            &settings.language,
-        ));
+        self.resources = resources;
+        self.publish_language(&settings.language);
         self.root = root;
         if self.title.is_none() {
             let mut title = Title::new(
@@ -710,13 +734,9 @@ impl Loading {
                     self.save_menu_settings();
                 }
                 Event::Language(code) => {
-                    sunrise_game_data::lang::set(sunrise_game_data::lang::Language::load(
-                        &[&sunrise_assets::resource_source::ResourceSource::directory(
-                            self.menu.root.clone(),
-                        )],
-                        &code,
-                    ));
-                    self.save_menu_settings();
+                    if self.menu.publish_language(&code) {
+                        self.save_menu_settings();
+                    }
                 }
                 Event::Packs(_) => {
                     self.menu.pack_selection_revision =

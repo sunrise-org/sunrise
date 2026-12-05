@@ -1173,12 +1173,16 @@ impl Hub {
         self.sync_generation
     }
 
-    /// The one setter of `sync`: installs `new`, keeps the negotiated clock wire ids, and bumps `sync_generation`.
+    /// The one setter of `sync` for play and later configurations; a refused clock remap keeps the negotiated clock registry so every client reads the ids `SetTime` encodes.
     pub fn replace_sync(
         &mut self,
         new: Arc<SyncData>,
     ) -> Result<(), clock_sync::ClockRemapRefused> {
         let kept = self.clocks.check_remap(&new);
+        let new = match kept {
+            Ok(()) => new,
+            Err(_) => Arc::new(new.keep_registry(clock_sync::WORLD_CLOCK_REGISTRY, &self.sync)),
+        };
         self.lan.shared.set_sync(new.clone());
         self.sync = new;
         self.sync_generation = self.sync_generation.wrapping_add(1);

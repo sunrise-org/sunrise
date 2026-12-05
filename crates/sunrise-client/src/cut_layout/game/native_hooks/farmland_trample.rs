@@ -408,7 +408,7 @@ pub(crate) mod tests {
                     }
                     let drops = lp.common.lv.entities.dropped.len();
                     if player {
-                        game.tick_lan_packets(lp);
+                        game.tick_lan_ingress(lp);
                         let guest = game
                             .server
                             .lan

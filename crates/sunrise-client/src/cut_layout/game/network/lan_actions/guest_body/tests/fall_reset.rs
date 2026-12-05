@@ -48,7 +48,7 @@ pub(crate) fn drain_moves(
                     .push_back(InboxItem::Packet(S::ClientTickEnd(Empty), None));
             }
         });
-    g.tick_lan_packets(lp);
+    g.tick_lan_ingress(lp);
 }
 
 /// One server tick in which the guest's client sent these airborne positions.

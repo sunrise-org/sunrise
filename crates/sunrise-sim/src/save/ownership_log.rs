@@ -1,10 +1,10 @@
 //! The durable ownership log (`sunrise/ownership.log`), its crash replay, and the publication and reconciliation protocol over `OwnershipAuthority`.
-use super::handoff::{DecidedEffects, ObligationRefusal, SubmitRefusal};
+use super::handoff::{DecidedEffects, ForwardRefusal, ObligationRefusal, SubmitRefusal};
 use super::ownership::{
     AssignmentToken, CommitId, Decision, FenceRefusal, Generation, HandoffGen, HeldOccurrence,
-    Location, LogEntry, Obligations, OccurrenceRef, OwnershipAuthority, PreservedPath,
-    PublishIntent, Receipt, RecordGen, RegionFolder, Retirement, SaveFile, Selected, Uuid,
-    WriteOutcome,
+    Location, LogEntry, Obligations, OccPath, OccurrenceRef, OwnershipAuthority, PhysicalSaveFile,
+    PreservedPath, PublishIntent, Receipt, RecordGen, RegionFolder, Retirement, SaveFile, Selected,
+    Uuid, WriteOutcome,
 };
 use crate::lan::playerdata;
 use smallvec::SmallVec;
@@ -790,20 +790,12 @@ impl WorldLayout {
                 chunk_x,
                 chunk_z,
             } => {
-                let dimension: &str = dimension;
-                let (namespace, name) = dimension
-                    .split_once(':')
-                    .unwrap_or(("minecraft", dimension));
                 let folder = match folder {
                     RegionFolder::Terrain => "region",
                     RegionFolder::Entities => "entities",
                     RegionFolder::Poi => "poi",
                 };
-                let path = self
-                    .root
-                    .join("dimensions")
-                    .join(namespace)
-                    .join(name)
+                let path = super::dimension_dir(&self.root, dimension)
                     .join(folder)
                     .join(format!("r.{}.{}.mca", chunk_x >> 5, chunk_z >> 5));
                 Canonical::Region {
@@ -815,10 +807,166 @@ impl WorldLayout {
             SaveFile::Player(uuid) => Canonical::File {
                 path: playerdata::path(&self.root, playerdata::ints_uuid(*uuid)),
             },
-            SaveFile::Data(name) => Canonical::File {
-                path: self.root.join(&**name),
-            },
+            SaveFile::Data(name) => {
+                let rel = super::root::RelPath::new(name)
+                    .map_err(|_| invalid("a data file key leaves the world"))?;
+                Canonical::File {
+                    path: self.root.join(rel.as_str()),
+                }
+            }
         })
+    }
+}
+
+/// One tree root's place inside a snapshot: its provenance path and the digest of its subtree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexedOccurrence {
+    pub path: OccPath,
+    pub subtree: [u8; 16],
+}
+
+/// The exact occurrence index of one snapshot: every tree root it holds, by root UUID.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OccurrenceIndex(BTreeMap<Uuid, IndexedOccurrence>);
+
+/// Why a snapshot, its index and its obligations do not form one publication candidate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CandidateRefusal {
+    DuplicateRoot(Uuid),
+    WrongTarget(OccurrenceRef),
+    NotInSnapshot(OccurrenceRef),
+    SubtreeMismatch(Box<Receipt>),
+    Forward(ForwardRefusal),
+}
+
+impl OccurrenceIndex {
+    /// A snapshot holding one root twice has no exact occurrence for it and is refused.
+    pub fn new(
+        roots: impl IntoIterator<Item = (Uuid, IndexedOccurrence)>,
+    ) -> Result<Self, CandidateRefusal> {
+        let mut index = BTreeMap::new();
+        for (root, at) in roots {
+            if index.insert(root, at).is_some() {
+                return Err(CandidateRefusal::DuplicateRoot(root));
+            }
+        }
+        Ok(Self(index))
+    }
+
+    fn occurrence(&self, target: &RecordGen, root: &Uuid) -> Option<(OccurrenceRef, [u8; 16])> {
+        self.0.get(root).map(|at| {
+            (
+                OccurrenceRef {
+                    r#gen: target.clone(),
+                    path: at.path.clone(),
+                    root_uuid: *root,
+                },
+                at.subtree,
+            )
+        })
+    }
+}
+
+/// One snapshot's publication candidate: its reserved target, its exact occurrence index and the obligations validated against both.
+#[derive(Clone, Debug)]
+pub struct PublicationCandidate {
+    target: RecordGen,
+    occurrences: OccurrenceIndex,
+    obligations: Obligations,
+}
+
+impl PublicationCandidate {
+    /// Every received and held occurrence must be the exact one this snapshot's index names at `target`.
+    pub fn new(
+        target: RecordGen,
+        occurrences: OccurrenceIndex,
+        obligations: Obligations,
+    ) -> Result<Self, CandidateRefusal> {
+        Self::validate(&target, &occurrences, &obligations)?;
+        Ok(Self {
+            target,
+            occurrences,
+            obligations,
+        })
+    }
+
+    /// A snapshot that carries no tree obligations.
+    pub fn plain(target: RecordGen) -> Self {
+        Self {
+            target,
+            occurrences: OccurrenceIndex::default(),
+            obligations: Obligations::default(),
+        }
+    }
+
+    pub fn target(&self) -> &RecordGen {
+        &self.target
+    }
+
+    pub fn obligations(&self) -> &Obligations {
+        &self.obligations
+    }
+
+    fn validate(
+        target: &RecordGen,
+        occurrences: &OccurrenceIndex,
+        obligations: &Obligations,
+    ) -> Result<(), CandidateRefusal> {
+        let exact = |occ: &OccurrenceRef| {
+            if occ.r#gen != *target {
+                return Err(CandidateRefusal::WrongTarget(occ.clone()));
+            }
+            match occurrences.occurrence(target, &occ.root_uuid) {
+                Some((indexed, subtree)) if indexed == *occ => Ok(subtree),
+                _ => Err(CandidateRefusal::NotInSnapshot(occ.clone())),
+            }
+        };
+        for receipt in &obligations.receives {
+            if exact(&receipt.dest_occurrence)? != receipt.subtree {
+                return Err(CandidateRefusal::SubtreeMismatch(Box::new(receipt.clone())));
+            }
+        }
+        for held in &obligations.holds {
+            exact(&held.occurrence)?;
+        }
+        Ok(())
+    }
+
+    /// Coalescing: a superseded candidate's obligations follow only through this snapshot's own index; a refusal hands it back to be published itself.
+    #[allow(clippy::result_large_err)]
+    pub fn absorb(
+        &mut self,
+        superseded: Self,
+        authority: &OwnershipAuthority,
+    ) -> Result<(), (CandidateRefusal, Self)> {
+        let mut forwarded = superseded.obligations.clone();
+        let mut remap = BTreeMap::new();
+        for receipt in &mut forwarded.receives {
+            let root = receipt.dest_occurrence.root_uuid;
+            let Some((occ, subtree)) = self.occurrences.occurrence(&self.target, &root) else {
+                let why = CandidateRefusal::NotInSnapshot(receipt.dest_occurrence.clone());
+                return Err((why, superseded));
+            };
+            remap.insert(receipt.dest_occurrence.clone(), occ);
+            receipt.subtree = subtree;
+        }
+        for held in &forwarded.holds {
+            let root = held.occurrence.root_uuid;
+            let Some((occ, _)) = self.occurrences.occurrence(&self.target, &root) else {
+                let why = CandidateRefusal::NotInSnapshot(held.occurrence.clone());
+                return Err((why, superseded));
+            };
+            remap.insert(held.occurrence.clone(), occ);
+        }
+        let mut into = self.obligations.clone();
+        if let Err(why) = authority.forward_supersession(forwarded, &mut into, &remap) {
+            return Err((CandidateRefusal::Forward(why), superseded));
+        }
+        if let Err(why) = Self::validate(&self.target, &self.occurrences, &into) {
+            return Err((why, superseded));
+        }
+        self.obligations = into;
+        Ok(())
     }
 }
 
@@ -850,6 +998,32 @@ fn paths_agree(a: &Path, b: &Path) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
+}
+
+/// Whether the file at `path` holds exactly generation `g`'s payload.
+fn file_matches(path: &Path, g: &Generation) -> io::Result<bool> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(payload_matches(Some(&bytes), g)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Step 8's vanilla backup, idempotent across replays: a backup already holding the decided generation's previous payload counts, else it is rewritten from the still-pinned input.
+fn establish_backup(file: &Path, previous: &Path, old: &Generation) -> io::Result<()> {
+    let backup = playerdata::dat_old_path(file);
+    if file_matches(&backup, old)? {
+        return playerdata::force_file(&backup);
+    }
+    if file_matches(previous, old)? {
+        return playerdata::rewrite_dat_old(file, previous);
+    }
+    // The pinned input is reclaimed only after a backup was established once, and a backup is never a recovery source.
+    log::warn!(
+        "Sunrise: the backup {} no longer holds the replaced generation",
+        backup.display()
+    );
+    Ok(())
 }
 
 impl Canonical {
@@ -1025,6 +1199,8 @@ pub struct WorldOwnership {
     authority: OwnershipAuthority,
     unretired: BTreeSet<CommitId>,
     outcomes: Vec<WriteOutcome>,
+    // Bumped whenever a region header is installed through a handle other than its cached one.
+    region_epochs: BTreeMap<PhysicalSaveFile, u64>,
 }
 
 impl WorldOwnership {
@@ -1057,6 +1233,7 @@ impl WorldOwnership {
             authority,
             unretired,
             outcomes: Vec::new(),
+            region_epochs: BTreeMap::new(),
         })
     }
 
@@ -1083,6 +1260,81 @@ impl WorldOwnership {
     /// Ordinary readers of this record wait while this is true.
     pub fn blocks_readers(&self, file: &SaveFile) -> bool {
         self.authority.blocks_readers(file)
+    }
+
+    /// The reader fence: every undecided publication of `file` is reconciled first; one that stays undecided refuses the read.
+    pub fn settle_readers(&mut self, file: &SaveFile) -> io::Result<()> {
+        for id in self.authority.reconcile_order() {
+            let named = self
+                .authority
+                .publications()
+                .intent(id)
+                .is_some_and(|intent| intent.target.file == *file);
+            if named {
+                self.reconcile(id)?;
+            }
+        }
+        if self.blocks_readers(file) {
+            return Err(io::Error::other(
+                "a publication of this record is undecided",
+            ));
+        }
+        Ok(())
+    }
+
+    /// `settle_readers` for every record of one physical region, before its header is listed.
+    pub fn settle_physical(&mut self, physical: &PhysicalSaveFile) -> io::Result<()> {
+        let files: BTreeSet<SaveFile> = self
+            .authority
+            .reconcile_order()
+            .into_iter()
+            .filter_map(|id| self.authority.publications().intent(id))
+            .map(|intent| intent.target.file.clone())
+            .filter(|file| file.physical_file() == *physical)
+            .collect();
+        for file in &files {
+            self.settle_readers(file)?;
+        }
+        Ok(())
+    }
+
+    /// Every sector entry an unretired publication of `physical` still names: undecided ones keep both, decided ones until cleanup.
+    fn region_pins(&self, physical: &PhysicalSaveFile) -> Vec<u32> {
+        let mut pins = Vec::new();
+        for id in &self.unretired {
+            let Some(intent) = self.authority.publications().intent(*id) else {
+                continue;
+            };
+            if intent.target.file.physical_file() != *physical {
+                continue;
+            }
+            for g in [&intent.old, &intent.prepared] {
+                if let Location::Region { raw_entry, .. } = &g.at
+                    && *raw_entry != 0
+                {
+                    pins.push(*raw_entry);
+                }
+            }
+        }
+        pins.sort_unstable();
+        pins.dedup();
+        pins
+    }
+
+    /// The physical region's one publication boundary: a cached header is resynchronized and every pin carried before it serves a read or an allocation.
+    pub fn admit_region(
+        &self,
+        physical: &PhysicalSaveFile,
+        region: &mut RegionFile,
+    ) -> io::Result<()> {
+        let epoch = self.region_epochs.get(physical).copied().unwrap_or(0);
+        region.admit(epoch, &self.region_pins(physical))
+    }
+
+    fn invalidate_region(&mut self, file: &SaveFile) {
+        if matches!(file, SaveFile::Region { .. }) {
+            *self.region_epochs.entry(file.physical_file()).or_default() += 1;
+        }
     }
 
     /// The outcomes posted since the last drain, one per publication request.
@@ -1152,11 +1404,30 @@ impl WorldOwnership {
             if self.authority.publications().decision(id).is_none() && self.reconcile(id).is_err() {
                 return Err(id);
             }
-            if self.cleanup(id, None).is_err() {
+            if self.cleanup(id).is_err() {
                 return Err(id);
             }
         }
         Ok(())
+    }
+
+    /// The candidate's target, refused when it names another record or one already superseded.
+    fn candidate_target(
+        &mut self,
+        file: &SaveFile,
+        candidate: Option<&PublicationCandidate>,
+    ) -> Option<RecordGen> {
+        let target = match candidate {
+            Some(candidate) if candidate.target.file != *file => return None,
+            Some(candidate) => candidate.target.clone(),
+            None => self.authority.reserve_target(file),
+        };
+        let superseded = self
+            .authority
+            .publications()
+            .last_decided_seq(file)
+            .is_some_and(|seq| target.seq <= seq);
+        (!superseded).then_some(target)
     }
 
     /// Publishes one region record: steps 1 and 2 stage and pin, then the shared protocol of steps 3 to 8.
@@ -1165,8 +1436,7 @@ impl WorldOwnership {
         file: &SaveFile,
         region: &mut RegionFile,
         change: RegionChange<'_>,
-        obligations: Obligations,
-        target: Option<RecordGen>,
+        candidate: Option<PublicationCandidate>,
     ) -> Published {
         let SaveFile::Region {
             chunk_x, chunk_z, ..
@@ -1193,16 +1463,14 @@ impl WorldOwnership {
                 commit,
             }));
         }
-        let id = self.authority.fresh_commit();
-        let target = target.unwrap_or_else(|| self.authority.reserve_target(file));
-        if self
-            .authority
-            .publications()
-            .last_decided_seq(file)
-            .is_some_and(|seq| target.seq <= seq)
-        {
-            return self.rolled_back(file, io::ErrorKind::InvalidInput);
+        if let Err(e) = self.admit_region(&file.physical_file(), region) {
+            return self.rolled_back(file, e.kind());
         }
+        let id = self.authority.fresh_commit();
+        let Some(target) = self.candidate_target(file, candidate.as_ref()) else {
+            return self.rolled_back(file, io::ErrorKind::InvalidInput);
+        };
+        let obligations = candidate.map(|c| c.obligations).unwrap_or_default();
         let old_raw = match region.raw_slot(chunk) {
             Ok(raw) => raw,
             Err(e) => return self.rolled_back(file, e.kind()),
@@ -1328,8 +1596,7 @@ impl WorldOwnership {
         &mut self,
         file: &SaveFile,
         bytes: Option<&[u8]>,
-        obligations: Obligations,
-        target: Option<RecordGen>,
+        candidate: Option<PublicationCandidate>,
     ) -> Published {
         let canonical = match self.layout.canonical(file) {
             Ok(canonical @ Canonical::File { .. }) => canonical,
@@ -1343,15 +1610,10 @@ impl WorldOwnership {
             }));
         }
         let id = self.authority.fresh_commit();
-        let target = target.unwrap_or_else(|| self.authority.reserve_target(file));
-        if self
-            .authority
-            .publications()
-            .last_decided_seq(file)
-            .is_some_and(|seq| target.seq <= seq)
-        {
+        let Some(target) = self.candidate_target(file, candidate.as_ref()) else {
             return self.rolled_back(file, io::ErrorKind::InvalidInput);
-        }
+        };
+        let obligations = candidate.map(|c| c.obligations).unwrap_or_default();
         let staged = (|| -> io::Result<(Generation, Generation)> {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
@@ -1440,14 +1702,6 @@ impl WorldOwnership {
     fn commit(&mut self, mut request: Request<'_>) -> Published {
         let id = request.id;
         let file = request.target.file.clone();
-        if let Err(refusal) = self.authority.acquire_fence(&file, id) {
-            let (FenceRefusal::Held { by } | FenceRefusal::Uncertain { by }) = refusal;
-            self.abandon(&mut request);
-            return self.post(Published::plain(WriteOutcome::Uncertain {
-                file,
-                commit: by,
-            }));
-        }
         let mut intent = PublishIntent {
             id,
             target: request.target.clone(),
@@ -1458,30 +1712,28 @@ impl WorldOwnership {
             holds: SmallVec::new(),
         };
         request.obligations.clone().install(&mut intent);
-        let mut refused = Vec::new();
-        match self.authority.submit(intent.clone()) {
-            Ok(()) => {}
-            Err(SubmitRefusal::Obligation(why)) => {
-                refused.push(why);
-                intent.receives.clear();
-                intent.retires.clear();
-                intent.holds.clear();
-                if self.authority.submit(intent).is_err() {
-                    self.abandon(&mut request);
-                    return self.post(Published {
-                        outcome: WriteOutcome::Uncertain { file, commit: id },
-                        effects: DecidedEffects::default(),
-                        refused,
-                    });
-                }
-            }
-            Err(SubmitRefusal::Publication(_)) => {
-                self.abandon(&mut request);
-                return self.post(Published::plain(WriteOutcome::Uncertain {
-                    file,
-                    commit: id,
-                }));
-            }
+        // `submit` checks obligations before the file fence, so this unfenced probe registers nothing.
+        if let Err(SubmitRefusal::Obligation(why)) = self.authority.submit(intent.clone()) {
+            self.abandon(&mut request);
+            let mut refused = self.rolled_back(&file, io::ErrorKind::InvalidInput);
+            refused.refused.push(why);
+            return refused;
+        }
+        if let Err(refusal) = self.authority.acquire_fence(&file, id) {
+            let (FenceRefusal::Held { by } | FenceRefusal::Uncertain { by }) = refusal;
+            self.abandon(&mut request);
+            return self.post(Published::plain(WriteOutcome::Uncertain {
+                file,
+                commit: by,
+            }));
+        }
+        if self.authority.submit(intent).is_err() {
+            self.authority.release_fence(&file, id);
+            self.abandon(&mut request);
+            return self.post(Published::plain(WriteOutcome::Uncertain {
+                file,
+                commit: id,
+            }));
         }
         let attempt = (|| -> io::Result<Reconciled> {
             self.flush_pending()?;
@@ -1504,6 +1756,7 @@ impl WorldOwnership {
             ),
             Err(e) => {
                 self.authority.mark_uncertain(id);
+                self.invalidate_region(&file);
                 match self.reconcile(id) {
                     Ok(Reconciled {
                         decision: Decision::Durable(gen_),
@@ -1537,12 +1790,17 @@ impl WorldOwnership {
             }
         };
         if self.authority.may_cleanup(id) {
-            let _ = self.cleanup(id, request.cached.as_deref_mut());
+            let _ = self.cleanup(id);
+        }
+        if let Some(region) = request.cached.as_deref_mut()
+            && let Err(e) = self.admit_region(&file.physical_file(), region)
+        {
+            log::warn!("Sunrise: a cached region header is not resynchronized: {e}");
         }
         self.post(Published {
             outcome,
             effects,
-            refused,
+            refused: Vec::new(),
         })
     }
 
@@ -1600,6 +1858,7 @@ impl WorldOwnership {
                         .select_install(id, pick)
                         .map_err(refusal_error)?
                         .clone();
+                    self.invalidate_region(&file);
                     self.install_verified(&canonical, id, &wanted)?;
                     match pick {
                         Selected::New => Decision::Durable(intent.target.clone()),
@@ -1673,8 +1932,8 @@ impl WorldOwnership {
         results
     }
 
-    /// Step 8, strictly after `Decided`: free sectors, remove pinned `.prev`/`.next`/`.tmp` and installs, rewrite `.dat_old`, append `Retired`.
-    fn cleanup(&mut self, id: CommitId, cached: Option<&mut RegionFile>) -> io::Result<()> {
+    /// Step 8, strictly after `Decided` and replayable: establish `.dat_old`, remove pinned inputs and installs, append `Retired`; the dropped sectors stay pinned until then.
+    fn cleanup(&mut self, id: CommitId) -> io::Result<()> {
         let Some(intent) = self.authority.publications().intent(id).cloned() else {
             self.unretired.remove(&id);
             return Ok(());
@@ -1686,10 +1945,10 @@ impl WorldOwnership {
             self.authority.publications().decision(id),
             Some(Decision::Durable(_))
         );
-        let (kept, dropped) = if durable {
-            (&intent.prepared, &intent.old)
+        let kept = if durable {
+            &intent.prepared
         } else {
-            (&intent.old, &intent.prepared)
+            &intent.old
         };
         match self.layout.canonical(&intent.target.file)? {
             Canonical::Region { path, chunk, .. } => {
@@ -1711,23 +1970,14 @@ impl WorldOwnership {
                         directory, chunk,
                     ))?;
                 }
-                if let (
-                    Some(region),
-                    Location::Region {
-                        raw_entry: gone, ..
-                    },
-                    Location::Region {
-                        raw_entry: held, ..
-                    },
-                ) = (cached, &dropped.at, &kept.at)
-                    && gone != held
-                {
-                    region.release_entry(*gone);
-                }
             }
             Canonical::File { path } => {
-                if durable && let Location::File { path: previous } = &intent.old.at {
-                    playerdata::rewrite_dat_old(&path, &previous.0)?;
+                if durable
+                    && playerdata::keeps_backup(&path)
+                    && matches!(intent.prepared.at, Location::File { .. })
+                    && let Location::File { path: previous } = &intent.old.at
+                {
+                    establish_backup(&path, &previous.0, &intent.old)?;
                 }
                 for g in [&intent.old, &intent.prepared] {
                     if let Some(pinned) = pinned_of(g) {
@@ -1756,7 +2006,7 @@ impl WorldOwnership {
             .filter(|id| self.authority.may_cleanup(*id))
             .collect();
         for id in decided {
-            if let Err(e) = self.cleanup(id, None) {
+            if let Err(e) = self.cleanup(id) {
                 log::warn!(
                     "Sunrise: ownership cleanup of commit {} is retried: {e}",
                     id.0

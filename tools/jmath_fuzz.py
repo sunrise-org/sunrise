@@ -18,16 +18,12 @@ FUNCTIONS = ["sin", "cos", "tan", "exp", "log", "log10", "pow", "strict_pow", "c
              "hypot", "mthtable"]
 # Vanilla game functions (VanillaMathFuzz.java vs vanilla_math_fuzz.rs); require prepared 26.3 jars.
 GAME = ["view_vector", "vec3_yrot", "projectile_rot", "input_vector", "blocking_angle", "mth_rounding"]
+SHIPPED = ("jmath", "table", "sunrise")  # required variants of rows that carry no `required` flag (the game-function probe)
 WORK = lab.LOCAL / "jmath-fuzz"
-RUST_EXAMPLE = lab.ROOT / "crates/sunrise-core/examples/jmath_fuzz.rs"
 
 
 def is_aarch64():
     return platform.machine().lower() in ("aarch64", "arm64")
-
-
-def rust_supports_strict_pow():
-    return RUST_EXAMPLE.exists() and '"strict_pow"' in RUST_EXAMPLE.read_text(encoding="utf-8")
 
 
 def java_tool(name):
@@ -61,16 +57,6 @@ def build(game):
             [str(examples / "world_probe"), "vanilla_math_fuzz"])
 
 
-def rust_function_name(f):
-    if f != "strict_pow":
-        return f
-    if rust_supports_strict_pow():
-        return "strict_pow"
-    if is_aarch64():
-        return "pow"
-    sys.exit("strict_pow on non-AArch64 requires a \"strict_pow\" arm in crates/sunrise-core/examples/jmath_fuzz.rs")
-
-
 def run(functions, chunks, count, seed):
     commands = {}
     version = subprocess.run([java_tool("java"), "-version"], capture_output=True, text=True).stderr.splitlines()
@@ -81,7 +67,6 @@ def run(functions, chunks, count, seed):
         totals = {}
         # Mth sine table has 65,536 entries: one pass compares each entry once regardless of --chunks/--count.
         f_chunks, f_count = (1, 65536) if f == "mthtable" else (chunks, count)
-        rust_f = rust_function_name(f)
         for chunk in range(f_chunks):
             chunk_seed = (seed * 1_000_003 + chunk) & 0xFFFF_FFFF_FFFF_FFFF
             out = WORK / f"{f}-{chunk}.bin"
@@ -91,12 +76,13 @@ def run(functions, chunks, count, seed):
             jvm, rust = commands[game]
             subprocess.run([*jvm, f, str(chunk_seed), str(f_count), str(out)], check=True,
                            stdout=subprocess.DEVNULL)
-            lines = subprocess.run([*rust, rust_f, str(chunk_seed), str(f_count), str(out)], check=True,
+            lines = subprocess.run([*rust, f, str(chunk_seed), str(f_count), str(out)], check=True,
                                    capture_output=True, text=True).stdout.splitlines()
             out.unlink()
             for row in map(json.loads, lines):
-                total = totals.setdefault(row["variant"], {"inputs": 0, "mismatches": 0, "by_class": [0, 0, 0, 0],
-                                                          "worst_ulps": 0, "samples": []})
+                required = row.get("required", row["variant"] in SHIPPED)
+                total = totals.setdefault(row["variant"], {"required": required, "inputs": 0, "mismatches": 0,
+                                                          "by_class": [0, 0, 0, 0], "worst_ulps": 0, "samples": []})
                 total["inputs"] += row["count"]
                 total["mismatches"] += row["mismatches"]
                 total["by_class"] = [a + b for a, b in zip(total["by_class"], row["by_class"])]
@@ -134,12 +120,8 @@ def main(argv=None):
     if unknown:
         parser.error("unknown function: " + ", ".join(unknown))
     report = run(args.functions or FUNCTIONS, args.chunks, args.count, args.seed)
-    shipped = ("jmath", "table", "sunrise")
-    differs = []
-    for f, totals in report["results"].items():
-        checked = ("fdlibm", "jmath") if f == "strict_pow" else shipped
-        if any(totals.get(name, {}).get("mismatches") for name in checked):
-            differs.append(f)
+    differs = [f for f, totals in report["results"].items()
+               if any(total["required"] and total["mismatches"] for total in totals.values())]
     if differs:
         print("Sunrise's function differs from the JVM in: " + ", ".join(differs), file=sys.stderr)
         return 1

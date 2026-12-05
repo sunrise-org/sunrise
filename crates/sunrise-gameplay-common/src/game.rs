@@ -1366,6 +1366,8 @@ pub struct WorldTables {
     /// `Registries.TEST_ENVIRONMENT` and `Registries.TEST_INSTANCE`, frozen at world open.
     pub test_environments: Arc<HashMap<String, crate::test_environments::Environment>>,
     pub test_instances: Arc<HashMap<String, crate::test_instances::TestDef>>,
+    /// The tag binding of this load or `/reload`, published with the tables it was bound from.
+    pub tag_generation: Arc<sunrise_game_data::tags::TagGeneration>,
 }
 
 pub struct PreparedParts {
@@ -1379,6 +1381,11 @@ pub use condition_reload_state::PreparedWorldReload;
 impl WorldTables {
     /// The registries [`WorldTables::pack_tags`] holds.
     pub const PACK_TAG_REGISTRIES: [&'static str; 2] = ["worldgen/biome", "worldgen/structure"];
+
+    /// The level's tag generation (vanilla's `RegistryAccess` tags as `DamageSources` and `MobWorld` read them).
+    pub fn tag_generation(&self) -> &Arc<sunrise_game_data::tags::TagGeneration> {
+        &self.tag_generation
+    }
 }
 
 /// The equipment slot of `armor[index]`: head, chest, legs, feet.

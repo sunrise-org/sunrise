@@ -1593,6 +1593,12 @@ impl Items {
             {
                 return Err(format!("{name}: invalid consume effect component").into());
             }
+            // Item.getDefaultMaxStackSize: a removed component is 1, not 64.
+            let max_stack = prototype_int(name, &prototype, "minecraft:max_stack_size", 1..=99, 1)?;
+            // ItemStack.getMaxDamage: no component is undamageable.
+            let max_damage =
+                prototype_int(name, &prototype, "minecraft:max_damage", 1..=i32::MAX, 0)?;
+            let item_damage = prototype_int(name, &prototype, "minecraft:damage", 0..=i32::MAX, 0)?;
             let template: Option<Arc<str>> = mod_templates.get(name).map(|t| Arc::from(t.as_str()));
             let bundle =
                 is_vanilla_bundle(name) || template.as_deref().is_some_and(is_vanilla_bundle);
@@ -1601,11 +1607,9 @@ impl Items {
                 ItemInfo {
                     id: id.clone(),
                     component_prototype,
-                    // Item.getDefaultMaxStackSize: a removed component is 1, not 64.
-                    max_stack: c["minecraft:max_stack_size"].as_u64().unwrap_or(1) as u32,
-                    // ItemStack.getMaxDamage: no component is undamageable.
-                    max_damage: c["minecraft:max_damage"].as_u64().unwrap_or(0) as u32,
-                    damage: c["minecraft:damage"].as_i64().unwrap_or(0).max(0) as i32,
+                    max_stack: max_stack as u32,
+                    max_damage: max_damage as u32,
+                    damage: item_damage,
                     block: block_for_item.get(name.as_str()).copied(),
                     tool,
                     tool_default_speed: c["minecraft:tool"]["default_mining_speed"]
@@ -6738,6 +6742,23 @@ pub fn take_held_drop(
         *slot = None;
     }
     Some(thrown)
+}
+
+/// An int component of a typed item prototype: `absent` when missing or removed, an error when malformed or out of `range`.
+fn prototype_int(
+    item: &str,
+    prototype: &sunrise_core::nbt::Tag,
+    id: &str,
+    range: std::ops::RangeInclusive<i32>,
+    absent: i32,
+) -> Result<i32> {
+    let Some(tag) = prototype.get(id) else {
+        return Ok(absent);
+    };
+    match crate::properties::component_int(tag).filter(|value| range.contains(value)) {
+        Some(value) => Ok(value),
+        None => Err(format!("{item}: {id} is not an integer in {range:?}").into()),
+    }
 }
 
 /// How many of `stack` one slot holds: the `minecraft:max_stack_size` patch

@@ -585,6 +585,52 @@ pub fn decode_open_command_block(data: &[u8]) -> Option<(i32, i32, i32)> {
 }
 
 impl SyncData {
+    /// Clone this sync snapshot while keeping one synchronized registry and its tag group from `kept`.
+    pub fn keep_registry(&self, registry: &str, kept: &Self) -> Self {
+        let mut dynamic = self.dynamic.clone();
+        match kept.dynamic.registries.get(registry) {
+            Some(entries) => {
+                dynamic
+                    .registries
+                    .insert(registry.to_owned(), entries.clone());
+            }
+            None => {
+                dynamic.registries.remove(registry);
+            }
+        }
+        let mut registries = self.registries.clone();
+        registries.retain(|(key, _)| key != registry);
+        if let Some(entry) = kept.registries.iter().find(|(key, _)| key == registry) {
+            registries.push(entry.clone());
+        }
+        let mut tags = self.tags.clone();
+        tags.registries.retain(|group| group.registry != registry);
+        if let Some(group) = kept
+            .tags
+            .registries
+            .iter()
+            .find(|group| group.registry == registry)
+        {
+            tags.registries.push(group.clone());
+        }
+        Self {
+            generation: self.generation,
+            content_identity: self.content_identity,
+            builtin: self.builtin.clone(),
+            dynamic,
+            registries,
+            packed_registries: self.packed_registries.clone(),
+            tags,
+            custom_registry_tags: self.custom_registry_tags.clone(),
+            features: self.features.clone(),
+            commands: self.commands.clone(),
+            recipes: self.recipes.clone(),
+            stonecutter_buttons: self.stonecutter_buttons.clone(),
+            advancements: self.advancements.clone(),
+            effect_particle_ids: std::sync::Mutex::new(Default::default()),
+        }
+    }
+
     /// Admit the typed pack winners and collect conditions from the other
     /// files used by the lazy wire reader, even if typed admission fails.
     /// Keep tombstones available for dependent diagnostics on a refused candidate.

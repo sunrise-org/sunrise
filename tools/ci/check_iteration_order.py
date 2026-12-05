@@ -159,8 +159,8 @@ def check(scan, manifest, args):
 
 
 
-STD_USE = re.compile(r"use\s+std::collections::(\{[^}]*\}|[\w:]+)\s*;")
-STD_PATH = re.compile(r"std::collections::(?:HashMap|HashSet)\b")
+USE_STATEMENT = re.compile(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?use\s+([^;]*);")
+USE_TOKEN = re.compile(r"::|[{},*]|[A-Za-z_]\w*")
 ITERATORS = r"(?:iter|iter_mut|keys|values|values_mut|into_iter|into_keys|into_values|drain|retain)"
 MARKER_ORDER = r"ORDER:\s*\S"
 MARKER_LOOKUP = r"LOOKUP\b"
@@ -172,19 +172,62 @@ def type_pattern(names):
     return "|".join(names)
 
 
-def std_names(code, std_types):
-    names = set()
-    for use in STD_USE.finditer(code):
-        names |= {t for t in std_types if re.search(rf"\b{t}\b", use.group(1))}
-    return names
+def parse_use_tree(tokens, pos, prefix):
+    """One use tree from tokens[pos:] under prefix: ([(path, alias)] leaves, next position)."""
+    path = list(prefix)
+    while pos < len(tokens):
+        token = tokens[pos]
+        if token == "::":
+            pos += 1
+        elif token == "{":
+            leaves, pos = [], pos + 1
+            while pos < len(tokens) and tokens[pos] != "}":
+                found, pos = parse_use_tree(tokens, pos, path)
+                leaves += found
+                if pos < len(tokens) and tokens[pos] == ",":
+                    pos += 1
+            return leaves, pos + 1
+        elif token == "*":
+            return [(path + ["*"], None)], pos + 1
+        elif token == "as":
+            return [(path, tokens[pos + 1] if pos + 1 < len(tokens) else None)], pos + 2
+        elif token in (",", "}"):
+            break
+        else:
+            path.append(token)
+            pos += 1
+    return [(path, None)], pos
 
 
-def declarations(source, any_type):
+def std_imports(source, std_types):
+    """Local names bound to a std hash collection or a std::collections module, and the lines of every use statement."""
+    types, modules, lines = set(), set(), set()
+    for statement in USE_STATEMENT.finditer(source.code):
+        lines.update(range(source.line_of(statement.start()), source.line_of(statement.end()) + 1))
+        leaves, _ = parse_use_tree(USE_TOKEN.findall(statement.group(1)), 0, [])
+        for path, alias in leaves:
+            if path and path[-1] == "self":
+                path = path[:-1]
+            if path[:2] != ["std", "collections"]:
+                continue
+            leaf, local = path[-1], alias or path[-1]
+            if leaf == "*":
+                types.update(std_types)
+            elif local == "_":
+                continue
+            elif leaf in std_types:
+                types.add(local)
+            elif leaf[0].islower():
+                modules.add(local)
+    return types, modules, lines
+
+
+def declarations(source, any_type, use_lines):
     field = re.compile(rf"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:static\s+|const\s+)?(?:mut\s+)?([A-Za-z_]\w*)\s*:\s*(?!&)[^=;{{]*?\b({any_type})\b(?!\s*::)")
     typed = re.compile(rf"\blet\s+(?:mut\s+)?([a-z_]\w*)\s*:\s*(?!&)[^=;]*\b({any_type})\b")
     built = re.compile(rf"\blet\s+(?:mut\s+)?([a-z_]\w*)\b[^:=;]*=\s*[^;]*?\b({any_type})\b(?=\s*(?:::|<|\())")
     for number, text in enumerate(source.lines, 1):
-        if text.lstrip().startswith("use ") or "fn " in text or "->" in text:
+        if number in use_lines or "fn " in text or "->" in text:
             continue
         found = field.match(text) or typed.search(text) or built.search(text)
         if found:
@@ -192,18 +235,21 @@ def declarations(source, any_type):
 
 
 def scan_file(source, cfg):
-    hits, std = [], std_names(source.code, cfg["std_types"])
+    hits = []
+    std, modules, use_lines = std_imports(source, cfg["std_types"])
+    std_type = type_pattern(cfg["std_types"])
+    qualified = re.compile(rf"(?<![\w:])(?:std::collections|{type_pattern(sorted(modules) or ['(?!)'])})::(?:\w+::)?(?:{std_type})\b")
     observed = re.compile(rf"^(?:{type_pattern(cfg['observed_types'])})$")
     lookup = re.compile(rf"^(?:{type_pattern(cfg['lookup_types'])})$")
     any_type = type_pattern(cfg["observed_types"] + cfg["lookup_types"])
     for number, text in enumerate(source.lines, 1):
-        if text.lstrip().startswith("use "):
+        if number in use_lines:
             continue
-        banned = any(re.search(rf"(?<![\w:]){t}\b", text) for t in std) or STD_PATH.search(text)
+        banned = any(re.search(rf"(?<![\w:]){t}\b", text) for t in std) or qualified.search(text)
         if banned:
             hits.append((source.rel, f"{source.rel}:{number}", "std-collection", "std hash collections are banned: use a Java port (ORDER) or Fx (LOOKUP)"))
     classes = {}
-    for number, name, kind in declarations(source, any_type):
+    for number, name, kind in declarations(source, any_type, use_lines):
         if source.annotated(number, MARKER_ORDER):
             marker = "order"
             if not observed.match(kind):

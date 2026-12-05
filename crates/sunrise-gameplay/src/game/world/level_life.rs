@@ -1,8 +1,9 @@
-//! One level lifetime's phase, holds, close progress and first fault (I-LVL.1, I-LVL.3, §3.3).
+//! One level lifetime's phase, close progress and first fault (I-LVL.1, I-LVL.3, §3.3); its holds live in the registry's `LevelLives`.
 use super::lease_ledger::LeaseOwnerTag;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use sunrise_gameplay_common::game::transactions::LevelKey;
+use sunrise_sim::store::level_lifetime::{self, LevelLifetime, LevelWatch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) enum CloseStep {
@@ -93,23 +94,31 @@ pub(in crate::game) enum PinMiss {
 #[derive(Debug)]
 pub(in crate::game) struct LevelLife {
     pub(in crate::game) key: LevelKey,
+    /// The registry's witness of this lifetime; every hold on it, from any layer, is counted there.
+    store: LevelWatch,
     phase: Cell<LifePhase>,
-    pins: Cell<u32>,
     progress: Cell<CloseProgress>,
     fault: RefCell<Option<SlotFault>>,
     later_faults: Cell<u32>,
 }
 
 impl LevelLife {
-    pub(in crate::game) fn new(key: LevelKey, phase: LifePhase) -> Rc<Self> {
+    /// Only `Levels` builds one, over the witness its own `LevelLives` minted for `key`.
+    pub(in crate::game) fn new(key: LevelKey, store: LevelWatch, phase: LifePhase) -> Rc<Self> {
+        debug_assert_eq!(store.lifetime().instance.get(), key.instance);
         Rc::new(Self {
             key,
+            store,
             phase: Cell::new(phase),
-            pins: Cell::new(0),
             progress: Cell::new(CloseProgress::empty()),
             fault: RefCell::new(None),
             later_faults: Cell::new(0),
         })
+    }
+
+    /// The exact store witness W3 store edits and transfer publications pin.
+    pub(in crate::game) fn lifetime(&self) -> LevelLifetime {
+        self.store.lifetime()
     }
 
     pub(in crate::game) fn is_faulted(&self) -> bool {
@@ -134,8 +143,9 @@ impl LevelLife {
         }
     }
 
+    /// Every hold on the lifetime: gameplay entries, loans and leases, store edits and transfer publications.
     pub(in crate::game) fn pins(&self) -> u32 {
-        self.pins.get()
+        self.store.pins()
     }
 
     pub(in crate::game) fn progress(&self) -> CloseProgress {
@@ -168,22 +178,28 @@ impl LevelLife {
 }
 
 /// An owned hold on one lifetime. While any exists, close and stop of that lifetime refuse with `Busy`.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(in crate::game) struct LevelPin {
     life: Rc<LevelLife>,
+    hold: level_lifetime::LevelPin,
 }
 
 impl LevelPin {
-    /// Only the registry pins (`Levels::pin`, `Levels::pin_key`).
-    pub(in crate::game) fn new(life: &Rc<LevelLife>) -> Self {
-        life.pins.set(life.pins.get() + 1);
+    /// Only the registry pins (`Levels::pin`, `Levels::pin_key`), with a hold from its own `LevelLives`.
+    pub(in crate::game) fn new(life: &Rc<LevelLife>, hold: level_lifetime::LevelPin) -> Self {
+        debug_assert_eq!(hold.lifetime(), life.lifetime());
         Self {
             life: Rc::clone(life),
+            hold,
         }
     }
 
     pub(in crate::game) fn key(&self) -> LevelKey {
         self.life.key
+    }
+
+    pub(in crate::game) fn lifetime(&self) -> LevelLifetime {
+        self.hold.lifetime()
     }
 
     pub(in crate::game) fn watch(&self) -> Weak<LevelLife> {
@@ -193,16 +209,9 @@ impl LevelPin {
     pub(in crate::game) fn life(&self) -> &LevelLife {
         &self.life
     }
-}
 
-impl Clone for LevelPin {
-    fn clone(&self) -> Self {
-        Self::new(&self.life)
-    }
-}
-
-impl Drop for LevelPin {
-    fn drop(&mut self) {
-        self.life.pins.set(self.life.pins.get() - 1);
+    /// Another hold on the same count, for a W3 store edit or a transfer publication.
+    pub(in crate::game) fn store_pin(&self) -> level_lifetime::LevelPin {
+        self.hold.clone()
     }
 }

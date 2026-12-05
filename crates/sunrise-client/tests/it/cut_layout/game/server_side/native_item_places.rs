@@ -655,7 +655,6 @@ pub(crate) mod tests {
                 lp.common.lv.entities.mobs[0].first_tick = false;
                 // Track once to pair, again to cache a full idle state, then confirm it can go bare.
                 for _ in 0..3 {
-                    game.server.level_pass.packets_drained = true;
                     lp.common.lv.entities.mobs[0].needs_sync = false;
                     game.tick_lan(lp, false);
                 }
@@ -695,7 +694,6 @@ pub(crate) mod tests {
                 let tracked =
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-                        game.server.level_pass.packets_drained = true;
                         game.tick_lan(lp, false);
                         let hub = &game.server.lan.as_ref().unwrap().hub;
                         rx.try_iter()

@@ -42,6 +42,9 @@ use sunrise_sim::join_seq::residency::{
     Journal,
     table::{EntityLookup, Location, SourceEntity},
 };
+use sunrise_sim::store::level_lifetime::{
+    CloseRefused, LevelInstance, LevelLifetime, LevelLives, LevelRegistryPin as _, RegisterRefused,
+};
 use sunrise_sim::{
     random_tick_sections::RandomTickSections,
     save::SaveDir,
@@ -52,6 +55,7 @@ use sunrise_sim::{
 use sunrise_world::level::Ticks;
 
 use crate::game::server_side::ServerTurn;
+use crate::game::server_side::native_departures::DrainReport;
 
 #[cfg(feature = "test-support")]
 pub trait LevelScopeTestExt {
@@ -667,8 +671,6 @@ pub struct Pass {
     pub first: bool,
     pub last: bool,
     pub running: Option<bool>,
-    /// Set once this level's player packets were handled before block ticks.
-    pub packets_drained: bool,
 }
 
 impl Default for Pass {
@@ -677,7 +679,6 @@ impl Default for Pass {
             first: true,
             last: true,
             running: None,
-            packets_drained: false,
         }
     }
 }
@@ -884,7 +885,38 @@ impl std::error::Error for EnterFailure {}
 #[derive(Debug)]
 pub(in crate::game) struct Busy;
 
-pub(in crate::game) struct Occupied(pub LevelRecord);
+/// Why a record did not get a slot; the record comes back and its minted lifetime is retired.
+pub(in crate::game) enum InsertRefused {
+    /// The dimension already has a slot.
+    Occupied(LevelRecord),
+    /// The registry would not witness the record's instance: it is open or retired already.
+    Lifetime(LevelRecord, RegisterRefused),
+}
+
+impl InsertRefused {
+    pub(in crate::game) fn why(&self) -> String {
+        match self {
+            Self::Occupied(record) => format!("{} is already open", record.common.dim().id()),
+            Self::Lifetime(record, why) => {
+                format!("{} has no lifetime: {why}", record.common.dim().id())
+            }
+        }
+    }
+}
+
+/// A record whose lifetime the registry minted and that has no slot yet: `insert_minted` slots it, `forget_minted` retires it.
+#[must_use]
+pub(in crate::game) struct Minted {
+    record: LevelRecord,
+    life: Rc<LevelLife>,
+}
+
+impl Minted {
+    /// The registry's exact witness, which a staged hub row and every store pin name.
+    pub(in crate::game) fn lifetime(&self) -> LevelLifetime {
+        self.life.lifetime()
+    }
+}
 
 /// A rest invariant that failed: one slot's, which faults only that slot, or the registry's, which poisons it.
 #[derive(Clone, Debug)]
@@ -962,6 +994,8 @@ pub struct Levels {
     travels: HashMap<u32, (u32, i64)>,
     /// A registry fault: every entry refuses with `Poisoned` from here on.
     poisoned: Option<&'static str>,
+    /// The one lifetime authority: it witnesses every slot's instance and counts every hold on it, from any layer.
+    lives: LevelLives,
     /// What the hub's clocks were last synced against; entering the same level with nothing changed skips the sync.
     clock_synced: Option<ClockSyncMark>,
 }
@@ -1221,10 +1255,8 @@ impl Levels {
             .expect("level slot generations exhausted");
         let detached = std::mem::take(&mut self.slots);
         for slot in &detached {
-            if let Some(life) = slot.state.life()
-                && life.phase() != LifePhase::Retired
-            {
-                life.set_phase(LifePhase::Retired);
+            if let Some(life) = slot.state.life() {
+                self.abandon_life(life);
             }
         }
         self.positions.clear();
@@ -1376,25 +1408,37 @@ impl Levels {
     }
 
     /// Inserts a resting `Live` level into a free or new slab slot; refuses an already occupied `Dim`.
+    #[cfg(test)]
     pub(in crate::game) fn insert(
         &mut self,
         record: LevelRecord,
-    ) -> std::result::Result<LevelSlotId, Occupied> {
-        self.insert_as(record, LifePhase::Live)
-            .map(|(slot, _)| slot)
+    ) -> std::result::Result<LevelSlotId, InsertRefused> {
+        let minted = self.mint(record, LifePhase::Live)?;
+        self.insert_minted(minted).map(|(slot, _)| slot)
     }
 
-    /// Inserts a resting level whose lifetime starts in `phase`, and hands back that lifetime.
-    fn insert_as(
+    /// Witnesses `record`'s instance in the registry's `LevelLives`, starting in `phase`; nothing is slotted yet.
+    pub(in crate::game) fn mint(
         &mut self,
         record: LevelRecord,
         phase: LifePhase,
-    ) -> std::result::Result<(LevelSlotId, Rc<LevelLife>), Occupied> {
-        let dim = record.common.dim();
-        if self.slot(dim).is_some() {
-            return Err(Occupied(record));
+    ) -> std::result::Result<Minted, InsertRefused> {
+        match self.register_life(LevelKey::of(&record.common), phase) {
+            Ok(life) => Ok(Minted { record, life }),
+            Err(why) => Err(InsertRefused::Lifetime(record, why)),
         }
-        let life = LevelLife::new(LevelKey::of(&record.common), phase);
+    }
+
+    /// Slots a minted record as `Home` and hands back its lifetime; an occupied `Dim` retires the minted lifetime.
+    pub(in crate::game) fn insert_minted(
+        &mut self,
+        minted: Minted,
+    ) -> std::result::Result<(LevelSlotId, Rc<LevelLife>), InsertRefused> {
+        let dim = minted.record.common.dim();
+        if self.slot(dim).is_some() {
+            return Err(InsertRefused::Occupied(self.forget_minted(minted)));
+        }
+        let Minted { record, life } = minted;
         let kept = Rc::clone(&life);
         let slot = self.alloc_slot(dim, |generation| SlotState::Home {
             generation,
@@ -1402,6 +1446,73 @@ impl Levels {
             life,
         });
         Ok((slot, kept))
+    }
+
+    /// Retires a minted lifetime that never got a slot and gives its record back to be dropped.
+    pub(in crate::game) fn forget_minted(&mut self, minted: Minted) -> LevelRecord {
+        let Minted { record, life } = minted;
+        self.retire_or_abandon(&life, "a lifetime with no slot was held");
+        record
+    }
+
+    /// The witness of one lifetime from the registry's own `LevelLives`; its instance is the storage's.
+    fn register_life(
+        &mut self,
+        key: LevelKey,
+        phase: LifePhase,
+    ) -> std::result::Result<Rc<LevelLife>, RegisterRefused> {
+        let instance = LevelInstance::new(key.instance)
+            .expect("CommonLevel numbers its storage lifetimes from one");
+        let name = sunrise_core::level_key::LevelKey::from_interned_id(key.dim.id());
+        let watch = self.lives.register(name, instance)?;
+        Ok(LevelLife::new(key, watch, phase))
+    }
+
+    /// Ends `life` in the registry; refused while anything holds it, and then nothing changes.
+    fn retire_life(&mut self, life: &LevelLife) -> std::result::Result<(), CloseRefused> {
+        self.lives.close(life.lifetime().instance)?;
+        if life.phase() != LifePhase::Retired {
+            life.set_phase(LifePhase::Retired);
+        }
+        Ok(())
+    }
+
+    /// Ends `life` even while held, for paths that drop its storage regardless; a cut hold poisons the registry.
+    fn retire_or_abandon(&mut self, life: &LevelLife, held: &'static str) {
+        match self.retire_life(life) {
+            Ok(()) | Err(CloseRefused::NotOpen) => {}
+            Err(CloseRefused::Busy { pins }) => {
+                log::error!(
+                    "level {}#{} ended under {pins} holds",
+                    life.key.dim.id(),
+                    life.key.instance
+                );
+                self.abandon_life(life);
+                self.poison(held);
+            }
+        }
+    }
+
+    /// A registry reset drops `life` with its slot; holds it cuts are reported, never kept open.
+    fn abandon_life(&mut self, life: &LevelLife) {
+        if life.phase() != LifePhase::Retired {
+            life.set_phase(LifePhase::Retired);
+        }
+        if let Some((lifetime, cut)) = self.lives.abandon(life.lifetime().instance)
+            && cut != 0
+        {
+            log::error!(
+                "level {}#{} was dropped under {cut} holds",
+                life.key.dim.id(),
+                lifetime.instance.get()
+            );
+        }
+    }
+
+    /// The one lifetime authority, for W3 store edits and transfer publications: its pins hold the count close checks.
+    #[allow(dead_code)]
+    pub(in crate::game) fn lives(&self) -> &LevelLives {
+        &self.lives
     }
 
     #[inline(always)]
@@ -1442,10 +1553,9 @@ impl Levels {
         id: LevelSlotId,
     ) -> std::result::Result<LevelRecord, Busy> {
         let next_free = self.free;
-        let Some(slot) = self.live_mut(id) else {
+        let Some(slot) = self.live(id) else {
             return Err(Busy);
         };
-        let pinned = slot.pins > 0 || slot.state.life().is_some_and(|life| life.pins() > 0);
         let parked = matches!(
             slot.state,
             SlotState::Home { .. }
@@ -1454,9 +1564,23 @@ impl Levels {
                     ..
                 }
         );
-        if pinned || !parked {
+        let Some(life) = slot.state.life().cloned() else {
+            return Err(Busy);
+        };
+        if slot.pins > 0 || !parked {
             return Err(Busy);
         }
+        match self.retire_life(&life) {
+            Ok(()) => {}
+            Err(CloseRefused::Busy { .. }) => return Err(Busy),
+            Err(CloseRefused::NotOpen) => {
+                self.poison("a slot's lifetime is not open in the registry");
+                return Err(Busy);
+            }
+        }
+        let Some(slot) = self.live_mut(id) else {
+            return Err(Busy);
+        };
         let next_gen = id
             .generation
             .checked_add(1)
@@ -1469,18 +1593,14 @@ impl Levels {
                 next_free,
             },
         );
-        let (record, life) = match state {
-            SlotState::Home { record, life, .. } => (record, life),
-            SlotState::Faulted {
+        let record = match state {
+            SlotState::Home { record, .. }
+            | SlotState::Faulted {
                 record: Some(record),
-                life,
                 ..
-            } => (record, life),
+            } => record,
             _ => unreachable!("checked parked above"),
         };
-        if life.phase() != LifePhase::Retired {
-            life.set_phase(LifePhase::Retired);
-        }
         self.by_instance.remove(&life.key.instance);
         self.free = Some(id.index);
         self.unindex_slot(dim);
@@ -1516,6 +1636,33 @@ impl Levels {
             SlotState::Shell { .. } => return Err(NotEntered::ShellLevel),
             SlotState::Faulted { .. } => return Err(NotEntered::Faulted),
             SlotState::Home { life, .. } => self.admits(life)?,
+        }
+        let Some(from) = self.turn else {
+            return Err(NotEntered::Stale);
+        };
+        Ok(LevelToken {
+            from,
+            target: id,
+            depth: self.depth + 1,
+        })
+    }
+
+    /// Stop's entry: like `begin`, and it also admits a parked faulted slot so stop can finish its unset steps installed.
+    pub(in crate::game) fn begin_stop(
+        &mut self,
+        id: LevelSlotId,
+        _stop: &StopTicket,
+    ) -> std::result::Result<LevelToken, NotEntered> {
+        let Some(slot) = self.live(id) else {
+            return Err(NotEntered::Stale);
+        };
+        match &slot.state {
+            SlotState::Home { .. }
+            | SlotState::Faulted {
+                record: Some(_), ..
+            } => {}
+            SlotState::Shell { .. } => return Err(NotEntered::ShellLevel),
+            _ => return Err(NotEntered::Stale),
         }
         let Some(from) = self.turn else {
             return Err(NotEntered::Stale);
@@ -1652,16 +1799,21 @@ impl Levels {
         }
     }
 
-    fn replace_turn_slot(&mut self, lp: &mut ServerTurn, mut incoming: LevelRecord) -> LevelRecord {
-        std::mem::swap(&mut lp.common.lv, &mut incoming.common);
-        std::mem::swap(&mut lp.lv, &mut incoming.server);
-        self.adopt_turn(lp.common.lv.dim(), lp.common.lv.instance_id());
-        incoming
+    /// Installs `incoming` in the turn slot and hands back the level it displaced, whose lifetime stays open unslotted.
+    fn replace_turn_slot(&mut self, lp: &mut ServerTurn, incoming: Minted) -> Minted {
+        let Minted { mut record, life } = incoming;
+        std::mem::swap(&mut lp.common.lv, &mut record.common);
+        std::mem::swap(&mut lp.lv, &mut record.server);
+        let displaced = self.rekey_turn(life);
+        let life = displaced.expect("a turn slot carries a lifetime");
+        Minted { record, life }
     }
 
     fn claim_in_turn(&mut self, dim: Dim, instance: u64) -> LevelSlotId {
         assert!(self.slot(dim).is_none(), "{} already has a slot", dim.id());
-        let life = LevelLife::new(LevelKey { dim, instance }, LifePhase::Live);
+        let life = self
+            .register_life(LevelKey { dim, instance }, LifePhase::Live)
+            .unwrap_or_else(|why| panic!("{} cannot be claimed: {why}", dim.id()));
         let id = self.alloc_slot(dim, |generation| SlotState::InTurn {
             generation,
             instance,
@@ -1698,6 +1850,10 @@ impl Levels {
         if !slot.state.holds_turn_boxes() {
             return Err(format!("{}'s slot is not in turn", home.id()).into());
         }
+        let holds = slot.pins + slot.state.life().map_or(0, |life| life.pins());
+        if holds != 0 {
+            return Err(format!("{} is held by {holds} pins", home.id()).into());
+        }
         let shell = matches!(slot.state, SlotState::Shell { .. });
         if home != dim {
             if self.slot(dim).is_some() {
@@ -1713,43 +1869,54 @@ impl Levels {
         Ok(())
     }
 
-    /// Re-keys the active turn slot to `dim`; a new `instance` is a new lifetime, and the old one retires.
+    /// Re-keys the active turn slot to `dim`; a new `instance` is a new lifetime, and the old one retires through the registry.
     pub(in crate::game) fn adopt_turn(&mut self, dim: Dim, instance: u64) {
-        let turn_id = self.turn.expect("adopt_turn with no turn");
-        let slot = self.live_mut(turn_id).expect("adopt_turn slot is gone");
+        let unchanged =
+            self.turn
+                .and_then(|id| self.live(id))
+                .is_some_and(|slot| match &slot.state {
+                    SlotState::InTurn { life, .. } => {
+                        life.key.instance == instance && life.key.dim == dim
+                    }
+                    _ => false,
+                });
+        if unchanged {
+            return;
+        }
+        let life = match self.register_life(LevelKey { dim, instance }, LifePhase::Live) {
+            Ok(life) => life,
+            Err(why) => {
+                log::error!("{}#{instance} cannot be adopted: {why}", dim.id());
+                self.poison("an adopted lifetime was refused by the registry");
+                return;
+            }
+        };
+        if let Some(old) = self.rekey_turn(life) {
+            self.retire_or_abandon(&old, "an adopted level replaced a held lifetime");
+        }
+    }
+
+    /// Puts `life` in the turn slot as `InTurn` and hands back the lifetime it carried, not retired.
+    fn rekey_turn(&mut self, life: Rc<LevelLife>) -> Option<Rc<LevelLife>> {
+        let turn_id = self.turn.expect("rekey_turn with no turn");
+        let slot = self.live_mut(turn_id).expect("rekey_turn slot is gone");
         let old_dim = slot.dim;
         let generation = slot.state.generation();
+        let (dim, instance) = (life.key.dim, life.key.instance);
         let state = std::mem::replace(
             &mut slot.state,
-            SlotState::Vacant {
+            SlotState::InTurn {
                 generation,
-                next_free: None,
+                instance,
+                life,
             },
         );
-        debug_assert!(state.holds_turn_boxes(), "adopt_turn slot is not in turn");
-        let old = state.life().cloned();
-        let life = match old {
-            Some(life)
-                if life.key.instance == instance
-                    && life.key.dim == dim
-                    && matches!(state, SlotState::InTurn { .. }) =>
-            {
-                life
-            }
-            _ => LevelLife::new(LevelKey { dim, instance }, LifePhase::Live),
-        };
-        slot.state = SlotState::InTurn {
-            generation,
-            instance,
-            life: Rc::clone(&life),
-        };
+        debug_assert!(state.holds_turn_boxes(), "rekey_turn slot is not in turn");
         slot.dim = dim;
-        if let Some(old) = state.life()
-            && !Rc::ptr_eq(old, &life)
+        let old = state.life().cloned();
+        if let Some(old) = &old
+            && old.key.instance != instance
         {
-            if old.phase() != LifePhase::Retired {
-                old.set_phase(LifePhase::Retired);
-            }
             self.by_instance.remove(&old.key.instance);
         }
         self.by_instance.insert(instance, turn_id);
@@ -1758,6 +1925,7 @@ impl Levels {
             self.index_slot(dim, turn_id);
             self.reorder();
         }
+        old
     }
 
     /// Takes the resting root level into a turn; refused while poisoned or already inside a turn.
@@ -2319,7 +2487,7 @@ impl std::fmt::Display for CloseFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Open(error) | Self::Closed(error) => error.fmt(f),
-            Self::Busy => f.write_str("an open transaction still references the level"),
+            Self::Busy => f.write_str("the level is still held"),
         }
     }
 }
@@ -2390,9 +2558,9 @@ impl LevelLifecycle {
 /// What the close steps that run callbacks do between hooks and slot removal.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CloseMode {
-    /// A runtime unload: chunks told, frames settled, departures drained, saved.
+    /// A runtime unload: chunks told, frames settled, departures drained, saved; a failure faults the lifetime and stop finishes it.
     Unload,
-    /// Server stop after the world save: the save only flushes.
+    /// Server stop: departures drained under containment, the save only flushes; a failure or panic is kept and the rest still runs.
     Stop,
 }
 
@@ -2493,18 +2661,38 @@ impl crate::game::ServerGame<'_> {
         Ok(record)
     }
 
-    /// Stages `record`'s hub row: views, tracking and joins skip it until it is committed.
+    /// Mints `record`'s lifetime and stages its hub row under that exact witness; a refused row retires the lifetime.
+    fn mint_and_stage(
+        &mut self,
+        record: LevelRecord,
+        phase: LifePhase,
+    ) -> Result<(Minted, Option<sunrise_sim::lan::hub::levels::HubLevelId>)> {
+        let mut minted = self
+            .server
+            .levels
+            .0
+            .mint(record, phase)
+            .map_err(|refused| refused.why())?;
+        let lifetime = minted.lifetime();
+        match self.stage_hub_row(&mut minted.record, lifetime) {
+            Ok(row) => Ok((minted, row)),
+            Err(error) => {
+                drop(self.server.levels.0.forget_minted(minted));
+                Err(error)
+            }
+        }
+    }
+
+    /// Stages `record`'s hub row for the registry-minted `lifetime`: views, tracking and joins skip it until it is committed.
     fn stage_hub_row(
         &mut self,
         record: &mut LevelRecord,
+        lifetime: LevelLifetime,
     ) -> Result<Option<sunrise_sim::lan::hub::levels::HubLevelId>> {
         let Some(host) = self.server.lan.as_mut() else {
             return Ok(None);
         };
         let dim = record.common.dim();
-        let instance =
-            sunrise_sim::store::level_lifetime::LevelInstance::new(record.common.instance_id())
-                .ok_or("a level instance is zero")?;
         let declared = self
             .common
             .dimension_type_of(dim)
@@ -2514,14 +2702,19 @@ impl crate::game::ServerGame<'_> {
         let binding = declared.then(|| record.common.clock());
         let row = host
             .hub
-            .stage_row(
-                sunrise_core::level_key::LevelKey::from_interned_id(dim.id()),
-                instance,
-                binding,
-            )
+            .stage_row(lifetime.key, lifetime.instance, binding)
             .map_err(|why| format!("{} cannot be registered: {why:?}", dim.id()))?;
         record.server.set_hub_level(Some(row));
         Ok(Some(row))
+    }
+
+    /// Retires a staged hub row that will never publish; callback-free.
+    fn quarantine_hub_row(&mut self, row: Option<sunrise_sim::lan::hub::levels::HubLevelId>) {
+        if let (Some(row), Some(host)) = (row, self.server.lan.as_mut())
+            && let Err(why) = host.hub.quarantine_row(row)
+        {
+            log::error!("a staged level row was not quarantined: {why:?}");
+        }
     }
 
     /// Publishes a staged hub row; callback-free.
@@ -2555,11 +2748,7 @@ impl crate::game::ServerGame<'_> {
             .levels
             .0
             .mark_faulted(key, SlotFault::OpenSetup(error));
-        if let (Some(row), Some(host)) = (row, self.server.lan.as_mut())
-            && let Err(why) = host.hub.quarantine_row(row)
-        {
-            log::error!("a staged level row was not quarantined: {why:?}");
-        }
+        self.quarantine_hub_row(row);
     }
 
     /// Every loaded server level in `MinecraftServer.levels` creation order.
@@ -2603,8 +2792,8 @@ impl crate::game::ServerGame<'_> {
         let starting_dim = lp.common.lv.dim();
         // Keep a pre-built non-Overworld starting level out of the slab until its registry turn.
         let mut starting_level = if starting_dim != Dim::Overworld {
-            let mut overworld = self.open_level(lp, Dim::Overworld)?;
-            let row = self.stage_hub_row(&mut overworld)?;
+            let overworld = self.open_level(lp, Dim::Overworld)?;
+            let (overworld, row) = self.mint_and_stage(overworld, LifePhase::Live)?;
             self.commit_hub_row(row);
             let stashed = self.server.levels.0.replace_turn_slot(lp, overworld);
             self.share_spawn_conditions(lp);
@@ -2635,24 +2824,25 @@ impl crate::game::ServerGame<'_> {
             if dim == starting_dim
                 && let Some(level) = starting_level.take()
             {
-                let slot = self
+                let (slot, _) = self
                     .server
                     .levels
                     .0
-                    .insert(level)
-                    .map_err(|Occupied(_)| format!("{} is already open", dim.id()))?;
+                    .insert_minted(level)
+                    .map_err(|refused| refused.why())?;
                 self.server.levels.0.retarget(slot, lp);
                 self.share_spawn_conditions(lp);
             } else {
-                let mut level = self.open_level(lp, dim)?;
-                let row = self.stage_hub_row(&mut level)?;
+                let level = self.open_level(lp, dim)?;
+                let (level, row) = self.mint_and_stage(level, LifePhase::Live)?;
+                let slot = match self.server.levels.0.insert_minted(level) {
+                    Ok((slot, _)) => slot,
+                    Err(refused) => {
+                        self.quarantine_hub_row(row);
+                        return Err(refused.why().into());
+                    }
+                };
                 self.commit_hub_row(row);
-                let slot = self
-                    .server
-                    .levels
-                    .0
-                    .insert(level)
-                    .map_err(|Occupied(_)| format!("{} is already open", dim.id()))?;
                 self.server.levels.0.retarget(slot, lp);
                 self.share_spawn_conditions(lp);
                 lp.lv.streaming.radius =
@@ -2914,22 +3104,19 @@ impl crate::game::ServerGame<'_> {
         if self.admit_existing(lp, dim)?.is_some() {
             return Err(EnterFailure::Refused(NotEntered::Stale));
         }
-        let mut record = self
+        let record = self
             .open_runtime_level(lp, dim)
             .map_err(EnterFailure::Open)?;
-        let row = self
-            .stage_hub_row(&mut record)
+        let (minted, row) = self
+            .mint_and_stage(record, LifePhase::Opening)
             .map_err(EnterFailure::Open)?;
-        let (slot, life) = match self.server.levels.0.insert_as(record, LifePhase::Opening) {
+        let (slot, life) = match self.server.levels.0.insert_minted(minted) {
             Ok(inserted) => inserted,
-            Err(Occupied(record)) => {
-                drop(record);
-                if let (Some(row), Some(host)) = (row, self.server.lan.as_mut()) {
-                    let _ = host.hub.quarantine_row(row);
-                }
-                return Err(EnterFailure::Open(
-                    format!("{} is already open", dim.id()).into(),
-                ));
+            Err(refused) => {
+                let why = refused.why();
+                drop(refused);
+                self.quarantine_hub_row(row);
+                return Err(EnterFailure::Open(why.into()));
             }
         };
         let key = life.key;
@@ -3000,7 +3187,13 @@ impl crate::game::ServerGame<'_> {
 
     /// Drops the parked root shell's record and retires its save; false when there is none.
     pub(in crate::game) fn evict_shell(&mut self) -> std::result::Result<bool, CloseFailure> {
-        let Some(record) = self.server.levels.0.evict_shell() else {
+        let Some(record) = self
+            .server
+            .levels
+            .0
+            .evict_shell()
+            .map_err(|Busy| CloseFailure::Busy)?
+        else {
             return Ok(false);
         };
         let save = record.server.save.0.clone();
@@ -3300,6 +3493,20 @@ impl crate::game::ServerGame<'_> {
             let _span = sunrise_level::spans::guard("mods_server_tick_start");
             self.native_lifecycle_server_tick_start(lp, running);
         }
+        if self.server.lan.is_some() {
+            let ingress_dim = self
+                .level_creation_order(lp)
+                .first()
+                .copied()
+                .unwrap_or_else(|| lp.common.lv.dim());
+            if let Some(id) = LevelId::loaded(lp, self, ingress_dim) {
+                let _ = self.run_in_level(lp, id, |g, lp| {
+                    sunrise_level::spans::time("tick_lan_ingress", || g.tick_lan_ingress(lp));
+                });
+            } else {
+                sunrise_level::spans::time("tick_lan_ingress", || self.tick_lan_ingress(lp));
+            }
+        }
         if running == Some(true) {
             span("tick_functions", || self.tick_functions(lp));
         }
@@ -3370,7 +3577,6 @@ impl crate::game::ServerGame<'_> {
                     first: k == 0,
                     last: k + 1 == n,
                     running,
-                    packets_drained: false,
                 };
                 if observe_level && let Some(level) = g.level(lp, dim.id()) {
                     g.native_level_tick_pre(lp, level);
@@ -3914,7 +4120,9 @@ impl crate::game::ServerGame<'_> {
         id: LevelId,
         then: impl FnOnce(&mut Self),
     ) -> std::result::Result<(), CloseFailure> {
-        if self.server.players.in_player_action() {
+        if self.server.players.in_player_action()
+            || crate::game::server_side::native_departures::departures_draining()
+        {
             return Err(CloseFailure::Busy);
         }
         let levels = &self.server.levels.0;
@@ -3980,14 +4188,18 @@ impl crate::game::ServerGame<'_> {
             Ok(Ok(())) => return Ok(()),
             Ok(Err(error)) => error,
             Err(payload) => {
+                let error = panic_text(payload.as_ref());
                 self.server.levels.0.mark_faulted(
                     key,
                     SlotFault::CloseAfterHooks {
                         step: step.get(),
-                        error: panic_text(payload.as_ref()),
+                        error: error.clone(),
                     },
                 );
-                std::panic::resume_unwind(payload);
+                if mode == CloseMode::Unload {
+                    std::panic::resume_unwind(payload);
+                }
+                return Err(CloseFailure::Open(error.into()));
             }
         };
         self.server.levels.0.mark_faulted(
@@ -3998,6 +4210,19 @@ impl crate::game::ServerGame<'_> {
             },
         );
         Err(CloseFailure::Open(error.into()))
+    }
+
+    /// Step 3's departure bit, set only when the drain ran and accounted for every row it owed.
+    fn record_drain(life: &LevelLife, report: DrainReport) -> Result<()> {
+        match report {
+            DrainReport::Drained(_) | DrainReport::Empty => {
+                life.add_progress(CloseProgress::DEPARTURES_DRAINED);
+                Ok(())
+            }
+            DrainReport::Deferred | DrainReport::Reentrant => {
+                Err(format!("the owed departures were not drained: {report:?}").into())
+            }
+        }
     }
 
     /// Steps 3 and 4 with the closing level installed.
@@ -4017,8 +4242,8 @@ impl crate::game::ServerGame<'_> {
                 life.add_progress(CloseProgress::CHUNKS_TOLD);
                 self.settle_frames(lp, depth)
                     .map_err(|why| format!("frames did not settle: {why:?}"))?;
-                self.drain_departures(lp);
-                life.add_progress(CloseProgress::DEPARTURES_DRAINED);
+                let drained = self.drain_departures(lp);
+                Self::record_drain(life, drained)?;
                 for key in lp
                     .lv
                     .streaming
@@ -4037,6 +4262,8 @@ impl crate::game::ServerGame<'_> {
                 self.native_chunks_unloaded(lp, &chunks);
             }
             CloseMode::Stop => {
+                let drained = self.drain_departures_contained(lp, life.key);
+                Self::record_drain(life, drained)?;
                 lp.lv.save.0.flush()?;
                 life.add_progress(CloseProgress::SAVED);
                 step.set(CloseStep::Saved);
@@ -4089,7 +4316,7 @@ impl crate::game::ServerGame<'_> {
         life.add_progress(CloseProgress::BOOKKEEPING_DONE);
     }
 
-    /// Close step 6: the slot goes `Vacant`, the record drops under `catch_unwind`, and the save retires whatever the drop did.
+    /// Close step 6: the registry retires the lifetime, the slot goes `Vacant`, the record drops under `catch_unwind`, and the save retires whatever the drop did.
     fn retire_closed_slot(
         &mut self,
         slot: LevelSlotId,
@@ -4121,7 +4348,30 @@ impl crate::game::ServerGame<'_> {
         retired.map_err(|why| CloseFailure::Closed(why.to_string().into()))
     }
 
-    /// Stop finishes a faulted slot: only the steps whose bit is unset, once each, never a save; its save still retires.
+    /// Stop's close of a healthy parked level: the normal steps, then whatever a failed step left, by its unset bits.
+    fn stop_parked(
+        &mut self,
+        lp: &mut ServerTurn,
+        slot: LevelSlotId,
+        life: &Rc<LevelLife>,
+        ticket: &StopTicket,
+    ) -> std::result::Result<(), CloseFailure> {
+        life.set_phase(LifePhase::Closing(CloseStep::HooksRunning));
+        match self.close_hook_steps(lp, slot, life, CloseMode::Stop) {
+            Ok(()) => {
+                self.close_bookkeeping(lp, life);
+                self.retire_closed_slot(slot, life, |_| {})
+            }
+            Err(error) => {
+                if let Err(more) = self.stop_faulted(lp, slot, life, ticket) {
+                    log::error!("Exception closing the level {}: {more}", life.key.dim.id());
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Stop finishes a faulted parked slot: entered under the stop ticket, only the steps whose bit is unset, once each, never a save; its save still retires.
     fn stop_faulted(
         &mut self,
         lp: &mut ServerTurn,
@@ -4130,13 +4380,76 @@ impl crate::game::ServerGame<'_> {
         ticket: &StopTicket,
     ) -> std::result::Result<(), CloseFailure> {
         let key = life.key;
+        let entered = self.run_in_stop_slot(lp, slot, ticket, |g, lp| {
+            g.finish_faulted_inside(lp, life);
+        });
+        if let Err(why) = entered {
+            log::error!(
+                "{} could not be entered to finish its close: {why}",
+                key.dim.id()
+            );
+        }
+        self.finish_faulted_parked(key, life, ticket);
+        if !life.progress().contains(CloseProgress::BOOKKEEPING_DONE) {
+            self.close_bookkeeping(lp, life);
+        }
+        self.retire_closed_slot(slot, life, |_| {})
+    }
+
+    /// The unset close steps of a faulted lifetime that is installed: departures resumed under containment, one owed unload hook, then the callback-free ones.
+    fn finish_faulted_inside(&mut self, lp: &mut ServerTurn, life: &LevelLife) {
+        let key = life.key;
+        if !life.progress().contains(CloseProgress::DEPARTURES_DRAINED) {
+            let drained = self.drain_departures_contained(lp, key);
+            if let Err(why) = Self::record_drain(life, drained) {
+                log::error!("{}: {why}", key.dim.id());
+            }
+        }
         let done = life.progress();
         if done.contains(CloseProgress::LOAD_PUBLISHED)
             && !done.contains(CloseProgress::UNLOAD_PUBLISHED)
             && self.server.levels.0.order.contains(&key.dim)
         {
             life.add_progress(CloseProgress::UNLOAD_PUBLISHED);
-            self.native_level_unload(lp, key.dim.id());
+            let told = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.native_level_unload(lp, key.dim.id());
+            }));
+            if let Err(payload) = told {
+                log::error!(
+                    "the unload hook of {} panicked during stop: {}",
+                    key.dim.id(),
+                    panic_text(payload.as_ref())
+                );
+            }
+        }
+        if !done.contains(CloseProgress::FAKE_PLAYERS_REMOVED) {
+            self.remove_level_fake_players(key.dim.id());
+            life.add_progress(CloseProgress::FAKE_PLAYERS_REMOVED);
+        }
+        if !done.contains(CloseProgress::CAPABILITIES_INVALIDATED) {
+            let world = &mut lp.common.lv.world;
+            world.capability_generations.invalidate_all_listeners();
+            world.block_entities.invalidate_capability_listeners();
+            world.water_tickets.clear();
+            life.add_progress(CloseProgress::CAPABILITIES_INVALIDATED);
+        }
+        if !done.contains(CloseProgress::ATTACHMENTS_RETIRED) {
+            for id in lp.common.lv.persist.uuids.keys() {
+                self.common.entity_attachments.remove(id);
+                self.common.entity_attachments.remove_collider(*id);
+            }
+            life.add_progress(CloseProgress::ATTACHMENTS_RETIRED);
+        }
+    }
+
+    /// The callback-free steps a faulted parked slot still owes when it could not be entered.
+    fn finish_faulted_parked(&mut self, key: LevelKey, life: &LevelLife, ticket: &StopTicket) {
+        let done = life.progress();
+        if !done.contains(CloseProgress::DEPARTURES_DRAINED) {
+            log::error!(
+                "{} retires with owed departures it could not tell",
+                key.dim.id()
+            );
         }
         if !done.contains(CloseProgress::FAKE_PLAYERS_REMOVED) {
             self.remove_level_fake_players(key.dim.id());
@@ -4162,10 +4475,26 @@ impl crate::game::ServerGame<'_> {
             }
             life.add_progress(CloseProgress::ATTACHMENTS_RETIRED);
         }
-        if !done.contains(CloseProgress::BOOKKEEPING_DONE) {
-            self.close_bookkeeping(lp, life);
-        }
-        self.retire_closed_slot(slot, life, |_| {})
+    }
+
+    /// Stop's entry into a faulted (or healthy) parked slot; the scope restores the turn's own level on every exit.
+    fn run_in_stop_slot<R>(
+        &mut self,
+        lp: &mut ServerTurn,
+        slot: LevelSlotId,
+        ticket: &StopTicket,
+        f: impl FnOnce(&mut Self, &mut ServerTurn) -> R,
+    ) -> std::result::Result<R, NotEntered> {
+        let token = self.server.levels.0.begin_stop(slot, ticket)?;
+        self.server.levels.0.swap_in(&token, lp);
+        let guard = LevelGuard {
+            game: self,
+            lp,
+            token: Some(token),
+        };
+        let value = f(&mut *guard.game, &mut *guard.lp);
+        drop(guard);
+        Ok(value)
     }
 
     /// The mods hear `dim`'s level open (`LevelEvent.Load`), on a server.
@@ -4232,6 +4561,11 @@ impl crate::game::ServerGame<'_> {
 
     /// Closes every open level with the server: parked ones in order, faulted ones by their unset steps, the root last as the shell.
     pub fn close_loaded_levels_for_stop(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        self.stop_levels(lp);
+    }
+
+    /// Stop's one close executor: each level apart, so a panic in one never skips the next; the first panic comes back.
+    pub(in crate::game) fn stop_levels(&mut self, lp: &mut ServerTurn) -> Option<String> {
         assert!(
             !self.server.players.in_player_action(),
             "the server stops between player actions"
@@ -4260,88 +4594,128 @@ impl crate::game::ServerGame<'_> {
             })
             .map(|slot| slot.dim)
             .collect();
+        let mut first_panic = None;
         for dim in dims
             .iter()
             .copied()
             .chain(faulted)
             .filter(|&dim| dim != root_dim)
         {
-            let levels = &self.server.levels.0;
-            let Some(slot) = levels.slot(dim) else {
-                continue;
-            };
-            let Some(state) = levels.live(slot).map(|slot| &slot.state) else {
-                continue;
-            };
-            let (life, parked_fault) = match state {
-                SlotState::Home { life, .. } => (Rc::clone(life), false),
-                SlotState::Faulted {
-                    life,
-                    record: Some(_),
-                    ..
-                } => (Rc::clone(life), true),
-                _ => continue,
-            };
-            let busy = levels.closable_home_slot(dim).is_none() && !parked_fault
-                || life.pins() > 0
-                || !self.common.transactions.releases(life.key.instance);
-            if busy {
-                log::error!(
-                    "Exception closing the level {}: {}",
-                    dim.id(),
-                    CloseFailure::Busy
-                );
-                continue;
-            }
-            let closed = if parked_fault {
-                self.stop_faulted(lp, slot, &life, &ticket)
-            } else {
-                life.set_phase(LifePhase::Closing(CloseStep::HooksRunning));
-                self.close_hook_steps(lp, slot, &life, CloseMode::Stop)
-                    .and_then(|()| {
-                        self.close_bookkeeping(lp, &life);
-                        self.retire_closed_slot(slot, &life, |_| {})
-                    })
-            };
-            if let Err(error) = closed {
-                log::error!("Exception closing the level {}: {error}", dim.id());
+            let panicked = self.stop_contained(dim, |g| g.stop_one_level(lp, dim, &ticket));
+            if let Some(text) = panicked {
+                first_panic.get_or_insert(text);
             }
         }
-        self.close_root_for_stop(lp);
+        if let Some(text) = self.stop_contained(root_dim, |g| g.close_root_for_stop(lp, &ticket)) {
+            first_panic.get_or_insert(text);
+        }
+        first_panic
     }
 
-    /// The root goes last: its hook steps run installed under the closing ticket, then its slot becomes the shell.
-    fn close_root_for_stop(&mut self, lp: &mut ServerTurn) {
-        let dim = lp.common.lv.dim();
+    /// Runs one level's stop under its own `catch_unwind`; after a panic the level gets one more pass over its unset steps.
+    fn stop_contained(
+        &mut self,
+        dim: Dim,
+        mut close: impl FnMut(&mut Self) -> std::result::Result<(), CloseFailure>,
+    ) -> Option<String> {
+        let report =
+            |result: std::thread::Result<std::result::Result<(), CloseFailure>>| match result {
+                Ok(Ok(())) => None,
+                Ok(Err(error)) => {
+                    log::error!("Exception closing the level {}: {error}", dim.id());
+                    None
+                }
+                Err(payload) => {
+                    let text = panic_text(payload.as_ref());
+                    log::error!("Exception closing the level {}: {text}", dim.id());
+                    Some(text)
+                }
+            };
+        let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| close(self)));
+        let panicked = report(first)?;
+        let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| close(self)));
+        report(again);
+        Some(panicked)
+    }
+
+    /// One parked level at stop: healthy ones close, faulted ones and closes an unwind cut finish their unset steps.
+    fn stop_one_level(
+        &mut self,
+        lp: &mut ServerTurn,
+        dim: Dim,
+        ticket: &StopTicket,
+    ) -> std::result::Result<(), CloseFailure> {
+        let levels = &self.server.levels.0;
+        let Some(slot) = levels.slot(dim) else {
+            return Ok(());
+        };
+        let Some(entry) = levels.live(slot) else {
+            return Ok(());
+        };
+        let (life, parked_fault) = match &entry.state {
+            SlotState::Home { life, .. } => (Rc::clone(life), false),
+            SlotState::Faulted {
+                life,
+                record: Some(_),
+                ..
+            } => (Rc::clone(life), true),
+            _ => return Ok(()),
+        };
+        if entry.pins > 0
+            || life.pins() > 0
+            || !self.common.transactions.releases(life.key.instance)
+        {
+            return Err(CloseFailure::Busy);
+        }
+        if parked_fault {
+            return self.stop_faulted(lp, slot, &life, ticket);
+        }
+        if life.phase() != LifePhase::Live {
+            self.server.levels.0.mark_faulted(
+                life.key,
+                SlotFault::RestCheck("a close was cut by an unwind".into()),
+            );
+            return self.stop_faulted(lp, slot, &life, ticket);
+        }
+        self.stop_parked(lp, slot, &life, ticket)
+    }
+
+    /// The root goes last: its steps run installed, a faulted root by its unset bits, then its slot becomes the shell.
+    fn close_root_for_stop(
+        &mut self,
+        lp: &mut ServerTurn,
+        _ticket: &StopTicket,
+    ) -> std::result::Result<(), CloseFailure> {
         let levels = &self.server.levels.0;
         let Some(turn) = levels.turn else {
-            return;
+            return Ok(());
         };
         let Some(SlotState::InTurn { life, .. }) = levels.live(turn).map(|slot| &slot.state) else {
-            return;
+            return Ok(());
         };
         let life = Rc::clone(life);
-        if life.is_faulted() || !self.common.transactions.releases(life.key.instance) {
-            log::error!(
-                "Exception closing the level {}: {}",
-                dim.id(),
-                CloseFailure::Busy
-            );
-            return;
+        if life.pins() > 0 || !self.common.transactions.releases(life.key.instance) {
+            return Err(CloseFailure::Busy);
         }
-        life.set_phase(LifePhase::Closing(CloseStep::HooksRunning));
-        if let Err(error) = self.close_hook_steps(lp, turn, &life, CloseMode::Stop) {
-            log::error!("Exception closing the level {}: {error}", dim.id());
-            return;
+        let mut failure = None;
+        if !life.is_faulted() && life.phase() == LifePhase::Live {
+            life.set_phase(LifePhase::Closing(CloseStep::HooksRunning));
+            failure = self
+                .close_hook_steps(lp, turn, &life, CloseMode::Stop)
+                .err();
         }
-        self.close_bookkeeping(lp, &life);
-        if self.server.levels.0.shell_installed_root().is_err() {
-            log::error!(
-                "Exception closing the level {}: {}",
-                dim.id(),
-                CloseFailure::Busy
-            );
+        if life.is_faulted() {
+            self.finish_faulted_inside(lp, &life);
         }
+        if !life.progress().contains(CloseProgress::BOOKKEEPING_DONE) {
+            self.close_bookkeeping(lp, &life);
+        }
+        self.server
+            .levels
+            .0
+            .shell_installed_root()
+            .map_err(|Busy| CloseFailure::Busy)?;
+        failure.map_or(Ok(()), Err)
     }
 
     /// The mods hear `dim`'s level close (`LevelEvent.Unload`), once for
@@ -4817,8 +5191,25 @@ impl Levels {
         let life = self
             .live(id.slot)
             .and_then(|slot| slot.state.life())
+            .cloned()
             .ok_or(NotEntered::Stale)?;
-        Ok(LevelPin::new(life))
+        self.hold(&life).ok_or(NotEntered::Poisoned)
+    }
+
+    /// A gameplay pin carrying a hold from the registry's `LevelLives`, so every layer counts on one number.
+    fn hold(&mut self, life: &Rc<LevelLife>) -> Option<LevelPin> {
+        match self.lives.pin(life.lifetime()) {
+            Ok(hold) => Some(LevelPin::new(life, hold)),
+            Err(why) => {
+                log::error!(
+                    "level {}#{} has a slot but no open lifetime: {why}",
+                    life.key.dim.id(),
+                    life.key.instance
+                );
+                self.poison("a slot's lifetime is not open in the registry");
+                None
+            }
+        }
     }
 
     /// Pins `key`'s exact lifetime without a turn: the lease ledger's entry.
@@ -4839,7 +5230,8 @@ impl Levels {
                 } else if life.phase() == LifePhase::Retired {
                     Err(PinMiss::Retired)
                 } else {
-                    Ok(LevelPin::new(life))
+                    let life = Rc::clone(life);
+                    self.hold(&life).ok_or(PinMiss::Faulted)
                 }
             }
         }
@@ -4906,11 +5298,13 @@ impl Levels {
     }
 
     /// Takes the parked root shell out of the slab at depth 0 and retires its lifetime; the caller drops the record and retires its save.
-    pub(in crate::game) fn evict_shell(&mut self) -> Option<LevelRecord> {
+    pub(in crate::game) fn evict_shell(
+        &mut self,
+    ) -> std::result::Result<Option<LevelRecord>, Busy> {
         if self.depth != 0 {
-            return None;
+            return Ok(None);
         }
-        let position = self.slots.iter().position(|slot| {
+        let Some(position) = self.slots.iter().position(|slot| {
             matches!(
                 slot.state,
                 SlotState::Shell {
@@ -4918,7 +5312,19 @@ impl Levels {
                     ..
                 }
             ) && self.turn.is_none_or(|turn| turn.index != slot.index)
-        })?;
+        }) else {
+            return Ok(None);
+        };
+        let Some(life) = self.slots[position].state.life().cloned() else {
+            return Ok(None);
+        };
+        match self.retire_life(&life) {
+            Ok(()) => {}
+            Err(CloseRefused::Busy { .. }) => return Err(Busy),
+            Err(CloseRefused::NotOpen) => {
+                self.poison("a shell's lifetime is not open in the registry")
+            }
+        }
         let next_free = self.free;
         let slot = &mut self.slots[position];
         let id = LevelSlotId {
@@ -4931,7 +5337,6 @@ impl Levels {
             .expect("level slot generations exhausted");
         let dim = slot.dim;
         let SlotState::Shell {
-            life,
             record: Some(record),
             ..
         } = std::mem::replace(
@@ -4944,9 +5349,6 @@ impl Levels {
         else {
             unreachable!("found a parked shell above");
         };
-        if life.phase() != LifePhase::Retired {
-            life.set_phase(LifePhase::Retired);
-        }
         self.by_instance.remove(&life.key.instance);
         self.free = Some(id.index);
         self.unindex_slot(dim);
@@ -4954,7 +5356,7 @@ impl Levels {
             self.root = None;
         }
         self.reorder();
-        Some(record)
+        Ok(Some(record))
     }
 
     /// Stop's root path: the installed root becomes the one shell; its boxes land in it when the turn is released.

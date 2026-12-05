@@ -661,7 +661,7 @@ fn a_predicted_collider_shove_passes_the_server_move_check() {
                             .push_back(sunrise_sim::lan::guest::InboxItem::Packet(packet, None));
                     });
                     let placed = game.placed_moving_colliders(lp);
-                    moving_colliders::in_level(placed, || game.tick_lan_packets(lp));
+                    moving_colliders::in_level(placed, || game.tick_lan_ingress(lp));
                     let guest = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
                     assert_eq!(
                         guest.received_moves, 1,

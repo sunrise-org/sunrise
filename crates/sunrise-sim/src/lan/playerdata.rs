@@ -9,9 +9,11 @@ use crate::{
     items::ItemStack,
     save::{
         Level, back_up_unreadable_player,
-        ownership::{Obligations, SaveFile, WriteOutcome, WriterFailed},
-        ownership_log::{Published, SharedOwnership, WorldOwnership},
-        put, read_dat, read_doubles, uuid_from_tag, uuid_tag, write_dat,
+        ownership::{SaveFile, WriteOutcome, WriterFailed},
+        ownership_log::{PublicationCandidate, Published, SharedOwnership, WorldOwnership},
+        put, read_dat, read_doubles,
+        root::{RelPath, RootHandle, RootReadError, RootWriteError},
+        uuid_from_tag, uuid_tag, write_dat,
     },
 };
 use std::{
@@ -58,6 +60,23 @@ pub fn uuid_ints(uuid: u128) -> [i32; 4] {
 pub fn ints_uuid(ints: [i32; 4]) -> u128 {
     ints.iter()
         .fold(0, |acc, &i| acc << 32 | u128::from(i as u32))
+}
+
+/// The player a `players/data` file name belongs to: `<uuid>.dat`, spelled exactly as [`path`] spells it.
+pub fn uuid_of_file_name(name: &str) -> Option<u128> {
+    let text = name.strip_suffix(".dat")?;
+    let hex: String = text.chars().filter(|&c| c != '-').collect();
+    if hex.len() != 32 {
+        return None;
+    }
+    let uuid = u128::from_str_radix(&hex, 16).ok()?;
+    (uuid_string(uuid) == text).then_some(uuid)
+}
+
+/// The player's file relative to the world, the key a bound root publishes it under.
+pub fn player_rel(uuid: u128) -> RelPath {
+    RelPath::new(&format!("players/data/{}.dat", uuid_string(uuid)))
+        .expect("a player file name is a plain relative path")
 }
 
 /// Whether a saved file exists for this player.
@@ -130,6 +149,17 @@ pub fn dat_old_path(file: &Path) -> PathBuf {
     }
 }
 
+/// Whether a replaced file keeps vanilla's `_old` backup: the NBT `.dat` files `write_dat` replaces.
+pub fn keeps_backup(file: &Path) -> bool {
+    dat_name(file).ends_with(".dat")
+}
+
+/// Forces a file and its folder through fresh handles, so a backup found in place is on the disk before its input goes.
+pub fn force_file(file: &Path) -> std::io::Result<()> {
+    std::fs::File::open(file)?.sync_all()?;
+    sunrise_world::region::sync_parent(file)
+}
+
 /// Rewrites the backup from the pinned previous file; only after the publication's `Decided`, never a recovery source.
 pub fn rewrite_dat_old(file: &Path, previous: &Path) -> std::io::Result<()> {
     let old = dat_old_path(file);
@@ -172,34 +202,108 @@ pub fn publish_player(
     ownership: &mut WorldOwnership,
     uuid: u128,
     tag: Tag,
-    obligations: Obligations,
+    candidate: Option<PublicationCandidate>,
 ) -> std::io::Result<Published> {
     let bytes = encode_dat(tag)?;
     Ok(ownership.publish_file(
         &SaveFile::Player(uuid_ints(uuid)),
         Some(bytes.as_slice()),
-        obligations,
-        None,
+        candidate,
     ))
 }
 
 /// Login reads a player file only after every publication for that player is decided.
 pub fn settle_for_read(ownership: &mut WorldOwnership, uuid: u128) -> std::io::Result<()> {
-    let file = SaveFile::Player(uuid_ints(uuid));
-    for id in ownership.authority().reconcile_order() {
-        let named = ownership
-            .authority()
-            .publications()
-            .intent(id)
-            .is_some_and(|intent| intent.target.file == file);
-        if named {
-            ownership.reconcile(id)?;
+    ownership.settle_readers(&SaveFile::Player(uuid_ints(uuid)))
+}
+
+/// [`load`] behind the world's reader fence: every publication of the player's file is decided before it is read.
+pub fn load_checked(
+    root: &RootHandle,
+    guest: &mut Guest,
+    player: PlayerParts<'_>,
+    body: &mut BodyParts<'_>,
+    progress: &mut ProgressParts<'_>,
+    mode: ModeParts<'_>,
+) -> Result<bool, RootReadError> {
+    let file = SaveFile::Player(uuid_ints(guest.uuid));
+    root.with_settled(&file, |world| {
+        load(guest, player, body, progress, mode, world)
+    })
+}
+
+/// [`load_owner`] behind the world's reader fence.
+pub fn load_owner_checked(
+    root: &RootHandle,
+    guest: &mut Guest,
+    player: PlayerParts<'_>,
+    body: &mut BodyParts<'_>,
+    progress: &mut ProgressParts<'_>,
+    mode: ModeParts<'_>,
+    saved: Option<&Level>,
+) -> Result<bool, RootReadError> {
+    let file = SaveFile::Player(uuid_ints(guest.uuid));
+    root.with_settled(&file, |world| {
+        load_owner(guest, player, body, progress, mode, world, saved)
+    })
+}
+
+/// [`saved_position`] behind the world's reader fence.
+pub fn saved_position_checked(
+    root: &RootHandle,
+    uuid: u128,
+    owner: Option<&Level>,
+) -> Result<SavedPosition, RootReadError> {
+    root.with_settled(&SaveFile::Player(uuid_ints(uuid)), |world| {
+        saved_position(world, uuid, owner)
+    })
+}
+
+/// The integrated owner's own file from `level`'s player fields, published through the world's root.
+pub fn write_owner(
+    root: &RootHandle,
+    level: &mut Level,
+    items: &crate::items::Items,
+) -> Result<(), RootWriteError> {
+    let uuid = ints_uuid(level.ensure_player_uuid());
+    root.write_dat(&player_rel(uuid), level.player_tag(items))
+}
+
+/// [`save_with_context`] through the world's root: a bound world publishes the file.
+pub fn save_checked_with_context(
+    root: &RootHandle,
+    guest: &Guest,
+    player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
+    items: &crate::items::Items,
+    encode_context: CodecContext<'_>,
+) -> bool {
+    let tag = player_tag_with_context(guest, player, body, progress, mode, items, encode_context);
+    match root.write_dat(&player_rel(guest.uuid), tag) {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("Sunrise: {} is not saved: {e}", guest.name);
+            false
         }
     }
-    if ownership.blocks_readers(&file) {
-        return Err(std::io::Error::other("a player publication is undecided"));
-    }
-    Ok(())
+}
+
+/// [`save_now_with_context`] through the world's root; a bound world's publication is always forced.
+pub fn save_now_checked_with_context(
+    root: &RootHandle,
+    guest: &Guest,
+    player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
+    items: &crate::items::Items,
+    encode_context: CodecContext<'_>,
+) -> Result<(), String> {
+    let tag = player_tag_with_context(guest, player, body, progress, mode, items, encode_context);
+    root.write_dat_durable(&player_rel(guest.uuid), tag)
+        .map_err(|e| format!("{} is not saved: {e}", guest.name))
 }
 
 /// `ServerPlayer.SavedPosition`: each field can be absent independently.
@@ -795,8 +899,7 @@ fn publish_snapshot(ownership: &SharedOwnership, uuid: u128, tag: Tag) -> Result
     let mut world = ownership
         .lock()
         .map_err(|_| "the ownership log is poisoned".to_string())?;
-    let published =
-        publish_player(&mut world, uuid, tag, Obligations::default()).map_err(|e| e.to_string())?;
+    let published = publish_player(&mut world, uuid, tag, None).map_err(|e| e.to_string())?;
     match published.outcome {
         WriteOutcome::Durable { .. } => Ok(()),
         WriteOutcome::RolledBack { error, .. } => Err(format!("rolled back: {error}")),

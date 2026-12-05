@@ -224,6 +224,27 @@ const HOVER_ACTIONS: &[(&str, &[&str])] = &[
     ("show_item", &["id"]),
     ("show_entity", &["id", "uuid"]),
 ];
+/// The `click_event` and `hover_event` fields of a style: the one validator for SNBT, JSON and pack text.
+fn style_events(map: &Compound) -> R {
+    if let Some(v) = get(map, "click_event") {
+        let action = match v {
+            Tag::Compound(m) => get(m, "action").and_then(string_of),
+            _ => None,
+        };
+        if action.as_deref() == Some("open_file") {
+            return partial("Click event type not allowed: OPEN_FILE");
+        }
+        action_event(v, CLICK_ACTIONS)?;
+    }
+    if let Some(v) = get(map, "hover_event") {
+        action_event(v, HOVER_ACTIONS)?;
+    }
+    Ok(())
+}
+/// A style compound's events through [`style_events`], so a pack description refuses what a command does.
+pub fn validate_style_events(events: &Compound) -> Result<(), String> {
+    style_events(events).map_err(|e| e.msg)
+}
 /// Style.Serializer.MAP_CODEC (every field optional; errors keep a partial style).
 fn style_fields(map: &Compound) -> R {
     if let Some(c) = get(map, "color") {
@@ -247,19 +268,7 @@ fn style_fields(map: &Compound) -> R {
             return partial("Not a number");
         }
     }
-    if let Some(v) = get(map, "click_event") {
-        let action = match v {
-            Tag::Compound(m) => get(m, "action").and_then(string_of),
-            _ => None,
-        };
-        if action.as_deref() == Some("open_file") {
-            return partial("Click event type not allowed: OPEN_FILE");
-        }
-        action_event(v, CLICK_ACTIONS)?;
-    }
-    if let Some(v) = get(map, "hover_event") {
-        action_event(v, HOVER_ACTIONS)?;
-    }
+    style_events(map)?;
     if let Some(v) = get(map, "insertion")
         && !is_string(v)
     {

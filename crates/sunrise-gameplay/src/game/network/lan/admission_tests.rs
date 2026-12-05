@@ -130,7 +130,7 @@ fn stage(game: &ServerGame<'_>, event: impl Fn(&NetEvent) -> bool) {
 fn turn(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     game.server.level_pass = Default::default();
     let _holding = sunrise_sim::lan::Holding::start();
-    game.tick_lan_packets(lp);
+    game.tick_lan_ingress(lp);
 }
 
 fn login_packet(client: &mut Connection) -> login::Clientbound {

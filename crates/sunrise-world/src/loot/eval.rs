@@ -1,14 +1,17 @@
-//! The loot evaluator core: nested tables, function application and root completion on one stream.
+//! The loot evaluator core: stream selection, nested tables, function application and root completion on one stream.
 #![deny(clippy::wildcard_enum_match_arm)]
 use super::access::{
-    LootCx, LootError, LootItems, LootRootModifier, RootModifierError, apply_root_modifiers,
+    LootCx, LootError, LootItems, LootOps, LootStreams, RootModifierRefusal, apply_root_modifiers,
 };
 use super::bind::LootGeneration;
 use super::conditions::test_optional;
 use super::functions;
 use super::pool;
+use super::roll_random::RollRandom;
 use super::tree::{EntryId, FunctionId, TableId};
 use super::visit::VisitStack;
+use sunrise_core::identifier::Identifier;
+use sunrise_core::random::{LegacyRandom, SeededLootRandom};
 
 /// Where a producer sends each candidate, with the context it must keep using.
 pub(super) type Out<'o, I> = &'o mut dyn FnMut(
@@ -22,6 +25,21 @@ pub(super) fn unsupported(what: &str) -> LootError {
     LootError::Effect(format!(
         "{what} is not backed by the declared loot access traits"
     ))
+}
+
+/// Names the registered rule a callback refusal came from; draw and effect errors pass through unchanged.
+pub(super) fn registered_failure(
+    error: LootError,
+    role: &str,
+    kind: &Identifier,
+    location: &str,
+) -> LootError {
+    match error {
+        LootError::Registered(reason) => {
+            LootError::Registered(format!("{role} {kind} at {location}: {reason}"))
+        }
+        other @ (LootError::Bound(_) | LootError::Weight { .. } | LootError::Effect(_)) => other,
+    }
 }
 
 /// Routes every candidate through `modifiers` (innermost first) before it reaches `out`, as `LootItemFunction.decorate` nests.
@@ -70,8 +88,39 @@ pub(super) fn table_into<I: LootItems>(
     result
 }
 
-/// One raw roll on `cx.stream`: no completion and no stream reselection.
-pub fn roll_table_raw<I: LootItems>(
+/// A completed root roll: its stacks and every root modifier that declined, in application order.
+#[derive(Debug)]
+pub struct LootRoot<S> {
+    pub stacks: Vec<S>,
+    pub refusals: Vec<RootModifierRefusal>,
+}
+
+/// `LootTable.getRandomItems`: selects the roll's stream as `LootContext.Builder.create` does, rolls raw on it and completes the root.
+pub fn roll_root<I: LootItems>(
+    gen_: &LootGeneration,
+    id: TableId,
+    streams: LootStreams<'_>,
+    ops: LootOps<'_, I>,
+) -> Result<LootRoot<I::Stack>, LootError> {
+    let mut seeded;
+    let stream: &mut dyn RollRandom = match streams {
+        LootStreams::Seeded(seed) => {
+            seeded = SeededLootRandom::for_loot(LegacyRandom::new(seed.get()));
+            &mut seeded
+        }
+        LootStreams::Given(random) => random,
+        LootStreams::Level { level, sequences } => match gen_.table(id).random_sequence() {
+            Some(sequence) => sequences.sequence(sequence),
+            None => level,
+        },
+    };
+    let mut cx = LootCx { ops, stream };
+    let rolled = roll_raw(gen_, id, &mut cx)?;
+    complete_root(rolled, &mut cx)
+}
+
+/// `LootTable.getRandomItemsRaw` on `cx.stream`: no completion and no stream reselection, as nested tables see it.
+pub fn roll_raw<I: LootItems>(
     gen_: &LootGeneration,
     id: TableId,
     cx: &mut LootCx<'_, '_, I>,
@@ -85,14 +134,11 @@ pub fn roll_table_raw<I: LootItems>(
     Ok(rolled)
 }
 
-/// Raw roll, then `max_stack` splitting, the installed root modifiers and `root_modifiers`, all on `cx.stream`.
-pub fn roll_table_root<I: LootItems>(
-    gen_: &LootGeneration,
-    id: TableId,
+/// Root completion on `cx.stream`: `createStackSplitter` by `max_stack`, then each installed root modifier once.
+pub fn complete_root<I: LootItems>(
+    rolled: Vec<I::Candidate>,
     cx: &mut LootCx<'_, '_, I>,
-    root_modifiers: &[&dyn LootRootModifier<I>],
-) -> Result<Vec<I::Stack>, LootError> {
-    let rolled = roll_table_raw(gen_, id, cx)?;
+) -> Result<LootRoot<I::Stack>, LootError> {
     let items = cx.ops.items;
     let mut generated = Vec::with_capacity(rolled.len());
     for mut rest in rolled {
@@ -108,17 +154,14 @@ pub fn roll_table_root<I: LootItems>(
             rest = tail;
         }
     }
-    apply_root_modifiers(&mut generated, cx)?;
-    for modifier in root_modifiers {
-        match modifier.apply(&mut generated, cx) {
-            Ok(()) | Err(RootModifierError::Refused(_)) => {}
-            Err(RootModifierError::Fatal(error)) => return Err(error),
-        }
-    }
-    Ok(generated
-        .into_iter()
-        .map(|candidate| items.into_stack(candidate))
-        .collect())
+    let refusals = apply_root_modifiers(&mut generated, cx)?;
+    Ok(LootRoot {
+        stacks: generated
+            .into_iter()
+            .map(|candidate| items.into_stack(candidate))
+            .collect(),
+        refusals,
+    })
 }
 
 /// `SetContainerContents`: expands one entry and creates every offered item in place, with no weighted choice.

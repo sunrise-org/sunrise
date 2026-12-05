@@ -199,6 +199,13 @@ pub enum RemoteDimensionEntry {
     DeathRespawn,
 }
 
+impl Remote {
+    /// The client level's tag generation, rebound on each tag sync; `None` until one passes its damage row check.
+    pub fn tag_generation(&self) -> Option<&Arc<sunrise_game_data::tags::TagGeneration>> {
+        self.tag_generation.as_ref()
+    }
+}
+
 pub struct ConstructingClientLevel {
     pub handle: mod_api::LevelRef,
     pub world: sunrise_level::world::World,
@@ -240,6 +247,8 @@ pub struct Remote {
     /// The block, item and fluid tags of `registries` by name, as native mods read them
     /// (`install_remote_tags`).
     pub tags: Option<sunrise_items::items::Items>,
+    /// The tag generation bound from the synced registries and tags, mods or none (`install_remote_tags`).
+    pub(in crate::game) tag_generation: Option<Arc<sunrise_game_data::tags::TagGeneration>>,
     /// The game's enchantments and the server's that it lacks (a data
     /// pack's), from their synced data; `None` when the server has none.
     pub enchantments: Option<Arc<sunrise_items::enchant::Enchantments>>,

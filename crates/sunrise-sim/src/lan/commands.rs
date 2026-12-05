@@ -43,6 +43,7 @@ const INTEGRATED_ONLY: &[&str] = &["publish", "unpublish"];
 /// Commands that check permissions only on dedicated servers
 /// (`checkPermissions` in SeedCommand and VersionCommand).
 const OPEN_WHEN_INTEGRATED: &[&str] = &["seed", "version"];
+#[derive(Clone)]
 pub struct CommandTree {
     pub(super) root: Value,
 }

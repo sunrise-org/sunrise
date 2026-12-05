@@ -191,8 +191,27 @@ impl LootItems for ProofItems {
     }
 }
 
+struct ProofBlockDef(Identifier);
+impl crate::loot::access::LootBlockDefinition for ProofBlockDef {
+    fn id(&self) -> &Identifier {
+        &self.0
+    }
+    fn property(&self, _name: &str) -> Option<crate::loot::access::BlockPropertyKind<'_>> {
+        None
+    }
+}
+
 pub struct ProofReads {
     pub clocks: ClockValues,
+    block_def: ProofBlockDef,
+}
+impl ProofReads {
+    pub fn new(clocks: ClockValues) -> Self {
+        Self {
+            clocks,
+            block_def: ProofBlockDef(Identifier::parse("minecraft:stone").expect("valid stone id")),
+        }
+    }
 }
 impl LootLevelReads for ProofReads {
     fn clocks(&self) -> &ClockValues {
@@ -205,6 +224,7 @@ impl LootLevelReads for ProofReads {
         BlockFacts {
             block: BlockRow(1),
             properties: &[],
+            definition: &self.block_def,
             entity: None,
         }
     }
@@ -372,7 +392,7 @@ pub fn run_on(
     let items = ProofItems { modifiers };
     let clocks = proof_clocks(day_time)
         .map_err(|e| LootError::Registered(format!("clock layout mismatch: {e:?}")))?;
-    let reads = ProofReads { clocks };
+    let reads = ProofReads::new(clocks);
     let facts = LootFacts {
         set: ParamSet::default(),
         origin: None,

@@ -2,13 +2,12 @@
 //! sent those chunks, and, wrapped with the level, to the players whose client views it
 //! (`viewed_levels`).
 use super::{Hub, levels::HubLevelId};
-use crate::chunk::{Chunk, ConnectionCell, LevelShape};
-use crate::fast_hash::{FxHashMap, FxHashSet};
+use crate::chunk::{Chunk, ConnectionCell};
+use crate::fast_hash::FxHashSet;
 use crate::lan::viewed_levels::send::Runs;
 use crate::world::{ChunkResend, World};
 use std::collections::BTreeMap;
-use sunrise_core::position::{BlockPos, ChunkPos, SectionPos};
-use sunrise_core::short_open_set::ShortOpenHashSet;
+use sunrise_core::position::{ChunkPos, SectionPos};
 use sunrise_protocol::{
     connection_groups::{self, Cell, Entry, Section},
     packets::{
@@ -19,218 +18,9 @@ use sunrise_protocol::{
     viewed_levels::Level,
 };
 
-/// Per-holder pending block-change sets matching `ChunkHolder.changedBlocksPerSection`.
-#[derive(Clone, Debug)]
-pub struct HolderChanges {
-    // ORDER: ChunkHolder.changedBlocksPerSection
-    sections: Box<[Option<ShortOpenHashSet>]>,
-    has_changed_sections: bool,
-    min_section: i32,
-}
-
-impl HolderChanges {
-    pub fn new(min_section: i32, section_count: usize) -> Self {
-        Self {
-            sections: vec![None; section_count].into_boxed_slice(),
-            has_changed_sections: false,
-            min_section,
-        }
-    }
-
-    pub fn for_shape(shape: LevelShape) -> Self {
-        Self::new(shape.min_section(), shape.section_count())
-    }
-
-    #[allow(dead_code)]
-    pub fn min_section(&self) -> i32 {
-        self.min_section
-    }
-
-    #[allow(dead_code)]
-    pub fn section_count(&self) -> usize {
-        self.sections.len()
-    }
-
-    pub fn has_changed_sections(&self) -> bool {
-        self.has_changed_sections
-    }
-
-    /// Record a block change and return true when this holder had no changed section yet.
-    pub fn blocks_changed(&mut self, pos: BlockPos) -> bool {
-        let Some(index) = (pos.y >> 4)
-            .checked_sub(self.min_section)
-            .and_then(|offset| usize::try_from(offset).ok())
-            .filter(|&index| index < self.sections.len())
-        else {
-            return false;
-        };
-        let had = self.has_changed_sections;
-        let set = self.sections[index].get_or_insert_with(|| {
-            self.has_changed_sections = true;
-            ShortOpenHashSet::default()
-        });
-        set.add(pos.section_relative() as i16);
-        !had
-    }
-
-    /// Drain changed sections in ascending section-index order, nulling each slot on rollover.
-    pub fn take_sections(&mut self) -> DrainSections<'_> {
-        self.has_changed_sections = false;
-        DrainSections {
-            sections: &mut self.sections,
-            next_index: 0,
-            min_section: self.min_section,
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn clear(&mut self) {
-        self.has_changed_sections = false;
-        for slot in &mut self.sections {
-            *slot = None;
-        }
-    }
-}
-
-/// Ascending section-index drain over a [`HolderChanges`] that nulls every slot on rollover.
-pub struct DrainSections<'a> {
-    // ORDER: ChunkHolder.changedBlocksPerSection
-    sections: &'a mut [Option<ShortOpenHashSet>],
-    next_index: usize,
-    min_section: i32,
-}
-
-impl Iterator for DrainSections<'_> {
-    type Item = (i32, ShortOpenHashSet);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        while self.next_index < self.sections.len() {
-            let index = self.next_index;
-            self.next_index += 1;
-            if let Some(set) = self.sections[index].take() {
-                return Some((self.min_section + index as i32, set));
-            }
-        }
-        None
-    }
-}
-
-impl Drop for DrainSections<'_> {
-    fn drop(&mut self) {
-        for slot in &mut self.sections[self.next_index..] {
-            *slot = None;
-        }
-    }
-}
-
-/// Chunk holders queued for broadcast in first-change order.
-#[derive(Clone, Debug, Default)]
-pub struct BroadcastQueue {
-    holders: Vec<ChunkPos>,
-}
-
-impl BroadcastQueue {
-    pub fn new() -> Self {
-        Self {
-            holders: Vec::new(),
-        }
-    }
-
-    pub fn enqueue(&mut self, chunk: ChunkPos) {
-        self.holders.push(chunk);
-    }
-
-    #[allow(dead_code)]
-    pub fn len(&self) -> usize {
-        self.holders.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.holders.is_empty()
-    }
-
-    #[allow(dead_code)]
-    pub fn holders(&self) -> &[ChunkPos] {
-        &self.holders
-    }
-
-    pub fn drain(&mut self) -> std::vec::Drain<'_, ChunkPos> {
-        self.holders.drain(..)
-    }
-
-    #[allow(dead_code)]
-    pub fn clear(&mut self) {
-        self.holders.clear();
-    }
-}
-
-/// Level-scoped owner of per-holder section change sets and their first-change broadcast queue.
-#[derive(Clone, Debug)]
-pub struct PendingBlockChanges {
-    shape: LevelShape,
-    // LOOKUP
-    by_chunk: FxHashMap<ChunkPos, HolderChanges>,
-    queue: BroadcastQueue,
-}
-
-impl PendingBlockChanges {
-    pub fn new(shape: LevelShape) -> Self {
-        Self {
-            shape,
-            by_chunk: FxHashMap::default(),
-            queue: BroadcastQueue::new(),
-        }
-    }
-
-    pub fn blocks_changed(&mut self, pos: BlockPos) -> bool {
-        let chunk = pos.chunk();
-        let shape = self.shape;
-        let holder = self
-            .by_chunk
-            .entry(chunk)
-            .or_insert_with(|| HolderChanges::for_shape(shape));
-        if holder.blocks_changed(pos) {
-            self.queue.enqueue(chunk);
-            true
-        } else {
-            false
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn queue(&self) -> &BroadcastQueue {
-        &self.queue
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.queue.is_empty()
-    }
-
-    #[allow(dead_code)]
-    pub fn remove_holder(&mut self, chunk: ChunkPos) {
-        self.by_chunk.remove(&chunk);
-    }
-
-    /// Visit each queued holder in first-change order and roll over its section sets.
-    pub fn for_each_holder(&mut self, mut visit: impl FnMut(ChunkPos, DrainSections<'_>)) {
-        for chunk in self.queue.drain() {
-            if let Some(holder) = self.by_chunk.get_mut(&chunk)
-                && holder.has_changed_sections()
-            {
-                visit(chunk, holder.take_sections());
-            }
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn clear(&mut self) {
-        for chunk in self.queue.drain() {
-            if let Some(holder) = self.by_chunk.get_mut(&chunk) {
-                holder.clear();
-            }
-        }
-    }
-}
+#[cfg(test)]
+use crate::world::HolderChanges;
+pub use crate::world::PendingBlockChanges;
 
 fn encode_groups(section: Section) -> Vec<u8> {
     C::CustomPayload(CustomPayload {
@@ -614,30 +404,45 @@ impl Hub {
         let in_deferred = |p: &(i32, i32, i32)| deferred.contains(&(p.0 >> 4, p.2 >> 4));
         let deferred_log: Vec<_> = log.extract_if(.., |p| in_deferred(p)).collect();
         let deferred_groups: Vec<_> = group_changes.extract_if(|p| in_deferred(p)).collect();
-        if !sent_whole.is_empty() {
-            // (what changed in them one at a time went with them, but for one-shot fields: a chunk has none)
-            log.retain(|p| {
-                sent_whole.binary_search(&(p.0 >> 4, p.2 >> 4)).is_err()
-                    || matches!(
-                        world.block_entities.get(p),
-                        Some(crate::containers::BlockEntity::Mod(m)) if m.has_client_update_fields()
-                    )
-            });
+        // LOOKUP
+        let held_only: FxHashSet<Block> = if world.block_log_held.is_empty() {
+            Default::default()
+        } else {
+            // LOOKUP
+            let sent: FxHashSet<Block> = log.iter().copied().collect();
+            (world.block_log_held.iter())
+                .filter(|p| !sent.contains(p))
+                .copied()
+                .collect()
+        };
+        drop(log);
+        let mut pending = std::mem::take(&mut world.pending_blocks);
+        if !pending.is_empty() {
+            let shown: &World = world;
+            // (what changed in a whole column one at a time went with it, but for one-shot fields: a chunk has none)
+            let send = |p: Block| {
+                !held_only.contains(&p)
+                    && (sent_whole.binary_search(&(p.0 >> 4, p.2 >> 4)).is_err()
+                        || matches!(
+                            shown.block_entities.get(&p),
+                            Some(crate::containers::BlockEntity::Mod(m)) if m.has_client_update_fields()
+                        ))
+            };
+            self.broadcast_pending_block_changes(
+                level,
+                shown,
+                &mut pending,
+                &mut group_changes,
+                |chunk| deferred.contains(&(chunk.x, chunk.z)),
+                send,
+            );
         }
-        if !log.is_empty() {
-            let mut pending = PendingBlockChanges::new(shape);
-            for (x, y, z) in log {
-                pending.blocks_changed(BlockPos::new(x, y, z));
-            }
-            if !pending.is_empty() {
-                self.broadcast_pending_block_changes(
-                    level,
-                    world,
-                    &mut pending,
-                    &mut group_changes,
-                );
-            }
+        world.pending_blocks = pending;
+        let held_log = std::mem::take(&mut world.block_log_held);
+        for &pos in &held_log {
+            world.pend_block_change(pos);
         }
+        world.block_log_held = held_log;
         if !group_changes.is_empty() {
             // LOOKUP
             let held: FxHashSet<_> = world.block_log_held.iter().copied().collect();
@@ -686,7 +491,7 @@ impl Hub {
         }
     }
 
-    /// Broadcast queued holders in first-change order, sections by index, positions by ShortOpenHashSet.
+    /// Broadcast queued holders in first-change order, sections by index, positions by ShortOpenHashSet; `defer` holders stay queued and `send` drops positions.
     pub(in crate::lan) fn broadcast_pending_block_changes(
         &mut self,
         level: HubLevelId,
@@ -694,8 +499,10 @@ impl Hub {
         pending: &mut PendingBlockChanges,
         // LOOKUP
         group_changes: &mut FxHashSet<Block>,
+        defer: impl Fn(ChunkPos) -> bool,
+        send: impl Fn(Block) -> bool,
     ) {
-        pending.for_each_holder(|chunk, sections| {
+        pending.drain_except(defer, |chunk, sections| {
             let key = (chunk.x, chunk.z);
             let holders = self.holders(level, key);
             let has_chunk_groups = world
@@ -708,7 +515,12 @@ impl Hub {
                 let mut positions = Vec::with_capacity(changed.len());
                 for rel in changed.iter() {
                     let pos = section_pos.relative_to_block(rel as u16);
-                    positions.push((pos.x, pos.y, pos.z));
+                    if send((pos.x, pos.y, pos.z)) {
+                        positions.push((pos.x, pos.y, pos.z));
+                    }
+                }
+                if positions.is_empty() {
+                    continue;
                 }
                 let mut entries = Vec::new();
                 if !group_changes.is_empty() || has_chunk_groups {
@@ -798,6 +610,9 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chunk::LevelShape;
+    use sunrise_core::position::BlockPos;
+    use sunrise_core::short_open_set::ShortOpenHashSet;
 
     #[test]
     fn holder_changes_enqueues_once_orders_sections_and_rolls_over() {
@@ -834,7 +649,11 @@ mod tests {
 
     #[test]
     fn pending_block_changes_matches_first_change_holder_and_short_open_set_order() {
-        let mut pending = PendingBlockChanges::new(LevelShape::OVERWORLD);
+        let mut pending = PendingBlockChanges::default();
+        let (min, count) = (
+            LevelShape::OVERWORLD.min_section(),
+            LevelShape::OVERWORLD.section_count(),
+        );
         let section_coords: Vec<BlockPos> = [
             (15, 79, 15),
             (0, 64, 0),
@@ -861,11 +680,11 @@ mod tests {
         .collect();
 
         // Interleave chunk (2, -1) first, then chunk (0, 0), then chunk (2, -1) again.
-        assert!(pending.blocks_changed(BlockPos::new(33, 96, -15)));
+        assert!(pending.blocks_changed(BlockPos::new(33, 96, -15), min, count));
         for &pos in &section_coords {
-            pending.blocks_changed(pos);
+            pending.blocks_changed(pos, min, count);
         }
-        assert!(!pending.blocks_changed(BlockPos::new(34, -48, -14)));
+        assert!(!pending.blocks_changed(BlockPos::new(34, -48, -14), min, count));
         assert_eq!(
             pending.queue().holders(),
             &[ChunkPos::new(2, -1), ChunkPos::new(0, 0)]
@@ -893,6 +712,28 @@ mod tests {
         assert_eq!(observed[0].1[1].0, 6);
         assert_eq!(observed[1].0, ChunkPos::new(0, 0));
         assert_eq!(observed[1].1, vec![(4, expected_rel)]);
+    }
+
+    #[test]
+    fn a_deferred_holder_keeps_its_sets_and_place_until_a_later_send() {
+        let (min, count) = (
+            LevelShape::OVERWORLD.min_section(),
+            LevelShape::OVERWORLD.section_count(),
+        );
+        let mut pending = PendingBlockChanges::default();
+        pending.blocks_changed(BlockPos::new(16, 64, 0), min, count);
+        pending.blocks_changed(BlockPos::new(0, 64, 0), min, count);
+        let mut sent = Vec::new();
+        pending.drain_except(|c| c == ChunkPos::new(1, 0), |c, _| sent.push(c));
+        assert_eq!(sent, [ChunkPos::new(0, 0)]);
+        assert!(!pending.blocks_changed(BlockPos::new(17, 64, 0), min, count));
+        assert!(pending.blocks_changed(BlockPos::new(0, 65, 0), min, count));
+        let mut later = Vec::new();
+        pending.for_each_holder(|c, sections| {
+            later.push((c, sections.map(|(_, set)| set.len()).sum::<usize>()))
+        });
+        assert_eq!(later, [(ChunkPos::new(1, 0), 2), (ChunkPos::new(0, 0), 1)]);
+        assert!(pending.is_empty());
     }
 
     #[test]

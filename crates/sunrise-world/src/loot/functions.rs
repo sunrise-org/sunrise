@@ -8,9 +8,9 @@ pub mod display;
 pub mod enchant;
 pub mod item;
 
-use super::access::{LootCx, LootError, LootItems, LootRegistries};
+use super::access::{LootCx, LootError, LootItems, LootRegistries, RegisteredCall};
 use super::bind::LootGeneration;
-use super::eval::{apply_function, unsupported};
+use super::eval::{apply_function, registered_failure, unsupported};
 use super::item_predicates;
 use super::schema::FunctionBody;
 use super::visit::VisitStack;
@@ -54,10 +54,22 @@ pub(super) fn route<I: LootItems>(
             edit.set_count(0);
             Ok(stack)
         }
-        FunctionBody::Registered(rule) => Err(LootError::Registered(format!(
-            "function {} at {}: callbacks still take the legacy LootContext",
-            rule.kind, rule.location
-        ))),
+        FunctionBody::Registered(rule) => {
+            let mut stack = stack;
+            let items = cx.ops.items;
+            let call = RegisteredCall {
+                facts: cx.ops.facts,
+                rows: items.registries(),
+                reads: cx.ops.reads,
+                stream: &mut *cx.stream,
+            };
+            rule.rule
+                .apply(call, items.edit(&mut stack))
+                .map_err(|error| {
+                    registered_failure(error, "function", &rule.kind, &rule.location)
+                })?;
+            Ok(stack)
+        }
         FunctionBody::SetCount { .. }
         | FunctionBody::LimitCount { .. }
         | FunctionBody::ApplyBonus { .. }

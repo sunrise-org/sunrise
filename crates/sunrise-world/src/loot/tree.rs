@@ -1,14 +1,15 @@
 //! The bound loot tree: arenas of typed nodes addressed by ids, shared by every evaluator lane.
-use super::access::HolderSetRef;
+use super::access::{HolderSetRef, LootRegisteredCondition, LootRegisteredFunction};
 use super::kinds::{ContextArg, EnchantmentTarget, EntityTarget, RegistryKind};
 use super::schema::{
     ConditionBody, EntryBody, FloatBody, FunctionBody, IntBody, LevelValueBody, SlotSourceBody,
     ValueEffectBody,
 };
-use crate::loot::types::{BoundCondition, BoundFunction};
+use crate::rows::BlockRow;
+use serde_json::Value;
 use std::fmt;
 use std::sync::Arc;
-use sunrise_core::identifier::Identifier;
+use sunrise_core::{identifier::Identifier, nbt::Compound};
 
 macro_rules! arena_ids {
     ($($(#[$doc:meta])* $name:ident),+ $(,)?) => {$(
@@ -243,7 +244,7 @@ pub struct RegisteredFunction {
     pub kind: Identifier,
     pub location: Arc<str>,
     pub referenced_params: Arc<[String]>,
-    pub rule: Arc<dyn BoundFunction>,
+    pub rule: Arc<dyn LootRegisteredFunction>,
 }
 
 /// A mod-registered condition node.
@@ -251,7 +252,47 @@ pub struct RegisteredCondition {
     pub kind: Identifier,
     pub location: Arc<str>,
     pub referenced_params: Arc<[String]>,
-    pub rule: Arc<dyn BoundCondition>,
+    pub rule: Arc<dyn LootRegisteredCondition>,
+}
+
+/// `BlockPredicate.blocks`: a block tag, or listed blocks bound to their rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockSet {
+    Tag(Identifier),
+    Rows(Box<[BlockRow]>),
+}
+
+/// `StatePropertiesPredicate.ValueMatcher`: an exact value, or a `min`/`max` range, both still in serialized form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StateValueMatcher {
+    Exact(Box<str>),
+    Range {
+        min: Option<Box<str>>,
+        max: Option<Box<str>>,
+    },
+}
+
+/// `StatePropertiesPredicate.PropertyMatcher`: one named property and its value test.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatePropertyMatcher {
+    pub name: Box<str>,
+    pub value: StateValueMatcher,
+}
+
+/// `BlockPredicate`: blocks, state properties, the block entity's NBT and its component matchers.
+#[derive(Clone, Debug)]
+pub struct BlockPredicate {
+    pub blocks: Option<BlockSet>,
+    pub state: Box<[StatePropertyMatcher]>,
+    pub nbt: Option<Compound>,
+    pub components: Option<Value>,
+}
+
+impl BlockPredicate {
+    /// `BlockPredicate.willMatchBlockEntity`.
+    pub fn will_match_block_entity(&self) -> bool {
+        self.nbt.is_some() || self.components.is_some()
+    }
 }
 
 impl fmt::Debug for RegisteredFunction {

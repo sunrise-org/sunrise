@@ -1,8 +1,8 @@
-use crate::fast_hash::FxHashMap;
+use crate::fast_hash::{FxHashMap, FxHashSet};
 use std::fmt;
 use std::num::NonZeroU64;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use sunrise_core::LevelKey;
 
 /// One opened level's storage lifetime: a closed and a reopened level of one name never share it.
@@ -80,10 +80,62 @@ impl fmt::Display for CloseRefused {
 
 impl std::error::Error for CloseRefused {}
 
+/// Why a level's own instance number was not registered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegisterRefused {
+    /// The instance is open already: one storage lifetime has one witness.
+    AlreadyOpen,
+    /// The instance was open once and closed: a retired lifetime never comes back.
+    Retired,
+}
+
+impl fmt::Display for RegisterRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AlreadyOpen => f.write_str("the level instance is open already"),
+            Self::Retired => f.write_str("the level instance was closed"),
+        }
+    }
+}
+
+impl std::error::Error for RegisterRefused {}
+
 #[derive(Debug)]
 struct Life {
     lifetime: LevelLifetime,
     pins: AtomicU32,
+    open: AtomicBool,
+}
+
+impl Life {
+    fn new(lifetime: LevelLifetime) -> Arc<Self> {
+        Arc::new(Self {
+            lifetime,
+            pins: AtomicU32::new(0),
+            open: AtomicBool::new(true),
+        })
+    }
+}
+
+/// A non-counting witness of one level instance: it reads the holds and whether the instance is open, and holds nothing.
+#[derive(Clone, Debug)]
+pub struct LevelWatch {
+    life: Arc<Life>,
+}
+
+impl LevelWatch {
+    pub fn lifetime(&self) -> LevelLifetime {
+        self.life.lifetime
+    }
+
+    /// Every hold on the instance: gameplay entries and loans, store edits and transfer publications alike.
+    pub fn pins(&self) -> u32 {
+        self.life.pins.load(Ordering::Acquire)
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.life.open.load(Ordering::Acquire)
+    }
 }
 
 /// A counted hold on one exact level instance; while any exists the instance cannot close.
@@ -111,6 +163,13 @@ impl LevelPin {
     pub fn key(&self) -> LevelKey {
         self.life.lifetime.key
     }
+
+    /// The pinned instance's witness, which reads the shared hold count.
+    pub fn watch(&self) -> LevelWatch {
+        LevelWatch {
+            life: Arc::clone(&self.life),
+        }
+    }
 }
 
 impl Clone for LevelPin {
@@ -131,11 +190,12 @@ pub trait LevelRegistryPin {
     fn pin(&self, lifetime: LevelLifetime) -> Result<LevelPin, PinMiss>;
 }
 
-/// The open level instances of one server: the only source of `LevelInstance` values.
+/// The open level instances of one server: the only source of `LevelLifetime` witnesses and of their pins.
 #[derive(Debug)]
 pub struct LevelLives {
     next: u64,
     open: FxHashMap<LevelInstance, Arc<Life>>,
+    retired: FxHashSet<LevelInstance>,
 }
 
 impl Default for LevelLives {
@@ -143,6 +203,7 @@ impl Default for LevelLives {
         Self {
             next: LevelInstance::FIRST.get(),
             open: FxHashMap::default(),
+            retired: FxHashSet::default(),
         }
     }
 }
@@ -156,14 +217,38 @@ impl LevelLives {
             .checked_add(1)
             .expect("a server opens fewer than u64::MAX levels");
         let lifetime = LevelLifetime { key, instance };
-        self.open.insert(
-            instance,
-            Arc::new(Life {
-                lifetime,
-                pins: AtomicU32::new(0),
-            }),
-        );
+        self.open.insert(instance, Life::new(lifetime));
         lifetime
+    }
+
+    /// Opens `key` under the instance number its storage was built with; an open or retired number is refused.
+    pub fn register(
+        &mut self,
+        key: LevelKey,
+        instance: LevelInstance,
+    ) -> Result<LevelWatch, RegisterRefused> {
+        if self.open.contains_key(&instance) {
+            return Err(RegisterRefused::AlreadyOpen);
+        }
+        if self.retired.contains(&instance) {
+            return Err(RegisterRefused::Retired);
+        }
+        self.next = self.next.max(
+            instance
+                .get()
+                .checked_add(1)
+                .expect("a server opens fewer than u64::MAX levels"),
+        );
+        let life = Life::new(LevelLifetime { key, instance });
+        self.open.insert(instance, Arc::clone(&life));
+        Ok(LevelWatch { life })
+    }
+
+    /// The non-counting witness of an open instance.
+    pub fn watch(&self, instance: LevelInstance) -> Option<LevelWatch> {
+        self.open.get(&instance).map(|life| LevelWatch {
+            life: Arc::clone(life),
+        })
     }
 
     /// The witness of an open instance.
@@ -190,8 +275,23 @@ impl LevelLives {
             return Err(CloseRefused::Busy { pins });
         }
         let lifetime = life.lifetime;
-        self.open.remove(&instance);
+        self.retire(instance);
         Ok(lifetime)
+    }
+
+    /// Retires `instance` whatever holds it, for a registry reset that drops every level; returns the holds it cut.
+    pub fn abandon(&mut self, instance: LevelInstance) -> Option<(LevelLifetime, u32)> {
+        let life = self.open.get(&instance)?;
+        let cut = (life.lifetime, life.pins.load(Ordering::Acquire));
+        self.retire(instance);
+        Some(cut)
+    }
+
+    fn retire(&mut self, instance: LevelInstance) {
+        if let Some(life) = self.open.remove(&instance) {
+            life.open.store(false, Ordering::Release);
+            self.retired.insert(instance);
+        }
     }
 }
 
@@ -202,7 +302,7 @@ impl LevelRegistryPin for LevelLives {
             Some(life) => Err(PinMiss::KeyMismatch {
                 open: life.lifetime.key,
             }),
-            None if lifetime.instance.get() < self.next => Err(PinMiss::Retired),
+            None if self.retired.contains(&lifetime.instance) => Err(PinMiss::Retired),
             None => Err(PinMiss::Unknown),
         }
     }

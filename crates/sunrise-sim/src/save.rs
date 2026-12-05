@@ -190,6 +190,19 @@ pub fn dimension_dir(world: &Path, dimension: &str) -> PathBuf {
         }
     }
 }
+
+/// The level whose folder `dir` is under `world`: the inverse of [`dimension_dir`] for every valid id, so `test:a/b` round-trips through `dimensions/test/a/b`.
+pub fn level_of_dir(world: &Path, dir: &Path) -> Option<sunrise_core::level_key::LevelKey> {
+    let rest = dir.strip_prefix(world.join("dimensions")).ok()?;
+    let mut parts = rest.components().map(|part| match part {
+        std::path::Component::Normal(part) => part.to_str(),
+        _ => None,
+    });
+    let namespace = parts.next()??;
+    let path = parts.collect::<Option<Vec<_>>>()?.join("/");
+    let key = sunrise_core::level_key::LevelKey::parse(&format!("{namespace}:{path}")).ok()?;
+    (dimension_dir(world, key.id()) == dir).then_some(key)
+}
 mod session;
 pub use session::{
     SessionLock, downgraded_from, incompatible_version, migrate_legacy, needs_file_fixes,

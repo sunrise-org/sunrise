@@ -61,7 +61,15 @@ impl crate::game::ServerGame<'_> {
             .0
             .adopt_turn(dim, lp.common.lv.instance_id());
         if let Some(host) = self.server.lan.as_mut() {
-            let id = Self::hub_register_level(&mut host.hub, &self.common.ui.clocks, dim, clock);
+            // Cleared first: a refused registration leaves the new lifetime with no hub row, never the old one's.
+            lp.lv.set_hub_level(None);
+            let id = Self::hub_register_level(
+                &mut host.hub,
+                &self.common.ui.clocks,
+                dim,
+                clock,
+                lp.common.lv.instance_id(),
+            )?;
             lp.lv.set_hub_level(Some(id));
         }
         Ok(old)
@@ -89,7 +97,8 @@ impl crate::game::ServerGame<'_> {
             .0
             .adopt_turn(dim, lp.common.lv.instance_id());
         if let Some(host) = self.server.lan.as_mut() {
-            let id = Self::hub_register_level(&mut host.hub, &self.common.ui.clocks, dim, clock);
+            let id =
+                Self::hub_register_fixture_level(&mut host.hub, &self.common.ui.clocks, dim, clock);
             lp.lv.set_hub_level(Some(id));
         }
         old
@@ -114,7 +123,8 @@ impl crate::game::ServerGame<'_> {
             .0
             .adopt_turn(dim, lp.common.lv.instance_id());
         if let Some(host) = self.server.lan.as_mut() {
-            let id = Self::hub_register_level(&mut host.hub, &self.common.ui.clocks, dim, clock);
+            let id =
+                Self::hub_register_fixture_level(&mut host.hub, &self.common.ui.clocks, dim, clock);
             lp.lv.set_hub_level(Some(id));
         }
         Ok(())

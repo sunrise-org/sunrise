@@ -111,6 +111,10 @@ pub struct RegionFile {
     /// The first free sector (`RegionBitmap`'s low watermark): allocation
     /// starts its first-fit search here instead of at sector 0.
     first_free: usize,
+    /// The publication boundary epoch this header was last admitted at; `None` until first admitted.
+    admitted: Option<u64>,
+    /// Sector entries undecided or unretired publications keep allocated, carried across reopens.
+    pins: Vec<u32>,
 }
 
 pub fn position_from_path(path: &Path) -> io::Result<ChunkPos> {
@@ -584,6 +588,8 @@ impl RegionFile {
             timestamps,
             used: Vec::new(),
             first_free: 0,
+            admitted: None,
+            pins: Vec::new(),
         };
         if writable {
             region.force(0, 2);
@@ -718,6 +724,50 @@ impl RegionFile {
         read_raw_slot(&mut self.file, i)
     }
 
+    /// The physical region's publication boundary: rereads the header when slots were installed through other handles since this one was admitted, then rebuilds the allocator from the header and every pinned entry.
+    pub fn admit(&mut self, epoch: u64, pins: &[u32]) -> io::Result<()> {
+        let stale = self.admitted != Some(epoch);
+        if stale {
+            self.file.seek(SeekFrom::Start(0))?;
+            let (offsets, timestamps) = read_header(&mut self.file)?;
+            self.offsets = offsets;
+            self.timestamps = timestamps;
+        }
+        if stale || self.pins != pins {
+            self.pins = pins.to_vec();
+            self.rebuild_allocator()?;
+        }
+        self.admitted = Some(epoch);
+        Ok(())
+    }
+
+    /// `RegionBitmap` rebuilt as the constructor builds it, plus the pinned entries no header names.
+    fn rebuild_allocator(&mut self) -> io::Result<()> {
+        if !self.writable {
+            return Ok(());
+        }
+        let len = self.file.metadata()?.len();
+        self.used.clear();
+        self.first_free = 0;
+        self.force(0, 2);
+        let named: Vec<u32> = self
+            .offsets
+            .iter()
+            .copied()
+            .chain(self.pins.iter().map(|&entry| normalized_entry(entry, len)))
+            .filter(|&entry| entry != 0)
+            .collect();
+        for entry in named {
+            self.force((entry >> 8) as usize, (entry & 255) as usize);
+        }
+        self.first_free = self
+            .used
+            .iter()
+            .position(|&u| !u)
+            .unwrap_or(self.used.len());
+        Ok(())
+    }
+
     /// Publication step 1: `record` forced into fresh sectors or pinned `.next.<id>`, header and old sectors untouched.
     pub fn stage(
         &mut self,
@@ -726,6 +776,11 @@ impl RegionFile {
         id: u64,
     ) -> io::Result<StagedChunk> {
         slot(self.position, chunk)?;
+        if self.admitted.is_none() {
+            return Err(invalid(
+                "a region allocates only after its publication boundary admits it",
+            ));
+        }
         record.check_compressed_size()?;
         let required = (record.compressed.len() + 5).div_ceil(SECTOR);
         let external = required >= 256;
@@ -767,9 +822,12 @@ impl RegionFile {
             }
             return Err(e);
         }
+        let entry = (start as u32) << 8 | sectors as u32;
+        // Held like a pin until the boundary next admits, so that admission frees what the decision dropped.
+        self.pins.push(entry);
         Ok(StagedChunk {
             chunk,
-            entry: (start as u32) << 8 | sectors as u32,
+            entry,
             timestamp: record.timestamp,
             pinned_next,
         })
@@ -789,6 +847,10 @@ impl RegionFile {
             crate::crash_fixture::await_save_kill("region");
         }
         write_raw_slot(&mut self.file, i, raw)?;
+        if self.offsets[i] != 0 {
+            // Held like a pin until the boundary next admits, which frees it once no publication names it.
+            self.pins.push(self.offsets[i]);
+        }
         let normalized = normalized_entry(raw.entry, self.file.metadata()?.len());
         self.offsets[i] = normalized;
         self.timestamps[i] = raw.timestamp;
@@ -798,8 +860,8 @@ impl RegionFile {
         Ok(())
     }
 
-    /// Frees the sectors of an entry no header names any more; only after the publication's `Decided`.
-    pub fn release_entry(&mut self, entry: u32) {
+    /// Frees the sectors of a staged entry no intent or header ever named.
+    fn release_entry(&mut self, entry: u32) {
         if entry != 0 {
             self.free((entry >> 8) as usize, (entry & 255) as usize);
         }

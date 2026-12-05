@@ -54,19 +54,6 @@ impl std::fmt::Display for SessionClosed {
 
 impl std::error::Error for SessionClosed {}
 
-/// `dimensions/<namespace>/<path>` under the world: the level id its records publish under.
-fn dimension_of(save: &SaveDir) -> Option<String> {
-    let mut parts = save.root.iter().rev().map(|part| part.to_str());
-    match (parts.next(), parts.next(), parts.next()) {
-        (Some(Some(path)), Some(Some(namespace)), Some(Some("dimensions")))
-            if namespace != "%invalid" =>
-        {
-            Some(format!("{namespace}:{path}"))
-        }
-        _ => None,
-    }
-}
-
 fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
@@ -92,19 +79,26 @@ fn retire_one(save: &SaveDir) -> std::result::Result<(), String> {
 }
 
 impl SessionBundle {
-    /// Opens the world's ownership log under `lock` and reconciles the commits it left undecided.
+    /// Opens the world's ownership log under `lock`; a commit it cannot decide refuses the world before any storage is visible.
     fn open(lock: SessionLock) -> std::io::Result<Self> {
-        let root = RootHandle::new(lock.world().to_path_buf());
         let mut ownership = WorldOwnership::open(lock.world())?;
-        for (id, result) in ownership.reconcile_open() {
-            if let Err(error) = result {
-                log::warn!(
-                    "Sunrise: ownership commit {} stays undecided: {error}",
-                    id.0
-                );
-            }
+        let undecided: Vec<String> = ownership
+            .reconcile_open()
+            .into_iter()
+            .filter_map(|(id, result)| {
+                result
+                    .err()
+                    .map(|error| format!("commit {}: {error}", id.0))
+            })
+            .collect();
+        if !undecided.is_empty() {
+            return Err(std::io::Error::other(format!(
+                "the world's ownership log has undecided commits: {}",
+                undecided.join("; ")
+            )));
         }
         let ownership = ownership.shared();
+        let root = RootHandle::bound(lock.world().to_path_buf(), ownership.clone());
         let mut writer = Autosaves::default();
         writer.bind_ownership(ownership.clone());
         Ok(Self {
@@ -116,19 +110,27 @@ impl SessionBundle {
         })
     }
 
-    /// A save directory opened under this world: it publishes through the world's log and retires with the bundle.
+    /// A save directory opened under this world: bound to its level's publication and reader fence, retiring with the bundle; one that is no level's folder is refused and closed at once.
     fn register(&mut self, save: Arc<SaveDir>) {
         if self.saves.iter().any(|known| Arc::ptr_eq(known, &save)) {
             return;
         }
-        let dimension = self
+        let bound = self
             .root
-            .with_dir(|dir| save.root.starts_with(dir))
-            .unwrap_or(false)
-            .then(|| dimension_of(&save))
-            .flatten();
-        if let Some(dimension) = dimension {
-            save.attach_ownership(self.ownership.clone(), dimension);
+            .with_dir(|world| sunrise_sim::save::level_of_dir(world, &save.root))
+            .map_err(|closed| closed.to_string())
+            .and_then(|key| key.ok_or_else(|| "it is no level's folder".to_owned()))
+            .and_then(|key| self.root.level_storage(key).map_err(|e| e.to_string()))
+            .and_then(|storage| save.attach_ownership(&storage).map_err(|e| e.to_string()));
+        if let Err(why) = bound {
+            log::error!(
+                "Sunrise: {} is refused by the world session: {why}",
+                save.root.display()
+            );
+            match retire_one(&save) {
+                Ok(()) => return,
+                Err(failure) => log::error!("Sunrise: {failure}"),
+            }
         }
         self.saves.push(save);
     }
@@ -492,7 +494,8 @@ mod tests {
     }
 
     fn save_in(dir: &std::path::Path) -> Arc<SaveDir> {
-        Arc::new(SaveDir::new(dir.to_path_buf(), LevelShape::OVERWORLD, None))
+        let level = sunrise_sim::save::dimension_dir(dir, "minecraft:overworld");
+        Arc::new(SaveDir::new(level, LevelShape::OVERWORLD, None))
     }
 
     fn prepared(dir: &std::path::Path) -> PreparedSession {

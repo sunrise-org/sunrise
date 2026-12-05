@@ -1,11 +1,10 @@
 //! The writer thread: what a folder queues to be written, and waiting for it to be on disk.
 use super::*;
 use super::{
-    ownership::{
-        Obligations, OccurrenceRef, RecordGen, RegionFolder, SaveFile, WriteOutcome, WriterFailed,
-    },
-    ownership_log::{Published, RegionChange, SharedOwnership},
+    ownership::{RegionFolder, SaveFile, WriteOutcome, WriterFailed},
+    ownership_log::{PublicationCandidate, Published, RegionChange, SharedOwnership},
     region::RegionWriteOutcome,
+    root::LevelStorage,
 };
 mod saved_portals;
 
@@ -31,17 +30,11 @@ impl Writer {
     }
 }
 
-/// The world's ownership log and the dimension this folder's records belong to.
+/// The world's ownership log and the level this folder's records belong to.
 #[derive(Clone)]
 pub(super) struct OwnershipBinding {
     world: SharedOwnership,
     dimension: Box<str>,
-}
-
-/// What a queued job carries into its publication: its reserved target and the obligations that follow its snapshot.
-pub(super) struct JobOwnership {
-    target: RecordGen,
-    obligations: Obligations,
 }
 
 type OwnedKey = (Folder, i32, i32, u64);
@@ -54,80 +47,116 @@ fn region_folder(folder: Folder) -> RegionFolder {
     }
 }
 
-/// Every occurrence of the cancelled job re-pointed to the same path inside the superseding record.
-fn remap_to(
-    cancelled: &Obligations,
-    to: &RecordGen,
-) -> std::collections::BTreeMap<OccurrenceRef, OccurrenceRef> {
-    cancelled
-        .receives
-        .iter()
-        .map(|receipt| &receipt.dest_occurrence)
-        .chain(cancelled.holds.iter().map(|held| &held.occurrence))
-        .map(|occurrence| {
-            (
-                occurrence.clone(),
-                OccurrenceRef {
-                    r#gen: to.clone(),
-                    path: occurrence.path.clone(),
-                    root_uuid: occurrence.root_uuid,
-                },
-            )
-        })
-        .collect()
+impl OwnershipBinding {
+    fn record(&self, folder: Folder, (x, z): (i32, i32)) -> SaveFile {
+        SaveFile::Region {
+            dimension: self.dimension.clone(),
+            folder: region_folder(folder),
+            chunk_x: x,
+            chunk_z: z,
+        }
+    }
+
+    /// The cached handle of a region, without opening one.
+    fn cached(
+        storage: RegionStorage<'_>,
+        region: (i32, i32),
+    ) -> Result<Option<Arc<Mutex<RegionFile>>>> {
+        let cache = storage.cache.lock().map_err(|_| "region cache poisoned")?;
+        Ok(cache
+            .regions
+            .get(&region)
+            .and_then(|(file, _)| file.clone()))
+    }
+
+    /// The reader fence of one record: its undecided publications are reconciled and a cached header of its region admitted before it is read.
+    pub(super) fn settle_read(&self, storage: RegionStorage<'_>, x: i32, z: i32) -> Result<()> {
+        let file = self.record(storage.folder, (x, z));
+        let cached = Self::cached(storage, (x >> 5, z >> 5))?;
+        let mut held = match &cached {
+            Some(region) => Some(region.lock().map_err(|_| "region file poisoned")?),
+            None => None,
+        };
+        let mut world = self
+            .world
+            .lock()
+            .map_err(|_| "the ownership log is poisoned")?;
+        world.settle_readers(&file)?;
+        if let Some(region) = held.as_deref_mut() {
+            world.admit_region(&file.physical_file(), region)?;
+        }
+        Ok(())
+    }
+
+    /// `settle_read` for every record of region `(rx, rz)`, before its header is listed.
+    pub(super) fn settle_region(&self, storage: RegionStorage<'_>, rx: i32, rz: i32) -> Result<()> {
+        let physical = self
+            .record(storage.folder, (rx << 5, rz << 5))
+            .physical_file();
+        let cached = Self::cached(storage, (rx, rz))?;
+        let mut held = match &cached {
+            Some(region) => Some(region.lock().map_err(|_| "region file poisoned")?),
+            None => None,
+        };
+        let mut world = self
+            .world
+            .lock()
+            .map_err(|_| "the ownership log is poisoned")?;
+        world.settle_physical(&physical)?;
+        if let Some(region) = held.as_deref_mut() {
+            world.admit_region(&physical, region)?;
+        }
+        Ok(())
+    }
 }
 
-/// Moves a superseded job's receives, retires and holds into the job that replaces it, before the job is cancelled.
+/// Coalescing of a superseded job: true when its candidate is absorbed by the replacement's own index and the job may be cancelled; false when it must be published itself.
 fn forward_superseded(
     outstanding: &Outstanding,
     folder: Folder,
     key: (i32, i32),
     seq: u64,
     pending: &PendingWrites,
-) {
+) -> bool {
     let Some(binding) = outstanding.binding() else {
-        return;
+        return true;
     };
     let newest = pending
         .lock()
         .ok()
         .and_then(|p| p.get(&(folder, key.0, key.1)).map(|entry| entry.0));
-    let Ok(mut world) = binding.world.lock() else {
+    let Ok(world) = binding.world.lock() else {
         outstanding.fail("the ownership log is poisoned".into());
-        return;
+        return false;
     };
-    let mut owned = outstanding
-        .owned
+    let mut candidates = outstanding
+        .candidates
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(cancelled) = owned.remove(&(folder, key.0, key.1, seq)) else {
-        return;
+    let superseded_key = (folder, key.0, key.1, seq);
+    let Some(superseded) = candidates.remove(&superseded_key) else {
+        return true;
     };
-    let Some(newest) = newest else {
-        outstanding.fail("a superseded write lost the write that replaces it".into());
-        return;
+    if superseded.obligations().is_empty() {
+        return true;
+    }
+    let replacement = newest.and_then(|newest| candidates.get_mut(&(folder, key.0, key.1, newest)));
+    let Some(replacement) = replacement else {
+        candidates.insert(superseded_key, superseded);
+        return false;
     };
-    let file = SaveFile::Region {
-        dimension: binding.dimension.clone(),
-        folder: region_folder(folder),
-        chunk_x: key.0,
-        chunk_z: key.1,
-    };
-    let into = owned
-        .entry((folder, key.0, key.1, newest))
-        .or_insert_with(|| JobOwnership {
-            target: world.reserve_target(&file),
-            obligations: Obligations::default(),
-        });
-    let remap = remap_to(&cancelled.obligations, &into.target);
-    if let Err(refusal) =
-        world
-            .authority()
-            .forward_supersession(cancelled.obligations, &mut into.obligations, &remap)
-    {
-        outstanding.fail(format!(
-            "the obligations of a superseded write were not forwarded: {refusal:?}"
-        ));
+    match replacement.absorb(superseded, world.authority()) {
+        Ok(()) => true,
+        Err((why, superseded)) => {
+            log::warn!(
+                "Sunrise: {} record [{}, {}] is published before its replacement: {why:?}",
+                folder.name(),
+                key.0,
+                key.1
+            );
+            candidates.insert(superseded_key, superseded);
+            false
+        }
     }
 }
 
@@ -179,16 +208,8 @@ fn publish_region_batch(
                 continue;
             }
         };
-        let (target, obligations) = match outstanding.take_owned(folder, key, job.seq) {
-            Some(owned) => (Some(owned.target), owned.obligations),
-            None => (None, Obligations::default()),
-        };
-        let file = SaveFile::Region {
-            dimension: binding.dimension.clone(),
-            folder: region_folder(folder),
-            chunk_x: key.0,
-            chunk_z: key.1,
-        };
+        let candidate = outstanding.take_candidate(folder, key, job.seq);
+        let file = binding.record(folder, key);
         let region_key = (key.0 >> 5, key.1 >> 5);
         let published = (|| -> std::io::Result<Option<Published>> {
             let Some(region) = storage.open_cached(region_key, write.is_some())? else {
@@ -210,8 +231,7 @@ fn publish_region_batch(
                 &file,
                 &mut region,
                 change,
-                obligations,
-                target,
+                candidate,
             )))
         })();
         let failure = match published {
@@ -367,10 +387,10 @@ pub(super) struct Outstanding {
     // Set when `retire` starts: only records still queued then fail it; barriers never read these.
     draining: std::sync::atomic::AtomicBool,
     record_failures: Mutex<RecordFailures>,
-    // Set by `attach_ownership`: a folder without it writes in place as before.
+    // Set by `attach_ownership`: only a folder no world session owns writes in place.
     binding: Mutex<Option<OwnershipBinding>>,
-    // Queued jobs' targets and obligations; locked after the ownership log and after the pending map.
-    owned: Mutex<HashMap<OwnedKey, JobOwnership>>,
+    // Queued jobs' publication candidates; locked after the ownership log and after the pending map.
+    candidates: Mutex<HashMap<OwnedKey, PublicationCandidate>>,
 }
 
 /// The per-record failures of the writes `retire` drained, the first few spelled out.
@@ -387,15 +407,20 @@ impl Outstanding {
         self.draining.store(true, Ordering::Release);
     }
 
-    fn binding(&self) -> Option<OwnershipBinding> {
+    pub(super) fn binding(&self) -> Option<OwnershipBinding> {
         self.binding
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
-    fn take_owned(&self, folder: Folder, key: (i32, i32), seq: u64) -> Option<JobOwnership> {
-        self.owned
+    fn take_candidate(
+        &self,
+        folder: Folder,
+        key: (i32, i32),
+        seq: u64,
+    ) -> Option<PublicationCandidate> {
+        self.candidates
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&(folder, key.0, key.1, seq))
@@ -572,16 +597,37 @@ impl SaveDir {
         Ok(())
     }
 
-    /// Publish through this world's ownership log from now on; later writes of this folder carry `WriteOutcome`s there.
-    pub fn attach_ownership(&self, world: SharedOwnership, dimension: impl Into<Box<str>>) {
-        *self
+    /// Binds this folder to level `storage`'s publication and reader fence; a folder that is not that level's, or one bound to another world or level, is refused.
+    pub fn attach_ownership(&self, storage: &LevelStorage) -> Result<()> {
+        if storage.dir() != self.root {
+            return Err(format!(
+                "{} is not the folder of level {}",
+                self.root.display(),
+                storage.key().id()
+            )
+            .into());
+        }
+        let mut binding = self
             .outstanding
             .binding
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(OwnershipBinding {
-            world,
-            dimension: dimension.into(),
-        });
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &*binding {
+            Some(bound)
+                if Arc::ptr_eq(&bound.world, storage.ownership())
+                    && *bound.dimension == *storage.key().id() =>
+            {
+                Ok(())
+            }
+            Some(_) => Err(format!("{} is bound to another world", self.root.display()).into()),
+            None => {
+                *binding = Some(OwnershipBinding {
+                    world: storage.ownership().clone(),
+                    dimension: storage.key().id().into(),
+                });
+                Ok(())
+            }
+        }
     }
 
     /// Waits for the writer thread; `WriterFailed` when it panicked (Core B6).
@@ -604,14 +650,14 @@ impl SaveDir {
         self.enqueue_owned(ticket, folder, records, eviction, Vec::new())
     }
 
-    /// `enqueue_records` where each listed record carries its reserved target and the obligations that follow its snapshot.
+    /// `enqueue_records` where each listed record carries its snapshot's publication candidate.
     pub(super) fn enqueue_owned(
         &self,
         _ticket: &WriteTicket<'_>,
         folder: Folder,
         Captured(records): Captured,
         eviction: Option<&EvictionWrites>,
-        mut owned: Vec<((i32, i32), RecordGen, Obligations)>,
+        mut owned: Vec<((i32, i32), PublicationCandidate)>,
     ) -> Result<()> {
         if !records.is_empty() {
             let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
@@ -629,19 +675,13 @@ impl SaveDir {
                     );
                     job.eviction = eviction.cloned();
                     pending.insert((folder, key.0, key.1), (job.seq, job.record.clone()));
-                    if let Some(at) = owned.iter().position(|(owned_key, ..)| *owned_key == key) {
-                        let (_, target, obligations) = owned.swap_remove(at);
+                    if let Some(at) = owned.iter().position(|(owned_key, _)| *owned_key == key) {
+                        let (_, candidate) = owned.swap_remove(at);
                         self.outstanding
-                            .owned
+                            .candidates
                             .lock()
                             .map_err(|_| "writer poisoned")?
-                            .insert(
-                                (folder, key.0, key.1, job.seq),
-                                JobOwnership {
-                                    target,
-                                    obligations,
-                                },
-                            );
+                            .insert((folder, key.0, key.1, job.seq), candidate);
                     }
                     batch.push(job);
                 }
@@ -680,13 +720,13 @@ impl SaveDir {
                     .map_err(|_| "writer poisoned")?
                     .get_or_insert_with(|| "the region writer stopped".into());
                 drop(unsent);
-                let mut owned = self
+                let mut candidates = self
                     .outstanding
-                    .owned
+                    .candidates
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 for key in &owned_keys {
-                    owned.remove(key);
+                    candidates.remove(key);
                 }
                 return Err("the region writer stopped".into());
             }
@@ -795,21 +835,29 @@ impl SaveDir {
                                 let newest = newest(&job.key, job.seq);
                                 // The owner already ran the callback for every capture, even
                                 // when a newer write replaces this snapshot.
-                                if !newest {
-                                    forward_superseded(
+                                if !newest
+                                    && forward_superseded(
                                         &outstanding,
                                         kind,
                                         job.key,
                                         job.seq,
                                         &pending,
-                                    );
+                                    )
+                                {
                                     if let Some(capture) = job.record.disk_job() {
                                         capture.cancel();
                                     }
                                     job.refuse_eviction();
                                     return None;
                                 }
+                                let fenced = match (&job.record, outstanding.binding()) {
+                                    (Record::Poi(..), Some(binding)) => binding
+                                        .settle_read(storage, job.key.0, job.key.1)
+                                        .map_err(|e| std::io::Error::other(e.to_string())),
+                                    _ => Ok(()),
+                                };
                                 match compression_pool::catch_encoding_panic(|| {
+                                    fenced?;
                                     Ok(resolve_poi(storage, job.key, &job.record))
                                 }) {
                                     Ok(record) => record.map(|record| (job, record)),

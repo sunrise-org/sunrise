@@ -1,7 +1,8 @@
-//! The respawn's one owning scope (§3.2): vanilla order, one irreversible removal, placement on every path.
+//! The one owning transit scope (§3.2) for respawn and level teleport: exact actor, source and destination, revalidated at every callback boundary, and the removed player kept until its placement commits.
+use super::Dim;
 use super::level_life::LevelPin;
-use super::levels::LevelId;
 use super::levels::level_entry::LevelLocator;
+use super::levels::{LevelId, NotEntered};
 use super::respawn_position::Respawn;
 use super::server_travel::{SpawnAction, Trip};
 use crate::game::ServerGame;
@@ -48,10 +49,29 @@ pub(in crate::game) struct RemovedPlayer {
     pub(in crate::game) attachments: Option<RetainedAttachments>,
 }
 
-pub(in crate::game) struct RespawnScope<'s, 'g> {
+/// The exact actor, source and destination one transit captured at its ingress.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct Transit {
+    pub(in crate::game) actor: ActorLock,
+    pub(in crate::game) source: LevelId,
+    pub(in crate::game) dest: LevelId,
+}
+
+/// Why a transit's arrival did not run: the destination refused entry, or the actor changed on the way in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum ArrivalRefused {
+    Entry(NotEntered),
+    Stale(RespawnStale),
+}
+
+/// One player transit, respawn or level teleport: it owns the actor, source, pinned destination and recovery operand until placement commits.
+pub(in crate::game) struct TransitScope<'s, 'g> {
     game: &'s mut ServerGame<'g>,
     lp: &'s mut ServerTurn,
+    transit: Transit,
+    conn: u32,
     dest: LevelPin,
+    /// `Some` only between the irreversible removal and the point where placement commits.
     removed: Option<RemovedPlayer>,
 }
 
@@ -117,30 +137,138 @@ impl ServerGame<'_> {
         std::mem::take(&mut *retained.map)
     }
 
-    /// Why a respawn or teleport from `source` into `dest` is no longer what was captured, if it is not.
+    /// The actor's connection while `transit` is still what was captured: same record and body, still home in the installed source, destination open.
     pub(in crate::game) fn transit_stale(
         &self,
         lp: &ServerTurn,
-        actor: &ActorLock,
-        source: LevelId,
-        dest: LevelId,
-    ) -> Option<RespawnStale> {
-        let which = if self.resolve_lock(actor).is_none() {
-            StaleWhich::Actor
-        } else if LevelKey::of(&lp.common.lv) != source.key {
-            StaleWhich::Source
-        } else if LevelLocator::check(&self.server.levels.0, lp, dest).is_err() {
-            StaleWhich::Dest
-        } else {
-            return None;
-        };
-        Some(RespawnStale { which })
+        transit: &Transit,
+    ) -> Result<u32, RespawnStale> {
+        let stale = |which| RespawnStale { which };
+        let conn = self
+            .resolve_lock(&transit.actor)
+            .ok_or(stale(StaleWhich::Actor))?;
+        let home = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .and_then(|guest| Dim::try_from_id(&guest.dimension));
+        if LevelKey::of(&lp.common.lv) != transit.source.key || home != Some(transit.source.key.dim)
+        {
+            return Err(stale(StaleWhich::Source));
+        }
+        if LevelLocator::check(&self.server.levels.0, lp, transit.dest).is_err() {
+            return Err(stale(StaleWhich::Dest));
+        }
+        Ok(conn)
     }
 }
 
-impl<'s, 'g> RespawnScope<'s, 'g> {
-    /// Inside `run_in_level(trip.departure)`: the hook, the pre-removal callbacks, revalidation, one removal, placement.
-    pub(in crate::game) fn run(
+impl<'s, 'g> TransitScope<'s, 'g> {
+    /// Revalidates the captured transit with the source installed and pins its destination; nothing has happened yet.
+    pub(in crate::game) fn open(
+        game: &'s mut ServerGame<'g>,
+        lp: &'s mut ServerTurn,
+        transit: Transit,
+    ) -> Result<Self, RespawnStale> {
+        let conn = game.transit_stale(lp, &transit)?;
+        let dest = game
+            .server
+            .levels
+            .0
+            .pin(lp, transit.dest)
+            .map_err(|_| RespawnStale {
+                which: StaleWhich::Dest,
+            })?;
+        Ok(Self {
+            game,
+            lp,
+            transit,
+            conn,
+            dest,
+            removed: None,
+        })
+    }
+
+    pub(in crate::game) fn conn(&self) -> u32 {
+        self.conn
+    }
+
+    /// Runs one step that may call back into mods and revalidates actor, source and destination; the output comes back either way so the caller can undo it.
+    pub(in crate::game) fn step<R>(
+        &mut self,
+        f: impl FnOnce(&mut ServerGame<'g>, &mut ServerTurn, u32) -> R,
+    ) -> (R, Result<(), RespawnStale>) {
+        debug_assert!(self.removed.is_none(), "a step runs before the removal");
+        let out = f(&mut *self.game, &mut *self.lp, self.conn);
+        let fresh = match self.game.transit_stale(self.lp, &self.transit) {
+            Ok(conn) if conn == self.conn => Ok(()),
+            Ok(_) => Err(RespawnStale {
+                which: StaleWhich::Actor,
+            }),
+            Err(stale) => Err(stale),
+        };
+        (out, fresh)
+    }
+
+    /// Unchecked access for recovery and for a final step nothing follows; never between a callback and the removal.
+    pub(in crate::game) fn call<R>(
+        &mut self,
+        f: impl FnOnce(&mut ServerGame<'g>, &mut ServerTurn) -> R,
+    ) -> R {
+        f(&mut *self.game, &mut *self.lp)
+    }
+
+    /// The irreversible, callback-free removal: the scope owns the recovery operand from the same step that unlinks the body.
+    pub(in crate::game) fn remove(&mut self, entity: Option<u32>, removed: RemovedPlayer) {
+        self.game
+            .remove_record_raw(self.lp, entity, removed, &mut self.removed);
+    }
+
+    /// Enters the pinned destination; the arrival borrows the operand the scope still owns and takes it only where placement commits.
+    pub(in crate::game) fn arrive<R>(
+        &mut self,
+        f: impl FnOnce(&mut ServerGame<'g>, &mut ServerTurn, u32, &mut Option<RemovedPlayer>) -> R,
+    ) -> Result<R, ArrivalRefused> {
+        let Self {
+            game,
+            lp,
+            transit,
+            conn,
+            removed,
+            ..
+        } = self;
+        let (actor, conn, dest) = (transit.actor, *conn, transit.dest);
+        let entered = game.run_in_level(lp, dest, |g, lp| {
+            // After the removal the old body is gone by design; the record must still be the captured one on its connection.
+            let same = if removed.is_some() {
+                g.server
+                    .players
+                    .identity(actor.key)
+                    .is_some_and(|identity| identity.conn == conn)
+            } else {
+                g.resolve_lock(&actor) == Some(conn)
+            };
+            if !same {
+                return Err(ArrivalRefused::Stale(RespawnStale {
+                    which: StaleWhich::Actor,
+                }));
+            }
+            Ok(f(g, lp, conn, removed))
+        });
+        match entered {
+            Ok(arrived) => arrived,
+            Err(why) => Err(ArrivalRefused::Entry(why)),
+        }
+    }
+
+    /// Whether the removed player still waits for its placement (the scope's drop places it raw).
+    pub(in crate::game) fn holds_removed(&self) -> bool {
+        self.removed.is_some()
+    }
+
+    /// The respawn route inside `run_in_level(trip.departure)`: the hook, the pre-removal callbacks, revalidation after each, one removal, placement.
+    pub(in crate::game) fn respawn(
         game: &'s mut ServerGame<'g>,
         lp: &'s mut ServerTurn,
         trip: &Trip,
@@ -168,34 +296,24 @@ impl<'s, 'g> RespawnScope<'s, 'g> {
             }
             SpawnAction::EndExit => (trip.arrival(), false, found, false),
         };
-        let entity = match action {
-            SpawnAction::Replace { was_death } => {
-                game.prepare_old_player_removal(lp, conn, was_death)
-            }
-            SpawnAction::EndExit => None,
+        let transit = Transit {
+            actor: *trip.actor(),
+            source: trip.departure(),
+            dest,
         };
-        if let Some(stale) = game.transit_stale(lp, trip.actor(), trip.departure(), dest) {
+        let went_stale = |stale: &RespawnStale| {
             log::warn!("respawn of connection {conn} went stale: {:?}", stale.which);
-            return Err(stale);
-        }
-        let pin = game
-            .server
-            .levels
-            .0
-            .pin(lp, dest)
-            .map_err(|_| RespawnStale {
-                which: StaleWhich::Dest,
-            })?;
-        let mut scope = RespawnScope {
-            game,
-            lp,
-            dest: pin,
-            removed: None,
         };
         if matches!(action, SpawnAction::EndExit) {
-            scope.game.apply_end_exit(scope.lp, trip, found);
+            // The End exit is a level teleport, which opens its own transit scope from this source.
+            game.transit_stale(lp, &transit).inspect_err(went_stale)?;
+            game.apply_end_exit(lp, trip, found);
             return Ok(RespawnOutcome::EndExit);
         }
+        let mut scope = TransitScope::open(game, lp, transit).inspect_err(went_stale)?;
+        let (entity, fresh) =
+            scope.step(|g, lp, conn| g.prepare_old_player_removal(lp, conn, was_death));
+        fresh.inspect_err(went_stale)?;
         let attachments = scope.game.retain_attachments(trip.actor());
         let removed = RemovedPlayer {
             conn,
@@ -205,17 +323,16 @@ impl<'s, 'g> RespawnScope<'s, 'g> {
             missing: trip.missing().is_some(),
             attachments,
         };
-        scope
-            .game
-            .remove_record_raw(scope.lp, entity, removed, &mut scope.removed);
-        let RespawnScope {
-            game, lp, removed, ..
-        } = &mut scope;
-        let placed = game.run_in_level(lp, dest, |g, lp| {
-            g.place_cloned_player(lp, removed.take().expect("removed once"));
-        });
+        scope.remove(entity, removed);
+        let placed = scope.arrive(|g, lp, _, removed| g.place_cloned_player(lp, removed));
         match placed {
-            Ok(()) => Ok(RespawnOutcome::Placed),
+            Ok(()) if !scope.holds_removed() => Ok(RespawnOutcome::Placed),
+            Ok(()) => {
+                log::error!(
+                    "respawn of connection {conn} did not commit its placement; placing raw"
+                );
+                Ok(RespawnOutcome::PlacedRaw)
+            }
             Err(refused) => {
                 log::error!("respawn placement was refused ({refused:?}); placing raw");
                 Ok(RespawnOutcome::PlacedRaw)
@@ -224,8 +341,9 @@ impl<'s, 'g> RespawnScope<'s, 'g> {
     }
 }
 
-impl Drop for RespawnScope<'_, '_> {
+impl Drop for TransitScope<'_, '_> {
     fn drop(&mut self) {
+        // Unwind, refused entry or an uncommitted placement: callback-free raw placement at the pinned destination, else quarantine.
         if let Some(removed) = self.removed.take() {
             self.game
                 .place_retained_raw(self.lp, removed, self.dest.key());

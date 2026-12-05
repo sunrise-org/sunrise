@@ -196,11 +196,53 @@ pub struct DamageFacts<'a> {
     pub source_pos: Option<Vec3>,
 }
 
+/// A vanilla `Property` type: how a serialized value parses and how two values order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockPropertyKind<'a> {
+    /// `BooleanProperty`: `true`/`false`, ordered as `Boolean.compareTo`.
+    Boolean,
+    /// `IntegerProperty`: `Integer.parseInt` inside `min..=max`, ordered numerically.
+    Integer { min: i32, max: i32 },
+    /// `EnumProperty`: the allowed serialized names, in `Enum.ordinal` order.
+    Enum { values: &'a [&'a str] },
+}
+
+/// The block's `StateDefinition`: its id and the type of each property it declares.
+pub trait LootBlockDefinition {
+    fn id(&self) -> &Identifier;
+    fn property(&self, name: &str) -> Option<BlockPropertyKind<'_>>;
+}
+
+/// `BLOCK_STATE` (and `BLOCK_ENTITY`): the state's values in serialized form, read through `definition`.
 #[derive(Clone, Copy)]
 pub struct BlockFacts<'a> {
     pub block: BlockRow,
     pub properties: &'a [(&'a str, &'a str)],
+    pub definition: &'a dyn LootBlockDefinition,
+    /// The block entity saved with full metadata, as `NbtPredicate` reads it.
     pub entity: Option<&'a dyn LootNbtRead>,
+}
+
+/// One registered rule's operands: the roll's facts, its rows and reads, and the selected stream.
+pub struct RegisteredCall<'c> {
+    pub facts: &'c LootFacts<'c>,
+    pub rows: &'c dyn RegistryRows,
+    pub reads: &'c dyn LootLevelReads,
+    pub stream: &'c mut dyn RollRandom,
+}
+
+/// A mod-registered item function, bound once per generation and run over K-P1 operands.
+pub trait LootRegisteredFunction: Send + Sync {
+    fn apply(
+        &self,
+        call: RegisteredCall<'_>,
+        stack: &mut dyn LootStackEditAccess,
+    ) -> Result<(), LootError>;
+}
+
+/// A mod-registered condition, bound once per generation and run over K-P1 operands.
+pub trait LootRegisteredCondition: Send + Sync {
+    fn test(&self, call: RegisteredCall<'_>) -> Result<bool, LootError>;
 }
 
 #[derive(Clone, Copy)]

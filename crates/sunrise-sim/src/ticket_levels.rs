@@ -86,11 +86,13 @@ impl SpawnTicketKind {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// One `(chunk, kind)` row; `leases` are the prepared joins holding it, in the order they took it.
+#[derive(Clone, Debug)]
 struct SpawnTicket {
     chunk: (i32, i32),
     kind: SpawnTicketKind,
     ticks_left: i64,
+    leases: Vec<u64>,
 }
 
 /// `EnderDragonFight.tick`'s radius on the arena it holds a ticket on:
@@ -604,14 +606,6 @@ impl LongFifoSet {
         self.free.push(slot);
         Some(key)
     }
-
-    fn clear(&mut self) {
-        self.nodes.clear();
-        self.free.clear();
-        self.head = FIFO_NONE;
-        self.tail = FIFO_NONE;
-        self.by_key.clear();
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -672,13 +666,6 @@ impl LeveledPriorityQueue {
             self.first_queued_level = i;
         }
     }
-
-    fn clear(&mut self) {
-        for queue in &mut self.queues {
-            queue.clear();
-        }
-        self.first_queued_level = self.level_count;
-    }
 }
 
 struct EdgeCheck {
@@ -719,11 +706,6 @@ impl ChunkGraph {
             priority_queue: LeveledPriorityQueue::new(level_count as usize),
             computed_levels: FxHashMap::default(),
         }
-    }
-
-    fn clear(&mut self) {
-        self.priority_queue.clear();
-        self.computed_levels.clear();
     }
 
     fn calculate_priority(&self, level: i32, computed: i32) -> usize {
@@ -1020,6 +1002,10 @@ impl PlayerDistanceTracker {
         }
     }
 
+    fn players_at(&self, key: i64) -> u32 {
+        self.players_per_chunk.get(&key).copied().unwrap_or(0)
+    }
+
     fn run_all_updates(&mut self, chunks: &mut Long2ByteOpenHashMap) {
         let players = &self.players_per_chunk;
         let source = |node: i64| {
@@ -1072,6 +1058,11 @@ impl NaturalSpawnChunks {
         self.tracker.run_all_updates(&mut self.chunks);
     }
 
+    /// `DistanceManager.playersPerChunk`'s count at a packed chunk.
+    pub fn players_at(&self, key: i64) -> u32 {
+        self.tracker.players_at(key)
+    }
+
     pub fn candidates(&mut self) -> impl Iterator<Item = ChunkPos> + '_ {
         self.run_all_updates();
         self.chunks.keys().map(ChunkPos::unpack)
@@ -1088,11 +1079,39 @@ impl NaturalSpawnChunks {
     }
 }
 
+/// The ticket types that simulate (`TicketType.doesSimulate`); a viewed area (#3716) is Sunrise's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SimKind {
+    PlayerSimulation,
+    Forced,
+    Portal,
+    Dragon,
+    Viewed,
+}
+
+/// One simulating ticket of a chunk; only a viewed ticket counts the areas that share it.
+#[derive(Clone, Copy, Debug)]
+struct SimTicket {
+    kind: SimKind,
+    level: u8,
+    holders: u32,
+}
+
+/// `TicketStorage.getTicketLevelAt(_, true)`: the lowest simulating ticket, else none (`FULL` after the clamp).
+fn lowest_sim_level(tickets: Option<&Vec<SimTicket>>) -> i32 {
+    tickets
+        .into_iter()
+        .flatten()
+        .map(|ticket| i32::from(ticket.level))
+        .min()
+        .unwrap_or(i32::from(FULL))
+}
+
+/// `SimulationChunkTracker` over the simulating half of `TicketStorage`, updated by each ticket's add and remove.
 struct SimulationChunkTracker {
     graph: ChunkGraph,
-    source_list: Vec<(i64, u8)>,
     // LOOKUP
-    sources: FxHashMap<i64, u8>,
+    tickets: FxHashMap<i64, Vec<SimTicket>>,
     // ORDER: SimulationChunkTracker.chunks
     chunks: Long2ByteOpenHashMap,
 }
@@ -1104,8 +1123,7 @@ impl Default for SimulationChunkTracker {
         chunks.set_default_return_value(FULL as i8);
         Self {
             graph: ChunkGraph::new(i32::from(FULL) + 1),
-            source_list: Vec::new(),
-            sources: FxHashMap::default(),
+            tickets: FxHashMap::default(),
             chunks,
         }
     }
@@ -1113,112 +1131,70 @@ impl Default for SimulationChunkTracker {
 
 impl SimulationChunkTracker {
     fn reset(&mut self) {
-        self.graph.clear();
-        self.source_list.clear();
-        self.sources.clear();
-        // ORDER: SimulationChunkTracker.chunks
-        let mut fresh = Long2ByteOpenHashMap::default();
-        fresh.set_default_return_value(FULL as i8);
-        self.chunks = fresh;
+        *self = Self::default();
     }
 
-    fn sync(&mut self, s: &Sources) {
-        let player_sim =
-            (i32::from(ENTITY_TICKING) - s.simulation_distance.clamp(0, 32)).max(0) as u8;
-        let mut next_list = Vec::with_capacity(
-            s.players.len() + s.forced.len() + s.portal.len() + usize::from(s.dragon.is_some()),
-        );
-        for &(px, pz) in &s.players {
-            next_list.push((ChunkPos::new(px, pz).pack(), player_sim));
-        }
-        for &(fx, fz) in &s.forced {
-            next_list.push((ChunkPos::new(fx, fz).pack(), ENTITY_TICKING));
-        }
-        for &((cx, cz), level) in &s.portal {
-            if level < i32::from(FULL) {
-                next_list.push((ChunkPos::new(cx, cz).pack(), level.max(0) as u8));
-            }
-        }
-        if let Some((ax, az)) = s.dragon {
-            next_list.push((ChunkPos::new(ax, az).pack(), ARENA_LEVEL as u8));
-        }
-        for t in &s.viewed {
-            if t.ticking {
-                for dx in -t.radius..=t.radius {
-                    for dz in -t.radius..=t.radius {
-                        let key =
-                            ChunkPos::new(t.center.0.wrapping_add(dx), t.center.1.wrapping_add(dz))
-                                .pack();
-                        next_list.push((key, ENTITY_TICKING));
-                    }
-                }
-            }
-        }
-        next_list.sort_unstable();
-        next_list.dedup_by_key(|(key, _)| *key);
-
-        let mut removals = Vec::new();
-        let mut additions = Vec::new();
-        let (mut i, mut j) = (0usize, 0usize);
-        while i < self.source_list.len() && j < next_list.len() {
-            let (ok, ol) = self.source_list[i];
-            let (nk, nl) = next_list[j];
-            match ok.cmp(&nk) {
-                std::cmp::Ordering::Less => {
-                    removals.push((ok, i32::from(FULL)));
-                    i += 1;
-                }
-                std::cmp::Ordering::Greater => {
-                    additions.push((nk, i32::from(nl)));
-                    j += 1;
-                }
-                std::cmp::Ordering::Equal => {
-                    if nl > ol {
-                        removals.push((ok, i32::from(nl)));
-                    } else if nl < ol {
-                        additions.push((nk, i32::from(nl)));
-                    }
-                    i += 1;
-                    j += 1;
-                }
-            }
-        }
-        for &(ok, _) in &self.source_list[i..] {
-            removals.push((ok, i32::from(FULL)));
-        }
-        for &(nk, nl) in &next_list[j..] {
-            additions.push((nk, i32::from(nl)));
-        }
-
-        for &(key, level) in &removals {
-            if level >= i32::from(FULL) {
-                self.sources.remove(&key);
-            } else {
-                self.sources.insert(key, level as u8);
-            }
-        }
-        for &(key, level) in &additions {
-            self.sources.insert(key, level as u8);
-        }
-        let sources = &self.sources;
-        let source_fn = |node: i64| {
-            sources
-                .get(&node)
-                .copied()
-                .map_or(i32::from(FULL), i32::from)
-        };
+    /// `ChunkTracker.update`, the listener `TicketStorage` calls; applied at the next `run_all_updates`.
+    fn update(&mut self, key: i64, level: i32, decreasing: bool) {
+        let tickets = &self.tickets;
+        let source = |node: i64| lowest_sim_level(tickets.get(&node));
         let read = GraphRead {
             chunks: &self.chunks,
-            source_level: &source_fn,
+            source_level: &source,
         };
-        for (key, level) in removals {
-            self.graph.update(&read, key, level, false);
+        self.graph.update(&read, key, level, decreasing);
+    }
+
+    /// `TicketStorage.addTicket`: the same type and level already there only stays; a lower one updates.
+    fn add_ticket(&mut self, key: i64, kind: SimKind, level: u8) {
+        let tickets = self.tickets.entry(key).or_default();
+        if let Some(held) = tickets
+            .iter_mut()
+            .find(|t| t.kind == kind && t.level == level)
+        {
+            if kind == SimKind::Viewed {
+                held.holders += 1;
+            }
+            return;
         }
-        for (key, level) in additions {
-            self.graph.update(&read, key, level, true);
+        let old = lowest_sim_level(Some(tickets));
+        tickets.push(SimTicket {
+            kind,
+            level,
+            holders: 1,
+        });
+        if i32::from(level) < old {
+            self.update(key, i32::from(level), true);
         }
-        self.graph.run_all_updates(&mut self.chunks, &source_fn);
-        self.source_list = next_list;
+    }
+
+    /// `TicketStorage.removeTicket`: the chunk's level is recomputed from the tickets left.
+    fn remove_ticket(&mut self, key: i64, kind: SimKind, level: u8) {
+        let Some(tickets) = self.tickets.get_mut(&key) else {
+            return;
+        };
+        let Some(at) = tickets
+            .iter()
+            .position(|t| t.kind == kind && t.level == level)
+        else {
+            return;
+        };
+        if tickets[at].holders > 1 {
+            tickets[at].holders -= 1;
+            return;
+        }
+        tickets.remove(at);
+        let level = lowest_sim_level(Some(tickets));
+        if tickets.is_empty() {
+            self.tickets.remove(&key);
+        }
+        self.update(key, level, false);
+    }
+
+    fn run_all_updates(&mut self) {
+        let tickets = &self.tickets;
+        let source = |node: i64| lowest_sim_level(tickets.get(&node));
+        self.graph.run_all_updates(&mut self.chunks, &source);
     }
 
     fn random_tick_keys(&self, map: &Map) -> Arc<[(i32, i32)]> {
@@ -1232,6 +1208,72 @@ impl SimulationChunkTracker {
             }
         }
         Arc::from(keys)
+    }
+}
+
+/// The simulating inputs `ChunkTickets::update` last turned into ticket events, in the caller's order.
+#[derive(Clone, Debug, Default)]
+struct SimInputs {
+    players: Vec<(i32, i32)>,
+    forced: Vec<(i32, i32)>,
+    dragon: Option<(i32, i32)>,
+    viewed: Vec<ViewedTicket>,
+    player_level: u8,
+}
+
+/// `DistanceManager.getPlayerTicketLevel`.
+fn player_ticket_level(simulation_distance: i32) -> u8 {
+    (i32::from(ENTITY_TICKING) - simulation_distance.clamp(0, 32)).max(0) as u8
+}
+
+/// The entries of `from` that `against` lacks, counted as multisets, in `from`'s order.
+fn multiset_minus(from: &[(i32, i32)], against: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    // LOOKUP
+    let mut left: FxHashMap<(i32, i32), u32> = FxHashMap::default();
+    for chunk in against {
+        *left.entry(*chunk).or_insert(0) += 1;
+    }
+    from.iter()
+        .copied()
+        .filter(|chunk| match left.get_mut(chunk) {
+            Some(count) if *count > 0 => {
+                *count -= 1;
+                false
+            }
+            _ => true,
+        })
+        .collect()
+}
+
+/// The chunks a ticking viewed area holds an entity-ticking simulation ticket on.
+fn viewed_chunks(viewed: &[ViewedTicket]) -> Vec<(i32, i32)> {
+    let mut chunks = Vec::new();
+    for t in viewed.iter().filter(|t| t.ticking) {
+        for dx in -t.radius..=t.radius {
+            for dz in -t.radius..=t.radius {
+                chunks.push((t.center.0.wrapping_add(dx), t.center.1.wrapping_add(dz)));
+            }
+        }
+    }
+    chunks
+}
+
+/// One prepared join's claim on a spawn ticket row (`SpawnTicketHold`): the row is removed only when its last lease goes.
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpawnLease {
+    chunk: (i32, i32),
+    kind: SpawnTicketKind,
+    id: u64,
+}
+
+impl SpawnLease {
+    pub fn chunk(&self) -> (i32, i32) {
+        self.chunk
+    }
+
+    pub fn kind(&self) -> SpawnTicketKind {
+        self.kind
     }
 }
 
@@ -1250,8 +1292,14 @@ pub struct ChunkTickets {
     sources: Option<Sources>,
     levels: Levels,
     sim_tracker: SimulationChunkTracker,
+    /// `DistanceManager.naturalSpawnChunkCounter`, fed by the same player membership as the simulation tickets.
+    natural_spawn: NaturalSpawnChunks,
+    /// Whether the simulating tickets are live (`update(Some(..))`); `None` ticks everywhere and holds none.
+    sim_live: bool,
+    sim_inputs: SimInputs,
     portal: Vec<PortalTicket>,
     spawn: Vec<SpawnTicket>,
+    next_lease: u64,
     /// Whether [`Self::update`] keeps the level changes it makes.
     recording: bool,
     /// The level changes since the game last took them, in the order the
@@ -1281,6 +1329,7 @@ impl ChunkTickets {
         {
             return;
         }
+        let arrived = sources.clone();
         if let Some(s) = sources.as_mut() {
             s.players.sort_unstable();
             s.players.dedup();
@@ -1294,10 +1343,11 @@ impl ChunkTickets {
         if sources == self.sources {
             return;
         }
-        let levels = match sources.as_ref() {
-            Some(s) => {
+        let levels = match (sources.as_ref(), arrived) {
+            (Some(s), Some(arrived)) => {
                 let map = Arc::new(compute(s, self.recording));
-                self.sim_tracker.sync(s);
+                self.apply_sim_inputs(&arrived);
+                self.sim_tracker.run_all_updates();
                 let keys = self.sim_tracker.random_tick_keys(&map);
                 // Tickets with no random tick of their own still get an empty box, not `None`.
                 Levels(
@@ -1306,8 +1356,11 @@ impl ChunkTickets {
                     Some(keys),
                 )
             }
-            None => {
+            _ => {
                 self.sim_tracker.reset();
+                self.natural_spawn = NaturalSpawnChunks::new();
+                self.sim_inputs = SimInputs::default();
+                self.sim_live = false;
                 Levels(None, None, None)
             }
         };
@@ -1317,6 +1370,128 @@ impl ChunkTickets {
         }
         self.levels = levels;
         self.sources = sources;
+    }
+
+    /// Turns what changed since the last update into ticket events in the caller's order (distance, players, forced, arena, viewed).
+    fn apply_sim_inputs(&mut self, arrived: &Sources) {
+        if !self.sim_live {
+            self.sim_live = true;
+            for ticket in self.portal.clone() {
+                self.portal_sim_ticket(&ticket, true);
+            }
+        }
+        let old = std::mem::take(&mut self.sim_inputs);
+        let level = player_ticket_level(arrived.simulation_distance);
+        let mut held = Vec::new();
+        for &chunk in &old.players {
+            if old.player_level != level && !held.contains(&chunk) {
+                held.push(chunk);
+                let key = ChunkPos::new(chunk.0, chunk.1).pack();
+                let kind = SimKind::PlayerSimulation;
+                self.sim_tracker.remove_ticket(key, kind, old.player_level);
+                self.sim_tracker.add_ticket(key, kind, level);
+            }
+        }
+        self.sim_inputs.player_level = level;
+        for (x, z) in multiset_minus(&old.players, &arrived.players) {
+            self.remove_player(SectionPos::new(x, 0, z));
+        }
+        for (x, z) in multiset_minus(&arrived.players, &old.players) {
+            self.add_player(SectionPos::new(x, 0, z));
+        }
+        self.sim_inputs.players.clone_from(&arrived.players);
+        let forced = SimKind::Forced;
+        for (x, z) in multiset_minus(&old.forced, &arrived.forced) {
+            let key = ChunkPos::new(x, z).pack();
+            self.sim_tracker.remove_ticket(key, forced, ENTITY_TICKING);
+        }
+        for (x, z) in multiset_minus(&arrived.forced, &old.forced) {
+            let key = ChunkPos::new(x, z).pack();
+            self.sim_tracker.add_ticket(key, forced, ENTITY_TICKING);
+        }
+        self.sim_inputs.forced.clone_from(&arrived.forced);
+        if old.dragon != arrived.dragon {
+            if let Some((x, z)) = old.dragon {
+                let key = ChunkPos::new(x, z).pack();
+                self.sim_tracker
+                    .remove_ticket(key, SimKind::Dragon, ARENA_LEVEL as u8);
+            }
+            if let Some((x, z)) = arrived.dragon {
+                let key = ChunkPos::new(x, z).pack();
+                self.sim_tracker
+                    .add_ticket(key, SimKind::Dragon, ARENA_LEVEL as u8);
+            }
+        }
+        self.sim_inputs.dragon = arrived.dragon;
+        let (was, now) = (viewed_chunks(&old.viewed), viewed_chunks(&arrived.viewed));
+        for (x, z) in multiset_minus(&was, &now) {
+            let key = ChunkPos::new(x, z).pack();
+            self.sim_tracker
+                .remove_ticket(key, SimKind::Viewed, ENTITY_TICKING);
+        }
+        for (x, z) in multiset_minus(&now, &was) {
+            let key = ChunkPos::new(x, z).pack();
+            self.sim_tracker
+                .add_ticket(key, SimKind::Viewed, ENTITY_TICKING);
+        }
+        self.sim_inputs.viewed.clone_from(&arrived.viewed);
+    }
+
+    /// `DistanceManager.addPlayer`: the natural-spawn counter, then the chunk's `PLAYER_SIMULATION` ticket.
+    fn add_player(&mut self, section: SectionPos) {
+        self.natural_spawn.add_player(section);
+        let key = ChunkPos::new(section.x, section.z).pack();
+        let level = self.sim_inputs.player_level;
+        self.sim_tracker
+            .add_ticket(key, SimKind::PlayerSimulation, level);
+    }
+
+    /// `DistanceManager.removePlayer`: the chunk's last player takes its counter entry and its ticket.
+    fn remove_player(&mut self, section: SectionPos) {
+        self.natural_spawn.remove_player(section);
+        let key = ChunkPos::new(section.x, section.z).pack();
+        if self.natural_spawn.players_at(key) == 0 {
+            let level = self.sim_inputs.player_level;
+            self.sim_tracker
+                .remove_ticket(key, SimKind::PlayerSimulation, level);
+        }
+    }
+
+    /// `DistanceManager.getSpawnCandidateChunks`: the counter's keys in its fastutil order, after its pending updates.
+    pub fn spawn_candidates(&mut self) -> impl Iterator<Item = ChunkPos> + '_ {
+        self.natural_spawn.candidates()
+    }
+
+    /// `DistanceManager.getNaturalSpawnChunkCount`.
+    pub fn natural_spawn_chunk_count(&mut self) -> usize {
+        self.natural_spawn.count()
+    }
+
+    /// The counter's distance at `chunk` (`hasPlayersNearby` reads it).
+    pub fn natural_spawn_distance(&mut self, chunk: ChunkPos) -> u8 {
+        self.natural_spawn.distance(chunk)
+    }
+
+    /// `DistanceManager.forEachEntityTickingChunk`: the simulation tracker's entity-ticking chunks in its fastutil order.
+    pub fn entity_ticking_chunks(&self) -> impl Iterator<Item = ChunkPos> + '_ {
+        self.sim_tracker
+            .chunks
+            .iter()
+            .filter(|&(_, level)| level <= ENTITY_TICKING as i8)
+            .map(|(packed, _)| ChunkPos::unpack(packed))
+    }
+
+    /// A `PORTAL` ticket's simulating half, added or removed with the ticket while the tickets are live.
+    fn portal_sim_ticket(&mut self, ticket: &PortalTicket, added: bool) {
+        let Ok(level) = u8::try_from(ticket.level.max(0)) else {
+            return;
+        };
+        let key = ChunkPos::new(ticket.chunk.0, ticket.chunk.1).pack();
+        if added {
+            self.sim_tracker.add_ticket(key, SimKind::Portal, level);
+        } else {
+            self.sim_tracker.remove_ticket(key, SimKind::Portal, level);
+        }
     }
 
     fn portal_matches(&self, sources: &Sources) -> bool {
@@ -1376,7 +1551,12 @@ impl ChunkTickets {
             .find(|t| t.chunk == ticket.chunk && t.level == ticket.level)
         {
             Some(t) => t.ticks_left = PORTAL_TIMEOUT,
-            None => self.portal.push(ticket),
+            None => {
+                if self.sim_live {
+                    self.portal_sim_ticket(&ticket, true);
+                }
+                self.portal.push(ticket);
+            }
         }
     }
     /// `Entity.placePortalTicket`: a `PORTAL` ticket of radius 3.
@@ -1392,35 +1572,115 @@ impl ChunkTickets {
     /// `PORTAL` waits for its chunk to finish loading) and goes below zero,
     /// `PORTAL_TIMEOUT + 1` counted ticks after it was placed.
     pub fn tick_portal(&mut self, mut can_expire: impl FnMut(&PortalTicket) -> bool) {
+        let mut expired = Vec::new();
         self.portal.retain_mut(|t| {
             if !can_expire(t) {
                 return true;
             }
             // `Ticket.decreaseTicksLeft`: a long, which wraps.
             t.ticks_left = t.ticks_left.wrapping_sub(1);
-            t.ticks_left >= 0
+            let kept = t.ticks_left >= 0;
+            if !kept {
+                expired.push(t.clone());
+            }
+            kept
         });
+        if self.sim_live {
+            for ticket in &expired {
+                self.portal_sim_ticket(ticket, false);
+            }
+        }
     }
     /// `TicketStorage.addTicketWithRadius`: re-adding the same ticket refreshes its timeout.
     pub fn add_spawn(&mut self, chunk: (i32, i32), kind: SpawnTicketKind) {
-        if let Some(ticket) = self
+        self.spawn_row(chunk, kind);
+    }
+
+    fn spawn_row(&mut self, chunk: (i32, i32), kind: SpawnTicketKind) -> &mut SpawnTicket {
+        let at = match self
+            .spawn
+            .iter()
+            .position(|t| t.chunk == chunk && t.kind == kind)
+        {
+            Some(at) => {
+                self.spawn[at].ticks_left = kind.timeout();
+                at
+            }
+            None => {
+                self.spawn.push(SpawnTicket {
+                    chunk,
+                    kind,
+                    ticks_left: kind.timeout(),
+                    leases: Vec::new(),
+                });
+                self.spawn.len() - 1
+            }
+        };
+        &mut self.spawn[at]
+    }
+
+    /// Adds or refreshes the `(chunk, kind)` row for one holder; a lease on another row is detached and left to expire.
+    pub fn hold_spawn(
+        &mut self,
+        held: Option<SpawnLease>,
+        chunk: (i32, i32),
+        kind: SpawnTicketKind,
+    ) -> SpawnLease {
+        let id = match held {
+            Some(lease) if lease.chunk == chunk && lease.kind == kind => lease.id,
+            Some(lease) => {
+                self.detach_spawn(lease);
+                self.mint_lease()
+            }
+            None => self.mint_lease(),
+        };
+        let row = self.spawn_row(chunk, kind);
+        if !row.leases.contains(&id) {
+            row.leases.push(id);
+        }
+        SpawnLease { chunk, kind, id }
+    }
+
+    fn mint_lease(&mut self) -> u64 {
+        self.next_lease += 1;
+        self.next_lease
+    }
+
+    /// Lets go of `lease` without touching its row, which then expires on its own (a placed join's hand-off).
+    pub fn detach_spawn(&mut self, lease: SpawnLease) {
+        if let Some(row) = self
             .spawn
             .iter_mut()
-            .find(|t| t.chunk == chunk && t.kind == kind)
+            .find(|t| t.chunk == lease.chunk && t.kind == lease.kind)
         {
-            ticket.ticks_left = kind.timeout();
-        } else {
-            self.spawn.push(SpawnTicket {
-                chunk,
-                kind,
-                ticks_left: kind.timeout(),
-            });
+            row.leases.retain(|&id| id != lease.id);
         }
     }
 
-    /// Removes an explicit spawn ticket for the given chunk and kind.
-    pub fn remove_spawn(&mut self, chunk: (i32, i32), kind: SpawnTicketKind) {
-        self.spawn.retain(|t| !(t.chunk == chunk && t.kind == kind));
+    /// Releases exactly `lease`; its row goes only when it held the last lease. An expired or stale lease does nothing.
+    pub fn release_spawn(&mut self, lease: SpawnLease) {
+        let Some(at) = self
+            .spawn
+            .iter()
+            .position(|t| t.chunk == lease.chunk && t.kind == lease.kind)
+        else {
+            return;
+        };
+        let row = &mut self.spawn[at];
+        let Some(held) = row.leases.iter().position(|&id| id == lease.id) else {
+            return;
+        };
+        row.leases.remove(held);
+        if row.leases.is_empty() {
+            self.spawn.remove(at);
+        }
+    }
+
+    /// Whether `lease` still holds its row.
+    pub fn holds_spawn_lease(&self, lease: SpawnLease) -> bool {
+        self.spawn
+            .iter()
+            .any(|t| t.chunk == lease.chunk && t.kind == lease.kind && t.leases.contains(&lease.id))
     }
 
     /// `TicketStorage.canTicketExpire`: these types cannot expire before the holder is ready.
@@ -2609,5 +2869,58 @@ mod tiled_tests {
         spawn.remove_player(SectionPos::new(1, 4, 0));
         assert_eq!(spawn.count(), 0);
         assert!(spawn.candidates().next().is_none());
+    }
+
+    fn one(players: Vec<(i32, i32)>) -> Option<Sources> {
+        Some(Sources {
+            players,
+            view_distance: 8,
+            simulation_distance: 6,
+            ..Sources::default()
+        })
+    }
+
+    #[test]
+    fn the_ticket_owner_yields_the_counters_candidates_from_player_moves() {
+        let mut tickets = ChunkTickets::default();
+        let mut counter = NaturalSpawnChunks::new();
+        tickets.update(one(vec![(0, 0), (3, 1)]));
+        counter.add_player(SectionPos::new(0, 0, 0));
+        counter.add_player(SectionPos::new(3, 0, 1));
+        tickets.update(one(vec![(1, 0), (3, 1)]));
+        counter.remove_player(SectionPos::new(0, 0, 0));
+        counter.add_player(SectionPos::new(1, 0, 0));
+        let owned: Vec<ChunkPos> = tickets.spawn_candidates().collect();
+        assert_eq!(owned, counter.candidates().collect::<Vec<_>>());
+        tickets.update(None);
+        assert_eq!(tickets.natural_spawn_chunk_count(), 0);
+    }
+
+    #[test]
+    fn a_shared_spawn_row_goes_with_its_last_lease_only() {
+        let mut tickets = ChunkTickets::default();
+        let kind = SpawnTicketKind::Player;
+        let first = tickets.hold_spawn(None, (4, 4), kind);
+        let second = tickets.hold_spawn(None, (4, 4), kind);
+        tickets.release_spawn(first);
+        assert_eq!(tickets.spawn_areas().count(), 1);
+        assert!(tickets.holds_spawn_lease(second));
+        tickets.release_spawn(second);
+        assert_eq!(tickets.spawn_areas().count(), 0);
+    }
+
+    #[test]
+    fn a_stale_lease_never_erases_a_newer_row() {
+        let mut tickets = ChunkTickets::default();
+        let kind = SpawnTicketKind::Search;
+        let stale = tickets.hold_spawn(None, (0, 0), kind);
+        for _ in 0..=kind.timeout() {
+            tickets.tick_spawn(|_| true);
+        }
+        assert_eq!(tickets.spawn_areas().count(), 0);
+        let fresh = tickets.hold_spawn(None, (0, 0), kind);
+        tickets.release_spawn(stale);
+        assert!(tickets.holds_spawn_lease(fresh));
+        assert_eq!(tickets.spawn_areas().count(), 1);
     }
 }

@@ -89,12 +89,11 @@ fn complete_sender_tick(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    // Already registered connections: this is a second level pass, without polling sockets.
+    // Already registered connections: drain queued packets once via pre-level ingress.
     game.server.level_pass.first = false;
-    game.server.level_pass.packets_drained = false;
     let clock_before = game.level_data.game_time;
-    game.tick_lan_packets(lp);
-    // tick_lan_packets has ended its Holding scope; production flushes these senders later.
+    game.tick_lan_ingress(lp);
+    // tick_lan_ingress has ended its Holding scope; production flushes these senders later.
     sunrise_sim::lan::flush_all(
         game.server
             .lan
@@ -110,7 +109,7 @@ fn complete_sender_tick(
         "sender completion adds no world tick"
     );
     assert!(
-        game.server.level_pass.packets_drained,
+        !game.server.lan.as_ref().unwrap().hub.packets_paused(),
         "real Game packet phase completed"
     );
 }

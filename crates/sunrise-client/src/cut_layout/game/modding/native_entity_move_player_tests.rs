@@ -162,7 +162,7 @@ fn a_cancelled_player_packet_sends_the_guest_a_correction() {
                     None,
                 ));
             });
-            game.tick_lan_packets(lp);
+            game.tick_lan_ingress(lp);
             let host = game.server.lan.as_ref().unwrap();
             let g = &host.hub.guests[0];
             // The cancelled move left the guest where it was, and the correction
@@ -341,7 +341,7 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
                     None,
                 ));
             });
-            game.tick_lan_packets(lp);
+            game.tick_lan_ingress(lp);
             // The cancelled move left the boat where it was.
             assert_eq!(
                 lp.common.lv.entities.boats[0].core.position, start,

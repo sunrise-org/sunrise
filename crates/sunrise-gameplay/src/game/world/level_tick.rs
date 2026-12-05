@@ -5,8 +5,7 @@ use super::tick_schedule::{LEGACY_LEVEL_SCHEDULE, LegacyPhase, LegacyStep};
 use super::*;
 
 impl crate::game::ServerGame<'_> {
-    /// What the tick runs after the local player's own update: effects, the
-    /// world's entities and blocks, and the network hub.
+    /// One level's tick after `tick_lan_ingress` drained every player's packets: effects, entities, blocks and the hub's publication.
     pub fn tick_world(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -55,12 +54,7 @@ impl crate::game::ServerGame<'_> {
                         })?;
                     }
                     LegacyStep::Blocks => {
-                        sunrise_level::spans::time("tick_lan_packets", || {
-                            crate::rng_count::in_consumer(
-                                crate::rng_count::Consumer::LanPackets,
-                                || self.tick_lan_packets(lp),
-                            )
-                        });
+                        // Player packets already ran for every level before the first ticked (`tick_lan_ingress`).
                         sent = sunrise_level::spans::time("tick_blocks", || self.tick_blocks(lp))?;
                         span("mods_joins_flush", || self.native_joins_flush(lp, false, 0));
                     }

@@ -458,7 +458,7 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             "tick_effects",
             "tick_using",
             "postprocess_chunks",
-            "tick_lan_packets",
+            "tick_lan_ingress",
             "tick_blocks",
             "mods_joins_flush",
             "lan_mark_synced",

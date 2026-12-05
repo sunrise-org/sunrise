@@ -319,14 +319,17 @@ impl ServerGame<'_> {
         }
         result = result.and(saved);
 
-        // A successful world save permits the per-level close loop.
-        if save_ok
-            && (self.server.world_adopted || self.server.levels.0.has_loaded_levels())
-            && let Err(payload) =
-                catch_unwind(AssertUnwindSafe(|| self.close_loaded_levels_for_stop(lp)))
-            && result.is_ok()
-        {
-            result = Err(shutdown_panic(payload.as_ref()).into());
+        // Every level reaches its terminal state whether or not the world save succeeded; each one is contained apart.
+        if self.server.world_adopted || self.server.levels.0.has_loaded_levels() {
+            let failure = match catch_unwind(AssertUnwindSafe(|| self.stop_levels(lp))) {
+                Ok(failure) => failure.map(|text| format!("the server shutdown panicked: {text}")),
+                Err(payload) => Some(shutdown_panic(payload.as_ref())),
+            };
+            if let Some(failure) = failure
+                && result.is_ok()
+            {
+                result = Err(failure.into());
+            }
         }
 
         // Retire the session even when a save or close fails.

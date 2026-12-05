@@ -92,22 +92,6 @@ impl LayerType {
     }
 }
 
-/// The `minecraft:` equipment asset of the saddle item (`equippable.asset_id`).
-pub const SADDLE_ASSET: &str = "saddle";
-
-/// The `minecraft:` equipment asset of the wolf armour item (`equippable.asset_id`).
-pub const WOLF_ARMOR_ASSET: &str = "armadillo_scute";
-
-/// The atlas sprite of a `minecraft:` equipment asset on a layer type, as `Display`.
-#[derive(Clone, Copy, Debug)]
-pub struct VanillaSprite(pub LayerType, pub &'static str);
-
-impl fmt::Display for VanillaSprite {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "entity/equipment/{}/{}", self.0.name(), self.1)
-    }
-}
-
 /// `EquipmentClientInfo.Layer`, its texture resolved to the atlas sprite of its layer type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EquipmentLayer {

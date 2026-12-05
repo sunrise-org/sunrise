@@ -120,7 +120,7 @@ fn packet_tick(
             }));
         });
     game.server.level_pass = Default::default();
-    game.tick_lan_packets(lp);
+    game.tick_lan_ingress(lp);
     assert_eq!(
         lp.common.lv.dim(),
         level,

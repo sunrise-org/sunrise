@@ -1,5 +1,5 @@
 //! The one decode/bind path from loot JSON to the typed tree; every evaluator lane reads what this builds.
-use super::access::HolderSetRef;
+use super::access::{HolderSetRef, LootRegisteredCondition, LootRegisteredFunction};
 use super::kinds::*;
 use super::number::int_value;
 use super::schema::{
@@ -7,7 +7,6 @@ use super::schema::{
     VALUE_EFFECT_COMPONENTS, ValueEffectShape,
 };
 use super::tree::*;
-use crate::loot::types::Registry;
 use crate::nbt_path::NbtPath as ParsedNbtPath;
 use crate::rows::{BlockRow, ItemRow, RegistryRows, RowRegistry};
 use serde_json::{Number, Value};
@@ -15,6 +14,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::Arc;
 use sunrise_core::identifier::Identifier;
+use sunrise_core::json_nbt::json_to_compound;
+use sunrise_core::nbt::{Compound, Tag, parse_snbt, snbt_whitespace};
 
 pub type Obj = serde_json::Map<String, Value>;
 
@@ -269,9 +270,34 @@ pub trait GenerationSources {
     /// Whether `id` names an entry of a registry that has no row table (enchantments, structures, ...).
     fn has_entry(&self, registry: RegistryKind, id: &Identifier) -> bool;
     fn has_tag(&self, registry: RegistryKind, tag: &Identifier) -> bool;
+    /// Whether `tag` is a bound tag of a registry that has a row table (blocks, items, ...).
+    fn has_row_tag(&self, registry: RowRegistry, tag: &Identifier) -> bool;
     /// Whether `id` is a loot context parameter set a table `type` may name.
     fn has_param_set(&self, id: &Identifier) -> bool;
-    fn registered(&self) -> Option<&dyn Registry>;
+    fn registered(&self) -> Option<&dyn LootRegistry>;
+}
+
+/// A decoded registered rule and the context parameters it declares it reads.
+pub struct DecodedRule<T: ?Sized> {
+    pub rule: Arc<T>,
+    pub referenced_params: Vec<String>,
+}
+
+/// The executable's frozen codec table for mod-registered loot types; world never names mod API types.
+pub trait LootRegistry: Send + Sync {
+    fn contains(&self, kind: &str, function: bool) -> bool;
+    /// Whether a registered function carries the shared condition of a `LootItemConditionalFunction`.
+    fn conditional(&self, kind: &str) -> bool;
+    fn decode_function(
+        &self,
+        kind: &str,
+        data: &Value,
+    ) -> Result<DecodedRule<dyn LootRegisteredFunction>, String>;
+    fn decode_condition(
+        &self,
+        kind: &str,
+        data: &Value,
+    ) -> Result<DecodedRule<dyn LootRegisteredCondition>, String>;
 }
 
 type NameMap = HashMap<String, usize>;
@@ -652,7 +678,7 @@ impl<'a> Binder<'a> {
         function: bool,
         p: &str,
         label: &'static str,
-    ) -> Result<&'a dyn Registry, BindError> {
+    ) -> Result<&'a dyn LootRegistry, BindError> {
         let sources = self.sources;
         sources
             .registered()
@@ -1775,8 +1801,139 @@ impl<'a> Binder<'a> {
         })
     }
 
-    pub(super) fn b_block_predicate(&mut self, obj: &Obj) -> Result<Value, BindError> {
-        Ok(Value::Object(obj.clone()))
+    /// `BlockPredicate.MAP_CODEC`, read from the fields of the object that inlines it.
+    pub(super) fn b_block_predicate(
+        &mut self,
+        obj: &Obj,
+        p: &str,
+    ) -> Result<BlockPredicate, BindError> {
+        let blocks = match opt(obj, "blocks") {
+            Some(v) => Some(self.b_block_set(v, &at(p, "blocks"))?),
+            None => None,
+        };
+        let state = match opt(obj, "state") {
+            Some(v) => self.b_map(
+                v,
+                &at(p, "state"),
+                |s, v, p| s.b_str(v, p, None),
+                |s, v, p| s.b_state_value(v, p),
+            )?,
+            None => Box::new([]),
+        };
+        let nbt = match opt(obj, "nbt") {
+            Some(v) => Some(self.b_compound_lenient(v, &at(p, "nbt"))?),
+            None => None,
+        };
+        Ok(BlockPredicate {
+            blocks,
+            state: state
+                .into_vec()
+                .into_iter()
+                .map(|(name, value)| StatePropertyMatcher { name, value })
+                .collect(),
+            nbt,
+            components: self.b_component_matchers(obj, p)?,
+        })
+    }
+
+    /// `DataComponentMatchers`: its `components` and `predicates` maps, or `None` when both are absent or empty.
+    fn b_component_matchers(&mut self, obj: &Obj, p: &str) -> Result<Option<Value>, BindError> {
+        let mut matchers = Obj::new();
+        for name in ["components", "predicates"] {
+            if let Some(v) = opt(obj, name) {
+                let map = self.b_obj(v, &at(p, name))?;
+                if !map.is_empty() {
+                    matchers.insert(name.to_owned(), v.clone());
+                }
+            }
+        }
+        Ok((!matchers.is_empty()).then_some(Value::Object(matchers)))
+    }
+
+    /// `RegistryCodecs.holderSet(BLOCK)`: `#tag`, one id or a list of ids, each bound to its row.
+    fn b_block_set(&mut self, v: &Value, p: &str) -> Result<BlockSet, BindError> {
+        match v {
+            Value::String(text) => match text.strip_prefix('#') {
+                Some(tag) => {
+                    let tag = identifier(tag, p)?;
+                    if self.sources.has_row_tag(RowRegistry::BLOCK, &tag) {
+                        Ok(BlockSet::Tag(tag))
+                    } else {
+                        Err(fail(
+                            p,
+                            BindErrorKind::UnknownRow {
+                                registry: "block tag",
+                                id: tag.to_string(),
+                            },
+                        ))
+                    }
+                }
+                None => Ok(BlockSet::Rows(Box::new([self.b_block(v, p)?]))),
+            },
+            Value::Array(_) => Ok(BlockSet::Rows(self.b_list(
+                v,
+                p,
+                usize::MAX,
+                false,
+                |s, v, p| s.b_block(v, p),
+            )?)),
+            other => Err(wrong(p, "a block set (id, #tag or list of ids)", other)),
+        }
+    }
+
+    /// `ValueMatcher.CODEC`: `Codec.either(ExactMatcher, RangedMatcher)`, exact first.
+    fn b_state_value(&mut self, v: &Value, p: &str) -> Result<StateValueMatcher, BindError> {
+        let first = match self.b_str(v, p, None) {
+            Ok(value) => return Ok(StateValueMatcher::Exact(value)),
+            Err(error) => error,
+        };
+        let range = self.b_obj(v, p).and_then(|obj| {
+            let min = match opt(obj, "min") {
+                Some(v) => Some(self.b_str(v, &at(p, "min"), None)?),
+                None => None,
+            };
+            let max = match opt(obj, "max") {
+                Some(v) => Some(self.b_str(v, &at(p, "max"), None)?),
+                None => None,
+            };
+            Ok(StateValueMatcher::Range { min, max })
+        });
+        range.map_err(|second| {
+            fail(
+                p,
+                BindErrorKind::Either {
+                    first: Box::new(first),
+                    second: Box::new(second),
+                },
+            )
+        })
+    }
+
+    /// `TagParser.LENIENT_CODEC`: an SNBT string that parses fully to a compound, else a compound object.
+    fn b_compound_lenient(&mut self, v: &Value, p: &str) -> Result<Compound, BindError> {
+        match v {
+            Value::String(text) => {
+                let invalid = |detail: String| fail(p, BindErrorKind::OutOfRange { detail });
+                let (tag, used) = parse_snbt(text).map_err(invalid)?;
+                let rest = text.get(used..).unwrap_or_default();
+                if !rest.chars().all(|c| snbt_whitespace(u32::from(c))) {
+                    return Err(invalid(format!("trailing data after SNBT: {rest}")));
+                }
+                match tag {
+                    Tag::Compound(compound) => Ok(compound),
+                    _ => Err(invalid(format!("Expected compound tag, got {text}"))),
+                }
+            }
+            Value::Object(obj) => json_to_compound(obj).map_err(|error| {
+                fail(
+                    p,
+                    BindErrorKind::OutOfRange {
+                        detail: error.to_string(),
+                    },
+                )
+            }),
+            other => Err(wrong(p, "an SNBT string or a compound", other)),
+        }
     }
 
     fn b_conditional_effect(

@@ -3502,7 +3502,7 @@ pub(crate) mod tests {
                 mod_platform::testing::with_mods(mods, || {
                     game.native_player_logged_out(lp, 0, "control");
                     assert_eq!(logouts.swap(0, std::sync::atomic::Ordering::Relaxed), 1);
-                    game.tick_lan_packets(lp);
+                    game.tick_lan_ingress(lp);
                     assert_eq!(logouts.load(std::sync::atomic::Ordering::Relaxed), 0);
                 });
                 assert_eq!(game.player_is_fake(lp, fake), None);

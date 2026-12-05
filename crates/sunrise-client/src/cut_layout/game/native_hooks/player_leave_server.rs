@@ -54,7 +54,7 @@ pub(crate) mod player_leave_tests {
                         .events
                         .send(NetEvent::Left(12, "Disconnected".into()))
                         .unwrap();
-                    game.tick_lan_packets(lp);
+                    game.tick_lan_ingress(lp);
                     std::mem::take(&mut *heard.lock().unwrap())
                 });
                 check(game, told);

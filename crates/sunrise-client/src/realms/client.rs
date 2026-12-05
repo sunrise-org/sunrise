@@ -824,7 +824,13 @@ impl WorldTemplateList {
             .map(|list| {
                 list.iter()
                     .filter_map(|template| {
-                        serde_json::from_value::<WorldTemplate>(template.clone()).ok()
+                        match serde_json::from_value::<WorldTemplate>(template.clone()) {
+                            Ok(template) => Some(template),
+                            Err(error) => {
+                                log::error!("Realms: could not parse a world template: {error}");
+                                None
+                            }
+                        }
                     })
                     .collect()
             })
@@ -857,10 +863,29 @@ fn option_string_or<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D
     })
 }
 
-/// `JsonUtils.getUriNullable`: absent, null or an empty string is no link (the service
-/// sends `""` for a template without a publisher page or trailer).
+/// `JsonUtils.getUriNullable`: absent, null or `""` is no link, any other text must be a `URI.create` URI.
 fn uri_or<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Ok(option_string_or(d)?.filter(|text| !text.is_empty()))
+    let Some(text) = option_string_or(d)?.filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    sunrise_core::java_uri::parse(&text).map_err(<D::Error as serde::de::Error>::custom)?;
+    Ok(Some(text))
+}
+
+/// `RealmsNews.parse`: a page or `newsLink` that does not read leaves no link and is logged.
+fn parse_news_link(json: &str) -> Option<String> {
+    #[derive(Deserialize, Default)]
+    struct News {
+        #[serde(rename = "newsLink", default, deserialize_with = "uri_or")]
+        news_link: Option<String>,
+    }
+    match serde_json::from_str::<News>(json) {
+        Ok(news) => news.news_link,
+        Err(error) => {
+            log::error!("Realms: could not parse the news: {error}");
+            None
+        }
+    }
 }
 
 /// `JsonUtils.getIntOr`: a number or the decimal text of one.
@@ -1596,14 +1621,7 @@ impl RealmsClient {
             self.request("GET", &self.url("mco/v1/news"), Duration::from_secs(10)),
             None,
         )?;
-        #[derive(Deserialize, Default)]
-        struct News {
-            #[serde(rename = "newsLink", default)]
-            news_link: Option<String>,
-        }
-        Ok(serde_json::from_str::<News>(&json)
-            .ok()
-            .and_then(|news| news.news_link))
+        Ok(parse_news_link(&json))
     }
 
     /// `RealmsClient.clientCompatible`: `GET mco/client/compatible`, whose text answer names

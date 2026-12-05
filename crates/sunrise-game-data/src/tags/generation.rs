@@ -2,7 +2,8 @@
 use super::rows::{REGISTRIES, RegistryRowMaps, RowBits, RowMap, slot_of};
 use super::{BlockTag, DamageTypeTag, EntityTypeTag, GeneratedTag, ItemTag};
 use mod_vocab::EntityTypeKey;
-use std::{collections::HashMap, marker::PhantomData};
+use std::marker::PhantomData;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::identifier::Identifier;
 use sunrise_world::rows::{DamageTypeRow, EntityTypeRow, RegistryRows, RowRegistry};
 
@@ -25,6 +26,17 @@ pub struct TagSources {
 }
 
 impl TagSources {
+    /// Every load-owned entity type key and the id it stands for, so `entity_row` follows each generation's rows.
+    pub fn registered_entity_keys() -> Vec<(EntityTypeKey, Identifier)> {
+        mod_vocab::__private::entity_type_keys()
+            .into_iter()
+            .filter_map(|key| {
+                let name = mod_vocab::__private::entity_type_key_id(key)?;
+                Some((key, Identifier::parse(&*name).ok()?))
+            })
+            .collect()
+    }
+
     pub fn registry(&self, registry: RowRegistry) -> Option<&RegistrySource> {
         Some(match registry {
             RowRegistry::ENTITY_TYPE => &self.entity_type,
@@ -53,7 +65,8 @@ pub struct TagBits<T> {
 
 impl<T: GeneratedTag> TagBits<T> {
     fn bind(source: &RegistrySource, rows: &RowMap) -> Self {
-        let by_name: HashMap<&str, &[Identifier]> = source
+        // LOOKUP
+        let by_name: FxHashMap<&str, &[Identifier]> = source
             .tags
             .iter()
             .map(|(name, members)| (name.as_str(), members.as_slice()))
@@ -79,7 +92,8 @@ impl<T: GeneratedTag> TagBits<T> {
 /// Every tag of every registry by name: pack, modded and remote tags beside the vanilla ones.
 #[derive(Clone, Debug, Default)]
 pub struct NamedTags {
-    tags: [HashMap<Box<str>, RowBits>; 4],
+    // LOOKUP
+    by_registry: [FxHashMap<Box<str>, RowBits>; 4],
 }
 
 impl NamedTags {
@@ -93,7 +107,7 @@ impl NamedTags {
             ) else {
                 continue;
             };
-            named.tags[index] = source
+            named.by_registry[index] = source
                 .tags
                 .iter()
                 .map(|(tag, members)| (tag.as_str().into(), row_bits(members, map)))
@@ -104,8 +118,27 @@ impl NamedTags {
 
     pub fn contains(&self, registry: RowRegistry, tag: &str, row: u32) -> bool {
         slot_of(registry)
-            .and_then(|index| self.tags[index].get(tag))
+            .and_then(|index| self.by_registry[index].get(tag))
             .is_some_and(|bits| bits.contains(row))
+    }
+}
+
+/// Registry rows given entry by entry: a data load's registry orders, or the network ids a server synced.
+#[derive(Default)]
+struct RowTable {
+    // LOOKUP
+    by_entry: FxHashMap<(RowRegistry, Box<str>), u32>,
+}
+
+impl RegistryRows for RowTable {
+    fn row(&self, registry: RowRegistry, id: &Identifier) -> Option<u32> {
+        self.by_entry
+            .get(&(registry, Box::from(id.as_str())))
+            .copied()
+    }
+
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
     }
 }
 
@@ -149,6 +182,18 @@ impl TagGeneration {
             named: NamedTags::bind(tags, &rows),
             rows,
         }
+    }
+
+    /// [`Self::bind`] over rows given entry by entry, as `(registry, id, row)`.
+    pub fn bind_with_rows<'a>(
+        rows: impl IntoIterator<Item = (RowRegistry, &'a str, u32)>,
+        tags: &TagSources,
+    ) -> Self {
+        let mut table = RowTable::default();
+        for (registry, id, row) in rows {
+            table.by_entry.insert((registry, Box::from(id)), row);
+        }
+        Self::bind(&table, tags)
     }
 
     pub fn rows(&self) -> &RegistryRowMaps {

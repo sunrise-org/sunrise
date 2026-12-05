@@ -8,11 +8,12 @@
 //! exit once the destination has loaded around them.
 
 use super::admission::{LevelChoice, PortalKind, SavedDim, SavedLevelField, SavedUse};
-use super::levels::level_entry::LevelLocator;
 use super::nether_portal::Plan;
 use super::respawn_anchor::RespawnConfig;
 use super::respawn_position::Respawn;
-use super::respawn_scope::{ActorLock, RespawnScope, RespawnStale, StaleWhich};
+use super::respawn_scope::{
+    ActorLock, ArrivalRefused, RespawnStale, StaleWhich, Transit, TransitScope,
+};
 use super::{Dim, Mob, lan::LanHost, minecarts};
 use crate::game::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::{EnterFailure, LevelId};
@@ -1602,7 +1603,7 @@ impl crate::game::ServerGame<'_> {
             };
             let outcome = self
                 .run_in_level(lp, trip.departure, |g, lp| {
-                    RespawnScope::run(g, lp, &trip, action, found)
+                    TransitScope::respawn(g, lp, &trip, action, found)
                 })
                 .map_err(EnterFailure::from)?;
             if let Err(RespawnStale { which }) = outcome {
@@ -2063,65 +2064,72 @@ impl crate::game::ServerGame<'_> {
         t: LevelTeleport,
         kind: LevelTeleportKind,
     ) -> TeleportOutcome {
-        let stale = |which| TeleportOutcome::Stale(RespawnStale { which });
-        let Some(conn) = self.resolve_lock(&t.actor) else {
-            log::warn!("level teleport dropped: its player changed");
-            return stale(StaleWhich::Actor);
+        let transit = Transit {
+            actor: t.actor,
+            source: t.source,
+            dest: t.dest,
         };
-        let Some((id, home)) = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.hub.guest(conn))
-            .map(|guest| (guest.entity_id as u32, Dim::try_from_id(&guest.dimension)))
-        else {
-            return stale(StaleWhich::Actor);
-        };
-        if home.and_then(|dim| LevelId::loaded(lp, self, dim)) != Some(t.source) {
-            log::warn!("level teleport dropped: its player left the source level");
-            return stale(StaleWhich::Source);
-        }
-        if LevelLocator::check(&self.server.levels.0, lp, t.dest).is_err() {
-            log::warn!("level teleport dropped: its destination level is gone");
-            return stale(StaleWhich::Dest);
-        }
         let (source, dest_dim) = (t.source.key.dim, t.dest.key.dim);
         let applied = self.run_in_level(lp, t.source, |g, lp| {
-            if let LevelTeleportKind::EndExit { missing } = kind
-                && let Some(host) = g.server.lan.as_mut()
-            {
-                if missing {
-                    host.hub.missing_respawn_block(conn);
-                }
-                if let Some(play) = g.server.players.by_conn_mut(host, conn) {
-                    play.common.portal_player.cooldown = PLAYER_DELAY;
-                }
+            let mut scope = TransitScope::open(g, lp, transit)?;
+            let conn = scope.conn();
+            if let LevelTeleportKind::EndExit { missing } = kind {
+                scope.call(|g, _| {
+                    if let Some(host) = g.server.lan.as_mut() {
+                        if missing {
+                            host.hub.missing_respawn_block(conn);
+                        }
+                        if let Some(play) = g.server.players.by_conn_mut(host, conn) {
+                            play.common.portal_player.cooldown = PLAYER_DELAY;
+                        }
+                    }
+                });
                 if source == dest_dim {
                     // ServerPlayer.teleport within a level applies the absolute destination
                     // and sends only the position packet (no Respawn or command notification).
                     let [x, y, z] = t.at;
-                    let _ = g.as_player(lp, conn, |g, lp| {
-                        g.place_player_teleport_in_level(
-                            lp,
-                            Vec3::new(x, y, z),
-                            t.rotation,
-                            [false; 3],
-                        )
+                    scope.call(|g, lp| {
+                        let _ = g.as_player(lp, conn, |g, lp| {
+                            g.place_player_teleport_in_level(
+                                lp,
+                                Vec3::new(x, y, z),
+                                t.rotation,
+                                [false; 3],
+                            )
+                        });
                     });
-                    return;
+                    return Ok(());
                 }
-                g.eject_player_riders(lp, Some(id));
+                let ((), fresh) = scope.step(|g, lp, conn| {
+                    let id = g
+                        .server
+                        .lan
+                        .as_ref()
+                        .and_then(|host| host.hub.guest(conn))
+                        .map(|guest| guest.entity_id as u32);
+                    if id.is_some() {
+                        g.eject_player_riders(lp, id);
+                    }
+                });
+                fresh?;
             }
             let (retired_window, mut menu_hold) = if dest_dim != source {
-                let (window, hold) = g.guest_close_menus_for_travel(lp, conn);
-                if let Some(host) = g.server.lan.as_ref() {
-                    drop_hook(&mut g.server.players, host, conn);
+                let ((window, hold), fresh) = scope.step(|g, lp, conn| {
+                    let closed = g.guest_close_menus_for_travel(lp, conn);
+                    if let Some(host) = g.server.lan.as_ref() {
+                        drop_hook(&mut g.server.players, host, conn);
+                    }
+                    closed
+                });
+                if let Err(stale) = fresh {
+                    scope.call(|g, lp| g.resume_menu_opens(lp, hold));
+                    return Err(stale);
                 }
                 (window, Some(hold))
             } else {
                 (None, None)
             };
-            let arrived = g.run_in_level(lp, t.dest, |g, lp| {
+            let arrived = scope.arrive(|g, lp, conn, _| {
                 let Some(i) = g.guest_index(conn) else {
                     if let Some(hold) = menu_hold.take() {
                         g.resume_menu_opens(lp, hold);
@@ -2244,22 +2252,42 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             });
-            if let Err(e) = arrived {
-                g.travel_destination_refused(
-                    lp,
-                    conn,
-                    dest_dim,
-                    e.into(),
-                    retired_window,
-                    &mut menu_hold,
-                );
+            match arrived {
+                Ok(()) => Ok(()),
+                Err(ArrivalRefused::Entry(e)) => {
+                    scope.call(|g, lp| {
+                        g.travel_destination_refused(
+                            lp,
+                            conn,
+                            dest_dim,
+                            e.into(),
+                            retired_window,
+                            &mut menu_hold,
+                        );
+                    });
+                    Ok(())
+                }
+                Err(ArrivalRefused::Stale(stale)) => {
+                    if let Some(hold) = menu_hold.take() {
+                        scope.call(|g, lp| g.resume_menu_opens(lp, hold));
+                    }
+                    Err(stale)
+                }
             }
         });
-        if let Err(e) = applied {
-            log::error!("could not enter {}: {e:?}", source.id());
-            return stale(StaleWhich::Source);
+        match applied {
+            Ok(Ok(())) => TeleportOutcome::Applied,
+            Ok(Err(stale)) => {
+                log::warn!("level teleport dropped: its {:?} changed", stale.which);
+                TeleportOutcome::Stale(stale)
+            }
+            Err(e) => {
+                log::error!("could not enter {}: {e:?}", source.id());
+                TeleportOutcome::Stale(RespawnStale {
+                    which: StaleWhich::Source,
+                })
+            }
         }
-        TeleportOutcome::Applied
     }
 
     /// The End exit of a resolved spawn trip: the same teleport a command makes, with the End exit's own order.

@@ -560,7 +560,7 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
                     ));
                 });
         }
-        game.tick_lan_packets(lp);
+        game.tick_lan_ingress(lp);
         sunrise_sim::lan::flush_all(
             game.server
                 .lan

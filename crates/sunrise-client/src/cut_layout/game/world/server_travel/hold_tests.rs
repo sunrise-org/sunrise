@@ -514,7 +514,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                     }
                 });
                 let at = [x, y, z];
-                game.tick_lan_packets(lp);
+                game.tick_lan_ingress(lp);
                 let guest = game.command_guest_read(&*lp, CONN).unwrap();
                 assert!(guest.awaiting_teleport.is_none());
                 assert!(guest.client_loaded());

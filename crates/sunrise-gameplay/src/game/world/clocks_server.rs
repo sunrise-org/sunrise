@@ -9,8 +9,29 @@ use sunrise_sim::save::root::RelPath;
 const WORLD_CLOCKS_DAT: &str = "data/minecraft/world_clocks.dat";
 
 impl crate::game::ServerGame<'_> {
-    /// Registers `dim`'s hub row and binds its clock so ticked and view-only levels share one owner.
+    /// Publishes `dim`'s hub row for level instance `instance` through the hub's validated boundary: the clock wire map resolves and the binding is checked before the row is live, else nothing is published.
     pub(in crate::game) fn hub_register_level(
+        hub: &mut sunrise_sim::lan::hub::Hub,
+        clocks: &WorldClocks,
+        dim: sunrise_gameplay_common::game::Dim,
+        clock: ClockId,
+        instance: u64,
+    ) -> sunrise_game_data::Result<sunrise_sim::lan::hub::levels::HubLevelId> {
+        let instance = sunrise_sim::store::level_lifetime::LevelInstance::new(instance)
+            .ok_or_else(|| format!("{} has no level instance", dim.id()))?;
+        let binding = (clock != ClockId::NONE).then_some(clock);
+        hub.register_row(
+            sunrise_core::level_key::LevelKey::from_interned_id(dim.id()),
+            instance,
+            clocks.layout(),
+            binding,
+        )
+        .map_err(|why| format!("{} cannot be registered: {why:?}", dim.id()).into())
+    }
+
+    /// Fixture registration for hubs whose registries may carry no clocks: the row is live at once and a refused binding is only logged.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(in crate::game) fn hub_register_fixture_level(
         hub: &mut sunrise_sim::lan::hub::Hub,
         clocks: &WorldClocks,
         dim: sunrise_gameplay_common::game::Dim,
@@ -20,11 +41,11 @@ impl crate::game::ServerGame<'_> {
             dim.id(),
         ));
         if let Err(error) = hub.resolve_clock_map(clocks.layout()) {
-            log::error!("the negotiated world clock ids cannot be resolved: {error:?}");
+            log::warn!("the fixture's world clock ids cannot be resolved: {error:?}");
         }
         let binding = (clock != ClockId::NONE).then_some(clock);
         if let Err(error) = hub.bind_level_clock(id, binding) {
-            log::error!("level {} follows no clock: {error:?}", dim.id());
+            log::warn!("fixture level {} follows no clock: {error:?}", dim.id());
         }
         id
     }

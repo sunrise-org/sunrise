@@ -50,7 +50,7 @@ pub(in crate::game) fn group(
         }
     });
     // Real Hub queue/collision/event dispatch, before the receipt marker.
-    g.tick_lan_packets(lp);
+    g.tick_lan_ingress(lp);
     assert!(
         g.server.lan.as_ref().unwrap().hub.guests[0]
             .inbox

@@ -1,5 +1,6 @@
 //! A resolved damage source: its registry row and the entities it names, over the caller's own operand.
 use crate::damage::DamageKind;
+use std::fmt;
 use sunrise_core::geometry::Vec3;
 use sunrise_game_data::tags::{DamageTypeTag, TagGeneration};
 use sunrise_world::rows::DamageTypeRow;
@@ -67,6 +68,93 @@ pub fn damage_type_id(kind: DamageKind, has_direct: bool, has_causing: bool) -> 
     }
 }
 
+impl DamageKind {
+    /// Every kind whose type a `DamageSources` constructor picks; a `Named` kind carries its own id.
+    pub const BUILT_IN: [DamageKind; 44] = {
+        use DamageKind as K;
+        [
+            K::PlayerAttack,
+            K::MaceSmash,
+            K::Spear,
+            K::MobAttack,
+            K::MobAttackNoAggro,
+            K::Arrow,
+            K::Thrown,
+            K::Fireball,
+            K::Explosion,
+            K::Fall,
+            K::FlyIntoWall,
+            K::FallingBlock,
+            K::FallingStalactite,
+            K::OnFire,
+            K::InFire,
+            K::Campfire,
+            K::Lava,
+            K::Drown,
+            K::DryOut,
+            K::Magic,
+            K::IndirectMagic,
+            K::Sting,
+            K::Cactus,
+            K::SweetBerryBush,
+            K::Generic,
+            K::InWall,
+            K::Thorns,
+            K::SonicBoom,
+            K::Freeze,
+            K::OutOfWorld,
+            K::Cramming,
+            K::FallingAnvil,
+            K::Fireworks,
+            K::GenericKill,
+            K::LightningBolt,
+            K::OutsideBorder,
+            K::Spit,
+            K::Stalagmite,
+            K::Starve,
+            K::HotFloor,
+            K::SulfurCubeHot,
+            K::WindCharge,
+            K::Wither,
+            K::WitherSkull,
+        ]
+    };
+
+    /// Refuses a generation lacking a type a built-in constructor can pick, before it is published.
+    pub fn require_rows(tags: &TagGeneration) -> Result<(), MissingDamageTypes> {
+        let mut missing = Vec::new();
+        for kind in Self::BUILT_IN {
+            for (direct, causing) in [(false, false), (true, false), (false, true), (true, true)] {
+                let id = damage_type_id(kind, direct, causing);
+                if tags.damage_row_of(id).is_none() && !missing.contains(&id) {
+                    missing.push(id);
+                }
+            }
+        }
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(MissingDamageTypes(missing))
+        }
+    }
+}
+
+/// The built-in damage types a bound registry lacks (vanilla's `DamageSources` throws on the first).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingDamageTypes(pub Vec<&'static str>);
+
+impl fmt::Display for MissingDamageTypes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the damage type registry lacks built-in types: {}",
+            self.0.join(", ")
+        )
+    }
+}
+
+impl std::error::Error for MissingDamageTypes {}
+
 impl<A> DamageSourceRef<A> {
     /// Whether the source's damage type is in `tag` under the level's bound generation.
     pub fn is(&self, tag: DamageTypeTag, tags: &TagGeneration) -> bool {
@@ -91,8 +179,10 @@ pub struct DamageSources<'g> {
 }
 
 impl<'g> DamageSources<'g> {
-    pub fn new(tags: &'g TagGeneration) -> Self {
-        Self { tags }
+    /// The level's sources over `tags`, refused unless every built-in constructor has its row.
+    pub fn bind(tags: &'g TagGeneration) -> Result<Self, MissingDamageTypes> {
+        DamageKind::require_rows(tags)?;
+        Ok(Self { tags })
     }
 
     pub fn tags(&self) -> &'g TagGeneration {
@@ -127,33 +217,28 @@ mod tests {
     use super::*;
     use sunrise_core::identifier::Identifier;
     use sunrise_game_data::tags::{RegistrySource, TagSources};
-    use sunrise_world::rows::{RegistryRows, RowRegistry};
+    use sunrise_world::rows::RowRegistry;
 
-    const TYPES: [&str; 3] = [
-        "minecraft:explosion",
-        "minecraft:player_explosion",
-        "minecraft:generic",
-    ];
-
-    struct Types;
-
-    impl RegistryRows for Types {
-        fn row(&self, registry: RowRegistry, id: &Identifier) -> Option<u32> {
-            let found = TYPES.iter().position(|name| *name == id.as_str());
-            found
-                .filter(|_| registry == RowRegistry::DAMAGE_TYPE)
-                .map(|row| row as u32)
+    /// Every built-in id once, `explosion` and `player_explosion` first, then `extra`.
+    fn types(extra: &[&'static str]) -> Vec<&'static str> {
+        let mut ids = vec!["minecraft:explosion", "minecraft:player_explosion"];
+        for kind in DamageKind::BUILT_IN {
+            for (direct, causing) in [(false, false), (true, false), (false, true), (true, true)] {
+                let id = damage_type_id(kind, direct, causing);
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
         }
-        fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
-            false
-        }
+        ids.extend_from_slice(extra);
+        ids
     }
 
-    fn generation(explosions: &[&str]) -> TagGeneration {
+    fn generation(ids: &[&str], explosions: &[&str]) -> TagGeneration {
         let id = |text: &&str| Identifier::parse(text).unwrap();
         let tags = TagSources {
             damage_type: RegistrySource {
-                ids: TYPES.iter().map(id).collect(),
+                ids: ids.iter().map(id).collect(),
                 tags: vec![(
                     Identifier::parse("minecraft:is_explosion").unwrap(),
                     explosions.iter().map(id).collect(),
@@ -161,22 +246,39 @@ mod tests {
             },
             ..TagSources::default()
         };
-        TagGeneration::bind(&Types, &tags)
+        let rows = ids.iter().enumerate();
+        TagGeneration::bind_with_rows(
+            rows.map(|(row, id)| (RowRegistry::DAMAGE_TYPE, *id, row as u32)),
+            &tags,
+        )
     }
 
     #[test]
     fn resolve_picks_the_row_from_presence_and_tags_follow_the_generation() {
-        let blasts = generation(&["minecraft:explosion", "minecraft:player_explosion"]);
-        let sources = DamageSources::new(&blasts);
+        let ids = types(&[]);
+        let blasts = generation(&ids, &["minecraft:explosion", "minecraft:player_explosion"]);
+        let sources = DamageSources::bind(&blasts).unwrap();
         let kind = DamageKind::Explosion;
         let lit = sources.resolve(kind, Some(1_u8), Some(2), None);
         let redstone = sources.resolve(kind, Some(1_u8), None, None);
         assert_eq!(lit.row, DamageTypeRow(1));
         assert_eq!(redstone.row, DamageTypeRow(0));
         assert!(lit.is(DamageTypeTag::IsExplosion, &blasts));
-        let reloaded = generation(&[]);
+        let reloaded = generation(&ids, &[]);
         assert!(!lit.is(DamageTypeTag::IsExplosion, &reloaded));
         let mapped = lit.map(|n| u32::from(n) * 10);
         assert_eq!((mapped.direct, mapped.causing), (Some(10), Some(20)));
+    }
+
+    #[test]
+    fn a_registry_without_a_built_in_type_is_refused() {
+        let ids = types(&["test:shock"]);
+        let without = ids
+            .iter()
+            .copied()
+            .filter(|id| *id != "minecraft:unattributed_fireball")
+            .collect::<Vec<_>>();
+        let refused = DamageSources::bind(&generation(&without, &[])).unwrap_err();
+        assert_eq!(refused.0, ["minecraft:unattributed_fireball"]);
     }
 }
