@@ -1,7 +1,7 @@
 //! A level's two halves reached by `Dim`, installed or at home, and a mod handle resolved to them.
 
 use super::{Dim, Levels, ServerLevel};
-use crate::game::server_side::ServerTurn;
+use crate::game::server_side::{ServerTurn, dragon::Fight};
 use mod_api::{LevelReadError, LevelRef};
 use sunrise_gameplay_common::game::CommonLevel;
 
@@ -60,6 +60,20 @@ impl Levels {
             common: &mut home.common,
             server: &mut home.server,
         })
+    }
+
+    /// `dim`'s dragon fight, installed or parked; none while that level is not open.
+    pub(in crate::game) fn fight<'a>(&'a self, lp: &'a ServerTurn, dim: Dim) -> Option<&'a Fight> {
+        self.parts(lp, dim).map(|parts| &parts.server.fight)
+    }
+
+    /// [`fight`](Self::fight) to change.
+    pub(in crate::game) fn fight_mut<'a>(
+        &'a mut self,
+        lp: &'a mut ServerTurn,
+        dim: Dim,
+    ) -> Option<&'a mut Fight> {
+        self.parts_mut(lp, dim).map(|parts| &mut parts.server.fight)
     }
 }
 

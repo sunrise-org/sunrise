@@ -701,7 +701,7 @@ impl crate::game::ClientGame<'_> {
             game.client.armor_stand_assets.0.extensions = item_extensions;
             game.client.entity_models = entity_models;
             game.side_clear_random_tick_sections(lp);
-            game.portal_sections.clear();
+            lp.common.lv.portal_sections.clear();
             game.options.resources = root.clone();
             game.client.falling_vertices.get_mut().clear();
             game.pack = pack;

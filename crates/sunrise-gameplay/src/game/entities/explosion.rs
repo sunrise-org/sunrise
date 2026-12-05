@@ -1782,7 +1782,7 @@ impl crate::game::ServerGame<'_> {
         if let Some((id, _)) = self.blast_attacker(lp) {
             return Some(Target::Mob(id));
         }
-        self.crystal_blast_player()
+        self.crystal_blast_player(lp)
     }
     /// Decoration hurt checks use the damage source's cause (`instanceof Mob`),
     /// unlike vehicles, which use the explosion's indirect source.

@@ -1686,9 +1686,6 @@ pub struct CommonGame<'a> {
     pub autosaving: bool,
     pub flash: u32,
     pub server_items: Option<Arc<Items>>,
-    /// The world is superflat (`ServerLevel.isFlat`, for every dimension).
-    pub world_flat: bool,
-    pub portal_sections: sunrise_sim::portal_sections::PortalSections,
     pub end: end_state::EndState,
     pub painting_variants: sunrise_gameplay_common::painting_variants::PaintingVariants,
     pub maps: maps::Maps,
@@ -1922,6 +1919,10 @@ pub struct CommonLevel {
     pub border: sunrise_level::worldborder::WorldBorder,
     /// Composter streams by chunk, owned by this storage lifetime.
     pub composter_randoms: transactions::ComposterRandoms,
+    /// Per-chunk portal-block cache of this level's world; a new lifetime starts empty.
+    pub portal_sections: sunrise_sim::portal_sections::PortalSections,
+    /// The world is superflat (`ServerLevel.isFlat`, the same for every dimension).
+    pub world_flat: bool,
     instance_id: u64,
 }
 
@@ -1950,6 +1951,8 @@ impl CommonLevel {
             persist,
             border,
             composter_randoms: Default::default(),
+            portal_sections: Default::default(),
+            world_flat: false,
             instance_id,
         }
     }
@@ -1994,9 +1997,10 @@ impl CommonLevel {
         *slot = next;
     }
 
-    /// A new level for `dim` on `world` that takes `old`'s entities, End state, ticks, events, memory and border.
+    /// A new level for `dim` on `world` that takes `old`'s entities, End state, ticks, events, memory, border and flatness; its portal cache starts empty.
     fn succeeding(old: &mut Self, dim: Dim, clock_id: clocks::ClockId, world: World) -> Self {
-        Self::new(
+        let world_flat = old.world_flat;
+        let mut next = Self::new(
             world,
             std::mem::take(&mut old.entities),
             dim,
@@ -2006,7 +2010,9 @@ impl CommonLevel {
             std::mem::take(&mut old.level_events),
             std::mem::take(&mut old.persist),
             std::mem::take(&mut old.border),
-        )
+        );
+        next.world_flat = world_flat;
+        next
     }
 
     fn next_instance_id() -> u64 {
@@ -3828,7 +3834,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let swing = Default::default();
         let dim = Dim::Overworld;
         let portal_player = Default::default();
-        let portal_sections = Default::default();
         let end = Default::default();
         let block_ticks = Ticks::new(0);
         let painting_variants = wp.painting_variants;
@@ -3949,8 +3954,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             hand,
             autosaving: false,
             flash: 0,
-            world_flat: false,
-            portal_sections,
             end,
             painting_variants,
             maps,

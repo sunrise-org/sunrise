@@ -1376,11 +1376,11 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let mut inside: Vec<(u32, BlockPos, i32)> = Vec::new();
-        let mut portal_sections = std::mem::take(&mut self.common.portal_sections);
+        let mut portal_sections = std::mem::take(&mut lp.common.lv.portal_sections);
         // No loaded section has a portal state in its palette (nearly always): no
         // sweep below can meet a portal block, so the walk would find nothing.
         if !self.level_may_hold_portal(lp, &mut portal_sections) {
-            self.common.portal_sections = portal_sections;
+            lp.common.lv.portal_sections = portal_sections;
             return;
         }
         // Only the entities that tick (in entity-ticking chunks) move, so only
@@ -1417,7 +1417,7 @@ impl crate::game::ServerGame<'_> {
                 inside.push((id, pos, self.dimension_changing_delay(lp, id)));
             }
         });
-        self.common.portal_sections = portal_sections;
+        lp.common.lv.portal_sections = portal_sections;
         for (id, pos, delay) in inside {
             lp.lv
                 .portal_states
@@ -2383,9 +2383,9 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return None;
         }
-        let mut sections = std::mem::take(&mut self.common.portal_sections);
+        let mut sections = std::mem::take(&mut lp.common.lv.portal_sections);
         let entry = self.swept_portal(lp, f.previous, f.core.position, 0.98, 0.98, &mut sections);
-        self.common.portal_sections = sections;
+        lp.common.lv.portal_sections = sections;
         let delay = self.dimension_changing_delay(lp, f.core.id);
         if let Some(entry) = entry {
             f.portal.set_inside(entry, delay);

@@ -131,7 +131,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                     // The first win with no answer: vanilla's egg on top of the podium's pillar
                     // (origin to origin + 3), the MOTION_BLOCKING height of the column.
                     let origin = [0, 70, 0];
-                    game.set_exit_portal(origin);
+                    game.set_exit_portal(lp, origin);
                     game.dragon_killed(lp);
                     let egg = BlockPos::new(0, origin[1] + 4, 0);
                     assert_eq!(log.lock().unwrap().wins, [(egg, false)]);
@@ -163,7 +163,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                             won: true,
                             previously_won: true,
                             respawn_stage: None,
-                            alive_crystals: game.server.fight.alive_crystals,
+                            alive_crystals: lp.lv.fight.alive_crystals,
                         })
                     );
 

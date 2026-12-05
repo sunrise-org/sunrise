@@ -107,7 +107,7 @@ fn singleton_fight_dragon_install_reserves_nine_ids() {
             assert_eq!(game.server.next_entity, before + 9);
             assert!(dragon.join.is_joined());
             assert_eq!(
-                game.server.fight.dragon_uuid,
+                lp.lv.fight.dragon_uuid,
                 lp.common.lv.persist.uuids.get(&dragon.id).copied()
             );
         });
@@ -471,9 +471,9 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     probe.sit_on_death.store(false, Ordering::SeqCst);
                     clear(&probe);
                     let id = spawn_one_hp(game, lp);
-                    game.server.fight.dragon_uuid = lp.common.lv.persist.uuids.get(&id).copied();
-                    game.server.fight.killed = false;
-                    game.server.fight.previously_killed = false;
+                    lp.lv.fight.dragon_uuid = lp.common.lv.persist.uuids.get(&id).copied();
+                    lp.lv.fight.killed = false;
+                    lp.lv.fight.previously_killed = false;
                     lp.common.lv.entities.orbs.clear();
                     game.hurt_dragon(
                         lp,
@@ -539,7 +539,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                             19
                         );
                         assert!(lp.common.lv.entities.orbs.is_empty());
-                        assert!(!game.server.fight.killed);
+                        assert!(!lp.lv.fight.killed);
                         game.tick_dragon(lp);
                         assert!(
                             lp.common.lv.entities.dragon.is_none(),
@@ -550,7 +550,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                             "cancelled dragon drops no XP"
                         );
                         assert!(
-                            !game.server.fight.killed,
+                            !lp.lv.fight.killed,
                             "cancelled dragon does not win the fight"
                         );
                         assert!(probe.posts.lock().unwrap().is_empty());

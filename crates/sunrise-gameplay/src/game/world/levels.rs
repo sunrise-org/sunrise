@@ -217,6 +217,8 @@ pub struct ServerLevel {
     pub(in crate::game::server_side) creaking: CreakingLevelState,
     /// Natural spawning's candidate cache: each level keeps its own players' squares.
     pub(in crate::game::server_side) spawn_scratch: super::natural_spawning::SpawnScratch,
+    /// The ender dragon fight (game/mobs/dragon.rs); only the End's is ever loaded.
+    pub fight: super::dragon::Fight,
 }
 
 impl ServerLevel {
@@ -2300,6 +2302,7 @@ fn new_level_record(
             sculk,
             creaking,
             spawn_scratch,
+            fight: Default::default(),
         }),
     }
 }
@@ -2484,9 +2487,10 @@ impl crate::game::ServerGame<'_> {
         world.infiniburn = Some(self.resolve_level_infiniburn(self.common.dimension_type_of(dim)));
         world.golem_heads = Some(self.resolve_golem_heads());
         let border = self.load_border(dim);
-        Ok(new_level_record(
-            dim, clock, world, streaming, locator, save, seed, border,
-        ))
+        let mut record =
+            new_level_record(dim, clock, world, streaming, locator, save, seed, border);
+        record.common.world_flat = self.world_is_flat();
+        Ok(record)
     }
 
     /// Stages `record`'s hub row: views, tracking and joins skip it until it is committed.

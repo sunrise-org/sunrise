@@ -929,7 +929,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if self.server.fight.loaded {
+        if lp.lv.fight.loaded {
             return;
         }
         let tag = self.read_world_dat(&Self::fight_rel());
@@ -1015,7 +1015,7 @@ impl crate::game::ServerGame<'_> {
             fight.crystals_placed = true;
             fight.needs_scan = false;
         }
-        self.server.fight = fight;
+        lp.lv.fight = fight;
     }
     pub(in crate::game::server_side) fn end_portal_active(
         &self,
@@ -1040,12 +1040,20 @@ impl crate::game::ServerGame<'_> {
                 })
         })
     }
-    pub(in crate::game::server_side) fn save_fight(&mut self) {
-        if !self.server.fight.loaded || !self.server.fight.dirty {
+    /// The End's fight, wherever the End stands (in place or parked), when it is loaded and changed.
+    pub(in crate::game::server_side) fn save_fight(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let Some(f) = self
+            .server
+            .levels
+            .0
+            .fight(lp, super::Dim::End)
+            .filter(|f| f.loaded && f.dirty)
+        else {
             return;
-        }
-
-        let f = &self.server.fight;
+        };
         let b = |v: bool| Tag::Byte(i8::from(v));
         let mut data = vec![
             ("needs_state_scanning", b(f.needs_scan)),
@@ -1077,8 +1085,10 @@ impl crate::game::ServerGame<'_> {
             ("data", Tag::compound(data)),
             ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
         ]);
-        if self.write_world_dat(&Self::fight_rel(), tag).is_ok() {
-            self.server.fight.dirty = false;
+        if self.write_world_dat(&Self::fight_rel(), tag).is_ok()
+            && let Some(f) = self.server.levels.0.fight_mut(lp, super::Dim::End)
+        {
+            f.dirty = false;
         }
     }
     /// The island's centre chunks are lit (the arena is "loaded").
@@ -1116,8 +1126,9 @@ impl crate::game::ServerGame<'_> {
     /// The causing player shared by the crystal/deflected-fireball blast.
     pub(in crate::game::server_side) fn crystal_blast_player(
         &self,
+        lp: &crate::game::server_side::ServerTurn,
     ) -> Option<super::commands::Target> {
-        self.server.fight.blast_by.map(|who| match who {
+        lp.lv.fight.blast_by.map(|who| match who {
             FightWho::Host => super::commands::Target::Player,
             FightWho::Guest(conn) => super::commands::Target::Guest(conn),
         })
@@ -1129,7 +1140,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         by_player: bool,
     ) {
-        self.server.fight.blast_by = by_player.then(|| self.acting_player(lp));
+        lp.lv.fight.blast_by = by_player.then(|| self.acting_player(lp));
     }
     /// The players in the level the dragon sees (`level.players()`): the
     /// window's own, then every guest in the level.
@@ -1240,10 +1251,13 @@ impl crate::game::ServerGame<'_> {
         level: super::Dim,
     ) {
         let audience = self.fight_audience(lp, level);
-        if audience == self.server.fight.audience {
+        let Some(fight) = self.server.levels.0.fight_mut(lp, level) else {
+            return;
+        };
+        if audience == fight.audience {
             return;
         }
-        self.server.fight.audience = audience;
+        fight.audience = audience;
         self.publish_dragon_bar(lp);
     }
     /// `updateDragon`'s `setProgress`: the fight's dragon's health, read with
@@ -1252,7 +1266,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        self.server.fight.bar_progress = lp
+        lp.lv.fight.bar_progress = lp
             .common
             .lv
             .entities
@@ -1260,8 +1274,8 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .map_or(1.0, |d| (d.health / MAX_HEALTH).clamp(0.0, 1.0));
     }
-    /// Whether `level` is the one whose fight `self.fight` is: the End, which
-    /// the fight's file belongs to, when its type has a fight.
+    /// Whether `level` is the one whose fight is kept: the End, which the
+    /// fight's file belongs to, when its type has a fight.
     pub(in crate::game::server_side) fn owns_fight(&self, level: super::Dim) -> bool {
         level == super::Dim::End && self.common.dimension_type_of(level).has_ender_dragon_fight
     }
@@ -1290,9 +1304,20 @@ impl crate::game::ServerGame<'_> {
         if canceled {
             return false;
         }
-        self.server.fight.player_scan += 1;
-        if self.server.fight.player_scan >= 20 {
-            self.server.fight.player_scan = 0;
+        let scan = self
+            .server
+            .levels
+            .0
+            .fight_mut(lp, level)
+            .is_some_and(|fight| {
+                fight.player_scan += 1;
+                let due = fight.player_scan >= 20;
+                if due {
+                    fight.player_scan = 0;
+                }
+                due
+            });
+        if scan {
             self.scan_fight_players(lp, level);
         }
         true
@@ -1305,37 +1330,37 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         // World generation's, not the fight's: placed whatever a mod does.
-        if !self.server.fight.crystals_placed {
+        if !lp.lv.fight.crystals_placed {
             self.place_spike_crystals(lp);
-            self.server.fight.crystals_placed = true;
-            self.server.fight.dirty = true;
+            lp.lv.fight.crystals_placed = true;
+            lp.lv.fight.dirty = true;
         }
-        if !canceled && self.server.fight.arena_watched() {
-            if self.server.fight.needs_scan {
+        if !canceled && lp.lv.fight.arena_watched() {
+            if lp.lv.fight.needs_scan {
                 self.scan_state(lp);
-                self.server.fight.needs_scan = false;
-                self.server.fight.dirty = true;
+                lp.lv.fight.needs_scan = false;
+                lp.lv.fight.dirty = true;
             }
-            if self.server.fight.respawn.is_some() {
+            if lp.lv.fight.respawn.is_some() {
                 self.tick_respawn(lp);
             }
-            if !self.server.fight.killed {
+            if !lp.lv.fight.killed {
                 // Without a dragon of its own, or 1200 ticks after it last
                 // ticked, the fight takes the End's dragon or makes one
                 // (`findOrCreateDragon`).
-                let look = match self.server.fight.dragon_uuid {
+                let look = match lp.lv.fight.dragon_uuid {
                     None => true,
                     Some(_) => {
-                        self.server.fight.dragon_unseen += 1;
-                        self.server.fight.dragon_unseen >= 1200
+                        lp.lv.fight.dragon_unseen += 1;
+                        lp.lv.fight.dragon_unseen >= 1200
                     }
                 };
                 if look {
                     self.find_or_create_dragon(lp);
-                    self.server.fight.dragon_unseen = 0;
+                    lp.lv.fight.dragon_unseen = 0;
                 }
-                self.server.fight.crystal_scan += 1;
-                if self.server.fight.crystal_scan >= 100 {
+                lp.lv.fight.crystal_scan += 1;
+                if lp.lv.fight.crystal_scan >= 100 {
                     self.count_crystals(lp);
                 }
             }
@@ -1414,9 +1439,9 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        self.server.fight.crystal_scan = 0;
+        lp.lv.fight.crystal_scan = 0;
         let spikes = sunrise_world::worldgen::end_spike::spikes_for_seed(self.common.level.seed);
-        self.server.fight.alive_crystals = lp
+        lp.lv.fight.alive_crystals = lp
             .common
             .lv
             .entities
@@ -1492,9 +1517,9 @@ impl crate::game::ServerGame<'_> {
             Some("killed")
         );
         // Read before the blast, which can take other respawn crystals.
-        let respawn_crystal = self.server.fight.respawn.is_some()
-            && self
-                .server
+        let respawn_crystal = lp.lv.fight.respawn.is_some()
+            && lp
+                .lv
                 .fight
                 .respawn_crystals
                 .iter()
@@ -1503,7 +1528,7 @@ impl crate::game::ServerGame<'_> {
             let at = [c.position.x, c.position.y, c.position.z];
             // The blast's damage source carries the player, so the dragon
             // remembers them before the blast can kill it.
-            self.server.fight.blast_by = by;
+            lp.lv.fight.blast_by = by;
             // EndCrystal.hurtServer: ExplosionInteraction.BLOCK.
             let interaction = self
                 .destroy_type(sunrise_game_data::gamerules::vanilla::BLOCK_EXPLOSION_DROP_DECAY);
@@ -1531,7 +1556,7 @@ impl crate::game::ServerGame<'_> {
             );
             lp.pl.combat.0.explosion_direct = None;
             lp.pl.combat.0.explosion_in_water = false;
-            self.server.fight.blast_by = None;
+            lp.lv.fight.blast_by = None;
         }
         self.crystal_destroyed(lp, index, &c, by, respawn_crystal);
     }
@@ -2279,7 +2304,7 @@ impl crate::game::ServerGame<'_> {
         let revalidated = match lethal {
             DragonLethal::None => false,
             DragonLethal::Completed => {
-                self.server.fight.last_blow = Some((kind, by.is_some()));
+                lp.lv.fight.last_blow = Some((kind, by.is_some()));
                 self.credit_dragon_kill(lp, false);
                 false
             }
@@ -2301,7 +2326,7 @@ impl crate::game::ServerGame<'_> {
                     if let Some(d) = lp.common.lv.entities.dragon.as_mut() {
                         apply_killing_blow(d);
                     }
-                    game.server.fight.last_blow = Some((kind, by.is_some()));
+                    lp.lv.fight.last_blow = Some((kind, by.is_some()));
                     Some(game.credit_dragon_kill(lp, post_listened))
                 };
                 let credited = if death_listened {
@@ -2402,7 +2427,7 @@ impl crate::game::ServerGame<'_> {
             ..Default::default()
         };
         let id = d.id;
-        let blow = self.server.fight.last_blow.take();
+        let blow = lp.lv.fight.last_blow.take();
         let guest = match who {
             // Another guest than the one acting: their state, as for a mob's kill.
             FightWho::Guest(conn) if self.server.players.actor_conn() != Some(conn) => Some(conn),
@@ -2501,7 +2526,7 @@ impl crate::game::ServerGame<'_> {
         z: f64,
     ) -> usize {
         let nodes = self.dragon_nodes(lp);
-        let start = if self.server.fight.alive_crystals == 0 {
+        let start = if lp.lv.fight.alive_crystals == 0 {
             12
         } else {
             0
@@ -2525,7 +2550,7 @@ impl crate::game::ServerGame<'_> {
         last: Option<[i32; 3]>,
     ) -> Option<Path> {
         let nodes = self.dragon_nodes(lp);
-        let min = if self.server.fight.alive_crystals == 0 {
+        let min = if lp.lv.fight.alive_crystals == 0 {
             12
         } else {
             0
@@ -2570,7 +2595,7 @@ impl crate::game::ServerGame<'_> {
             target += 6;
         }
         target += if *clockwise { 1 } else { -1 };
-        if self.server.fight.alive_crystals > 0 {
+        if lp.lv.fight.alive_crystals > 0 {
             target = target.rem_euclid(12);
         } else {
             target = ((target - 12) & 7) + 12;
@@ -2665,7 +2690,7 @@ impl crate::game::ServerGame<'_> {
                     let done = path.as_ref().is_some_and(|p| p.0.done());
                     let mut chosen = false;
                     if done {
-                        let crystals = self.server.fight.alive_crystals;
+                        let crystals = lp.lv.fight.alive_crystals;
                         let r = &mut lp
                             .common
                             .lv
@@ -2872,7 +2897,7 @@ impl crate::game::ServerGame<'_> {
                     let look = self.common.dragon_look(&lp.common);
                     let mut t =
                         self.closest_node(lp, -look[0] * 40.0, 105.0, -look[2] * 40.0) as i32;
-                    if self.server.fight.alive_crystals > 0 {
+                    if lp.lv.fight.alive_crystals > 0 {
                         t = t.rem_euclid(12);
                     } else {
                         t = ((t - 12) & 7) + 12;
@@ -3058,7 +3083,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|d| !d.alive() || !d.no_ai);
         if ticks && self.is_fight_dragon(lp) {
-            self.server.fight.dragon_unseen = 0;
+            lp.lv.fight.dragon_unseen = 0;
         }
         // Entity.baseTick: the saved invulnerability window counts down
         // (#916), before the dragon's own borrow of the game.
@@ -3390,7 +3415,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
         let _ = self.activate_exit_portal(lp);
-        if let Some(g) = self.server.fight.gateways.pop() {
+        if let Some(g) = lp.lv.fight.gateways.pop() {
             let a = 2.0 * (-std::f64::consts::PI + std::f64::consts::PI / 20.0 * f64::from(g));
             let pos = [
                 (96.0 * a.cos()).floor() as i32,
@@ -3408,7 +3433,7 @@ impl crate::game::ServerGame<'_> {
                 HeightmapType::MotionBlocking.is_opaque(properties.heightmap_state(s))
             })
         };
-        let previously_won = self.server.fight.previously_killed;
+        let previously_won = lp.lv.fight.previously_killed;
         let mut place_egg = None;
         if mod_api::__private::listened(mod_api::HookId::DragonFightWon) {
             let pos = BlockPos::new(0, y, 0);
@@ -3430,10 +3455,10 @@ impl crate::game::ServerGame<'_> {
         {
             let _ = self.level_set(lp, [0, y, 0], egg);
         }
-        self.server.fight.previously_killed = true;
-        self.server.fight.killed = true;
-        self.server.fight.dirty = true;
-        self.save_fight();
+        lp.lv.fight.previously_killed = true;
+        lp.lv.fight.killed = true;
+        lp.lv.fight.dirty = true;
+        self.save_fight(lp);
     }
     /// `DragonFireball.onHit` where it burst (`next`): the dragon's breath
     /// cloud and level event 2006, as the fireballs of the dragon's own list
@@ -3747,15 +3772,22 @@ impl crate::game::ServerGame<'_> {
         self.load_fight(lp);
         // spawnExitPortal runs from scanState and the dragon's death, both
         // only with players in the fight.
-        self.server.fight.loaded && self.server.fight.arena_watched()
+        lp.lv.fight.loaded && lp.lv.fight.arena_watched()
     }
-    pub(in crate::game::server_side) fn exit_portal(&self) -> Option<[i32; 3]> {
-        self.server.fight.exit_portal
+    pub(in crate::game::server_side) fn exit_portal(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<[i32; 3]> {
+        lp.lv.fight.exit_portal
     }
-    pub(in crate::game::server_side) fn set_exit_portal(&mut self, origin: [i32; 3]) {
-        if self.server.fight.exit_portal.is_none() {
-            self.server.fight.exit_portal = Some(origin);
-            self.server.fight.dirty = true;
+    pub(in crate::game::server_side) fn set_exit_portal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        origin: [i32; 3],
+    ) {
+        if lp.lv.fight.exit_portal.is_none() {
+            lp.lv.fight.exit_portal = Some(origin);
+            lp.lv.fight.dirty = true;
         }
     }
 }
@@ -3880,7 +3912,7 @@ impl crate::game::ServerGame<'_> {
             .map(|c| c.position)
             .collect();
         // The blast's source carries the player who set it off, if any.
-        let by = self.server.fight.blast_by;
+        let by = lp.lv.fight.blast_by;
         for at in crystals {
             // Look up the current index after each removal.
             if let Some(i) = lp
@@ -4064,6 +4096,13 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> serde_json::Value {
+        let unloaded = Fight::default();
+        let fight = self
+            .server
+            .levels
+            .0
+            .fight(lp, super::Dim::End)
+            .unwrap_or(&unloaded);
         serde_json::json!({
             "dragon": lp.common.lv.entities.dragon.as_ref().map(|d| serde_json::json!({
                 "id": d.id,
@@ -4080,17 +4119,17 @@ impl crate::game::ServerGame<'_> {
                     _ => serde_json::Value::Null,
                 },
             })),
-            "players": self.server.fight.arena_watched(),
+            "players": fight.arena_watched(),
             "crystals": lp.common.lv.entities.crystals.len(),
             // The tracked id (0 until tracked) and position of each crystal.
             "crystal_list": lp.common.lv.entities.crystals.iter().map(|c| serde_json::json!({
                 "id": c.id,
                 "position": [c.position.x, c.position.y, c.position.z],
             })).collect::<Vec<_>>(),
-            "alive_crystals": self.server.fight.alive_crystals,
-            "killed": self.server.fight.killed,
-            "exit_portal": self.server.fight.exit_portal,
-            "respawn": self.server.fight.respawn.map(|(s, t)| format!("{} {t}", s.name())),
+            "alive_crystals": fight.alive_crystals,
+            "killed": fight.killed,
+            "exit_portal": fight.exit_portal,
+            "respawn": fight.respawn.map(|(s, t)| format!("{} {t}", s.name())),
         })
     }
 }
@@ -4165,9 +4204,9 @@ impl crate::game::ServerGame<'_> {
             .position(|c| c.id == id)
         {
             let c = lp.common.lv.entities.crystals[i].clone();
-            let respawn = self.server.fight.respawn.is_some()
-                && self
-                    .server
+            let respawn = lp.lv.fight.respawn.is_some()
+                && lp
+                    .lv
                     .fight
                     .respawn_crystals
                     .iter()
@@ -4242,14 +4281,14 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> bool {
         self.load_fight(lp);
-        if !self.server.fight.killed || self.server.fight.respawn.is_some() {
+        if !lp.lv.fight.killed || lp.lv.fight.respawn.is_some() {
             return false;
         }
-        let origin = match self.server.fight.exit_portal {
+        let origin = match lp.lv.fight.exit_portal {
             Some(o) => o,
             None => {
                 let _ = self.activate_exit_portal(lp);
-                match self.server.fight.exit_portal {
+                match lp.lv.fight.exit_portal {
                     Some(o) => o,
                     None => return false,
                 }
@@ -4294,9 +4333,9 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let _ = self.place_podium(lp, origin, false);
-        self.server.fight.respawn = Some((Respawn::Start, 0));
-        self.server.fight.respawn_crystals = found;
-        self.server.fight.dirty = true;
+        lp.lv.fight.respawn = Some((Respawn::Start, 0));
+        lp.lv.fight.respawn_crystals = found;
+        lp.lv.fight.dirty = true;
         self.native_dragon_respawn_stage(lp, self.fight_level(lp), DragonRespawnStage::Start);
         true
     }
@@ -4317,7 +4356,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         target: Option<[i32; 3]>,
     ) {
-        let list = self.server.fight.respawn_crystals.clone();
+        let list = lp.lv.fight.respawn_crystals.clone();
         for c in &mut lp.common.lv.entities.crystals {
             if list.iter().any(|p| p.distance_squared(c.position) < 0.01) {
                 c.beam = target;
@@ -4329,8 +4368,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         stage: Respawn,
     ) {
-        self.server.fight.respawn = Some((stage, 0));
-        self.server.fight.dirty = true;
+        lp.lv.fight.respawn = Some((stage, 0));
+        lp.lv.fight.dirty = true;
         self.native_dragon_respawn_stage(lp, self.fight_level(lp), stage.api());
     }
     /// `EnderDragonFight.tick` with a respawn in progress.
@@ -4338,10 +4377,10 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let Some((stage, time)) = self.server.fight.respawn else {
+        let Some((stage, time)) = lp.lv.fight.respawn else {
             return;
         };
-        let alive = self.server.fight.respawn_crystals.iter().any(|p| {
+        let alive = lp.lv.fight.respawn_crystals.iter().any(|p| {
             lp.common
                 .lv
                 .entities
@@ -4353,7 +4392,7 @@ impl crate::game::ServerGame<'_> {
             self.abort_respawn(lp);
             return;
         }
-        if let Some(r) = self.server.fight.respawn.as_mut() {
+        if let Some(r) = lp.lv.fight.respawn.as_mut() {
             r.1 += 1;
         }
         const CENTER: [i32; 3] = [0, 128, 0];
@@ -4568,8 +4607,8 @@ impl crate::game::ServerGame<'_> {
         commit_dragon_and_part_ids(&mut self.server.next_entity);
         let id = dragon.id;
         assert!(lp.common.lv.entities.dragon.install(dragon).is_ok());
-        self.server.fight.dragon_uuid = Some(self.uuid_for(lp, id));
-        self.server.fight.dirty = true;
+        lp.lv.fight.dragon_uuid = Some(self.uuid_for(lp, id));
+        lp.lv.fight.dirty = true;
     }
     /// `EnderDragonFight.findOrCreateDragon`: the End's dragon becomes the
     /// fight's, or a new one is made.
@@ -4587,8 +4626,8 @@ impl crate::game::ServerGame<'_> {
         {
             None => self.create_new_dragon(lp),
             Some((id, true)) => {
-                self.server.fight.dragon_uuid = Some(self.uuid_for(lp, id));
-                self.server.fight.dirty = true;
+                lp.lv.fight.dragon_uuid = Some(self.uuid_for(lp, id));
+                lp.lv.fight.dirty = true;
             }
             // `ServerLevel.getDragons` takes only living dragons, so vanilla
             // makes a new one beside a dying one; with one dragon to a level,
@@ -4602,7 +4641,7 @@ impl crate::game::ServerGame<'_> {
     /// then it is removed for a new one.
     pub fn scan_state(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let active = self.end_portal_active(lp);
-        self.server.fight.previously_killed = active;
+        lp.lv.fight.previously_killed = active;
         match lp
             .common
             .lv
@@ -4612,10 +4651,10 @@ impl crate::game::ServerGame<'_> {
             .filter(|d| d.alive())
             .map(|d| d.id)
         {
-            None => self.server.fight.killed = true,
+            None => lp.lv.fight.killed = true,
             Some(id) => {
-                self.server.fight.dragon_uuid = Some(self.uuid_for(lp, id));
-                self.server.fight.killed = false;
+                lp.lv.fight.dragon_uuid = Some(self.uuid_for(lp, id));
+                lp.lv.fight.killed = false;
                 if !active {
                     crate::game::record_departure!(
                         lp.common.lv.dim(),
@@ -4624,12 +4663,12 @@ impl crate::game::ServerGame<'_> {
                         Some("discarded")
                     );
                     self.discard_resident_dragon(lp);
-                    self.server.fight.dragon_uuid = None;
+                    lp.lv.fight.dragon_uuid = None;
                 }
             }
         }
-        if !self.server.fight.previously_killed && self.server.fight.killed {
-            self.server.fight.killed = false;
+        if !lp.lv.fight.previously_killed && lp.lv.fight.killed {
+            lp.lv.fight.killed = false;
         }
     }
     /// The dragon is the End fight's own (`EnderDragon.dragonFight`, set
@@ -4643,7 +4682,7 @@ impl crate::game::ServerGame<'_> {
         }
         match (
             lp.common.lv.entities.dragon.as_ref().map(|d| d.id),
-            self.server.fight.dragon_uuid,
+            lp.lv.fight.dragon_uuid,
         ) {
             (Some(id), Some(uuid)) if id != 0 => self.uuid_for(lp, id) == uuid,
             _ => false,
@@ -4659,8 +4698,8 @@ impl crate::game::ServerGame<'_> {
         // the spike reset and before they are removed (vanilla resetEndCrystals).
         self.respawn_beams(lp, None);
         self.reset_spike_crystals(lp);
-        self.server.fight.respawn = None;
-        let list = std::mem::take(&mut self.server.fight.respawn_crystals);
+        lp.lv.fight.respawn = None;
+        let list = std::mem::take(&mut lp.lv.fight.respawn_crystals);
         for p in list {
             if let Some(i) = lp
                 .common
@@ -4697,7 +4736,7 @@ impl crate::game::ServerGame<'_> {
                 );
             }
         }
-        self.server.fight.killed = false;
+        lp.lv.fight.killed = false;
         // setRespawnStage(END): the new dragon is summoned for every player
         // of the fight (the boss bar's players: alive within 192 blocks).
         self.create_new_dragon(lp);
@@ -4726,7 +4765,7 @@ impl crate::game::ServerGame<'_> {
                 }
             });
         }
-        self.server.fight.dirty = true;
+        lp.lv.fight.dirty = true;
         self.count_crystals(lp);
         self.native_dragon_respawn_stage(lp, self.fight_level(lp), DragonRespawnStage::End);
     }
@@ -4735,12 +4774,12 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        self.server.fight.respawn = None;
+        lp.lv.fight.respawn = None;
         self.respawn_beams(lp, None);
-        self.server.fight.respawn_crystals.clear();
+        lp.lv.fight.respawn_crystals.clear();
         self.reset_spike_crystals(lp);
         let _ = self.activate_exit_portal(lp);
-        self.server.fight.dirty = true;
+        lp.lv.fight.dirty = true;
     }
 }
 

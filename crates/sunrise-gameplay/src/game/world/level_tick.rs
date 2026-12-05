@@ -65,7 +65,9 @@ impl crate::game::ServerGame<'_> {
                         span("mods_joins_flush", || self.native_joins_flush(lp, false, 0));
                     }
                     LegacyStep::DragonFight => {
-                        if self.owns_fight(lp.common.lv.dim()) && self.fight_ticks() {
+                        if self.owns_fight(lp.common.lv.dim())
+                            && self.fight_ticks(lp, lp.common.lv.dim())
+                        {
                             span("tick_dragon_fight", || self.tick_fight(lp));
                             span("mods_joins_flush", || self.native_joins_flush(lp, false, 0));
                         }

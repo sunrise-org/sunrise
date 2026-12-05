@@ -473,7 +473,7 @@ impl crate::game::ServerGame<'_> {
             .levels
             .0
             .install_attachment_codec_context(codec_context);
-        hub.flat_world = self.common.world_flat;
+        hub.flat_world = lp.common.lv.world_flat;
         hub.debug_world = self.server.world_debug;
         let turn_row = Self::hub_register_level(
             &mut hub,

@@ -421,6 +421,13 @@ impl crate::game::ServerGame<'_> {
         self.server.session.0.root().ok()?.with_dir(f).ok()
     }
 
+    /// Whether the open world's preset is superflat (`ServerLevel.isFlat`).
+    pub(in crate::game) fn world_is_flat(&self) -> bool {
+        self.with_world_dir(sunrise_sim::save::WorldGen::read)
+            .flatten()
+            .is_some_and(|world| world.preset == sunrise_sim::save::WorldPreset::Flat)
+    }
+
     /// The NBT file at `rel` in the open world; `None` when no world is open or the file is absent or unreadable, as `save::read_dat` reads it.
     pub(in crate::game) fn read_world_dat(
         &self,

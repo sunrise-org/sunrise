@@ -24,17 +24,29 @@ impl crate::game::ServerGame<'_> {
         if !self.owns_fight(level) {
             return;
         }
-        if self.keeps_level_active(lp, level) {
-            self.server.fight.empty_time = 0;
+        let keeps = self.keeps_level_active(lp, level);
+        let Some(fight) = self.server.levels.0.fight_mut(lp, level) else {
+            return;
+        };
+        if keeps {
+            fight.empty_time = 0;
         }
         if runs {
-            self.server.fight.empty_time = self.server.fight.empty_time.saturating_add(1);
+            fight.empty_time = fight.empty_time.saturating_add(1);
         }
     }
 
-    /// Whether the fight ticks this tick (`emptyTime < 300`).
-    pub(in crate::game) fn fight_ticks(&self) -> bool {
-        self.server.fight.empty_time < EMPTY_LEVEL_TICKS
+    /// Whether `level`'s fight ticks this tick (`emptyTime < 300`).
+    pub(in crate::game) fn fight_ticks(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: Dim,
+    ) -> bool {
+        self.server
+            .levels
+            .0
+            .fight(lp, level)
+            .is_some_and(|fight| fight.empty_time < EMPTY_LEVEL_TICKS)
     }
 
     /// `TicketStorage.shouldKeepDimensionActive`: whether `level` holds a
@@ -89,7 +101,15 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         level: Dim,
     ) {
-        if !self.owns_fight(level) || !self.server.fight.loaded || !self.fight_ticks() {
+        if !self.owns_fight(level)
+            || !self
+                .server
+                .levels
+                .0
+                .fight(lp, level)
+                .is_some_and(|fight| fight.loaded)
+            || !self.fight_ticks(lp, level)
+        {
             return;
         }
         self.fight_tick_start(lp, level);

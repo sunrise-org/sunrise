@@ -320,7 +320,7 @@ impl crate::game::ServerGame<'_> {
         }
         for &key in lp.lv.tick_chunks.removed() {
             lp.lv.chunk_ticking.random_tick_sections.remove(&key);
-            self.common.portal_sections.remove(&key);
+            lp.common.lv.portal_sections.remove(&key);
             lp.common
                 .lv
                 .block_ticks

@@ -613,7 +613,7 @@ impl crate::game::ServerGame<'_> {
         let viewers = self.boss_viewers(lp);
         let mut out = Vec::new();
         for viewer in &viewers {
-            let desired = self.dragon_bar_for(viewer);
+            let desired = self.dragon_bar_for(lp, viewer);
             let sent = self.server.bosses.sent.entry(viewer.uuid).or_default();
             let mut events = Vec::new();
             match desired {
@@ -654,11 +654,13 @@ impl crate::game::ServerGame<'_> {
     /// The dragon's bar as `viewer` should hold it: while the viewer is in
     /// the fight's audience (`dragonEvent.getPlayers()`, which only the
     /// fight's scan changes) and the bar is visible (`setVisible(!dragonKilled)`).
-    fn dragon_bar_for(&self, viewer: &Viewer) -> Option<Offer> {
-        if !self.server.fight.loaded
-            || self.server.fight.killed
-            || !self.server.fight.hears(viewer.uuid)
-        {
+    fn dragon_bar_for(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        viewer: &Viewer,
+    ) -> Option<Offer> {
+        let fight = self.server.levels.0.fight(lp, Dim::End)?;
+        if !fight.loaded || fight.killed || !fight.hears(viewer.uuid) {
             return None;
         }
         Some(Offer {
@@ -669,7 +671,7 @@ impl crate::game::ServerGame<'_> {
                 .dragon_name
                 .clone()
                 .unwrap_or_else(|| translate_tag("entity.minecraft.ender_dragon")),
-            progress: self.server.fight.bar_progress(),
+            progress: fight.bar_progress(),
             color: 0,
             overlay: 0,
             darken: false,
@@ -766,7 +768,7 @@ impl crate::game::ServerGame<'_> {
                 scope: Scope::Global,
             });
         }
-        out.extend(self.dragon_bar_for(viewer));
+        out.extend(self.dragon_bar_for(lp, viewer));
         if viewer.here {
             let range = f64::from(10.min(viewer.view_chunks.max(0)) * 16);
             for m in lp

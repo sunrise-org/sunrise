@@ -413,15 +413,15 @@ impl crate::game::ServerGame<'_> {
         {
             return Ok(());
         }
-        let won = self.server.fight.previously_killed;
+        let won = lp.lv.fight.previously_killed;
         let gateway = self.first_gateway();
-        if self.exit_portal().is_none() {
+        if self.exit_portal(lp).is_none() {
             // findExitPortal remembers the location of a podium that is already there.
             if let Some(level) = self.podium_level(lp) {
-                self.set_exit_portal([0, level, 0]);
+                self.set_exit_portal(lp, [0, level, 0]);
             }
         }
-        if self.exit_portal().is_some() {
+        if self.exit_portal(lp).is_some() {
             // The gateway may have been out of range when it was placed.
             if won
                 && lp.common.lv.world.loaded(gateway[0], gateway[2])
@@ -450,7 +450,7 @@ impl crate::game::ServerGame<'_> {
             y -= 1;
         }
         let origin = [0, y.max(1), 0];
-        self.set_exit_portal(origin);
+        self.set_exit_portal(lp, origin);
         self.place_podium(lp, origin, won)?;
         if won && lp.common.lv.world.loaded(gateway[0], gateway[2]) {
             self.place_gateway(lp, gateway)?;
@@ -494,7 +494,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<()> {
-        let origin = match self.exit_portal() {
+        let origin = match self.exit_portal(lp) {
             Some(o) => o,
             None => {
                 // The rim's level, found without assuming the centre column is intact.

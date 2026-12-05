@@ -70,13 +70,13 @@ impl crate::game::ServerGame<'_> {
 
     /// The dragon's fight: Sunrise keeps the End's fight only, so it is the
     /// fight of a dragon in the level in place when that is the End.
-    fn native_dragon_fight(
+    fn native_dragon_fight<'a>(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        lp: &'a crate::game::server_side::ServerTurn,
         dragon: DragonRef,
-    ) -> Option<&Fight> {
+    ) -> Option<&'a Fight> {
         self.native_dragon(lp, dragon.entity())?;
-        (lp.common.lv.dim() == Dim::End && self.server.fight.loaded).then_some(&self.server.fight)
+        (lp.common.lv.dim() == Dim::End && lp.lv.fight.loaded).then_some(&lp.lv.fight)
     }
 
     /// `EnderDragonFight.aliveCrystals`: the crystals the last scan found
@@ -108,8 +108,15 @@ impl crate::game::ServerGame<'_> {
         level: LevelRef,
     ) -> Option<DragonFightState> {
         self.native_level_world(lp, level)?;
-        (level.dimension_id() == Dim::End.id() && self.server.fight.loaded)
-            .then(|| self.server.fight.api())
+        if level.dimension_id() != Dim::End.id() {
+            return None;
+        }
+        self.server
+            .levels
+            .0
+            .fight(lp, Dim::End)
+            .filter(|fight| fight.loaded)
+            .map(Fight::api)
     }
 
     /// Whether a fight write may run on `level`: the End in place, on the

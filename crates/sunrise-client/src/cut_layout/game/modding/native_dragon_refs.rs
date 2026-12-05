@@ -359,9 +359,9 @@ mod tests {
                     }),
                     None
                 );
-                game.server.fight.loaded = true;
-                game.server.fight.alive_crystals = 3;
-                game.server.fight.previously_killed = true;
+                lp.lv.fight.loaded = true;
+                lp.lv.fight.alive_crystals = 3;
+                lp.lv.fight.previously_killed = true;
                 assert_eq!(
                     dragon.alive_crystals(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,

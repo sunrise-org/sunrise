@@ -673,7 +673,7 @@ impl crate::game::ServerGame<'_> {
             .with_world_dir(sunrise_sim::save::WorldGen::read)
             .flatten()
             .map(|w| w.preset);
-        self.common.world_flat = preset == Some(sunrise_sim::save::WorldPreset::Flat);
+        lp.common.lv.world_flat = preset == Some(sunrise_sim::save::WorldPreset::Flat);
         self.server.world_debug = preset == Some(sunrise_sim::save::WorldPreset::Debug);
         lp.common.lv.block_ticks = Ticks::new(self.common.level.seed as i32);
         lp.lv.tick_chunks.clear();
@@ -714,7 +714,7 @@ impl crate::game::ServerGame<'_> {
         self.server.cat = Default::default();
         self.common.creatures.custom_spawners.clear();
         lp.common.pl.portal_player = Default::default();
-        self.common.portal_sections = Default::default();
+        lp.common.lv.portal_sections = Default::default();
         self.server.portals = Default::default();
         lp.common.pl.experience = Experience {
             level: self.common.level.xp_level,
@@ -1466,7 +1466,7 @@ impl crate::game::ServerGame<'_> {
                 // `DRAGON` ticket of radius 9 at (0, 0), so its island ticks out to 7 chunks
                 // whatever the watcher's simulation distance. The fight is where the type has one.
                 dragon: (self.dimension_type(lp).has_ender_dragon_fight
-                    && self.server.fight.arena_watched())
+                    && lp.lv.fight.arena_watched())
                 .then_some((0, 0)),
                 viewed: {
                     let mut viewed = self.viewed_tickets(lp);
@@ -3378,7 +3378,7 @@ mod tests {
                 game.native_lifecycle_open_started(lp);
                 game.finish_open_world(lp, prepared).unwrap();
 
-                assert!(game.common.world_flat);
+                assert!(lp.common.lv.world_flat);
                 assert!(game.server.lan.is_none());
                 assert!(lp.common.lv.entities.mobs.is_empty());
                 assert!(lp.common.lv.world.block_entities.is_empty());

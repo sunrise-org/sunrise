@@ -1252,8 +1252,6 @@ pub struct ServerState {
     pub(in crate::game::server_side) leash_boats: Vec<(u32, sunrise_sim::mobs::leash::HolderState)>,
     /// The boats and minecarts `native_vehicle_moved` follows (lan_vehicles.rs).
     pub(in crate::game::server_side) watched_vehicles: Vec<lan_vehicles::WatchedVehicle>,
-    /// The ender dragon fight (game/mobs/dragon.rs).
-    pub fight: dragon::Fight,
     /// This window's player's place in `riding`'s passengers, as `Guest.vehicle_order` is a guest's.
     pub(in crate::game::server_side) riding_order: i64,
     /// Vehicles that gained a rider this tick whose `START_RIDING_TRIGGER` was
@@ -1698,6 +1696,7 @@ impl ServerState {
             sculk: sculk_level,
             creaking: creaking_level,
             spawn_scratch,
+            fight,
         });
         let pl = Box::new(ServerPlayer {
             craft_table: None,
@@ -1833,7 +1832,6 @@ impl ServerState {
             natural_admission: None,
             leash_boats: Vec::new(),
             watched_vehicles: Vec::new(),
-            fight,
             riding_order: 0,
             started_riding: Vec::new(),
             pending_vehicle: None,

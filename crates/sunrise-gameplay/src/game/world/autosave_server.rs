@@ -222,7 +222,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         self.save_maps();
         self.save_random_sequences();
-        self.save_fight();
+        self.save_fight(lp);
         self.save_wandering_trader();
         self.save_portal_arrivals();
         self.save_scoreboard();
