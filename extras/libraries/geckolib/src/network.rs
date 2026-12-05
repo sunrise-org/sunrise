@@ -303,7 +303,7 @@ fn apply_commands(
 /// Register all GeckoLib client-bound animation trigger/stop payloads on `registrar`.
 pub(crate) fn register_payloads(registrar: &mut dyn Registrar) {
     let mut payloads = registrar.payload_handlers();
-    let mut view = payloads.registrar("1");
+    let mut view = payloads.registrar("1").optional();
     view.play_to_client_typed::<EntityAnimTriggerPayload>(
         PayloadId(ENTITY_ANIM_TRIGGER_ID.into()),
         |payload, _cx| {
