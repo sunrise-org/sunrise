@@ -34,10 +34,15 @@ fn mob_from_nbt_at(
     // LivingEntity.readAdditionalSaveData: the saved attribute bases, then
     // the health, the max health when there is none.
     if let Some(Tag::List(attrs)) = tag.get("attributes") {
+        use crate::mobs::finalize::{self, Attr};
         for a in attrs {
             let (Some(id), Some(v)) = (text(a.get("id")), float(a.get("base"))) else {
                 continue;
             };
+            // `AttributeMap.apply` skips an attribute the type lacks.
+            if !m.kind.attributes.contains_key(&id) {
+                continue;
+            }
             let v = if crate::living_attributes::own_unbounded_base(&m.kind.id, &id) {
                 v
             } else {
@@ -45,88 +50,23 @@ fn mob_from_nbt_at(
             };
             // A mount's rolled health and speed stay attribute bases, which the server syncs.
             let equine = crate::mobs::equine::is_equine(m.species());
-            match id.as_str() {
-                "minecraft:max_health" if equine => crate::mobs::finalize::set_base(
-                    &mut m,
-                    crate::mobs::finalize::Attr::MaxHealth,
-                    v,
-                ),
-                "minecraft:movement_speed" if equine => crate::mobs::finalize::set_base(
-                    &mut m,
-                    crate::mobs::finalize::Attr::MovementSpeed,
-                    v,
-                ),
-                // A saved base unlike the current one (type default or cube size) becomes the base.
-                "minecraft:max_health"
-                    if crate::mobs::finalize::base_value(
-                        &m,
-                        crate::mobs::finalize::Attr::MaxHealth,
-                    ) != v =>
-                {
-                    crate::mobs::finalize::set_base(
-                        &mut m,
-                        crate::mobs::finalize::Attr::MaxHealth,
-                        v,
-                    )
+            let attr = id
+                .strip_prefix("minecraft:")
+                .and_then(finalize::command_attr);
+            match attr {
+                Some(a @ (Attr::MaxHealth | Attr::MovementSpeed)) if equine => {
+                    finalize::set_base(&mut m, a, v)
                 }
-                "minecraft:max_health" => {
-                    m.attrs.max_health = m
-                        .kind
-                        .attribute_bounds
-                        .sanitize(crate::mobs::finalize::Attr::MaxHealth, v)
-                        as f32
+                // A saved base unlike the current one (type default, cube size) becomes the base.
+                Some(a) if finalize::base_value(&m, a) != v => finalize::set_base(&mut m, a, v),
+                Some(Attr::MaxHealth) => {
+                    m.attrs.max_health = m.kind.attribute_bounds.sanitize(Attr::MaxHealth, v) as f32
                 }
-                "minecraft:movement_speed"
-                    if crate::mobs::finalize::base_value(
-                        &m,
-                        crate::mobs::finalize::Attr::MovementSpeed,
-                    ) != v =>
-                {
-                    crate::mobs::finalize::set_base(
-                        &mut m,
-                        crate::mobs::finalize::Attr::MovementSpeed,
-                        v,
-                    )
-                }
-                "minecraft:movement_speed" => m.attrs.speed = v,
-                "minecraft:attack_damage"
-                    if crate::mobs::finalize::base_value(
-                        &m,
-                        crate::mobs::finalize::Attr::AttackDamage,
-                    ) != v =>
-                {
-                    crate::mobs::finalize::set_base(
-                        &mut m,
-                        crate::mobs::finalize::Attr::AttackDamage,
-                        v,
-                    )
-                }
-                "minecraft:attack_damage" => m.attrs.attack_damage = v as f32,
-                "minecraft:attack_knockback" => m.attrs.attack_knockback = v,
-                "minecraft:flying_speed"
-                    if crate::mobs::finalize::base_value(
-                        &m,
-                        crate::mobs::finalize::Attr::FlyingSpeed,
-                    ) != v =>
-                {
-                    crate::mobs::finalize::set_base(
-                        &mut m,
-                        crate::mobs::finalize::Attr::FlyingSpeed,
-                        v,
-                    )
-                }
-                // The attributes an effect's modifier changes (#1988).
-                "minecraft:safe_fall_distance"
-                | "minecraft:max_absorption"
-                | "minecraft:waypoint_transmit_range" => {
-                    use crate::mobs::finalize;
-                    if let Some(a) = finalize::command_attr(id.trim_start_matches("minecraft:"))
-                        && finalize::default_value(&m, a) != Some(v)
-                    {
-                        finalize::set_base(&mut m, a, v);
-                    }
-                }
-                _ => {}
+                Some(Attr::MovementSpeed) => m.attrs.speed = v,
+                Some(Attr::AttackDamage) => m.attrs.attack_damage = v as f32,
+                Some(_) => {}
+                None if id == "minecraft:attack_knockback" => m.attrs.attack_knockback = v,
+                None => {}
             }
         }
     }

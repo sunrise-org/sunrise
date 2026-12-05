@@ -101,6 +101,20 @@ ATTRIBUTE_CASES = [
     case('magma_cube_size_neg5', MAGMA_CUBE, [], extra='NoAI:1b,Size:-5', health=None, reload=True,
          read=['minecraft:max_health', 'minecraft:movement_speed', 'minecraft:attack_damage', 'minecraft:armor']),
 ]
+# A non-default saved base of every attribute a mob's store models: kept where the type has it, also after a reload.
+SAVED_BASES = {
+    'max_health': '33.0d', 'movement_speed': '0.37d', 'follow_range': '41.0d', 'attack_damage': '7.0d',
+    'knockback_resistance': '0.6d', 'spawn_reinforcements': '0.07d', 'jump_strength': '0.55d', 'armor': '6.0d',
+    'burning_time': '0.4d', 'flying_speed': '0.8d', 'safe_fall_distance': '5.0d', 'max_absorption': '3.0d',
+    'waypoint_transmit_range': '12.0d', 'attack_knockback': '1.5d',
+}
+SAVED_BASE_CASES = [
+    case(f'{entity.split(":")[1]}_every_saved_base', entity,
+         [f'{{id:"minecraft:{name}",base:{base}}}' for name, base in SAVED_BASES.items()],
+         extra='NoAI:1b', reload=True, read=[f'minecraft:{name}' for name in SAVED_BASES])
+    for entity in (ZOMBIE, 'minecraft:horse', 'minecraft:bee', 'minecraft:cow')
+]
+ATTRIBUTE_CASES += SAVED_BASE_CASES
 CASES = [*ATTRIBUTE_CASES, *LOADED_HEALTH_CASES]
 
 
