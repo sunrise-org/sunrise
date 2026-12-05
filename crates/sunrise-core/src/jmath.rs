@@ -41,15 +41,18 @@ pub mod aarch64 {
     pub use super::fdlibm::{cos_fma as cos, sin_fma as sin};
 }
 
-/// Java's float minimum (`min`): NaN propagates, and negative zero is smaller than positive zero.
+/// Java `Math.min(float,float)` (JLS 15.20.1 / OpenJDK): a NaN left operand
+/// wins; otherwise the ordered comparison returns `b`, propagating a NaN right
+/// operand with its original payload; `Math.min(+0,-0) = -0`. No NaN
+/// canonicalization. Negative zero is smaller than positive zero.
 pub fn min_f32(a: f32, b: f32) -> f32 {
-    if a.is_nan() || b.is_nan() {
-        f32::NAN
-    } else if a == 0.0 && b == 0.0 {
-        f32::from_bits(a.to_bits() | b.to_bits())
-    } else {
-        a.min(b)
+    if a.is_nan() {
+        return a;
     }
+    if a == 0.0 && b == 0.0 {
+        return f32::from_bits(a.to_bits() | b.to_bits());
+    }
+    if a <= b { a } else { b }
 }
 
 /// `Math.round(float)`: the `int` closest to `a`, ties toward positive
