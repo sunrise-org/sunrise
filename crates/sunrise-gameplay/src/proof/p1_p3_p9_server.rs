@@ -553,16 +553,12 @@ mod tests {
                 .admit_player_transit(source_body, from, to, dest_pose)
         }
 
-        fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) -> PlayerTransitUndo {
-            self.homes.settle_player_transit(ticket)
+        fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) {
+            self.homes.settle_player_transit(ticket);
         }
 
         fn rollback_player_transit(&mut self, undo: PlayerTransitUndo) {
             self.homes.rollback_player_transit(undo);
-        }
-
-        fn take_staged_transit_outbox(&mut self) -> Vec<StagedTransitPackets> {
-            self.homes.take_staged_transit_outbox()
         }
     }
 
@@ -1689,7 +1685,10 @@ mod tests {
                 &mut steps.transit,
                 &mut steps.next_id,
             );
-            admit_and_commit(&mut operand, plan)
+            let mut ledger = TransferPublicationLedger::default();
+            let res = admit_and_commit(&mut operand, plan, &mut ledger);
+            assert!(ledger.is_empty());
+            res
         };
         let Err((plan, why)) = refused else {
             panic!("an operand lent another nether instance must refuse the plan");
@@ -1843,7 +1842,6 @@ mod tests {
                 conn: player_conn,
             })
         );
-        assert!(steps.transit.homes.staged_outbox().is_empty());
         assert_eq!(done.transit_outbox.len(), 1);
         assert_eq!(done.transit_outbox[0].conn, player_conn);
         assert_eq!(done.transit_outbox[0].source_body, old_pb);
@@ -2142,7 +2140,6 @@ mod tests {
                 .map(|h| (h.level, h.body)),
             Some((ow.instance, pb))
         );
-        assert!(revoked.transit.homes.staged_outbox().is_empty());
         assert_eq!(revoked.lives.pins(ow.instance), Some(0));
 
         let mut mismatched_level = Steps::new();
@@ -2242,7 +2239,6 @@ mod tests {
             Some((ow.instance, pb))
         );
         assert_eq!(mismatched_key.transit.homes.home(other_key_dest.key), None);
-        assert!(mismatched_key.transit.homes.staged_outbox().is_empty());
         assert_eq!(mismatched_key.lives.pins(ow.instance), Some(0));
         assert_eq!(mismatched_key.lives.pins(nether.instance), Some(0));
 
@@ -2364,7 +2360,8 @@ mod tests {
             at(),
         )
         .expect("stage tree");
-        let mut committed = {
+        let mut ledger = TransferPublicationLedger::default();
+        {
             let mut operand = TransferCommitOperand::new(
                 &mut src,
                 &mut dst,
@@ -2373,9 +2370,9 @@ mod tests {
                 &mut homes,
                 &mut next_id,
             );
-            admit_and_commit(&mut operand, plan)
-                .unwrap_or_else(|(_, why)| panic!("admit and commit refused: {why:?}"))
-        };
+            admit_and_commit(&mut operand, plan, &mut ledger)
+                .unwrap_or_else(|(_, why)| panic!("admit and commit refused: {why:?}"));
+        }
 
         struct DirectSink<'a> {
             lives: &'a mut LevelLives,
@@ -2441,7 +2438,8 @@ mod tests {
             departures: Vec::new(),
             dest_occupants: Vec::new(),
         };
-        committed.publish(&mut sink);
+        ledger.publish_all(&mut sink);
+        assert!(ledger.is_empty());
         let DirectSink {
             phases,
             close_probes,
@@ -2481,7 +2479,6 @@ mod tests {
                 conn,
             })
         );
-        assert!(homes.staged_outbox().is_empty());
         assert_eq!(packets.len(), 1);
         assert_eq!(packets[0].conn, conn);
         assert_eq!(packets[0].dest_body, dest_pb);
@@ -2602,20 +2599,16 @@ mod tests {
                     .admit_player_transit(source_body, from, to, dest_pose)
             }
 
-            fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) -> PlayerTransitUndo {
+            fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) {
                 self.settled += 1;
+                self.homes.settle_player_transit(ticket);
                 if self.settled == 2 {
-                    panic!("simulated mid-commit fault after first player settlement");
+                    panic!("simulated mid-commit fault after second player home mutated");
                 }
-                self.homes.settle_player_transit(ticket)
             }
 
             fn rollback_player_transit(&mut self, undo: PlayerTransitUndo) {
                 self.homes.rollback_player_transit(undo);
-            }
-
-            fn take_staged_transit_outbox(&mut self) -> Vec<StagedTransitPackets> {
-                self.homes.take_staged_transit_outbox()
             }
         }
 
@@ -2636,6 +2629,7 @@ mod tests {
         )
         .expect("stage boat + two players");
 
+        let mut ledger = TransferPublicationLedger::default();
         let panic_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut operand = TransferCommitOperand::new(
                 &mut src,
@@ -2645,13 +2639,13 @@ mod tests {
                 &mut transit,
                 &mut next_id,
             );
-            let _ = admit_and_commit(&mut operand, plan);
+            let _ = admit_and_commit(&mut operand, plan, &mut ledger);
         }));
         assert!(panic_res.is_err());
 
+        assert!(ledger.is_empty());
         assert_eq!(transit.homes.home(pb_a.key), Some(home_a));
         assert_eq!(transit.homes.home(pb_b.key), Some(home_b));
-        assert!(transit.homes.staged_outbox().is_empty());
         assert_eq!(src.len(), 1);
         assert_eq!(dst.len(), 0);
         assert!(src.player_body(pb_a).is_some());
@@ -2743,9 +2737,8 @@ mod tests {
                 &mut homes,
                 &mut next_id,
             );
-            let committed = admit_and_commit(&mut operand, plan)
+            admit_and_commit(&mut operand, plan, &mut ledger)
                 .unwrap_or_else(|(_, why)| panic!("admit and commit refused: {why:?}"));
-            ledger.push(committed);
         }
 
         struct FaultThenResumeSink<'a> {
@@ -2753,6 +2746,7 @@ mod tests {
             from: LevelInstance,
             to: LevelInstance,
             panic_on_first_notice: bool,
+            phases: Vec<PublishPhase>,
             packets: Vec<StagedTransitPackets>,
             source_notices: Vec<Notice<ServerOccupant>>,
             dest_notices: Vec<Notice<ServerOccupant>>,
@@ -2761,8 +2755,17 @@ mod tests {
             pins_busy_on_resume: bool,
         }
 
+        impl FaultThenResumeSink<'_> {
+            fn note_phase(&mut self, phase: PublishPhase) {
+                if self.phases.last() != Some(&phase) {
+                    self.phases.push(phase);
+                }
+            }
+        }
+
         impl TransferPublisher for FaultThenResumeSink<'_> {
             fn deliver_transit_packets(&mut self, packets: &[StagedTransitPackets]) {
+                self.note_phase(PublishPhase::TransitPackets);
                 self.packets.extend_from_slice(packets);
             }
 
@@ -2775,11 +2778,13 @@ mod tests {
                     self.panic_on_first_notice = false;
                     panic!("simulated notice dispatch unwind");
                 }
+                self.note_phase(PublishPhase::Notices);
                 self.source_notices.extend_from_slice(source);
                 self.dest_notices.extend_from_slice(dest);
             }
 
             fn deliver_departures(&mut self, departures: &[DepartureEvent]) {
+                self.note_phase(PublishPhase::Departures);
                 assert_eq!(
                     self.lives.close(self.from),
                     Err(CloseRefused::Busy { pins: 1 })
@@ -2793,6 +2798,7 @@ mod tests {
             }
 
             fn post_teleport(&mut self, committed: &[CommittedNode]) {
+                self.note_phase(PublishPhase::PostTeleport);
                 assert_eq!(
                     self.lives.close(self.from),
                     Err(CloseRefused::Busy { pins: 1 })
@@ -2813,6 +2819,7 @@ mod tests {
                 from: ow.instance,
                 to: nether.instance,
                 panic_on_first_notice: true,
+                phases: Vec::new(),
                 packets: Vec::new(),
                 source_notices: Vec::new(),
                 dest_notices: Vec::new(),
@@ -2852,6 +2859,7 @@ mod tests {
             from: ow.instance,
             to: nether.instance,
             panic_on_first_notice: false,
+            phases: Vec::new(),
             packets: Vec::new(),
             source_notices: Vec::new(),
             dest_notices: Vec::new(),
@@ -2859,9 +2867,21 @@ mod tests {
             post_nodes: Vec::new(),
             pins_busy_on_resume: false,
         };
-        ledger.publish_all(&mut recovery);
+        ledger.recover_for_level(other_ow, &mut recovery);
+        assert_eq!(ledger.len(), 1);
+        assert!(recovery.phases.is_empty());
+
+        ledger.recover_for_level(ow, &mut recovery);
 
         assert!(recovery.packets.is_empty());
+        assert_eq!(
+            recovery.phases,
+            [
+                PublishPhase::Notices,
+                PublishPhase::Departures,
+                PublishPhase::PostTeleport,
+            ]
+        );
         assert!(recovery.pins_busy_on_resume);
         assert_eq!(recovery.departures.len(), 1);
         assert!(matches!(

@@ -214,12 +214,11 @@ pub(in crate::game) struct PlayerRecordHome {
     pub(in crate::game) conn: ConnIncarnation,
 }
 
-/// Reversal token for one player-record home and transit-outbox settlement before `commit` completes.
+/// Reversal token for one player-record home settlement captured before mutation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) struct PlayerTransitUndo {
     pub(in crate::game) key: PlayerKey,
     pub(in crate::game) prior_home: PlayerRecordHome,
-    pub(in crate::game) staged_outbox_mark: usize,
 }
 
 /// Callback-free player-record home and transit contract consumed by `admit` and `commit`.
@@ -234,18 +233,15 @@ pub(in crate::game) trait PlayerRecordTransit {
         dest_pose: Pose,
     ) -> Option<PlayerTransitTicket>;
 
-    fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) -> PlayerTransitUndo;
+    fn settle_player_transit(&mut self, ticket: PlayerTransitTicket);
 
     fn rollback_player_transit(&mut self, undo: PlayerTransitUndo);
-
-    fn take_staged_transit_outbox(&mut self) -> Vec<StagedTransitPackets>;
 }
 
-/// Concrete player-record home authority and `ConnIncarnation` transit packet staging outbox.
+/// Concrete player-record home authority consumed by `admit` and `commit`.
 #[derive(Default)]
 pub(in crate::game) struct PlayerRecordHomes {
     homes: HashMap<PlayerKey, PlayerRecordHome>,
-    staged_outbox: Vec<StagedTransitPackets>,
 }
 
 impl PlayerRecordHomes {
@@ -271,10 +267,6 @@ impl PlayerRecordHomes {
 
     pub(in crate::game) fn home(&self, key: PlayerKey) -> Option<PlayerRecordHome> {
         self.homes.get(&key).copied()
-    }
-
-    pub(in crate::game) fn staged_outbox(&self) -> &[StagedTransitPackets] {
-        &self.staged_outbox
     }
 }
 
@@ -316,7 +308,7 @@ impl PlayerRecordTransit for PlayerRecordHomes {
         })
     }
 
-    fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) -> PlayerTransitUndo {
+    fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) {
         assert_eq!(
             ticket.dest_body.key, ticket.source_body.key,
             "settled player transit must preserve PlayerKey"
@@ -325,7 +317,6 @@ impl PlayerRecordTransit for PlayerRecordHomes {
             ticket.dest_body, ticket.source_body,
             "settled player transit must advance BodyGuard"
         );
-        let staged_outbox_mark = self.staged_outbox.len();
         let home = self
             .homes
             .get_mut(&ticket.source_body.key)
@@ -346,29 +337,12 @@ impl PlayerRecordTransit for PlayerRecordHomes {
             home.conn, ticket.conn,
             "admitted connection must match record home"
         );
-        let prior_home = *home;
         home.level = ticket.to;
         home.body = ticket.dest_body;
-        self.staged_outbox.push(StagedTransitPackets {
-            conn: ticket.conn,
-            source_body: ticket.source_body,
-            dest_body: ticket.dest_body,
-            packets: ticket.packets,
-        });
-        PlayerTransitUndo {
-            key: ticket.source_body.key,
-            prior_home,
-            staged_outbox_mark,
-        }
     }
 
     fn rollback_player_transit(&mut self, undo: PlayerTransitUndo) {
         self.homes.insert(undo.key, undo.prior_home);
-        self.staged_outbox.truncate(undo.staged_outbox_mark);
-    }
-
-    fn take_staged_transit_outbox(&mut self) -> Vec<StagedTransitPackets> {
-        std::mem::take(&mut self.staged_outbox)
     }
 }
 
@@ -774,23 +748,6 @@ impl CommittedTransfer {
         }
         self.release_pins_if_drained();
     }
-
-    /// Drains owed departures for this transfer's exact source lifetime, recording per-departure progress.
-    pub(in crate::game) fn drain_owed_departures(&mut self, mut sink: impl FnMut(&DepartureEvent)) {
-        if self.departures_phase_done {
-            return;
-        }
-        while self.departure_cursor < self.departures.len() {
-            let idx = self.departure_cursor;
-            self.departure_cursor += 1;
-            if self.departure_cursor == self.departures.len() {
-                self.departures_phase_done = true;
-            }
-            sink(&self.departures[idx]);
-        }
-        self.departures_phase_done = true;
-        self.release_pins_if_drained();
-    }
 }
 
 /// Fault-resumable ledger of committed transfers awaiting ordered publication and pin release.
@@ -800,6 +757,10 @@ pub(in crate::game) struct TransferPublicationLedger {
 }
 
 impl TransferPublicationLedger {
+    pub(in crate::game) fn reserve(&mut self, additional: usize) {
+        self.pending.reserve(additional);
+    }
+
     pub(in crate::game) fn push(&mut self, committed: CommittedTransfer) {
         self.pending.push_back(committed);
     }
@@ -832,7 +793,7 @@ impl TransferPublicationLedger {
         }
     }
 
-    /// Publishes every pending transfer in order, keeping an entry pinned in the ledger if a hook unwinds.
+    /// Advances every pending transfer in strict §6.5 order, keeping an entry pinned if a hook unwinds.
     pub(in crate::game) fn publish_all<P: TransferPublisher>(&mut self, publisher: &mut P) {
         while let Some(front) = self.pending.front_mut() {
             front.publish(publisher);
@@ -841,6 +802,26 @@ impl TransferPublicationLedger {
             } else {
                 break;
             }
+        }
+    }
+
+    /// Close/stop recovery: advances every pending transfer holding `level` through the same §6.5 order and releases its pins once drained.
+    pub(in crate::game) fn recover_for_level<P: TransferPublisher>(
+        &mut self,
+        level: LevelLifetime,
+        publisher: &mut P,
+    ) {
+        let mut idx = 0;
+        while idx < self.pending.len() {
+            let touches = self.pending[idx].from() == level || self.pending[idx].to() == level;
+            if touches {
+                self.pending[idx].publish(publisher);
+                if self.pending[idx].is_drained() {
+                    self.pending.remove(idx);
+                    continue;
+                }
+            }
+            idx += 1;
         }
     }
 
@@ -854,20 +835,6 @@ impl TransferPublicationLedger {
             .filter(|entry| entry.from() == source)
             .flat_map(|entry| entry.departures().iter())
             .collect()
-    }
-
-    /// Resumes owed departures for the exact source `LevelLifetime`, preserving progress across faults.
-    pub(in crate::game) fn drain_departures_for(
-        &mut self,
-        source: LevelLifetime,
-        mut sink: impl FnMut(&DepartureEvent),
-    ) {
-        for entry in &mut self.pending {
-            if entry.from() == source {
-                entry.drain_owed_departures(&mut sink);
-            }
-        }
-        self.pending.retain(|entry| !entry.is_drained());
     }
 }
 
@@ -1394,11 +1361,12 @@ pub(in crate::game) fn admit(
     })
 }
 
-/// Single reversible settlement boundary over both entity stores and the player-record authority.
+/// Single reversible settlement boundary over both entity stores, player-record homes, and staged transit packets.
 struct TransferSettlement<'a, 't> {
     tx: Option<ServerTransferEdit<'a>>,
     transit: &'a mut (dyn PlayerRecordTransit + 't),
     player_undos: Vec<PlayerTransitUndo>,
+    staged_outbox: Vec<StagedTransitPackets>,
 }
 
 impl<'a, 't> TransferSettlement<'a, 't> {
@@ -1416,6 +1384,7 @@ impl<'a, 't> TransferSettlement<'a, 't> {
             )),
             transit,
             player_undos: Vec::new(),
+            staged_outbox: Vec::new(),
         }
     }
 
@@ -1423,28 +1392,70 @@ impl<'a, 't> TransferSettlement<'a, 't> {
         self.tx.as_mut().expect("settlement still open")
     }
 
-    fn settle_player(&mut self, ticket: PlayerTransitTicket) {
-        let undo = self.transit.settle_player_transit(ticket);
-        self.player_undos.push(undo);
+    fn settle_player(&mut self, mut ticket: PlayerTransitTicket) {
+        let prior_home = self
+            .transit
+            .record_home(ticket.source_body.key)
+            .expect("admitted player record must exist before settlement");
+        let packets = std::mem::take(&mut ticket.packets);
+        self.staged_outbox.push(StagedTransitPackets {
+            conn: ticket.conn,
+            source_body: ticket.source_body,
+            dest_body: ticket.dest_body,
+            packets,
+        });
+        self.player_undos.push(PlayerTransitUndo {
+            key: ticket.source_body.key,
+            prior_home,
+        });
+        self.transit.settle_player_transit(ticket);
     }
 
-    fn commit(
+    fn commit_into(
         mut self,
-    ) -> (
-        sunrise_sim::store::entity_store::TransferCommitEffects,
-        Vec<StagedTransitPackets>,
+        ledger: &mut TransferPublicationLedger,
+        from_pin: LevelPin,
+        to_pin: LevelPin,
+        nodes: Vec<CommittedNode>,
+        commit_order: Vec<CommitStep>,
+        excluded: Vec<(u16, TransferRefusal)>,
     ) {
+        let from_lifetime = from_pin.lifetime();
+        let to_lifetime = to_pin.lifetime();
+        ledger.reserve(1);
         let tx = self.tx.take().expect("settlement commits once");
         let effects = tx.commit();
         self.player_undos.clear();
-        let transit_outbox = self.transit.take_staged_transit_outbox();
-        (effects, transit_outbox)
+        let transit_outbox = std::mem::take(&mut self.staged_outbox);
+        ledger.push(CommittedTransfer {
+            from_lifetime,
+            to_lifetime,
+            from_pin: Some(from_pin),
+            to_pin: Some(to_pin),
+            nodes,
+            commit_order,
+            excluded,
+            source_notices: effects.source_notices,
+            dest_notices: effects.dest_notices,
+            departures: effects.departures,
+            transit_outbox,
+            transit_cursor: 0,
+            transit_phase_done: false,
+            source_notice_cursor: 0,
+            dest_notice_cursor: 0,
+            notices_phase_done: false,
+            departure_cursor: 0,
+            departures_phase_done: false,
+            post_teleport_cursor: 0,
+            post_teleport_phase_done: false,
+        });
     }
 }
 
 impl Drop for TransferSettlement<'_, '_> {
     fn drop(&mut self) {
         if self.tx.is_some() {
+            self.staged_outbox.clear();
             while let Some(undo) = self.player_undos.pop() {
                 self.transit.rollback_player_transit(undo);
             }
@@ -1554,12 +1565,13 @@ fn commit_subtree(slot: usize, ctx: &mut CommitCtx<'_, '_>) -> ServerOccupant {
     dest_occupant
 }
 
-/// Applies the certified mixed-tree commit atomically in vanilla post-order across one two-level boundary.
+/// Applies the certified mixed-tree commit atomically in vanilla post-order and installs its effects directly into `ledger`.
 pub(in crate::game) fn commit(
     operand: &mut TransferCommitOperand<'_>,
     _scope: &AdmissionScope<'_>,
     admitted: AdmittedTransfer,
-) -> CommittedTransfer {
+    ledger: &mut TransferPublicationLedger,
+) {
     let AdmittedTransfer {
         from: from_pin,
         to: to_pin,
@@ -1607,47 +1619,31 @@ pub(in crate::game) fn commit(
     if count > 0 {
         commit_subtree(0, &mut ctx);
     }
-    let (effects, transit_outbox) = ctx.settlement.commit();
     let committed_nodes: Vec<CommittedNode> = ctx
         .committed
         .into_iter()
         .map(|slot| slot.expect("every admitted node commits"))
         .collect();
-
-    let from_lifetime = from_pin.lifetime();
-    let to_lifetime = to_pin.lifetime();
-    CommittedTransfer {
-        from_lifetime,
-        to_lifetime,
-        from_pin: Some(from_pin),
-        to_pin: Some(to_pin),
-        nodes: committed_nodes,
-        commit_order: ctx.commit_order,
+    ctx.settlement.commit_into(
+        ledger,
+        from_pin,
+        to_pin,
+        committed_nodes,
+        ctx.commit_order,
         excluded,
-        source_notices: effects.source_notices,
-        dest_notices: effects.dest_notices,
-        departures: effects.departures,
-        transit_outbox,
-        transit_cursor: 0,
-        transit_phase_done: false,
-        source_notice_cursor: 0,
-        dest_notice_cursor: 0,
-        notices_phase_done: false,
-        departure_cursor: 0,
-        departures_phase_done: false,
-        post_teleport_cursor: 0,
-        post_teleport_phase_done: false,
-    }
+    );
 }
 
-/// Executes admission and commit inside one callback-free scope with no intervening callbacks.
+/// Executes admission and commit inside one callback-free scope, installing committed effects directly into `ledger`.
 pub(in crate::game) fn admit_and_commit(
     operand: &mut TransferCommitOperand<'_>,
     plan: TransferPlan,
-) -> Result<CommittedTransfer, (TransferPlan, TransferRefusal)> {
+    ledger: &mut TransferPublicationLedger,
+) -> Result<(), (TransferPlan, TransferRefusal)> {
     let scope = AdmissionScope::open();
     let admitted = admit(operand, &scope, plan)?;
-    Ok(commit(operand, &scope, admitted))
+    commit(operand, &scope, admitted, ledger);
+    Ok(())
 }
 
 /// Outer turn host: stages, runs vetoes, lends a concrete callback-free commit operand, and publishes.
@@ -1782,17 +1778,13 @@ impl TransferBoundary {
         let from = plan.from.lifetime();
         let to = plan.to.lifetime();
         let result = match steps.commit_operand(from, to) {
-            Some(mut operand) => admit_and_commit(&mut operand, plan),
+            Some(mut operand) => admit_and_commit(&mut operand, plan, &mut self.publications),
             None => Err((plan, TransferRefusal::LevelRetired)),
         };
-        let committed = match result {
-            Ok(committed) => committed,
-            Err((plan, why)) => {
-                steps.release(plan, why);
-                return TransferOutcome::Refused { root, why };
-            }
-        };
-        self.publications.push(committed);
+        if let Err((plan, why)) = result {
+            steps.release(plan, why);
+            return TransferOutcome::Refused { root, why };
+        }
         self.drain_publications(steps);
         TransferOutcome::Completed { root }
     }
