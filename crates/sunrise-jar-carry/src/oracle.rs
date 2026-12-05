@@ -1,6 +1,6 @@
 //! Oracle: vanilla's own data of an older version, carried, equals 26.3's file of the same name where the
 //! carry converts it: the item stacks, item predicates and loot functions of 1.20.5's components and
-//! 1.21's enchantments ([`fragments`]) are compared, as JSON values, to 26.3's. The rest of a file is not:
+//! 1.21's enchantments, and advancement triggers' predicates ([`fragments`]) are compared, as JSON values, to 26.3's. The rest of a file is not:
 //! vanilla's data generator writes other things differently in every version. A file whose fragments differ
 //! because vanilla changed its content is listed in `vanilla-known-diff.txt` with the reason.
 use super::*;
@@ -65,7 +65,19 @@ fn dir_files(dir: &Path, base: &Path, out: &mut BTreeMap<String, Value>) {
     }
 }
 
-const FUNCTIONS: [&str; 10] = [
+const FUNCTIONS: [&str; 22] = [
+    "block_state_property",
+    "match_block",
+    "alternative",
+    "any_of",
+    "reference",
+    "value_check",
+    "int_value_check",
+    "random_chance_with_looting",
+    "random_chance_with_enchanted_bonus",
+    "looting_enchant",
+    "enchanted_count_increase",
+    "table_bonus",
     "set_nbt",
     "set_custom_data",
     "copy_nbt",
@@ -76,6 +88,31 @@ const FUNCTIONS: [&str; 10] = [
     "set_potion",
     "set_lore",
     "set_name",
+];
+
+/// The condition fields of an advancement trigger the carry converts: its loot predicates, damage and
+/// location predicates, and the recipe it names.
+const TRIGGER_FIELDS: [&str; 20] = [
+    "player",
+    "entity",
+    "parent",
+    "partner",
+    "child",
+    "zombie",
+    "villager",
+    "bystander",
+    "lightning",
+    "projectile",
+    "source",
+    "location",
+    "victims",
+    "damage",
+    "killing_blow",
+    "start_position",
+    "recipe",
+    "recipes",
+    "recipe_id",
+    "fired_from_weapon",
 ];
 
 fn name_of(v: &Value, key: &str) -> Option<String> {
@@ -100,6 +137,20 @@ fn fragments(v: &Value, out: &mut Vec<Value>) {
                 && let Some(p) = o.get("predicate")
             {
                 out.push(canon(p, false));
+            }
+            if let (Some(trigger), Some(Value::Object(c))) = (o.get("trigger"), o.get("conditions"))
+            {
+                let picked: serde_json::Map<String, Value> = c
+                    .iter()
+                    .filter(|(k, _)| TRIGGER_FIELDS.contains(&k.as_str()))
+                    .map(|(k, x)| (k.clone(), x.clone()))
+                    .collect();
+                if !picked.is_empty() {
+                    out.push(canon(
+                        &json!({"trigger": trigger, "conditions": picked}),
+                        false,
+                    ));
+                }
             }
             for (k, x) in o {
                 match (k.as_str(), x) {
@@ -137,9 +188,10 @@ fn canon(v: &Value, stack: bool) -> Value {
                 .map(|(k, x)| {
                     let x = canon(x, false);
                     match (k.as_str(), x) {
-                        ("items" | "options", Value::Array(l)) if l.len() == 1 => {
-                            (k.clone(), l.into_iter().next().unwrap())
-                        }
+                        (
+                            "items" | "options" | "blocks" | "biomes" | "structures",
+                            Value::Array(l),
+                        ) if l.len() == 1 => (k.clone(), l.into_iter().next().unwrap()),
                         (_, x) => (k.clone(), x),
                     }
                 })

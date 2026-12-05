@@ -1,5 +1,8 @@
 //! Minecraft 1.20.5: item stacks became components; a recipe result names its item as `id`.
-use crate::{Version, snbt};
+use crate::{
+    Version,
+    snbt::{self, Snbt},
+};
 use serde_json::{Map, Value, json};
 
 /// The first Minecraft version with this format.
@@ -52,12 +55,15 @@ pub fn item_stack(v: &mut Value) {
 /// a component of their own become it (`Enchantments`, `StoredEnchantments`, `Potion`,
 /// `CustomPotionColor`, `display.Name`/`Lore`/`color`, `Damage`, `Unbreakable`, `CustomModelData`,
 /// `RepairCost`, `BlockEntityTag`/`EntityTag` with an `id`), the rest is `minecraft:custom_data`.
-// shortcut: SNBT number types are lost in what stays custom_data (a `1b` reads as an int), which
-// NBT getters coerce; a custom_data read by exact tag type needs the SNBT kept as text.
+// What stays custom_data goes on as SNBT text when the NBT came as text, so its number types stay (26.3's
+// custom_data reads a compound or SNBT text).
 fn components(nbt: Value) -> Map<String, Value> {
-    let tag = match nbt {
-        Value::String(text) => snbt::parse(&text).unwrap_or(Value::String(text)),
-        other => other,
+    let (raw, tag) = match nbt {
+        Value::String(text) => match snbt::parse(&text) {
+            Some(raw) => (Some(raw.clone()), raw.to_json()),
+            None => (None, Value::String(text)),
+        },
+        other => (None, other),
     };
     let mut out = Map::new();
     let Value::Object(mut tag) = tag else {
@@ -132,9 +138,32 @@ fn components(nbt: Value) -> Map<String, Value> {
         }
     }
     if !tag.is_empty() {
-        out.insert(DATA.into(), Value::Object(tag));
+        let rest = match raw {
+            Some(raw) => Value::String(restrict(raw, &tag).to_text()),
+            None => Value::Object(tag),
+        };
+        out.insert(DATA.into(), rest);
     }
     out
+}
+
+/// `raw` with only the compound entries `keep` still holds, at every depth.
+fn restrict(raw: Snbt, keep: &Map<String, Value>) -> Snbt {
+    let Snbt::Compound(entries) = raw else {
+        return raw;
+    };
+    let kept = entries
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let held = keep.get(&k)?;
+            let v = match held {
+                Value::Object(inner) => restrict(v, inner),
+                _ => v,
+            };
+            Some((k, v))
+        })
+        .collect();
+    Snbt::Compound(kept)
 }
 
 const DATA: &str = "minecraft:custom_data";
@@ -302,7 +331,7 @@ mod tests {
             "minecraft:custom_model_data": {"floats": [7.0]},
             "minecraft:custom_name": {"text": "Blade"}, "minecraft:lore": ["a"], "minecraft:dyed_color": 255,
             "minecraft:potion_contents": {"potion": "minecraft:healing"},
-            "minecraft:custom_data": {"x": {"y": 1}}}})
+            "minecraft:custom_data": "{x:{y:1}}"}})
         );
         // An object `nbt`, plain results, current ones.
         let mut o = json!({"result": {"item": "m:a", "nbt": {"StoredEnchantments": [{"id": "m:e", "lvl": 2}], "k": "v",

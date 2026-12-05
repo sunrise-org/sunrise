@@ -6,6 +6,9 @@
 //! folder beside the jar, rebuilt when [`CARRY_VERSION`] changes.
 mod conditions;
 mod snbt;
+pub mod v1_20;
+pub mod v1_20_2;
+pub mod v1_20_3;
 pub mod v1_20_5;
 pub mod v1_21;
 pub mod v1_21_2;
@@ -26,7 +29,7 @@ use std::{
 };
 
 /// Bumped with every change to what [`carry_jar`] writes, so cached folders are built again.
-pub const CARRY_VERSION: u32 = 2;
+pub const CARRY_VERSION: u32 = 3;
 
 /// The Minecraft version the game is: a jar made for it or later is loaded as it is.
 pub const CURRENT: Version = Version::new(26, 3, 0);
@@ -122,11 +125,13 @@ fn pretty(v: &Value) -> Vec<u8> {
 }
 
 /// One file of `from`'s jar as 26.3 reads it: its bytes (`None` when unchanged), or why it stays out.
+/// What it leaves unconverted is added to `notes`.
 fn convert(
     from: Version,
     name: &str,
     bytes: &[u8],
     loaded: &dyn Fn(&str) -> bool,
+    notes: &mut Vec<String>,
 ) -> Result<Option<Vec<u8>>, String> {
     if !name.ends_with(".json") {
         return Ok(None);
@@ -141,24 +146,52 @@ fn convert(
         if conditions::present(&v) && !conditions::settle(&mut v, loaded) {
             return Err("its loader conditions fail or are not known".into());
         }
+        if from < v1_21::VERSION {
+            v1_21::convention_tags(&mut v, notes);
+        }
+        if from < v1_20_3::VERSION {
+            v1_20_3::renamed_ids(&mut v);
+        }
         if rest.starts_with("recipe/") {
             recipe(from, &mut v)?;
         }
+        let advancement = rest.starts_with("advancement/");
+        let loot = rest.starts_with("loot_table/");
+        let modifier = rest.starts_with("item_modifier/");
+        let predicate = rest.starts_with("predicate/");
+        if advancement && from < v1_20_2::VERSION {
+            v1_20_2::upgrade_advancement(&mut v);
+        }
         if from < v1_20_5::VERSION {
-            if rest.starts_with("advancement/") {
+            if advancement {
                 v1_20_5::upgrade_advancement(&mut v);
-            } else if rest.starts_with("loot_table/") {
+            } else if loot || modifier || predicate {
                 v1_20_5::upgrade_loot(&mut v);
             }
         }
-        if from < v1_21::VERSION && rest.starts_with("loot_table/") {
-            v1_21::upgrade_loot(&mut v);
+        if from < v1_21::VERSION {
+            if loot || modifier {
+                v1_21::upgrade_loot(&mut v);
+            }
+            if advancement || loot || modifier || predicate {
+                v1_21::locations(&mut v);
+            }
+        }
+        if advancement && from < v1_21_2::VERSION {
+            v1_21_2::upgrade_advancement(&mut v);
         }
         if from < v1_21_5::VERSION {
-            if rest.starts_with("advancement/") {
+            if advancement {
                 v1_21_5::upgrade_advancement(&mut v);
-            } else if rest.starts_with("loot_table/") {
+            } else if loot {
                 v1_21_5::upgrade_loot(&mut v);
+            } else if modifier {
+                v1_21_5::upgrade_item_modifier(&mut v);
+            } else if predicate {
+                v1_21_5::upgrade_predicate(&mut v);
+            }
+            if advancement || loot || modifier || predicate {
+                v1_21_5::potion_predicates(&mut v);
             }
         }
         if from < v1_21_9::VERSION {
@@ -179,6 +212,9 @@ fn recipe(from: Version, recipe: &mut Value) -> Result<(), String> {
     if kind.is_empty() {
         return Err("it has no type".into());
     }
+    if v1_20::legacy_smithing(kind) {
+        return Err("a smithing recipe with no template has no 26.3 form".into());
+    }
     if !v1_21_2::minecraft_type(kind) {
         return Err(format!(
             "recipe type {kind:?} is not a minecraft serializer"
@@ -195,6 +231,9 @@ fn recipe(from: Version, recipe: &mut Value) -> Result<(), String> {
     }
     if from < v1_21_2::VERSION && !v1_21_2::upgrade_recipe(recipe) {
         return Err("an ingredient has no 26.3 form".into());
+    }
+    if from < v1_21_5::VERSION && !v1_21_5::smithing_trim_pattern(recipe) {
+        return Err("its template names no trim pattern".into());
     }
     Ok(())
 }
@@ -224,6 +263,11 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
         let renamed = v1_21::renamed_in_1_21(&original)
             .filter(|new| from < v1_21::VERSION && !present.contains(new.as_str()));
         let name = renamed.clone().unwrap_or(original);
+        // A 1.20 jar's Forge and Fabric convention tag files are the `c:` ones of 1.21.
+        let name = (from < v1_21::VERSION)
+            .then_some(&name)
+            .and_then(|n| v1_21::convention_path(n))
+            .unwrap_or(name);
         if !safe(&name) {
             report.left_out.insert(name, "its path is not safe".into());
             continue;
@@ -265,7 +309,8 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
                 extra.push((def, pretty(&d.json)));
             }
         }
-        match convert(from, &name, &bytes, loaded) {
+        let mut notes = Vec::new();
+        match convert(from, &name, &bytes, loaded, &mut notes) {
             Err(why) => {
                 report.left_out.insert(name, why);
                 continue;
@@ -276,7 +321,14 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
             }
             Ok(None) => report.copied += 1,
         }
-        write(&out.join(&name), &bytes)?;
+        if !notes.is_empty() {
+            report
+                .partial
+                .entry(name.clone())
+                .or_default()
+                .extend(notes);
+        }
+        write_file(&out.join(&name), &bytes)?;
         for (name, bytes) in extra {
             write(&out.join(name), &bytes)?;
         }
@@ -295,6 +347,25 @@ fn item_model(name: &str) -> Option<(&str, &str)> {
 fn has_overrides(bytes: &[u8]) -> bool {
     serde_json::from_slice::<Value>(bytes)
         .is_ok_and(|m| m["overrides"].as_array().is_some_and(|o| !o.is_empty()))
+}
+
+/// A file of the carried folder; a tag file that two of the jar's files map to (`data/forge/tags/...` and
+/// `data/c/tags/...`) holds the values of both.
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let both = fs::read(path).ok().and_then(|old| {
+        let (mut old, new): (Value, Value) = (
+            serde_json::from_slice(&old).ok()?,
+            serde_json::from_slice(bytes).ok()?,
+        );
+        let values = old.get_mut("values")?.as_array_mut()?;
+        for v in new.get("values")?.as_array()? {
+            if !values.contains(v) {
+                values.push(v.clone());
+            }
+        }
+        Some(pretty(&old))
+    });
+    write(path, both.as_deref().unwrap_or(bytes))
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {

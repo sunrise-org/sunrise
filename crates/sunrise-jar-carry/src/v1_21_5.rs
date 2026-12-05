@@ -25,7 +25,163 @@ pub fn upgrade_advancement(v: &mut Value) -> bool {
             changed = true;
         }
     }
-    changed
+    changed | upgrade_trigger_predicates(v)
+}
+
+/// The condition fields of a trigger that name a loot predicate: 1.21.1 writes each as a list of
+/// conditions, 26.3 as one condition.
+const CONTEXT_KEYS: [&str; 12] = [
+    "player",
+    "entity",
+    "parent",
+    "partner",
+    "child",
+    "zombie",
+    "villager",
+    "bystander",
+    "lightning",
+    "projectile",
+    "source",
+    "location",
+];
+
+/// One condition for a list of them: the only one, else `all_of`; each in 26.3's shape.
+fn one_condition(mut list: Vec<Value>) -> Value {
+    list.iter_mut().for_each(upgrade_condition);
+    match <[Value; 1]>::try_from(list) {
+        Ok([c]) => c,
+        Err(list) => json!({"type": "minecraft:all_of", "terms": list}),
+    }
+}
+
+/// An advancement's trigger conditions in 26.3's shape, in place: the loot predicates a trigger names
+/// are one condition ([`CONTEXT_KEYS`]; a trigger's `victims` list holds one each), and the entities in
+/// damage predicates are entity predicates in 26.3's keys. Whether anything changed.
+fn upgrade_trigger_predicates(v: &mut Value) -> bool {
+    let before = v.clone();
+    let criteria = v.get_mut("criteria").and_then(Value::as_object_mut);
+    for c in criteria.into_iter().flat_map(|o| o.values_mut()) {
+        let Some(conditions) = c.get_mut("conditions").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        for key in CONTEXT_KEYS {
+            if let Some(slot) = conditions.get_mut(key)
+                && slot.is_array()
+                && let Value::Array(list) = slot.take()
+            {
+                *slot = one_condition(list);
+            }
+        }
+        if let Some(Value::Array(victims)) = conditions.get_mut("victims") {
+            for victim in victims {
+                match victim.take() {
+                    Value::Array(list) => *victim = one_condition(list),
+                    mut single => {
+                        upgrade_condition(&mut single);
+                        *victim = single;
+                    }
+                }
+            }
+        }
+        // `killing_blow` and `damage` are damage predicates, whose `type` holds the entities.
+        for key in ["killing_blow", "damage"] {
+            if let Some(p) = conditions.get_mut(key) {
+                damage_predicate(p);
+                if let Some(t) = p.get_mut("type") {
+                    damage_predicate(t);
+                }
+            }
+        }
+    }
+    *v != before
+}
+
+/// A damage source predicate in 26.3's shape, in place: `direct_entity` and `source_entity` are entity
+/// predicates, and a damage type tag is named with its `#`.
+fn damage_predicate(p: &mut Value) {
+    for key in ["direct_entity", "source_entity"] {
+        if let Some(e) = p.get_mut(key) {
+            upgrade_entity_predicate(e);
+        }
+    }
+    for tag in p
+        .get_mut("tags")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(Value::String(id)) = tag.get_mut("id")
+            && !id.starts_with('#')
+        {
+            id.insert(0, '#');
+        }
+    }
+}
+
+/// An item modifier file (a function, or a list of them) in 26.3's shape, in place.
+pub fn upgrade_item_modifier(v: &mut Value) {
+    let functions = match v {
+        Value::Array(list) => list.iter_mut().collect::<Vec<_>>(),
+        one => vec![one],
+    };
+    for f in functions {
+        rename_kind(f, "function");
+        type_function_numbers(f);
+        upgrade_loot(f);
+    }
+}
+
+/// A predicate file (a loot condition, or a list of them) in 26.3's shape, in place.
+pub fn upgrade_predicate(v: &mut Value) {
+    match v.take() {
+        Value::Array(list) => *v = one_condition(list),
+        mut one => {
+            upgrade_condition(&mut one);
+            *v = one;
+        }
+    }
+}
+
+/// 1.21.1's `minecraft:potion_contents` item predicate, a potion or a list of them, is 26.3's
+/// `{"potions": ...}`, in place anywhere in `v`.
+pub fn potion_predicates(v: &mut Value) {
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(potion_predicates),
+        Value::Object(o) => {
+            if let Some(Value::Object(p)) = o.get_mut("predicates")
+                && let Some(potions) = p.get_mut("minecraft:potion_contents")
+                && matches!(potions, Value::String(_) | Value::Array(_))
+            {
+                *potions = json!({"potions": potions.take()});
+            }
+            o.values_mut().for_each(potion_predicates);
+        }
+        _ => {}
+    }
+}
+
+/// A `smithing_trim` recipe names its trim pattern in 26.3 (`pattern`); 1.21.4 and before took it from
+/// the template item, `<namespace>:<pattern>_armor_trim_smithing_template`, in place. `false` when the
+/// template names no pattern that way.
+pub fn smithing_trim_pattern(recipe: &mut Value) -> bool {
+    let kind = recipe["type"].as_str().unwrap_or("");
+    if kind.strip_prefix("minecraft:").unwrap_or(kind) != "smithing_trim"
+        || recipe.get("pattern").is_some()
+    {
+        return true;
+    }
+    let pattern = recipe["template"].as_str().and_then(|t| {
+        let (ns, name) = t.split_once(':').unwrap_or(("minecraft", t));
+        let pattern = name.strip_suffix("_armor_trim_smithing_template")?;
+        Some(format!("{ns}:{pattern}"))
+    });
+    match pattern {
+        Some(p) => {
+            recipe["pattern"] = json!(p);
+            true
+        }
+        None => false,
+    }
 }
 
 /// A 1.21.1 loot table in 26.3's shape, in place: `conditions` lists become
@@ -174,6 +330,40 @@ fn upgrade_condition(c: &mut Value) {
     if let Some(Value::Array(terms)) = c.get_mut("terms") {
         terms.iter_mut().for_each(upgrade_condition);
     }
+    let kind = c["type"]
+        .as_str()
+        .map(|k| k.strip_prefix("minecraft:").unwrap_or(k).to_owned());
+    match kind.as_deref() {
+        // 26.3's `match_block` matches a block predicate: `blocks` and the `state` it must be in.
+        Some("block_state_property") => {
+            if let Some(o) = c.as_object_mut() {
+                o.insert("type".into(), json!("minecraft:match_block"));
+                if let Some(b) = o.remove("block") {
+                    o.insert("blocks".into(), b);
+                }
+                if let Some(p) = o.remove("properties") {
+                    o.insert("state".into(), p);
+                }
+            }
+        }
+        Some("alternative") => c["type"] = json!("minecraft:any_of"),
+        // A reference to a predicate file is that file's id.
+        Some("reference") => {
+            if let Some(name) = c["name"].as_str().map(str::to_owned) {
+                *c = json!(name);
+                return;
+            }
+        }
+        Some("value_check") => {
+            c["type"] = json!("minecraft:int_value_check");
+            if let Some(o) = c.as_object_mut()
+                && let Some(r) = o.remove("range")
+            {
+                o.insert("test".into(), r);
+            }
+        }
+        _ => {}
+    }
     if c["type"] == "minecraft:match_tool"
         && let Some(named) = named_tool_condition(&c["predicate"])
     {
@@ -186,10 +376,8 @@ fn upgrade_condition(c: &mut Value) {
             }
         }
         Some("minecraft:damage_source_properties") => {
-            for key in ["direct_entity", "source_entity"] {
-                if let Some(p) = c["predicate"].get_mut(key) {
-                    upgrade_entity_predicate(p);
-                }
+            if let Some(p) = c.get_mut("predicate") {
+                damage_predicate(p);
             }
         }
         _ => {}
@@ -367,8 +555,17 @@ mod tests {
         assert_eq!(
             slab["pools"][0]["entries"][0]["modifier"][0],
             json!({"type": "minecraft:set_count", "count": 2.0, "add": false,
-                "condition": {"type": "minecraft:block_state_property", "block": "m:slab",
-                    "properties": {"type": "double"}}})
+                "condition": {"type": "minecraft:match_block", "blocks": "m:slab",
+                    "state": {"type": "double"}}})
+        );
+        let mut kinds = json!([{"condition": "minecraft:alternative", "terms": []},
+            {"condition": "minecraft:reference", "name": "m:p"},
+            {"condition": "minecraft:value_check", "value": 3, "range": {"min": 1}}]);
+        upgrade_predicate(&mut kinds);
+        assert_eq!(
+            kinds,
+            json!({"type": "minecraft:all_of", "terms": [{"type": "minecraft:any_of", "terms": []},
+            "m:p", {"type": "minecraft:int_value_check", "value": 3, "test": {"min": 1}}]})
         );
         let silk = json!({"condition": "minecraft:match_tool", "predicate": {"predicates": {
             "minecraft:enchantments": [{"enchantments": "minecraft:silk_touch", "levels": {"min": 1}}]}}});
@@ -485,5 +682,80 @@ mod tests {
         let mut again = chest.clone();
         upgrade_loot(&mut again);
         assert_eq!(again, chest);
+    }
+
+    #[test]
+    fn trigger_predicates_are_single_conditions() {
+        let mut a = json!({"criteria": {"c": {"trigger": "minecraft:player_killed_entity", "conditions": {
+            "player": [{"condition": "minecraft:entity_properties", "entity": "this",
+                "predicate": {"equipment": {"feet": {"items": "m:boots"}}}}],
+            "entity": [{"condition": "minecraft:inverted", "term": {"condition": "minecraft:entity_properties",
+                "entity": "this", "predicate": {"type": "m:a"}}}, {"condition": "minecraft:alternative", "terms": []}],
+            "victims": [[{"condition": "minecraft:entity_properties", "entity": "this", "predicate": {"type": "m:b"}}]],
+            "killing_blow": {"direct_entity": {"type": "m:fireball"}, "tags": []}}}}});
+        assert!(upgrade_advancement(&mut a));
+        let c = &a["criteria"]["c"]["conditions"];
+        assert_eq!(
+            c["player"],
+            json!({"type": "minecraft:entity_properties", "entity": "this",
+            "predicate": {"minecraft:equipment": {"feet": {"items": "m:boots"}}}})
+        );
+        assert_eq!(c["entity"]["type"], "minecraft:all_of");
+        assert_eq!(c["entity"]["terms"][0]["type"], "minecraft:inverted");
+        assert_eq!(
+            c["victims"][0]["predicate"],
+            json!({"minecraft:entity_type": "m:b"})
+        );
+        assert_eq!(
+            c["killing_blow"]["direct_entity"],
+            json!({"minecraft:entity_type": "m:fireball"})
+        );
+        // Already one condition: unchanged.
+        let mut now = json!({"criteria": {"c": {"trigger": "t", "conditions": {"player": {"type": "minecraft:entity_properties"}}}}});
+        let same = now.clone();
+        assert!(!upgrade_advancement(&mut now));
+        assert_eq!(now, same);
+    }
+
+    #[test]
+    fn item_modifier_and_predicate_files_convert() {
+        let mut m = json!([{"function": "minecraft:set_count", "count": {"min": 1, "max": 2},
+            "conditions": [{"condition": "minecraft:random_chance", "chance": 0.5}]}]);
+        upgrade_item_modifier(&mut m);
+        assert_eq!(m[0]["type"], "minecraft:set_count");
+        assert_eq!(m[0]["count"]["type"], "minecraft:uniform");
+        assert_eq!(m[0]["condition"]["type"], "minecraft:random_chance");
+        let mut p = json!({"condition": "minecraft:inverted", "term": {"condition": "minecraft:random_chance", "chance": 1}});
+        upgrade_predicate(&mut p);
+        assert_eq!(p["type"], "minecraft:inverted");
+        assert_eq!(p["term"]["type"], "minecraft:random_chance");
+        let mut list = json!([{"condition": "m:a"}, {"condition": "m:b"}]);
+        upgrade_predicate(&mut list);
+        assert_eq!(
+            list,
+            json!({"type": "minecraft:all_of", "terms": [{"type": "m:a"}, {"type": "m:b"}]})
+        );
+    }
+
+    #[test]
+    fn potion_predicates_and_trim_patterns() {
+        let mut t = json!({"item": {"predicates": {"minecraft:potion_contents": ["m:a"]}},
+            "other": {"predicates": {"minecraft:potion_contents": {"potions": "m:b"}}}});
+        potion_predicates(&mut t);
+        assert_eq!(
+            t["item"]["predicates"]["minecraft:potion_contents"],
+            json!({"potions": ["m:a"]})
+        );
+        assert_eq!(
+            t["other"]["predicates"]["minecraft:potion_contents"],
+            json!({"potions": "m:b"})
+        );
+        let mut r = json!({"type": "minecraft:smithing_trim", "template": "m:wild_armor_trim_smithing_template", "base": "#b", "addition": "#a"});
+        assert!(smithing_trim_pattern(&mut r));
+        assert_eq!(r["pattern"], "m:wild");
+        let mut odd = json!({"type": "minecraft:smithing_trim", "template": "m:thing"});
+        assert!(!smithing_trim_pattern(&mut odd));
+        let mut other = json!({"type": "minecraft:smelting"});
+        assert!(smithing_trim_pattern(&mut other));
     }
 }

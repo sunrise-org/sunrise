@@ -1,4 +1,6 @@
-//! Minecraft 1.21 (pack format 45): the data folders took singular names, and enchantments became data.
+//! Minecraft 1.21 (pack format 45): the data folders took singular names, enchantments became data,
+//! location predicates name `biomes` and `structures`, attribute modifiers an `id`, and the loaders
+//! shared the `c:` convention tags.
 use crate::Version;
 use serde_json::{Value, json};
 
@@ -56,6 +58,198 @@ pub fn renamed_in_1_21(name: &str) -> Option<String> {
     })
 }
 
+/// Forge's 1.20 convention tag groups (`forge:<group>/<name>`) and the group 1.21's `c:` tags (NeoForge's
+/// and Fabric's, one set) put the same items in; a group missing here (`plates`, `gears`...) has no `c:`
+/// convention tag in either loader's 1.21 list.
+const FORGE_GROUPS: [(&str, &str); 38] = [
+    ("barrels", "barrels"),
+    ("bones", "bones"),
+    ("bookshelves", "bookshelves"),
+    ("chests", "chests"),
+    ("cobblestone", "cobblestones"),
+    ("crops", "crops"),
+    ("dusts", "dusts"),
+    ("dyes", "dyes"),
+    ("eggs", "eggs"),
+    ("end_stones", "end_stones"),
+    ("ender_pearls", "ender_pearls"),
+    ("feathers", "feathers"),
+    ("fence_gates", "fence_gates"),
+    ("fences", "fences"),
+    ("gems", "gems"),
+    ("glass", "glass_blocks"),
+    ("glass_panes", "glass_panes"),
+    ("gravel", "gravels"),
+    ("gunpowder", "gunpowders"),
+    ("ingots", "ingots"),
+    ("leather", "leathers"),
+    ("mushrooms", "mushrooms"),
+    ("netherrack", "netherracks"),
+    ("nuggets", "nuggets"),
+    ("obsidian", "obsidians"),
+    ("ores", "ores"),
+    ("raw_materials", "raw_materials"),
+    ("rods", "rods"),
+    ("sand", "sands"),
+    ("sandstone", "sandstone"),
+    ("seeds", "seeds"),
+    ("shulker_boxes", "shulker_boxes"),
+    ("slimeballs", "slime_balls"),
+    ("stone", "stones"),
+    ("storage_blocks", "storage_blocks"),
+    ("string", "strings"),
+    ("stripped_logs", "stripped_logs"),
+    ("stripped_woods", "stripped_woods"),
+];
+
+/// The 1.21 name of a convention tag written for 1.20 (`forge:ingots/iron` is `c:ingots/iron`,
+/// Fabric's `c:iron_ingots` too), without its `#`; `None` for a tag that is none or has no 1.21 name.
+pub fn convention_tag(tag: &str) -> Option<String> {
+    let (ns, path) = tag.split_once(':')?;
+    match ns {
+        "forge" => {
+            let (group, rest) = path
+                .split_once('/')
+                .map_or((path, None), |(g, r)| (g, Some(r)));
+            let (_, new) = FORGE_GROUPS.iter().find(|(old, _)| *old == group)?;
+            Some(match rest {
+                Some(r) => format!("c:{new}/{r}"),
+                None => format!("c:{new}"),
+            })
+        }
+        // Fabric's 1.20 names put the material first: `iron_ingots`, `raw_iron_ores`.
+        "c" if !path.contains('/') => {
+            for (suffix, group) in [
+                ("_ingots", "ingots"),
+                ("_nuggets", "nuggets"),
+                ("_dusts", "dusts"),
+            ] {
+                if let Some(material) = path.strip_suffix(suffix).filter(|m| !m.is_empty()) {
+                    return Some(format!("c:{group}/{material}"));
+                }
+            }
+            let material = path.strip_suffix("_ores").filter(|m| !m.is_empty())?;
+            Some(match material.strip_prefix("raw_") {
+                Some(raw) => format!("c:raw_materials/{raw}"),
+                None => format!("c:ores/{material}"),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Every convention tag a data file names (`#forge:...` anywhere, a `tag` field) set to its 1.21 name, in
+/// place. A `forge:` tag with no 1.21 name stays and is added to `unmapped`.
+pub fn convention_tags(v: &mut Value, unmapped: &mut Vec<String>) {
+    let mut name = |s: &mut String, hash: bool| {
+        let tag = s.strip_prefix('#').filter(|_| hash).unwrap_or(s);
+        match convention_tag(tag) {
+            Some(new) => *s = if hash { format!("#{new}") } else { new },
+            None if tag.starts_with("forge:") => {
+                let note = format!("tag {tag} has no 1.21 `c:` convention name");
+                if !unmapped.contains(&note) {
+                    unmapped.push(note);
+                }
+            }
+            None => {}
+        }
+    };
+    fn walk(v: &mut Value, name: &mut dyn FnMut(&mut String, bool)) {
+        match v {
+            Value::String(s) if s.starts_with('#') => name(s, true),
+            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, name)),
+            Value::Object(o) => {
+                for (k, x) in o.iter_mut() {
+                    match x {
+                        Value::String(s) if k == "tag" => name(s, false),
+                        _ => walk(x, name),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(v, &mut name);
+}
+
+/// The 1.21 file of a tag file written for 1.20 (`data/forge/tags/item/ingots/iron.json` is
+/// `data/c/tags/item/ingots/iron.json`); `None` for any other file. `name` has its 1.21 folder names.
+pub fn convention_path(name: &str) -> Option<String> {
+    let rest = name.strip_prefix("data/")?;
+    let (ns, rest) = rest.split_once("/tags/")?;
+    let (kind, file) = rest.split_once('/')?;
+    let tag = convention_tag(&format!("{ns}:{}", file.strip_suffix(".json")?))?;
+    Some(format!(
+        "data/c/tags/{kind}/{}.json",
+        tag.strip_prefix("c:")?
+    ))
+}
+
+/// The location predicates of 1.21 name `biomes` and `structures` where 1.20's named one `biome` and
+/// one `structure`; in place wherever a file holds a location predicate (an entity predicate's
+/// `location`, `stepping_on` and `movement_affected_by`, a trigger's `start_position`, a
+/// `location_check` condition's `predicate`).
+pub fn locations(v: &mut Value) {
+    fn rename(p: &mut Value) {
+        let Some(o) = p.as_object_mut() else {
+            return;
+        };
+        for (old, new) in [("biome", "biomes"), ("structure", "structures")] {
+            if !o.contains_key(new)
+                && let Some(x) = o.remove(old)
+            {
+                o.insert(new.into(), x);
+            }
+        }
+        // A block's `tag` is `blocks` naming that tag.
+        for (field, set) in [("block", "blocks"), ("fluid", "fluids")] {
+            if let Some(Value::Object(b)) = o.get_mut(field)
+                && !b.contains_key(set)
+                && let Some(Value::String(t)) = b.remove("tag")
+            {
+                b.insert(set.into(), Value::String(format!("#{t}")));
+            }
+        }
+    }
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(locations),
+        Value::Object(o) => {
+            let check = o
+                .get("condition")
+                .or_else(|| o.get("type"))
+                .and_then(Value::as_str)
+                .is_some_and(|k| k.strip_prefix("minecraft:").unwrap_or(k) == "location_check");
+            for (k, x) in o.iter_mut() {
+                if matches!(
+                    k.as_str(),
+                    "location" | "stepping_on" | "movement_affected_by" | "start_position"
+                ) || (check && k == "predicate")
+                {
+                    rename(x);
+                }
+                locations(x);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// An id 1.21's attribute modifiers name by resource location, from the `name` 1.20's gave them.
+fn modifier_id(name: &str) -> String {
+    let id: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "_.-/".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if id.is_empty() { "modifier".into() } else { id }
+}
+
 /// The enchantments a 1.20 `enchant_with_levels` or `enchant_randomly` could pick, as 1.21's `options`
 /// (a registry list or `#tag`): the old `enchantments` list, else the discoverable ones; treasure
 /// enchantments only with `treasure: true`. Vanilla's own 1.21 data writes the same tags for them.
@@ -80,6 +274,44 @@ pub fn upgrade_loot(v: &mut Value) {
                     None => json!("#minecraft:in_enchanting_table"),
                 };
                 o.insert("options".into(), options);
+            }
+            // Looting is an enchantment like any other in 1.21: a count bonus and a chance bonus name it.
+            if matches!(kind, Some("looting_enchant")) {
+                o.insert(
+                    "function".into(),
+                    json!("minecraft:enchanted_count_increase"),
+                );
+                o.insert("enchantment".into(), json!("minecraft:looting"));
+            }
+            let condition = o.get("condition").and_then(Value::as_str);
+            if condition.is_some_and(|c| {
+                c.strip_prefix("minecraft:").unwrap_or(c) == "random_chance_with_looting"
+            }) {
+                let chance = o.remove("chance").and_then(|c| c.as_f64()).unwrap_or(0.0);
+                let per_level = o
+                    .remove("looting_multiplier")
+                    .and_then(|c| c.as_f64())
+                    .unwrap_or(0.0);
+                // Vanilla's data writes these as the Java floats they were.
+                let float = |f: f32| json!(format!("{f}").parse::<f64>().unwrap_or_default());
+                o.insert(
+                    "condition".into(),
+                    json!("minecraft:random_chance_with_enchanted_bonus"),
+                );
+                o.insert("unenchanted_chance".into(), json!(chance));
+                o.insert("enchanted_chance".into(), json!({"type": "minecraft:linear",
+                    "base": float(chance as f32 + per_level as f32), "per_level_above_first": per_level}));
+                o.insert("enchantment".into(), json!("minecraft:looting"));
+            }
+            if matches!(kind, Some("set_attributes"))
+                && let Some(Value::Array(modifiers)) = o.get_mut("modifiers")
+            {
+                for m in modifiers.iter_mut().filter_map(Value::as_object_mut) {
+                    if let Some(Value::String(name)) = m.remove("name") {
+                        m.insert("id".into(), json!(modifier_id(&name)));
+                        m.remove("uuid");
+                    }
+                }
             }
             o.values_mut().for_each(upgrade_loot);
         }
@@ -221,6 +453,105 @@ mod tests {
         assert_eq!(
             f[6],
             json!({"function": "minecraft:set_count", "treasure": true})
+        );
+    }
+
+    #[test]
+    fn convention_tags_take_their_1_21_names() {
+        for (old, new) in [
+            ("forge:ingots/iron", "c:ingots/iron"),
+            ("forge:ingots", "c:ingots"),
+            ("forge:slimeballs", "c:slime_balls"),
+            ("forge:glass/colorless", "c:glass_blocks/colorless"),
+            ("forge:storage_blocks/raw_iron", "c:storage_blocks/raw_iron"),
+            ("c:iron_ingots", "c:ingots/iron"),
+            ("c:raw_iron_ores", "c:raw_materials/iron"),
+            ("c:iron_ores", "c:ores/iron"),
+            ("c:gold_nuggets", "c:nuggets/gold"),
+        ] {
+            assert_eq!(convention_tag(old).as_deref(), Some(new), "{old}");
+        }
+        for same in [
+            "forge:plates/iron",
+            "c:ingots/iron",
+            "c:ores",
+            "minecraft:logs",
+            "c:_ingots",
+        ] {
+            assert_eq!(convention_tag(same), None, "{same}");
+        }
+        let mut v = json!({"key": {"i": {"tag": "forge:ingots/iron"}, "p": {"tag": "forge:plates/tin"}},
+            "values": ["#forge:ores/tin", "#forge:gears", "m:x"], "tag": "minecraft:logs"});
+        let mut unmapped = Vec::new();
+        convention_tags(&mut v, &mut unmapped);
+        assert_eq!(
+            v,
+            json!({"key": {"i": {"tag": "c:ingots/iron"}, "p": {"tag": "forge:plates/tin"}},
+            "values": ["#c:ores/tin", "#forge:gears", "m:x"], "tag": "minecraft:logs"})
+        );
+        assert_eq!(
+            unmapped,
+            [
+                "tag forge:plates/tin has no 1.21 `c:` convention name",
+                "tag forge:gears has no 1.21 `c:` convention name"
+            ]
+        );
+        assert_eq!(
+            convention_path("data/forge/tags/item/ingots/iron.json").as_deref(),
+            Some("data/c/tags/item/ingots/iron.json")
+        );
+        assert_eq!(
+            convention_path("data/c/tags/block/iron_ores.json").as_deref(),
+            Some("data/c/tags/block/ores/iron.json")
+        );
+        assert_eq!(convention_path("data/forge/tags/item/plates.json"), None);
+        assert_eq!(convention_path("data/c/tags/item/ingots/iron.json"), None);
+    }
+
+    #[test]
+    fn locations_and_attribute_modifiers() {
+        let mut v = json!({"predicate": {"location": {"biome": "m:b", "structure": "m:s"},
+            "stepping_on": {"biome": "m:c"}, "nbt": {"biome": "keep"}},
+            "c": {"condition": "minecraft:location_check", "predicate": {"biome": "m:d", "biomes": "m:e",
+                "block": {"tag": "m:logs"}, "fluid": {"tag": "m:water"}}}});
+        locations(&mut v);
+        assert_eq!(
+            v["predicate"]["location"],
+            json!({"biomes": "m:b", "structures": "m:s"})
+        );
+        assert_eq!(v["predicate"]["stepping_on"], json!({"biomes": "m:c"}));
+        assert_eq!(v["predicate"]["nbt"], json!({"biome": "keep"}));
+        assert_eq!(
+            v["c"]["predicate"],
+            json!({"biomes": "m:e", "biome": "m:d", "block": {"blocks": "#m:logs"},
+                "fluid": {"fluids": "#m:water"}})
+        );
+        let mut t = json!({"function": "minecraft:set_attributes", "modifiers": [
+            {"name": "Big Hit", "uuid": "x", "attribute": "a", "operation": "addition", "amount": 1, "slot": "mainhand"}]});
+        upgrade_loot(&mut t);
+        assert_eq!(
+            t["modifiers"][0],
+            json!({"id": "big_hit", "attribute": "a", "operation": "addition",
+            "amount": 1, "slot": "mainhand"})
+        );
+    }
+
+    #[test]
+    fn looting_is_an_enchantment() {
+        let mut t = json!({"conditions": [{"condition": "minecraft:random_chance_with_looting",
+            "chance": 0.025, "looting_multiplier": 0.01}],
+            "functions": [{"function": "minecraft:looting_enchant", "count": {"min": 0, "max": 1}}]});
+        upgrade_loot(&mut t);
+        assert_eq!(
+            t["conditions"][0],
+            json!({"condition": "minecraft:random_chance_with_enchanted_bonus",
+            "unenchanted_chance": 0.025, "enchantment": "minecraft:looting",
+            "enchanted_chance": {"type": "minecraft:linear", "base": 0.035, "per_level_above_first": 0.01}})
+        );
+        assert_eq!(
+            t["functions"][0],
+            json!({"function": "minecraft:enchanted_count_increase",
+            "enchantment": "minecraft:looting", "count": {"min": 0, "max": 1}})
         );
     }
 }
