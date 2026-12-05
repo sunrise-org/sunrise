@@ -3,7 +3,7 @@
 mod tests {
     use crate::save::handoff::{
         DecidedEffects, ForwardRefusal, HandoffTransition, ObligationRefusal, OccurrenceOwner,
-        ReceiptRefusal, SubmitRefusal,
+        ReceiptRefusal, ReplayError, SubmitRefusal,
     };
     use crate::save::ownership::{
         AssignmentToken, CommitId, DecideRefusal, Decision, FenceRefusal, FileFenceState,
@@ -531,25 +531,15 @@ mod tests {
             FileFenceState::Uncertain { commit: id }
         );
         assert!(!auth.may_cleanup(id) && auth.blocks_readers(&file(1)));
-        auth.abort_decision(prepared);
-        assert!(!auth.may_cleanup(id));
-        let replaced = auth
+        let first_entry = prepared.entry();
+        drop(prepared);
+        assert!(!auth.may_cleanup(id) && auth.blocks_readers(&file(1)));
+        let retry = auth
             .prepare_decision(id, Decision::Durable(target.clone()))
             .unwrap();
-        let rival = auth
-            .prepare_decision(id, Decision::RolledBack(target.clone()))
-            .unwrap();
-        assert_eq!(
-            auth.apply_forced_decision(replaced.forced()),
-            Err(DecideRefusal::NotPrepared)
-        );
-        assert!(!auth.may_cleanup(id));
-        auth.abort_decision(rival);
-        let forced = auth
-            .prepare_decision(id, Decision::Durable(target.clone()))
-            .unwrap()
-            .forced();
-        let effects = auth.apply_forced_decision(forced).unwrap();
+        assert_eq!(retry.entry(), first_entry);
+        assert!(!auth.may_cleanup(id) && auth.blocks_readers(&file(1)));
+        let effects = auth.apply_forced_decision(retry.forced()).unwrap();
         assert_eq!(effects.received.len(), 1);
         assert!(auth.may_cleanup(id) && !auth.blocks_readers(&file(1)));
         assert_eq!(
@@ -558,6 +548,108 @@ mod tests {
         );
         assert_eq!(auth.owner_of_occurrence(&dest), OccurrenceOwner::Durable);
         assert_eq!(auth.owner_of_occurrence(&source), OccurrenceOwner::Stale);
+    }
+
+    #[test]
+    fn a_latched_decision_survives_a_failed_force_and_replays_once() {
+        let mut auth = OwnershipAuthority::new();
+        let mut log = Vec::new();
+        let (source, handoff, assign) = open_handoff(&mut auth, file(1));
+        let (id, target) = stage(&mut auth, &file(1), receive(handoff, assign, &[0])).unwrap();
+        let dest = at(&target, &[0], uuid(7));
+        log.extend(auth.take_log());
+        let durable = Decision::Durable(target.clone());
+        let first = auth.prepare_decision(id, durable.clone()).unwrap();
+        let entry = first.entry();
+        assert!(auth.mark_uncertain(id));
+        drop(first);
+        let conflicting = auth.prepare_decision(id, Decision::RolledBack(target.clone()));
+        assert_eq!(
+            conflicting.map(|prepared| prepared.id()),
+            Err(DecideRefusal::ConflictingDecision {
+                latched: durable.clone()
+            })
+        );
+        let retry = auth.prepare_decision(id, durable.clone()).unwrap();
+        assert_eq!(retry.entry(), entry);
+        assert!(!auth.may_cleanup(id) && auth.blocks_readers(&file(1)));
+        assert_eq!(
+            auth.publications().fence_state(&file(1)),
+            FileFenceState::Uncertain { commit: id }
+        );
+        auth.apply_forced_decision(retry.forced()).unwrap();
+        assert_eq!(
+            auth.prepare_decision(id, durable.clone())
+                .map(|prepared| prepared.id()),
+            Err(DecideRefusal::AlreadyDecided)
+        );
+        log.push(entry.clone());
+        log.push(entry.clone());
+        for owner in [&auth, &replayed(&log)] {
+            assert!(owner.may_cleanup(id) && !owner.blocks_readers(&file(1)));
+            assert_eq!(
+                owner.publications().fence_state(&file(1)),
+                FileFenceState::Free
+            );
+            assert_eq!(owner.publications().decision(id), Some(&durable));
+            assert_eq!(owner.owner_of_occurrence(&dest), OccurrenceOwner::Durable);
+            assert_eq!(owner.owner_of_occurrence(&source), OccurrenceOwner::Stale);
+        }
+        let mut conflicted = replayed(&log);
+        let rival = LogEntry::Decided {
+            id,
+            outcome: Decision::RolledBack(target),
+        };
+        assert_eq!(
+            conflicted.replay(&rival),
+            Err(ReplayError::Decide(DecideRefusal::ConflictingDecision {
+                latched: durable
+            }))
+        );
+    }
+
+    #[test]
+    fn a_source_rewrite_hold_survives_a_destination_retarget() {
+        let mut auth = OwnershipAuthority::new();
+        let mut log = Vec::new();
+        let (source, handoff, to_b) = open_handoff(&mut auth, file(1));
+        let (a_id, a_target) = stage(&mut auth, &file(0), hold(handoff, to_b, &[2])).unwrap();
+        let a_occ = at(&a_target, &[2], uuid(7));
+        let (to_c, _) = auth.retarget(handoff, file(2)).unwrap();
+        assert!(!auth.assignment_active(handoff, to_b));
+        let effects = settle_logged(&mut auth, &mut log, a_id, Decision::Durable(a_target));
+        assert_eq!(effects.held.len(), 1);
+        assert!(effects.ignored_holds.is_empty());
+        assert_eq!(auth.owner_of_occurrence(&a_occ), OccurrenceOwner::Durable);
+        assert_eq!(auth.owner_of_occurrence(&source), OccurrenceOwner::Stale);
+        assert_eq!(auth.trees().handoff(handoff).unwrap().source, a_occ);
+        let (c_id, c_target) = stage(&mut auth, &file(2), receive(handoff, to_c, &[0])).unwrap();
+        let c_occ = at(&c_target, &[0], uuid(7));
+        let effects = settle_logged(&mut auth, &mut log, c_id, Decision::Durable(c_target));
+        assert_eq!(effects.received.len(), 1);
+        log.extend(auth.take_log());
+        for owner in [&auth, &replayed(&log)] {
+            assert_eq!(owner.owner_of_occurrence(&a_occ), OccurrenceOwner::Stale);
+            assert_eq!(owner.owner_of_occurrence(&source), OccurrenceOwner::Stale);
+            assert_eq!(owner.owner_of_occurrence(&c_occ), OccurrenceOwner::Durable);
+        }
+    }
+
+    #[test]
+    fn a_rejected_hold_that_lands_durable_is_stale_not_unmanaged() {
+        let mut auth = OwnershipAuthority::new();
+        let mut log = Vec::new();
+        let (_, handoff, to_b) = open_handoff(&mut auth, file(1));
+        let (id, target) = stage(&mut auth, &file(1), hold(handoff, to_b, &[0])).unwrap();
+        let landed = at(&target, &[0], uuid(7));
+        auth.retarget(handoff, file(2)).unwrap();
+        let effects = settle_logged(&mut auth, &mut log, id, Decision::Durable(target));
+        assert!(effects.held.is_empty());
+        assert_eq!(effects.ignored_holds.len(), 1);
+        log.extend(auth.take_log());
+        for owner in [&auth, &replayed(&log)] {
+            assert_eq!(owner.owner_of_occurrence(&landed), OccurrenceOwner::Stale);
+        }
     }
 
     #[test]

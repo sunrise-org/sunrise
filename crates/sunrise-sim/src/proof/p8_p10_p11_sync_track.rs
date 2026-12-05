@@ -39,6 +39,7 @@ mod tests {
     use sunrise_core::LevelKey;
     use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_protocol::entity_data::{Particle, ParticleData, Particles, Value};
+    use sunrise_protocol::item::Stack;
     use sunrise_protocol::packets::play::{
         AddEntity, AttributeSnapshot, Clientbound, SetEntityMotion,
     };
@@ -186,6 +187,14 @@ mod tests {
         view.mutate_held(ItemEntityC::DATA_ITEM, |stack| stack.shrink(count));
     }
 
+    fn grow_in(edit: &mut Edit<'_, Occ>, key: EntityKey, count: i32) {
+        let mut synced = edit
+            .synced(ServerOccupant::Entity(key))
+            .expect("live entity");
+        let mut view = synced.view::<ItemEntityC>().expect("item class");
+        view.mutate_held(ItemEntityC::DATA_ITEM, |stack| stack.grow(count));
+    }
+
     fn assign_particles(store: &mut Store, key: EntityKey, list: SlotParticles) -> Changed {
         let mut edit = store.edit();
         let mut synced = edit
@@ -307,7 +316,7 @@ mod tests {
             &store.journal().inverse()[0],
             Inverse::Synced {
                 slot: 8,
-                was: SyncedSnapshotValue::Identified { .. },
+                was: SyncedSnapshotValue::IdentifiedItem { .. },
                 was_dirty: false,
                 ..
             }
@@ -336,6 +345,83 @@ mod tests {
         assert!(store.journal().is_empty());
         assert_eq!(store.barrier().journals(), 0);
         assert!(store.level_at_rest().is_some());
+    }
+
+    #[test]
+    fn aborting_a_mutation_or_replacement_of_a_zero_count_stack_preserves_its_backing_item() {
+        let mut store = store();
+        let mut raw = Stack::new(42, 2);
+        raw.removed.push(7);
+        let key = spawn_item_holding(&mut store, 1, SlotItemStack::from_stack(Some(raw)));
+        let identity = item_of(&store, key).identity();
+        shrink_in(&mut store.edit(), key, 2);
+        assert_eq!(item_of(&store, key).value().count(), 0);
+        assert!(item_of(&store, key).value().is_empty());
+        assert!(item_of(&store, key).value().stack().is_none());
+
+        store.begin_scope();
+        grow_in(&mut store.edit(), key, 4);
+        assert_eq!(item_of(&store, key).value().count(), 4);
+        assert!(matches!(
+            &store.journal().inverse()[0],
+            Inverse::Synced {
+                slot: 8,
+                was: SyncedSnapshotValue::IdentifiedItem {
+                    identity: captured,
+                    ..
+                },
+                was_dirty: false,
+                ..
+            } if *captured == identity
+        ));
+        assert!(store.edit().abort_scope());
+        assert_eq!(item_of(&store, key).value().count(), 0);
+        assert_eq!(item_of(&store, key).identity(), identity);
+        assert!(!slot_dirty(&store, key, 8));
+
+        grow_in(&mut store.edit(), key, 3);
+        let restored = item_of(&store, key)
+            .value()
+            .stack()
+            .expect("backing stack survives mutate_held abort");
+        assert_eq!((restored.item, restored.count), (42, 3));
+        assert_eq!(restored.removed, [7]);
+
+        shrink_in(&mut store.edit(), key, 3);
+        assert_eq!(item_of(&store, key).value().count(), 0);
+        store.begin_scope();
+        assert_eq!(
+            assign_item(
+                &mut store,
+                key,
+                IdentityAssign::Distinct(SlotItemStack::new(99, 1)),
+            ),
+            Changed::Changed
+        );
+        assert!(matches!(
+            &store.journal().inverse()[0],
+            Inverse::Synced {
+                slot: 8,
+                was: SyncedSnapshotValue::IdentifiedItem {
+                    identity: captured,
+                    ..
+                },
+                was_dirty: false,
+                ..
+            } if *captured == identity
+        ));
+        assert!(store.edit().abort_scope());
+        assert_eq!(item_of(&store, key).value().count(), 0);
+        assert_eq!(item_of(&store, key).identity(), identity);
+        assert!(!slot_dirty(&store, key, 8));
+
+        grow_in(&mut store.edit(), key, 3);
+        let restored = item_of(&store, key)
+            .value()
+            .stack()
+            .expect("backing stack survives assign abort");
+        assert_eq!((restored.item, restored.count), (42, 3));
+        assert_eq!(restored.removed, [7]);
     }
 
     #[test]
@@ -1232,66 +1318,31 @@ mod tests {
         (h ^ (h >> 16)) as usize
     }
 
-    fn array_size(expected: usize) -> usize {
-        ((expected as f64 / 0.75).ceil() as usize)
-            .max(2)
-            .next_power_of_two()
-    }
+    // Recorded JVM fastutil 8.5.18 Int2ObjectOpenHashMap.int2ObjectEntrySet().fastIterator() key sequences.
+    const FASTUTIL_DEFAULT_AT_24_BEFORE_GROW: &[u32] = &[
+        2, 6, 4, 15, 14, 12, 13, 8, 9, 11, 10, 1, 3, 24, 7, 23, 5, 16, 17, 19, 18, 22, 21, 20,
+    ];
+    const FASTUTIL_DEFAULT_AT_25_AFTER_GROW: &[u32] = &[
+        25, 4, 12, 13, 8, 9, 24, 18, 16, 17, 19, 23, 20, 22, 21, 2, 6, 15, 14, 11, 10, 1, 3, 7, 5,
+    ];
+    const FASTUTIL_DEFAULT_AFTER_MID_REMOVES: &[u32] = &[
+        25, 4, 12, 13, 8, 9, 24, 16, 17, 18, 20, 22, 21, 2, 6, 15, 14, 10, 1, 5,
+    ];
+    const FASTUTIL_DEFAULT_AFTER_REINSERTS: &[u32] = &[
+        29, 25, 4, 12, 13, 8, 9, 30, 28, 24, 26, 16, 17, 18, 20, 22, 21, 2, 27, 6, 15, 14, 10, 1, 5,
+    ];
+    const FASTUTIL_DEFAULT_AT_12_BEFORE_SHRINK: &[u32] =
+        &[29, 25, 30, 28, 24, 26, 17, 18, 20, 22, 21, 27];
+    const FASTUTIL_DEFAULT_AT_11_AFTER_SHRINK: &[u32] =
+        &[29, 25, 27, 30, 28, 24, 26, 18, 21, 22, 20];
+    const FASTUTIL_DEFAULT_AT_5_AT_FLOOR: &[u32] = &[29, 27, 30, 28, 26];
 
-    fn max_fill(n: usize) -> usize {
-        ((n as f64 * 0.75).ceil() as usize).min(n - 1)
-    }
-
-    struct Reference {
-        key: Vec<u32>,
-        size: usize,
-        max_fill: usize,
-    }
-
-    impl Reference {
-        fn new(buckets: usize) -> Self {
-            Self {
-                key: vec![0; buckets],
-                size: 0,
-                max_fill: max_fill(buckets),
-            }
-        }
-
-        fn insert(&mut self, key: u32) {
-            let mask = self.key.len() - 1;
-            let mut pos = mix(key) & mask;
-            while self.key[pos] != 0 {
-                pos = (pos + 1) & mask;
-            }
-            self.key[pos] = key;
-            let old = self.size;
-            self.size += 1;
-            if old >= self.max_fill {
-                self.rehash(array_size(self.size + 1));
-            }
-        }
-
-        fn rehash(&mut self, new_n: usize) {
-            let mut next = vec![0; new_n];
-            for i in (0..self.key.len()).rev() {
-                let key = self.key[i];
-                if key == 0 {
-                    continue;
-                }
-                let mut pos = mix(key) & (new_n - 1);
-                while next[pos] != 0 {
-                    pos = (pos + 1) & (new_n - 1);
-                }
-                next[pos] = key;
-            }
-            self.key = next;
-            self.max_fill = max_fill(new_n);
-        }
-
-        fn descending(&self) -> Vec<u32> {
-            self.key.iter().rev().copied().filter(|&k| k != 0).collect()
-        }
-    }
+    const FASTUTIL_SMALL_AT_12_BEFORE_GROW: &[u32] = &[1, 3, 2, 7, 6, 4, 5, 12, 8, 9, 11, 10];
+    const FASTUTIL_SMALL_AT_13_AFTER_GROW: &[u32] = &[2, 6, 4, 12, 13, 8, 9, 11, 10, 1, 3, 7, 5];
+    const FASTUTIL_SMALL_AFTER_MID_REMOVES: &[u32] = &[6, 4, 12, 13, 8, 11, 10, 1, 3, 7];
+    const FASTUTIL_SMALL_AFTER_REINSERTS: &[u32] = &[6, 4, 15, 14, 12, 13, 8, 11, 10, 1, 3, 7];
+    const FASTUTIL_SMALL_AT_6_BEFORE_SHRINK: &[u32] = &[15, 14, 12, 13, 11, 10];
+    const FASTUTIL_SMALL_AT_5_AFTER_SHRINK: &[u32] = &[15, 14, 12, 13, 11];
 
     fn sixteen_buckets() -> TrackerMap<u32> {
         TrackerMap::with_expected(8, 0.75)
@@ -1304,27 +1355,114 @@ mod tests {
         map
     }
 
-    fn assert_grows_like_fastutil(mut map: TrackerMap<u32>, start: usize, sizes: &[usize]) {
-        let mut reference = Reference::new(start);
-        let mut seen = vec![map.table_len()];
-        for key in 1..=49u32 {
-            map.insert(key, key * 10);
-            reference.insert(key);
-            assert_eq!(&map.raw_keys()[..map.table_len()], reference.key.as_slice());
-            assert_eq!(map.keys().collect::<Vec<_>>(), reference.descending());
-            if seen.last() != Some(&map.table_len()) {
-                seen.push(map.table_len());
-            }
-        }
-        assert_eq!(seen, sizes);
-        assert_eq!(map.get(30), Some(&300));
-        assert_eq!(map.insert(30, 1), Some(300));
-    }
-
     #[test]
     fn the_tracker_map_grows_and_iterates_like_fastutil() {
-        assert_grows_like_fastutil(TrackerMap::new(), 32, &[32, 64, 128]);
-        assert_grows_like_fastutil(sixteen_buckets(), 16, &[16, 32, 64, 128]);
+        let mut map = map_in(TrackerMap::new(), 24);
+        assert_eq!(map.table_len(), 32);
+        assert_eq!(
+            map.keys().collect::<Vec<_>>(),
+            FASTUTIL_DEFAULT_AT_24_BEFORE_GROW
+        );
+
+        assert_eq!(map.insert(25, 250), None);
+        assert_eq!(map.table_len(), 64);
+        assert_eq!(
+            map.keys().collect::<Vec<_>>(),
+            FASTUTIL_DEFAULT_AT_25_AFTER_GROW
+        );
+
+        for key in [3, 7, 11, 19, 23] {
+            assert_eq!(map.remove(key), Some(key * 10));
+        }
+        assert_eq!(map.table_len(), 64);
+        assert_eq!(
+            map.keys().collect::<Vec<_>>(),
+            FASTUTIL_DEFAULT_AFTER_MID_REMOVES
+        );
+
+        for key in 26..=30 {
+            assert_eq!(map.insert(key, key * 10), None);
+        }
+        assert_eq!(map.table_len(), 64);
+        assert_eq!(
+            map.keys().collect::<Vec<_>>(),
+            FASTUTIL_DEFAULT_AFTER_REINSERTS
+        );
+        assert_eq!(map.get(30), Some(&300));
+        assert_eq!(map.insert(30, 1), Some(300));
+        assert_eq!(map.insert(30, 300), Some(1));
+
+        for key in [1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16] {
+            assert_eq!(map.remove(key), Some(key * 10));
+        }
+        assert_eq!(map.table_len(), 64);
+        assert_eq!(
+            map.keys().collect::<Vec<_>>(),
+            FASTUTIL_DEFAULT_AT_12_BEFORE_SHRINK
+        );
+
+        assert_eq!(map.remove(17), Some(170));
+        assert_eq!(map.table_len(), 32);
+        assert_eq!(
+            map.keys().collect::<Vec<_>>(),
+            FASTUTIL_DEFAULT_AT_11_AFTER_SHRINK
+        );
+
+        for key in [18, 20, 21, 22, 24, 25] {
+            assert_eq!(map.remove(key), Some(key * 10));
+        }
+        assert_eq!(map.table_len(), 32);
+        assert_eq!(
+            map.keys().collect::<Vec<_>>(),
+            FASTUTIL_DEFAULT_AT_5_AT_FLOOR
+        );
+
+        let mut small = map_in(sixteen_buckets(), 12);
+        assert_eq!(small.table_len(), 16);
+        assert_eq!(
+            small.keys().collect::<Vec<_>>(),
+            FASTUTIL_SMALL_AT_12_BEFORE_GROW
+        );
+
+        assert_eq!(small.insert(13, 130), None);
+        assert_eq!(small.table_len(), 32);
+        assert_eq!(
+            small.keys().collect::<Vec<_>>(),
+            FASTUTIL_SMALL_AT_13_AFTER_GROW
+        );
+
+        for key in [2, 5, 9] {
+            assert_eq!(small.remove(key), Some(key * 10));
+        }
+        assert_eq!(small.table_len(), 32);
+        assert_eq!(
+            small.keys().collect::<Vec<_>>(),
+            FASTUTIL_SMALL_AFTER_MID_REMOVES
+        );
+
+        assert_eq!(small.insert(14, 140), None);
+        assert_eq!(small.insert(15, 150), None);
+        assert_eq!(small.table_len(), 32);
+        assert_eq!(
+            small.keys().collect::<Vec<_>>(),
+            FASTUTIL_SMALL_AFTER_REINSERTS
+        );
+
+        for key in [1, 3, 4, 6, 7, 8] {
+            assert_eq!(small.remove(key), Some(key * 10));
+        }
+        assert_eq!(small.table_len(), 32);
+        assert_eq!(
+            small.keys().collect::<Vec<_>>(),
+            FASTUTIL_SMALL_AT_6_BEFORE_SHRINK
+        );
+
+        assert_eq!(small.remove(10), Some(100));
+        assert_eq!(small.table_len(), 16);
+        assert_eq!(
+            small.keys().collect::<Vec<_>>(),
+            FASTUTIL_SMALL_AT_5_AFTER_SHRINK
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -276,6 +277,49 @@ ON_SYNCED_DATA_UPDATED_MAP = {
     ],
 }
 
+# Reviewed SHA-256 digests of comment- and whitespace-stripped onSyncedDataUpdated(EntityDataAccessor) bodies.
+ON_SYNCED_DATA_UPDATED_FINGERPRINTS = {
+    "net.minecraft.client.entity.ClientMannequin": "6f12b4954d0b818c8897f401f2afa9dd2293c5061c175c22d58f7799aaf55b8d",
+    "net.minecraft.client.player.LocalPlayer": "e79561414583cb8a6e58467390bc5741f2f9f392680799cfecaf5b4cc38d6993",
+    "net.minecraft.world.entity.AgeableMob": "249208304f9068a759d288fcd146640809a11477c92b683804c1447226100aa2",
+    "net.minecraft.world.entity.AreaEffectCloud": "977c5c4ce7973055ef0ab2c0bcc72ced7b83a9394f837587b83f07b4eda417b5",
+    "net.minecraft.world.entity.Display": "c5f2603a221c917256c296f307936090222b614995b353d3b539dac8cbffe22b",
+    "net.minecraft.world.entity.Display.BlockDisplay": "c5b8974d36aa82b8f260c81d115d16f3b6015d1ff3937b58f83de697fae689f5",
+    "net.minecraft.world.entity.Display.ItemDisplay": "d4474a4485e769d02d96b9e845aae2f64859a547bd2b207255bb3a91063671d1",
+    "net.minecraft.world.entity.Display.TextDisplay": "4468454325a64548cf380701316f8db54b3ef97fb985daaca9efb14efe64b9e3",
+    "net.minecraft.world.entity.Entity": "c60987053cb9d77f0b1dd7319e3afb03e467bcd7d9a39d98c09b6d20099f4979",
+    "net.minecraft.world.entity.Interaction": "10714876ddc7dd706cfc9d476c2458d55b939ac66ca48c3c189fe66fa68c5892",
+    "net.minecraft.world.entity.LivingEntity": "c706a392b81789d626d1e3f2c97d00b265ca7827d9416dc18548d01481e353c4",
+    "net.minecraft.world.entity.animal.armadillo.Armadillo": "214ebd036ac1ed05eaf1528bd90a1d140dc95df4e6b365cf7189cac77f943228",
+    "net.minecraft.world.entity.animal.camel.Camel": "77bde959f02581339c8c25c08f147a6eeca617a889a5d9f0b504a5d2ee13fdd0",
+    "net.minecraft.world.entity.animal.fish.Pufferfish": "e57e168f5c195cb9d15d00105d4b97da3b0c87a4a1444ccda21f79d60fe300db",
+    "net.minecraft.world.entity.animal.fish.Salmon": "3c5615b608048894856cc59ef8cc1eaa4f15c8dcaed9fd4d7b7089a3fbfd1997",
+    "net.minecraft.world.entity.animal.frog.Frog": "e5aa264d6486a64d95cafc80985994075e9c09b099e07852260579128b34f9aa",
+    "net.minecraft.world.entity.animal.nautilus.AbstractNautilus": "1283db7d5639fee569554d0359fbd0877112ad9052b64dee479612956a3689ae",
+    "net.minecraft.world.entity.animal.pig.Pig": "bb878db7e9131d065641bbbc661b7dd24746aa616fccd8867190ed79d881e678",
+    "net.minecraft.world.entity.animal.sniffer.Sniffer": "a90d68ab87968f325842a1bb48cb4e22ca68491882b801bdacbbf254f9b5d905",
+    "net.minecraft.world.entity.boss.enderdragon.EnderDragon": "9ec5595486871d7c8d74b271aea20f07012ddebc5425531558b38d502bd45af4",
+    "net.minecraft.world.entity.decoration.ArmorStand": "8cc5f89eca05b34a2652e625c8791ae9c51058dbfbfd6a0958cdf5ce5b0e1602",
+    "net.minecraft.world.entity.decoration.HangingEntity": "268c1db274e90ff611c0198c3da0ec7b87733c187fb39e24ca2093f1a8618ae1",
+    "net.minecraft.world.entity.decoration.ItemFrame": "f544b3ff5ee9decf7dcf3d402b0ad10d914bec744ac266cf3c160c0623186330",
+    "net.minecraft.world.entity.decoration.painting.Painting": "a48148d7061a8f88d8936818e044fa959d56bde9491111f6d5ed87b801f99ed6",
+    "net.minecraft.world.entity.monster.Enderman": "98b9053284728cc90b050e4a3e6dee2514c8ff05718bdb1befbd1b70ff397b0a",
+    "net.minecraft.world.entity.monster.Guardian": "060fae7aefd49b13c99bfce14a16c32e984d9be9358ed9878d8e43370c7544d0",
+    "net.minecraft.world.entity.monster.Phantom": "ede4c6c95b13f5391fb1f12d211876e1ec2a76641cbd36a7483c92e0e610db93",
+    "net.minecraft.world.entity.monster.Shulker": "36bcd19964974457f342ce61c2ae94d2cbcf3ef262a52b29a5d064de904c142a",
+    "net.minecraft.world.entity.monster.Strider": "bb878db7e9131d065641bbbc661b7dd24746aa616fccd8867190ed79d881e678",
+    "net.minecraft.world.entity.monster.Zoglin": "57e3eb14de9915b10927a249ac1d1cd238ed0202acc9c2b00e8b544fac96e09a",
+    "net.minecraft.world.entity.monster.breeze.Breeze": "f87deb1a41b0a54bb8656994da5655f815f1b8fdfe376fe4848e62b943da4c48",
+    "net.minecraft.world.entity.monster.cubemob.AbstractCubeMob": "411afb84e0be4bebea79a5c2f9de4d74e6d6d99838bf8b8500c4b89693f58835",
+    "net.minecraft.world.entity.monster.cubemob.SulfurCube": "bd9e39ee5c5eb8069c6c0b6b83ba59324a8157f263159bf708a4f0a263bb2c24",
+    "net.minecraft.world.entity.monster.piglin.Piglin": "57e3eb14de9915b10927a249ac1d1cd238ed0202acc9c2b00e8b544fac96e09a",
+    "net.minecraft.world.entity.monster.warden.Warden": "cea9cbe803cdf3ca4db37b550014db3a0f0f2b5a259a6c41182dcd7b8d88339d",
+    "net.minecraft.world.entity.monster.zombie.Zombie": "249208304f9068a759d288fcd146640809a11477c92b683804c1447226100aa2",
+    "net.minecraft.world.entity.projectile.FishingHook": "8173d49f5ef3f54675b28f946377e749b9ebf89a2a196122b48da7058840dd38",
+    "net.minecraft.world.entity.projectile.arrow.AbstractArrow": "ef23b31ff0be9934419dd67e337dc01e453b98f41ecc9ef32af71b81221cdb31",
+    "net.minecraft.world.entity.vehicle.minecart.MinecartCommandBlock": "07b74a0a8338524baa9f055b65ffb3635d792b083219960cee0be14a1b129669",
+}
+
 CLIENT_CLASS_ATTACH = {
     "net.minecraft.client.player.LocalPlayer": "net.minecraft.world.entity.player.Player",
     "net.minecraft.client.entity.ClientMannequin": "net.minecraft.world.entity.decoration.Mannequin",
@@ -314,57 +358,30 @@ def fail(msg):
     raise SystemExit(f"generate_entity_classes.py: ERROR: {msg}")
 
 
+CLEAN_JAVA_RE = re.compile(
+    r"//[^\n]*"
+    r"|/\*[\s\S]*?\*/"
+    r'|"""(?:\\.|(?!""")[\s\S])*?"""'
+    r'|"(?:\\.|[^"\\])*"'
+    r"|'(?:\\.|[^'\\])*'"
+)
+
+
 def clean_java(src, mask_literals=False):
-    out = []
-    i = 0
-    n = len(src)
-    while i < n:
-        ch = src[i]
-        if ch == "/" and i + 1 < n and src[i + 1] == "/":
-            i += 2
-            while i < n and src[i] != "\n":
-                i += 1
-        elif ch == "/" and i + 1 < n and src[i + 1] == "*":
-            i += 2
-            while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
-                if src[i] == "\n":
-                    out.append("\n")
-                i += 1
-            i = min(i + 2, n)
-        elif src[i : i + 3] == '"""':
-            out.append('"""' if not mask_literals else "   ")
-            i += 3
-            while i < n:
-                if src[i : i + 3] == '"""':
-                    out.append('"""' if not mask_literals else "   ")
-                    i += 3
-                    break
-                if src[i] == "\\" and i + 1 < n:
-                    out.append(src[i : i + 2] if not mask_literals else "  ")
-                    i += 2
-                else:
-                    out.append(src[i] if (not mask_literals or src[i] == "\n") else " ")
-                    i += 1
-        elif ch in ('"', "'"):
-            quote = ch
-            out.append(quote)
-            i += 1
-            while i < n:
-                c = src[i]
-                if c == "\\" and i + 1 < n:
-                    out.append(src[i : i + 2] if not mask_literals else "  ")
-                    i += 2
-                elif c == quote:
-                    out.append(quote)
-                    i += 1
-                    break
-                else:
-                    out.append(c if (not mask_literals or c == "\n") else " ")
-                    i += 1
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
+    def repl(match):
+        token = match.group(0)
+        if token.startswith("//"):
+            return ""
+        if token.startswith("/*"):
+            return "\n" * token.count("\n")
+        if not mask_literals:
+            return token
+        if token.startswith('"""'):
+            return re.sub(r"[^\n]", " ", token)
+        quote = token[0]
+        return quote + re.sub(r"[^\n]", " ", token[1:-1]) + quote
+
+    return CLEAN_JAVA_RE.sub(repl, src)
 
 
 def find_matching_brace(text, open_pos):
@@ -673,17 +690,18 @@ def parse_handle_entity_event_classes(all_cls):
     return found
 
 
-def extract_call_args(text, open_paren_end):
+def extract_call_args(text, open_paren_end, delim_text=None):
+    delim = text if delim_text is None else delim_text
     depth = 1
     args = []
     cur = []
     i = open_paren_end
     n = len(text)
     while i < n:
-        ch = text[i]
+        ch = delim[i]
         if ch in "([{":
             depth += 1
-            cur.append(ch)
+            cur.append(text[i])
         elif ch in ")]}":
             depth -= 1
             if depth == 0:
@@ -691,12 +709,12 @@ def extract_call_args(text, open_paren_end):
                 if tail:
                     args.append(tail)
                 return args, i
-            cur.append(ch)
+            cur.append(text[i])
         elif ch == "," and depth == 1:
             args.append("".join(cur).strip())
             cur = []
         else:
-            cur.append(ch)
+            cur.append(text[i])
         i += 1
     fail(f"unmatched '(' at offset {open_paren_end}")
 
@@ -705,6 +723,8 @@ def verify_forced_sets(roots):
     seen_forced = set()
     forced_calls = 0
     total_set_calls = 0
+    scanned_files = 0
+    matched_files = 0
     set_re = re.compile(
         r"(?:\bthis\s*\.\s*entityData|\bentityData|(?:\b[\w$]+\s*\.\s*)*\bgetEntityData\s*\(\s*\))\s*\.\s*set\s*\("
     )
@@ -714,11 +734,14 @@ def verify_forced_sets(roots):
     )
     for root in roots:
         for path in sorted(root.rglob("*.java")):
+            scanned_files += 1
             text = path.read_text()
-            if "entityData.set(" not in text and "getEntityData().set(" not in text:
-                continue
-            raw = clean_java(text, mask_literals=False)
             masked = clean_java(text, mask_literals=True)
+            matches = list(set_re.finditer(masked))
+            if not matches:
+                continue
+            matched_files += 1
+            raw = clean_java(text, mask_literals=False)
             pkg_m = re.search(r"package\s+([\w.]+);", raw)
             if not pkg_m:
                 continue
@@ -729,9 +752,9 @@ def verify_forced_sets(roots):
                 eb = find_matching_brace(masked, sb)
                 spans.append((sb, eb, cm.group(1)))
             spans.sort(key=lambda x: x[0])
-            for m in set_re.finditer(raw):
+            for m in matches:
                 total_set_calls += 1
-                args, _ = extract_call_args(raw, m.end())
+                args, _ = extract_call_args(raw, m.end(), delim_text=masked)
                 if len(args) not in (2, 3):
                     fail(f"unexpected entityData.set arity ({len(args)}) in {path}: {args}")
                 if len(args) == 3 and args[2] != "false":
@@ -747,7 +770,13 @@ def verify_forced_sets(roots):
     missing = FORCED_ACCESSORS - seen_forced
     if missing:
         fail(f"allowlisted forced accessor(s) not found in sources: {sorted(missing)}")
-    return {"forced_accessors": len(seen_forced), "forced_calls": forced_calls, "scanned_set_calls": total_set_calls}
+    return {
+        "forced_accessors": len(seen_forced),
+        "forced_calls": forced_calls,
+        "scanned_set_calls": total_set_calls,
+        "scanned_files": scanned_files,
+        "matched_files": matched_files,
+    }
 
 
 def parse_class_int_sets(own_body):
@@ -794,12 +823,20 @@ def extract_hook_accessors(label, fq, param, mbody, int_sets):
     return found
 
 
+def hook_body_fingerprint(mbody):
+    return hashlib.sha256(re.sub(r"\s+", "", mbody).encode("utf-8")).hexdigest()
+
+
 def verify_on_synced_data_updated(client_root, server_root):
     seen_single = set()
     verified_hooks = 0
     verified_pairs = set()
     valid_effects = set(EFFECT_VARIANTS)
     valid_latches = set(LATCH_VARIANTS)
+    if set(ON_SYNCED_DATA_UPDATED_FINGERPRINTS) != set(ON_SYNCED_DATA_UPDATED_MAP):
+        missing_fp = sorted(set(ON_SYNCED_DATA_UPDATED_MAP) - set(ON_SYNCED_DATA_UPDATED_FINGERPRINTS))
+        extra_fp = sorted(set(ON_SYNCED_DATA_UPDATED_FINGERPRINTS) - set(ON_SYNCED_DATA_UPDATED_MAP))
+        fail(f"ON_SYNCED_DATA_UPDATED_FINGERPRINTS mismatch: missing={missing_fp} extra={extra_fp}")
     for fq, entries in ON_SYNCED_DATA_UPDATED_MAP.items():
         if not entries:
             fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}] is empty")
@@ -837,6 +874,13 @@ def verify_on_synced_data_updated(client_root, server_root):
                     sb = m.end() - 1
                     eb = find_matching_brace(body, sb)
                     mbody = body[sb : eb + 1]
+                    actual_fp = hook_body_fingerprint(mbody)
+                    expected_fp = ON_SYNCED_DATA_UPDATED_FINGERPRINTS[fq]
+                    if actual_fp != expected_fp:
+                        fail(
+                            f"{label} {fq}: onSyncedDataUpdated source-body SHA-256 mismatch: "
+                            f"expected {expected_fp}, got {actual_fp}"
+                        )
                     parsed_slots = extract_hook_accessors(label, fq, param_m.group(1), mbody, int_sets)
                     mapped_slots = {entry[0] for entry in ON_SYNCED_DATA_UPDATED_MAP[fq]}
                     if parsed_slots != mapped_slots:
@@ -852,7 +896,12 @@ def verify_on_synced_data_updated(client_root, server_root):
     missing = set(ON_SYNCED_DATA_UPDATED_MAP) - seen_single
     if missing:
         fail(f"ON_SYNCED_DATA_UPDATED_MAP entries missing from 26.3 sources: {sorted(missing)}")
-    return {"hook_classes": len(seen_single), "hook_bodies_checked": verified_hooks, "mapped_accessors": len(verified_pairs)}
+    return {
+        "hook_classes": len(seen_single),
+        "hook_bodies_checked": verified_hooks,
+        "mapped_accessors": len(verified_pairs),
+        "fingerprints_checked": verified_hooks,
+    }
 
 
 def eval_default_expr(fq, slot_name, ser_name, expr):
@@ -1839,10 +1888,11 @@ def main():
         f"(slot_classes={stats['slot_classes']}) slots={stats['slots']} "
         f"max_index={stats['max_index']} forced={stats['forced_slots']} "
         f"identity={stats['identity_slots']} "
-        f"hooks={hook_stats['hook_classes']}({hook_stats['hook_bodies_checked']} bodies, "
-        f"{hook_stats['mapped_accessors']} accessors) "
+        f"hooks={hook_stats['hook_classes']}({hook_stats['hook_bodies_checked']} bodies/"
+        f"{hook_stats['fingerprints_checked']} sha256, {hook_stats['mapped_accessors']} accessors) "
         f"forced_scan={forced_stats['forced_accessors']}({forced_stats['forced_calls']} calls/"
-        f"{forced_stats['scanned_set_calls']} total set calls)"
+        f"{forced_stats['scanned_set_calls']} total set calls across "
+        f"{forced_stats['matched_files']}/{forced_stats['scanned_files']} files)"
     )
 
 

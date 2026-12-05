@@ -4,20 +4,20 @@ mod tests {
     use super::super::actors::{ActorRef, ActorResolveError, Actors, Located};
     use super::super::server_facts::ServerFacts;
     use super::super::transfer::{
-        AdmissionScope, AdmittedNode, AdmittedTransfer, NodeKind, OpenScopes, PlanNode,
-        PublishQueue, RelativePose, TransferBoundary, TransferCause, TransferCommitHost,
-        TransferIntent, TransferOutcome, TransferOuterSteps, TransferPlan, TransferRefusal,
-        TransferVetoResult, TransferredState, admit_and_commit, rebuild_tags_for_restore_from,
+        CommittedTransfer, NodeKind, OpenScopes, PlanNode, PlayerTransit, PublishQueue,
+        RelativePose, TransferBoundary, TransferCause, TransferCommitOperand, TransferIntent,
+        TransferOutcome, TransferOuterSteps, TransferPlan, TransferRefusal, TransferVetoResult,
+        admit_and_commit, rebuild_tags_for_restore_from,
     };
     use crate::teleport_transition::{Pose, Transition};
     use mod_api::__private::entity_types as vt;
     use mod_api::{EntityId, EntityTypeKey, PlayerRecord};
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
     use std::num::NonZeroU32;
     use sunrise_core::LevelKey;
     use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_core::java_hash_set::JavaHashSet;
-    use sunrise_core::nbt::{Compound, JavaString, Tag};
+    use sunrise_core::nbt::{JavaString, Tag};
     use sunrise_core::position::BlockPos;
     use sunrise_items::items::ItemStack;
     use sunrise_sim::lan::PlayerKey;
@@ -28,9 +28,10 @@ mod tests {
     use sunrise_sim::store::entity_store::{EntityStore, FamilyBody, PlayerSyncedBody};
     use sunrise_sim::store::key::EntityKey;
     use sunrise_sim::store::level_lifetime::{
-        CloseRefused, LevelInstance, LevelLifetime, LevelLives, LevelPin, LevelRegistryPin, PinMiss,
+        CloseRefused, LevelInstance, LevelLifetime, LevelLives, LevelRegistryPin, PinMiss,
     };
     use sunrise_sim::store::occupant::ServerOccupant;
+    use sunrise_sim::store::owner::{ServerDirectory, ServerTarget};
     use sunrise_sim::store::riding::{RideRefusal, RideRules, RideUndo, RidingGraph};
     use sunrise_sim::store::riding_authority::{
         ControlFacts, MoveFacts, MoveSim, MoveSimRule, Side, can_simulate_movement, move_sim,
@@ -41,8 +42,6 @@ mod tests {
     use sunrise_sim::store::synced::types::Changed;
 
     type Store = EntityStore<ServerOccupant>;
-    type Plan = TransferPlan<LevelPin, ()>;
-    type Admission = Result<AdmittedTransfer<(), Reservation>, (Plan, TransferRefusal)>;
 
     fn ent(slot: u32) -> ServerOccupant {
         ServerOccupant::Entity(EntityKey::from_parts(slot, 1))
@@ -357,28 +356,47 @@ mod tests {
     enum Event {
         Stage(ActorRef),
         Veto,
-        Admit,
-        Commit,
         Publish,
         Release(TransferRefusal),
     }
 
-    struct Reservation {
-        uuid: u128,
-    }
-
-    struct Committed {
+    struct PublishedSummary {
         from: LevelLifetime,
         to: LevelLifetime,
         included: Vec<u16>,
-        reserved: Vec<u128>,
-        relative: RelativePose,
-        saved_health: i32,
-        tags: JavaHashSet<JavaString>,
+        excluded: Vec<(u16, TransferRefusal)>,
+        dest_occupants: Vec<ServerOccupant>,
+        dest_ids: Vec<Option<EntityId>>,
+        uuids: Vec<u128>,
+        dest_poses: Vec<Pose>,
+        relative_poses: Vec<Option<RelativePose>>,
+        saved_health: Option<f32>,
+        root_tags: JavaHashSet<JavaString>,
+        from_close_during_publish: Result<LevelLifetime, CloseRefused>,
+        to_close_during_publish: Result<LevelLifetime, CloseRefused>,
+    }
+
+    enum VetoAction {
+        None,
+        MutatePostVeto {
+            health: f32,
+            add_tag: &'static str,
+            passenger_pos: Option<Vec3>,
+        },
+        Dismount(ServerOccupant),
+        ReplacePlayerBody {
+            old: PlayerBody,
+            replacement: PlayerBody,
+            vehicle: ServerOccupant,
+        },
+        SpawnDestCompetingUuid(u128),
     }
 
     struct Steps {
         lives: LevelLives,
+        directory: ServerDirectory,
+        stores: Vec<Store>,
+        next_id: u32,
         overworld: LevelLifetime,
         nether: LevelLifetime,
         scopes: OpenScopes,
@@ -387,21 +405,33 @@ mod tests {
         pin_misses: Vec<PinMiss>,
         close_probe: Option<LevelInstance>,
         close_result: Option<Result<LevelLifetime, CloseRefused>>,
-        stale: HashSet<ActorRef>,
-        root_player: bool,
-        child: Option<bool>,
         veto_root: bool,
-        veto_excludes_child: bool,
+        veto_excludes_index: Option<u16>,
         veto_raises: Option<TransferIntent>,
         publish_raises: Option<TransferIntent>,
-        veto_claims_uuid: Option<u128>,
+        veto_action: VetoAction,
         refuse_player_transit: bool,
-        vehicle: Pose,
-        pose: Pose,
-        health: i32,
-        tags: JavaHashSet<JavaString>,
-        dest: HashSet<u128>,
-        completed: Vec<Committed>,
+        player_uuids: HashMap<PlayerBody, u128>,
+        completed: Vec<PublishedSummary>,
+    }
+
+    fn store_pair_mut(
+        stores: &mut [Store],
+        from: LevelInstance,
+        to: LevelInstance,
+    ) -> Option<(&mut Store, &mut Store)> {
+        if from == to {
+            return None;
+        }
+        let from_idx = stores.iter().position(|s| s.instance() == from)?;
+        let to_idx = stores.iter().position(|s| s.instance() == to)?;
+        if from_idx < to_idx {
+            let (left, right) = stores.split_at_mut(to_idx);
+            Some((&mut left[from_idx], &mut right[0]))
+        } else {
+            let (left, right) = stores.split_at_mut(from_idx);
+            Some((&mut right[0], &mut left[to_idx]))
+        }
     }
 
     impl Steps {
@@ -409,8 +439,12 @@ mod tests {
             let mut lives = LevelLives::default();
             let overworld = lives.open(LevelKey::OVERWORLD);
             let nether = lives.open(LevelKey::NETHER);
+            let stores = vec![Store::new(overworld), Store::new(nether)];
             Self {
                 lives,
+                directory: ServerDirectory::default(),
+                stores,
+                next_id: 500,
                 overworld,
                 nether,
                 scopes: OpenScopes::default(),
@@ -419,49 +453,106 @@ mod tests {
                 pin_misses: Vec::new(),
                 close_probe: None,
                 close_result: None,
-                stale: HashSet::new(),
-                root_player: false,
-                child: None,
                 veto_root: false,
-                veto_excludes_child: false,
+                veto_excludes_index: None,
                 veto_raises: None,
                 publish_raises: None,
-                veto_claims_uuid: None,
+                veto_action: VetoAction::None,
                 refuse_player_transit: false,
-                vehicle: Pose {
-                    position: Vec3::new(10.0, 64.0, 10.0),
-                    rotation: [90.0, 0.0],
-                },
-                pose: Pose {
-                    position: Vec3::new(11.0, 65.0, 10.0),
-                    rotation: [100.0, 30.0],
-                },
-                health: 20,
-                tags: grown_a_and_p(),
-                dest: HashSet::new(),
+                player_uuids: HashMap::new(),
                 completed: Vec::new(),
             }
         }
 
-        fn run(&mut self, root: u32) -> Vec<TransferOutcome> {
-            let mut boundary = TransferBoundary::default();
-            boundary.raise(intent_to(root, self.nether));
-            boundary.drain_at_outer_boundary(self)
+        fn open_level(&mut self, key: LevelKey) -> LevelLifetime {
+            let lt = self.lives.open(key);
+            self.stores.push(Store::new(lt));
+            lt
         }
 
-        fn host(&mut self, from: LevelLifetime, to: LevelLifetime) -> Host<'_> {
-            Host {
-                lives: &self.lives,
-                from,
-                to,
-                vehicle: self.vehicle,
-                pose: self.pose,
-                health: self.health,
-                tags: &self.tags,
-                dest: &mut self.dest,
-                refuse_player_transit: self.refuse_player_transit,
-                events: &mut self.events,
-            }
+        fn store(&self, instance: LevelInstance) -> &Store {
+            self.stores
+                .iter()
+                .find(|s| s.instance() == instance)
+                .expect("level store")
+        }
+
+        fn store_mut(&mut self, instance: LevelInstance) -> &mut Store {
+            self.stores
+                .iter_mut()
+                .find(|s| s.instance() == instance)
+                .expect("level store")
+        }
+
+        fn spawn_in(
+            &mut self,
+            lt: LevelLifetime,
+            raw_id: u32,
+            kind: EntityTypeKey,
+            uuid: u128,
+            pose: Pose,
+            tags: JavaHashSet<JavaString>,
+        ) -> ServerOccupant {
+            let pin = self.lives.pin(lt).expect("open level");
+            let store_idx = self
+                .stores
+                .iter()
+                .position(|s| s.instance() == lt.instance)
+                .expect("level store");
+            let mut base = EntityBase::new(
+                EntityId::new(raw_id).unwrap(),
+                kind,
+                sunrise_sim::store::base::u128_to_uuid(uuid),
+                pose.position,
+                DEFAULT_MAX_AIR,
+            );
+            base.yaw = pose.rotation[0];
+            base.pitch = pose.rotation[1];
+            let bounds = Aabb::new(
+                pose.position,
+                pose.position.add_vector(Vec3::new(1.0, 1.0, 1.0)),
+            );
+            let mut edit = self.stores[store_idx].edit_server(&mut self.directory, pin);
+            let key = edit
+                .spawn(base, ColdBase::with_tags(tags), bounds, false)
+                .expect("server spawn");
+            edit.commit().expect("root commit");
+            ServerOccupant::Entity(key)
+        }
+
+        fn spawn_player_in(
+            &mut self,
+            lt: LevelLifetime,
+            player_body: PlayerBody,
+            uuid: u128,
+            pose: Pose,
+            tags: JavaHashSet<JavaString>,
+        ) -> ServerOccupant {
+            let state = PlayerSyncedBody::with_health_and_cold(20.0, ColdBase::with_tags(tags))
+                .with_pose(pose.position, pose.rotation[0], pose.rotation[1]);
+            self.store_mut(lt.instance)
+                .register_player_body(player_body, state);
+            self.player_uuids.insert(player_body, uuid);
+            ServerOccupant::Player(player_body)
+        }
+
+        fn seat_in(&mut self, lt: LevelLifetime, rider: ServerOccupant, vehicle: ServerOccupant) {
+            let pin = self.lives.pin(lt).expect("open level");
+            let store_idx = self
+                .stores
+                .iter()
+                .position(|s| s.instance() == lt.instance)
+                .expect("level store");
+            let mut edit = self.stores[store_idx].edit_server(&mut self.directory, pin);
+            edit.start_riding(rider, vehicle, false, &rules(Side::Server))
+                .expect("seat");
+            edit.commit().expect("root commit");
+        }
+
+        fn run(&mut self, root: ActorRef) -> Vec<TransferOutcome> {
+            let mut boundary = TransferBoundary::default();
+            boundary.raise(intent_for(root, self.nether, at()));
+            boundary.drain_at_outer_boundary(self)
         }
     }
 
@@ -469,11 +560,8 @@ mod tests {
         ActorRef::Entity(EntityId::new(raw).unwrap())
     }
 
-    fn uuid_of(actor: ActorRef) -> u128 {
-        match actor {
-            ActorRef::Entity(id) => 1000 + u128::from(id.get()),
-            ActorRef::Player(_) | ActorRef::Part { .. } => 0,
-        }
+    fn uuid_of(raw: u32) -> u128 {
+        1000 + u128::from(raw)
     }
 
     fn at() -> Transition {
@@ -485,164 +573,40 @@ mod tests {
         }
     }
 
-    fn intent_to(root: u32, to: LevelLifetime) -> TransferIntent {
+    fn intent_for(root: ActorRef, to: LevelLifetime, tr: Transition) -> TransferIntent {
         TransferIntent {
-            root: actor(root),
+            root,
             to,
-            at: at(),
+            at: tr,
             cause: TransferCause::Portal,
         }
     }
 
-    fn kind_of(is_player: bool) -> NodeKind<()> {
-        if is_player {
-            NodeKind::Player { transit: () }
-        } else {
-            NodeKind::Entity
-        }
-    }
-
-    struct Host<'h> {
-        lives: &'h LevelLives,
-        from: LevelLifetime,
-        to: LevelLifetime,
-        vehicle: Pose,
-        pose: Pose,
-        health: i32,
-        tags: &'h JavaHashSet<JavaString>,
-        dest: &'h mut HashSet<u128>,
-        refuse_player_transit: bool,
-        events: &'h mut Vec<Event>,
-    }
-
-    impl Host<'_> {
-        fn is_current(&self, pin: &LevelPin, lent: LevelLifetime) -> bool {
-            pin.lifetime() == lent && self.lives.lifetime(pin.instance()) == Some(lent)
-        }
-    }
-
-    impl TransferCommitHost for Host<'_> {
-        type Transit = ();
-        type Reservation = Reservation;
-        type Committed = Committed;
-
-        fn admit(&mut self, scope: &AdmissionScope<'_>, mut plan: Plan) -> Admission {
-            self.events.push(Event::Admit);
-            if !self.is_current(&plan.from, self.from) || !self.is_current(&plan.to, self.to) {
-                return Err((plan, TransferRefusal::LevelRetired));
-            }
-            let included: Vec<u16> = plan.included().map(|(index, _)| index).collect();
-            for index in included {
-                let node = &plan.nodes[usize::from(index)];
-                let (who, is_player) = (node.actor, matches!(node.kind, NodeKind::Player { .. }));
-                let refusal = if is_player && self.refuse_player_transit {
-                    Some(TransferRefusal::TransitRefused)
-                } else if self.dest.contains(&uuid_of(who)) {
-                    Some(TransferRefusal::UuidOccupied)
-                } else {
-                    None
-                };
-                if let Some(why) = refusal {
-                    if index == 0 {
-                        return Err((plan, why));
-                    }
-                    plan.exclude(index, why);
-                }
-            }
-            let kept: HashSet<u16> = plan.included().map(|(index, _)| index).collect();
-            let TransferPlan {
-                from,
-                to,
-                nodes,
-                excluded,
-            } = plan;
-            let health = self.health;
-            let saved = || {
-                let mut saved = Compound::new();
-                saved.insert(js("Health"), Tag::Int(health));
-                saved
-            };
-            let mut admitted = Vec::new();
-            for (index, node) in nodes.into_iter().enumerate() {
-                let plan_index = index as u16;
-                if !kept.contains(&plan_index) {
-                    continue;
-                }
-                let uuid = uuid_of(node.actor);
-                assert!(
-                    self.dest.insert(uuid),
-                    "admission checked the destination uuid is free"
-                );
-                admitted.push(AdmittedNode {
-                    plan_index,
-                    actor: node.actor,
-                    parent: node.parent,
-                    seat: node.seat,
-                    transition: node.transition,
-                    relative_pose: Some(RelativePose::capture(scope, self.vehicle, self.pose)),
-                    state: Some(TransferredState::capture(scope, saved(), self.tags)),
-                    reservation: Reservation { uuid },
-                    kind: node.kind,
-                });
-            }
-            Ok(AdmittedTransfer::new(scope, from, to, admitted, excluded))
-        }
-
-        fn commit(
-            &mut self,
-            _scope: &AdmissionScope<'_>,
-            admitted: AdmittedTransfer<(), Reservation>,
-        ) -> Committed {
-            self.events.push(Event::Commit);
-            let (from, to, nodes, _excluded) = admitted.into_parts();
-            let (from, to) = (from.lifetime(), to.lifetime());
-            let mut included = Vec::new();
-            let mut reserved = Vec::new();
-            let mut root = None;
-            for node in nodes {
-                included.push(node.plan_index);
-                reserved.push(node.reservation.uuid);
-                if root.is_none() {
-                    root = node.state.zip(node.relative_pose);
-                }
-            }
-            let (state, relative) = root.expect("a committed transfer keeps its root");
-            let (saved, tags) = state.into_parts();
-            let saved_health = match saved.get(&js("Health")) {
-                Some(Tag::Int(health)) => *health,
-                other => panic!("the captured payload keeps its health, got {other:?}"),
-            };
-            Committed {
-                from,
-                to,
-                included,
-                reserved,
-                relative,
-                saved_health,
-                tags,
-            }
-        }
+    fn intent_to(root: u32, to: LevelLifetime) -> TransferIntent {
+        intent_for(actor(root), to, at())
     }
 
     impl TransferOuterSteps for Steps {
-        type Transit = ();
-        type Reservation = Reservation;
-        type Committed = Committed;
-        type CommitHost<'h>
-            = Host<'h>
-        where
-            Self: 'h;
-
         fn open_scopes(&self) -> OpenScopes {
             self.scopes
         }
 
-        fn stage(&mut self, intent: &TransferIntent) -> Option<Plan> {
+        fn stage(&mut self, intent: &TransferIntent) -> Option<TransferPlan> {
             self.events.push(Event::Stage(intent.root));
             self.staged_to.push(intent.to);
-            if self.stale.contains(&intent.root) {
-                return None;
-            }
+            let root_occupant = match intent.root {
+                ActorRef::Entity(id) => {
+                    match self.directory.resolve_in(self.overworld.instance, id)? {
+                        ServerTarget::Entity(entry) => entry.occupant,
+                        ServerTarget::Part(_) => return None,
+                    }
+                }
+                ActorRef::Player(pb) => {
+                    self.store(self.overworld.instance).player_body(pb)?;
+                    ServerOccupant::Player(pb)
+                }
+                ActorRef::Part { .. } => return None,
+            };
             let to = match self.lives.pin(intent.to) {
                 Ok(pin) => pin,
                 Err(miss) => {
@@ -651,41 +615,126 @@ mod tests {
                 }
             };
             let from = self.lives.pin(self.overworld).ok()?;
-            let mut nodes = vec![PlanNode {
-                actor: intent.root,
-                parent: None,
-                seat: 0,
-                transition: intent.at,
-                kind: kind_of(self.root_player),
-            }];
-            if let Some(is_player) = self.child {
-                nodes.push(PlanNode {
-                    actor: actor(2),
-                    parent: Some(0),
-                    seat: 0,
-                    transition: intent.at,
-                    kind: kind_of(is_player),
-                });
-            }
-            Some(TransferPlan::new(from, to, nodes))
+            let refuse_player = self.refuse_player_transit;
+            let player_uuids = &self.player_uuids;
+            let source = self.store(self.overworld.instance);
+            TransferPlan::stage_tree(
+                from,
+                to,
+                source,
+                intent.root,
+                root_occupant,
+                intent.at,
+                |pb| {
+                    let next_guard = pb.guard.next().unwrap_or(pb.guard);
+                    Some(PlayerTransit {
+                        dest_body: PlayerBody {
+                            key: pb.key,
+                            guard: next_guard,
+                        },
+                        uuid: player_uuids.get(&pb).copied().unwrap_or(9000),
+                        can_admit: !refuse_player,
+                    })
+                },
+            )
         }
 
-        fn veto(&mut self, plan: &mut Plan, queue: &mut PublishQueue<'_>) -> TransferVetoResult {
+        fn veto(
+            &mut self,
+            plan: &mut TransferPlan,
+            queue: &mut PublishQueue<'_>,
+        ) -> TransferVetoResult {
             self.events.push(Event::Veto);
-            self.health = 7;
-            self.pose.position = Vec3::new(12.0, 65.0, 10.0);
-            self.tags.insert(js("vetoed"));
             if let Some(instance) = self.close_probe {
                 self.close_result = Some(self.lives.close(instance));
             }
-            if let Some(uuid) = self.veto_claims_uuid {
-                assert!(self.dest.insert(uuid));
+            let from_lt = plan.from.lifetime();
+            let to_lt = plan.to.lifetime();
+            let root_occ = plan.nodes[0].occupant;
+            let second_occ = plan.nodes.get(1).map(|n| n.occupant);
+            match std::mem::replace(&mut self.veto_action, VetoAction::None) {
+                VetoAction::None => {}
+                VetoAction::MutatePostVeto {
+                    health,
+                    add_tag,
+                    passenger_pos,
+                } => {
+                    let pin = self.lives.pin(from_lt).expect("open source");
+                    let idx = self
+                        .stores
+                        .iter()
+                        .position(|s| s.instance() == from_lt.instance)
+                        .expect("source store");
+                    let mut edit = self.stores[idx].edit_server(&mut self.directory, pin);
+                    if let Some(mut synced) = edit.synced(root_occ)
+                        && let Some(mut living) = synced.view::<LivingEntityC>()
+                    {
+                        living.set(LivingEntityC::DATA_HEALTH_ID, health);
+                    }
+                    if let Some(mut tags) = edit.tags(root_occ) {
+                        tags.add(js(add_tag));
+                    }
+                    if let (Some(occ), Some(pos)) = (second_occ, passenger_pos) {
+                        edit.set_position(occ, pos);
+                    }
+                    edit.commit().expect("veto edit commits");
+                }
+                VetoAction::Dismount(rider) => {
+                    let pin = self.lives.pin(from_lt).expect("open source");
+                    let idx = self
+                        .stores
+                        .iter()
+                        .position(|s| s.instance() == from_lt.instance)
+                        .expect("source store");
+                    let mut edit = self.stores[idx].edit_server(&mut self.directory, pin);
+                    assert!(edit.stop_riding(rider));
+                    edit.commit().expect("veto dismount commits");
+                }
+                VetoAction::ReplacePlayerBody {
+                    old,
+                    replacement,
+                    vehicle,
+                } => {
+                    let pin = self.lives.pin(from_lt).expect("open source");
+                    let idx = self
+                        .stores
+                        .iter()
+                        .position(|s| s.instance() == from_lt.instance)
+                        .expect("source store");
+                    let mut edit = self.stores[idx].edit_server(&mut self.directory, pin);
+                    assert!(edit.stop_riding(ServerOccupant::Player(old)));
+                    assert!(edit.unregister_player_body(old).is_some());
+                    edit.register_player_body(replacement, PlayerSyncedBody::with_health(20.0));
+                    edit.start_riding(
+                        ServerOccupant::Player(replacement),
+                        vehicle,
+                        false,
+                        &rules(Side::Server),
+                    )
+                    .expect("replacement player mounts");
+                    edit.commit().expect("veto player replace commits");
+                }
+                VetoAction::SpawnDestCompetingUuid(uuid) => {
+                    let dest_id = self.next_id;
+                    self.next_id += 1;
+                    self.spawn_in(
+                        to_lt,
+                        dest_id,
+                        vt::ZOMBIE,
+                        uuid,
+                        Pose {
+                            position: Vec3::ZERO,
+                            rotation: [0.0, 0.0],
+                        },
+                        JavaHashSet::default(),
+                    );
+                }
             }
             if let Some(next) = self.veto_raises.take() {
                 queue.raise(next);
             }
-            if self.veto_excludes_child {
-                plan.exclude(1, TransferRefusal::Vetoed);
+            if let Some(index) = self.veto_excludes_index {
+                plan.exclude(index, TransferRefusal::Vetoed);
             }
             if self.veto_root {
                 TransferVetoResult::Vetoed
@@ -694,20 +743,71 @@ mod tests {
             }
         }
 
-        fn commit_host(&mut self, from: LevelLifetime, to: LevelLifetime) -> Host<'_> {
-            self.host(from, to)
+        fn commit_operand(
+            &mut self,
+            from: LevelLifetime,
+            to: LevelLifetime,
+        ) -> Option<TransferCommitOperand<'_>> {
+            let (source, dest) = store_pair_mut(&mut self.stores, from.instance, to.instance)?;
+            Some(TransferCommitOperand::new(
+                source,
+                dest,
+                &mut self.directory,
+                &self.lives,
+                &mut self.next_id,
+            ))
         }
 
-        fn publish(&mut self, committed: Committed, queue: &mut PublishQueue<'_>) {
+        fn publish(&mut self, committed: CommittedTransfer, queue: &mut PublishQueue<'_>) {
             self.events.push(Event::Publish);
-            self.completed.push(committed);
+            let from = committed.from();
+            let to = committed.to();
+            let from_close_during_publish = self.lives.close(from.instance);
+            let to_close_during_publish = self.lives.close(to.instance);
+            let (nodes, excluded) = committed.release_pins();
+            let included = nodes.iter().map(|n| n.plan_index).collect();
+            let dest_occupants = nodes.iter().map(|n| n.dest_occupant).collect();
+            let dest_ids = nodes.iter().map(|n| n.dest_id).collect();
+            let uuids = nodes.iter().map(|n| n.uuid).collect();
+            let dest_poses = nodes.iter().map(|n| n.dest_pose).collect();
+            let relative_poses = nodes.iter().map(|n| n.relative_pose).collect();
+            let saved_health = nodes[0].state.saved().get(&js("Health")).and_then(|tag| {
+                if let Tag::Float(h) = tag {
+                    Some(f32::from_bits(*h))
+                } else {
+                    None
+                }
+            });
+            let root_tags = nodes[0].state.tags().clone();
+            self.completed.push(PublishedSummary {
+                from,
+                to,
+                included,
+                excluded,
+                dest_occupants,
+                dest_ids,
+                uuids,
+                dest_poses,
+                relative_poses,
+                saved_health,
+                root_tags,
+                from_close_during_publish,
+                to_close_during_publish,
+            });
             if let Some(next) = self.publish_raises.take() {
                 queue.raise(next);
             }
         }
 
-        fn release(&mut self, _plan: Plan, why: TransferRefusal) {
+        fn release(&mut self, _plan: TransferPlan, why: TransferRefusal) {
             self.events.push(Event::Release(why));
+        }
+    }
+
+    fn default_pose() -> Pose {
+        Pose {
+            position: Vec3::new(10.0, 64.0, 10.0),
+            rotation: [90.0, 0.0],
         }
     }
 
@@ -719,7 +819,7 @@ mod tests {
             actor_scopes: 1,
             edits: 0,
         };
-        steps.run(1);
+        steps.run(actor(1));
     }
 
     #[test]
@@ -730,12 +830,21 @@ mod tests {
             actor_scopes: 0,
             edits: 1,
         };
-        steps.run(1);
+        steps.run(actor(1));
     }
 
     #[test]
     fn an_intent_raised_in_a_turn_waits_until_finish_returns() {
         let mut steps = Steps::new();
+        let ow = steps.overworld;
+        steps.spawn_in(
+            ow,
+            1,
+            vt::ZOMBIE,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
         let mut boundary = TransferBoundary::default();
         boundary.raise(intent_to(1, steps.nether));
         assert_eq!(boundary.len(), 1);
@@ -748,50 +857,110 @@ mod tests {
         assert!(boundary.is_empty());
         assert_eq!(
             steps.events,
-            [
-                Event::Stage(actor(1)),
-                Event::Veto,
-                Event::Admit,
-                Event::Commit,
-                Event::Publish
-            ]
+            [Event::Stage(actor(1)), Event::Veto, Event::Publish]
         );
+        assert!(steps.store(steps.overworld.instance).is_empty());
+        assert_eq!(steps.store(steps.nether.instance).len(), 1);
     }
 
     #[test]
     fn admission_captures_the_post_veto_state_and_the_rebuilt_tag_order() {
         let mut steps = Steps::new();
-        assert_eq!(order(&steps.tags), ["a", "p"]);
-        steps.run(1);
+        let ow = steps.overworld;
+        let tags = grown_a_and_p();
+        assert_eq!(order(&tags), ["a", "p"]);
+        let vehicle = steps.spawn_in(ow, 1, vt::ZOMBIE, uuid_of(1), default_pose(), tags);
+        let rider = steps.spawn_in(
+            ow,
+            2,
+            vt::CHICKEN,
+            uuid_of(2),
+            Pose {
+                position: Vec3::new(11.0, 65.0, 10.0),
+                rotation: [100.0, 30.0],
+            },
+            JavaHashSet::default(),
+        );
+        steps.seat_in(ow, rider, vehicle);
+        steps.veto_action = VetoAction::MutatePostVeto {
+            health: 7.0,
+            add_tag: "vetoed",
+            passenger_pos: Some(Vec3::new(12.0, 65.0, 10.0)),
+        };
+        assert_eq!(
+            steps.run(actor(1)),
+            [TransferOutcome::Completed { root: actor(1) }]
+        );
         let done = &steps.completed[0];
         assert_eq!((done.from, done.to), (steps.overworld, steps.nether));
-        assert_eq!(done.saved_health, 7);
-        assert!(done.tags.contains(&js("vetoed")));
-        let names = order(&done.tags);
-        let at = |name: &str| names.iter().position(|n| n == name).unwrap();
-        assert!(at("p") < at("a"));
-        let placed = done.relative.place(Pose {
-            position: Vec3::new(100.0, 70.0, -5.0),
-            rotation: [180.0, 10.0],
-        });
+        assert_eq!(done.saved_health, Some(7.0));
+        assert!(done.root_tags.contains(&js("vetoed")));
+        let names = order(&done.root_tags);
+        let at_pos = |name: &str| names.iter().position(|n| n == name).unwrap();
+        assert!(at_pos("p") < at_pos("a"));
+        let placed = done.relative_poses[1]
+            .expect("passenger relative")
+            .place(Pose {
+                position: Vec3::new(100.0, 70.0, -5.0),
+                rotation: [180.0, 10.0],
+            });
         assert_eq!(
             (placed.position.x, placed.position.y, placed.position.z),
             (102.0, 71.0, -5.0)
         );
         assert_eq!(placed.rotation, [190.0, 40.0]);
+        let dest_root = done.dest_occupants[0].entity_key().unwrap();
+        let dest_tags = steps
+            .store(steps.nether.instance)
+            .cold(dest_root)
+            .unwrap()
+            .tags();
+        let dest_names = order(dest_tags);
+        let dest_at = |name: &str| dest_names.iter().position(|n| n == name).unwrap();
+        assert!(dest_at("p") < dest_at("a"));
+        assert!(dest_tags.contains(&js("vetoed")));
     }
 
     #[test]
     fn a_relative_pitch_is_clamped_on_its_own_after_the_vehicle_turns() {
         let mut steps = Steps::new();
-        steps.vehicle.rotation = [0.0, -20.0];
-        steps.pose.rotation = [0.0, 80.0];
-        steps.run(1);
-        let placed = steps.completed[0].relative.place(Pose {
-            position: Vec3::new(0.0, 0.0, 0.0),
-            rotation: [0.0, 10.0],
-        });
-        assert_eq!(placed.rotation[1], 90.0);
+        let ow = steps.overworld;
+        let vehicle = steps.spawn_in(
+            ow,
+            1,
+            vt::OAK_BOAT,
+            uuid_of(1),
+            Pose {
+                position: Vec3::new(10.0, 64.0, 10.0),
+                rotation: [0.0, -20.0],
+            },
+            JavaHashSet::default(),
+        );
+        let rider = steps.spawn_in(
+            ow,
+            2,
+            vt::ZOMBIE,
+            uuid_of(2),
+            Pose {
+                position: Vec3::new(10.0, 65.0, 10.0),
+                rotation: [0.0, 80.0],
+            },
+            JavaHashSet::default(),
+        );
+        steps.seat_in(ow, rider, vehicle);
+        let turned = Transition {
+            position: Vec3::ZERO,
+            relative: [false; 3],
+            delta: [false; 3],
+            rotation: Some([0.0, 10.0]),
+        };
+        let mut boundary = TransferBoundary::default();
+        boundary.raise(intent_for(actor(1), steps.nether, turned));
+        assert_eq!(
+            boundary.drain_at_outer_boundary(&mut steps),
+            [TransferOutcome::Completed { root: actor(1) }]
+        );
+        assert_eq!(steps.completed[0].dest_poses[1].rotation[1], 90.0);
     }
 
     #[test]
@@ -807,13 +976,25 @@ mod tests {
     #[test]
     fn a_stale_root_is_dropped_and_a_vetoed_root_is_released() {
         let mut stale = Steps::new();
-        stale.stale.insert(actor(1));
-        assert_eq!(stale.run(1), [TransferOutcome::Dropped { root: actor(1) }]);
+        assert_eq!(
+            stale.run(actor(1)),
+            [TransferOutcome::Dropped { root: actor(1) }]
+        );
         assert_eq!(stale.events, [Event::Stage(actor(1))]);
+
         let mut vetoed = Steps::new();
+        let ow = vetoed.overworld;
+        vetoed.spawn_in(
+            ow,
+            1,
+            vt::ZOMBIE,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
         vetoed.veto_root = true;
         assert_eq!(
-            vetoed.run(1),
+            vetoed.run(actor(1)),
             [TransferOutcome::Refused {
                 root: actor(1),
                 why: TransferRefusal::Vetoed
@@ -828,15 +1009,25 @@ mod tests {
             ]
         );
         assert!(vetoed.completed.is_empty());
+        assert_eq!(vetoed.store(ow.instance).len(), 1);
         assert_eq!(vetoed.lives.pins(vetoed.nether.instance), Some(0));
     }
 
     #[test]
     fn a_competing_uuid_admitted_in_the_destination_by_a_veto_refuses_the_root() {
         let mut steps = Steps::new();
-        steps.veto_claims_uuid = Some(uuid_of(actor(1)));
+        let ow = steps.overworld;
+        steps.spawn_in(
+            ow,
+            1,
+            vt::ZOMBIE,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        steps.veto_action = VetoAction::SpawnDestCompetingUuid(uuid_of(1));
         assert_eq!(
-            steps.run(1),
+            steps.run(actor(1)),
             [TransferOutcome::Refused {
                 root: actor(1),
                 why: TransferRefusal::UuidOccupied
@@ -847,65 +1038,144 @@ mod tests {
             [
                 Event::Stage(actor(1)),
                 Event::Veto,
-                Event::Admit,
                 Event::Release(TransferRefusal::UuidOccupied)
             ]
         );
-        assert_eq!(steps.dest.len(), 1);
+        assert_eq!(steps.store(ow.instance).len(), 1);
+        assert_eq!(steps.store(steps.nether.instance).len(), 1);
         assert_eq!(steps.lives.pins(steps.nether.instance), Some(0));
     }
 
     #[test]
     fn a_descendant_clash_excludes_only_that_subtree() {
         let mut steps = Steps::new();
-        steps.child = Some(false);
-        steps.veto_claims_uuid = Some(uuid_of(actor(2)));
+        let ow = steps.overworld;
+        let boat = steps.spawn_in(
+            ow,
+            1,
+            vt::OAK_BOAT,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let mob = steps.spawn_in(
+            ow,
+            2,
+            vt::ZOMBIE,
+            uuid_of(2),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        steps.seat_in(ow, mob, boat);
+        steps.veto_action = VetoAction::SpawnDestCompetingUuid(uuid_of(2));
         assert_eq!(
-            steps.run(1),
+            steps.run(actor(1)),
             [TransferOutcome::Completed { root: actor(1) }]
         );
         assert_eq!(steps.completed[0].included, [0]);
-        assert_eq!(steps.completed[0].reserved, [uuid_of(actor(1))]);
-        assert_eq!(steps.dest.len(), 2);
+        assert_eq!(
+            steps.completed[0].excluded,
+            [(1, TransferRefusal::UuidOccupied)]
+        );
+        assert_eq!(steps.completed[0].uuids, [uuid_of(1)]);
+        assert_eq!(steps.store(ow.instance).len(), 1);
+        assert_eq!(steps.store(steps.nether.instance).len(), 2);
     }
 
     #[test]
     fn a_veto_can_remove_an_earlier_checked_passenger() {
         let mut steps = Steps::new();
-        steps.child = Some(false);
-        steps.veto_excludes_child = true;
+        let ow = steps.overworld;
+        let boat = steps.spawn_in(
+            ow,
+            1,
+            vt::OAK_BOAT,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let mob = steps.spawn_in(
+            ow,
+            2,
+            vt::ZOMBIE,
+            uuid_of(2),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        steps.seat_in(ow, mob, boat);
+        steps.veto_excludes_index = Some(1);
         assert_eq!(
-            steps.run(1),
+            steps.run(actor(1)),
             [TransferOutcome::Completed { root: actor(1) }]
         );
         assert_eq!(steps.completed[0].included, [0]);
+        assert_eq!(steps.store(ow.instance).len(), 1);
+        assert_eq!(steps.store(ow.instance).riding().vehicle_of(mob), None);
     }
 
     #[test]
     fn a_refused_player_transit_excludes_a_rider_and_refuses_a_root() {
-        let mut rider = Steps::new();
-        rider.child = Some(true);
-        rider.refuse_player_transit = true;
+        let mut rider_case = Steps::new();
+        let ow = rider_case.overworld;
+        let boat = rider_case.spawn_in(
+            ow,
+            1,
+            vt::OAK_BOAT,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let pb = body(0, 1);
+        let rider =
+            rider_case.spawn_player_in(ow, pb, uuid_of(2), default_pose(), JavaHashSet::default());
+        rider_case.seat_in(ow, rider, boat);
+        rider_case.refuse_player_transit = true;
         assert_eq!(
-            rider.run(1),
+            rider_case.run(actor(1)),
             [TransferOutcome::Completed { root: actor(1) }]
         );
-        assert_eq!(rider.completed[0].included, [0]);
-        let mut root = Steps::new();
-        root.root_player = true;
-        root.refuse_player_transit = true;
+        assert_eq!(rider_case.completed[0].included, [0]);
         assert_eq!(
-            root.run(1),
+            rider_case.completed[0].excluded,
+            [(1, TransferRefusal::TransitRefused)]
+        );
+        assert!(rider_case.store(ow.instance).player_body(pb).is_some());
+
+        let mut root_case = Steps::new();
+        let ow = root_case.overworld;
+        let pb = body(0, 1);
+        root_case.spawn_player_in(ow, pb, uuid_of(1), default_pose(), JavaHashSet::default());
+        root_case.refuse_player_transit = true;
+        assert_eq!(
+            root_case.run(ActorRef::Player(pb)),
             [TransferOutcome::Refused {
-                root: actor(1),
+                root: ActorRef::Player(pb),
                 why: TransferRefusal::TransitRefused
             }]
         );
+        assert!(root_case.store(ow.instance).player_body(pb).is_some());
     }
 
     #[test]
     fn an_intent_raised_by_publication_waits_for_the_next_drain() {
         let mut steps = Steps::new();
+        let ow = steps.overworld;
+        steps.spawn_in(
+            ow,
+            1,
+            vt::ZOMBIE,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        steps.spawn_in(
+            ow,
+            3,
+            vt::ZOMBIE,
+            uuid_of(3),
+            default_pose(),
+            JavaHashSet::default(),
+        );
         steps.publish_raises = Some(intent_to(3, steps.nether));
         let mut boundary = TransferBoundary::default();
         boundary.raise(intent_to(1, steps.nether));
@@ -933,6 +1203,23 @@ mod tests {
     #[test]
     fn an_intent_raised_by_a_veto_waits_for_the_next_drain() {
         let mut steps = Steps::new();
+        let ow = steps.overworld;
+        steps.spawn_in(
+            ow,
+            1,
+            vt::ZOMBIE,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        steps.spawn_in(
+            ow,
+            2,
+            vt::ZOMBIE,
+            uuid_of(2),
+            default_pose(),
+            JavaHashSet::default(),
+        );
         steps.veto_raises = Some(intent_to(2, steps.nether));
         let mut boundary = TransferBoundary::default();
         boundary.raise(intent_to(1, steps.nether));
@@ -951,6 +1238,23 @@ mod tests {
     #[test]
     fn an_intent_queued_for_the_next_drain_runs_before_one_raised_for_this_drain() {
         let mut steps = Steps::new();
+        let ow = steps.overworld;
+        steps.spawn_in(
+            ow,
+            4,
+            vt::ZOMBIE,
+            uuid_of(4),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        steps.spawn_in(
+            ow,
+            5,
+            vt::ZOMBIE,
+            uuid_of(5),
+            default_pose(),
+            JavaHashSet::default(),
+        );
         let mut boundary = TransferBoundary::default();
         boundary.raise_for_next_drain(intent_to(5, steps.nether));
         boundary.raise(intent_to(4, steps.nether));
@@ -970,7 +1274,16 @@ mod tests {
     #[test]
     fn a_pending_intent_is_replaced_by_a_later_one_for_the_same_root() {
         let mut steps = Steps::new();
-        let end = steps.lives.open(LevelKey::END);
+        let ow = steps.overworld;
+        steps.spawn_in(
+            ow,
+            4,
+            vt::ZOMBIE,
+            uuid_of(4),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let end = steps.open_level(LevelKey::END);
         let mut boundary = TransferBoundary::default();
         boundary.raise(intent_to(4, steps.nether));
         boundary.raise(intent_to(4, end));
@@ -983,31 +1296,58 @@ mod tests {
     }
 
     #[test]
-    fn the_staged_pins_hold_both_levels_open_until_the_transfer_is_committed() {
+    fn the_staged_pins_hold_both_levels_open_through_publish_until_released() {
         let mut steps = Steps::new();
+        let ow = steps.overworld;
         let nether = steps.nether;
+        steps.spawn_in(
+            ow,
+            1,
+            vt::ZOMBIE,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
         steps.close_probe = Some(nether.instance);
         assert_eq!(
-            steps.run(1),
+            steps.run(actor(1)),
             [TransferOutcome::Completed { root: actor(1) }]
         );
         assert_eq!(
             steps.close_result,
             Some(Err(CloseRefused::Busy { pins: 1 }))
         );
+        assert_eq!(
+            steps.completed[0].from_close_during_publish,
+            Err(CloseRefused::Busy { pins: 1 })
+        );
+        assert_eq!(
+            steps.completed[0].to_close_during_publish,
+            Err(CloseRefused::Busy { pins: 1 })
+        );
         assert_eq!(steps.lives.pins(nether.instance), Some(0));
-        assert_eq!(steps.lives.pins(steps.overworld.instance), Some(0));
+        assert_eq!(steps.lives.pins(ow.instance), Some(0));
         assert_eq!(steps.lives.close(nether.instance), Ok(nether));
     }
 
     #[test]
     fn a_reopened_level_of_the_same_name_never_receives_a_transfer_queued_for_the_closed_one() {
         let mut steps = Steps::new();
+        let ow = steps.overworld;
         let closed = steps.nether;
+        steps.spawn_in(
+            ow,
+            1,
+            vt::ZOMBIE,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
         let mut boundary = TransferBoundary::default();
         boundary.raise(intent_to(1, closed));
         assert_eq!(steps.lives.close(closed.instance), Ok(closed));
-        let reopened = steps.lives.open(LevelKey::NETHER);
+        steps.directory.retire_level(closed.instance);
+        let reopened = steps.open_level(LevelKey::NETHER);
         assert_eq!(reopened.key, closed.key);
         assert_ne!(reopened.instance, closed.instance);
         assert!(matches!(steps.lives.pin(closed), Err(PinMiss::Retired)));
@@ -1037,31 +1377,51 @@ mod tests {
     }
 
     #[test]
-    fn the_commit_host_refuses_a_plan_pinned_to_another_instance_of_the_lent_level() {
+    fn the_commit_operand_refuses_a_plan_pinned_to_another_instance_of_the_lent_level() {
         let mut steps = Steps::new();
         let (overworld, nether) = (steps.overworld, steps.nether);
-        let second_nether = steps.lives.open(LevelKey::NETHER);
+        let occ_root = steps.spawn_in(
+            overworld,
+            1,
+            vt::ZOMBIE,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let second_nether = steps.open_level(LevelKey::NETHER);
         let plan = TransferPlan::new(
             steps.lives.pin(overworld).unwrap(),
             steps.lives.pin(nether).unwrap(),
             vec![PlanNode {
                 actor: actor(1),
+                occupant: occ_root,
                 parent: None,
-                seat: 0,
+                expected_seat: None,
                 transition: at(),
                 kind: NodeKind::Entity,
             }],
         );
         let refused = {
-            let mut host = steps.host(overworld, second_nether);
-            admit_and_commit(&mut host, plan)
+            let (src, dst) = store_pair_mut(
+                &mut steps.stores,
+                overworld.instance,
+                second_nether.instance,
+            )
+            .unwrap();
+            let mut operand = TransferCommitOperand::new(
+                src,
+                dst,
+                &mut steps.directory,
+                &steps.lives,
+                &mut steps.next_id,
+            );
+            admit_and_commit(&mut operand, plan)
         };
         let Err((plan, why)) = refused else {
-            panic!("a host lent another nether instance must refuse the plan");
+            panic!("an operand lent another nether instance must refuse the plan");
         };
         assert_eq!(why, TransferRefusal::LevelRetired);
-        assert_eq!(steps.events, [Event::Admit]);
-        assert!(steps.dest.is_empty());
+        assert!(steps.store(second_nether.instance).is_empty());
         assert_eq!(steps.lives.pins(nether.instance), Some(1));
         drop(plan);
         assert_eq!(steps.lives.pins(nether.instance), Some(0));
@@ -1070,17 +1430,21 @@ mod tests {
 
     #[test]
     fn an_excluded_node_takes_its_subtree_and_keeps_its_first_reason() {
-        let at = at();
-        let node = |raw: u32, parent: Option<u16>| PlanNode::<()> {
+        let mut lives = LevelLives::default();
+        let ow = lives.open(LevelKey::OVERWORLD);
+        let nether = lives.open(LevelKey::NETHER);
+        let tr = at();
+        let node = |raw: u32, parent: Option<u16>| PlanNode {
             actor: actor(raw),
+            occupant: ent(raw),
             parent,
-            seat: 0,
-            transition: at,
+            expected_seat: parent.map(|p| (ent(u32::from(p) + 1), 0)),
+            transition: tr,
             kind: NodeKind::Entity,
         };
         let mut plan = TransferPlan::new(
-            (),
-            (),
+            lives.pin(ow).unwrap(),
+            lives.pin(nether).unwrap(),
             vec![node(1, None), node(2, Some(0)), node(3, Some(1))],
         );
         plan.exclude(1, TransferRefusal::Vetoed);
@@ -1095,6 +1459,255 @@ mod tests {
         plan.exclude(0, TransferRefusal::StaleRoot);
         assert_eq!(plan.root_refusal(), Some(TransferRefusal::StaleRoot));
         assert_eq!(plan.included().count(), 0);
+    }
+
+    #[test]
+    fn a_mixed_tree_transfers_boat_player_zombie_and_chicken_with_fresh_tags_and_held_pins() {
+        let mut steps = Steps::new();
+        let ow = steps.overworld;
+        let nether = steps.nether;
+        let boat = steps.spawn_in(
+            ow,
+            1,
+            vt::OAK_BOAT,
+            uuid_of(1),
+            default_pose(),
+            grown_a_and_p(),
+        );
+        let zombie = steps.spawn_in(
+            ow,
+            2,
+            vt::ZOMBIE,
+            uuid_of(2),
+            default_pose(),
+            grown_a_and_p(),
+        );
+        let chicken = steps.spawn_in(
+            ow,
+            3,
+            vt::CHICKEN,
+            uuid_of(3),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let old_pb = body(0, 1);
+        let rider_player =
+            steps.spawn_player_in(ow, old_pb, uuid_of(4), default_pose(), grown_a_and_p());
+        steps.seat_in(ow, zombie, boat);
+        steps.seat_in(ow, rider_player, boat);
+        steps.seat_in(ow, chicken, zombie);
+        assert_eq!(
+            steps.store(ow.instance).riding().passengers_of(boat),
+            [rider_player, zombie]
+        );
+        assert_eq!(
+            steps.store(ow.instance).riding().passengers_of(zombie),
+            [chicken]
+        );
+
+        assert_eq!(
+            steps.run(actor(1)),
+            [TransferOutcome::Completed { root: actor(1) }]
+        );
+        let done = &steps.completed[0];
+        assert_eq!(done.included, [0, 1, 2, 3]);
+        assert!(done.excluded.is_empty());
+        assert_eq!(
+            done.from_close_during_publish,
+            Err(CloseRefused::Busy { pins: 1 })
+        );
+        assert_eq!(
+            done.to_close_during_publish,
+            Err(CloseRefused::Busy { pins: 1 })
+        );
+        assert_eq!(steps.lives.pins(ow.instance), Some(0));
+        assert_eq!(steps.lives.pins(nether.instance), Some(0));
+
+        assert!(steps.store(ow.instance).is_empty());
+        assert!(steps.store(ow.instance).player_body(old_pb).is_none());
+        for old_id in [1, 2, 3] {
+            assert!(
+                steps
+                    .directory
+                    .resolve_in(ow.instance, EntityId::new(old_id).unwrap())
+                    .is_none()
+            );
+        }
+
+        let [dest_boat, dest_player, dest_zombie, dest_chicken] = [
+            done.dest_occupants[0],
+            done.dest_occupants[1],
+            done.dest_occupants[2],
+            done.dest_occupants[3],
+        ];
+        let dest = steps.store(nether.instance);
+        assert_eq!(dest.len(), 3);
+        assert_eq!(
+            dest.riding().passengers_of(dest_boat),
+            [dest_player, dest_zombie]
+        );
+        assert_eq!(dest.riding().passengers_of(dest_zombie), [dest_chicken]);
+        assert_eq!(dest.riding().root_of(dest_chicken), dest_boat);
+        for &(occ_ent, raw_uuid) in &[
+            (dest_boat, uuid_of(1)),
+            (dest_zombie, uuid_of(2)),
+            (dest_chicken, uuid_of(3)),
+        ] {
+            assert_eq!(
+                steps.directory.by_uuid(nether.instance, raw_uuid),
+                Some(occ_ent)
+            );
+        }
+        for &opt_id in &[done.dest_ids[0], done.dest_ids[2], done.dest_ids[3]] {
+            assert!(
+                steps
+                    .directory
+                    .resolve_in(nether.instance, opt_id.unwrap())
+                    .is_some()
+            );
+        }
+        assert_eq!(
+            order(dest.cold(dest_boat.entity_key().unwrap()).unwrap().tags()),
+            ["p", "a"]
+        );
+        assert_eq!(
+            order(dest.cold(dest_zombie.entity_key().unwrap()).unwrap().tags()),
+            ["p", "a"]
+        );
+        assert_eq!(
+            order(
+                dest.player_body(dest_player.player().unwrap())
+                    .unwrap()
+                    .cold()
+                    .tags()
+            ),
+            ["p", "a"]
+        );
+    }
+
+    #[test]
+    fn a_veto_mutating_source_riding_graph_or_replacing_player_body_is_caught_by_admission() {
+        let mut dismount_case = Steps::new();
+        let ow = dismount_case.overworld;
+        let nether = dismount_case.nether;
+        let boat = dismount_case.spawn_in(
+            ow,
+            1,
+            vt::OAK_BOAT,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let zombie = dismount_case.spawn_in(
+            ow,
+            2,
+            vt::ZOMBIE,
+            uuid_of(2),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let chicken = dismount_case.spawn_in(
+            ow,
+            3,
+            vt::CHICKEN,
+            uuid_of(3),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let pb = body(0, 1);
+        let rider_player = dismount_case.spawn_player_in(
+            ow,
+            pb,
+            uuid_of(4),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        dismount_case.seat_in(ow, zombie, boat);
+        dismount_case.seat_in(ow, rider_player, boat);
+        dismount_case.seat_in(ow, chicken, zombie);
+        dismount_case.veto_action = VetoAction::Dismount(zombie);
+        assert_eq!(
+            dismount_case.run(actor(1)),
+            [TransferOutcome::Completed { root: actor(1) }]
+        );
+        let done = &dismount_case.completed[0];
+        assert_eq!(done.included, [0, 1]);
+        assert_eq!(done.excluded, [(2, TransferRefusal::Canceled)]);
+        let dest = dismount_case.store(nether.instance);
+        assert_eq!(
+            dest.riding().passengers_of(done.dest_occupants[0]),
+            [done.dest_occupants[1]]
+        );
+        let src = dismount_case.store(ow.instance);
+        assert_eq!(src.len(), 2);
+        assert_eq!(src.riding().passengers_of(zombie), [chicken]);
+
+        let mut replace_case = Steps::new();
+        let ow = replace_case.overworld;
+        let nether = replace_case.nether;
+        let boat = replace_case.spawn_in(
+            ow,
+            1,
+            vt::OAK_BOAT,
+            uuid_of(1),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let zombie = replace_case.spawn_in(
+            ow,
+            2,
+            vt::ZOMBIE,
+            uuid_of(2),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let chicken = replace_case.spawn_in(
+            ow,
+            3,
+            vt::CHICKEN,
+            uuid_of(3),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        let old_pb = body(0, 1);
+        let new_pb = body(0, 2);
+        let rider_player = replace_case.spawn_player_in(
+            ow,
+            old_pb,
+            uuid_of(4),
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        replace_case.seat_in(ow, zombie, boat);
+        replace_case.seat_in(ow, rider_player, boat);
+        replace_case.seat_in(ow, chicken, zombie);
+        replace_case.veto_action = VetoAction::ReplacePlayerBody {
+            old: old_pb,
+            replacement: new_pb,
+            vehicle: boat,
+        };
+        assert_eq!(
+            replace_case.run(actor(1)),
+            [TransferOutcome::Completed { root: actor(1) }]
+        );
+        let done = &replace_case.completed[0];
+        assert_eq!(done.included, [0, 2, 3]);
+        assert_eq!(done.excluded, [(1, TransferRefusal::Canceled)]);
+        let dest = replace_case.store(nether.instance);
+        assert_eq!(
+            dest.riding().passengers_of(done.dest_occupants[0]),
+            [done.dest_occupants[1]]
+        );
+        assert_eq!(
+            dest.riding().passengers_of(done.dest_occupants[1]),
+            [done.dest_occupants[2]]
+        );
+        let src = replace_case.store(ow.instance);
+        assert!(src.player_body(new_pb).is_some());
+        assert_eq!(
+            src.riding().vehicle_of(ServerOccupant::Player(new_pb)),
+            None
+        );
     }
 
     #[derive(Default)]

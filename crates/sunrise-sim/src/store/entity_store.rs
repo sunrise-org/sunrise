@@ -7,7 +7,7 @@ use sunrise_world::entity_move::MoverType;
 
 use super::{
     barrier::{BarrierActive, StoreBarrier},
-    base::{EntityBase, RemovalReason, SyncedBase},
+    base::{BaseFlags, EntityBase, RemovalReason, SyncedBase},
     classes_generated::{
         AreaEffectCloudSlots, AreaEffectCloudSyncedSlots, AvatarSlots, ClassId, DisplaySlots,
         DragonSyncedSlots, EnderDragonSlots, ItemEntitySlots, ItemEntitySyncedSlots, LivingSlots,
@@ -20,7 +20,11 @@ use super::{
     key::{EntityKey, Occupant},
     level_lifetime::{LevelInstance, LevelLifetime, LevelPin},
     move_gate::{MoveGate, MoveOutcome, MoveRecord},
-    owner::{DirectoryClash, DirectoryRow, EntityDirectory},
+    occupant::ServerOccupant,
+    owner::{
+        DirectoryClash, DirectoryEntry, DirectoryRow, EntityDirectory, PartAlias, ServerClash,
+        ServerDirectory,
+    },
     riding::{RideRefusal, RideRules, RideUndo, RidingGraph},
     section_index::{SectionIndex, SectionSeat, section_for_position},
     synced::{
@@ -209,7 +213,8 @@ fn write_display_plain(
 
 #[derive(Clone, Debug)]
 pub struct MobBody {
-    pub synced: MobBaseSyncedSlots,
+    synced: MobBaseSyncedSlots,
+    pub ai_cooldown: u32,
 }
 
 impl Default for MobBody {
@@ -226,6 +231,7 @@ impl MobBody {
                 living: default_living_slots(),
                 mob: default_mob_slots(),
             },
+            ai_cooldown: 0,
         }
     }
 
@@ -234,11 +240,16 @@ impl MobBody {
         body.synced.living.data_health_id = health;
         body
     }
+
+    pub fn synced(&self) -> &MobBaseSyncedSlots {
+        &self.synced
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct DragonBody {
-    pub synced: DragonSyncedSlots,
+    synced: DragonSyncedSlots,
+    pub ai_cooldown: u32,
 }
 
 impl Default for DragonBody {
@@ -256,6 +267,7 @@ impl DragonBody {
                 mob: default_mob_slots(),
                 dragon: default_dragon_slots(),
             },
+            ai_cooldown: 0,
         }
     }
 
@@ -264,11 +276,16 @@ impl DragonBody {
         body.synced.living.data_health_id = health;
         body
     }
+
+    pub fn synced(&self) -> &DragonSyncedSlots {
+        &self.synced
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct ItemBody {
-    pub synced: ItemEntitySyncedSlots,
+    synced: ItemEntitySyncedSlots,
+    pub pickup_delay: i16,
 }
 
 impl Default for ItemBody {
@@ -284,6 +301,7 @@ impl ItemBody {
                 header: SyncedHeader::default(),
                 item: default_item_slots(),
             },
+            pickup_delay: 0,
         }
     }
 
@@ -293,15 +311,21 @@ impl ItemBody {
                 header: SyncedHeader::default(),
                 item: ItemEntitySlots { data_item: item },
             },
+            pickup_delay: 0,
         }
+    }
+
+    pub fn synced(&self) -> &ItemEntitySyncedSlots {
+        &self.synced
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct DisplayBody {
-    pub header: SyncedHeader,
-    pub display: DisplaySlots,
+    header: SyncedHeader,
+    display: DisplaySlots,
     pub latch_flags: u32,
+    pub interpolation_ticks: i32,
 }
 
 impl Default for DisplayBody {
@@ -316,13 +340,23 @@ impl DisplayBody {
             header: SyncedHeader::default(),
             display: default_display_slots(),
             latch_flags: 0,
+            interpolation_ticks: 0,
         }
+    }
+
+    pub fn header(&self) -> &SyncedHeader {
+        &self.header
+    }
+
+    pub fn display(&self) -> &DisplaySlots {
+        &self.display
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct CloudBody {
-    pub synced: AreaEffectCloudSyncedSlots,
+    synced: AreaEffectCloudSyncedSlots,
+    pub wait_time: i32,
 }
 
 impl Default for CloudBody {
@@ -338,13 +372,18 @@ impl CloudBody {
                 header: SyncedHeader::default(),
                 cloud: default_cloud_slots(),
             },
+            wait_time: 0,
         }
+    }
+
+    pub fn synced(&self) -> &AreaEffectCloudSyncedSlots {
+        &self.synced
     }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct EmptyBody {
-    pub header: SyncedHeader,
+    header: SyncedHeader,
 }
 
 impl EmptyBody {
@@ -352,6 +391,10 @@ impl EmptyBody {
         Self {
             header: SyncedHeader { dirty: 0 },
         }
+    }
+
+    pub const fn header(&self) -> &SyncedHeader {
+        &self.header
     }
 }
 
@@ -397,7 +440,7 @@ impl FamilyBody {
         }
     }
 
-    pub fn header_mut(&mut self) -> &mut SyncedHeader {
+    fn header_mut(&mut self) -> &mut SyncedHeader {
         match self {
             Self::Mob(b) => &mut b.synced.header,
             Self::Dragon(b) => &mut b.synced.header,
@@ -416,26 +459,10 @@ impl FamilyBody {
         }
     }
 
-    pub fn living_mut(&mut self) -> Option<&mut LivingSlots> {
-        match self {
-            Self::Mob(b) => Some(&mut b.synced.living),
-            Self::Dragon(b) => Some(&mut b.synced.living),
-            Self::Item(_) | Self::Display(_) | Self::Cloud(_) | Self::Empty(_) => None,
-        }
-    }
-
     pub fn mob(&self) -> Option<&MobSlots> {
         match self {
             Self::Mob(b) => Some(&b.synced.mob),
             Self::Dragon(b) => Some(&b.synced.mob),
-            Self::Item(_) | Self::Display(_) | Self::Cloud(_) | Self::Empty(_) => None,
-        }
-    }
-
-    pub fn mob_mut(&mut self) -> Option<&mut MobSlots> {
-        match self {
-            Self::Mob(b) => Some(&mut b.synced.mob),
-            Self::Dragon(b) => Some(&mut b.synced.mob),
             Self::Item(_) | Self::Display(_) | Self::Cloud(_) | Self::Empty(_) => None,
         }
     }
@@ -447,23 +474,9 @@ impl FamilyBody {
         }
     }
 
-    pub fn dragon_mut(&mut self) -> Option<&mut EnderDragonSlots> {
-        match self {
-            Self::Dragon(b) => Some(&mut b.synced.dragon),
-            _ => None,
-        }
-    }
-
     pub fn item(&self) -> Option<&ItemEntitySlots> {
         match self {
             Self::Item(b) => Some(&b.synced.item),
-            _ => None,
-        }
-    }
-
-    pub fn item_mut(&mut self) -> Option<&mut ItemEntitySlots> {
-        match self {
-            Self::Item(b) => Some(&mut b.synced.item),
             _ => None,
         }
     }
@@ -475,21 +488,7 @@ impl FamilyBody {
         }
     }
 
-    pub fn display_mut(&mut self) -> Option<&mut DisplaySlots> {
-        match self {
-            Self::Display(b) => Some(&mut b.display),
-            _ => None,
-        }
-    }
-
     pub fn display_body(&self) -> Option<&DisplayBody> {
-        match self {
-            Self::Display(b) => Some(b),
-            _ => None,
-        }
-    }
-
-    pub fn display_body_mut(&mut self) -> Option<&mut DisplayBody> {
         match self {
             Self::Display(b) => Some(b),
             _ => None,
@@ -499,13 +498,6 @@ impl FamilyBody {
     pub fn cloud(&self) -> Option<&AreaEffectCloudSlots> {
         match self {
             Self::Cloud(b) => Some(&b.synced.cloud),
-            _ => None,
-        }
-    }
-
-    pub fn cloud_mut(&mut self) -> Option<&mut AreaEffectCloudSlots> {
-        match self {
-            Self::Cloud(b) => Some(&mut b.synced.cloud),
             _ => None,
         }
     }
@@ -605,9 +597,13 @@ impl FamilyBody {
 /// Level-bound player synced body cell owned by `EntityStore` for `ServerOccupant::Player`.
 #[derive(Debug)]
 pub struct PlayerSyncedBody {
-    pub base: SyncedBase,
-    pub cold: ColdBase,
-    pub synced: PlayerSyncedSlots,
+    base: SyncedBase,
+    cold: ColdBase,
+    synced: PlayerSyncedSlots,
+    position: Vec3,
+    yaw: f32,
+    pitch: f32,
+    portal_cooldown: i32,
 }
 
 impl Default for PlayerSyncedBody {
@@ -618,30 +614,83 @@ impl Default for PlayerSyncedBody {
 
 impl PlayerSyncedBody {
     pub fn new() -> Self {
+        Self::with_cold(ColdBase::new())
+    }
+
+    pub fn with_health(health: f32) -> Self {
+        Self::with_health_and_cold(health, ColdBase::new())
+    }
+
+    /// Constructs an unpublished player body holding an initial cold state before store admission.
+    pub fn with_cold(cold: ColdBase) -> Self {
         Self {
             base: SyncedBase::default(),
-            cold: ColdBase::new(),
+            cold,
             synced: PlayerSyncedSlots {
                 header: SyncedHeader::default(),
                 living: default_living_slots(),
                 avatar: default_avatar_slots(),
                 player: default_player_slots(),
             },
+            position: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            portal_cooldown: 0,
         }
     }
 
-    pub fn with_health(health: f32) -> Self {
-        let mut body = Self::new();
+    /// Constructs an unpublished player body with initial health and cold state before store admission.
+    pub fn with_health_and_cold(health: f32, cold: ColdBase) -> Self {
+        let mut body = Self::with_cold(cold);
         body.synced.living.data_health_id = health;
         body
+    }
+
+    pub fn with_pose(mut self, position: Vec3, yaw: f32, pitch: f32) -> Self {
+        self.position = position;
+        self.yaw = yaw;
+        self.pitch = pitch;
+        self
+    }
+
+    pub fn synced_base(&self) -> &SyncedBase {
+        &self.base
+    }
+
+    pub fn cold(&self) -> &ColdBase {
+        &self.cold
+    }
+
+    pub fn synced_slots(&self) -> &PlayerSyncedSlots {
+        &self.synced
     }
 
     pub fn health(&self) -> f32 {
         self.synced.living.data_health_id
     }
 
+    pub fn score(&self) -> i32 {
+        self.synced.player.data_score_id
+    }
+
     pub fn is_dead_or_dying(&self) -> bool {
         self.synced.living.data_health_id <= 0.0
+    }
+
+    pub const fn position(&self) -> Vec3 {
+        self.position
+    }
+
+    pub const fn yaw(&self) -> f32 {
+        self.yaw
+    }
+
+    pub const fn pitch(&self) -> f32 {
+        self.pitch
+    }
+
+    pub const fn portal_cooldown(&self) -> i32 {
+        self.portal_cooldown
     }
 
     fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
@@ -804,10 +853,319 @@ pub struct RemovedEntity {
     pub tick: Option<u32>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct PendingRemoval {
     key: EntityKey,
     directory: Option<DirectoryRow>,
+    server_directory: bool,
+    part_aliases: Vec<(EntityId, PartAlias)>,
+}
+
+#[inline]
+fn freeze_ref<T>(r: &mut T) -> &T {
+    r
+}
+
+/// Restricted live entity body borrow: hides all synced slots behind `Edit::synced`.
+pub struct LiveBodyMut<'a> {
+    body: &'a mut FamilyBody,
+}
+
+impl LiveBodyMut<'_> {
+    pub fn body(&self) -> &FamilyBody {
+        self.body
+    }
+
+    pub fn health(&self) -> Option<f32> {
+        self.body.health()
+    }
+
+    pub fn is_dead_or_dying(&self) -> bool {
+        self.body.is_dead_or_dying()
+    }
+
+    pub fn no_ai(&self) -> bool {
+        self.body.no_ai()
+    }
+
+    pub fn ai_cooldown(&self) -> Option<u32> {
+        match &*self.body {
+            FamilyBody::Mob(b) => Some(b.ai_cooldown),
+            FamilyBody::Dragon(b) => Some(b.ai_cooldown),
+            _ => None,
+        }
+    }
+
+    pub fn set_ai_cooldown(&mut self, ticks: u32) -> bool {
+        match self.body {
+            FamilyBody::Mob(b) => {
+                b.ai_cooldown = ticks;
+                true
+            }
+            FamilyBody::Dragon(b) => {
+                b.ai_cooldown = ticks;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn pickup_delay(&self) -> Option<i16> {
+        match &*self.body {
+            FamilyBody::Item(b) => Some(b.pickup_delay),
+            _ => None,
+        }
+    }
+
+    pub fn set_pickup_delay(&mut self, ticks: i16) -> bool {
+        match self.body {
+            FamilyBody::Item(b) => {
+                b.pickup_delay = ticks;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn display_latch_flags(&self) -> Option<u32> {
+        match &*self.body {
+            FamilyBody::Display(b) => Some(b.latch_flags),
+            _ => None,
+        }
+    }
+
+    pub fn interpolation_ticks(&self) -> Option<i32> {
+        match &*self.body {
+            FamilyBody::Display(b) => Some(b.interpolation_ticks),
+            _ => None,
+        }
+    }
+
+    pub fn set_interpolation_ticks(&mut self, ticks: i32) -> bool {
+        match self.body {
+            FamilyBody::Display(b) => {
+                b.interpolation_ticks = ticks;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn cloud_wait_time(&self) -> Option<i32> {
+        match &*self.body {
+            FamilyBody::Cloud(b) => Some(b.wait_time),
+            _ => None,
+        }
+    }
+
+    pub fn set_cloud_wait_time(&mut self, ticks: i32) -> bool {
+        match self.body {
+            FamilyBody::Cloud(b) => {
+                b.wait_time = ticks;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Restricted live player borrow: hides `ColdBase` and synced slots behind `Edit::tags` and `Edit::synced`.
+pub struct LivePlayerMut<'a> {
+    body: &'a mut PlayerSyncedBody,
+}
+
+impl LivePlayerMut<'_> {
+    pub fn cold(&self) -> &ColdBase {
+        self.body.cold()
+    }
+
+    pub fn synced_base(&self) -> &SyncedBase {
+        self.body.synced_base()
+    }
+
+    pub fn synced_slots(&self) -> &PlayerSyncedSlots {
+        self.body.synced_slots()
+    }
+
+    pub fn health(&self) -> f32 {
+        self.body.health()
+    }
+
+    pub fn score(&self) -> i32 {
+        self.body.score()
+    }
+
+    pub fn is_dead_or_dying(&self) -> bool {
+        self.body.is_dead_or_dying()
+    }
+
+    pub fn position(&self) -> Vec3 {
+        self.body.position()
+    }
+
+    pub fn yaw(&self) -> f32 {
+        self.body.yaw()
+    }
+
+    pub fn pitch(&self) -> f32 {
+        self.body.pitch()
+    }
+
+    pub fn portal_cooldown(&self) -> i32 {
+        self.body.portal_cooldown()
+    }
+
+    pub fn set_pose(&mut self, position: Vec3, yaw: f32, pitch: f32) {
+        self.body.position = position;
+        self.body.yaw = yaw;
+        self.body.pitch = pitch;
+    }
+
+    pub fn set_portal_cooldown(&mut self, ticks: i32) {
+        self.body.portal_cooldown = ticks;
+    }
+}
+
+/// Restricted mutable turn borrow of the active actor's unsynced base and body state.
+pub struct LiveActorMut<'a> {
+    key: EntityKey,
+    base: &'a mut EntityBase,
+    body: &'a mut FamilyBody,
+}
+
+impl LiveActorMut<'_> {
+    pub const fn key(&self) -> EntityKey {
+        self.key
+    }
+
+    pub fn base(&self) -> &EntityBase {
+        self.base
+    }
+
+    pub fn body(&self) -> &FamilyBody {
+        self.body
+    }
+
+    pub fn body_mut(&mut self) -> LiveBodyMut<'_> {
+        LiveBodyMut { body: self.body }
+    }
+
+    pub fn set_velocity(&mut self, velocity: Vec3) {
+        self.base.velocity = velocity;
+    }
+
+    pub fn velocity_mut(&mut self) -> &mut Vec3 {
+        &mut self.base.velocity
+    }
+
+    pub fn set_rotation(&mut self, yaw: f32, pitch: f32) {
+        self.base.yaw = yaw;
+        self.base.pitch = pitch;
+    }
+
+    pub fn set_fall_distance(&mut self, fall_distance: f64) {
+        self.base.fall_distance = fall_distance;
+    }
+
+    pub fn set_fire_ticks(&mut self, fire_ticks: i32) {
+        self.base.fire_ticks = fire_ticks;
+    }
+
+    pub fn set_portal_cooldown(&mut self, portal_cooldown: i32) {
+        self.base.portal_cooldown = portal_cooldown;
+    }
+
+    pub fn tick_count_mut(&mut self) -> &mut u32 {
+        &mut self.base.tick_count
+    }
+
+    pub fn flags_mut(&mut self) -> &mut BaseFlags {
+        &mut self.base.flags
+    }
+}
+
+/// Immutable neighbour-query view disjoint from the active actor's `LiveActorMut` turn borrow.
+pub struct StoreQueryView<'a, O: OccupantKey> {
+    lifetime: LevelLifetime,
+    actor: EntityKey,
+    other_bases: Vec<(EntityKey, &'a EntityBase)>,
+    other_bodies: Vec<(EntityKey, &'a FamilyBody)>,
+    cold: &'a SlotColumn<ColdBase>,
+    bounds: &'a SlotColumn<Aabb>,
+    players: &'a FxHashMap<PlayerBody, PlayerSyncedBody>,
+    riding: &'a RidingGraph<O>,
+    sections: &'a SectionIndex<O>,
+    tick_list: &'a TickList<O>,
+    directory: &'a EntityDirectory,
+}
+
+impl<'a, O: OccupantKey> StoreQueryView<'a, O> {
+    pub const fn lifetime(&self) -> LevelLifetime {
+        self.lifetime
+    }
+
+    pub const fn actor(&self) -> EntityKey {
+        self.actor
+    }
+
+    pub fn base(&self, key: EntityKey) -> Option<&'a EntityBase> {
+        self.other_bases
+            .iter()
+            .find_map(|&(k, base)| (k == key).then_some(base))
+    }
+
+    pub fn cold(&self, key: EntityKey) -> Option<&'a ColdBase> {
+        if key != self.actor && self.base(key).is_none() {
+            return None;
+        }
+        self.cold.get(key)
+    }
+
+    pub fn bounds(&self, key: EntityKey) -> Option<Aabb> {
+        if key != self.actor && self.base(key).is_none() {
+            return None;
+        }
+        self.bounds.get(key).copied()
+    }
+
+    pub fn body(&self, key: EntityKey) -> Option<&'a FamilyBody> {
+        self.base(key)?;
+        self.other_bodies
+            .iter()
+            .find_map(|&(k, body)| (k == key).then_some(body))
+    }
+
+    pub fn player_body(&self, body: PlayerBody) -> Option<&'a PlayerSyncedBody> {
+        self.players.get(&body)
+    }
+
+    pub fn section_of(&self, o: O) -> Option<SectionSeat> {
+        self.sections.section_of(o)
+    }
+
+    pub fn riding(&self) -> &'a RidingGraph<O> {
+        self.riding
+    }
+
+    pub fn sections(&self) -> &'a SectionIndex<O> {
+        self.sections
+    }
+
+    pub fn iter_section(&self, section: u64) -> impl Iterator<Item = O> + '_ {
+        self.sections.iter_section(section)
+    }
+
+    pub fn iter_bases(&self) -> impl ExactSizeIterator<Item = (EntityKey, &'a EntityBase)> + '_ {
+        self.other_bases.iter().copied()
+    }
+
+    pub fn is_ticking(&self, o: O) -> bool {
+        self.tick_list.contains(o)
+    }
+
+    pub fn directory(&self) -> &'a EntityDirectory {
+        self.directory
+    }
 }
 
 #[derive(Debug)]
@@ -829,6 +1187,7 @@ pub struct EntityStore<O: OccupantKey> {
     pending_removals: Vec<PendingRemoval>,
     tracker: TrackOrder<PlayerBody>,
     tracker_stream: Vec<TrackOutput>,
+    part_aliases: FxHashMap<EntityKey, Vec<(EntityId, PartAlias)>>,
 }
 
 impl<O: OccupantKey> EntityStore<O> {
@@ -851,6 +1210,7 @@ impl<O: OccupantKey> EntityStore<O> {
             pending_removals: Vec::new(),
             tracker: TrackOrder::new(),
             tracker_stream: Vec::new(),
+            part_aliases: FxHashMap::default(),
         }
     }
 
@@ -902,6 +1262,11 @@ impl<O: OccupantKey> EntityStore<O> {
     #[inline]
     pub fn body(&self, key: EntityKey) -> Option<&FamilyBody> {
         self.bodies.get(key)
+    }
+
+    #[inline]
+    pub fn part_aliases(&self, key: EntityKey) -> &[(EntityId, PartAlias)] {
+        self.part_aliases.get(&key).map_or(&[], Vec::as_slice)
     }
 
     #[inline]
@@ -1025,7 +1390,8 @@ impl<O: OccupantKey> EntityStore<O> {
         }
     }
 
-    pub fn edit_scoped(&mut self) -> Edit<'_, O> {
+    #[cfg(test)]
+    pub(crate) fn edit_scoped(&mut self) -> Edit<'_, O> {
         self.begin_scope();
         Edit {
             store: self,
@@ -1041,13 +1407,14 @@ impl<O: OccupantKey> EntityStore<O> {
         }
     }
 
-    pub fn begin_scope(&mut self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn begin_scope(&mut self) -> usize {
         self.barrier.acquire_journal();
         let notices_start = self.notices.mark();
         let departures_mark = self.departures.mark();
         let removals_start = self.pending_removals.len();
         self.journal
-            .begin_scope(notices_start, departures_mark, removals_start)
+            .begin_scope_unpinned(notices_start, departures_mark, removals_start)
     }
 
     pub fn begin_scope_pinned(&mut self, pin: LevelPin) -> usize {
@@ -1059,12 +1426,39 @@ impl<O: OccupantKey> EntityStore<O> {
             .begin_scope_pinned(notices_start, departures_mark, removals_start, pin)
     }
 
+    pub fn begin_nested_scope(&mut self) -> usize {
+        self.barrier.acquire_journal();
+        let notices_start = self.notices.mark();
+        let departures_mark = self.departures.mark();
+        let removals_start = self.pending_removals.len();
+        self.journal
+            .begin_nested_scope(notices_start, departures_mark, removals_start)
+    }
+
     pub fn commit_scope(&mut self) -> Option<CommitOutcome> {
+        self.commit_scope_inner(None)
+    }
+
+    fn commit_scope_inner(
+        &mut self,
+        mut server_dir: Option<&mut ServerDirectory>,
+    ) -> Option<CommitOutcome> {
         let (outcome, released_pin) = self.journal.commit_scope_keep_pin()?;
         self.barrier.release_journal();
         if let CommitOutcome::Root { mut track_outputs } = outcome {
             let pending: Vec<PendingRemoval> = std::mem::take(&mut self.pending_removals);
             for item in pending {
+                if item.server_directory
+                    && let Some(dir) = server_dir.as_deref_mut()
+                {
+                    for &(part_id, alias) in &item.part_aliases {
+                        dir.remove_part_exact(part_id, alias);
+                    }
+                    if let Some(row) = item.directory {
+                        dir.remove_exact(self.lifetime.instance, row);
+                    }
+                }
+                self.part_aliases.remove(&item.key);
                 if let Some(row) = item.directory {
                     self.directory.remove_exact(row);
                 }
@@ -1085,6 +1479,10 @@ impl<O: OccupantKey> EntityStore<O> {
 
     /// Unwinds every inverse in reverse order before releasing `StoreBarrier` and any held `LevelPin`.
     pub fn abort_scope(&mut self) -> bool {
+        self.abort_scope_inner(None)
+    }
+
+    fn abort_scope_inner(&mut self, mut server_dir: Option<&mut ServerDirectory>) -> bool {
         let Some(aborted) = self.journal.abort_scope() else {
             return false;
         };
@@ -1096,6 +1494,8 @@ impl<O: OccupantKey> EntityStore<O> {
                 Inverse::Spawned {
                     key,
                     directory,
+                    server_directory,
+                    part_aliases,
                     seat,
                     ticked,
                 } => {
@@ -1106,6 +1506,21 @@ impl<O: OccupantKey> EntityStore<O> {
                     if let Some(s) = seat {
                         self.sections.undo_insert(o, s);
                     }
+                    if server_directory {
+                        debug_assert!(
+                            server_dir.is_some(),
+                            "server directory spawn must unwind through ServerEdit"
+                        );
+                        if let Some(dir) = server_dir.as_deref_mut() {
+                            for &(part_id, alias) in &part_aliases {
+                                dir.remove_part_exact(part_id, alias);
+                            }
+                            if let Some(row) = directory {
+                                dir.remove_exact(self.lifetime.instance, row);
+                            }
+                        }
+                    }
+                    self.part_aliases.remove(&key);
                     if let Some(row) = directory {
                         self.directory.remove_exact(row);
                     }
@@ -1228,6 +1643,235 @@ impl<O: OccupantKey> EntityStore<O> {
             section_tombstones,
             tick_entries,
         })
+    }
+
+    fn tags_inner(&mut self, o: O) -> Option<LiveTagsMut<'_>> {
+        if let Some(key) = o.entity_key() {
+            if !self.bases.get(key).is_some_and(|b| !b.is_removed()) {
+                return None;
+            }
+            let undo = self.journal.prepare_tag_slot(o);
+            let cold = self.cold.get_mut(key)?;
+            return Some(LiveTagsMut::new(cold.tags_mut_raw(), undo));
+        }
+        if let Some(body) = o.player_body() {
+            if !self.players.contains_key(&body) {
+                return None;
+            }
+            let undo = self.journal.prepare_tag_slot(o);
+            let player = self.players.get_mut(&body)?;
+            return Some(LiveTagsMut::new(player.cold.tags_mut_raw(), undo));
+        }
+        None
+    }
+
+    fn synced_inner(&mut self, o: O) -> Option<SyncedMut<'_, O>> {
+        self.journal.flush_pending_tag_undo();
+        SyncedMut::new(self, o)
+    }
+
+    fn tracking_inner(&mut self) -> TrackingView<'_, PlayerBody> {
+        self.journal.flush_pending_tag_undo();
+        if self.journal.is_open() {
+            TrackingView::with_sink(&mut self.tracker, &mut self.journal)
+        } else {
+            TrackingView::unscoped(&mut self.tracker, &mut self.tracker_stream)
+        }
+    }
+
+    fn body_live_inner(&mut self, key: EntityKey) -> Option<LiveBodyMut<'_>> {
+        if !self.bases.get(key).is_some_and(|b| !b.is_removed()) {
+            return None;
+        }
+        let body = self.bodies.get_mut(key)?;
+        Some(LiveBodyMut { body })
+    }
+
+    fn body_pair_live_inner(
+        &mut self,
+        a: EntityKey,
+        b: EntityKey,
+    ) -> Option<(LiveBodyMut<'_>, LiveBodyMut<'_>)> {
+        if !self.bases.get(a).is_some_and(|base| !base.is_removed())
+            || !self.bases.get(b).is_some_and(|base| !base.is_removed())
+        {
+            return None;
+        }
+        let (ba, bb) = self.bodies.get_pair_mut(a, b)?;
+        Some((LiveBodyMut { body: ba }, LiveBodyMut { body: bb }))
+    }
+
+    fn player_live_inner(&mut self, body: PlayerBody) -> Option<LivePlayerMut<'_>> {
+        let body = self.players.get_mut(&body)?;
+        Some(LivePlayerMut { body })
+    }
+
+    fn turn_view_inner(
+        &mut self,
+        actor: EntityKey,
+    ) -> Option<(LiveActorMut<'_>, StoreQueryView<'_, O>)> {
+        self.journal.flush_pending_tag_undo();
+        if !self.bases.get(actor).is_some_and(|b| !b.is_removed()) {
+            return None;
+        }
+        let mut actor_base: Option<&mut EntityBase> = None;
+        let mut other_bases: Vec<(EntityKey, &EntityBase)> =
+            Vec::with_capacity(self.bases.len().saturating_sub(1));
+        for (key, base) in self.bases.iter_mut() {
+            if key == actor {
+                actor_base = Some(base);
+            } else if !base.is_removed() {
+                other_bases.push((key, freeze_ref(base)));
+            }
+        }
+        let mut actor_body: Option<&mut FamilyBody> = None;
+        let mut other_bodies: Vec<(EntityKey, &FamilyBody)> =
+            Vec::with_capacity(self.bodies.len().saturating_sub(1));
+        for (key, body) in self.bodies.iter_mut() {
+            if key == actor {
+                actor_body = Some(body);
+            } else {
+                other_bodies.push((key, freeze_ref(body)));
+            }
+        }
+        let base = actor_base?;
+        let body = actor_body?;
+        Some((
+            LiveActorMut {
+                key: actor,
+                base,
+                body,
+            },
+            StoreQueryView {
+                lifetime: self.lifetime,
+                actor,
+                other_bases,
+                other_bodies,
+                cold: &self.cold,
+                bounds: &self.bounds,
+                players: &self.players,
+                riding: &self.riding,
+                sections: &self.sections,
+                tick_list: &self.tick_list,
+                directory: &self.directory,
+            },
+        ))
+    }
+
+    fn remove_inner(
+        &mut self,
+        key: EntityKey,
+        reason: RemovalReason,
+        persistent: bool,
+        server_dir: Option<&mut ServerDirectory>,
+    ) -> Option<RemovedEntity> {
+        self.journal.flush_pending_tag_undo();
+        let (id, kind, uuid, was_reason) = {
+            let base = self.bases.get(key)?;
+            if base.is_removed() {
+                return None;
+            }
+            (base.id, base.kind, base.uuid_u128(), base.removal())
+        };
+        let o = O::from_entity_key(key);
+        let ride_undos = self.riding.detach_all(o);
+        for undo in ride_undos {
+            let rider = undo.rider;
+            if self.journal.is_open() {
+                self.journal.record_rode(undo);
+                self.notices.push_staged(Notice::Rode {
+                    rider,
+                    vehicle: None,
+                });
+            } else {
+                self.notices.push_released(Notice::Rode {
+                    rider,
+                    vehicle: None,
+                });
+            }
+        }
+        let dir_row = o
+            .as_server_occupant()
+            .map(|at| DirectoryRow { id, uuid, at });
+        let server_directory = server_dir.is_some();
+        let part_aliases = self.part_aliases.get(&key).cloned().unwrap_or_default();
+        if let Some(base) = self.bases.get_mut(key) {
+            base.set_removal_raw(Some(reason));
+        }
+        let seat = self.sections.remove(o, &self.barrier);
+        let tick = self.tick_list.remove(o);
+        let record = LiveRecord {
+            id,
+            kind,
+            persistent,
+        };
+        let departure = if reason == RemovalReason::ChangedDimension {
+            DepartureEvent::Transferred(record)
+        } else {
+            DepartureEvent::Removed(record)
+        };
+        let notice = Notice::Left { at: o, id, reason };
+        if self.journal.is_open() {
+            self.departures.stage(departure);
+            self.notices.push_staged(notice);
+            self.pending_removals.push(PendingRemoval {
+                key,
+                directory: dir_row,
+                server_directory,
+                part_aliases,
+            });
+            self.journal.push_inverse(Inverse::Removed {
+                key,
+                was_reason,
+                directory: dir_row,
+                seat,
+                tick,
+            });
+        } else {
+            if let Some(dir) = server_dir {
+                for &(part_id, alias) in &part_aliases {
+                    dir.remove_part_exact(part_id, alias);
+                }
+                if let Some(row) = dir_row {
+                    dir.remove_exact(self.lifetime.instance, row);
+                }
+            }
+            self.part_aliases.remove(&key);
+            if let Some(row) = dir_row {
+                self.directory.remove_exact(row);
+            }
+            self.departures.stage(departure);
+            self.departures.release_at_root_commit();
+            self.notices.push_released(notice);
+            self.bases.remove(key, &self.barrier);
+            self.cold.remove(key);
+            self.bounds.remove(key);
+            self.bodies.remove(key);
+        }
+        Some(RemovedEntity {
+            key,
+            id,
+            kind,
+            reason,
+            seat,
+            tick,
+        })
+    }
+}
+
+impl EntityStore<ServerOccupant> {
+    /// Opens a pinned server root scope bound to the shared `ServerDirectory`.
+    pub fn edit_server<'a>(
+        &'a mut self,
+        directory: &'a mut ServerDirectory,
+        pin: LevelPin,
+    ) -> ServerEdit<'a> {
+        self.begin_scope_pinned(pin);
+        ServerEdit {
+            store: self,
+            directory,
+            opened_scopes: 1,
+        }
     }
 }
 
@@ -1542,6 +2186,11 @@ impl<'a, O: OccupantKey> StoreView<'a, O> {
     pub fn iter_bases(&self) -> impl ExactSizeIterator<Item = (EntityKey, &'a EntityBase)> {
         self.store.bases.iter()
     }
+
+    #[inline]
+    pub fn part_aliases(&self, key: EntityKey) -> &'a [(EntityId, PartAlias)] {
+        self.store.part_aliases(key)
+    }
 }
 
 pub struct Edit<'a, O: OccupantKey> {
@@ -1570,12 +2219,6 @@ impl<'a, O: OccupantKey> Edit<'a, O> {
         self.store.journal.depth()
     }
 
-    pub fn begin_scope(&mut self) -> usize {
-        let depth = self.store.begin_scope();
-        self.opened_scopes += 1;
-        depth
-    }
-
     pub fn begin_scope_pinned(&mut self, pin: LevelPin) -> usize {
         let depth = self.store.begin_scope_pinned(pin);
         self.opened_scopes += 1;
@@ -1583,7 +2226,7 @@ impl<'a, O: OccupantKey> Edit<'a, O> {
     }
 
     pub fn nested(&mut self) -> Edit<'_, O> {
-        self.store.begin_scope();
+        self.store.begin_nested_scope();
         Edit {
             store: self.store,
             opened_scopes: 1,
@@ -1658,6 +2301,8 @@ impl<'a, O: OccupantKey> Edit<'a, O> {
             self.store.journal.push_inverse(Inverse::Spawned {
                 key,
                 directory: dir_row,
+                server_directory: false,
+                part_aliases: Vec::new(),
                 seat: Some(seat),
                 ticked: added_tick,
             });
@@ -1678,84 +2323,7 @@ impl<'a, O: OccupantKey> Edit<'a, O> {
         reason: RemovalReason,
         persistent: bool,
     ) -> Option<RemovedEntity> {
-        self.store.journal.flush_pending_tag_undo();
-        let (id, kind, uuid, was_reason) = {
-            let base = self.store.bases.get(key)?;
-            if base.is_removed() {
-                return None;
-            }
-            (base.id, base.kind, base.uuid_u128(), base.removal())
-        };
-        let o = O::from_entity_key(key);
-        let ride_undos = self.store.riding.detach_all(o);
-        for undo in ride_undos {
-            let rider = undo.rider;
-            if self.store.journal.is_open() {
-                self.store.journal.record_rode(undo);
-                self.store.notices.push_staged(Notice::Rode {
-                    rider,
-                    vehicle: None,
-                });
-            } else {
-                self.store.notices.push_released(Notice::Rode {
-                    rider,
-                    vehicle: None,
-                });
-            }
-        }
-        let dir_row = o
-            .as_server_occupant()
-            .map(|at| DirectoryRow { id, uuid, at });
-        if let Some(base) = self.store.bases.get_mut(key) {
-            base.set_removal_raw(Some(reason));
-        }
-        let seat = self.store.sections.remove(o, &self.store.barrier);
-        let tick = self.store.tick_list.remove(o);
-        let record = LiveRecord {
-            id,
-            kind,
-            persistent,
-        };
-        let departure = if reason == RemovalReason::ChangedDimension {
-            DepartureEvent::Transferred(record)
-        } else {
-            DepartureEvent::Removed(record)
-        };
-        let notice = Notice::Left { at: o, id, reason };
-        if self.store.journal.is_open() {
-            self.store.departures.stage(departure);
-            self.store.notices.push_staged(notice);
-            self.store.pending_removals.push(PendingRemoval {
-                key,
-                directory: dir_row,
-            });
-            self.store.journal.push_inverse(Inverse::Removed {
-                key,
-                was_reason,
-                directory: dir_row,
-                seat,
-                tick,
-            });
-        } else {
-            if let Some(row) = dir_row {
-                self.store.directory.remove_exact(row);
-            }
-            self.store.departures.stage(departure);
-            self.store.departures.release_at_root_commit();
-            self.store.notices.push_released(notice);
-            self.store.bases.remove(key, &self.store.barrier);
-            self.store.cold.remove(key);
-            self.store.bounds.remove(key);
-            self.store.bodies.remove(key);
-        }
-        Some(RemovedEntity {
-            key,
-            id,
-            kind,
-            reason,
-            seat,
-            tick,
-        })
+        self.store.remove_inner(key, reason, persistent, None)
     }
 
     pub fn set_position(&mut self, at: O, to: Vec3) -> MoveOutcome {
@@ -2031,39 +2599,17 @@ impl<'a, O: OccupantKey> Edit<'a, O> {
 
     /// The sole live write borrow of a body's tag set; captures once per journal scope.
     pub fn tags(&mut self, o: O) -> Option<LiveTagsMut<'_>> {
-        if let Some(key) = o.entity_key() {
-            if !self.store.bases.get(key).is_some_and(|b| !b.is_removed()) {
-                return None;
-            }
-            let undo = self.store.journal.prepare_tag_slot(o);
-            let cold = self.store.cold.get_mut(key)?;
-            return Some(LiveTagsMut::new(cold.tags_mut_raw(), undo));
-        }
-        if let Some(body) = o.player_body() {
-            if !self.store.players.contains_key(&body) {
-                return None;
-            }
-            let undo = self.store.journal.prepare_tag_slot(o);
-            let player = self.store.players.get_mut(&body)?;
-            return Some(LiveTagsMut::new(player.cold.tags_mut_raw(), undo));
-        }
-        None
+        self.store.tags_inner(o)
     }
 
     /// The sole synced-data writer over packed base, cold, class slots and player cells.
     pub fn synced(&mut self, o: O) -> Option<SyncedMut<'_, O>> {
-        self.store.journal.flush_pending_tag_undo();
-        SyncedMut::new(self.store, o)
+        self.store.synced_inner(o)
     }
 
     /// Tracker view routed directly through `LevelJournal` while a scope is open.
     pub fn tracking(&mut self) -> TrackingView<'_, PlayerBody> {
-        self.store.journal.flush_pending_tag_undo();
-        if self.store.journal.is_open() {
-            TrackingView::with_sink(&mut self.store.tracker, &mut self.store.journal)
-        } else {
-            TrackingView::unscoped(&mut self.store.tracker, &mut self.store.tracker_stream)
-        }
+        self.store.tracking_inner()
     }
 
     #[inline]
@@ -2088,49 +2634,32 @@ impl<'a, O: OccupantKey> Edit<'a, O> {
         self.store.bodies.get(key)
     }
 
-    pub fn body_mut(&mut self, key: EntityKey) -> Option<&mut FamilyBody> {
-        if !self.store.bases.get(key).is_some_and(|b| !b.is_removed()) {
-            return None;
-        }
-        self.store.bodies.get_mut(key)
+    pub fn body_live(&mut self, key: EntityKey) -> Option<LiveBodyMut<'_>> {
+        self.store.body_live_inner(key)
     }
 
-    pub fn body_pair_mut(
+    pub fn body_pair_live(
         &mut self,
         a: EntityKey,
         b: EntityKey,
-    ) -> Option<(&mut FamilyBody, &mut FamilyBody)> {
-        if !self
-            .store
-            .bases
-            .get(a)
-            .is_some_and(|base| !base.is_removed())
-            || !self
-                .store
-                .bases
-                .get(b)
-                .is_some_and(|base| !base.is_removed())
-        {
-            return None;
-        }
-        self.store.bodies.get_pair_mut(a, b)
+    ) -> Option<(LiveBodyMut<'_>, LiveBodyMut<'_>)> {
+        self.store.body_pair_live_inner(a, b)
     }
 
-    pub fn turn_body(&mut self, key: EntityKey) -> Option<(&mut FamilyBody, &EntityBase)> {
-        let base = self.store.bases.get(key)?;
-        if base.is_removed() {
-            return None;
-        }
-        let body = self.store.bodies.get_mut(key)?;
-        Some((body, base))
+    /// Splits the active actor's mutable unsynced state from a simultaneous neighbour-query view.
+    pub fn turn_view(
+        &mut self,
+        actor: EntityKey,
+    ) -> Option<(LiveActorMut<'_>, StoreQueryView<'_, O>)> {
+        self.store.turn_view_inner(actor)
     }
 
     pub fn player_body(&self, body: PlayerBody) -> Option<&PlayerSyncedBody> {
         self.store.players.get(&body)
     }
 
-    pub fn player_body_mut(&mut self, body: PlayerBody) -> Option<&mut PlayerSyncedBody> {
-        self.store.players.get_mut(&body)
+    pub fn player_live(&mut self, body: PlayerBody) -> Option<LivePlayerMut<'_>> {
+        self.store.player_live_inner(body)
     }
 
     pub fn register_player_body(
@@ -2143,20 +2672,6 @@ impl<'a, O: OccupantKey> Edit<'a, O> {
 
     pub fn unregister_player_body(&mut self, body: PlayerBody) -> Option<PlayerSyncedBody> {
         self.store.players.remove(&body)
-    }
-
-    pub fn base_mut(&mut self, key: EntityKey) -> Option<&mut EntityBase> {
-        let base = self.store.bases.get_mut(key)?;
-        (!base.is_removed()).then_some(base)
-    }
-
-    pub fn base_pair_mut(
-        &mut self,
-        a: EntityKey,
-        b: EntityKey,
-    ) -> Option<(&mut EntityBase, &mut EntityBase)> {
-        let (ba, bb) = self.store.bases.get_pair_mut(a, b)?;
-        (!ba.is_removed() && !bb.is_removed()).then_some((ba, bb))
     }
 
     pub fn synced_base(&self, key: EntityKey) -> Option<&SyncedBase> {
@@ -2243,6 +2758,419 @@ impl<O: OccupantKey> Drop for Edit<'_, O> {
         self.store.journal.flush_pending_tag_undo();
         while self.opened_scopes > 0 {
             self.store.abort_scope();
+            self.opened_scopes -= 1;
+        }
+    }
+}
+
+/// Pinned server edit operand borrowing the shared `ServerDirectory` across spawn, removal, commit and abort.
+pub struct ServerEdit<'a> {
+    store: &'a mut EntityStore<ServerOccupant>,
+    directory: &'a mut ServerDirectory,
+    opened_scopes: usize,
+}
+
+impl<'a> ServerEdit<'a> {
+    pub fn open(
+        store: &'a mut EntityStore<ServerOccupant>,
+        directory: &'a mut ServerDirectory,
+        pin: LevelPin,
+    ) -> Self {
+        store.edit_server(directory, pin)
+    }
+
+    #[inline]
+    pub fn view(&self) -> StoreView<'_, ServerOccupant> {
+        StoreView { store: self.store }
+    }
+
+    #[inline]
+    pub fn directory(&self) -> &ServerDirectory {
+        self.directory
+    }
+
+    #[inline]
+    pub const fn lifetime(&self) -> LevelLifetime {
+        self.store.lifetime
+    }
+
+    #[inline]
+    pub fn is_journal_open(&self) -> bool {
+        self.store.journal.is_open()
+    }
+
+    #[inline]
+    pub fn journal_depth(&self) -> usize {
+        self.store.journal.depth()
+    }
+
+    pub fn nested(&mut self) -> ServerEdit<'_> {
+        self.store.begin_nested_scope();
+        ServerEdit {
+            store: self.store,
+            directory: self.directory,
+            opened_scopes: 1,
+        }
+    }
+
+    pub fn commit_scope(&mut self) -> Option<CommitOutcome> {
+        if self.opened_scopes == 0 {
+            return None;
+        }
+        let outcome = self.store.commit_scope_inner(Some(self.directory))?;
+        self.opened_scopes -= 1;
+        Some(outcome)
+    }
+
+    pub fn commit(mut self) -> Option<CommitOutcome> {
+        self.commit_scope()
+    }
+
+    pub fn abort_scope(&mut self) -> bool {
+        if self.opened_scopes == 0 {
+            return false;
+        }
+        let ok = self.store.abort_scope_inner(Some(self.directory));
+        if ok {
+            self.opened_scopes -= 1;
+        }
+        ok
+    }
+
+    pub fn abort(mut self) -> bool {
+        self.abort_scope()
+    }
+
+    pub fn spawn(
+        &mut self,
+        base: EntityBase,
+        cold: ColdBase,
+        bounds: Aabb,
+        ticking: bool,
+    ) -> Result<EntityKey, ServerClash> {
+        let body = FamilyBody::for_kind(base.kind);
+        self.spawn_with_body_and_parts(base, cold, bounds, body, &[], ticking)
+    }
+
+    pub fn spawn_with_body(
+        &mut self,
+        base: EntityBase,
+        cold: ColdBase,
+        bounds: Aabb,
+        body: FamilyBody,
+        ticking: bool,
+    ) -> Result<EntityKey, ServerClash> {
+        self.spawn_with_body_and_parts(base, cold, bounds, body, &[], ticking)
+    }
+
+    /// Spawns an entity and any dragon part aliases atomically across the store and `ServerDirectory`.
+    pub fn spawn_with_body_and_parts(
+        &mut self,
+        base: EntityBase,
+        cold: ColdBase,
+        bounds: Aabb,
+        body: FamilyBody,
+        part_ids: &[EntityId],
+        ticking: bool,
+    ) -> Result<EntityKey, ServerClash> {
+        self.store.journal.flush_pending_tag_undo();
+        let level = self.store.lifetime.instance;
+        let id = base.id;
+        let kind = base.kind;
+        let uuid = base.uuid_u128();
+        let pos = base.position();
+        if let Some(held) = self.directory.entry(id) {
+            return Err(ServerClash::Id(held));
+        }
+        if let Some(held) = self.directory.part(id) {
+            return Err(ServerClash::Part(held));
+        }
+        if let Some(held) = self.directory.by_uuid(level, uuid) {
+            return Err(ServerClash::Uuid(held));
+        }
+        if let Some(held) = self.store.directory.by_id(id) {
+            return Err(ServerClash::Id(DirectoryEntry {
+                level,
+                occupant: held,
+            }));
+        }
+        if let Some(held) = self.store.directory.by_uuid(uuid) {
+            return Err(ServerClash::Uuid(held));
+        }
+        for (index, &part_id) in part_ids.iter().enumerate() {
+            if let Some(held) = self.directory.entry(part_id) {
+                return Err(ServerClash::Id(held));
+            }
+            if let Some(held) = self.directory.part(part_id) {
+                return Err(ServerClash::Part(held));
+            }
+            if part_id == id {
+                return Err(ServerClash::Id(DirectoryEntry {
+                    level,
+                    occupant: ServerOccupant::Entity(EntityKey::from_parts(0, 0)),
+                }));
+            }
+            if let Some(prev) = part_ids[..index].iter().position(|&seen| seen == part_id) {
+                return Err(ServerClash::Part(PartAlias {
+                    level,
+                    dragon: id,
+                    dragon_occupant: ServerOccupant::Entity(EntityKey::from_parts(0, 0)),
+                    part: prev as u8,
+                }));
+            }
+        }
+        let key = self.store.bases.alloc(base);
+        if let Some(slot) = self.store.bases.get_mut(key) {
+            slot.set_key(key);
+        }
+        self.store.cold.insert(key, cold);
+        self.store.bounds.insert(key, bounds);
+        self.store.bodies.insert(key, body);
+        let o = ServerOccupant::Entity(key);
+        let row = DirectoryRow { id, uuid, at: o };
+        self.store
+            .directory
+            .insert(row)
+            .expect("prechecked local directory clash");
+        self.directory
+            .insert(level, row)
+            .expect("prechecked server directory clash");
+        let mut aliases = Vec::with_capacity(part_ids.len());
+        for (index, &part_id) in part_ids.iter().enumerate() {
+            let part = u8::try_from(index).expect("dragon part index fits u8");
+            let alias = PartAlias {
+                level,
+                dragon: id,
+                dragon_occupant: o,
+                part,
+            };
+            self.directory
+                .insert_part(part_id, alias)
+                .expect("prechecked part alias clash");
+            aliases.push((part_id, alias));
+        }
+        if !aliases.is_empty() {
+            self.store.part_aliases.insert(key, aliases.clone());
+        }
+        let seat = self.store.sections.insert(o, section_for_position(pos));
+        let added_tick = ticking && self.store.tick_list.add(o);
+        let notice = Notice::Joined { at: o, id, kind };
+        if self.store.journal.is_open() {
+            self.store.journal.push_inverse(Inverse::Spawned {
+                key,
+                directory: Some(row),
+                server_directory: true,
+                part_aliases: aliases,
+                seat: Some(seat),
+                ticked: added_tick,
+            });
+            self.store.notices.push_staged(notice);
+        } else {
+            self.store.notices.push_released(notice);
+        }
+        Ok(key)
+    }
+
+    pub fn remove(&mut self, key: EntityKey, reason: RemovalReason) -> Option<RemovedEntity> {
+        self.remove_with_persistence(key, reason, reason.should_save())
+    }
+
+    pub fn remove_with_persistence(
+        &mut self,
+        key: EntityKey,
+        reason: RemovalReason,
+        persistent: bool,
+    ) -> Option<RemovedEntity> {
+        self.store
+            .remove_inner(key, reason, persistent, Some(self.directory))
+    }
+
+    pub fn set_position(&mut self, at: ServerOccupant, to: Vec3) -> MoveOutcome {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .set_position(at, to)
+    }
+
+    pub fn move_entity(&mut self, at: ServerOccupant, gate: &MoveGate) -> MoveOutcome {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .move_entity(at, gate)
+    }
+
+    pub fn move_occupant_section(
+        &mut self,
+        at: ServerOccupant,
+        from_pos: Vec3,
+        to_pos: Vec3,
+    ) -> Option<(SectionSeat, SectionSeat)> {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .move_occupant_section(at, from_pos, to_pos)
+    }
+
+    pub fn set_ticking(&mut self, o: ServerOccupant, on: bool) -> bool {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .set_ticking(o, on)
+    }
+
+    pub fn start_riding(
+        &mut self,
+        rider: ServerOccupant,
+        vehicle: ServerOccupant,
+        force: bool,
+        rules: &dyn RideRules<ServerOccupant>,
+    ) -> Result<(), RideRefusal> {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .start_riding(rider, vehicle, force, rules)
+    }
+
+    pub fn stop_riding(&mut self, rider: ServerOccupant) -> bool {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .stop_riding(rider)
+    }
+
+    pub fn eject_passengers(&mut self, vehicle: ServerOccupant) -> usize {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .eject_passengers(vehicle)
+    }
+
+    pub fn latch_jump(&mut self, vehicle: ServerOccupant, power: u8) -> bool {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .latch_jump(vehicle, power)
+    }
+
+    pub fn take_jump(&mut self, vehicle: ServerOccupant) -> Option<u8> {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .take_jump(vehicle)
+    }
+
+    pub fn tags(&mut self, o: ServerOccupant) -> Option<LiveTagsMut<'_>> {
+        self.store.tags_inner(o)
+    }
+
+    pub fn synced(&mut self, o: ServerOccupant) -> Option<SyncedMut<'_, ServerOccupant>> {
+        self.store.synced_inner(o)
+    }
+
+    pub fn tracking(&mut self) -> TrackingView<'_, PlayerBody> {
+        self.store.tracking_inner()
+    }
+
+    #[inline]
+    pub fn base(&self, key: EntityKey) -> Option<&EntityBase> {
+        let base = self.store.bases.get(key)?;
+        (!base.is_removed()).then_some(base)
+    }
+
+    #[inline]
+    pub fn cold(&self, key: EntityKey) -> Option<&ColdBase> {
+        if !self.store.bases.get(key).is_some_and(|b| !b.is_removed()) {
+            return None;
+        }
+        self.store.cold.get(key)
+    }
+
+    #[inline]
+    pub fn body(&self, key: EntityKey) -> Option<&FamilyBody> {
+        if !self.store.bases.get(key).is_some_and(|b| !b.is_removed()) {
+            return None;
+        }
+        self.store.bodies.get(key)
+    }
+
+    #[inline]
+    pub fn part_aliases(&self, key: EntityKey) -> &[(EntityId, PartAlias)] {
+        self.store.part_aliases(key)
+    }
+
+    pub fn body_live(&mut self, key: EntityKey) -> Option<LiveBodyMut<'_>> {
+        self.store.body_live_inner(key)
+    }
+
+    pub fn body_pair_live(
+        &mut self,
+        a: EntityKey,
+        b: EntityKey,
+    ) -> Option<(LiveBodyMut<'_>, LiveBodyMut<'_>)> {
+        self.store.body_pair_live_inner(a, b)
+    }
+
+    pub fn turn_view(
+        &mut self,
+        actor: EntityKey,
+    ) -> Option<(LiveActorMut<'_>, StoreQueryView<'_, ServerOccupant>)> {
+        self.store.turn_view_inner(actor)
+    }
+
+    pub fn player_body(&self, body: PlayerBody) -> Option<&PlayerSyncedBody> {
+        self.store.players.get(&body)
+    }
+
+    pub fn player_live(&mut self, body: PlayerBody) -> Option<LivePlayerMut<'_>> {
+        self.store.player_live_inner(body)
+    }
+
+    pub fn register_player_body(
+        &mut self,
+        body: PlayerBody,
+        state: PlayerSyncedBody,
+    ) -> Option<PlayerSyncedBody> {
+        self.store.players.insert(body, state)
+    }
+
+    pub fn unregister_player_body(&mut self, body: PlayerBody) -> Option<PlayerSyncedBody> {
+        self.store.players.remove(&body)
+    }
+
+    pub fn set_bounds(
+        &mut self,
+        at: ServerOccupant,
+        width: f32,
+        height: f32,
+        eye_height: f32,
+        new_aabb: Aabb,
+    ) -> Option<Aabb> {
+        Edit {
+            store: self.store,
+            opened_scopes: 0,
+        }
+        .set_bounds(at, width, height, eye_height, new_aabb)
+    }
+
+    pub fn flush(&mut self) {
+        self.store.journal.flush_pending_tag_undo();
+    }
+}
+
+impl Drop for ServerEdit<'_> {
+    fn drop(&mut self) {
+        self.store.journal.flush_pending_tag_undo();
+        while self.opened_scopes > 0 {
+            self.store.abort_scope_inner(Some(self.directory));
             self.opened_scopes -= 1;
         }
     }

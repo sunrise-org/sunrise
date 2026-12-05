@@ -55,6 +55,7 @@ pub enum HoldRefusal {
     StaleAssignment { active: AssignmentToken },
     WrongFile,
     Closed,
+    SourceMismatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,8 +151,19 @@ fn check_hold(trees: &TreeState, held: &HeldOccurrence) -> Result<(), HoldRefusa
         .get(&held.handoff)
         .ok_or(HoldRefusal::UnknownHandoff)?;
     let file = &held.occurrence.r#gen.file;
-    if *file != record.source.r#gen.file && *file != record.dest {
+    let source_side = *file == record.source.r#gen.file;
+    if !source_side && *file != record.dest {
         return Err(HoldRefusal::WrongFile);
+    }
+    if source_side && record.phase == HandoffPhase::Open {
+        let current = &record.source;
+        let carries = held.occurrence.root_uuid == current.root_uuid
+            && held.occurrence.r#gen.seq >= current.r#gen.seq;
+        return if carries {
+            Ok(())
+        } else {
+            Err(HoldRefusal::SourceMismatch)
+        };
     }
     if held.assign != record.active {
         return Err(HoldRefusal::StaleAssignment {
@@ -435,7 +447,7 @@ impl<'a> HandoffTracker<'a> {
         Ok(())
     }
 
-    /// The tree effects of a `Decided(Durable)` intent: retirements, then holds, then receipts; a rejected receipt's landed copy becomes `Stale`.
+    /// The tree effects of a `Decided(Durable)` intent: retirements, then holds, then receipts; a rejected hold's or receipt's landed copy becomes `Stale`.
     pub fn apply_durable(&mut self, intent: &PublishIntent) -> DecidedEffects {
         let mut effects = DecidedEffects::default();
         for retire in &intent.retires {
@@ -447,7 +459,14 @@ impl<'a> HandoffTracker<'a> {
         for held in &intent.holds {
             match self.record_hold(held) {
                 Ok(()) => effects.held.push(held.clone()),
-                Err(why) => effects.ignored_holds.push((held.clone(), why)),
+                Err(why) => {
+                    self.trees.lineage.entry(held.occurrence.clone()).or_insert(
+                        LineageState::Stale {
+                            handoff: held.handoff,
+                        },
+                    );
+                    effects.ignored_holds.push((held.clone(), why));
+                }
             }
         }
         for receipt in &intent.receives {
@@ -597,10 +616,13 @@ impl OwnershipAuthority {
                 Ok(())
             }
             LogEntry::Decided { id, outcome } => {
-                let intent = self
+                let Some(intent) = self
                     .publications
                     .commit_decision(*id, outcome.clone())
-                    .map_err(ReplayError::Decide)?;
+                    .map_err(ReplayError::Decide)?
+                else {
+                    return Ok(());
+                };
                 if matches!(outcome, Decision::Durable(_)) {
                     let mut scratch = Vec::new();
                     HandoffTracker::new(&mut self.trees, &mut scratch).apply_durable(&intent);

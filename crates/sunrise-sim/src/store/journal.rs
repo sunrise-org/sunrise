@@ -3,6 +3,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use mod_api::EntityId;
 use sunrise_core::{
     LevelKey,
     geometry::{Aabb, Vec3},
@@ -13,7 +14,7 @@ use super::{
     departures::DepartureMark,
     key::{EntityKey, Occupant},
     level_lifetime::{LevelInstance, LevelLifetime, LevelPin},
-    owner::DirectoryRow,
+    owner::{DirectoryRow, PartAlias},
     riding::{RideState, RideUndo},
     section_index::SectionSeat,
     synced::write::{SyncedJournalSink, SyncedSnapshotValue, SyncedUndoEntry},
@@ -55,6 +56,8 @@ pub enum Inverse<O: Occupant> {
     Spawned {
         key: EntityKey,
         directory: Option<DirectoryRow>,
+        server_directory: bool,
+        part_aliases: Vec<(EntityId, PartAlias)>,
         seat: Option<SectionSeat>,
         ticked: bool,
     },
@@ -269,13 +272,14 @@ impl<O: Occupant> LevelJournal<O> {
         self.free_sets.len()
     }
 
-    pub fn begin_scope(
+    #[cfg(test)]
+    pub(super) fn begin_scope_unpinned(
         &mut self,
         notices_start: usize,
         departures_mark: DepartureMark,
         removals_start: usize,
     ) -> usize {
-        self.begin_scope_with_pin(notices_start, departures_mark, removals_start, None)
+        self.begin_scope_inner(notices_start, departures_mark, removals_start, None)
     }
 
     pub fn begin_scope_pinned(
@@ -285,10 +289,20 @@ impl<O: Occupant> LevelJournal<O> {
         removals_start: usize,
         pin: LevelPin,
     ) -> usize {
-        self.begin_scope_with_pin(notices_start, departures_mark, removals_start, Some(pin))
+        self.begin_scope_inner(notices_start, departures_mark, removals_start, Some(pin))
     }
 
-    pub fn begin_scope_with_pin(
+    pub fn begin_nested_scope(
+        &mut self,
+        notices_start: usize,
+        departures_mark: DepartureMark,
+        removals_start: usize,
+    ) -> usize {
+        assert!(self.is_open(), "nested scope requires an open root scope");
+        self.begin_scope_inner(notices_start, departures_mark, removals_start, None)
+    }
+
+    fn begin_scope_inner(
         &mut self,
         notices_start: usize,
         departures_mark: DepartureMark,

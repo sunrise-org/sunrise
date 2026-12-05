@@ -267,11 +267,12 @@ pub enum DecideRefusal {
     TargetMismatch,
     Superseded { last_decided_seq: u64 },
     NotPrepared,
+    ConflictingDecision { latched: Decision },
 }
 
 /// A validated decision whose `Decided` entry is not yet durable; it changes no ownership, fence or cleanup state.
 #[derive(Debug)]
-#[must_use = "append and force `entry()`, then `forced()`, or abort it"]
+#[must_use = "append and force `entry()`, then `forced()`; a failed force keeps the decision latched for retry"]
 pub struct PreparedDecision {
     id: CommitId,
     outcome: Decision,
@@ -340,7 +341,7 @@ struct FileEntry {
 struct OpenIntent {
     intent: PublishIntent,
     decision: Option<Decision>,
-    pending: Option<Decision>,
+    pending_decision: Option<Decision>,
 }
 
 /// Pure per-file publication state: fences, decided sequence, open intents and their pinned generations.
@@ -420,7 +421,7 @@ impl OwnershipState {
             OpenIntent {
                 intent,
                 decision: None,
-                pending: None,
+                pending_decision: None,
             },
         );
         Ok(())
@@ -451,7 +452,7 @@ impl OwnershipState {
             OpenIntent {
                 intent,
                 decision: None,
-                pending: None,
+                pending_decision: None,
             },
         );
         self.advance_fence(id);
@@ -511,9 +512,6 @@ impl OwnershipState {
 
     fn validate_decision(&self, id: CommitId, decision: &Decision) -> Result<(), DecideRefusal> {
         let open = self.intents.get(&id).ok_or(DecideRefusal::UnknownCommit)?;
-        if open.decision.is_some() {
-            return Err(DecideRefusal::AlreadyDecided);
-        }
         let target = &open.intent.target;
         match decision {
             Decision::Durable(done) => {
@@ -535,45 +533,59 @@ impl OwnershipState {
         Ok(())
     }
 
-    /// Validates a decision and marks it awaiting its log force; fence, cleanup and sequence stay untouched.
+    /// Latches the intent's one decision awaiting its log force; a retry of the same outcome returns the same entry and a different one is refused.
     pub fn prepare_decision(
         &mut self,
         id: CommitId,
         outcome: Decision,
     ) -> Result<PreparedDecision, DecideRefusal> {
+        let open = self.intents.get(&id).ok_or(DecideRefusal::UnknownCommit)?;
+        if open.decision.is_some() {
+            return Err(DecideRefusal::AlreadyDecided);
+        }
+        match &open.pending_decision {
+            Some(latched) if *latched == outcome => return Ok(PreparedDecision { id, outcome }),
+            Some(latched) => {
+                return Err(DecideRefusal::ConflictingDecision {
+                    latched: latched.clone(),
+                });
+            }
+            None => {}
+        }
         self.validate_decision(id, &outcome)?;
         let open = self
             .intents
             .get_mut(&id)
             .ok_or(DecideRefusal::UnknownCommit)?;
-        open.pending = Some(outcome.clone());
+        open.pending_decision = Some(outcome.clone());
         Ok(PreparedDecision { id, outcome })
     }
 
-    /// A failed log force: the intent stays fenced and undecided, and this decision can no longer be forced.
-    pub fn abort_decision(&mut self, prepared: PreparedDecision) {
-        if let Some(open) = self.intents.get_mut(&prepared.id)
-            && open.pending.as_ref() == Some(&prepared.outcome)
-        {
-            open.pending = None;
-        }
-    }
-
-    /// Applies a decision already durable in the log: advances the sequence and releases the fence.
+    /// Applies a decision already durable in the log: advances the sequence and releases the fence; an identical repeat is a no-op.
     pub(super) fn commit_decision(
         &mut self,
         id: CommitId,
         decision: Decision,
-    ) -> Result<PublishIntent, DecideRefusal> {
+    ) -> Result<Option<PublishIntent>, DecideRefusal> {
+        let open = self.intents.get(&id).ok_or(DecideRefusal::UnknownCommit)?;
+        if let Some(existing) = &open.decision {
+            return if *existing == decision {
+                Ok(None)
+            } else {
+                Err(DecideRefusal::ConflictingDecision {
+                    latched: existing.clone(),
+                })
+            };
+        }
+        if let Some(latched) = &open.pending_decision
+            && *latched != decision
+        {
+            return Err(DecideRefusal::ConflictingDecision {
+                latched: latched.clone(),
+            });
+        }
         self.validate_decision(id, &decision)?;
-        let file = self
-            .intents
-            .get(&id)
-            .ok_or(DecideRefusal::UnknownCommit)?
-            .intent
-            .target
-            .file
-            .clone();
+        let file = open.intent.target.file.clone();
         if let Decision::Durable(done) = &decision {
             let entry = self.files.entry(file).or_default();
             entry.last_decided_seq = Some(done.seq);
@@ -583,13 +595,13 @@ impl OwnershipState {
             .get_mut(&id)
             .ok_or(DecideRefusal::UnknownCommit)?;
         open.decision = Some(decision);
-        open.pending = None;
+        open.pending_decision = None;
         let intent = open.intent.clone();
         self.advance_fence(id);
-        Ok(intent)
+        Ok(Some(intent))
     }
 
-    /// Commits only a decision that was prepared and not aborted or replaced since.
+    /// Commits only the decision latched on the intent.
     pub(super) fn commit_forced(
         &mut self,
         forced: ForcedDecision,
@@ -599,10 +611,11 @@ impl OwnershipState {
         if open.decision.is_some() {
             return Err(DecideRefusal::AlreadyDecided);
         }
-        if open.pending.as_ref() != Some(&outcome) {
+        if open.pending_decision.as_ref() != Some(&outcome) {
             return Err(DecideRefusal::NotPrepared);
         }
-        self.commit_decision(id, outcome)
+        self.commit_decision(id, outcome)?
+            .ok_or(DecideRefusal::AlreadyDecided)
     }
 
     /// Pinned `.prev`/`.next`/`.tmp`/`install` files and old sectors may go only after `Decided`.
@@ -820,10 +833,6 @@ impl OwnershipAuthority {
         outcome: Decision,
     ) -> Result<PreparedDecision, DecideRefusal> {
         self.publications.prepare_decision(id, outcome)
-    }
-
-    pub fn abort_decision(&mut self, prepared: PreparedDecision) {
-        self.publications.abort_decision(prepared);
     }
 
     pub fn reconcile_order(&self) -> Vec<CommitId> {

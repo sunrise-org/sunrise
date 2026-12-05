@@ -263,15 +263,15 @@ impl IdentitySlotValue for SlotItemStack {
     }
 
     fn into_snapshot(self, identity: SlotIdentity) -> SyncedSnapshotValue {
-        SyncedSnapshotValue::Identified {
-            value: self.into_wire(),
+        SyncedSnapshotValue::IdentifiedItem {
+            value: self,
             identity,
         }
     }
 
     fn to_snapshot(&self, identity: SlotIdentity) -> SyncedSnapshotValue {
-        SyncedSnapshotValue::Identified {
-            value: self.to_wire(),
+        SyncedSnapshotValue::IdentifiedItem {
+            value: self.clone(),
             identity,
         }
     }
@@ -352,15 +352,15 @@ impl IdentitySlotValue for SlotParticle {
     }
 
     fn into_snapshot(self, identity: SlotIdentity) -> SyncedSnapshotValue {
-        SyncedSnapshotValue::Identified {
-            value: self.into_wire(),
+        SyncedSnapshotValue::IdentifiedParticle {
+            value: self,
             identity,
         }
     }
 
     fn to_snapshot(&self, identity: SlotIdentity) -> SyncedSnapshotValue {
-        SyncedSnapshotValue::Identified {
-            value: self.to_wire(),
+        SyncedSnapshotValue::IdentifiedParticle {
+            value: self.clone(),
             identity,
         }
     }

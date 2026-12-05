@@ -1,14 +1,14 @@
 //! PR-1: layering and the disjoint borrow split of the K-P1 loot contract, over proof-local capabilities.
 use crate::loot::access::{
-    BlockFacts, ClockValues, EnvAttr, EnvValue, HolderSetRef, LootCx, LootDynamic, LootEffects,
-    LootError, LootFacts, LootItems, LootLevelReads, LootNbtRead, LootOps, LootRegistries,
-    LootRootModifier, LootSequences, LootStreams, MapId, MapSpec, ParamSet, WeatherFacts,
-    apply_root_modifiers,
+    BlockFacts, ClockLayout, ClockValues, ClockValuesMismatch, EnvAttr, EnvValue, HolderSetRef,
+    LootCx, LootDynamic, LootEffects, LootError, LootFacts, LootItems, LootLevelReads, LootNbtRead,
+    LootOps, LootRegistries, LootRootModifier, LootSequences, LootStreams, MapId, MapSpec,
+    ParamSet, RootModifierError, RootModifierRefusal, WeatherFacts, apply_root_modifiers,
 };
 use crate::loot::roll_random::RollRandom;
 use crate::loot::{LootStack, LootStackEditAccess};
 use crate::rows::{BlockRow, ItemRow, RegistryRows, RowRegistry};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use sunrise_core::{
     geometry::Vec3, identifier::Identifier, position::BlockPos, random::LegacyRandom,
 };
@@ -42,15 +42,45 @@ pub struct ProofItems {
     pub modifiers: Vec<Arc<dyn LootRootModifier<ProofItems>>>,
 }
 
-fn clock_name(path: &str) -> Result<Identifier, LootError> {
-    Identifier::parse(&format!("proof:{path}")).map_err(|e| LootError::Registered(e.to_string()))
+fn proof_layout() -> &'static Arc<ClockLayout> {
+    static LAYOUT: OnceLock<Arc<ClockLayout>> = OnceLock::new();
+    LAYOUT.get_or_init(|| {
+        ClockLayout::new(["proof:game", "proof:day", "proof:bonus"].map(Box::<str>::from))
+    })
 }
 
+fn proof_clocks(day_time: i64) -> Result<ClockValues, ClockValuesMismatch> {
+    let layout = proof_layout();
+    let totals = layout
+        .ids()
+        .map(|id| match layout.name(id) {
+            "proof:day" => day_time,
+            "proof:bonus" => 5,
+            _ => 0,
+        })
+        .collect::<Arc<[i64]>>();
+    ClockValues::new(layout.clone(), totals)
+}
+
+/// Reads one proof clock by id and by name; the two lookups must agree.
 fn clock_total(reads: &dyn LootLevelReads, path: &str) -> Result<i64, LootError> {
-    reads
-        .clocks()
-        .total_by_name(&clock_name(path)?)
-        .ok_or_else(|| LootError::Registered(format!("missing clock proof:{path}")))
+    let name = format!("proof:{path}");
+    let missing = || LootError::Registered(format!("missing clock {name}"));
+    let id = proof_layout().resolve(&name).ok_or_else(missing)?;
+    let by_id = reads.clocks().total(id).ok_or_else(missing)?;
+    let by_name = reads.clocks().total_by_name(&name).ok_or_else(missing)?;
+    if by_id != by_name {
+        return Err(LootError::Registered(format!(
+            "clock {name} totals differ by id and by name"
+        )));
+    }
+    Ok(by_id)
+}
+
+/// The published list plus every modifier refusal recorded while building it.
+pub struct RootOutput<S> {
+    pub stacks: Vec<S>,
+    pub refusals: Vec<RootModifierRefusal>,
 }
 
 /// Bumps every candidate's count, then appends one candidate sized by a named clock plus a draw on the active stream.
@@ -60,7 +90,7 @@ impl<I: LootItems> LootRootModifier<I> for ClockedRootModifier {
         &self,
         list: &mut Vec<I::Candidate>,
         cx: &mut LootCx<'_, '_, I>,
-    ) -> Result<(), LootError> {
+    ) -> Result<(), RootModifierError> {
         let LootCx { ops, stream } = cx;
         let items = ops.items;
         let bonus = i32::try_from(clock_total(ops.reads, "bonus")?).unwrap_or(0);
@@ -72,6 +102,35 @@ impl<I: LootItems> LootRootModifier<I> for ClockedRootModifier {
         let draw = stream.next_int_bound(4)?;
         list.push(items.candidate(ItemRow(7), bonus + draw));
         Ok(())
+    }
+}
+
+/// Appends a candidate sized by one draw on the active stream, then refuses.
+pub struct RefusingRootModifier;
+impl<I: LootItems> LootRootModifier<I> for RefusingRootModifier {
+    fn apply(
+        &self,
+        list: &mut Vec<I::Candidate>,
+        cx: &mut LootCx<'_, '_, I>,
+    ) -> Result<(), RootModifierError> {
+        let LootCx { ops, stream } = cx;
+        let draw = stream.next_int_bound(4)?;
+        list.push(ops.items.candidate(ItemRow(6), draw + 1));
+        Err(RootModifierError::Refused(format!(
+            "refused after drawing {draw}"
+        )))
+    }
+}
+
+/// Fails the evaluator outright.
+pub struct FatalRootModifier;
+impl<I: LootItems> LootRootModifier<I> for FatalRootModifier {
+    fn apply(
+        &self,
+        _list: &mut Vec<I::Candidate>,
+        _cx: &mut LootCx<'_, '_, I>,
+    ) -> Result<(), RootModifierError> {
+        Err(RootModifierError::Fatal(LootError::Effect("fatal".into())))
     }
 }
 
@@ -243,7 +302,7 @@ pub fn sequenced_root<I: LootItems>(
     id: &Identifier,
     streams: LootStreams<'_>,
     ops: LootOps<'_, I>,
-) -> Result<Vec<I::Stack>, LootError> {
+) -> Result<RootOutput<I::Stack>, LootError> {
     let mut seeded;
     let stream: &mut dyn RollRandom = match streams {
         LootStreams::Seeded(seed) => {
@@ -274,15 +333,18 @@ pub fn sequenced_root<I: LootItems>(
             rest = tail;
         }
     }
-    apply_root_modifiers(&mut generated, &mut cx)?;
-    Ok(generated.into_iter().map(|c| items.into_stack(c)).collect())
+    let refusals = apply_root_modifiers(&mut generated, &mut cx)?;
+    Ok(RootOutput {
+        stacks: generated.into_iter().map(|c| items.into_stack(c)).collect(),
+        refusals,
+    })
 }
 
 /// Runs `sequenced_root` over the proof-local capabilities on the level stream.
 pub fn run_level(
     day_time: i64,
     sequence: Option<&Identifier>,
-) -> Result<Vec<ProofStack>, LootError> {
+) -> Result<RootOutput<ProofStack>, LootError> {
     let mut level = LegacyRandom::new(1);
     let mut sequences = ProofSequences {
         named: LegacyRandom::new(2),
@@ -305,13 +367,11 @@ pub fn run_on(
     sequence: Option<&Identifier>,
     modifiers: Vec<Arc<dyn LootRootModifier<ProofItems>>>,
     streams: LootStreams<'_>,
-) -> Result<Vec<ProofStack>, LootError> {
+) -> Result<RootOutput<ProofStack>, LootError> {
     let id = Identifier::parse("proof:table").map_err(|e| LootError::Registered(e.to_string()))?;
     let items = ProofItems { modifiers };
-    let mut clocks = ClockValues::new();
-    clocks.insert(clock_name("game")?, 0);
-    clocks.insert(clock_name("day")?, day_time);
-    clocks.insert(clock_name("bonus")?, 5);
+    let clocks = proof_clocks(day_time)
+        .map_err(|e| LootError::Registered(format!("clock layout mismatch: {e:?}")))?;
     let reads = ProofReads { clocks };
     let facts = LootFacts {
         set: ParamSet::default(),
@@ -342,11 +402,12 @@ pub fn run_on(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::loot::access::ClockId;
     use crate::loot::roll_random::InvalidBound;
 
     #[test]
     fn dynamic_drops_split_by_max_stack_and_bound_errors_surface() {
-        let stacks = run_level(3, None).unwrap();
+        let stacks = run_level(3, None).unwrap().stacks;
         assert_eq!(
             stacks
                 .iter()
@@ -365,10 +426,14 @@ mod tests {
     fn list_level_root_modifier_edits_the_whole_list_and_draws_from_the_active_stream() {
         let mut plain = LegacyRandom::new(5);
         let mut modified = LegacyRandom::new(5);
-        let base = run_on(3, None, Vec::new(), LootStreams::Given(&mut plain)).unwrap();
+        let base = run_on(3, None, Vec::new(), LootStreams::Given(&mut plain))
+            .unwrap()
+            .stacks;
         let draw = plain.next_int_bound(4).unwrap();
         let modifier: Arc<dyn LootRootModifier<ProofItems>> = Arc::new(ClockedRootModifier);
         let out = run_on(3, None, vec![modifier], LootStreams::Given(&mut modified)).unwrap();
+        assert!(out.refusals.is_empty());
+        let out = out.stacks;
         let counts = |stacks: &[ProofStack], row| {
             stacks
                 .iter()
@@ -384,5 +449,70 @@ mod tests {
             80 + i32::try_from(dropped).unwrap()
         );
         assert_eq!(plain.next_int(), modified.next_int());
+    }
+
+    #[test]
+    fn refused_root_modifier_keeps_its_edits_and_draws_and_later_modifiers_still_run() {
+        let mut plain = LegacyRandom::new(5);
+        let mut modified = LegacyRandom::new(5);
+        let base = run_on(3, None, Vec::new(), LootStreams::Given(&mut plain))
+            .unwrap()
+            .stacks;
+        let first = plain.next_int_bound(4).unwrap();
+        let second = plain.next_int_bound(4).unwrap();
+        let modifiers: Vec<Arc<dyn LootRootModifier<ProofItems>>> = vec![
+            Arc::new(RefusingRootModifier),
+            Arc::new(ClockedRootModifier),
+        ];
+        let out = run_on(3, None, modifiers, LootStreams::Given(&mut modified)).unwrap();
+        assert_eq!(
+            out.refusals,
+            vec![RootModifierRefusal {
+                index: 0,
+                reason: format!("refused after drawing {first}"),
+            }]
+        );
+        let counts = |row| {
+            out.stacks
+                .iter()
+                .filter(|s| s.item == row)
+                .map(|s| s.count)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(out.stacks.len(), base.len() + 2);
+        assert_eq!(counts(ItemRow(6)), vec![first + 2]);
+        assert_eq!(counts(ItemRow(7)), vec![5 + second]);
+        assert_eq!(plain.next_int(), modified.next_int());
+    }
+
+    #[test]
+    fn fatal_root_modifier_aborts_the_root() {
+        let modifiers: Vec<Arc<dyn LootRootModifier<ProofItems>>> = vec![
+            Arc::new(RefusingRootModifier),
+            Arc::new(FatalRootModifier),
+            Arc::new(ClockedRootModifier),
+        ];
+        let mut random = LegacyRandom::new(5);
+        let out = run_on(3, None, modifiers, LootStreams::Given(&mut random));
+        assert_eq!(out.err(), Some(LootError::Effect("fatal".into())));
+    }
+
+    #[test]
+    fn clock_values_reject_a_totals_length_that_differs_from_the_layout() {
+        let layout = proof_layout();
+        let short: Arc<[i64]> = Arc::from(vec![0; layout.len() - 1]);
+        assert_eq!(
+            ClockValues::new(layout.clone(), short).err(),
+            Some(ClockValuesMismatch {
+                layout: layout.len(),
+                totals: layout.len() - 1,
+            })
+        );
+        let values = proof_clocks(9).unwrap();
+        let day = layout.resolve("proof:day").unwrap();
+        assert_eq!(values.total(day), Some(9));
+        assert_eq!(values.total_by_name("proof:day"), Some(9));
+        assert_eq!(values.total_by_name("proof:unknown"), None);
+        assert_eq!(values.total(ClockId::NONE), None);
     }
 }

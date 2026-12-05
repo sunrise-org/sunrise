@@ -23,8 +23,12 @@ use sunrise_protocol::entity_data::Value;
 #[derive(Clone, Debug, PartialEq)]
 pub enum SyncedSnapshotValue {
     Plain(SyncedWireValue),
-    Identified {
-        value: SyncedWireValue,
+    IdentifiedItem {
+        value: SlotItemStack,
+        identity: SlotIdentity,
+    },
+    IdentifiedParticle {
+        value: SlotParticle,
         identity: SlotIdentity,
     },
     IdentifiedParticles {
@@ -45,22 +49,26 @@ impl SyncedSnapshotValue {
     pub const fn identity(&self) -> Option<SlotIdentity> {
         match self {
             Self::Plain(_) => None,
-            Self::Identified { identity, .. } | Self::IdentifiedParticles { identity, .. } => {
-                Some(*identity)
-            }
+            Self::IdentifiedItem { identity, .. }
+            | Self::IdentifiedParticle { identity, .. }
+            | Self::IdentifiedParticles { identity, .. } => Some(*identity),
         }
     }
 
     pub const fn as_plain(&self) -> Option<&SyncedWireValue> {
         match self {
             Self::Plain(value) => Some(value),
-            Self::Identified { .. } | Self::IdentifiedParticles { .. } => None,
+            Self::IdentifiedItem { .. }
+            | Self::IdentifiedParticle { .. }
+            | Self::IdentifiedParticles { .. } => None,
         }
     }
 
     pub fn to_wire(&self) -> SyncedWireValue {
         match self {
-            Self::Plain(value) | Self::Identified { value, .. } => value.clone(),
+            Self::Plain(value) => value.clone(),
+            Self::IdentifiedItem { value, .. } => value.to_wire(),
+            Self::IdentifiedParticle { value, .. } => value.to_wire(),
             Self::IdentifiedParticles { value, .. } => value.to_wire(),
         }
     }
@@ -150,27 +158,15 @@ pub fn restore_identified_slot(target: IdentifiedSlotMut<'_>, was: SyncedSnapsho
     match (target, was) {
         (
             IdentifiedSlotMut::ItemStack(held),
-            SyncedSnapshotValue::Identified { value, identity },
+            SyncedSnapshotValue::IdentifiedItem { value, identity },
         ) => {
-            let decoded = SlotItemStack::from_wire(value)
-                .expect("snapshot wire value must match SlotItemStack");
-            held.restore(decoded, identity);
+            held.restore(value, identity);
         }
         (
             IdentifiedSlotMut::Particle(held),
-            SyncedSnapshotValue::Identified { value, identity },
+            SyncedSnapshotValue::IdentifiedParticle { value, identity },
         ) => {
-            let decoded = SlotParticle::from_wire(value)
-                .expect("snapshot wire value must match SlotParticle");
-            held.restore(decoded, identity);
-        }
-        (
-            IdentifiedSlotMut::Particles(held),
-            SyncedSnapshotValue::Identified { value, identity },
-        ) => {
-            let decoded = SlotParticles::from_wire(value)
-                .expect("snapshot wire value must match SlotParticles");
-            held.restore(decoded, identity);
+            held.restore(value, identity);
         }
         (
             IdentifiedSlotMut::Particles(held),
@@ -195,7 +191,8 @@ pub fn restore_synced_slot<O: Occupant>(
             host.write_plain(occupant, slot, value)
                 .unwrap_or_else(|| missing_slot(slot));
         }
-        other @ (SyncedSnapshotValue::Identified { .. }
+        other @ (SyncedSnapshotValue::IdentifiedItem { .. }
+        | SyncedSnapshotValue::IdentifiedParticle { .. }
         | SyncedSnapshotValue::IdentifiedParticles { .. }) => {
             let target = host
                 .identified_slot_mut(occupant, slot)

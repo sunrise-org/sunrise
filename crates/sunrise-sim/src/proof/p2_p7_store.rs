@@ -29,14 +29,21 @@ mod tests {
         DEFAULT_MAX_AIR, EntityBase, EntityPose, RemovalReason, SYNCED_BIT_CUSTOM_NAME_VISIBLE,
         SYNCED_BIT_NO_GRAVITY, SYNCED_BIT_SILENT, SyncedBase,
     };
-    use crate::store::classes_generated::{EntityC, ItemEntityC, LivingEntityC};
+    use crate::store::classes_generated::{
+        EnderDragonC, EntityC, ItemEntityC, LivingEntityC, MobC, PlayerC,
+    };
     use crate::store::cold::ColdBase;
-    use crate::store::entity_store::{Edit, EntityStore, FamilyBody, Notice, PlayerSyncedBody};
+    use crate::store::entity_store::{
+        Edit, EntityStore, FamilyBody, Notice, PlayerSyncedBody, ServerEdit,
+    };
     use crate::store::journal::{CommitOutcome, DerivedUndo, Inverse};
     use crate::store::key::EntityKey;
     use crate::store::level_lifetime::{CloseRefused, LevelLives, LevelRegistryPin};
     use crate::store::move_gate::{MoveGate, MoveOutcome};
     use crate::store::occupant::ServerOccupant;
+    use crate::store::owner::{
+        DirectoryEntry, PartAlias, ServerClash, ServerDirectory, ServerTarget,
+    };
     use crate::store::riding::{RideRules, RideState, RidingGraph};
     use crate::store::riding_authority::Side;
     use crate::store::section_index::{SectionSeat, section_for_position};
@@ -1199,8 +1206,8 @@ mod tests {
     }
 
     #[test]
-    fn p7_typed_family_bodies_edit_singly_in_pairs_and_beside_the_base() {
-        let mut store = new_store();
+    fn p7_typed_live_views_turn_view_and_player_journal_routes() {
+        let (lives, mut store) = open_store();
         let pos = Vec3::new(1.0, 64.0, 1.0);
         let zombie = spawn_kind(&mut store, 1, vt::ZOMBIE, pos);
         let dragon = spawn_kind(&mut store, 2, vt::ENDER_DRAGON, pos);
@@ -1209,30 +1216,46 @@ mod tests {
         assert!(matches!(store.body(dragon), Some(FamilyBody::Dragon(_))));
         assert!(matches!(store.body(item), Some(FamilyBody::Item(_))));
         assert_eq!(store.body(zombie).expect("body").health(), Some(1.0));
+
         {
-            let mut edit = store.edit();
-            let family = edit.body_mut(zombie).expect("live body");
-            family.living_mut().expect("living slots").data_health_id = 6.0;
-            family.mob_mut().expect("mob slots").data_mob_flags_id = 1;
-            assert!(family.dragon_mut().is_none() && family.item_mut().is_none());
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_scoped_pinned(pin);
+            {
+                let mut synced = edit.synced(occ(zombie)).expect("live zombie");
+                let mut living = synced.view::<LivingEntityC>().expect("living");
+                assert_eq!(
+                    living.set(LivingEntityC::DATA_HEALTH_ID, 6.0),
+                    Changed::Changed
+                );
+            }
+            {
+                let mut synced = edit.synced(occ(zombie)).expect("live zombie");
+                let mut mob = synced.view::<MobC>().expect("mob");
+                assert_eq!(mob.set(MobC::DATA_MOB_FLAGS_ID, 1), Changed::Changed);
+            }
+            {
+                let mut synced = edit.synced(occ(dragon)).expect("live dragon");
+                let mut living = synced.view::<LivingEntityC>().expect("living");
+                assert_eq!(
+                    living.set(LivingEntityC::DATA_HEALTH_ID, 200.0),
+                    Changed::Changed
+                );
+            }
+            {
+                let mut synced = edit.synced(occ(dragon)).expect("live dragon");
+                let mut d = synced.view::<EnderDragonC>().expect("dragon");
+                assert_eq!(d.set(EnderDragonC::DATA_PHASE, 5), Changed::Changed);
+            }
+            assert!(matches!(
+                edit.commit_scope(),
+                Some(CommitOutcome::Root { .. })
+            ));
         }
         let mob = store.body(zombie).expect("body");
         assert_eq!(
             (mob.health(), mob.no_ai(), mob.is_dead_or_dying()),
             (Some(6.0), true, false)
         );
-        {
-            let mut edit = store.edit();
-            let (z, d) = edit.body_pair_mut(zombie, dragon).expect("two live bodies");
-            z.living_mut().expect("living slots").data_health_id = 0.0;
-            d.living_mut().expect("living slots").data_health_id = 200.0;
-            d.dragon_mut().expect("dragon slots").data_phase = 4;
-            assert!(edit.body_pair_mut(zombie, zombie).is_none());
-            let (head, base) = edit.turn_body(dragon).expect("turn operand");
-            head.dragon_mut().expect("dragon slots").data_phase = 5;
-            assert_eq!(base.position(), pos);
-        }
-        assert!(store.body(zombie).expect("body").is_dead_or_dying());
         assert_eq!(store.body(dragon).expect("body").health(), Some(200.0));
         assert_eq!(
             store
@@ -1244,56 +1267,134 @@ mod tests {
             5
         );
 
-        store.begin_scope();
         {
             let mut edit = store.edit();
-            edit.remove(zombie, RemovalReason::Killed).expect("removed");
-            assert!(edit.body_mut(zombie).is_none() && edit.body(zombie).is_none());
-            assert!(edit.body_pair_mut(zombie, dragon).is_none());
-            assert!(edit.turn_body(zombie).is_none());
+            let mut z_live = edit.body_live(zombie).expect("live body");
+            assert_eq!(z_live.health(), Some(6.0));
+            assert!(z_live.set_ai_cooldown(12));
+            assert!(!z_live.set_pickup_delay(4));
+            assert_eq!(z_live.ai_cooldown(), Some(12));
+            let (mut a, mut b) = edit
+                .body_pair_live(zombie, item)
+                .expect("two disjoint live bodies");
+            assert!(a.set_ai_cooldown(20));
+            assert!(b.set_pickup_delay(10));
+            assert!(edit.body_pair_live(zombie, zombie).is_none());
+
+            let (mut actor, query) = edit.turn_view(zombie).expect("split turn view");
+            assert_eq!(actor.key(), zombie);
+            assert_eq!(actor.base().position(), pos);
+            assert!(query.base(zombie).is_none());
+            assert!(query.body(zombie).is_none());
+            let neighbour = query.base(dragon).expect("neighbour base visible");
+            assert_eq!(neighbour.position(), pos);
+            assert_eq!(query.body(dragon).and_then(FamilyBody::health), Some(200.0));
+            assert!(query.cold(dragon).is_some());
+            assert_eq!(
+                query.section_of(occ(dragon)).map(|s| s.section),
+                Some(section_for_position(pos))
+            );
+            assert!(
+                query
+                    .iter_section(section_for_position(pos))
+                    .any(|o| o == occ(dragon))
+            );
+            assert_eq!(query.iter_bases().len(), 2);
+            actor.set_velocity(Vec3::new(0.5, 0.0, -0.25));
+            actor.set_rotation(45.0, -10.0);
+            actor.set_portal_cooldown(7);
+            assert!(actor.body_mut().set_ai_cooldown(33));
+            assert!(query.riding().passengers_of(occ(dragon)).is_empty());
         }
-        assert!(store.abort_scope());
-        assert!(store.edit().body_mut(zombie).is_some());
+        assert_eq!(
+            store.base(zombie).expect("base").velocity,
+            Vec3::new(0.5, 0.0, -0.25)
+        );
+        assert_eq!(store.base(zombie).expect("base").portal_cooldown, 7);
+        assert_eq!(
+            store.edit().body_live(zombie).expect("live").ai_cooldown(),
+            Some(33)
+        );
+
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_scoped_pinned(pin);
+            edit.remove(zombie, RemovalReason::Killed).expect("removed");
+            assert!(edit.body_live(zombie).is_none() && edit.body(zombie).is_none());
+            assert!(edit.body_pair_live(zombie, dragon).is_none());
+            assert!(edit.turn_view(zombie).is_none());
+        }
+        assert!(store.edit().body_live(zombie).is_some());
 
         let player = PlayerBody {
             key: PlayerKey::from_parts(0, NonZeroU32::MIN),
             guard: BodyGuard::FIRST,
         };
         let at = ServerOccupant::Player(player);
+        let init_cold = ColdBase::load_fresh([js("alpha"), js("beta")]);
+        let init_tags = init_cold.tags().clone();
         assert!(
             store
-                .register_player_body(player, PlayerSyncedBody::with_health(20.0))
+                .register_player_body(
+                    player,
+                    PlayerSyncedBody::with_health_and_cold(20.0, init_cold)
+                )
                 .is_none()
         );
         {
             let mut edit = store.edit();
-            let cell = edit.player_body_mut(player).expect("registered body");
-            cell.synced.player.data_score_id = 12;
-            cell.synced.living.data_health_id = 0.0;
+            let mut p_live = edit.player_live(player).expect("registered body");
+            assert_eq!(p_live.health(), 20.0);
+            assert_eq!(p_live.cold().tags(), &init_tags);
+            p_live.set_pose(Vec3::new(3.0, 65.0, 4.0), 90.0, 15.0);
+            p_live.set_portal_cooldown(5);
         }
         let cell = store.player_body(player).expect("registered body");
-        assert!(cell.is_dead_or_dying());
-        assert_eq!(cell.synced.player.data_score_id, 12);
+        assert_eq!(cell.position(), Vec3::new(3.0, 65.0, 4.0));
+        assert_eq!(cell.portal_cooldown(), 5);
 
-        store.begin_scope();
         {
-            let mut edit = store.edit();
-            let mut synced = edit.synced(at).expect("player occupant");
-            let mut view = synced.view::<LivingEntityC>().expect("living class");
-            assert_eq!(
-                view.set(LivingEntityC::DATA_HEALTH_ID, 15.0),
-                Changed::Changed
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_scoped_pinned(pin);
+            {
+                let mut synced = edit.synced(at).expect("player occupant");
+                let mut view = synced.view::<LivingEntityC>().expect("living class");
+                assert_eq!(
+                    view.set(LivingEntityC::DATA_HEALTH_ID, 0.0),
+                    Changed::Changed
+                );
+            }
+            {
+                let mut synced = edit.synced(at).expect("player occupant");
+                let mut view = synced.view::<PlayerC>().expect("player class");
+                assert_eq!(view.set(PlayerC::DATA_SCORE_ID, 12), Changed::Changed);
+            }
+            {
+                let mut tags = edit.tags(at).expect("player tags");
+                assert!(tags.add(js("gamma")));
+                assert!(tags.remove(&js("alpha")));
+            }
+            let live_cell = edit.player_body(player).expect("registered body");
+            assert!(live_cell.is_dead_or_dying());
+            assert_eq!(live_cell.score(), 12);
+            assert!(
+                live_cell
+                    .synced_slots()
+                    .header
+                    .is_dirty(SyncedHeader::bit_of(9))
             );
+            assert!(live_cell.cold().tags().contains(&js("gamma")));
+            assert!(!live_cell.cold().tags().contains(&js("alpha")));
         }
+        assert_unwound(&lives, &store);
         let cell = store.player_body(player).expect("registered body");
-        assert_eq!(cell.health(), 15.0);
-        assert!(cell.synced.header.is_dirty(SyncedHeader::bit_of(9)));
-        assert!(store.abort_scope());
-        let cell = store.player_body(player).expect("registered body");
-        assert_eq!(cell.health(), 0.0);
-        assert!(!cell.synced.header.any_dirty());
+        assert_eq!(cell.health(), 20.0);
+        assert_eq!(cell.score(), 0);
+        assert!(!cell.synced_slots().header.any_dirty());
+        assert_same_bucket_state(cell.cold().tags(), &init_tags);
         assert!(store.unregister_player_body(player).is_some());
         assert!(store.edit().synced(at).is_none());
+        assert!(store.edit().tags(at).is_none());
     }
 
     #[test]
@@ -1323,7 +1424,8 @@ mod tests {
                 .register_player_body(second, PlayerSyncedBody::new())
                 .is_none()
         );
-        let base_of = |store: &Store, body| store.player_body(body).expect("registered").base;
+        let base_of =
+            |store: &Store, body| *store.player_body(body).expect("registered").synced_base();
         assert_eq!(base_of(&store, first), SyncedBase::default());
         assert!(store.level_at_rest().is_some());
 
@@ -1681,5 +1783,147 @@ mod tests {
         assert_eq!(synced_of(&store, item), synced_before);
         assert_eq!(*store.tracker(), tracker_before);
         assert_eq!(store.directory().by_id(eid(4)), None);
+    }
+
+    #[test]
+    fn p7_server_edit_dragon_spawn_with_parts_and_abort_unwinds_server_directory() {
+        let (mut lives, mut store) = open_store();
+        let mut dir = ServerDirectory::default();
+        let instance = store.instance();
+        let pos = Vec3::new(0.0, 80.0, 0.0);
+        let dragon_id = eid(100);
+        let part_ids: Vec<EntityId> = (101..=108).map(eid).collect();
+        let dragon_base = body_of(100, vt::ENDER_DRAGON, pos);
+        let dragon_uuid = dragon_base.uuid_u128();
+
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = ServerEdit::open(&mut store, &mut dir, pin);
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+            let key = edit
+                .spawn_with_body_and_parts(
+                    dragon_base,
+                    ColdBase::new(),
+                    bounds_at(pos),
+                    FamilyBody::for_kind(vt::ENDER_DRAGON),
+                    &part_ids,
+                    true,
+                )
+                .expect("dragon with 8 parts");
+            let occ_dragon = occ(key);
+            assert_eq!(edit.directory().len(), 1);
+            assert_eq!(edit.directory().part_len(), 8);
+            assert_eq!(
+                edit.directory().resolve_in(instance, dragon_id),
+                Some(ServerTarget::Entity(DirectoryEntry {
+                    level: instance,
+                    occupant: occ_dragon,
+                }))
+            );
+            assert_eq!(
+                edit.directory().by_uuid(instance, dragon_uuid),
+                Some(occ_dragon)
+            );
+            for (index, &part_id) in part_ids.iter().enumerate() {
+                assert_eq!(
+                    edit.directory().resolve_in(instance, part_id),
+                    Some(ServerTarget::Part(PartAlias {
+                        level: instance,
+                        dragon: dragon_id,
+                        dragon_occupant: occ_dragon,
+                        part: index as u8,
+                    }))
+                );
+            }
+            let clash = edit.spawn(
+                body_of(101, vt::ZOMBIE, pos),
+                ColdBase::new(),
+                bounds_at(pos),
+                false,
+            );
+            assert!(matches!(clash, Err(ServerClash::Part(_))));
+        }
+
+        assert_unwound(&lives, &store);
+        assert!(store.is_empty());
+        assert!(dir.is_empty());
+        assert_eq!((dir.len(), dir.part_len()), (0, 0));
+        assert_eq!(dir.resolve(dragon_id), None);
+        assert_eq!(dir.by_uuid(instance, dragon_uuid), None);
+        for &part_id in &part_ids {
+            assert_eq!(dir.resolve(part_id), None);
+        }
+        assert_eq!(lives.close(instance).map(|l| l.instance), Ok(instance));
+    }
+
+    #[test]
+    fn p7_server_edit_deferred_dragon_removal_retires_directory_only_at_root_commit() {
+        let (mut lives, mut store) = open_store();
+        let mut dir = ServerDirectory::default();
+        let instance = store.instance();
+        let pos = Vec3::new(0.0, 80.0, 0.0);
+        let dragon_id = eid(200);
+        let part_ids: Vec<EntityId> = (201..=208).map(eid).collect();
+        let dragon_base = body_of(200, vt::ENDER_DRAGON, pos);
+        let dragon_uuid = dragon_base.uuid_u128();
+
+        let dragon = {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_server(&mut dir, pin);
+            let key = edit
+                .spawn_with_body_and_parts(
+                    dragon_base,
+                    ColdBase::new(),
+                    bounds_at(pos),
+                    FamilyBody::for_kind(vt::ENDER_DRAGON),
+                    &part_ids,
+                    true,
+                )
+                .expect("dragon");
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
+            key
+        };
+        assert_eq!((dir.len(), dir.part_len()), (1, 8));
+        assert_eq!(lives.pins(instance), Some(0));
+
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_server(&mut dir, pin);
+            assert!(edit.remove(dragon, RemovalReason::Killed).is_some());
+            assert!(edit.base(dragon).is_none());
+            assert_eq!(
+                (edit.directory().len(), edit.directory().part_len()),
+                (1, 8)
+            );
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+        }
+        assert_unwound(&lives, &store);
+        assert!(store.base(dragon).expect("restored").removal().is_none());
+        assert_eq!((dir.len(), dir.part_len()), (1, 8));
+        assert!(dir.resolve_in(instance, dragon_id).is_some());
+
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut root = store.edit_server(&mut dir, pin);
+            {
+                let mut child = root.nested();
+                assert!(child.remove(dragon, RemovalReason::Killed).is_some());
+                assert!(matches!(child.commit(), Some(CommitOutcome::Nested)));
+            }
+            assert_eq!(
+                (root.directory().len(), root.directory().part_len()),
+                (1, 8)
+            );
+            assert!(matches!(root.commit(), Some(CommitOutcome::Root { .. })));
+        }
+        assert_unwound(&lives, &store);
+        assert!(store.is_empty());
+        assert!(dir.is_empty());
+        assert_eq!(dir.resolve(dragon_id), None);
+        assert_eq!(dir.by_uuid(instance, dragon_uuid), None);
+        for &part_id in &part_ids {
+            assert_eq!(dir.resolve(part_id), None);
+        }
+        assert_eq!(lives.close(instance).map(|l| l.instance), Ok(instance));
     }
 }
