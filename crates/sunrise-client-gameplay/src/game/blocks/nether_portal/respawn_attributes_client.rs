@@ -16,14 +16,14 @@ impl crate::game::ClientGame<'_> {
             carried.early.push(values);
         }
     }
-    /// The old player goes (`handleRespawn`, `handleLogin`): after a respawn its attributes are
-    /// kept for the next one; a login starts from nothing.
+    /// The old player goes (`handleRespawn`, `handleLogin`): a respawn keeps its attributes, a login none.
     pub fn drop_remote_player(&mut self, lp: &mut crate::game::ClientTurn) {
         let respawn = &mut self.client.respawn_attributes;
         match (respawn.keep_modifiers.take(), lp.common.pl.player.as_ref()) {
             (Some(keep_modifiers), Some(old)) => {
                 respawn.carried = Some(Carried {
                     keep_modifiers,
+                    modifiers_lost: !keep_modifiers,
                     instances: old
                         .attributes
                         .instances()
@@ -32,10 +32,26 @@ impl crate::game::ClientGame<'_> {
                     early: Vec::new(),
                 });
             }
-            // A second respawn before the position: the first one's attributes are still the
-            // ones to carry.
-            (Some(_), None) => {}
-            (None, _) => respawn.carried = None,
+            // A second respawn before the position: it trims the carry the first one left.
+            (Some(keep_modifiers), None) => {
+                if let Some(carried) = respawn.carried.as_mut() {
+                    carried.modifiers_lost |= !keep_modifiers;
+                    carried.keep_modifiers = keep_modifiers && !carried.modifiers_lost;
+                    if !keep_modifiers {
+                        for snapshot in carried.early.iter_mut().flatten() {
+                            snapshot.modifiers.clear();
+                        }
+                    }
+                }
+            }
+            (None, _) => {
+                respawn.carried = Some(Carried {
+                    keep_modifiers: false,
+                    modifiers_lost: false,
+                    instances: Vec::new(),
+                    early: Vec::new(),
+                });
+            }
         }
         lp.common.pl.equipment = Default::default();
         self.remove_local_player_body(lp);

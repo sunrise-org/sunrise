@@ -51,12 +51,13 @@ paths = [
   "crates/sunrise-client/src/cut_layout/game/entities/explosion.rs", "crates/sunrise-client/src/cut_layout/game/entities/explosion/explosion_part_tests.rs", "crates/sunrise-client/src/cut_layout/game/entities/explosion_detonate.rs", "crates/sunrise-gameplay-common/src/game/entities/explosion.rs", "crates/sunrise-gameplay/src/game/entities/explosion.rs", "crates/sunrise-gameplay/src/game/entities/explosion_detonate.rs", "crates/sunrise-gameplay/src/game/entities/explosion_settings.rs", "crates/sunrise-client/src/cut_layout/game/entities/tnt.rs", "crates/sunrise-gameplay-common/src/game/entities/tnt.rs", "crates/sunrise-gameplay/src/game/entities/tnt.rs",
   "crates/sunrise-client/src/cut_layout/game/blocks/respawn_anchor.rs", "crates/sunrise-gameplay/src/game/blocks/respawn_anchor.rs", "crates/sunrise-gameplay/src/game/mobs/dragon/crystal.rs",
   "crates/sunrise-gameplay-common/src/game/native_hooks/wind_burst.rs", "crates/sunrise-gameplay/src/game/native_hooks/wind_burst.rs", "crates/sunrise-client/src/cut_layout/game/interface/wind.rs", "crates/sunrise-gameplay/src/game/interface/wind.rs",
-  "crates/sunrise-client-gameplay/src/game/blocks/nether_portal/respawn_attributes.rs", "crates/sunrise-client-gameplay/src/game/blocks/nether_portal/respawn_attributes_client.rs", "crates/sunrise-client-gameplay/src/game/blocks/nether_portal_client.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal/arrival_effects_tests.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal/respawn_attributes.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal/respawn_attributes/tests.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal_client.rs", "crates/sunrise-gameplay-common/src/game/blocks/nether_portal.rs", "crates/sunrise-gameplay/src/game/blocks/nether_portal.rs", "crates/sunrise-client/src/cut_layout/game/entities/vehicle_teleport.rs", "crates/sunrise-client/src/cut_layout/game/entities/vehicle_teleport/teleport_cross_tests.rs", "crates/sunrise-gameplay/src/game/entities/vehicle_teleport.rs",
+  "crates/sunrise-client-gameplay/src/game/blocks/nether_portal/respawn_attributes.rs", "crates/sunrise-client-gameplay/src/game/blocks/nether_portal/respawn_attributes_client.rs", "crates/sunrise-client-gameplay/src/game/player_client.rs", "crates/sunrise-client-gameplay/src/game/network/remote/session_client.rs", "crates/sunrise-client-gameplay/src/game/blocks/nether_portal_client.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal/arrival_effects_tests.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal/respawn_attributes.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal/respawn_attributes/tests.rs", "crates/sunrise-client/src/cut_layout/game/blocks/nether_portal_client.rs", "crates/sunrise-gameplay-common/src/game/blocks/nether_portal.rs", "crates/sunrise-gameplay/src/game/blocks/nether_portal.rs", "crates/sunrise-client/src/cut_layout/game/entities/vehicle_teleport.rs", "crates/sunrise-client/src/cut_layout/game/entities/vehicle_teleport/teleport_cross_tests.rs", "crates/sunrise-gameplay/src/game/entities/vehicle_teleport.rs",
 ]
 cargo = [
   { package = "sunrise-client", target = "lib", filter = "game::server_side::explosion" }, { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::explosion" },
   { package = "sunrise-client", target = "lib", filter = "game::server_side::tnt::" }, { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::tnt::" },
   { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::tnt_client::" },
+  { package = "sunrise-client", target = "lib", filter = "respawn_attributes_state::tests::" },
   { package = "sunrise-client", target = "lib", filter = "game::server_side::wind::" }, { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::wind::" },
   { package = "sunrise-client", target = "lib", filter = "game::client_side::wind_client::" },
 ]
@@ -391,11 +392,18 @@ name = "render"
 about = "rendering, models, particles, HUD and screens, audio, resource packs, options"
 paths = [
   "crates/sunrise-client-render/*", "crates/sunrise-assets/*", "crates/sunrise-optifine/*", "crates/sunrise-connected/*", "crates/sunrise-polytone/*",
-  "crates/sunrise-shader*", "crates/sunrise-hdr/*",
+  "crates/sunrise-shader*", "crates/sunrise-hdr/*", "crates/sunrise-client-gameplay/src/game/world/packs/*",
 ]
 cargo = [
   { package = "sunrise-assets", target = "lib", filter = "" },
   { package = "sunrise-client-render", target = "lib", filter = "hud" },
+  { package = "sunrise-client-render", target = "lib", filter = "extras" },
+  { package = "sunrise-client-render", target = "test:vanilla_settings", filter = "" },
+  { package = "sunrise-client-render", target = "test:own_store_files", filter = "" },
+  { package = "sunrise-client-gameplay", target = "lib", filter = "native_shaders::tests::the_frame_and_pack_switches" },
+  { package = "sunrise-client-render", target = "lib", filter = "level_loading::tests::" },
+  { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::packs::overlay_gate_tests::" },
+  { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::packs::reload_overlay_deadline_tests::" },
   { package = "sunrise-client-render", target = "test:standard_pack_gpu_entities", filter = "" },
   { package = "sunrise-client", target = "lib", filter = "game::server_side::advancements::" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::server_side::advancements::" }, { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::advancements::" },
   { package = "sunrise-client", target = "lib", filter = "game::client_side::advancements_client::" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::advancements_client::" },

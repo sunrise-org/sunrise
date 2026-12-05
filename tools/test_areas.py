@@ -139,7 +139,7 @@ def select(table, paths):
 def plan(area, harnesses, checks, rows, daily=False, lan=False, by_hand=(), lan_bins=None):
     """The commands that run one area's tests, cheapest first, and what each tier holds. `harnesses` are the ones
     tools/parity.py runs, `by_hand` the proofs it refuses; `lan_bins` is a game built for the opt-in LAN checks."""
-    from tools.ci import ignored_tests
+    from tools.ci import ignored_shards, ignored_tests
     commands = []
     for entry in area.cargo:
         commands.append(["cargo", "test", "-p", entry.package, *target_flags(entry.target),
@@ -150,8 +150,8 @@ def plan(area, harnesses, checks, rows, daily=False, lan=False, by_hand=(), lan_
         for row in chosen:
             groups[row.package, row.reference].append(row.test)
         for (package, target), tests in sorted(groups.items()):
-            # As the daily run builds them: the workspace's features where the package's own shard doesn't run them.
-            features = [] if ignored_tests.shard_runs(package, target) else \
+            # As the daily run builds them: the shard's features where the package's own shard runs them, else the workspace's.
+            features = ignored_shards.FEATURES.get(package, []) if ignored_tests.shard_runs(package, target) else \
                 ignored_tests.workspace_features().get(package, [])
             commands.append(["cargo", "test", "-p", package, *(["--features", ",".join(features)] if features else []),
                              *target_flags(target), "--", "--ignored", "--exact", *sorted(tests)])

@@ -60,29 +60,26 @@ mod tests {
 
     #[test]
     fn single_dedup_matches_oracle_for_wide_boxes_and_allocates_nothing_without_snow() {
-        let oracle = |from: Vec3,
-                      to: Vec3,
-                      bounds: Aabb,
-                      living: bool,
-                      is_snow: fn(BlockPos) -> bool| {
-            if living && !is_snow(BlockPos::containing(to)) {
-                return Vec::new();
-            }
-            let epsilon = f64::from(1.0e-5_f32);
-            let bounds = bounds.deflate(Vec3::new(epsilon, epsilon, epsilon));
-            let mut seen = std::collections::HashSet::new();
-            let mut out = Vec::new();
-            let _ = sweep_intersected_blocks(from, to, bounds, 1_000_000, |p, step| {
-                if step >= 16 {
-                    return false;
+        let oracle =
+            |from: Vec3, to: Vec3, bounds: Aabb, living: bool, is_snow: fn(BlockPos) -> bool| {
+                if living && !is_snow(BlockPos::containing(to)) {
+                    return Vec::new();
                 }
-                if seen.insert(p) && is_snow(p) {
-                    out.push(p);
-                }
-                true
-            });
-            out
-        };
+                let epsilon = f64::from(1.0e-5_f32);
+                let bounds = bounds.deflate(Vec3::new(epsilon, epsilon, epsilon));
+                let mut seen = std::collections::HashSet::new();
+                let mut out = Vec::new();
+                let _ = sweep_intersected_blocks(from, to, bounds, 1_000_000, |p, step| {
+                    if step >= 16 {
+                        return false;
+                    }
+                    if seen.insert(p) && is_snow(p) {
+                        out.push(p);
+                    }
+                    true
+                });
+                out
+            };
         let all_snow: fn(BlockPos) -> bool = |_| true;
         let checker_snow: fn(BlockPos) -> bool = |p| (p.x + p.z) & 1 == 0;
         let wide_from = Vec3::new(0.25, 0.0, 0.25);

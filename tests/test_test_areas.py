@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools import test_areas as areas
-from tools.ci import ignored_tests, test_scope
+from tools.ci import ignored_shards, ignored_tests, test_scope
 
 
 class MapTests(unittest.TestCase):
@@ -134,6 +134,21 @@ class SelectionTests(unittest.TestCase):
             commands, _ = areas.plan(area, [], [], [row, other], daily=True)
         self.assertEqual(["cargo", "test", "-p", "game", "--lib", "--", "--ignored", "--exact",
                           "game::tnt::tests::a_fuse_burns"], commands[-1])
+
+    def test_a_shard_run_daily_row_builds_the_shards_features(self):
+        area = areas.Area("boom", "", (), (areas.Cargo("game", "lib", "game::tnt::"),), (), ())
+        row = ignored_tests.Row("game", "game::tnt::tests::a_fuse_burns", "lib", "daily", "x.txt", "game-boot")
+        with mock.patch.object(ignored_tests, "shard_runs", return_value=True), \
+                mock.patch.dict(ignored_shards.FEATURES, {"game": ["extras"]}):
+            commands, _ = areas.plan(area, [], [], [row], daily=True)
+        self.assertEqual(["cargo", "test", "-p", "game", "--features", "extras", "--lib", "--", "--ignored", "--exact",
+                          "game::tnt::tests::a_fuse_burns"], commands[-1])
+
+    def test_the_render_area_runs_the_frame_and_pack_switch_row(self):
+        render = next(area for area in areas.load().areas if area.name == "render")
+        _, tiers = areas.plan(render, [], [], ignored_tests.listed_entries())
+        self.assertIn("game::client_side::native_shaders::tests::the_frame_and_pack_switches_are_read_only_with_extras",
+                      [row.test for row in tiers["daily"]])
 
     def test_a_proof_run_by_hand_is_named_not_passed_to_parity(self):
         area = areas.Area("boom", "", (), (), ("tnt_*",), ())

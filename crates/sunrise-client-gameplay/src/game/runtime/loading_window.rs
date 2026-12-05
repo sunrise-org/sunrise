@@ -333,7 +333,7 @@ pub fn start_client_game<'a>(
 ) -> Result<Option<super::ClientGame<'a>>> {
     let handoff = prepared.is_some();
     if let Some(d) = options.distance_override {
-        settings.render_distance = d;
+        settings.override_render_distance(d);
     }
     // A synchronous launch has no handoff worker: build its CPU resources
     // here, from the same entity-model document the rest worker read.

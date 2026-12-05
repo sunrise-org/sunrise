@@ -1666,8 +1666,7 @@ fn split_listener_reads_the_parents_drop_chance_and_child_flags_reach_the_spawn(
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
                 // Head slot (index 5) carries a distinct non-default drop chance.
                 dying.health = 0.0;
-                dying.extra.drop_chances =
-                    Some(Box::new([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]));
+                dying.extra.drop_chances = Some(Box::new([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]));
                 let first = game.server.next_entity + 1;
                 lp.common.lv.entities.mobs.push(dying);
                 game.native_joins_skip(lp);

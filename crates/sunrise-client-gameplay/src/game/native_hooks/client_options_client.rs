@@ -348,6 +348,9 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         change: &mod_api::RenderControlsChange,
     ) {
+        if !sunrise_client::options_ui::sunrise_extras() {
+            return;
+        }
         use mod_api::{
             AntiAliasingMode, EntityCullingOption, FrameGenerationMode, FramePacingOption,
             GpuCullingOption, HdrOutputOption, LeafCullingOption, ParticleCullingOption,

@@ -403,7 +403,11 @@ fn client_copies_of_other_kinds_ask_and_take_the_answer() {
             game.motion,
             sunrise_core::geometry::Vec3::new(5.5, 69.5, 8.5),
         )));
-        (lp.common.pl.yaw, lp.common.pl.pitch, lp.common.pl.entity_reach) = (-90.0, 0.0, 3.0);
+        (
+            lp.common.pl.yaw,
+            lp.common.pl.pitch,
+            lp.common.pl.entity_reach,
+        ) = (-90.0, 0.0, 3.0);
         game.refresh_client_pick(lp, 1.0);
         assert!(matches!(
             game.crosshair_target(lp),
