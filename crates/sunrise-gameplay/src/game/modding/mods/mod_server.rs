@@ -25,7 +25,8 @@ impl ServerGame<'_> {
                 ),
             );
         }
-        self.prepare_server_reload(stack)
+        let data = self.load_data_packs(stack);
+        self.prepare_server_reload(data)
     }
 
     pub fn prepare_pack_condition_reload(

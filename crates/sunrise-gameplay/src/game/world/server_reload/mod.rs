@@ -6,8 +6,8 @@ use mod_api::{
     FileToIdConverter, HookId, Identifier, ServerReloadContext, ServerReloadListener,
     ServerReloadResources,
 };
-use sunrise_gameplay_common::game::function_pack_stack::PackStack;
-use sunrise_gameplay_common::game::packs_common::reload_files;
+use std::sync::Arc;
+use sunrise_gameplay_common::game::packs_common::data_reload_files;
 use sunrise_level::datapack::{DataPacks, DataStore};
 
 pub(in crate::game) type PreparedReload = PreparedStep<Box<DataStore>>;
@@ -19,7 +19,9 @@ use mod_api::__private::reload::PreparedStep;
 pub struct PreparedServerReload {
     pub(in crate::game) steps: Vec<PreparedReload>,
     pub(in crate::game) retained: Vec<RetainedEntry>,
-    pub(in crate::game) loot: std::sync::Arc<mod_api::GlobalLootModifierManager>,
+    pub(in crate::game) loot: Arc<mod_api::GlobalLootModifierManager>,
+    /// The merged view the listeners and functions were read from, for the world's tables.
+    pub data: Arc<DataPacks>,
 }
 impl PreparedServerReload {
     pub(in crate::game::server_side) fn bind_loot(&self, world: &super::PreparedWorldReload) {
@@ -30,37 +32,28 @@ impl PreparedServerReload {
 }
 
 /// Logs individual vanilla function load failures and refuses invalid registry data.
-fn functions_store(stack: &PackStack) -> Result<DataStore, ReloadStageError> {
-    let packs: Vec<_> = stack.builtin.iter().chain(stack.enabled_packs()).collect();
-    let store = DataStore::load(&DataPacks::new(&packs));
+fn functions_store(data: &DataPacks) -> Result<DataStore, ReloadStageError> {
+    let store = DataStore::load(data);
     for (id, e) in &store.errors {
         log::warn!("Sunrise: failed to load function {id}: {e}");
     }
     Ok(store)
 }
 
-pub(in crate::game) trait PackStackServerExt: Sized {
-    fn reload_context(
-        &self,
-        listener: &Identifier,
-        converter: &FileToIdConverter,
-    ) -> ServerReloadContext;
-}
-impl PackStackServerExt for PackStack {
-    fn reload_context(
-        &self,
-        listener: &Identifier,
-        converter: &FileToIdConverter,
-    ) -> ServerReloadContext {
-        let packs: Vec<_> = self.builtin.iter().chain(self.enabled_packs()).collect();
-        ServerReloadContext::new(reload_files("data", &packs, listener, converter))
-    }
+pub(in crate::game) fn reload_context(
+    data: &DataPacks,
+    listener: &Identifier,
+    converter: &FileToIdConverter,
+) -> ServerReloadContext {
+    ServerReloadContext::new(data_reload_files(data, listener, converter))
 }
 
 impl ServerGame<'_> {
+    /// Prepare the listeners and the function library against `data`, the load's one merged
+    /// view (`ReloadableServerResources` reads everything from one `ResourceManager`).
     pub(in crate::game::server_side) fn prepare_server_reload(
         &self,
-        stack: &PackStack,
+        data: Arc<DataPacks>,
     ) -> Result<PreparedServerReload, ReloadStageError> {
         sunrise_sim::mod_content::check_jars(
             &self.common.options.resources,
@@ -81,14 +74,15 @@ impl ServerGame<'_> {
             ordered.listeners,
             HookId::AddServerReloadListeners,
             "server_reload_prepare",
-            || functions_store(stack).map(Box::new),
-            |id, converter| stack.reload_context(id, converter),
+            || functions_store(&data).map(Box::new),
+            |id, converter| reload_context(&data, id, converter),
             ServerReloadListener::prepare,
         )?;
         Ok(PreparedServerReload {
             steps,
             retained: ordered.retained,
             loot,
+            data,
         })
     }
     pub(in crate::game::server_side) fn apply_server_reload(

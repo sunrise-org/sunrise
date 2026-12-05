@@ -279,7 +279,7 @@ impl crate::game::ServerGame<'_> {
             .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
         let world = if run_load {
             Some(
-                self.prepare_world_reload(&stack, &resources)
+                self.prepare_world_reload_from(&stack, prepared.data.clone(), &resources)
                     .map_err(|error| ReloadStageError::DataSource(error.to_string()))?,
             )
         } else {
@@ -290,7 +290,7 @@ impl crate::game::ServerGame<'_> {
             // This load warns again about saved attribute bases clamped to their bounds (#3728).
             sunrise_sim::living_attributes::LOAD_CLAMPS.begin_load();
             let tables = self
-                .stage_world_tables(&stack, false, &resources)
+                .stage_world_tables_from(&stack, prepared.data.clone(), false, &resources)
                 .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
             let biomes = tables.tables.as_ref().map(|tables| &tables.biomes);
             if let Some(opening) = opening {
@@ -1590,9 +1590,11 @@ impl crate::game::ServerGame<'_> {
         let context = self.common.prepare_loop_context(&root).map_err(|error| {
             Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
         })?;
-        let world = self.prepare_world_reload(&stack, &root).map_err(|error| {
-            Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
-        })?;
+        let world = self
+            .prepare_world_reload_from(&stack, prepared.data.clone(), &root)
+            .map_err(|error| {
+                Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
+            })?;
         prepared.bind_loot(&world);
         // `MinecraftServer.reloadResources`: publish the selection only after preparation succeeds.
         self.install_loop_context(context);

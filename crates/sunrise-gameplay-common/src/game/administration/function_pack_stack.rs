@@ -60,7 +60,9 @@ impl PackStack {
         }
         let mut files = std::collections::BTreeMap::new();
         for (key, bytes) in contributed {
+            // A loot modifier's own loader reports a malformed file, which masks the one below it.
             if !sunrise_sim::lan::data::is_pack_registry_file(&key)
+                && !key.starts_with("loot_modifiers/")
                 && let Err(e) = serde_json::from_slice::<Box<serde_json::value::RawValue>>(&bytes)
             {
                 log::warn!(

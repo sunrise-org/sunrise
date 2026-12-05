@@ -6,10 +6,9 @@ use mod_api::{
 use std::{
     any::{Any, TypeId},
     collections::HashMap,
-    path::Path,
     sync::Arc,
 };
-use sunrise_assets::resource_source::ResourceSource;
+use sunrise_level::datapack::DataPacks;
 use sunrise_world::{
     loot::{
         self,
@@ -230,93 +229,27 @@ impl mod_api::RandomSource for RollAdapter<'_> {
     }
 }
 
-/// Root resources are lowest, then passive content, native contributions and
-/// the enabled packs. Readers run only after the loader selects each winning id.
-pub fn files(
-    root: &Path,
-    stack: &super::function_pack_stack::PackStack,
-    contributed: Vec<ModifierFile>,
-) -> Vec<ModifierFile> {
-    let mut files = Vec::new();
-    for namespace in sunrise_world::json_folder::namespaces(&root.join("data")) {
-        let directory = root.join("data").join(&namespace).join("loot_modifiers");
-        let folder = match sunrise_world::json_folder::read(&directory) {
-            Ok(folder) => folder,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                log::warn!("loot modifier folder {}: {error}", directory.display());
-                continue;
-            }
-        };
-        for (index, file) in folder.files.iter().enumerate() {
-            let id = format!("{namespace}:{}", file.name);
-            let path = file.path.display().to_string();
-            let folder = folder.clone();
-            files.push(ModifierFile {
-                id,
-                pack: "resources".into(),
-                path,
-                read: Box::new(move || {
-                    folder.files[index]
-                        .bytes()
-                        .map(<[u8]>::to_vec)
-                        .map_err(|error| error.to_string())
-                }),
-            });
-        }
-    }
-    append_pack(&mut files, &stack.content.id, stack.content.source());
-    files.extend(contributed);
-    for pack in stack.enabled_packs() {
-        append_pack(&mut files, &pack.id, pack.source());
-    }
-    files
-}
-fn append_pack(files: &mut Vec<ModifierFile>, pack: &str, source: &ResourceSource) {
-    for path in source.list_under("data", &["loot_modifiers"]) {
-        let Some((namespace, rest)) = path
-            .strip_prefix("data/")
-            .and_then(|path| path.split_once('/'))
-        else {
-            continue;
-        };
-        let Some(name) = rest
-            .strip_prefix("loot_modifiers/")
-            .and_then(|name| name.strip_suffix(".json"))
-        else {
-            continue;
-        };
-        let id = format!("{namespace}:{name}");
-        let source = source.clone();
-        let read_path = path.clone();
-        files.push(ModifierFile {
-            id,
-            pack: pack.into(),
-            path,
-            read: Box::new(move || source.read(&read_path).map_err(|error| error.to_string())),
-        });
-    }
-}
-/// Preserve native contributions even though DataStore does not interpret this
-/// independently discovered resource folder. Their existing order is priority.
-pub fn contributed(files: &[(String, Vec<u8>)]) -> Vec<ModifierFile> {
-    files
-        .iter()
-        .filter_map(|(key, bytes)| {
-            let id = key.strip_prefix("loot_modifiers/")?.to_owned();
-            let Some((namespace, name)) = id.split_once(':') else {
-                log::warn!(
-                    "loot modifier {id} (native contributions): expected a namespace:path file id"
-                );
-                return None;
-            };
-            let path = format!("data/{namespace}/loot_modifiers/{name}.json");
-            let bytes = bytes.clone();
+/// Each `loot_modifiers` file of the load's merged view, as `LootModifierManager` lists them from
+/// the server's `ResourceManager`: the winning copy of each id, after the pack filters. Readers run
+/// only for the instances the loader prepares.
+pub fn files(data: &DataPacks) -> Vec<ModifierFile> {
+    const FOLDER: &str = "loot_modifiers";
+    data.list(FOLDER, ".json")
+        .into_iter()
+        .filter_map(|file| {
+            let name = file
+                .path()
+                .strip_prefix(FOLDER)?
+                .strip_prefix('/')?
+                .strip_suffix(".json")?;
+            let id = format!("{}:{name}", file.namespace());
+            let path = format!("data/{}/{}", file.namespace(), file.path());
+            let (pack, resource) = data.stack(&file).pop()?;
             Some(ModifierFile {
                 id,
-                pack: "native contributions".into(),
+                pack: pack.to_owned(),
                 path,
-                read: Box::new(move || Ok(bytes)),
+                read: Box::new(move || resource.read().map_err(|error| error.to_string())),
             })
         })
         .collect()
@@ -361,7 +294,7 @@ mod tests {
     use serde_json::json;
     use std::{
         collections::BTreeMap,
-        path::PathBuf,
+        path::{Path, PathBuf},
         sync::atomic::{AtomicUsize, Ordering},
     };
     use sunrise_core::{
@@ -548,6 +481,88 @@ mod tests {
             Arc::new(LoadInputs::new(BTreeMap::new(), PathBuf::new())),
             std::iter::empty::<&str>(),
         )
+    }
+
+    /// `LootModifierManager` reads the server's `ResourceManager` (#7108): a pack's filter hides
+    /// the modifiers of every layer below it and not its own, the highest copy wins, a malformed
+    /// contribution still masks the file below it, and the prepared root is read only while
+    /// vanilla is selected.
+    #[test]
+    fn modifier_files_come_from_the_filtered_merged_view() {
+        use crate::game::function_pack_stack::PackStack;
+        use sunrise_assets::resource_source::{Resource, ResourceSource};
+        use sunrise_level::datapack::DataPack;
+
+        let source = |files: &[(&str, &str)]| {
+            ResourceSource::indexed(
+                files
+                    .iter()
+                    .map(|(name, text)| {
+                        (
+                            format!("data/test/loot_modifiers/{name}.json"),
+                            Resource::bytes(text.as_bytes().to_vec()),
+                        )
+                    })
+                    .collect(),
+            )
+        };
+        let meta = json!({"filter": {"block": [
+            {"namespace": "^test$", "path": "^loot_modifiers/hidden_.*[.]json$"},
+        ]}});
+        let packs = || {
+            vec![
+                DataPack::from_source(
+                    "file/low".into(),
+                    source(&[("hidden_low", "\"low\""), ("shared", "\"low\"")]),
+                ),
+                DataPack::from_source(
+                    "file/high".into(),
+                    source(&[("hidden_own", "\"high\""), ("shared", "\"high\"")]),
+                )
+                .with_filter(sunrise_level::pack_meta::filter_of(&meta)),
+            ]
+        };
+        let load = |vanilla_disabled| {
+            let stack = PackStack::new(
+                &source(&[("root", "\"root\""), ("hidden_root", "\"root\"")]),
+                &source(&[
+                    ("hidden_content", "\"content\""),
+                    ("content", "\"content\""),
+                    ("masked", "\"content\""),
+                ]),
+                vanilla_disabled,
+                packs(),
+                vec!["file/low".into(), "file/high".into()],
+                &[],
+            );
+            let contributed = [
+                ("hidden_mod", "\"mod\""),
+                ("mod", "\"mod\""),
+                ("masked", "{"),
+            ]
+            .map(|(name, text)| (format!("loot_modifiers/test:{name}"), text.into()));
+            files(&stack.data_packs(contributed.into()))
+                .into_iter()
+                .map(|file| {
+                    let text = String::from_utf8((file.read)().unwrap()).unwrap();
+                    (file.id, file.pack, text)
+                })
+                .collect::<Vec<_>>()
+        };
+        let row = |id: &str, pack: &str, text: &str| {
+            (format!("test:{id}"), pack.to_owned(), text.to_owned())
+        };
+        let mut expected = vec![
+            row("content", "sunrise-content", "\"content\""),
+            row("hidden_own", "file/high", "\"high\""),
+            row("masked", "mod_files", "{"),
+            row("mod", "mod_files", "\"mod\""),
+            row("root", "vanilla", "\"root\""),
+            row("shared", "file/high", "\"high\""),
+        ];
+        assert_eq!(load(false), expected);
+        expected.remove(4);
+        assert_eq!(load(true), expected, "vanilla is not selected");
     }
 
     #[test]
