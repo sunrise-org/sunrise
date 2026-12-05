@@ -429,18 +429,31 @@ impl ServerGame<'_> {
         self.server.combat.0.melee_mob = None;
     }
 
-    /// The guests' boxes for the blocks entities trigger (pressure plates,
-    /// tripwires, detector rails): `Entity.checkInsideBlocks` and
-    /// `Level.getEntities` see every player in the level, but not spectators
-    /// (`Entity.isIgnoringBlockTriggers`).
+    /// The guests' boxes for the pressure plates and tripwires players press:
+    /// `Entity.checkInsideBlocks` and `Level.getEntities` see every player body in the level
+    /// but not spectators. A dead player's body counts until it is removed
+    /// (`Guest::triggers_blocks`).
     pub(in crate::game) fn lan_block_trigger_boxes(&self) -> Vec<([f64; 3], [f64; 3])> {
+        self.lan_guest_boxes(|g| g.triggers_blocks())
+    }
+    /// The living guests' boxes that block a placement: an Enderman's block, and a block placed
+    /// outside a guest turn. Their own query, not the trigger one, so a dead body that still
+    /// presses a plate leaves placement as it was (#6566 tracks checking the Enderman's against
+    /// `EnderManLeaveBlockGoal`).
+    pub(in crate::game) fn lan_placement_obstruction_boxes(&self) -> Vec<([f64; 3], [f64; 3])> {
+        self.lan_guest_boxes(|g| g.loaded && !g.dead && !g.spectator())
+    }
+    fn lan_guest_boxes(
+        &self,
+        counts: impl Fn(&sunrise_sim::lan::guest::Guest) -> bool,
+    ) -> Vec<([f64; 3], [f64; 3])> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
         host.hub
             .guests
             .simulation_iter()
-            .filter(|g| host.hub.here(g) && g.loaded && !g.dead && !g.spectator())
+            .filter(|g| host.hub.here(g) && counts(g))
             .map(|g| {
                 let b = g.bounds();
                 let (lo, hi) = (b.min_position(), b.max_position());
@@ -838,5 +851,240 @@ mod tests {
         golem.extra.anger = 0;
         golem.extra.angry_at = None;
         assert_eq!(player_for(&golem, None, &guests, Some(7)), Some(8));
+    }
+}
+
+#[cfg(test)]
+mod trigger_box_tests {
+    use sunrise_sim::lan::guest::{Guest, SPECTATOR, SURVIVAL};
+
+    /// #6560: a guest's body presses a stone pressure plate and a tripwire while it is in the
+    /// level, whether alive or dead: a dead body keeps them pressed through the scheduled
+    /// rechecks until `LivingEntity.tickDeath` removes it at death tick 20, and so does a body a
+    /// listener kept at no health by cancelling the death. A loaded spectator presses neither.
+    /// Placement keeps to the living guests. In its own process: the guest fixture publishes
+    /// process-wide world tables.
+    #[test]
+    #[ignore = "daily"]
+    fn a_guests_body_presses_plates_and_tripwires_until_it_is_removed() {
+        sunrise_gameplay_common::game::in_own_process(
+            "game::server_side::lan_mobs::trigger_box_tests::a_guests_body_presses_plates_and_tripwires_until_it_is_removed",
+            || crate::game::native_guest_turn_tests::with_resident_guests(run),
+        );
+    }
+
+    /// #6560 review: the exact per-tick release of a dead guest's triggers, through the real
+    /// death sequence (`tick_guests` steps the death timer, then the block ticks run, as
+    /// `tick_world` orders them), against what the pinned 26.3 dedicated server showed for a
+    /// player killed on a stone pressure plate and on a tripwire. Vanilla's capture (a datapack
+    /// tick function logging both blocks' `powered` and the body's `DeathTime` every tick):
+    /// - the body presses through `DeathTime` 19, and a recheck from `DeathTime` 20 on finds it
+    ///   gone, so the block releases at its first recheck from then: at 20 when a recheck falls
+    ///   there (the plate and the tripwire in two runs each), at 24 when the plate's 20-tick
+    ///   recheck falls 4 ticks later (one run);
+    /// - nothing releases before 20, and nothing presses again after the release.
+    #[test]
+    #[ignore = "daily"]
+    fn a_dead_guests_triggers_release_on_the_ticks_vanilla_releases_them() {
+        sunrise_gameplay_common::game::in_own_process(
+            "game::server_side::lan_mobs::trigger_box_tests::a_dead_guests_triggers_release_on_the_ticks_vanilla_releases_them",
+            || crate::game::native_guest_turn_tests::with_resident_guests(release_ticks),
+        );
+    }
+
+    fn release_ticks(game: &mut crate::game::ServerGame<'_>) {
+        let registry = game.common.pack.assets.registry;
+        let stone = registry.default_state("minecraft:stone").unwrap();
+        let guest = |game: &mut crate::game::ServerGame<'_>, f: &dyn Fn(&mut Guest)| {
+            let hub = &mut game.server.lan.as_mut().unwrap().hub;
+            hub.guests.update(0, |g| f(g));
+        };
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .update(1, |g| g.place([20.5, 64.0, 20.5]));
+        // (block, x, recheck period, the death tick vanilla released it on)
+        for (block, x, period, release) in [
+            ("minecraft:stone_pressure_plate", 3, 20, 20),
+            ("minecraft:stone_pressure_plate", 3, 20, 24),
+            ("minecraft:tripwire", 8, 10, 20),
+        ] {
+            let state = registry.default_state(block).unwrap();
+            game.common.world.set(x, 63, 5, stone).unwrap();
+            game.common.world.set(x, 64, 5, state).unwrap();
+            let powered = |game: &crate::game::ServerGame<'_>| {
+                let state = game.common.world.block(x, 64, 5);
+                registry
+                    .state(state)
+                    .unwrap()
+                    .properties
+                    .get("powered")
+                    .map(String::as_str)
+                    == Some("true")
+            };
+            // One server tick: the guest's own tick (its death timer), then the block ticks.
+            let step = |game: &mut crate::game::ServerGame<'_>| {
+                game.common.world.game_time += 1;
+                game.tick_guests();
+                game.tick_blocks().unwrap();
+            };
+            guest(game, &|g| {
+                g.place([f64::from(x) + 0.5, 64.0, 5.5]);
+                (g.loaded, g.game_mode) = (true, SURVIVAL);
+                (g.health, g.dead, g.death_time) = (20.0, false, 0);
+            });
+            // The tick the live guest pressed it: its rechecks fall every `period` ticks after.
+            let mut ticks = 0;
+            while !powered(game) {
+                step(game);
+                ticks += 1;
+                assert!(ticks < 40, "{block}: a live guest never pressed it");
+            }
+            let pressed = ticks;
+            // Killed after the tick that puts a recheck exactly `release` ticks after the death.
+            while (ticks + release - pressed) % period != 0 {
+                step(game);
+                ticks += 1;
+            }
+            assert!(powered(game), "{block}: still pressed when the guest dies");
+            // `ServerPlayer.die`: the body stays, dead, its death timer from 0.
+            guest(game, &|g| (g.health, g.dead, g.death_time) = (0.0, true, 0));
+            let mut seen = vec![powered(game)];
+            for _ in 0..release + 6 {
+                step(game);
+                seen.push(powered(game));
+            }
+            let death_time = game.server.lan.as_ref().unwrap().hub.guests[0].death_time;
+            assert_eq!(
+                death_time as usize,
+                seen.len() - 1,
+                "{block}: one death tick a step"
+            );
+            let expected: Vec<bool> = (0..seen.len()).map(|d| d < release as usize).collect();
+            assert_eq!(
+                seen, expected,
+                "{block}: powered at each death tick, released at {release}"
+            );
+            // Off this block, alive, before the next case.
+            guest(game, &|g| {
+                (g.health, g.dead, g.death_time) = (20.0, false, 0);
+                g.place([30.5, 64.0, 30.5]);
+            });
+            for _ in 0..30 {
+                step(game);
+            }
+            game.common
+                .world
+                .set(x, 64, 5, registry.default_state("minecraft:air").unwrap())
+                .unwrap();
+        }
+    }
+
+    fn run(game: &mut crate::game::ServerGame<'_>) {
+        let registry = game.common.pack.assets.registry;
+        let stone = registry.default_state("minecraft:stone").unwrap();
+        let guest = |game: &mut crate::game::ServerGame<'_>, f: &dyn Fn(&mut Guest)| {
+            let hub = &mut game.server.lan.as_mut().unwrap().hub;
+            hub.guests.update(0, |g| f(g));
+        };
+        // The other fixture guest stands well away from both blocks.
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .update(1, |g| g.place([20.5, 64.0, 20.5]));
+        for (block, x) in [
+            ("minecraft:stone_pressure_plate", 3),
+            ("minecraft:tripwire", 8),
+        ] {
+            let state = registry.default_state(block).unwrap();
+            game.common.world.set(x, 63, 5, stone).unwrap();
+            game.common.world.set(x, 64, 5, state).unwrap();
+            let powered = |game: &mut crate::game::ServerGame<'_>| {
+                // Past a plate's 20-tick recheck, so a press that ended has been seen to end.
+                for _ in 0..30 {
+                    game.common.world.game_time += 1;
+                    game.tick_blocks().unwrap();
+                }
+                let state = game.common.world.block(x, 64, 5);
+                registry
+                    .state(state)
+                    .unwrap()
+                    .properties
+                    .get("powered")
+                    .cloned()
+            };
+            let alive = |g: &mut Guest| {
+                g.place([f64::from(x) + 0.5, 64.0, 5.5]);
+                (g.loaded, g.game_mode) = (true, SURVIVAL);
+                (g.health, g.dead, g.death_time) = (20.0, false, 0);
+            };
+            guest(game, &alive);
+            assert_eq!(
+                powered(game).as_deref(),
+                Some("true"),
+                "{block}: a live guest"
+            );
+            assert_eq!(
+                game.lan_placement_obstruction_boxes().len(),
+                1,
+                "it blocks placement"
+            );
+
+            guest(game, &|g| (g.health, g.dead, g.death_time) = (0.0, true, 5));
+            assert_eq!(
+                powered(game).as_deref(),
+                Some("true"),
+                "{block}: a dead guest's body"
+            );
+            assert!(
+                game.lan_placement_obstruction_boxes().is_empty(),
+                "placement unchanged"
+            );
+            guest(game, &|g| g.death_time = 20);
+            assert_eq!(
+                powered(game).as_deref(),
+                Some("false"),
+                "{block}: its body removed"
+            );
+
+            guest(game, &alive);
+            assert_eq!(
+                powered(game).as_deref(),
+                Some("true"),
+                "{block}: alive again"
+            );
+            guest(game, &|g| {
+                (g.health, g.dead, g.death_time) = (0.0, false, 20)
+            });
+            assert_eq!(
+                powered(game).as_deref(),
+                Some("false"),
+                "{block}: a cancelled death's body, removed"
+            );
+
+            guest(game, &alive);
+            assert_eq!(
+                powered(game).as_deref(),
+                Some("true"),
+                "{block}: alive once more"
+            );
+            guest(game, &|g| g.game_mode = SPECTATOR);
+            assert_eq!(
+                powered(game).as_deref(),
+                Some("false"),
+                "{block}: a loaded spectator"
+            );
+            // Off this block before the next one.
+            guest(game, &|g| {
+                g.game_mode = SURVIVAL;
+                g.place([30.5, 64.0, 30.5]);
+            });
+        }
     }
 }

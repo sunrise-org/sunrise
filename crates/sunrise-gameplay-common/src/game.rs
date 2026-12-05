@@ -970,10 +970,12 @@ pub struct GameLevel<'w> {
     /// The world's enabled feature flags as this side knows them (`LevelReader.enabledFeatures`).
     pub enabled_features: &'w std::sync::Arc<[String]>,
     pub player_box: Option<([f64; 3], [f64; 3])>,
-    /// The LAN guests in this level who trigger blocks (not spectators).
+    /// The LAN guests in this level who press plates and tripwires (not spectators; a dead
+    /// guest's body until it is removed).
     pub guest_boxes: Vec<([f64; 3], [f64; 3])>,
-    /// Other players that block placement during a guest turn, including live
-    /// ancestor bodies; None outside one, where `guest_boxes` are those players.
+    /// Other players that block placement: during a guest turn including live ancestor bodies,
+    /// outside one the living guests. None where no placement can happen (a preview), and then
+    /// `guest_boxes` stand in.
     pub building_player_boxes: Option<Vec<([f64; 3], [f64; 3])>>,
     pub player_collision: Option<PlayerCollision>,
     /// Minecart boxes (detector rails).

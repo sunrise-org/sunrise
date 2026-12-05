@@ -265,7 +265,11 @@ impl ServerGame<'_> {
         });
         met || player
             .into_iter()
-            .chain(self.lan_block_trigger_boxes().into_iter().map(boxed))
+            .chain(
+                self.lan_placement_obstruction_boxes()
+                    .into_iter()
+                    .map(boxed),
+            )
             .chain(
                 self.common
                     .entities

@@ -2411,11 +2411,13 @@ impl crate::game::ServerGame<'_> {
                 })
                 .collect();
             let guest_boxes = self.lan_block_trigger_boxes();
-            let building_player_boxes = self
-                .server
-                .lan_acting
-                .is_some()
-                .then(|| self.server.lan_building_boxes.0.boxes(self.common.dim));
+            // Placement keeps its own query of the living guests outside a turn, apart from the
+            // trigger boxes, which also hold a dead guest's body (#6560).
+            let building_player_boxes = Some(if self.server.lan_acting.is_some() {
+                self.server.lan_building_boxes.0.boxes(self.common.dim)
+            } else {
+                self.lan_placement_obstruction_boxes()
+            });
             let fire_players: Vec<[f64; 3]> = self
                 .common
                 .player
