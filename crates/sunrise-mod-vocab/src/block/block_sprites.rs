@@ -167,6 +167,35 @@ pub struct BlockSprites {
     pub cube: bool,
 }
 
+/// The textures an item's default model draws with, as `item_sprites` reads them: the item
+/// model resolved for a default stack of the item (`ItemModelResolver`) in the GUI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+// exhaustive: the game builds it with a literal; mods only read it
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct ItemSprites {
+    /// The sprites its layers' quads draw, in draw order, each with the tint index its quads read:
+    /// a generated item's `layer0`, `layer1` and so on with their layer number
+    /// (`ItemModelGenerator`), a block item's face textures with their faces' `tintindex` (`-1`
+    /// for none). The item's tint sources decide whether an index colours anything. A texture is listed once per tint index. A layer a special model draws (a shield,
+    /// a bed) has no quads here and adds nothing.
+    pub layers: Vec<ItemSprite>,
+    /// The first layer's particle sprite (`particleMaterial`), if the model has a layer.
+    pub particle: Option<String>,
+}
+
+/// One texture an item's model draws ([`ItemSprites::layers`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+// exhaustive: the game builds it with a literal; mods only read it
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct ItemSprite {
+    /// The sprite's name (`minecraft:item/apple`): with `textures/` and `.png` around its path, the
+    /// texture a resource read finds.
+    pub texture: String,
+    /// The tint index its quads read: the item's `ItemTintSource` at that index colours it, if
+    /// the item has one there. `-1` for a face with none.
+    pub tint_index: i32,
+}
+
 /// An atlas the client stitches its sprites into (vanilla's `TextureAtlas`), as
 /// `texture_atlas_stitched` names it. Sunrise packs vanilla's many atlases into these two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

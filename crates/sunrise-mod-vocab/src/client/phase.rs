@@ -142,6 +142,10 @@ pub trait ClientReloadHost:
     fn texture_sprites(&self, textures: &[&str]) -> Vec<Option<crate::SpriteRef>> {
         vec![None; textures.len()]
     }
+    /// The textures each item's default model draws with.
+    fn item_sprites(&self, items: &[crate::ItemKey]) -> Vec<Option<crate::ItemSprites>> {
+        vec![None; items.len()]
+    }
     /// GUI atlas region for `sprite`.
     fn gui_sprite(&self, _sprite: &crate::Identifier) -> Option<crate::AtlasRegion> {
         None

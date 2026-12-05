@@ -66,6 +66,16 @@ server bakes no models: its store is empty.
 All three calls are available through `ClientHost::render_assets()` in Setup, Reloading and World.
 A state the live index lacks gives `UnknownModel` on both.
 
+## Item sprites
+
+`item_sprites(&[ItemKey])` maps each item to the textures its default model draws with, as
+`block_sprites` maps a block: the model resolved for a default stack in the GUI, resource packs
+included. Each `ItemSprite` is a sprite name (`minecraft:item/apple`) and the tint index its quads
+read, in draw order: a generated layer's number (`layer0` is 0), a block face's `tintindex` (`-1`
+for none). The item's tint sources decide whether an index colours anything; `particle` is the first layer's particle sprite. A block item
+gives its block model's face textures, and a layer a special model draws (a shield) adds nothing.
+Read a sprite's pixels from its texture (`textures/item/apple.png`). Read again after a reload.
+
 ## Sprite pixels
 
 `render_assets().atlas_sprite_pixels(sprite)` reads one blocks-atlas sprite on the CPU. Pass the

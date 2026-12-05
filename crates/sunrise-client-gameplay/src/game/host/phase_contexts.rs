@@ -33,6 +33,9 @@ impl ClientReloadHost for ClientGame<'_> {
     fn texture_sprites(&self, textures: &[&str]) -> Vec<Option<SpriteRef>> {
         <Self as prelude::ClientRenderClientHost>::texture_sprites(self, textures)
     }
+    fn item_sprites(&self, items: &[ItemKey]) -> Vec<Option<mod_api::ItemSprites>> {
+        <Self as prelude::ClientRenderClientHost>::item_sprites(self, items)
+    }
     fn gui_sprite(&self, sprite: &Identifier) -> Option<AtlasRegion> {
         <Self as prelude::ClientRenderClientHost>::gui_sprite(self, sprite)
     }

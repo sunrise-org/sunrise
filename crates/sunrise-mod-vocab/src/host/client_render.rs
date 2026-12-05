@@ -231,6 +231,16 @@ pub trait ClientRenderClientHost {
     fn texture_sprites(&self, textures: &[&str]) -> Vec<Option<SpriteRef>>;
     /// Side: client.
     /// Published asset/data read: available in Setup, Reloading and World.
+    /// For a client mod: the textures each item's default model draws with, the item mapped to its
+    /// sprites as `block_sprites` maps a block (a recipe viewer's colour search, a minimap grouping
+    /// items by colour). The model is resolved for a default stack of the item in the GUI
+    /// (`ItemModelResolver`), resource packs included: each layer's sprite name and tint index in
+    /// draw order, and its particle sprite. None for an item the game does not know. Read the
+    /// pixels of a sprite by its name's texture (`textures/<path>.png`). Read again after a resource
+    /// reload.
+    fn item_sprites(&self, items: &[ItemKey]) -> Vec<Option<ItemSprites>>;
+    /// Side: client.
+    /// Published asset/data read: available in Setup, Reloading and World.
     /// For a client mod: where GUI sprite `sprite` lies in the GUI atlas and its size, none for one the atlas lacks
     /// or whose entry its definition removed (a server's metrics-only atlas lacks them all). The atlas names its
     /// sprites by GUI id, the id its definition lists them under: `minecraft:container/slot` (also given as
