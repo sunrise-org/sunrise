@@ -272,26 +272,54 @@ impl crate::game::ServerGame<'_> {
             enabled_features,
             &additional,
         );
-        let prepared = self.begin_condition_reload(&stack, &resources)?;
-        let context = self
-            .common
-            .prepare_loop_context(&resources)
-            .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
-        let world = if run_load {
-            Some(
-                self.prepare_world_reload(&stack, &resources)
-                    .map_err(|error| ReloadStageError::DataSource(error.to_string()))?,
-            )
+        let want_snapshot = mod_api::__private::listened(mod_api::HookId::AddServerReloadListeners);
+        let (prepared, context, staged) = if want_snapshot {
+            // Stage the incoming world tables first only when a reload listener is
+            // registered to inspect their registry/tag snapshot. Staging mutates no
+            // live table or enchantment key order, so an aborted reload leaves live
+            // state untouched.
+            if opening_world {
+                // This load warns again about saved attribute bases clamped to their bounds (#3728).
+                sunrise_sim::living_attributes::LOAD_CLAMPS.begin_load();
+            }
+            let staged = self
+                .stage_world_tables(&stack, run_load, &resources)
+                .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
+            let snapshot = staged.reload_snapshot.clone();
+            let prepared = self.begin_condition_reload(&stack, &resources, snapshot)?;
+            let context = self
+                .common
+                .prepare_loop_context(&resources)
+                .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
+            (prepared, context, Some(staged))
         } else {
-            None
+            // Unmodded reloads keep vanilla's exact prepare order without staging ahead.
+            let prepared = self.begin_condition_reload(&stack, &resources, None)?;
+            let context = self
+                .common
+                .prepare_loop_context(&resources)
+                .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
+            (prepared, context, None)
         };
         let mut terrain = None;
-        let initial = if opening_world {
-            // This load warns again about saved attribute bases clamped to their bounds (#3728).
-            sunrise_sim::living_attributes::LOAD_CLAMPS.begin_load();
-            let tables = self
-                .stage_world_tables(&stack, false, &resources)
-                .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
+        let mut initial = None;
+        let world = if run_load {
+            let world = match staged {
+                Some(staged) => self.finish_world_reload(staged, &resources),
+                None => self.prepare_world_reload(&stack, &resources),
+            }
+            .map_err(|error| ReloadStageError::DataSource(error.to_string()))?;
+            Some(world)
+        } else {
+            let tables = match staged {
+                Some(staged) => staged,
+                None => {
+                    // This load warns again about saved attribute bases clamped to their bounds (#3728).
+                    sunrise_sim::living_attributes::LOAD_CLAMPS.begin_load();
+                    self.stage_world_tables(&stack, false, &resources)
+                        .map_err(|error| ReloadStageError::DataSource(error.to_string()))?
+                }
+            };
             let biomes = tables.tables.as_ref().map(|tables| &tables.biomes);
             if let Some(opening) = opening {
                 let mut options = self.common.options.clone();
@@ -329,8 +357,7 @@ impl crate::game::ServerGame<'_> {
                 tables.advancements.clone(),
             )
             .map_err(|error| ReloadStageError::DataSource(format!("world registries: {error}")))?;
-            Some((tables, wire))
-        } else {
+            initial = Some((tables, wire));
             None
         };
         if let Some(world) = &world {
@@ -1583,16 +1610,52 @@ impl crate::game::ServerGame<'_> {
             &additional,
         );
         stack.enabled = datapack::selected_ids(stack.packs.iter().map(Arc::as_ref), enabled);
-        let prepared = self
-            .prepare_pack_condition_reload(&stack)
-            .map_err(Self::reload_failure)?;
         let root = self.common.options.resources.clone();
-        let context = self.common.prepare_loop_context(&root).map_err(|error| {
-            Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
-        })?;
-        let world = self.prepare_world_reload(&stack, &root).map_err(|error| {
-            Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
-        })?;
+        let want_snapshot = mod_api::__private::listened(mod_api::HookId::AddServerReloadListeners);
+        let (prepared, context, world) = if want_snapshot {
+            // The staged tables and the listeners share the selected packs' conditions,
+            // recomputed before staging so both read the same candidate. Staging mutates
+            // no live state, so an aborted reload needs no rollback.
+            sunrise_sim::mod_content::check_jars(
+                &root,
+                &sunrise_level::logging::game_home().join("jars"),
+            )
+            .map_err(|error| {
+                Self::reload_failure(ReloadStageError::OriginalJars(
+                    sunrise_gameplay_common::game::api_values::TryIntoApi::try_into_api(&error)
+                        .unwrap(),
+                ))
+            })?;
+            self.reset_pack_condition_candidate(&root)
+                .map_err(Self::reload_failure)?;
+            let staged = self
+                .stage_world_tables(&stack, true, &root)
+                .map_err(|error| {
+                    Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
+                })?;
+            let snapshot = staged.reload_snapshot.clone();
+            let prepared = self
+                .begin_condition_reload(&stack, &root, snapshot)
+                .map_err(Self::reload_failure)?;
+            let context = self.common.prepare_loop_context(&root).map_err(|error| {
+                Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
+            })?;
+            let world = self.finish_world_reload(staged, &root).map_err(|error| {
+                Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
+            })?;
+            (prepared, context, world)
+        } else {
+            let prepared = self
+                .prepare_pack_condition_reload(&stack, None)
+                .map_err(Self::reload_failure)?;
+            let context = self.common.prepare_loop_context(&root).map_err(|error| {
+                Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
+            })?;
+            let world = self.prepare_world_reload(&stack, &root).map_err(|error| {
+                Self::reload_failure(ReloadStageError::DataSource(error.to_string()))
+            })?;
+            (prepared, context, world)
+        };
         prepared.bind_loot(&world);
         // `MinecraftServer.reloadResources`: publish the selection only after preparation succeeds.
         self.install_loop_context(context);

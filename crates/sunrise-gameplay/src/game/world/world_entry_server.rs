@@ -9,6 +9,50 @@ use {
     sunrise_gameplay_common::game::world_entry::next_biome_keys_session,
 };
 
+/// Build a reload listener's snapshot from the incoming load's registries and bound
+/// tags. Every identifier list is ordered by identifier (path first, then namespace)
+/// and deduplicated, so the snapshot is deterministic.
+fn build_server_reload_snapshot(
+    registries: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    tags: &std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>,
+) -> std::result::Result<mod_api::ServerReloadSnapshot, String> {
+    use mod_api::__private::game::ServerReloadSnapshotNew;
+    let parse_id = |kind: &str, id: &str| {
+        mod_api::Identifier::parse(id).map_err(|error| {
+            format!("invalid {kind} identifier {id:?} in reload snapshot: {error}")
+        })
+    };
+    let mut parsed_registries = std::collections::BTreeMap::new();
+    for (registry, entries) in registries {
+        let registry = parse_id("registry", registry)?;
+        let mut parsed_entries = Vec::with_capacity(entries.len());
+        for entry in entries {
+            parsed_entries.push(parse_id("registry entry", entry)?);
+        }
+        parsed_registries.insert(registry, parsed_entries);
+    }
+    let mut parsed_tags = std::collections::BTreeMap::new();
+    for (registry, reg_tags) in tags {
+        let registry = parse_id("tag registry", registry)?;
+        let mut parsed_reg_tags = std::collections::BTreeMap::new();
+        for (tag, members) in reg_tags {
+            let tag = parse_id("tag", tag)?;
+            let mut parsed_members = Vec::with_capacity(members.len());
+            for member in members {
+                parsed_members.push(parse_id("tag member", member)?);
+            }
+            parsed_reg_tags.insert(tag, parsed_members);
+        }
+        parsed_tags.insert(registry, parsed_reg_tags);
+    }
+    Ok(
+        <mod_api::ServerReloadSnapshot as ServerReloadSnapshotNew>::new(
+            parsed_registries,
+            parsed_tags,
+        ),
+    )
+}
+
 impl crate::game::ServerGame<'_> {
     /// Reload the content tables with the world's packs, as
     /// `/reload` reloads a server's (`ReloadableServerResources`).
@@ -198,6 +242,9 @@ impl crate::game::ServerGame<'_> {
             self.finish_close_world_server();
             return Err(error.into());
         }
+        if let Some(tables) = &self.server.world_tables.0 {
+            api_values::resolve_enchantment_registry(&tables.items)?;
+        }
         self.install_profession_save_snapshots();
         self.install_level_environments();
         self.sync_timeline_registries();
@@ -319,6 +366,17 @@ impl crate::game::ServerGame<'_> {
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
         root: &std::path::Path,
     ) -> Result<PreparedWorldReload> {
+        let staged = self.stage_world_tables(stack, true, root)?;
+        self.finish_world_reload(staged, root)
+    }
+    /// Publish a world reload from tables `stage_world_tables` already read. The
+    /// reload owner stages first so a reload listener's `prepare` can read the
+    /// incoming registries and tags before this consumes them.
+    pub fn finish_world_reload(
+        &mut self,
+        staged: super::condition_reload_state::StagedWorldTables,
+        root: &std::path::Path,
+    ) -> Result<PreparedWorldReload> {
         let super::condition_reload_state::StagedWorldTables {
             tables,
             advancements,
@@ -327,7 +385,7 @@ impl crate::game::ServerGame<'_> {
             datapack_vanilla_values,
             data,
             ..
-        } = self.stage_world_tables(stack, true, root)?;
+        } = staged;
         let items = tables.as_ref().map_or_else(
             || self.common.res.shared_items(),
             |tables| tables.items.clone(),
@@ -377,6 +435,9 @@ impl crate::game::ServerGame<'_> {
             None
         };
         overlay.conditions.check_errors()?;
+        if let Some(tables) = &tables {
+            api_values::resolve_enchantment_registry(&tables.items)?;
+        }
         Ok(PreparedWorldReload {
             advancements,
             structure_spawns: sunrise_sim::mobs::spawn_selection::StructureSpawns::load(root),
@@ -442,6 +503,9 @@ impl crate::game::ServerGame<'_> {
         reload: bool,
         root: &std::path::Path,
     ) -> Result<super::condition_reload_state::StagedWorldTables> {
+        // The reload-listener registry/tag snapshot is built only when a mod listens,
+        // so the unmodded path pays none of its cost.
+        let want_snapshot = mod_api::__private::listened(mod_api::HookId::AddServerReloadListeners);
         // The ask of this load, both here and on `/reload`: a native mod
         // recomputes the pack files it contributes every time.
         let mut contributed = Vec::new();
@@ -515,12 +579,22 @@ impl crate::game::ServerGame<'_> {
             .filter(|directory| !matches!(*directory, "item" | "entity_type" | "damage_type"))
             .collect::<std::collections::BTreeSet<_>>();
         let mut timeline_tags = std::collections::BTreeMap::new();
+        // The incoming load's bound tags, captured for the reload-listener snapshot
+        // only while a mod listens: the registries the world binds carry their members
+        // here, canonicalized to their registry key.
+        let mut snapshot_tags: std::collections::BTreeMap<
+            String,
+            std::collections::BTreeMap<String, Vec<String>>,
+        > = std::collections::BTreeMap::new();
         let mut record_bound_tags =
             |registry: &str,
              tags: std::collections::BTreeMap<String, Vec<String>>,
              view: &mut load_conditions::RegistryView| {
                 if registry == "minecraft:timeline" {
                     timeline_tags = tags.clone();
+                }
+                if want_snapshot {
+                    snapshot_tags.insert(registry.to_owned(), tags.clone());
                 }
                 view.tags.insert(
                     registry.to_owned(),
@@ -743,16 +817,33 @@ impl crate::game::ServerGame<'_> {
                 .map(|(tag, members)| (tag.clone(), !members.is_empty()))
                 .collect(),
         );
-        pack_tags.insert("damage_type".to_owned(), damage_tags);
+        pack_tags.insert("damage_type".to_owned(), damage_tags.clone());
+        if want_snapshot {
+            snapshot_tags.insert(
+                "minecraft:damage_type".into(),
+                damage_tags
+                    .iter()
+                    .map(|(tag, members)| (tag.clone(), members.iter().cloned().collect()))
+                    .collect(),
+            );
+        }
         if !view.tags.contains_key("minecraft:villager_trade")
             && let Ok(tags) = sunrise_items::items::load_tags(root, "villager_trade", &tag_files)
         {
             view.tags.insert(
                 "minecraft:villager_trade".to_owned(),
-                tags.into_iter()
-                    .map(|(tag, members)| (tag, !members.is_empty()))
+                tags.iter()
+                    .map(|(tag, members)| (tag.clone(), !members.is_empty()))
                     .collect(),
             );
+            if want_snapshot {
+                snapshot_tags.insert(
+                    "minecraft:villager_trade".into(),
+                    tags.iter()
+                        .map(|(tag, members)| (tag.clone(), members.iter().cloned().collect()))
+                        .collect(),
+                );
+            }
         }
 
         let datapack_candidate = self.common.stage_datapack_registries(
@@ -1021,11 +1112,10 @@ impl crate::game::ServerGame<'_> {
             return Err(unbound.join("\n").into());
         }
         // Check again after `StationData::from_sources` (`Trades::load`) and other late
-        // condition readers, before live state (`resolve_enchantment_registry`) changes.
+        // condition readers; validate enchantment keys without mutating live API state
+        // so an aborted reload requires no rollback.
         conditions.check_errors()?;
-        // The API's key order is live state as well: do not change it for a
-        // candidate refused by the condition readers.
-        api_values::resolve_enchantment_registry(&items)?;
+        api_values::validate_enchantment_registry(&items)?;
         let serializers = self
             .common
             .mods
@@ -1050,6 +1140,54 @@ impl crate::game::ServerGame<'_> {
                 &functions,
             )
         };
+        let reload_snapshot = want_snapshot
+            .then(|| {
+                // The registries the world binds outside `record_bound_tags` carry their
+                // members in the items and the pack table; canonicalize them for the snapshot.
+                for (directory, tags) in items.ordered_tags() {
+                    let entry = snapshot_tags
+                        .entry(format!("minecraft:{directory}"))
+                        .or_default();
+                    for (tag, members) in tags {
+                        entry.insert(tag.clone(), members.clone());
+                    }
+                }
+                for directory in ["loot_table", "recipe"] {
+                    if let Some(tags) = pack_tags.get(directory) {
+                        let entry = snapshot_tags
+                            .entry(format!("minecraft:{directory}"))
+                            .or_default();
+                        for (tag, members) in tags {
+                            entry.insert(tag.clone(), members.iter().cloned().collect());
+                        }
+                    }
+                }
+                if let Some(set) = datapack_registries.as_ref() {
+                    for registry in view.tags.keys() {
+                        if set.entries(registry).is_err() {
+                            continue;
+                        }
+                        for tag in view
+                            .tags
+                            .get(registry)
+                            .into_iter()
+                            .flat_map(|tags| tags.keys())
+                        {
+                            let members =
+                                mod_api::__private::game::datapack_tag_members(set, registry, tag);
+                            snapshot_tags
+                                .entry(registry.clone())
+                                .or_default()
+                                .insert(tag.clone(), members.to_vec());
+                        }
+                    }
+                }
+                Ok::<_, String>(Arc::new(build_server_reload_snapshot(
+                    &view.ids,
+                    &snapshot_tags,
+                )?))
+            })
+            .transpose()?;
         Ok(super::condition_reload_state::StagedWorldTables {
             tables: Some(WorldTables {
                 conditions,
@@ -1084,6 +1222,7 @@ impl crate::game::ServerGame<'_> {
             datapack_registries,
             datapack_vanilla_values,
             data,
+            reload_snapshot,
         })
     }
 
