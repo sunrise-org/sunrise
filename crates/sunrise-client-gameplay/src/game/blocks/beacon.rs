@@ -327,13 +327,13 @@ impl crate::game::ClientGame<'_> {
         }
         false
     }
-    fn close_beacon_screen(&mut self) {
+    pub(in crate::game) fn close_beacon_screen(&mut self) {
         self.close_container_client();
         self.set_screen(super::Screen::Playing);
         self.capture(true);
     }
     /// `BeaconScreen`'s confirm button sends `ServerboundSetBeaconPacket` to the server.
-    fn confirm_beacon(&mut self, sel: [Option<usize>; 2]) {
+    pub(in crate::game) fn confirm_beacon(&mut self, sel: [Option<usize>; 2]) {
         if self.client.remote.is_some() {
             let id = |e: Option<usize>| e.and_then(|e| self.remote_effect_network_id(EFFECTS[e].0));
             let (primary, secondary) = (id(sel[0]), id(sel[1]));
