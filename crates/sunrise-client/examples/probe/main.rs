@@ -34,6 +34,7 @@ mod chat_screen_fixture;
 mod chest_load_fixture;
 mod chest_pair_fixture;
 mod cloud_fixture;
+mod model_part_normal_fixture;
 mod command_parse_fixture;
 mod container_screen_probe;
 mod container_title_fixture;
@@ -162,6 +163,7 @@ probes! {
     chest_pair_fixture,
     chest_load_fixture,
     cloud_fixture,
+    model_part_normal_fixture,
     command_parse_fixture,
     container_screen_probe,
     container_title_fixture,

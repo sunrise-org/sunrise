@@ -12,12 +12,7 @@ pub struct Polygon {
 }
 impl Polygon {
     pub(crate) fn vertex_normal(&self, pose: ModelNormals) -> [i8; 4] {
-        let n = pose.matrix * glam::Vec3::from_array(self.normal);
-        let n = if pose.trusted {
-            n
-        } else {
-            n.normalize_or_zero()
-        };
+        let n = pose.turn(self.normal);
         let packed = n.to_array().map(|v| (v.clamp(-1.0, 1.0) * 127.0) as i8);
         let w = if self.cull_back {
             crate::mesher::SHADED_CULL_W
@@ -54,6 +49,25 @@ impl ModelNormals {
             trusted: uniform,
         }
     }
+    /// `normal` turned by this pose, as `PoseStack.Pose.transformNormal` turns a polygon's for
+    /// `ModelPart.compile`: a trusted (rigid or uniformly scaled) pose keeps the supplied
+    /// length, a zero included; an untrusted one normalizes the result.
+    pub fn turn(&self, normal: [f32; 3]) -> glam::Vec3 {
+        // JOML's `Matrix3f.transform` order: `m00 * x + (m10 * y + m20 * z)`, a row at a time.
+        let [x, y, z] = normal;
+        let m = &self.matrix;
+        let n = m.x_axis * x + (m.y_axis * y + m.z_axis * z);
+        if self.trusted {
+            n
+        } else {
+            // JOML's `Vector3f.normalize`: `1 / sqrt(x * x + (y * y + z * z))`, then each axis.
+            let length_squared = n.x * n.x + (n.y * n.y + n.z * n.z);
+            if length_squared == 0.0 {
+                return glam::Vec3::ZERO;
+            }
+            n * (1.0 / length_squared.sqrt())
+        }
+    }
     /// A rigid root pose: its linear part already transforms normals.
     pub fn from_rotation(pose: glam::Mat4) -> Self {
         Self {
@@ -68,12 +82,19 @@ impl ModelNormals {
 
     /// `PoseStack.Pose.scale`: test uniform scale exactly and keep reciprocals otherwise.
     pub fn scale(&mut self, scale: glam::Vec3) {
+        // JOML's `Matrix3f.scale` scales each column in place, so a zero keeps its sign
+        // (a product with a diagonal matrix would add `+0` to it).
+        let mut columns = |by: glam::Vec3| {
+            self.matrix.x_axis *= by.x;
+            self.matrix.y_axis *= by.y;
+            self.matrix.z_axis *= by.z;
+        };
         if scale.x.abs() == scale.y.abs() && scale.x.abs() == scale.z.abs() {
             if scale.min_element() < 0.0 {
-                self.matrix *= glam::Mat3::from_diagonal(scale.signum());
+                columns(scale.signum());
             }
         } else {
-            self.matrix *= glam::Mat3::from_diagonal(scale.recip());
+            columns(scale.recip());
             self.trusted = false;
         }
     }
@@ -124,7 +145,10 @@ impl ModelNormals {
             zz - yy - xx + ww,
         ])
     }
-    pub(crate) fn part(self, pose: [f32; 9]) -> Self {
+    /// `ModelPart.translateAndRotate` on the normal pose: the part's turn (`rotationZYX`, with
+    /// JOML's rounding) and then its scale, from its `pose` (x, y, z, xRot, yRot, zRot, xScale,
+    /// yScale, zScale). Shared by the entity draw and a mod's `draw_model_part` (#6414).
+    pub fn part(self, pose: [f32; 9]) -> Self {
         self.part_rotated(pose, Self::rotation(pose[3], pose[4], pose[5]))
     }
     pub(super) fn part_rotated(mut self, pose: [f32; 9], rotation: glam::Mat3) -> Self {
