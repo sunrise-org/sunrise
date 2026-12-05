@@ -124,3 +124,38 @@ fn vanilla_variants_and_multipart_bind_as_before() {
         ]
     );
 }
+
+/// Gson's `JsonReader` accepts 255 nested arrays and objects and refuses the 256th. The witness
+/// ran these exact documents through `StrictJsonParser.parse` (the blockstate entry point): the
+/// first parses, the second throws `JsonSyntaxException: Nesting limit 255 reached`.
+#[test]
+fn blockstate_documents_at_and_past_gson_nesting_limit() {
+    // `multipart`, its selector, `apply` and the `when` chain open the rest: each `OR` wrapper
+    // adds two, the leaf one, and the field `apply` skips adds one per `ignored` level.
+    let document = |ignored: usize| {
+        let mut when = String::from(r#"{"lit":"true"}"#);
+        for _ in 0..125 {
+            when = format!(r#"{{"OR":[{when}]}}"#);
+        }
+        let ignored = r#"{"x":"#.repeat(ignored) + "0" + &"}".repeat(ignored);
+        format!(
+            r#"{{"multipart":[{{"when":{when},"apply":{{"model":"minecraft:a","ignored":{ignored}}}}}]}}"#
+        )
+    };
+    assert!(BlockStateFile::from_json(&document(251)).is_ok());
+    assert!(BlockStateFile::from_json(&document(252)).is_err());
+}
+
+/// Braces inside a string literal are text, not nesting, escapes included: 300 of them read as
+/// one string and the file stays inside Gson's limit.
+#[test]
+fn braces_inside_strings_are_not_nesting() {
+    let mut text = String::from(r#"{"variants":{"":{"model":"minecraft:a"}},"ignored":""#);
+    for _ in 0..300 {
+        // `{` then an escaped quote, so the string runs on: a reader that dropped the escape
+        // would end it here and count 300 nesting levels.
+        text.push_str(r#"{\""#);
+    }
+    text.push_str("\"}");
+    assert!(BlockStateFile::from_json(&text).is_ok());
+}

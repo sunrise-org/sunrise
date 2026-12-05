@@ -107,6 +107,7 @@ impl BlockStateFile {
     }
 }
 fn root(text: &str) -> Result<&RawValue> {
+    validate_gson_nesting(text)?;
     let raw: &RawValue = serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(text))?;
     validate_number_tokens(raw)?;
     Ok(raw)
