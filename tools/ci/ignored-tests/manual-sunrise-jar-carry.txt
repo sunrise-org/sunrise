@@ -1,0 +1,2 @@
+# Manual tests of sunrise-jar-carry. Rows: PACKAGE TEST WHO manual # WHY (README.md).
+sunrise-jar-carry oracle::vanilla_data_carries_to_26_3 by-hand manual # needs vanilla 1.20.1 and 1.21.1 server jars downloaded into .local/vanilla-jars and 26.3's server jar

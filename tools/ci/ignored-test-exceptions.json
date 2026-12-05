@@ -1470,5 +1470,13 @@
     "path": "crates/sunrise-client/src/cut_layout/game/network/remote/camera_view_tests.rs",
     "reason": "run by tools/test_camera_effects_parity.py",
     "rationale": "Parity-harness step in tools/ci/ignored-tests/parity-harness-camera-effects.txt; tools/test_camera_effects_parity.py records the vanilla 26.3 camera-effects witness into .local and runs this test against it through SUNRISE_CAMERA_EFFECTS_WITNESS, so no recorded vanilla data is committed."
+  },
+  {
+    "package": "sunrise-jar-carry",
+    "target": "lib",
+    "test": "oracle::vanilla_data_carries_to_26_3",
+    "path": "crates/sunrise-jar-carry/src/oracle.rs",
+    "reason": "needs vanilla server jars in .local/vanilla-jars (SUNRISE_VANILLA_JARS) and 26.3's (SUNRISE_SERVER_JAR_26_3)",
+    "rationale": "Parity oracle: runs vanilla 1.20.1's and 1.21.1's own recipes, loot tables and advancements through the carry and compares the converted item stacks, item predicates and loot functions to 26.3's files. The jars are Mojang's, downloaded by hand from piston-meta into a git-ignored folder and never committed, so no shard can supply them; the test skips cleanly without them."
   }
 ]

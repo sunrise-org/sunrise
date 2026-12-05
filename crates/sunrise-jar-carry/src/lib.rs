@@ -5,6 +5,7 @@
 //! applies the modules above the jar's version, oldest first. [`ensure_carried`] keeps the result in a
 //! folder beside the jar, rebuilt when [`CARRY_VERSION`] changes.
 mod conditions;
+mod snbt;
 pub mod v1_20_5;
 pub mod v1_21;
 pub mod v1_21_2;
@@ -25,7 +26,7 @@ use std::{
 };
 
 /// Bumped with every change to what [`carry_jar`] writes, so cached folders are built again.
-pub const CARRY_VERSION: u32 = 1;
+pub const CARRY_VERSION: u32 = 2;
 
 /// The Minecraft version the game is: a jar made for it or later is loaded as it is.
 pub const CURRENT: Version = Version::new(26, 3, 0);
@@ -143,6 +144,16 @@ fn convert(
         if rest.starts_with("recipe/") {
             recipe(from, &mut v)?;
         }
+        if from < v1_20_5::VERSION {
+            if rest.starts_with("advancement/") {
+                v1_20_5::upgrade_advancement(&mut v);
+            } else if rest.starts_with("loot_table/") {
+                v1_20_5::upgrade_loot(&mut v);
+            }
+        }
+        if from < v1_21::VERSION && rest.starts_with("loot_table/") {
+            v1_21::upgrade_loot(&mut v);
+        }
         if from < v1_21_5::VERSION {
             if rest.starts_with("advancement/") {
                 v1_21_5::upgrade_advancement(&mut v);
@@ -163,7 +174,8 @@ fn convert(
 
 /// A recipe in 26.3's shape, or why it can't be: 26.3 fails its whole data load on one it can't decode.
 fn recipe(from: Version, recipe: &mut Value) -> Result<(), String> {
-    let kind = recipe["type"].as_str().unwrap_or("");
+    let kind = recipe["type"].as_str().unwrap_or("").to_owned();
+    let kind = kind.as_str();
     if kind.is_empty() {
         return Err("it has no type".into());
     }
@@ -172,7 +184,9 @@ fn recipe(from: Version, recipe: &mut Value) -> Result<(), String> {
             "recipe type {kind:?} is not a minecraft serializer"
         ));
     }
-    if v1_20_5::result_before_1_20_5(recipe) {
+    if from < v1_20_5::VERSION {
+        v1_20_5::upgrade_recipe(recipe);
+    } else if v1_20_5::result_before_1_20_5(recipe) {
         return Err("its result names `item`, as before 1.20.5".into());
     }
     // The game looks serializers up by their full id.
@@ -340,3 +354,6 @@ pub fn ensure_carried(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod oracle;

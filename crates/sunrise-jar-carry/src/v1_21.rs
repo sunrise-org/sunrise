@@ -1,5 +1,6 @@
-//! Minecraft 1.21 (pack format 45): the data folders took singular names.
+//! Minecraft 1.21 (pack format 45): the data folders took singular names, and enchantments became data.
 use crate::Version;
+use serde_json::{Value, json};
 
 /// The first Minecraft version with this format.
 pub const VERSION: Version = Version::new(1, 21, 0);
@@ -53,6 +54,37 @@ pub fn renamed_in_1_21(name: &str) -> Option<String> {
         let file = rest.strip_prefix(before)?.strip_prefix('/')?;
         (!file.is_empty() && !file.ends_with('/')).then(|| format!("data/{ns}/{after}/{file}"))
     })
+}
+
+/// The enchantments a 1.20 `enchant_with_levels` or `enchant_randomly` could pick, as 1.21's `options`
+/// (a registry list or `#tag`): the old `enchantments` list, else the discoverable ones; treasure
+/// enchantments only with `treasure: true`. Vanilla's own 1.21 data writes the same tags for them.
+pub fn upgrade_loot(v: &mut Value) {
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(upgrade_loot),
+        Value::Object(o) => {
+            let kind = o.get("function").and_then(Value::as_str);
+            let kind = kind.map(|k| k.strip_prefix("minecraft:").unwrap_or(k).to_owned());
+            let kind = kind.as_deref();
+            if matches!(kind, Some("enchant_randomly" | "enchant_with_levels"))
+                && !o.contains_key("options")
+            {
+                let treasure = o.remove("treasure") == Some(json!(true));
+                let list = o.remove("enchantments");
+                let options = match list {
+                    Some(Value::Array(mut ids)) if ids.len() == 1 => ids.remove(0),
+                    Some(list) => list,
+                    None if treasure || kind == Some("enchant_randomly") => {
+                        json!("#minecraft:on_random_loot")
+                    }
+                    None => json!("#minecraft:in_enchanting_table"),
+                };
+                o.insert("options".into(), options);
+            }
+            o.values_mut().for_each(upgrade_loot);
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -160,5 +192,35 @@ mod tests {
         ] {
             assert_eq!(renamed_in_1_21(kept), None, "{kept}");
         }
+    }
+
+    #[test]
+    fn enchantment_functions_name_their_options() {
+        let mut t = json!({"pools": [{"entries": [{"functions": [
+            {"function": "minecraft:enchant_randomly"},
+            {"function": "minecraft:enchant_randomly", "enchantments": ["minecraft:soul_speed"]},
+            {"function": "minecraft:enchant_randomly", "enchantments": ["m:a", "m:b"]},
+            {"function": "minecraft:enchant_with_levels", "levels": 30, "treasure": true},
+            {"function": "minecraft:enchant_with_levels", "levels": 5},
+            {"function": "minecraft:enchant_with_levels", "levels": 5, "options": "#m:t"},
+            {"function": "minecraft:set_count", "treasure": true}]}]}]});
+        upgrade_loot(&mut t);
+        let f = &t["pools"][0]["entries"][0]["functions"];
+        assert_eq!(
+            f[0],
+            json!({"function": "minecraft:enchant_randomly", "options": "#minecraft:on_random_loot"})
+        );
+        assert_eq!(f[1]["options"], "minecraft:soul_speed");
+        assert_eq!(f[2]["options"], json!(["m:a", "m:b"]));
+        assert_eq!(
+            f[3],
+            json!({"function": "minecraft:enchant_with_levels", "levels": 30, "options": "#minecraft:on_random_loot"})
+        );
+        assert_eq!(f[4]["options"], "#minecraft:in_enchanting_table");
+        assert_eq!(f[5]["options"], "#m:t");
+        assert_eq!(
+            f[6],
+            json!({"function": "minecraft:set_count", "treasure": true})
+        );
     }
 }
