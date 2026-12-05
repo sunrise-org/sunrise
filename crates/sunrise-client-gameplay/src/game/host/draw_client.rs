@@ -90,9 +90,15 @@ impl BlockEntityDrawContext for GameBlockEntityDrawContext<'_, '_, '_> {
         self.game.native_draw_crumbling(&mut *self.surface, on)
     }
     #[inline]
-    fn quad(&mut self, sprite: &str, corners: [[f32; 3]; 4], uv: [f32; 4], tint: u32) -> bool {
+    fn quad_uv(
+        &mut self,
+        sprite: &str,
+        corners: [[f32; 3]; 4],
+        uv: [[f32; 2]; 4],
+        tint: u32,
+    ) -> bool {
         self.game
-            .native_draw_quad(&mut *self.surface, sprite, corners, uv, tint)
+            .native_draw_quad_uv(&mut *self.surface, sprite, corners, uv, tint)
     }
     #[inline]
     fn textured_quad(
@@ -104,6 +110,17 @@ impl BlockEntityDrawContext for GameBlockEntityDrawContext<'_, '_, '_> {
     ) -> bool {
         self.game
             .native_draw_textured_quad(&mut *self.surface, render_type, corners, uv, tint)
+    }
+    #[inline]
+    fn textured_quad_file(
+        &mut self,
+        texture: &str,
+        corners: [[f32; 3]; 4],
+        uv: [[f32; 2]; 4],
+        tint: u32,
+    ) -> bool {
+        self.game
+            .native_draw_texture_quad(&mut *self.surface, texture, corners, uv, tint)
     }
     #[inline]
     fn cube(
@@ -300,6 +317,10 @@ impl WorldDrawContext for GameWorldDrawContext<'_, '_> {
     }
     fn quads(&mut self, quads: &[WorldQuad]) -> Result<(), DrawError> {
         self.game.native_world_draw_quads(&mut *self.surface, quads)
+    }
+    fn sprites(&mut self, quads: &[WorldSpriteQuad]) -> Result<(), DrawError> {
+        self.game
+            .native_world_draw_sprites(&mut *self.surface, quads)
     }
     fn pipeline_quads(
         &mut self,
