@@ -1430,9 +1430,36 @@ fn creeper_swelling(m: &Mob, alpha: f32) -> f32 {
     (m.previous_swell as f32 + alpha * (m.swell - m.previous_swell) as f32)
         / (m.max_swell - 2) as f32
 }
+thread_local! {
+    /// A draw runs under [`without_overlay`]: the entities it draws take no overlay.
+    static NO_OVERLAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Runs `draw` with every entity it draws at `OverlayTexture.NO_OVERLAY`, as a spawner's display
+/// entity is drawn (one never hurt): no hurt or dying red and no swelling creeper's white flash,
+/// while the state behind them (the death turn, the swell's growth) still poses the model. The
+/// render state a mod's renderer or layer reads says `has_red_overlay` false too.
+pub fn without_overlay<R>(draw: impl FnOnce() -> R) -> R {
+    /// Puts the previous value back, even if `draw` panics.
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            NO_OVERLAY.set(self.0);
+        }
+    }
+    let _restore = Restore(NO_OVERLAY.replace(true));
+    draw()
+}
+/// Whether the entities drawn now take their overlays: false inside [`without_overlay`], where
+/// the blocks a mob wears or carries take `OverlayTexture.NO_OVERLAY` too.
+pub fn overlays_shown() -> bool {
+    !NO_OVERLAY.get()
+}
 /// LivingEntityRenderer.getOverlayCoords for the body: the hurt red, or a
 /// swelling creeper's white flash. Layers take the red only (progress 0).
 fn body_overlay(m: &Mob, alpha: f32) -> u32 {
+    if NO_OVERLAY.get() {
+        return 0;
+    }
     let white = if m.species() == Species::Creeper {
         crate::overlay::creeper_progress(creeper_swelling(m, alpha))
     } else {
@@ -1443,7 +1470,8 @@ fn body_overlay(m: &Mob, alpha: f32) -> u32 {
 /// LivingEntityRenderState.hasRedOverlay: hurt or dying (not a creaking
 /// tearing down).
 pub fn red_overlay(m: &Mob) -> bool {
-    m.hurt_time > 0 || (m.death_time > 0 && !super::creaking::tearing_down(m))
+    !NO_OVERLAY.get()
+        && (m.hurt_time > 0 || (m.death_time > 0 && !super::creaking::tearing_down(m)))
 }
 fn species_scale(m: &Mob, alpha: f32) -> glam::Mat4 {
     if avatar(m) {
@@ -3841,6 +3869,50 @@ mod tests {
         mob.previous_swell = 0;
         mob.swell = 0;
         assert!(creeper_swelling(&mob, 0.5).is_nan());
+    }
+
+    /// Under `without_overlay` a hurt or dying mob takes no red and a swelling creeper no white
+    /// flash, while its hurt, death and swell state stay as they were; outside it they come back.
+    #[test]
+    fn without_overlay_draws_no_red_and_no_white_flash_and_keeps_the_state() {
+        let mut hurt = Mob::new(
+            1,
+            crate::mobs::sensor_scan_tests::kind(),
+            sunrise_core::geometry::Vec3::ZERO,
+            0.0,
+        );
+        hurt.hurt_time = 5;
+        let mut dying = hurt.clone();
+        dying.hurt_time = 0;
+        dying.death_time = 3;
+        let mut kind = crate::mobs::sensor_scan_tests::kind();
+        let creeper = std::sync::Arc::make_mut(&mut kind);
+        creeper.id = "minecraft:creeper".into();
+        creeper.species = Species::Creeper;
+        let mut swelling = Mob::new(2, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
+        // (15 + 0.4) / 28 = 0.55: CreeperRenderer.getWhiteOverlayProgress 0.55, column 8.
+        swelling.previous_swell = 15;
+        swelling.swell = 16;
+        let flash = crate::overlay::WHITE + 8;
+        assert_eq!(
+            [&hurt, &dying].map(red_overlay),
+            [true, true],
+            "hurt and dying are red"
+        );
+        assert_eq!(body_overlay(&swelling, 0.4), flash);
+        without_overlay(|| {
+            assert_eq!([&hurt, &dying].map(red_overlay), [false, false]);
+            assert_eq!(
+                [&hurt, &dying].map(|m| body_overlay(m, 0.4)),
+                [0, 0],
+                "no red"
+            );
+            assert_eq!(body_overlay(&swelling, 0.4), 0, "no white flash");
+            assert_eq!(creeper_swelling(&swelling, 0.4), 15.4 / 28.0);
+        });
+        assert_eq!((hurt.hurt_time, dying.death_time), (5, 3));
+        assert_eq!([&hurt, &dying].map(red_overlay), [true, true]);
+        assert_eq!(body_overlay(&swelling, 0.4), flash);
     }
 
     #[test]

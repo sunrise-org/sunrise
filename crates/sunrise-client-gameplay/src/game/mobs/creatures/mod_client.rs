@@ -558,14 +558,15 @@ impl crate::game::ClientGame<'_> {
         // A glowing projectile's outline: what it drew up to the next one.
         let mut glowing = None;
         for (a, at) in projectiles {
-            if let Some((start, rgb)) = glowing.take() {
-                self.mark_outline(&out[start..], rgb);
+            if let Some((start, mark, rgb)) = glowing.take() {
+                self.mark_entity_outline(out, start, mark, rgb);
             }
             self.mark_entity(out.len(), a.entity_type());
             if a.core.id != 0
                 && let Some(rgb) = self.thing_outline(a.core.id, a.kind.id())
             {
-                glowing = Some((out.len(), rgb));
+                let mark = crate::game::native_block_entity_draw::nested_draws_mark();
+                glowing = Some((out.len(), mark, rgb));
             }
             let p = glam::DVec3::from_array(at) - camera;
             let c = p.as_vec3();
@@ -817,8 +818,8 @@ impl crate::game::ClientGame<'_> {
                 });
             }
         }
-        if let Some((start, rgb)) = glowing {
-            self.mark_outline(&out[start..], rgb);
+        if let Some((start, mark, rgb)) = glowing {
+            self.mark_entity_outline(out, start, mark, rgb);
         }
     }
     /// Whether this frame's models can be posed on the GPU (`begin_skinning`).

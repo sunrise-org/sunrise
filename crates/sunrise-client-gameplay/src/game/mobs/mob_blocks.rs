@@ -42,6 +42,10 @@ fn block_transform(base: glam::Mat4, baby: bool) -> glam::Mat4 {
 }
 
 fn block_overlay(fuse_ticks: i32, alpha: f32, hurt: bool) -> u32 {
+    // A draw with no overlay (`render::without_overlay`) flashes neither white nor red.
+    if !render::overlays_shown() {
+        return 0;
+    }
     let fuse = if fuse_ticks >= 0 {
         fuse_ticks as f32 - alpha + 1.0
     } else {
@@ -405,7 +409,7 @@ impl ClientGame<'_> {
         let overlay = block_overlay(
             sunrise_sim::mobs::sulfur_cube::fuse(mob),
             alpha,
-            mob.hurt_time > 0 || mob.death_time > 0,
+            render::red_overlay(mob),
         );
         if overlay != 0 {
             for vertex in &mut out[start..] {
@@ -477,8 +481,8 @@ impl ClientGame<'_> {
             * Mat4::from_rotation_y(180.0f32.to_radians())
             * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
             * Mat4::from_translation(Vec3::splat(-0.5));
-        // The hurt tint reaches these blocks as it does the body.
-        let overlay = sunrise_client::overlay::living(0.0, mob.hurt_time > 0 || mob.death_time > 0);
+        // The hurt tint reaches these blocks as it does the body (`hasRedOverlay`).
+        let overlay = sunrise_client::overlay::living(0.0, render::red_overlay(mob));
         let start = out.len();
         self.block_layer_vertices(state, 0, t, light, out);
         for vertex in &mut out[start..] {
@@ -536,8 +540,8 @@ impl ClientGame<'_> {
                 * unit,
             head * at(0.0, -0.7, -0.2) * spin(-78.0) * flip * unit,
         ];
-        // The hurt tint reaches these blocks as it does the body.
-        let overlay = sunrise_client::overlay::living(0.0, mob.hurt_time > 0 || mob.death_time > 0);
+        // The hurt tint reaches these blocks as it does the body (`hasRedOverlay`).
+        let overlay = sunrise_client::overlay::living(0.0, render::red_overlay(mob));
         for t in transforms {
             let start = out.len();
             self.block_layer_vertices(state, 0, t, light, out);
@@ -1133,6 +1137,16 @@ mod tests {
         assert_eq!(block_overlay(9, 0.5, false), 0);
         assert_eq!(block_overlay(9, 0.5, true), 1);
         assert_eq!(block_overlay(0, 0.5, false), white);
+    }
+
+    /// Under `render::without_overlay` the swallowed block flashes neither white nor red.
+    #[test]
+    fn a_swallowed_block_drawn_with_no_overlay_flashes_neither_white_nor_red() {
+        render::without_overlay(|| {
+            assert_eq!(block_overlay(0, 0.5, false), 0);
+            assert_eq!(block_overlay(-1, 0.0, true), 0);
+        });
+        assert_eq!(block_overlay(-1, 0.0, true), 1);
     }
 
     #[test]

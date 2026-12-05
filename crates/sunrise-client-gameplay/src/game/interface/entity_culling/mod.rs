@@ -35,16 +35,22 @@ impl crate::game::ClientGame<'_> {
         start: usize,
     ) -> bool {
         let hidden = self.occlusion_hidden(Some(vertices), start, None);
-        if hidden
-            && !(self.client.occlusion.0.shadow_casters.0
-                && self.hide_spans_from(start, vertices.len()))
-        {
+        let kept_hidden = hidden
+            && self.client.occlusion.0.shadow_casters.0
+            && self.hide_spans_from(start, vertices.len());
+        if hidden {
+            // Kept for the shadow pass or dropped, the hidden span's additive quads stay out of
+            // the camera's and give back their reservation.
+            crate::game::native_block_entity_draw::hide_additive(&mut vertices[start..]);
+        }
+        if hidden && !kept_hidden {
             if self.client.settings.sunrise.entity_culling == EntityCullingMode::Asynchronous
                 && let Some(culler) = &self.client.occlusion.0.async_culler
             {
                 culler.record_entity_vertices_culled(vertices.len().saturating_sub(start));
             }
             vertices.truncate(start);
+            crate::game::native_block_entity_draw::forget_nested_draws_from(start);
         }
         hidden
     }

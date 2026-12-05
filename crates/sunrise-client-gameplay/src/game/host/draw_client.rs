@@ -234,6 +234,11 @@ impl BlockEntityDrawContext for GameBlockEntityDrawContext<'_, '_, '_> {
         self.game
             .native_draw_block_entity(&mut *self.surface, state, entity)
     }
+    #[inline]
+    fn entity(&mut self, entity: &GuiEntity) -> Result<(), GuiEntityError> {
+        self.game
+            .native_draw_world_entity(&mut *self.surface, entity)
+    }
 }
 
 impl CameraDrawContext for GameCameraDrawContext<'_, '_> {
