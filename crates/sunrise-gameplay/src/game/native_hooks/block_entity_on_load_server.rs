@@ -55,9 +55,13 @@ impl crate::game::ServerGame<'_> {
         if self.common.world.block_entities.has_pending_on_load()
             || self.common.world.block_entities.has_pending_data_load()
         {
+            // A load callback can stop this slot or restart it under a new token: compare both.
             let generation = self.common.world.block_entities.generation(&pos);
+            let token = self.common.world.block_entities.ticker_token(&pos);
             self.fire_pending_block_entity_loads();
-            if self.common.world.block_entities.generation(&pos) != generation {
+            if self.common.world.block_entities.generation(&pos) != generation
+                || self.common.world.block_entities.ticker_token(&pos) != token
+            {
                 return false;
             }
         }
