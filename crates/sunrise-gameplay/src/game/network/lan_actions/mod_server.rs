@@ -85,6 +85,12 @@ pub(in crate::game) mod sleep;
 #[path = "tick_server.rs"]
 pub mod tick;
 
+#[path = "combat_view.rs"]
+pub(in crate::game) mod combat_view;
+
+#[path = "ender_open.rs"]
+pub(in crate::game) mod ender_open;
+
 #[path = "turns.rs"]
 pub mod turn_state;
 #[path = "turns_server.rs"]

@@ -211,7 +211,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .map(|player| player.entity_id as u32);
         self.common.resident_entities.local_player.retire();
-        lp.common.pl.player_attachments.retire();
+        lp.pl.attachments.retire();
         lp.common.pl.player = None;
         if self.client.remote.is_some()
             && let Some(id) = id

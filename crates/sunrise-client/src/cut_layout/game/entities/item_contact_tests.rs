@@ -874,7 +874,7 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                     });
                     let side = sunrise_gameplay_common::game_side!(lp.common;
                         common,
-                        (sunrise_gameplay_common::game::Side::actor_uuid(state), level, false),
+                        sunrise_gameplay_common::game::native_surface::SideMeta::without_actor(sunrise_gameplay_common::game::Side::actor_uuid(state), level, false),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(state, common.level.enabled_features.as_arc()),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(state, &common.res)
                     );
@@ -1722,7 +1722,7 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                     });
                     let side = sunrise_gameplay_common::game_side!(lp2.common;
                         common,
-                        (sunrise_gameplay_common::game::Side::actor_uuid(state), level, false),
+                        sunrise_gameplay_common::game::native_surface::SideMeta::without_actor(sunrise_gameplay_common::game::Side::actor_uuid(state), level, false),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(state, common.level.enabled_features.as_arc()),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(state, &common.res)
                     );

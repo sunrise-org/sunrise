@@ -113,7 +113,7 @@ impl crate::game::ServerGame<'_> {
         if self.common.native_lifecycle.epoch() != Some(player.fields().entity.epoch()) {
             return Err(ActionRefused::Stale);
         }
-        let found = match self.resolve_player(Who::Placed {
+        let found = match self.resolve_who(Who::Placed {
             uuid: player.fields().uuid,
             entity: player.fields().entity.id(),
         }) {
@@ -2419,7 +2419,7 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-/// What a player query asks `resolve_player` to find.
+/// What a player query asks `resolve_who` to find.
 enum Who {
     Cloning(u128),
     Lookup {
@@ -2454,7 +2454,7 @@ impl Resolved<'_> {
 
 impl crate::game::ServerGame<'_> {
     /// The one resolver behind the player queries: epoch, identity index, placed, clone phase and stack gates.
-    fn resolve_player(&self, who: Who) -> Option<Resolved<'_>> {
+    fn resolve_who(&self, who: Who) -> Option<Resolved<'_>> {
         let players = &self.server.players;
         match who {
             Who::Cloning(uuid) => {
@@ -2477,7 +2477,7 @@ impl crate::game::ServerGame<'_> {
                         entity: players.actor_entity()?,
                     });
                 }
-                let guest = match self.resolve_player(Who::Cloning(uuid)) {
+                let guest = match self.resolve_who(Who::Cloning(uuid)) {
                     Some(Resolved::Guest(guest, _)) => Some(guest),
                     _ => self.server.lan.as_ref().and_then(|host| {
                         host.hub.guests.simulation_iter().find(|guest| {
@@ -2514,7 +2514,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     return Some(Resolved::Acting { entity });
                 }
-                if let Some(found) = self.resolve_player(Who::Lookup { uuid, owner })
+                if let Some(found) = self.resolve_who(Who::Lookup { uuid, owner })
                     && found.entity() == entity
                 {
                     return Some(found);
@@ -2558,7 +2558,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn cloning_guest(&self, uuid: u128) -> Option<&Guest> {
-        let Some(Resolved::Guest(guest, _)) = self.resolve_player(Who::Cloning(uuid)) else {
+        let Some(Resolved::Guest(guest, _)) = self.resolve_who(Who::Cloning(uuid)) else {
             return None;
         };
         Some(guest)
@@ -2575,7 +2575,7 @@ impl crate::game::ServerGame<'_> {
             .player
             .as_ref()
             .map(|body| body.entity_id as u32);
-        let found = self.resolve_player(Who::Handle { player, owner })?;
+        let found = self.resolve_who(Who::Handle { player, owner })?;
         Some(self.resolved_read(lp, found))
     }
 
@@ -2590,7 +2590,7 @@ impl crate::game::ServerGame<'_> {
             .player
             .as_ref()
             .map(|body| body.entity_id as u32);
-        let found = self.resolve_player(Who::Lookup { uuid, owner })?;
+        let found = self.resolve_who(Who::Lookup { uuid, owner })?;
         let entity = found.entity();
         Some((self.resolved_read(lp, found), entity))
     }

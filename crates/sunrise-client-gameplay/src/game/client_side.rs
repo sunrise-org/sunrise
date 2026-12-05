@@ -3036,7 +3036,7 @@ impl<'a> ClientGame<'a> {
             here: Some(sunrise_gameplay_common::game::Turn {
                 common: common_turn,
                 lv: (),
-                pl: (),
+                pl: Default::default(),
             }),
         }
     }

@@ -240,11 +240,12 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_game_side_fields(
-        &self,
-        lp: &crate::game::Turn<Self::TurnSide>,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        <Self::State as SideOps>::side_game_side_fields(lp, self)
+    fn side_game_side_fields<'a>(
+        &'a self,
+        common: &crate::game::CommonTurn,
+        pl: &'a <Self::TurnSide as crate::game::TurnSide>::Pl,
+    ) -> crate::game::native_surface::SideMeta<'a> {
+        <Self::State as SideOps>::side_game_side_fields(common, pl, self)
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> MobsRestSideGameExt<'__sg> for T {}
@@ -410,8 +411,9 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &Self::Game<'_>,
         mob_id: u32,
     ) -> usize;
-    fn side_game_side_fields(
-        lp: &crate::game::Turn<Self::TurnSide>,
-        game: &Self::Game<'_>,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool);
+    fn side_game_side_fields<'a>(
+        common: &crate::game::CommonTurn,
+        pl: &'a <Self::TurnSide as crate::game::TurnSide>::Pl,
+        game: &'a Self::Game<'_>,
+    ) -> crate::game::native_surface::SideMeta<'a>;
 }

@@ -949,3 +949,10 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
 
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
+
+/// The console's body lease, held above both operands like `ActorScope`; the body is retired on every exit.
+#[allow(dead_code)]
+pub(in crate::game) struct ConsoleLease<'s, 'g> {
+    game: &'s mut crate::game::ServerGame<'g>,
+    lp: &'s mut crate::game::server_side::ServerTurn,
+}

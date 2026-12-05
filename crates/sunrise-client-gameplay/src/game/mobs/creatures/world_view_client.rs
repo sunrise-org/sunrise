@@ -20,16 +20,18 @@ static EMPTY_LID_OPENERS: OnceLock<HashMap<(i32, i32, i32), i32>> = OnceLock::ne
 
 impl SideLevel for crate::game::client_side::ClientAtRef<'_, '_> {
     fn is_raining_at(&self, world: &World, pos: BlockPos) -> bool {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp))
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl))
             .is_raining_at(world, pos)
     }
 
     fn enabled_features(&self) -> &std::sync::Arc<[String]> {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp)).features
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl))
+            .features
     }
 
     fn tag_items(&self) -> Option<&Items> {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp)).tag_items
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl))
+            .tag_items
     }
 
     fn player_equipment(&self) -> sunrise_sim::health::PlayerEquipment<'_> {
@@ -45,7 +47,7 @@ impl SideLevel for crate::game::client_side::ClientAtRef<'_, '_> {
     }
 
     fn block_entity(&self, world: &World, pos: BlockPos) -> Option<BlockEntityRef> {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp))
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl))
             .block_entity(world, pos)
     }
 
@@ -55,7 +57,7 @@ impl SideLevel for crate::game::client_side::ClientAtRef<'_, '_> {
         registry: &BlockRegistry,
         entity: BlockEntityRef,
     ) -> Option<Compound> {
-        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(self.lp))
+        client_game_side!(self.lp; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl))
             .block_entity_data(world, registry, entity)
     }
 
@@ -229,7 +231,7 @@ impl crate::game::ClientGame<'_> {
                 attributes: self.common.motion.attributes(),
                 player_effects: &lp.common.pl.potion_effects,
                 player_uuid: None,
-                player_attachments: &lp.common.pl.player_attachments,
+                player_attachments: Some(&*lp.pl.attachments),
                 entity_attachments: &self.common.entity_attachments,
             },
             tag_items: self

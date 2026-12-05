@@ -3,6 +3,7 @@
 use super::{
     BodyPartsRef,
     guest::{Guest, GuestKind},
+    player_record::BodyGuard,
 };
 use crate::{fast_hash::FxHashMap, join_seq::JoinSeq};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -44,6 +45,11 @@ impl PlayerBodyId {
 
     pub fn conn(self) -> u32 {
         self.conn
+    }
+
+    /// The record-level guard this body draws: its body serial, unique across every body.
+    pub fn guard(self) -> BodyGuard {
+        BodyGuard::new(self.body.0).expect("body serials start at 1")
     }
 }
 

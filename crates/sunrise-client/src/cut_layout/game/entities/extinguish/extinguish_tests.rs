@@ -68,21 +68,21 @@ pub(crate) fn burn_in(
             ))
         });
         let side = sunrise_gameplay_common::game_side!(lp.common;
-            common,
-            (
-                sunrise_gameplay_common::game::Side::actor_uuid(state),
-                level,
-                false
-            ),
-            sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(
-                state,
-                common.level.enabled_features.as_arc()
-            ),
-            sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(
-                state,
-                &common.res
-            )
-        );
+                    common,
+        sunrise_gameplay_common::game::native_surface::SideMeta::without_actor(
+                        sunrise_gameplay_common::game::Side::actor_uuid(state),
+                        level,
+                        false
+                    ),
+                    sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(
+                        state,
+                        common.level.enabled_features.as_arc()
+                    ),
+                    sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(
+                        state,
+                        &common.res
+                    )
+                );
         let player = lp.common.pl.player.as_mut().unwrap();
         // The move the client sent: standing still, inside the block.
         player.history.add(MovementRecord {

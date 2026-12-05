@@ -308,13 +308,20 @@ pub struct ClientGame<'a> {
     pub here: Option<ClientTurn>,
 }
 
-/// The client's side of a turn: nothing beyond the common boxes.
+/// The client's side of a turn: the common boxes and the client's own player.
 #[cfg(feature = "client")]
 pub struct ClientSide;
 #[cfg(feature = "client")]
 impl sunrise_gameplay_common::game::TurnSide for ClientSide {
     type Lv = ();
-    type Pl = ();
+    type Pl = ClientPlayer;
+}
+/// The client's own player beside the common player box.
+#[cfg(feature = "client")]
+#[derive(Default)]
+pub struct ClientPlayer {
+    /// The client's own player's attachment map.
+    pub attachments: sunrise_mod_runtime::attachments::ResidentAttachments,
 }
 #[cfg(feature = "client")]
 impl sunrise_gameplay_common::game::HasTurn for client_side::ClientState {

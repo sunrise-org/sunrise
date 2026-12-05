@@ -41,13 +41,44 @@ pub struct GameSide<'a> {
     pub tag_items: Option<&'a Items>,
 }
 
+/// The installed actor's attachment map, sourced per side: the server's player header, the client's own player.
+#[derive(Clone, Copy)]
+pub struct ActorAttachments<'a>(
+    pub Option<&'a sunrise_mod_runtime::attachments::ResidentAttachments>,
+);
+
+/// What a side tells `game_side!` about the turn beside its common tables.
+#[derive(Clone, Copy)]
+pub struct SideMeta<'a> {
+    pub player_uuid: Option<u128>,
+    pub level: Option<LevelRef>,
+    pub session_lock: bool,
+    pub actor_attachments: ActorAttachments<'a>,
+}
+
+impl SideMeta<'_> {
+    /// A meta with no actor map, for turns that read no player attachments.
+    pub fn without_actor(
+        player_uuid: Option<u128>,
+        level: Option<LevelRef>,
+        session_lock: bool,
+    ) -> Self {
+        Self {
+            player_uuid,
+            level,
+            session_lock,
+            actor_attachments: ActorAttachments(None),
+        }
+    }
+}
+
 /// The game's tables a hit on the player in place reads that this side does not otherwise hold.
 pub struct HitBorrows<'a> {
     pub living_types: sunrise_sim::health::LivingTypeKeys,
     pub attributes: &'a std::sync::Arc<sunrise_world::attributes::entity::Catalog>,
     pub player_effects: &'a sunrise_level::effects::PlayerEffects,
     pub player_uuid: Option<u128>,
-    pub player_attachments: &'a mod_api::Attachments,
+    pub player_attachments: Option<&'a mod_api::Attachments>,
     pub entity_attachments: &'a sunrise_level::fast_hash::FxHashMap<u32, mod_api::Attachments>,
 }
 
@@ -86,7 +117,7 @@ impl sunrise_sim::motion::SideLevel for GameSide<'_> {
             player_effects: Some(borrows.player_effects),
             player_equipment: self.player_equipment,
             player_uuid: borrows.player_uuid,
-            player_attachments: Some(borrows.player_attachments),
+            player_attachments: borrows.player_attachments,
             entity_attachments: Some(borrows.entity_attachments),
         })
     }
@@ -391,7 +422,7 @@ pub trait NativeSurfaceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 level: Some(level),
                 ..game_side!(lp.common;
                     self,
-                    crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self, lp)
+                    crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self, &lp.common, &lp.pl)
                 )
             },
             coefficient: &|id| facts.states.get(id.0 as usize).map(|facts| facts.friction),
@@ -433,7 +464,7 @@ pub trait BoatFrictionGameExt<'g>: crate::game::SideGame<'g> {
             context: &self.loop_context,
             side: &game_side!(lp.common;
                 self,
-                crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self, lp)
+                crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self, &lp.common, &lp.pl)
             ),
             coefficient: &|id| facts.states.get(id.0 as usize).map(|facts| facts.friction),
         };

@@ -226,11 +226,12 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> usize {
         game.client_own_passenger_index(mob_id)
     }
-    fn side_game_side_fields(
-        lp: &crate::game::ClientTurn,
-        game: &Self::Game<'_>,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        game.client_game_side_fields(lp)
+    fn side_game_side_fields<'a>(
+        common: &sunrise_gameplay_common::game::CommonTurn,
+        pl: &'a crate::game::ClientPlayer,
+        game: &'a Self::Game<'_>,
+    ) -> sunrise_gameplay_common::game::native_surface::SideMeta<'a> {
+        game.client_side_meta(common, pl)
     }
 }
 use std::cell::Ref;

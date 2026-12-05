@@ -109,7 +109,7 @@ impl crate::game::ClientGame<'_> {
         }
         let effect = body.legacy_contact(f.core.position, &f.ground);
         let entity = (f.core.id, "minecraft:falling_block");
-        let side_server = self.game_side_client(lp);
+        let side_server = self.client_side_meta(&lp.common, &lp.pl);
         let response = self
             .common
             .body_motion(&lp.common, &client_game_side!(lp; self, side_server))

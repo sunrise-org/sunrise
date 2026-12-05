@@ -72,17 +72,6 @@ impl crate::game::ClientGame<'_> {
         self.client.remote = Some(r);
     }
     #[inline(always)]
-    pub(in crate::game) fn game_side_client(
-        &self,
-        lp: &crate::game::ClientTurn,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim().key();
-            mod_api::__private::dimension_id(key)?;
-            Some(mod_api::LevelRef::with_generation(epoch, key, 0))
-        });
-        (None, level, false)
-    }
     /// `ClientClockManager.tick`: the clock moves on by the game time that
     /// passed since its last tick, at its rate. A game time the server sets
     /// forward (its sync every second) moves the clock with it.
@@ -367,7 +356,7 @@ impl crate::game::ClientGame<'_> {
                 }
             };
         }
-        let side_server = self.game_side_client(lp);
+        let side_server = self.client_side_meta(&lp.common, &lp.pl);
         let Some(player) = lp.common.pl.player.as_mut() else {
             return Ok(None);
         };
@@ -413,7 +402,7 @@ impl crate::game::ClientGame<'_> {
                 None
             };
             let answer = self.ask_swim_entry(lp, decision);
-            let side_server = self.game_side_client(lp);
+            let side_server = self.client_side_meta(&lp.common, &lp.pl);
             let side = client_game_side!(lp; self, side_server);
             let Some(player) = lp.common.pl.player.as_mut().filter(|p| p.entity_id == body) else {
                 return Ok(None);
@@ -434,7 +423,7 @@ impl crate::game::ClientGame<'_> {
             // LocalPlayer.aiStep: water vision reads this tick's `Entity.baseTick`
             // `isEyeInFluid(FluidTags.WATER)` sample and `this.isSpectator()`, before `super.aiStep()`.
             self.tick_local_water_vision(lp);
-            let side_server = self.game_side_client(lp);
+            let side_server = self.client_side_meta(&lp.common, &lp.pl);
             let side = client_game_side!(lp; self, side_server);
             let Some(player) = lp.common.pl.player.as_mut().filter(|p| p.entity_id == body) else {
                 return Ok(None);
@@ -466,7 +455,7 @@ impl crate::game::ClientGame<'_> {
                     None
                 };
                 let answer = self.ask_swim_entry(lp, decision);
-                let side_server = self.game_side_client(lp);
+                let side_server = self.client_side_meta(&lp.common, &lp.pl);
                 let side = client_game_side!(lp; self, side_server);
                 let Some(player) = lp.common.pl.player.as_mut().filter(|p| p.entity_id == body)
                 else {
@@ -484,7 +473,7 @@ impl crate::game::ClientGame<'_> {
                     return Ok(None);
                 }
                 self.tick_local_water_vision(lp);
-                let side_server = self.game_side_client(lp);
+                let side_server = self.client_side_meta(&lp.common, &lp.pl);
                 let side = client_game_side!(lp; self, side_server);
                 let Some(player) = lp.common.pl.player.as_mut().filter(|p| p.entity_id == body)
                 else {
@@ -1421,7 +1410,7 @@ impl crate::game::ClientGame<'_> {
                 .next_float()
         };
         if running {
-            let side_server = self.game_side_client(lp);
+            let side_server = self.client_side_meta(&lp.common, &lp.pl);
             let dim = lp.common.lv.dim();
             let sections = self.client.client_pick.sections.get_mut();
             lp.common.lv.entities.orbs.retain_mut(|o| {

@@ -70,8 +70,8 @@ mod weather;
 pub use body::Body;
 pub use conn::{Holding, PlayerSender, flush_all};
 pub use player_body::{
-    BodyCarry, BodyCell, BodyParts, BodyPartsRef, BodyRef, Bodyless, DeathState, GuestRead,
-    HealthApply, PlayerBodies, PlayerPresence,
+    BodyCarry, BodyCell, BodyParts, BodyPartsRef, BodyRef, BodyState, Bodyless, DeathState,
+    GuestRead, HealthApply, PlayerBodies, PlayerEntity, PlayerPresence,
 };
 pub use player_key::PlayerKey;
 pub use player_mode::{ModeParts, ModePartsRef, SavedRespawn};

@@ -450,7 +450,7 @@ impl crate::game::ClientGame<'_> {
                 attributes: self.common.motion.attributes(),
                 player_effects: &lp.common.pl.potion_effects,
                 player_uuid: None,
-                player_attachments: &lp.common.pl.player_attachments,
+                player_attachments: Some(&*lp.pl.attachments),
                 entity_attachments: &self.common.entity_attachments,
             },
             tag_items: self

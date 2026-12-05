@@ -54,6 +54,64 @@ impl Drop for GameEventFaultGuard {
     }
 }
 
+/// The player behind an event, resolved once at capture from the installed actor.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+pub(in crate::game) struct PlayerSource {
+    pub lock: crate::game::server_side::respawn_scope::ActorLock,
+    pub facts: SourceFacts,
+}
+
+/// What an event reads of its source player, owned at capture.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+pub(in crate::game) struct SourceFacts {
+    pub entity_id: i32,
+    pub uuid: [i32; 4],
+    pub at: [f64; 3],
+    pub dead: bool,
+}
+
+/// A standing entry; the player arm carries its captured source, never a bare `Who::Player`.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+pub(in crate::game) enum Standing {
+    Mob {
+        id: u32,
+        join: sunrise_sim::join_seq::JoinSeq,
+        at: [f64; 3],
+    },
+    Player(PlayerSource),
+}
+
+#[allow(dead_code)]
+impl crate::game::ServerGame<'_> {
+    /// The installed actor as an event source; `None` on the client role or with no body installed.
+    pub(in crate::game) fn capture_player_source(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<PlayerSource> {
+        if self.common.options.execution_role.is_client() {
+            return None;
+        }
+        let body = lp.common.pl.player.as_ref()?;
+        let (key, guard) = self.acting_record(lp);
+        let uuid = match self.server.players.actor_uuid() {
+            Some(uuid) => sunrise_sim::lan::playerdata::uuid_ints(uuid),
+            None => self.common.level.player_uuid?,
+        };
+        Some(PlayerSource {
+            lock: crate::game::server_side::respawn_scope::ActorLock { key, body: guard },
+            facts: SourceFacts {
+                entity_id: body.entity_id,
+                uuid,
+                at: [body.position.x, body.position.y, body.position.z],
+                dead: lp.pl.death.dead,
+            },
+        })
+    }
+}
+
 /// The sculk block kinds by state id, built once.
 #[derive(Default)]
 pub(in crate::game) struct Tables {

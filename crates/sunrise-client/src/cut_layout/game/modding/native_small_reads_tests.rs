@@ -782,7 +782,7 @@ fn client_player_state_reads_its_own_copy_only() {
                         let remote = game.client.remote.as_ref().unwrap();
                         let side = sunrise_gameplay_common::game_side!(lp2.common;
                             game.common,
-                            (None, level, false),
+                            sunrise_gameplay_common::game::native_surface::SideMeta::without_actor(None, level, false),
                             &remote.features,
                             remote.tags.as_ref()
                         );

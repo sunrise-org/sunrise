@@ -130,11 +130,12 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_reset_entity_residency(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_reset_entity_residency(lp)
     }
-    fn side_game_side_meta(
-        lp: &crate::game::ClientTurn,
-        game: &Self::Game<'_>,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        game.client_game_side_meta(lp)
+    fn side_game_side_meta<'a>(
+        common: &sunrise_gameplay_common::game::CommonTurn,
+        pl: &'a crate::game::ClientPlayer,
+        game: &'a Self::Game<'_>,
+    ) -> sunrise_gameplay_common::game::native_surface::SideMeta<'a> {
+        game.client_side_meta(common, pl)
     }
 }
 use sunrise_core::position::BlockPos;

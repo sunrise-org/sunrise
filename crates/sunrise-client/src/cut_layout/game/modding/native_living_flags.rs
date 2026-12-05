@@ -1241,12 +1241,12 @@ pub(crate) mod tests {
         let mut player = PlayerMotion::new(game.motion, Vec3::new(5.5, 64.0, 5.5));
         player.shift_key_down = true;
         use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
-        let meta = game.side_game_side_meta(lp);
+        let meta = game.side_game_side_meta(&lp.common, &lp.pl);
         let side = game_side!(lp.common;
             game.common,
             meta,
             game.common.level.enabled_features.as_arc(),
-            meta.2.then(|| game.common.res.items())
+            meta.session_lock.then(|| game.common.res.items())
         );
         let mut world = MotionWorld {
             side: &side,
@@ -1280,12 +1280,12 @@ pub(crate) mod tests {
         let mut player = PlayerMotion::new(game.motion, Vec3::new(5.5, 64.0, 5.5));
         player.entity_id = id;
         use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
-        let meta = game.side_game_side_meta(lp);
+        let meta = game.side_game_side_meta(&lp.common, &lp.pl);
         let side = game_side!(lp.common;
             game.common,
             meta,
             game.common.level.enabled_features.as_arc(),
-            meta.2.then(|| game.common.res.items())
+            meta.session_lock.then(|| game.common.res.items())
         );
         let mut world = MotionWorld {
             side: &side,

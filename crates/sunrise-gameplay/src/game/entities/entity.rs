@@ -1179,25 +1179,6 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
-    pub(in crate::game) fn server_game_side_fields(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim().key();
-            let id = mod_api::__private::dimension_id(key)?;
-            Some(mod_api::LevelRef::with_generation(
-                epoch,
-                key,
-                self.server.levels.0.runtime.generation_of(id),
-            ))
-        });
-        (
-            self.server.players.actor_uuid(),
-            level,
-            self.server.session.0.locked(),
-        )
-    }
 
     pub(in crate::game) fn server_finish_body_restitution(
         &mut self,

@@ -1,14 +1,18 @@
 use super::lan::LanHost;
 use crate::game::server_side::{ServerPlayer, ServerTurn};
-use crate::game::state_seam::PlayerId;
-use std::{marker::PhantomData, num::NonZeroU32};
+use std::{
+    marker::PhantomData,
+    num::{NonZeroU32, NonZeroU64},
+};
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::player_equip::PlayerEquipGameExt2 as _;
 use sunrise_gameplay_common::game::resident_state::ResidentStateGameExt1 as _;
 use sunrise_gameplay_common::game::transactions::{After, BodyGuard, DeferredEffect, LevelKey};
 use sunrise_gameplay_common::game::{CommonPlayer, Dim};
 use sunrise_items::{equipment::Equipment, items::ItemStack};
+use sunrise_mod_runtime::attachments::ResidentAttachments;
 pub use sunrise_sim::lan::PlayerKey;
+use sunrise_sim::lan::player_record::PlayerRecordMint;
 use sunrise_sim::lan::playerdata::ints_uuid;
 use sunrise_sim::lan::{
     ActorIdentity, BodyCell, BodyParts, BodyPartsRef, BodyRef, Bodyless, ENDER_SLOTS, GuestLink,
@@ -399,15 +403,15 @@ impl Iterator for Suspensions<'_> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let by = self.by?;
-        let (state, meta) = self.players.live(by)?;
-        let outer = match state {
+        let slot = self.players.live(by)?;
+        let outer = match &slot.state {
             State::Acting { outer, .. } | State::Suspended { outer, .. } => *outer,
             State::Home(_) => {
                 self.by = None;
                 return None;
             }
         };
-        let by_conn = meta.identity.conn;
+        let by_conn = slot.header.identity.conn;
         match outer {
             Outer::Console => {
                 self.by = None;
@@ -423,7 +427,11 @@ impl Iterator for Suspensions<'_> {
             }
             Outer::Player(key) => {
                 self.by = Some(key);
-                let Some((State::Suspended { level, .. }, _)) = self.players.live(key) else {
+                let Some(PlayerSlot {
+                    state: State::Suspended { level, .. },
+                    ..
+                }) = self.players.live(key)
+                else {
                     self.by = None;
                     return None;
                 };
@@ -448,6 +456,46 @@ pub struct ForgedActor {
     pub fake: bool,
 }
 
+/// One attachment registration claim; a retained original keeps its own, a replacement gets a new one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(in crate::game) struct RegistrationId(NonZeroU64);
+
+/// The claim a header's attachment map is registered under: its record, the body and the claim itself.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct AttachmentRegistration {
+    pub key: PlayerKey,
+    pub body: BodyGuard,
+    pub claim: RegistrationId,
+}
+
+/// A removed original's attachment map and claim, kept apart from the replacement's header until it is placed.
+#[allow(dead_code)]
+pub(in crate::game) struct RetainedAttachments {
+    pub claim: AttachmentRegistration,
+    pub map: ResidentAttachments,
+}
+
+/// A record's stationary part: it stays in the slab while the boxes move into a turn.
+#[allow(dead_code)]
+pub struct PlayerHeader {
+    pub(in crate::game) attachments: ResidentAttachments,
+    pub(in crate::game) registration: Option<AttachmentRegistration>,
+    pub(in crate::game) identity: ActorIdentity,
+    pub(in crate::game) in_stack: bool,
+}
+
+impl PlayerHeader {
+    fn new(identity: ActorIdentity) -> Self {
+        Self {
+            attachments: ResidentAttachments::default(),
+            registration: None,
+            identity,
+            in_stack: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Outer {
     Console,
@@ -469,8 +517,10 @@ enum State {
     },
 }
 
-struct Meta {
-    identity: ActorIdentity,
+/// One live record's slab slot: the stationary header, where its boxes are, and the slab's own bookkeeping.
+struct PlayerSlot {
+    header: PlayerHeader,
+    state: State,
     link: GuestLink,
     fault_epoch: u32,
 }
@@ -484,8 +534,7 @@ enum Slot {
     Retired,
     Live {
         generation: NonZeroU32,
-        state: State,
-        meta: Meta,
+        slot: PlayerSlot,
     },
 }
 
@@ -504,6 +553,11 @@ pub struct Players {
     slots: Vec<Slot>,
     free: Option<u32>,
     console: ConsoleSlot,
+    console_header: PlayerHeader,
+    /// The console's crash save is skipped after a fault inside its lease.
+    #[allow(dead_code)]
+    pub(in crate::game) console_faulted: bool,
+    claims: u64,
     actor: Option<PlayerKey>,
     depth: u32,
     serial: u32,
@@ -527,6 +581,15 @@ impl Players {
             slots: Vec::new(),
             free: None,
             console: ConsoleSlot::InTurn,
+            console_header: PlayerHeader::new(ActorIdentity {
+                conn: u32::MAX,
+                uuid: 0,
+                entity_id: 0,
+                fake: false,
+                name: Box::default(),
+            }),
+            console_faulted: false,
+            claims: 0,
             actor: None,
             depth: 0,
             serial: 0,
@@ -538,38 +601,81 @@ impl Players {
         }
     }
 
-    fn live(&self, key: PlayerKey) -> Option<(&State, &Meta)> {
+    fn live(&self, key: PlayerKey) -> Option<&PlayerSlot> {
         match self.slots.get(key.index() as usize)? {
-            Slot::Live {
-                generation,
-                state,
-                meta,
-            } if *generation == key.generation() => Some((state, meta)),
+            Slot::Live { generation, slot } if *generation == key.generation() => Some(slot),
             _ => None,
         }
     }
 
-    fn live_mut(&mut self, key: PlayerKey) -> Option<(&mut State, &mut Meta)> {
+    fn live_mut(&mut self, key: PlayerKey) -> Option<&mut PlayerSlot> {
         match self.slots.get_mut(key.index() as usize)? {
-            Slot::Live {
-                generation,
-                state,
-                meta,
-            } if *generation == key.generation() => Some((state, meta)),
+            Slot::Live { generation, slot } if *generation == key.generation() => Some(slot),
             _ => None,
         }
     }
 
     fn state_mut(&mut self, key: PlayerKey) -> &mut State {
         match self.live_mut(key) {
-            Some((state, _)) => state,
+            Some(slot) => &mut slot.state,
             None => unreachable!("a player in the stack stays allocated"),
         }
     }
 
     /// The identity a record was allocated with.
     pub fn identity(&self, key: PlayerKey) -> Option<&ActorIdentity> {
-        self.live(key).map(|(_, meta)| &meta.identity)
+        self.live(key).map(|slot| &slot.header.identity)
+    }
+
+    /// The stationary header of a live record, the console's included.
+    pub(in crate::game) fn header(&self, key: PlayerKey) -> Option<&PlayerHeader> {
+        if key == PlayerKey::CONSOLE {
+            return Some(&self.console_header);
+        }
+        self.live(key).map(|slot| &slot.header)
+    }
+
+    pub(in crate::game) fn header_mut(&mut self, key: PlayerKey) -> Option<&mut PlayerHeader> {
+        if key == PlayerKey::CONSOLE {
+            return Some(&mut self.console_header);
+        }
+        self.live_mut(key).map(|slot| &mut slot.header)
+    }
+
+    /// The installed actor's header: the acting player's, else the console's while its boxes are in the turn.
+    pub(in crate::game) fn installed_header(&self) -> Option<&PlayerHeader> {
+        match self.actor {
+            Some(key) => self.header(key),
+            None => matches!(self.console, ConsoleSlot::InTurn).then_some(&self.console_header),
+        }
+    }
+
+    /// The mod-facing record token of a live key.
+    #[allow(dead_code)]
+    pub(in crate::game) fn record_token(&self, key: PlayerKey) -> Option<mod_api::PlayerRecord> {
+        self.header(key).map(|_| PlayerRecordMint::mint(key))
+    }
+
+    /// The live key a token names; a retired record's token finds nothing.
+    #[allow(dead_code)]
+    pub(in crate::game) fn key_of_token(&self, record: mod_api::PlayerRecord) -> Option<PlayerKey> {
+        let key = PlayerRecordMint::key_of(record)?;
+        self.header(key).map(|_| key)
+    }
+
+    /// Gives `key`'s header a fresh claim for `body`; the caller retains the claim it replaces first.
+    #[allow(dead_code)]
+    pub(in crate::game) fn claim_attachments(
+        &mut self,
+        key: PlayerKey,
+        body: BodyGuard,
+    ) -> Option<AttachmentRegistration> {
+        self.header(key)?;
+        self.claims += 1;
+        let claim = RegistrationId(NonZeroU64::new(self.claims).expect("claims start at 1"));
+        let registration = AttachmentRegistration { key, body, claim };
+        self.header_mut(key)?.registration = Some(registration);
+        Some(registration)
     }
 
     /// Allocates a record for `identity`. The key's slot is `Detached` until a row lists it.
@@ -578,12 +684,12 @@ impl Players {
         identity: ActorIdentity,
         record: PlayerRecord,
     ) -> Result<PlayerKey, SlabFull> {
-        let meta = Meta {
-            identity,
+        let slot = PlayerSlot {
+            header: PlayerHeader::new(identity),
+            state: State::Home(record),
             link: GuestLink::Detached,
             fault_epoch: 0,
         };
-        let state = State::Home(record);
         if let Some(index) = self.free {
             let Slot::Vacant {
                 generation,
@@ -593,11 +699,7 @@ impl Players {
                 unreachable!("the free list holds vacant slots");
             };
             self.free = next_free;
-            self.slots[index as usize] = Slot::Live {
-                generation,
-                state,
-                meta,
-            };
+            self.slots[index as usize] = Slot::Live { generation, slot };
             return Ok(PlayerKey::from_parts(index, generation));
         }
         let index = u32::try_from(self.slots.len())
@@ -605,11 +707,7 @@ impl Players {
             .filter(|&index| index != u32::MAX)
             .ok_or(SlabFull)?;
         let generation = NonZeroU32::MIN;
-        self.slots.push(Slot::Live {
-            generation,
-            state,
-            meta,
-        });
+        self.slots.push(Slot::Live { generation, slot });
         Ok(PlayerKey::from_parts(index, generation))
     }
 
@@ -627,13 +725,13 @@ impl Players {
             },
             None => Slot::Retired,
         };
-        let Slot::Live { state, .. } = std::mem::replace(slot, next) else {
+        let Slot::Live { slot: freed, .. } = std::mem::replace(slot, next) else {
             unreachable!("checked live above");
         };
         if !matches!(slot, Slot::Retired) {
             self.free = Some(index);
         }
-        state
+        freed.state
     }
 
     pub fn home(&self, key: PlayerKey) -> Home {
@@ -754,7 +852,7 @@ impl Players {
                 ConsoleSlot::Suspended { level, by, .. } => (*level, *by),
                 ConsoleSlot::Home(_) | ConsoleSlot::InTurn => return None,
             },
-            Member::Player(key) => match self.live(key)?.0 {
+            Member::Player(key) => match &self.live(key)?.state {
                 State::Suspended { level, by, .. } => (*level, *by),
                 State::Home(_) | State::Acting { .. } => return None,
             },
@@ -802,15 +900,16 @@ impl Players {
         fake: bool,
         name: &str,
     ) {
-        let Some((_, meta)) = self.live_mut(key) else {
+        let Some(header) = self.header_mut(key) else {
             return;
         };
-        meta.identity.conn = conn;
-        meta.identity.uuid = uuid;
-        meta.identity.entity_id = entity_id;
-        meta.identity.fake = fake;
-        if meta.identity.name.as_ref() != name {
-            meta.identity.name = Box::from(name);
+        let identity = &mut header.identity;
+        identity.conn = conn;
+        identity.uuid = uuid;
+        identity.entity_id = entity_id;
+        identity.fake = fake;
+        if identity.name.as_ref() != name {
+            identity.name = Box::from(name);
         }
     }
 
@@ -833,7 +932,13 @@ impl Players {
         if key == PlayerKey::CONSOLE {
             return matches!(self.console, ConsoleSlot::Suspended { .. });
         }
-        matches!(self.live(key), Some((State::Suspended { .. }, _)))
+        matches!(
+            self.live(key),
+            Some(PlayerSlot {
+                state: State::Suspended { .. },
+                ..
+            })
+        )
     }
 
     /// The record at rest or suspended; none for the acting player, whose record is in the turn.
@@ -841,7 +946,7 @@ impl Players {
         if key == PlayerKey::CONSOLE {
             return self.console();
         }
-        match self.live(key)?.0 {
+        match &self.live(key)?.state {
             State::Home(record) | State::Suspended { record, .. } => Some(record),
             State::Acting { .. } => None,
         }
@@ -851,7 +956,7 @@ impl Players {
         if key == PlayerKey::CONSOLE {
             return self.console_mut();
         }
-        match self.live_mut(key)?.0 {
+        match &mut self.live_mut(key)?.state {
             State::Home(record) | State::Suspended { record, .. } => Some(record),
             State::Acting { .. } => None,
         }
@@ -877,7 +982,11 @@ impl Players {
             .ok()?;
         Some(slots.map(|slot| match slot {
             Slot::Live {
-                state: State::Home(record) | State::Suspended { record, .. },
+                slot:
+                    PlayerSlot {
+                        state: State::Home(record) | State::Suspended { record, .. },
+                        ..
+                    },
                 ..
             } => record,
             _ => unreachable!("checked present above"),
@@ -892,8 +1001,11 @@ impl Players {
             .filter_map(|(index, slot)| match slot {
                 Slot::Live {
                     generation,
-                    state: State::Home(record) | State::Suspended { record, .. },
-                    ..
+                    slot:
+                        PlayerSlot {
+                            state: State::Home(record) | State::Suspended { record, .. },
+                            ..
+                        },
                 } => Some((PlayerKey::from_parts(index as u32, *generation), record)),
                 _ => None,
             })
@@ -906,8 +1018,11 @@ impl Players {
             .filter_map(|(index, slot)| match slot {
                 Slot::Live {
                     generation,
-                    state: State::Home(record) | State::Suspended { record, .. },
-                    ..
+                    slot:
+                        PlayerSlot {
+                            state: State::Home(record) | State::Suspended { record, .. },
+                            ..
+                        },
                 } => Some((PlayerKey::from_parts(index as u32, *generation), record)),
                 _ => None,
             })
@@ -1001,7 +1116,13 @@ impl Players {
         server: &mut Box<ServerPlayer>,
         outer_level: Dim,
     ) -> Result<ExitTicket, ()> {
-        if !matches!(self.live(key), Some((State::Home(_), _))) {
+        if !matches!(
+            self.live(key),
+            Some(PlayerSlot {
+                state: State::Home(_),
+                ..
+            })
+        ) {
             return Err(());
         }
         let outer = match self.actor {
@@ -1047,6 +1168,9 @@ impl Players {
         self.actor = Some(key);
         self.depth += 1;
         self.live_in_stack += 1;
+        self.header_mut(key)
+            .expect("an entered player stays allocated")
+            .in_stack = true;
         Ok(ExitTicket {
             key,
             depth: self.depth,
@@ -1067,7 +1191,10 @@ impl Players {
         server: &mut Box<ServerPlayer>,
     ) {
         let top = match self.live(ticket.key) {
-            Some((State::Acting { serial, .. }, _)) => Some(*serial),
+            Some(PlayerSlot {
+                state: State::Acting { serial, .. },
+                ..
+            }) => Some(*serial),
             _ => None,
         };
         assert!(
@@ -1114,7 +1241,11 @@ impl Players {
         };
         std::mem::swap(&mut record.common, common);
         std::mem::swap(&mut record.server, server);
-        *self.state_mut(key) = State::Home(record);
+        let slot = self
+            .live_mut(key)
+            .expect("a player in the stack stays allocated");
+        slot.state = State::Home(record);
+        slot.header.in_stack = false;
         self.actor = match outer {
             Outer::Console => None,
             Outer::Player(previous) => Some(previous),
@@ -1180,9 +1311,9 @@ impl Players {
                 free[index],
                 "a vacant slot is missing from the free list"
             );
-            if let Slot::Live { state, .. } = slot {
+            if let Slot::Live { slot, .. } = slot {
                 assert!(
-                    matches!(state, State::Home(_)),
+                    matches!(slot.state, State::Home(_)),
                     "a record is away from home at rest"
                 );
             }
@@ -1204,9 +1335,9 @@ impl Players {
             );
         }
         for (index, slot) in self.slots.iter().enumerate() {
-            if let Slot::Live { meta, .. } = slot {
+            if let Slot::Live { slot, .. } = slot {
                 assert_eq!(
-                    matches!(meta.link, GuestLink::Listed),
+                    matches!(slot.link, GuestLink::Listed),
                     seen[index],
                     "a record is linked as listed without a guest row, or the reverse"
                 );
@@ -1217,8 +1348,8 @@ impl Players {
     /// Marks the player so the tick's crash save leaves its file alone.
     pub fn mark_fault(&mut self, key: PlayerKey) {
         let epoch = self.fault_epoch;
-        if let Some((_, meta)) = self.live_mut(key) {
-            meta.fault_epoch = epoch;
+        if let Some(slot) = self.live_mut(key) {
+            slot.fault_epoch = epoch;
         }
     }
 
@@ -1227,13 +1358,11 @@ impl Players {
         let mut next = self.actor;
         while let Some(key) = next {
             self.mark_fault(key);
-            next = match self.live(key) {
-                Some((State::Acting { outer, .. } | State::Suspended { outer, .. }, _)) => {
-                    match outer {
-                        Outer::Console => None,
-                        Outer::Player(outer) => Some(*outer),
-                    }
-                }
+            next = match self.live(key).map(|slot| &slot.state) {
+                Some(State::Acting { outer, .. } | State::Suspended { outer, .. }) => match outer {
+                    Outer::Console => None,
+                    Outer::Player(outer) => Some(*outer),
+                },
                 _ => None,
             };
         }
@@ -1242,7 +1371,7 @@ impl Players {
     /// Whether a fault was marked since the last `clear_faults`.
     pub fn is_faulted(&self, key: PlayerKey) -> bool {
         self.live(key)
-            .is_some_and(|(_, meta)| meta.fault_epoch == self.fault_epoch)
+            .is_some_and(|slot| slot.fault_epoch == self.fault_epoch)
     }
 
     /// Forgets every mark: the marks of an earlier epoch no longer match.
@@ -1251,8 +1380,8 @@ impl Players {
             Some(epoch) => self.fault_epoch = epoch,
             None => {
                 for slot in &mut self.slots {
-                    if let Slot::Live { meta, .. } = slot {
-                        meta.fault_epoch = 0;
+                    if let Slot::Live { slot, .. } = slot {
+                        slot.fault_epoch = 0;
                     }
                 }
                 self.fault_epoch = 1;
@@ -1263,8 +1392,8 @@ impl Players {
     /// The connections of the players with a fault marked this epoch.
     pub fn faulted_conns(&self) -> impl Iterator<Item = u32> + '_ {
         self.slots.iter().filter_map(|slot| match slot {
-            Slot::Live { meta, .. } if meta.fault_epoch == self.fault_epoch => {
-                Some(meta.identity.conn)
+            Slot::Live { slot, .. } if slot.fault_epoch == self.fault_epoch => {
+                Some(slot.header.identity.conn)
             }
             _ => None,
         })
@@ -1275,15 +1404,15 @@ impl Players {
         let mut next = self.actor;
         std::iter::from_fn(move || {
             let key = next?;
-            let (state, meta) = self.live(key)?;
-            next = match state {
+            let slot = self.live(key)?;
+            next = match &slot.state {
                 State::Acting { outer, .. } | State::Suspended { outer, .. } => match outer {
                     Outer::Console => None,
                     Outer::Player(outer) => Some(*outer),
                 },
                 State::Home(_) => None,
             };
-            Some(meta.identity.conn)
+            Some(slot.header.identity.conn)
         })
     }
 
@@ -1296,9 +1425,9 @@ impl Players {
 
     /// Frees one record. Refuses while the player's action is open, leaving the record intact.
     pub fn retire(&mut self, key: PlayerKey) -> Result<(), Retire> {
-        match self.live(key) {
+        match self.live(key).map(|slot| &slot.state) {
             None => return Err(Retire::Gone),
-            Some((State::Home(_), _)) => {}
+            Some(State::Home(_)) => {}
             Some(_) => return Err(Retire::Busy),
         }
         self.departing.retain(|departing| *departing != key);
@@ -1308,10 +1437,10 @@ impl Players {
 
     /// Frees a departing record once it is home with its row detached; true when nothing is left to retire.
     fn settle_departure(&mut self, key: PlayerKey) -> bool {
-        let Some((state, meta)) = self.live(key) else {
+        let Some(slot) = self.live(key) else {
             return true;
         };
-        if !matches!(state, State::Home(_)) || matches!(meta.link, GuestLink::Listed) {
+        if !matches!(slot.state, State::Home(_)) || matches!(slot.link, GuestLink::Listed) {
             return false;
         }
         drop(self.free_slot(key));
@@ -1358,6 +1487,11 @@ impl Players {
         }
     }
 
+    /// Whether `key` is leaving: its record stays reachable by connection until it retires.
+    pub fn is_departing(&self, key: PlayerKey) -> bool {
+        self.departing.contains(&key)
+    }
+
     pub fn live_count(&self) -> usize {
         self.slots
             .iter()
@@ -1374,49 +1508,6 @@ enum Throw {
 }
 
 impl crate::game::ServerGame<'_> {
-    /// The acting record and body (`players.actor()`, else the console's).
-    pub(in crate::game) fn acting_record(&self, lp: &ServerTurn) -> (PlayerKey, BodyGuard) {
-        let key = self.server.players.actor().unwrap_or(PlayerKey::CONSOLE);
-        let body = PlayerId::acting(lp, self)
-            .map_or_else(|| self.console_guard(), PlayerId::journal_guard);
-        (key, body)
-    }
-
-    fn console_guard(&self) -> BodyGuard {
-        BodyGuard::Console(self.common.resident_entities.local_player.join())
-    }
-
-    /// The body `key`'s record has now; none once the record or its row is gone.
-    pub(in crate::game) fn record_body(&self, key: PlayerKey) -> Option<BodyGuard> {
-        if key == PlayerKey::CONSOLE {
-            return Some(self.console_guard());
-        }
-        let conn = self.server.players.identity(key)?.conn;
-        let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
-        Some(PlayerId::guest(guest).journal_guard())
-    }
-
-    /// The record and current body behind a listed conn.
-    pub(in crate::game) fn record_of_conn(&self, conn: u32) -> Option<(PlayerKey, BodyGuard)> {
-        let guest = self.server.lan.as_ref()?.hub.guest(conn)?;
-        Some((guest.player, PlayerId::guest(guest).journal_guard()))
-    }
-
-    /// The record behind a UUID: the actor's first, then the listed row in the turn's level, then any listed row.
-    pub(in crate::game) fn record_of_uuid(&self, lp: &ServerTurn, uuid: u128) -> Option<PlayerKey> {
-        let players = &self.server.players;
-        if let Some(actor) = players.actor()
-            && players.actor_uuid() == Some(uuid)
-        {
-            return Some(actor);
-        }
-        if let Some(guest) = self.native_player_holder(lp, uuid) {
-            return Some(guest.player);
-        }
-        let local = self.common.level.player_uuid.map(ints_uuid);
-        (local == Some(uuid)).then_some(PlayerKey::CONSOLE)
-    }
-
     /// Runs a committed player effect for `key` in its home.
     pub(in crate::game) fn run_as_record(
         &mut self,
@@ -1644,13 +1735,13 @@ impl PlayerSlab for Players {
     }
 
     fn set_link(&mut self, key: PlayerKey, link: GuestLink) {
-        if let Some((_, meta)) = self.live_mut(key) {
-            meta.link = link;
+        if let Some(slot) = self.live_mut(key) {
+            slot.link = link;
         }
     }
 
     fn link(&self, key: PlayerKey) -> Option<GuestLink> {
-        self.live(key).map(|(_, meta)| meta.link)
+        self.live(key).map(|slot| slot.link)
     }
 }
 

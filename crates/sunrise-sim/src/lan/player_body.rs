@@ -6,6 +6,7 @@ use super::{
 use crate::{
     motion::PlayerMotion,
     pose::{Dimensions, Pose},
+    store::{base::EntityBase, classes_generated::PlayerSyncedSlots, cold::ColdBase},
 };
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_world::native_load_context::LoopContext;
@@ -144,6 +145,24 @@ pub struct DeathState {
     pub death_canceled: bool,
     /// `LivingEntity.deathTime`: ticks since the guest died.
     pub death_time: u32,
+}
+
+/// One player body: its motion and the K4 entity state it carries inline (base, synced slots, cold state).
+pub struct PlayerEntity {
+    pub motion: PlayerMotion,
+    pub base: EntityBase,
+    pub synced: PlayerSyncedSlots,
+    pub cold: ColdBase,
+}
+
+/// A record's one body state; in `Staging` every read and write goes to `pending` until `settle` publishes it.
+pub enum BodyState {
+    Bodyless(Bodyless),
+    Staging {
+        body: Box<PlayerEntity>,
+        pending: Bodyless,
+    },
+    Live(Box<PlayerEntity>),
 }
 
 /// The body of one record and the values it holds while it has none or a new one is not settled.

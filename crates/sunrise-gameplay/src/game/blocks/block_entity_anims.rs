@@ -577,8 +577,7 @@ impl ServerGame<'_> {
             return self.raining_at(lp, p) || self.raining_at(lp, up);
         }
         use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
-        let side =
-            sunrise_gameplay_common::game_side!(lp.common; self, self.side_game_side_meta(lp));
+        let side = sunrise_gameplay_common::game_side!(lp.common; self, self.side_game_side_meta(&lp.common, &lp.pl));
         side.is_raining_at(&lp.common.lv.world, p) || side.is_raining_at(&lp.common.lv.world, up)
     }
     /// `ConduitBlockEntity.updateAndAttackTarget`: while the conduit hunts

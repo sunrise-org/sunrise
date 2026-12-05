@@ -12,16 +12,16 @@ use sunrise_world::registry::BlockRegistry;
 /// The game's own side, for a tick that only reads it: each query builds the borrowed tables.
 impl SideLevel for crate::game::server_side::ServerAtRef<'_, '_> {
     fn is_raining_at(&self, world: &World, pos: BlockPos) -> bool {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp))
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl))
             .is_raining_at(world, pos)
     }
 
     fn enabled_features(&self) -> &std::sync::Arc<[String]> {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp)).features
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl)).features
     }
 
     fn tag_items(&self) -> Option<&Items> {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp)).tag_items
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl)).tag_items
     }
 
     fn player_equipment(&self) -> sunrise_sim::health::PlayerEquipment<'_> {
@@ -41,7 +41,7 @@ impl SideLevel for crate::game::server_side::ServerAtRef<'_, '_> {
     }
 
     fn block_entity(&self, world: &World, pos: BlockPos) -> Option<BlockEntityRef> {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp))
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl))
             .block_entity(world, pos)
     }
 
@@ -51,7 +51,7 @@ impl SideLevel for crate::game::server_side::ServerAtRef<'_, '_> {
         registry: &BlockRegistry,
         entity: BlockEntityRef,
     ) -> Option<Compound> {
-        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(self.lp))
+        sunrise_gameplay_common::game_side!(self.lp.common; self.g, self.g.side_game_side_meta(&self.lp.common, &self.lp.pl))
             .block_entity_data(world, registry, entity)
     }
 

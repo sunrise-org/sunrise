@@ -1508,7 +1508,7 @@ pub(crate) mod tests {
                     } else {
                         LoopSide::Server
                     });
-                    let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game, lp2);
+                    let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game, &lp2.common, &lp2.pl);
                     let side = game_side!(lp2.common;
                         game.common,
                         meta,
@@ -3876,7 +3876,7 @@ pub(crate) mod tests {
                             let level = game.with_level(lp, |_, level, _| {
                                 read(mod_api::LevelHost::block_states(&*level))
                             });
-                            let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game, lp);
+                            let meta = sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(&*game, &lp.common, &lp.pl);
                             let side = game_side!(lp.common;
                                 game.common,
                                 meta,

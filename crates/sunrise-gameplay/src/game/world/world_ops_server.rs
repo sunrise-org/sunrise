@@ -4,17 +4,18 @@ use crate::game::lan_crafting::NO_RECORD;
 use crate::game::native_hooks::fire;
 use crate::game::server_side::players::ServerPlayers;
 use serde_json::{Value, json};
+use sunrise_gameplay_common::game::native_surface::{ActorAttachments, SideMeta};
 use sunrise_gameplay_common::game::transactions::LevelKey;
 use sunrise_sim::lan::PlayerBodies as _;
 
 impl crate::game::ServerGame<'_> {
     #[inline(always)]
-    pub(in crate::game) fn server_game_side_meta(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
+    pub fn server_game_side_meta<'a>(
+        &'a self,
+        common: &sunrise_gameplay_common::game::CommonTurn,
+    ) -> SideMeta<'a> {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim().key();
+            let key = common.lv.dim().key();
             let id = mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(
                 epoch,
@@ -22,11 +23,17 @@ impl crate::game::ServerGame<'_> {
                 self.server.levels.0.runtime.generation_of(id),
             ))
         });
-        (
-            self.server.players.actor_uuid(),
+        SideMeta {
+            player_uuid: self.server.players.actor_uuid(),
             level,
-            self.server.session.0.locked(),
-        )
+            session_lock: self.server.session.0.locked(),
+            actor_attachments: ActorAttachments(
+                self.server
+                    .players
+                    .installed_header()
+                    .map(|header| &header.attachments),
+            ),
+        }
     }
 
     pub(in crate::game) fn server_with_level_access<R>(

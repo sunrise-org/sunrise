@@ -591,7 +591,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 b.core.position.y + moved.y,
                 b.core.position.z + moved.z,
             );
-            let side = game_side!(lp.common; self, self.side_game_side_fields(lp));
+            let side = game_side!(lp.common; self, self.side_game_side_fields(&lp.common, &lp.pl));
             let motion = sunrise_sim::motion::BodyMotion {
                 world: &lp.common.lv.world,
                 collision: self.collision,
@@ -635,7 +635,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         self.body_motion(
             &lp.common,
-            &game_side!(lp.common; self, self.side_game_side_fields(lp)),
+            &game_side!(lp.common; self, self.side_game_side_fields(&lp.common, &lp.pl)),
         )
         .apply_block_speed(b.core.position, &mut b.core.velocity);
         self.boat_step_on(lp, &mut b);

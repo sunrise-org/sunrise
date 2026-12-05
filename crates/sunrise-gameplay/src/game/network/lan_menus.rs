@@ -13,7 +13,9 @@ use sunrise_gameplay_common::game::{
     lan_menu_data::{ClickReply, GuestMerchant, GuestStation, MenuClickReply},
     native_menu_data::HeardMenu,
     transactions::decision::MenuOwner,
+    transactions::{BodyGuard, WindowGuard},
 };
+use sunrise_sim::lan::PlayerKey;
 
 /// One guest's menu owners: the inventory menu, the crafting table and the furnace or brewing
 /// stand (`GuestCrafting`), and the workstation. Each owner counts every access, so an action can
@@ -39,6 +41,15 @@ pub struct GuestMenus {
     /// None for every menu no mod backed.
     pub(in crate::game) slot_places:
         Option<sunrise_gameplay_common::game::native_menu_values::MenuSlotPlaces>,
+}
+
+/// A menu decision's target as values only: re-resolved after the listener and refused as stale on any mismatch.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct MenuTarget {
+    player: PlayerKey,
+    body: BodyGuard,
+    window: WindowGuard,
 }
 
 struct QueuedMenuOpen {

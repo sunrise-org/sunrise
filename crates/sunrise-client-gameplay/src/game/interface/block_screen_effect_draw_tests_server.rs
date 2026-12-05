@@ -18,7 +18,7 @@ pub(in crate::game) fn sample_eye_in_water(
                 .insert((x, z), Arc::new(Chunk::with_layout(x, z, layout)));
         }
     }
-    let side = client_game_side!(lp; game, game.game_side_client(lp));
+    let side = client_game_side!(lp; game, game.client_side_meta(&lp.common, &lp.pl));
     let mut motion = MotionWorld {
         side: &side,
         entities: &[],

@@ -269,12 +269,6 @@ impl ClientGame<'_> {
     }
 
     #[inline(always)]
-    pub(in crate::game) fn client_game_side_fields(
-        &self,
-        lp: &crate::game::ClientTurn,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        self.game_side_client(lp)
-    }
 
     pub(in crate::game) fn client_finish_body_restitution(
         &mut self,
@@ -293,7 +287,7 @@ impl ClientGame<'_> {
         ground: &sunrise_world::ground_support::GroundState,
         velocity: &mut Vec3,
     ) -> Vec<mod_api::EntityWrite> {
-        let side = client_game_side!(lp; self, self.game_side_client(lp));
+        let side = client_game_side!(lp; self, self.client_side_meta(&lp.common, &lp.pl));
         self.common
             .body_motion(&lp.common, &side)
             .step_on(entity, footprint, ground, velocity);

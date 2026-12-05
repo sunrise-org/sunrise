@@ -118,66 +118,12 @@ macro_rules! acting_equipment {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! game_side {
-    ($lp:expr; $s:expr) => {{
-        let dim = $lp.lv.dim();
-        $crate::game::native_surface::GameSide {
-            dim,
-            game_time: $s.level_data.game_time,
-            level: $s.native_lifecycle.epoch().and_then(|epoch| {
-                let key = dim.key();
-                let id = mod_api::__private::dimension_id(key)?;
-                Some(mod_api::LevelRef::with_generation(
-                    epoch,
-                    key,
-                    $crate::game::Side::levels_generation(
-                        {
-                            use $crate::game::SideGame as _;
-                            ($s).side_state()
-                        },
-                        id,
-                    ),
-                ))
-            }),
-            facts: $s.res.facts(),
-            tables: $crate::game::native_block_tables::BlockTables::new(&$s.res, &$s.pack),
-            biomes: $crate::world_biomes!($s),
-            behaviours: $s.res.behaviours(),
-            features: $crate::game::side_ops::tables::SideOps::side_level_features(
-                {
-                    use $crate::game::SideGame as _;
-                    ($s).side_state()
-                },
-                $s.level.enabled_features.as_arc(),
-            ),
-            items: $s.res.items(),
-            damage_types: &$s.health_resources.damage,
-            player_equipment: $crate::acting_equipment!($lp.pl),
-            hit_borrows: $crate::game::native_surface::HitBorrows {
-                living_types: $s.res.living_type_keys(),
-                attributes: $s.motion.attributes(),
-                player_effects: &$lp.pl.potion_effects,
-                player_uuid: $crate::game::Side::actor_uuid({
-                    use $crate::game::SideGame as _;
-                    ($s).side_state()
-                }),
-                player_attachments: &$lp.pl.player_attachments,
-                entity_attachments: &*$s.entity_attachments,
-            },
-            tag_items: $crate::game::side_ops::tables::SideOps::side_game_tag_items(
-                {
-                    use $crate::game::SideGame as _;
-                    ($s).side_state()
-                },
-                &$s.res,
-            ),
-        }
-    }};
     ($lp:expr; $s:expr, $meta:expr) => {{
-        let (player_uuid, level, session_lock): (Option<u128>, Option<mod_api::LevelRef>, bool) =
-            $meta;
+        let meta: $crate::game::native_surface::SideMeta<'_> = $meta;
+        let session_lock = meta.session_lock;
         $crate::game_side!($lp;
             $s,
-            (player_uuid, level, session_lock),
+            meta,
             $crate::game::side_ops::tables::SideOps::side_level_features(
                 $crate::game::SideGame::side_state($s),
                 $s.level.enabled_features.as_arc()
@@ -196,12 +142,11 @@ macro_rules! game_side {
         $crate::game_side!($lp; $s, $meta, $features, $tags; $lp.lv.dim())
     };
     ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr; $dim:expr) => {{
-        let (player_uuid, level, _session_lock): (Option<u128>, Option<mod_api::LevelRef>, bool) =
-            $meta;
+        let meta: $crate::game::native_surface::SideMeta<'_> = $meta;
         $crate::game::native_surface::GameSide {
             dim: $dim,
             game_time: $s.level_data.game_time,
-            level,
+            level: meta.level,
             facts: $s.res.facts(),
             tables: $crate::game::native_block_tables::BlockTables::new(&$s.res, &$s.pack),
             biomes: $crate::world_biomes!($s),
@@ -214,8 +159,8 @@ macro_rules! game_side {
                 living_types: $s.res.living_type_keys(),
                 attributes: $s.motion.attributes(),
                 player_effects: &$lp.pl.potion_effects,
-                player_uuid,
-                player_attachments: &$lp.pl.player_attachments,
+                player_uuid: meta.player_uuid,
+                player_attachments: meta.actor_attachments.0.map(|map| &**map),
                 entity_attachments: &*$s.entity_attachments,
             },
             tag_items: $tags,

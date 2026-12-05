@@ -46,11 +46,18 @@ macro_rules! server_game_side {
                 $s.server.levels.0.runtime.generation_of(id),
             ))
         });
-        let player_uuid = $s.server.players.actor_uuid();
         let session_lock = $s.server.session.0.locked();
+        let meta = sunrise_gameplay_common::game::native_surface::SideMeta {
+            player_uuid: $s.server.players.actor_uuid(),
+            level,
+            session_lock,
+            actor_attachments: sunrise_gameplay_common::game::native_surface::ActorAttachments(
+                $s.server.players.installed_header().map(|header| &header.attachments),
+            ),
+        };
         sunrise_gameplay_common::game_side!($lp.common;
             $s.common,
-            (player_uuid, level, session_lock),
+            meta,
             $s.common.level.enabled_features.as_arc(),
             (session_lock && !$s.common.options.execution_role.is_client())
                 .then(|| $s.common.res.items());

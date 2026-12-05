@@ -641,7 +641,7 @@ impl crate::game::ClientGame<'_> {
                 player.velocity = delta;
                 self.take_carried_attributes(&mut player)?;
                 lp.common.pl.hook.discard();
-                lp.common.pl.player_attachments.retire();
+                lp.pl.attachments.retire();
                 lp.common.pl.player = Some(Box::new(player));
                 self.bind_local_player_residency(lp);
                 self.client.sway = Default::default();

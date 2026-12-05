@@ -49,7 +49,7 @@ impl crate::game::ClientGame<'_> {
         let before = player.position;
         let entities = self.entity_collisions(lp, Mover::Player);
         let section_scope = self.player_section_scope(lp);
-        let side_server = self.game_side_client(lp);
+        let side_server = self.client_side_meta(&lp.common, &lp.pl);
         let Some(player) = lp.common.pl.player.as_mut() else {
             return Ok(None);
         };
@@ -482,7 +482,7 @@ impl crate::game::ClientGame<'_> {
         {
             return;
         }
-        let side_server = self.game_side_client(lp);
+        let side_server = self.client_side_meta(&lp.common, &lp.pl);
         let boat = &lp.common.lv.entities.boats[i];
         let (id, feet, kind) = (boat.core.id, boat.core.position, boat.shared_type_name());
         let effect = self
@@ -757,7 +757,7 @@ impl crate::game::ClientGame<'_> {
                 || differs(movement.x, moved.x)
                 || differs(movement.z, moved.z))
         {
-            let side_server = self.game_side_client(lp);
+            let side_server = self.client_side_meta(&lp.common, &lp.pl);
             let boat = &lp.common.lv.entities.boats[i];
             let (id, feet, kind) = (boat.core.id, boat.core.position, boat.shared_type_name());
             let effect = self

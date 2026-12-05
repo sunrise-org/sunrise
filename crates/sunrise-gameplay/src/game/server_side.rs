@@ -826,6 +826,9 @@ pub mod lan_actions_server;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "../proof/p1_p3_p9_server.rs"]
 mod p1_p3_p9_server;
+#[allow(dead_code)]
+#[path = "network/player_resolve.rs"]
+pub(in crate::game) mod player_resolve;
 #[path = "network/players.rs"]
 pub mod players;
 #[allow(dead_code)]
@@ -1493,6 +1496,12 @@ pub struct ServerPlayer {
     pub bodyless: Option<sunrise_sim::lan::Bodyless>,
     /// The food level and saturation the mods last heard.
     pub food_heard: (i32, f32),
+    /// This player's menu owners; retiring the record retires them.
+    #[allow(dead_code)]
+    pub(in crate::game) menus: lan_menus::GuestMenus,
+    /// This player's menu opens from root commit through publication.
+    #[allow(dead_code)]
+    pub(in crate::game) menu_publications: lan_menus::MenuPublications,
     /// Committed effects that arrived while this player's action was suspended; run at its next turn end.
     pub(in crate::game) deferred: Vec<sunrise_gameplay_common::game::transactions::After>,
     pub presence: sunrise_sim::lan::PlayerPresence,
@@ -1717,6 +1726,8 @@ impl ServerState {
             known_movement: Vec3::ZERO,
             bodyless: None,
             food_heard: (0, 0.0),
+            menus: Default::default(),
+            menu_publications: Default::default(),
             deferred: Vec::new(),
             presence: Default::default(),
             carry: Default::default(),

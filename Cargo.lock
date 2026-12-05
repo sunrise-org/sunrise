@@ -5045,6 +5045,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "smallvec",
  "sunrise-assets",
  "sunrise-bench",
  "sunrise-command",

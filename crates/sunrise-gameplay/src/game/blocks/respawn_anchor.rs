@@ -36,6 +36,9 @@ pub use sunrise_sim::lan::SavedRespawn;
 pub struct RespawnState {
     pub saved: Option<SavedRespawn>,
     pub legacy_spawn: Option<[f64; 3]>,
+    /// The legacy personal respawn point in live coordinates, converted only at the disk boundary.
+    #[allow(dead_code)]
+    pub(in crate::game) legacy: Option<sunrise_core::geometry::Vec3>,
 }
 
 impl RespawnState {
@@ -47,6 +50,7 @@ impl RespawnState {
         Self {
             saved,
             legacy_spawn,
+            legacy: None,
         }
     }
     /// The live point when its dimension currently exists in this server.

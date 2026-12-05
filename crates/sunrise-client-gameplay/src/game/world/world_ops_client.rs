@@ -1,6 +1,7 @@
 //! Client-side implementations of `side_ops::world` and client-only world/harness helpers.
 use super::*;
 use sunrise_gameplay_common::game::end_common::EndGameExt as _;
+use sunrise_gameplay_common::game::native_surface::{ActorAttachments, SideMeta};
 use sunrise_gameplay_common::game::piston_carry_common::PositionChange;
 use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
 use sunrise_sim::join_seq::{
@@ -10,16 +11,23 @@ use sunrise_sim::join_seq::{
 
 impl crate::game::ClientGame<'_> {
     #[inline(always)]
-    pub(in crate::game) fn client_game_side_meta(
+    /// The client's meta, borrowing only its own player so the common boxes stay free beside it.
+    pub fn client_side_meta<'a>(
         &self,
-        lp: &crate::game::ClientTurn,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
+        common: &sunrise_gameplay_common::game::CommonTurn,
+        pl: &'a crate::game::ClientPlayer,
+    ) -> SideMeta<'a> {
         let level = self.common.native_lifecycle.epoch().and_then(|epoch| {
-            let key = lp.common.lv.dim().key();
+            let key = common.lv.dim().key();
             mod_api::__private::dimension_id(key)?;
             Some(mod_api::LevelRef::with_generation(epoch, key, 0))
         });
-        (None, level, false)
+        SideMeta {
+            player_uuid: None,
+            level,
+            session_lock: false,
+            actor_attachments: ActorAttachments(Some(&pl.attachments)),
+        }
     }
 
     pub(in crate::game) fn client_with_level_access<R>(
@@ -184,7 +192,7 @@ impl crate::game::ClientGame<'_> {
             lp.common.lv.dim().id(),
             &self.dimension_type(lp).id,
         );
-        let side = client_game_side!(lp; self, self.client_game_side_meta(lp));
+        let side = client_game_side!(lp; self, self.client_side_meta(&lp.common, &lp.pl));
 
         let mut scratch_gateways = Default::default();
         let mut scratch_hoppers = HashMap::new();

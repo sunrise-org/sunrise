@@ -21,10 +21,7 @@ fn a_ground_jump_awards_the_jump_statistic() {
         let mut player = PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5));
         player.ground.on_ground = true;
         {
-            let meta =
-            sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(
-                &*game, lp2,
-            );
+            let meta = game.server_game_side_meta(&lp2.common);
             let side = game_side!(lp2.common;
                 game.common,
                 meta,

@@ -214,111 +214,120 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.with_turn(|game, lp2| {lp2.common.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    let registry = game.pack.assets.registry;
-    // `TurtleEggBlock`'s state with `eggs` eggs on it.
-    let egg = |eggs: i32| {
-        let base = registry.default_state("minecraft:turtle_egg").unwrap();
-        let mut state = registry.state(base).unwrap().clone();
-        state.properties.insert("eggs".into(), eggs.to_string());
-        registry.id(&state).unwrap()
-    };
-    let at = BlockPos::new(2, 4, 3);
-    // `Entity.checkFallDamage` from 3 blocks up, landed as the player, with the
-    // rule's block effects applied and what it posts going out.
-    let land = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn, state| {
-        let mut player = PlayerMotion::new(game.motion, Vec3::new(2.5, 5.0, 3.5));
-        {
-            let (player_uuid, level, session_lock) =
-                sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(game, lp);
-            let side = game_side!(lp.common;
-                game.common,
-                (player_uuid, level, session_lock),
-                game.common.level.enabled_features.as_arc(),
-                session_lock.then(|| game.common.res.items())
-            );
-            let mut world = MotionWorld {
-                side: &side,
-                entities: &[],
-                player: &mut player,
-                scene: &mut lp.common.lv.world,
-                assets: &game.common.pack.assets,
-                collision_binding: game.common.collision,
-                resources: game.common.motion,
-                game_time: game.common.level_data.game_time,
-                health_rules: game.common.level_data.health_rules,
-                health: &game.common.health_resources,
-                tag_items: Some(game.common.res.items()),
-                loop_context: &game.common.loop_context,
-                damage_hooks: &game.common.damage_hooks,
-                block_registries: Some(&game.common.ui.registries),
-            };
-            FallDamageWorld::fall_on(&mut world, state, at, 3.0).unwrap();
-        }
-        let landing: Vec<FallEvent> = player
-            .events
-            .drain(..)
-            .filter_map(|event| match event {
-                MotionEvent::Fall(fall) => Some(fall),
-                _ => None,
-            })
-            .collect();
-        lp.common.pl.player = Some(Box::new(player));
-        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-            .with(|events| *events.borrow_mut() = Some(Vec::new()));
-        for fall in &landing {
-            if let Some(vibration) = game.landing_block_updates(lp, None, fall) {
-                game.post_landing_vibration(lp, vibration);
+    game.with_turn(|game, lp2| {
+        lp2.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        let registry = game.pack.assets.registry;
+        // `TurtleEggBlock`'s state with `eggs` eggs on it.
+        let egg = |eggs: i32| {
+            let base = registry.default_state("minecraft:turtle_egg").unwrap();
+            let mut state = registry.state(base).unwrap().clone();
+            state.properties.insert("eggs".into(), eggs.to_string());
+            registry.id(&state).unwrap()
+        };
+        let at = BlockPos::new(2, 4, 3);
+        // `Entity.checkFallDamage` from 3 blocks up, landed as the player, with the
+        // rule's block effects applied and what it posts going out.
+        let land = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                    state| {
+            let mut player = PlayerMotion::new(game.motion, Vec3::new(2.5, 5.0, 3.5));
+            {
+                let meta = game.server_game_side_meta(&lp.common);
+                let session_lock = meta.session_lock;
+                let side = game_side!(lp.common;
+                    game.common,
+                    meta,
+                    game.common.level.enabled_features.as_arc(),
+                    session_lock.then(|| game.common.res.items())
+                );
+                let mut world = MotionWorld {
+                    side: &side,
+                    entities: &[],
+                    player: &mut player,
+                    scene: &mut lp.common.lv.world,
+                    assets: &game.common.pack.assets,
+                    collision_binding: game.common.collision,
+                    resources: game.common.motion,
+                    game_time: game.common.level_data.game_time,
+                    health_rules: game.common.level_data.health_rules,
+                    health: &game.common.health_resources,
+                    tag_items: Some(game.common.res.items()),
+                    loop_context: &game.common.loop_context,
+                    damage_hooks: &game.common.damage_hooks,
+                    block_registries: Some(&game.common.ui.registries),
+                };
+                FallDamageWorld::fall_on(&mut world, state, at, 3.0).unwrap();
             }
-        }
-        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-            .with(|events| events.borrow_mut().take().unwrap_or_default())
-    };
-    let farmland = registry.default_state("minecraft:farmland").unwrap();
-    let dirt = registry.default_state("minecraft:dirt").unwrap();
-    lp2.common.lv.world.set(2, 4, 3, farmland).unwrap();
-    let posted = land(game, lp2, farmland);
-    assert_eq!(lp2.common.lv.world.block(2, 4, 3), dirt, "the farmland turned");
-    assert_eq!(
-        posted,
-        [("minecraft:block_change", [2.5, 4.5, 3.5], Some(Who::Player))]
-    );
-    // The landing's one draw is `nextInt(3)`: a seed whose first is 0 always
-    // breaks an egg, the second egg taking the block away (`Level.destroyBlock`).
-    let seed = (0..)
-        .find(|&s| LegacyRandom::new(s).next_int_bound(3).unwrap() == 0)
-        .unwrap();
-    for (eggs, left) in [(2, egg(1)), (1, lp2.common.lv.world.air)] {
-        lp2.common.lv.world.set(2, 4, 3, egg(eggs)).unwrap();
-        lp2.common.lv.world.random.set_seed(seed);
-        let posted = land(game, lp2, egg(eggs));
-        assert_eq!(lp2.common.lv.world.block(2, 4, 3), left, "{eggs} egg(s)");
+            let landing: Vec<FallEvent> = player
+                .events
+                .drain(..)
+                .filter_map(|event| match event {
+                    MotionEvent::Fall(fall) => Some(fall),
+                    _ => None,
+                })
+                .collect();
+            lp.common.pl.player = Some(Box::new(player));
+            sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+                .with(|events| *events.borrow_mut() = Some(Vec::new()));
+            for fall in &landing {
+                if let Some(vibration) = game.landing_block_updates(lp, None, fall) {
+                    game.post_landing_vibration(lp, vibration);
+                }
+            }
+            sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+                .with(|events| events.borrow_mut().take().unwrap_or_default())
+        };
+        let farmland = registry.default_state("minecraft:farmland").unwrap();
+        let dirt = registry.default_state("minecraft:dirt").unwrap();
+        lp2.common.lv.world.set(2, 4, 3, farmland).unwrap();
+        let posted = land(game, lp2, farmland);
+        assert_eq!(
+            lp2.common.lv.world.block(2, 4, 3),
+            dirt,
+            "the farmland turned"
+        );
         assert_eq!(
             posted,
-            [("minecraft:block_destroy", [2.5, 4.5, 3.5], None)],
-            "{eggs} egg(s)"
+            [("minecraft:block_change", [2.5, 4.5, 3.5], Some(Who::Player))]
         );
-    }
-    // A mod restoring a cancelled two-egg write must also silence its queued
-    // BLOCK_DESTROY. The event carries the old state, unlike farmland's new one.
-    lp2.common.lv.world.set(2, 4, 3, egg(2)).unwrap();
-    sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
-        .with(|events| *events.borrow_mut() = Some(Vec::new()));
-    let queued = FallEvent::BlockEvent {
-        kind: sunrise_world::block_landing::LandingEvent::BlockDestroy,
-        position: at,
-        state: egg(2),
-        with_entity: false,
-    };
-    if let Some(vibration) = game.landing_block_updates(lp2, None, &queued) {
-        game.post_landing_vibration(lp2, vibration);
-    }
-    sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
-        assert!(events.borrow().as_ref().unwrap().is_empty());
-    });});
+        // The landing's one draw is `nextInt(3)`: a seed whose first is 0 always
+        // breaks an egg, the second egg taking the block away (`Level.destroyBlock`).
+        let seed = (0..)
+            .find(|&s| LegacyRandom::new(s).next_int_bound(3).unwrap() == 0)
+            .unwrap();
+        for (eggs, left) in [(2, egg(1)), (1, lp2.common.lv.world.air)] {
+            lp2.common.lv.world.set(2, 4, 3, egg(eggs)).unwrap();
+            lp2.common.lv.world.random.set_seed(seed);
+            let posted = land(game, lp2, egg(eggs));
+            assert_eq!(lp2.common.lv.world.block(2, 4, 3), left, "{eggs} egg(s)");
+            assert_eq!(
+                posted,
+                [("minecraft:block_destroy", [2.5, 4.5, 3.5], None)],
+                "{eggs} egg(s)"
+            );
+        }
+        // A mod restoring a cancelled two-egg write must also silence its queued
+        // BLOCK_DESTROY. The event carries the old state, unlike farmland's new one.
+        lp2.common.lv.world.set(2, 4, 3, egg(2)).unwrap();
+        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
+            .with(|events| *events.borrow_mut() = Some(Vec::new()));
+        let queued = FallEvent::BlockEvent {
+            kind: sunrise_world::block_landing::LandingEvent::BlockDestroy,
+            position: at,
+            state: egg(2),
+            with_entity: false,
+        };
+        if let Some(vibration) = game.landing_block_updates(lp2, None, &queued) {
+            game.post_landing_vibration(lp2, vibration);
+        }
+        sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
+            assert!(events.borrow().as_ref().unwrap().is_empty());
+        });
+    });
 }
 
 /// `CauldronInteractions`: a bucket dipped into a cauldron ends with

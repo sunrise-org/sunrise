@@ -188,11 +188,12 @@ impl SideOps for crate::game::server_side::ServerState {
     ) {
         game.server_reset_entity_residency(lp)
     }
-    fn side_game_side_meta(
-        lp: &crate::game::server_side::ServerTurn,
-        game: &Self::Game<'_>,
-    ) -> (Option<u128>, Option<mod_api::LevelRef>, bool) {
-        game.server_game_side_meta(lp)
+    fn side_game_side_meta<'a>(
+        common: &sunrise_gameplay_common::game::CommonTurn,
+        _pl: &'a Box<crate::game::server_side::ServerPlayer>,
+        game: &'a Self::Game<'_>,
+    ) -> sunrise_gameplay_common::game::native_surface::SideMeta<'a> {
+        game.server_game_side_meta(common)
     }
 }
 use sunrise_core::position::BlockPos;

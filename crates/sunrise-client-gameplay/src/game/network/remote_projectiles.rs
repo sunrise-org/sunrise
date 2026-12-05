@@ -524,7 +524,7 @@ impl crate::game::ClientGame<'_> {
             Some(lp.common.lv.border.geometry()),
             Some(&self.common.res.motion().blocks),
         );
-        let side_server = self.game_side_client(lp);
+        let side_server = self.client_side_meta(&lp.common, &lp.pl);
         let side = client_game_side!(lp; self, side_server);
         let sections = self.client.client_pick.sections.get_mut();
         lp.common.lv.entities.tnts.retain_mut(|t| {
@@ -666,7 +666,7 @@ impl crate::game::ClientGame<'_> {
             #[cfg(test)]
             nested_spawn_tests::after_lift(game, lp, nested_spawn_tests::Point::RemoteRocket);
             for r in rockets.iter_mut() {
-                let side_server = game.game_side_client(lp);
+                let side_server = game.client_side_meta(&lp.common, &lp.pl);
                 r.remote_step(
                     game.common
                         .body_motion(&lp.common, &client_game_side!(lp; game, side_server)),

@@ -26,7 +26,7 @@ impl crate::game::ClientGame<'_> {
             self.stop_sounds_for_new_level();
         }
         lp.common.pl.hook.discard();
-        lp.common.pl.player_attachments.retire();
+        lp.pl.attachments.retire();
         self.common.resident_entities.local_player.renew();
         lp.common.pl.player = Some(Box::new(player));
         self.bind_local_player_residency(lp);
