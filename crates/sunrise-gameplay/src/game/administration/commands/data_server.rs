@@ -917,8 +917,8 @@ impl crate::game::ServerGame<'_> {
                     self.mob_tree_tag_without_id(lp, i)
                 };
                 let session = self
-                    .lan_trade_conn(id)
-                    .and_then(|conn| self.lan_trade_session(conn))
+                    .lan_trade_conn(lp, id)
+                    .and_then(|conn| self.lan_trade_session(lp, conn))
                     .or_else(|| {
                         lp.common
                             .pl

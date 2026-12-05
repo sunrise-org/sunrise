@@ -182,7 +182,12 @@ impl ServerGame<'_> {
         }
         let host = self.server.lan.as_ref().ok_or(ViewLoan::Other)?;
         let g = host.hub.guest(conn).ok_or(ViewLoan::Other)?;
-        if g.attachments.registration().is_some() {
+        if self
+            .server
+            .players
+            .header(g.player)
+            .is_some_and(|header| header.attachments.registration().is_some())
+        {
             return Err(ViewLoan::Attachments);
         }
         let body = self
@@ -245,7 +250,7 @@ impl ServerGame<'_> {
             || (body.vehicle.is_none() && g.vehicle_good.is_some())
             || lp.pl.out.rotation_forced
             || !self.server.teleport_notes.is_empty()
-            || self.server.menu_publications.contains_key(&conn)
+            || play.server.menu_publications.pending()
             || !play.server.out.ender_menus.is_empty()
             || sunrise_sim::block_contact::has_pending()
             || !p.events.is_empty()
@@ -270,7 +275,7 @@ impl ServerGame<'_> {
             || p.client_loaded != g.client_loaded(body)
             || p.is_passenger != body.vehicle.is_some()
             || !p.collision_exclusions.is_empty()
-            || !body.presence.collision_exclusions.is_empty()
+            || !body.body.collision_exclusions().is_empty()
         {
             return Err(ViewLoan::Other);
         }

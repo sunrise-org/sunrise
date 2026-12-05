@@ -2463,12 +2463,13 @@ pub(crate) mod tests {
                     mode.abilities.update_for_mode(1);
                     assert!(mode.abilities.may_fly && mode.abilities.instabuild);
                 }
-                let record = game.server.players.get(key13).unwrap();
+                let (record, attachments) =
+                    game.server.players.record_and_attachments(key13).unwrap();
                 sunrise_sim::lan::playerdata::save(
                     game.server.lan.as_ref().unwrap().hub.guest(13).unwrap(),
                     record.view(),
                     record.body_view(),
-                    record.progress_view(),
+                    record.progress_view(attachments),
                     record.mode_view(),
                     &root,
                     &Default::default(),

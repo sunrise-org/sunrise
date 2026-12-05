@@ -12,9 +12,8 @@ use sunrise_items::items::ItemStack;
 impl ServerGame<'_> {
     /// The player's permission level, 0 to 4 (`Player.permissions()`,
     /// `PlayerList.getProfilePermissions`): an op's level, the
-    /// single-player owner's 4 with commands allowed. A suspended connected
-    /// player keeps their permission level even while their body is unavailable.
-    /// None for a stale or unavailable player.
+    /// single-player owner's 4 with commands allowed. A suspended player and a
+    /// bodyless console keep their permission level. None for a stale player.
     pub fn player_permission_level(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -30,13 +29,15 @@ impl ServerGame<'_> {
                 None => 0,
             },
             None => {
-                let guest = self.online_player_record(lp, player)?;
+                let key = self
+                    .player_handle_key(lp, player)
+                    .or_else(|| self.online_player_record(lp, player).map(|g| g.player))?;
                 let players = crate::game::server_side::players::ServerPlayersRef::new(
                     &self.server.players,
                     &lp.common.pl,
                     &lp.pl,
                 );
-                sunrise_sim::lan::PlayerRecords::mode_view(&players, guest.player)?.permission
+                sunrise_sim::lan::PlayerRecords::mode_view(&players, key)?.permission
             }
         })
     }

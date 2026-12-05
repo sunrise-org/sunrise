@@ -147,12 +147,7 @@ mod machine_recipe_placement_tests {
                         .get()
                         >= 234
                 );
-                game.server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .menus
-                    .get(&2)
+                game.guest_menus(lp, 2)
                     .and_then(|p| p.crafting.table.as_ref())
                     .map(|(window, ..)| *window)
                     .or_else(|| {
@@ -207,7 +202,7 @@ mod machine_recipe_placement_tests {
             assert!(game.run_command(lp, "setblock 10 200 8 crafting_table"));
             let window = open(game, lp, [10, 200, 8]);
             place(game, lp, window, planks);
-            let (_, _, table, _) = game.server.lan.as_ref().unwrap().menus[&2]
+            let (_, _, table, _) = game.guest_menus(lp, 2).unwrap()
                 .crafting
                 .table
                 .as_ref()
@@ -339,8 +334,7 @@ mod recipe_check_tests {
             record.server.craft2,
             record.common.carried,
             g.menu.as_ref().map(|m| (&m.sent, m.state, &m.craft)),
-            host.menus
-                .get(&2)
+            game.guest_menus(lp, 2)
                 .is_some_and(|p| p.crafting.machine.is_some()),
             changed,
         )

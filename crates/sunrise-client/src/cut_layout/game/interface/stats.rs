@@ -64,7 +64,7 @@ pub(crate) mod tests {
                     .unwrap()
                     .hub
                     .guests
-                    .retain(|g| g.uuid != 2);
+                    .remove_where(&mut game.server.players, |g| g.uuid != 2);
                 game.spawn_phantoms(lp);
                 assert_eq!(with_fake, lp.common.lv.world.random.next_int());
             });

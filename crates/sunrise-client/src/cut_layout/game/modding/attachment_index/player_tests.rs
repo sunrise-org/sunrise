@@ -44,14 +44,25 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
             game.native_level_opened(lp, Dim::Overworld);
             let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
             VALUE
-                .set(guests.attachments_mut(12).unwrap(), Holder::Level, 31)
+                .set(
+                    game.server
+                        .players
+                        .attachments_mut(guests[0].player)
+                        .unwrap(),
+                    Holder::Level,
+                    31,
+                )
                 .unwrap();
-            let record = game.server.players.get(guests[0].player).unwrap();
+            let (record, attachments) = game
+                .server
+                .players
+                .record_and_attachments(guests[0].player)
+                .unwrap();
             sunrise_sim::lan::playerdata::save(
                 &guests[0],
                 record.view(),
                 record.body_view(),
-                record.progress_view(),
+                record.progress_view(attachments),
                 record.mode_view(),
                 &game.server.session.fixture_root_path(),
                 &Default::default(),
@@ -63,12 +74,18 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
             assert_eq!(before.len(), 1);
             assert_eq!(before[0].entry.read(&VALUE), Ok(&31));
             assert!(
-                !game.server.lan.as_ref().unwrap().hub.guests[1]
-                    .attachments
+                !game
+                    .server
+                    .players
+                    .attachments(game.server.lan.as_ref().unwrap().hub.guests[1].player)
+                    .unwrap()
                     .has_index_binding()
             );
-            let first = game.server.lan.as_ref().unwrap().hub.guests[0]
-                .attachments
+            let first = game
+                .server
+                .players
+                .attachments(game.server.lan.as_ref().unwrap().hub.guests[0].player)
+                .unwrap()
                 .registration()
                 .unwrap();
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
@@ -80,8 +97,11 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
                 .death
                 .dead = true;
             game.guest_respawn(lp, 12);
-            let current = game.server.lan.as_ref().unwrap().hub.guests[0]
-                .attachments
+            let current = game
+                .server
+                .players
+                .attachments(game.server.lan.as_ref().unwrap().hub.guests[0].player)
+                .unwrap()
                 .registration()
                 .unwrap();
             assert!(!first.same_registration(&current));
@@ -90,7 +110,7 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
                 snapshot(game, Dim::Overworld)[0].entry.read(&VALUE),
                 Ok(&31)
             );
-            let mut removed = {
+            let removed = {
                 let server = &mut game.server;
                 server
                     .lan
@@ -125,7 +145,9 @@ fn saved_placement_respawn_removal_and_reconnect_publish_player_rows() {
                 .guests
                 .push(replacement, &mut server.players);
             game.lan_guest_joined(lp, 99, &[], [0.5, 64.0, 0.5], None);
-            removed.attachments.retire();
+            if let Some(map) = game.server.players.attachments_mut(removed.player) {
+                map.retire();
+            }
             assert!(!current.unregister());
             let fresh = snapshot(game, Dim::Overworld);
             assert_eq!(fresh.len(), 1);
@@ -149,8 +171,11 @@ fn first_stores_bind_once_and_guest_turns_preserve_the_registration() {
             let host: &mut dyn ServerHost =
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             VALUE.set(host, Holder::Player(12), 7).unwrap();
-            let first = game.server.lan.as_ref().unwrap().hub.guests[0]
-                .attachments
+            let first = game
+                .server
+                .players
+                .attachments(game.server.lan.as_ref().unwrap().hub.guests[0].player)
+                .unwrap()
                 .registration()
                 .unwrap();
             let before = snapshot(game, Dim::Overworld);
@@ -158,10 +183,20 @@ fn first_stores_bind_once_and_guest_turns_preserve_the_registration() {
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 VALUE.set(host, Holder::Player(12), 8).unwrap();
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(12)
+                    .unwrap()
+                    .player;
                 assert!(
-                    lp.common
-                        .pl
-                        .player_attachments
+                    game.server
+                        .players
+                        .attachments(key)
+                        .unwrap()
                         .registration()
                         .unwrap()
                         .same_registration(&first)
@@ -174,8 +209,11 @@ fn first_stores_bind_once_and_guest_turns_preserve_the_registration() {
                 VALUE.set(host, Holder::Player(13), 9).unwrap();
             })
             .unwrap();
-            let current = game.server.lan.as_ref().unwrap().hub.guests[0]
-                .attachments
+            let current = game
+                .server
+                .players
+                .attachments(game.server.lan.as_ref().unwrap().hub.guests[0].player)
+                .unwrap()
                 .registration()
                 .unwrap();
             assert!(first.same_registration(&current));
@@ -196,8 +234,11 @@ fn travel_moves_rows_before_guest_callbacks_and_keeps_captured_values() {
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             VALUE.set(host, Holder::Player(12), 17).unwrap();
             let before = snapshot(game, Dim::Overworld);
-            let first = game.server.lan.as_ref().unwrap().hub.guests[0]
-                .attachments
+            let first = game
+                .server
+                .players
+                .attachments(game.server.lan.as_ref().unwrap().hub.guests[0].player)
+                .unwrap()
                 .registration()
                 .unwrap();
             game.start_server_trip(lp, 12, Dim::Nether, None);
@@ -218,7 +259,13 @@ fn travel_moves_rows_before_guest_callbacks_and_keeps_captured_values() {
             assert!(snapshot(game, Dim::Overworld).is_empty());
             assert_eq!(snapshot(game, Dim::Nether)[0].entry.read(&VALUE), Ok(&18));
             assert_eq!(nether[0].entry.read(&VALUE), Ok(&17));
-            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove_where(&mut game.server.players, |_| false);
             assert!(snapshot(game, Dim::Nether).is_empty());
             assert!(
                 game.attachment_slot(lp, Holder::Player(12), AttachmentAccess::Store)

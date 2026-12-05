@@ -220,9 +220,10 @@ fn open_grindstone(
     assert!(game.lan_station_valid(
         lp,
         &host.hub.guests[0],
-        host.menus[&12].station.as_ref().unwrap(),
+        game.guest_menus(lp, 12).unwrap().station.as_ref().unwrap(),
     ));
-    game.server.lan.as_ref().unwrap().menus[&12]
+    game.guest_menus(lp, 12)
+        .unwrap()
         .station
         .as_ref()
         .unwrap()
@@ -242,8 +243,13 @@ fn disenchanted_sword(damage: u32) -> ItemStack {
     sword
 }
 
-fn slot(game: &sunrise_gameplay::game::ServerGame<'_>, index: usize) -> Option<ItemStack> {
-    game.server.lan.as_ref().unwrap().menus[&12]
+fn slot(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    index: usize,
+) -> Option<ItemStack> {
+    game.guest_menus(lp, 12)
+        .unwrap()
         .station
         .as_ref()
         .unwrap()
@@ -357,7 +363,7 @@ fn a_place_listener_sets_the_grindstone_result() {
                 });
                 click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 3);
-                assert_eq!(slot(game, 2), Some(ItemStack::new("minecraft:dirt", 1)));
+                assert_eq!(slot(game, lp, 2), Some(ItemStack::new("minecraft:dirt", 1)));
                 click(game, lp, window, 2, 0);
                 assert_eq!(TAKE_XP.get(), Some(5));
                 assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
@@ -377,9 +383,7 @@ fn a_place_answer_does_not_validate_borrowed_inputs() {
                 // Load a count above the sword's stack limit without the click's insertion rules.
                 top.count = 2;
                 let bottom = enchanted_sword(game, 150);
-                let host = game.server.lan.as_mut().unwrap();
-                host.menus
-                    .get_mut(&12)
+                game.guest_menus_mut(lp, 12)
                     .unwrap()
                     .station
                     .as_mut()
@@ -397,9 +401,9 @@ fn a_place_answer_does_not_validate_borrowed_inputs() {
 
                 assert_eq!(DISPATCHES.get(), 3);
                 assert_eq!(PLACE_TOP_COUNT.get(), Some(2));
-                assert_eq!(slot(game, 0), Some(top));
-                assert_eq!(slot(game, 1), Some(bottom));
-                assert_eq!(slot(game, 2), Some(ItemStack::new("minecraft:dirt", 1)));
+                assert_eq!(slot(game, lp, 0), Some(top));
+                assert_eq!(slot(game, lp, 1), Some(bottom));
+                assert_eq!(slot(game, lp, 2), Some(ItemStack::new("minecraft:dirt", 1)));
             });
         });
     });
@@ -424,7 +428,7 @@ fn a_cancelled_place_leaves_no_grindstone_result() {
                 });
                 click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 3);
-                assert_eq!(count(&slot(game, 2)), 0);
+                assert_eq!(count(&slot(game, lp, 2)), 0);
                 assert_eq!(inventory(game, 20), 6);
                 assert!(game.transactions.is_empty());
             });
@@ -448,7 +452,7 @@ fn negative_place_xp_falls_through_to_vanilla_award() {
                 });
                 click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 3);
-                assert_eq!(slot(game, 2), Some(ItemStack::new("minecraft:dirt", 1)));
+                assert_eq!(slot(game, lp, 2), Some(ItemStack::new("minecraft:dirt", 1)));
 
                 let events = lp.lv.lan_events.len();
                 script(Script::default());
@@ -457,7 +461,7 @@ fn negative_place_xp_falls_through_to_vanilla_award() {
                 assert!(resolved_xp > 0, "vanilla Sharpness III award is positive");
                 assert_eq!(total_orb_xp(game, lp), resolved_xp as u32);
                 assert_eq!(lp.lv.lan_events.len(), events + 1);
-                assert_eq!(slot(game, 0), None);
+                assert_eq!(slot(game, lp, 0), None);
                 assert!(game.transactions.is_empty());
             });
         });
@@ -481,7 +485,7 @@ fn invalid_place_output_keeps_vanilla_result() {
                 });
                 click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 3);
-                assert_eq!(slot(game, 2), Some(disenchanted_sword(200)));
+                assert_eq!(slot(game, lp, 2), Some(disenchanted_sword(200)));
                 assert!(game.transactions.is_empty());
             });
         });
@@ -508,18 +512,13 @@ fn a_grindstone_without_a_listener_keeps_the_vanilla_result() {
                 set_carried(game, Some(b));
                 click(game, lp, window, 1, 0);
                 assert!(
-                    game.server
-                        .lan
-                        .as_ref()
-                        .unwrap()
-                        .menus
-                        .get(&12)
+                    game.guest_menus(lp, 12)
                         .is_some_and(|p| p.station.is_some()),
                     "the grindstone station is gone after the click"
                 );
                 // Iron swords have 250 durability: 50 + 100 remaining + floor(250 * .05)
                 // leaves 162 durability, i.e. damage 88. Sharpness is removed.
-                assert_eq!(slot(game, 2), Some(disenchanted_sword(88)));
+                assert_eq!(slot(game, lp, 2), Some(disenchanted_sword(88)));
             });
         });
     });
@@ -536,12 +535,7 @@ fn a_take_answer_validates_only_the_remainders() {
                 // Model a resident stack that can be read but could not be written by a mod.
                 top.count = 2;
                 let menu = &mut game
-                    .server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .menus
-                    .get_mut(&12)
+                    .guest_menus_mut(lp, 12)
                     .unwrap()
                     .station
                     .as_mut()
@@ -550,7 +544,7 @@ fn a_take_answer_validates_only_the_remainders() {
                 menu.load_slot(0, Some(top));
                 menu.load_slot(1, Some(bottom));
                 let result = Some(ItemStack::new("minecraft:dirt", 1));
-                assert_eq!(slot(game, 2), result);
+                assert_eq!(slot(game, lp, 2), result);
 
                 // An invalid bottom remainder (65 dirt > max 64) is ignored and clears that slot
                 // without rolling back the click, valid top remainder, or XP.
@@ -561,9 +555,9 @@ fn a_take_answer_validates_only_the_remainders() {
                 });
                 click(game, lp, window, 2, 0);
                 assert_eq!(TAKE_TOP_COUNT.get(), Some(2));
-                assert_eq!(slot(game, 0), Some(ItemStack::new("minecraft:dirt", 2)));
-                assert_eq!(slot(game, 1), None);
-                assert_eq!(slot(game, 2), None);
+                assert_eq!(slot(game, lp, 0), Some(ItemStack::new("minecraft:dirt", 2)));
+                assert_eq!(slot(game, lp, 1), None);
+                assert_eq!(slot(game, lp, 2), None);
                 assert_eq!(carried(game), result);
                 assert_eq!(total_orb_xp(game, lp), 5);
                 assert!(game.transactions.is_empty());
@@ -592,7 +586,7 @@ fn a_cancelled_take_keeps_the_click_and_listener_writes() {
                 // The result stays taken and listener writes stay; XP, sound and input replacement
                 // are skipped, and cancel runs before validating remainders.
                 assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
-                assert_eq!(slot(game, 0), Some(original));
+                assert_eq!(slot(game, lp, 0), Some(original));
                 assert_eq!(inventory(game, 20), 2);
                 assert!(lp.common.lv.entities.orbs.is_empty());
                 assert_eq!(lp.lv.lan_events.len(), events);
@@ -621,8 +615,8 @@ fn non_positive_take_xp_awards_no_orbs_and_fires_sound() {
                     assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
                     assert!(lp.common.lv.entities.orbs.is_empty());
                     assert_eq!(lp.lv.lan_events.len(), events + 1);
-                    assert_eq!(slot(game, 0), Some(ItemStack::new("minecraft:dirt", 1)));
-                    assert_eq!(slot(game, 1), None);
+                    assert_eq!(slot(game, lp, 0), Some(ItemStack::new("minecraft:dirt", 1)));
+                    assert_eq!(slot(game, lp, 1), None);
                     assert!(game.transactions.is_empty());
                 });
             });
@@ -664,7 +658,7 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                     *lp.common.lv.world.random = LegacyRandom::new(23);
                     game.storage_scope(lp, |game, lp, _| {
                         click(game, lp, window, 2, 0);
-                        assert_eq!(slot(game, 0), None);
+                        assert_eq!(slot(game, lp, 0), None);
                         assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
                         assert_eq!(
                             lp.common.lv.entities.orbs
@@ -684,8 +678,8 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                         ((), commit)
                     });
                     if !commit {
-                        assert_eq!(slot(game, 0), Some(original.clone()));
-                        assert_eq!(slot(game, 2), Some(ItemStack::new("minecraft:dirt", 1)));
+                        assert_eq!(slot(game, lp, 0), Some(original.clone()));
+                        assert_eq!(slot(game, lp, 2), Some(ItemStack::new("minecraft:dirt", 1)));
                         assert_eq!(carried(game), None);
                         assert_eq!(lp.common.lv.entities.orbs.len(), 1);
                         let orb = &lp.common.lv.entities.orbs
@@ -758,8 +752,8 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
                 });
                 click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 1);
-                assert_eq!(slot(game, 0), Some(sword));
-                assert_eq!(slot(game, 2), Some(disenchanted_sword(200)));
+                assert_eq!(slot(game, lp, 0), Some(sword));
+                assert_eq!(slot(game, lp, 2), Some(disenchanted_sword(200)));
                 assert!(game.transactions.is_empty());
 
                 // The panicking Place listener is skipped for the rest of this scope, but
@@ -774,7 +768,7 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
                 click(game, lp, window, 0, 0);
                 assert_eq!(DISPATCHES.get(), 0);
                 let output = Some(ItemStack::new("minecraft:dirt", 1));
-                assert_eq!(slot(game, 2), output);
+                assert_eq!(slot(game, lp, 2), output);
 
                 let events = lp.lv.lan_events.len();
                 script(Script {
@@ -787,8 +781,8 @@ fn panicking_grindstone_listeners_keep_vanilla_and_initial_behavior() {
                 assert_eq!(DISPATCHES.get(), 1);
                 assert_eq!(TAKE_XP.get(), Some(5));
                 assert_eq!(carried(game), output);
-                assert_eq!(slot(game, 0), None);
-                assert_eq!(slot(game, 1), None);
+                assert_eq!(slot(game, lp, 0), None);
+                assert_eq!(slot(game, lp, 1), None);
                 assert_eq!(total_orb_xp(game, lp), 5);
                 assert_eq!(lp.lv.lan_events.len(), events + 1);
                 assert!(game.transactions.is_empty());
@@ -866,12 +860,7 @@ fn equal_stack_swap_and_multi_slot_drag_fire_grindstone_place_live() {
                 // A hotbar swap with an identical sword leaves the input equal, but still notifies
                 // twice through Slot.setByPlayer and once through Slot.onTake.
                 let sword = enchanted_sword(game, 200);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .menus
-                    .get_mut(&12)
+                game.guest_menus_mut(lp, 12)
                     .unwrap()
                     .station
                     .as_mut()
@@ -882,7 +871,7 @@ fn equal_stack_swap_and_multi_slot_drag_fire_grindstone_place_live() {
                 game.server.players.get_mut(key).unwrap().common.inventory[0] = Some(sword.clone());
                 script(Script::default());
                 game.lan_guest_packet(lp, 12, container_click(window, 0, 0, 2));
-                assert_eq!(slot(game, 0).as_ref(), Some(&sword));
+                assert_eq!(slot(game, lp, 0).as_ref(), Some(&sword));
                 let common = &game.server.players.get(key).unwrap().common;
                 assert_eq!(common.inventory[0].as_ref(), Some(&sword));
                 assert!(common.carried.is_none());
@@ -1024,7 +1013,7 @@ fn grindstone_on_take_rebuilds_the_result_before_shift_click_or_throw_all_repeat
                         12,
                         "the awards are 5 then 7 from the rebuilt result"
                     );
-                    assert!((0..3).all(|i| slot(game, i).is_none()));
+                    assert!((0..3).all(|i| slot(game, lp, i).is_none()));
                     if input == 1 {
                         assert_eq!(inventory(game, 8), 2);
                     } else {

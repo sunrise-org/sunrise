@@ -113,9 +113,9 @@ impl PlayerId {
 
     #[cfg(test)]
     #[inline(always)]
-    fn view_at<'a>(self, game: &'a ServerGame<'_>, index: usize) -> Option<PlayerView<'a>> {
+    fn view_at<'a>(self, game: &'a ServerGame<'_>, index: usize) -> Option<GuestRowView<'a>> {
         let guests = &game.server.lan.as_ref()?.hub.guests;
-        (self.live_slot(guests)? == index).then(|| PlayerView {
+        (self.live_slot(guests)? == index).then(|| GuestRowView {
             guest: &guests[index],
         })
     }
@@ -147,7 +147,7 @@ impl ActorInLevel {
         lp: &crate::game::server_side::ServerTurn,
         game: &'a ServerGame<'_>,
         index: usize,
-    ) -> Option<PlayerView<'a>> {
+    ) -> Option<GuestRowView<'a>> {
         (self.live_slot(lp, game)? == index).then_some(())?;
         self.player.view_at(game, index)
     }
@@ -261,11 +261,11 @@ pub(super) fn active_views<'a>(
     game: &'a ServerGame<'_>,
     level: Option<LevelId>,
     index: usize,
-) -> Option<(LevelView<'a>, PlayerView<'a>)> {
+) -> Option<(LevelView<'a>, GuestRowView<'a>)> {
     let guests = &game.server.lan.as_ref()?.hub.guests;
     Some((
         LevelView::resume(lp, game, level),
-        PlayerView {
+        GuestRowView {
             guest: &guests[index],
         },
     ))
@@ -367,7 +367,8 @@ impl<'a> EntitiesWrite<'a> {
     }
 }
 
-pub(super) struct PlayerView<'a> {
+/// A listed guest row resumed by slot; record reads go through the resolver's `PlayerView`.
+pub(super) struct GuestRowView<'a> {
     pub(super) guest: &'a Guest,
 }
 

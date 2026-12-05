@@ -42,14 +42,6 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    /// A parked guest's boxes in the host, unless an open turn has suspended the guest.
-    pub(in crate::game) fn resting_boxes(&self, conn: u32) -> Option<&PlayerRecord> {
-        if self.server.players.conn_suspended(conn) {
-            return None;
-        }
-        self.server.players.by_conn(self.server.lan.as_ref()?, conn)
-    }
-
     /// Suspension metadata for a player resolved by [`Self::combat_player`], if suspended.
     pub(in crate::game) fn suspension_of(&self, player: &CombatPlayer<'_>) -> Option<Suspension> {
         match player {
@@ -72,7 +64,7 @@ impl crate::game::ServerGame<'_> {
         };
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let level = lp.lv.hub_level();
-        let conns: Vec<u32> = host
+        let conns: smallvec::SmallVec<[u32; 16]> = host
             .hub
             .guests
             .iter()

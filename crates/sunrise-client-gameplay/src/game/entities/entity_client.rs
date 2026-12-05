@@ -269,7 +269,6 @@ impl ClientGame<'_> {
     }
 
     #[inline(always)]
-
     pub(in crate::game) fn client_finish_body_restitution(
         &mut self,
         _entity: (u32, &str),

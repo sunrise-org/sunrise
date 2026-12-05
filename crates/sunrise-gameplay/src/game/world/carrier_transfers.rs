@@ -261,14 +261,14 @@ impl ServerGame<'_> {
         let capacity = MAX_CARRIERS;
         let root = self.path_io_root().map_err(TransferError::Store)?;
         root.with_dir(|world_dir| {
-            let mut store = match Store::open_with_capacity(&world_dir, capacity) {
+            let mut store = match Store::open_with_capacity(world_dir, capacity) {
                 Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store,
                 Ok(sunrise_sim::save::carrier::Opened::NeverUsed) => {
                     // The gate reads the flag captured at world open, not
                     // the folder's existence now: a data folder created
                     // this session does not pass for an old one.
                     Store::first_use_with_capacity(
-                        &world_dir,
+                        world_dir,
                         self.common.level_data.carrier_data_existed_at_open,
                         capacity,
                     )
@@ -567,7 +567,7 @@ impl ServerGame<'_> {
         let capacity = MAX_CARRIERS;
         let root = self.path_io_root().map_err(TransferError::Store)?;
         root.with_dir(|world_dir| {
-            let mut store = match Store::open_with_capacity(&world_dir, capacity) {
+            let mut store = match Store::open_with_capacity(world_dir, capacity) {
                 Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store,
                 _ => {
                     return Err(TransferError::Store(
@@ -1098,7 +1098,7 @@ impl ServerGame<'_> {
     ) -> Result<(), String> {
         let root = self.path_io_root()?;
         root.with_dir(|world_dir| {
-            let mut store = match sunrise_sim::save::carrier::Store::open(&world_dir) {
+            let mut store = match sunrise_sim::save::carrier::Store::open(world_dir) {
                 Ok(sunrise_sim::save::carrier::Opened::Live(store)) => store,
                 Ok(sunrise_sim::save::carrier::Opened::NeverUsed) => return Ok(()),
                 Err(error) => return Err(error.to_string()),

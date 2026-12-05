@@ -446,7 +446,11 @@ mod tests {
                     host.hub.guests.update(0, |guest| {
                         guest.dimension = dimension.id().to_owned();
                     });
-                    let attachments = host.hub.guests.attachments_mut(12).unwrap();
+                    let attachments = game
+                        .server
+                        .players
+                        .attachments_mut(host.hub.guest(12).unwrap().player)
+                        .unwrap();
                     let envelope = |value, copied| {
                         let mut fields: Compound =
                             [("value".into(), Tag::compound([("value", Tag::Int(value))]))].into();
@@ -489,12 +493,17 @@ mod tests {
                     }
                     let saved = Tag::Compound(
                         game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .guests
-                            .attachments_mut(12)
+                            .players
+                            .attachments_mut(
+                                game.server
+                                    .lan
+                                    .as_ref()
+                                    .unwrap()
+                                    .hub
+                                    .guest(12)
+                                    .unwrap()
+                                    .player,
+                            )
                             .unwrap()
                             .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
                             .unwrap(),
@@ -725,7 +734,7 @@ mod tests {
                         host.hub.guests.update(0, |guest| {
                             guest.dimension = dim.id().to_owned();
                         });
-                        let attachments = host.hub.guests.attachments_mut(12).unwrap();
+                        let attachments = game.server.players.attachments_mut(host.hub.guest(12).unwrap().player).unwrap();
                         VALUE.set(attachments, Holder::Level, 19).unwrap();
                         RETAINED.set(attachments, Holder::Level, 17).unwrap();
                         game.bind_player_attachments(lp, 12, false);
@@ -740,10 +749,7 @@ mod tests {
                         assert_eq!(game.attachment_validate_write(&lp.common, token.clone()), Ok(()));
                         *source.lock().unwrap() = Some((index, token));
                         game.lan_open_crafting(lp, 12, [0, 64, 0]);
-                        let host = game.server.lan.as_mut().unwrap();
-                        host.menus
-                            .get_mut(&12)
-                            .unwrap()
+                        game.guest_menus_mut(lp, 12).unwrap()
                             .crafting
                             .table
                             .as_mut()
@@ -1000,7 +1006,11 @@ mod tests {
                         host.hub.guests.update(0, |guest| {
                             guest.dimension = Dim::End.id().to_owned();
                         });
-                        let attachments = host.hub.guests.attachments_mut(12).unwrap();
+                        let attachments = game
+                            .server
+                            .players
+                            .attachments_mut(host.hub.guest(12).unwrap().player)
+                            .unwrap();
                         VALUE.set(attachments, Holder::Level, 73).unwrap();
                         SAVED.set(attachments, Holder::Level, 31).unwrap();
                         RETAINED.set(attachments, Holder::Level, 17).unwrap();
@@ -1309,7 +1319,11 @@ mod tests {
                         game.server.players.get_mut(key).unwrap().common.spawn =
                             Some(sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5));
                         let host = game.server.lan.as_mut().unwrap();
-                        let attachments = host.hub.guests.attachments_mut(12).unwrap();
+                        let attachments = game
+                            .server
+                            .players
+                            .attachments_mut(host.hub.guest(12).unwrap().player)
+                            .unwrap();
                         RETAINED.set(attachments, Holder::Level, 17).unwrap();
                         SAVED.set(attachments, Holder::Level, 31).unwrap();
                         let saved = Attachments::from_nbt(

@@ -185,8 +185,8 @@ pub trait ActionTarget<H: ActionHost>: Clone {
     type Frozen;
 
     fn id(&self) -> MenuId;
-    fn keep(&self, _host: &mut H) {}
-    fn capture(&self, host: &H) -> Result<Self::Reads, Outcome>;
+    fn keep(&self, _lp: &mut H::Turn, _host: &mut H) {}
+    fn capture(&self, lp: &H::Turn, host: &H) -> Result<Self::Reads, Outcome>;
     fn view(reads: &Self::Reads) -> &Self::View;
     fn freeze(&self, reads: &Self::Reads, plan: Self::Plan) -> Result<Self::Frozen, InvalidReason>;
     fn empty(plan: &Self::Frozen) -> bool;
@@ -384,7 +384,7 @@ impl<H: ActionHost> ActionTarget<H> for Menu {
         self.id
     }
 
-    fn capture(&self, _host: &H) -> Result<Reads, Outcome> {
+    fn capture(&self, _lp: &H::Turn, _host: &H) -> Result<Reads, Outcome> {
         let inner = self.inner.borrow();
         Ok(Reads {
             epoch: inner.epoch,
@@ -481,11 +481,11 @@ pub fn run<H: ActionHost, T: ActionTarget<H>>(
         lp,
     };
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let reads = match menu.capture(guard.host) {
+        let reads = match menu.capture(&*guard.lp, guard.host) {
             Ok(reads) => reads,
             Err(outcome) => return outcome,
         };
-        menu.keep(guard.host);
+        menu.keep(&mut *guard.lp, guard.host);
         let plan = decide(guard.host, T::view(&reads));
         let plan = match menu.freeze(&reads, plan) {
             Ok(plan) => plan,

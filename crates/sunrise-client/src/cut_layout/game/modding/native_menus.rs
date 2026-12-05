@@ -410,7 +410,12 @@ pub(crate) mod tests {
                     ));
                     game.lan_open_mount(lp, 1, 31);
                     assert_eq!(
-                        open_menu_of(game.server.lan.as_ref().unwrap(), &game.server.players, 1),
+                        open_menu_of(
+                            game.server.lan.as_ref().unwrap(),
+                            &game.server.players,
+                            &lp.pl,
+                            1
+                        ),
                         Some((1, "sunrise:mount_inventory", None))
                     );
                     game.lan_guest_packet(
@@ -444,7 +449,12 @@ pub(crate) mod tests {
                     .unwrap();
                 assert_eq!(first_window, 1);
                 assert_eq!(
-                    open_menu_of(game.server.lan.as_ref().unwrap(), &game.server.players, 1),
+                    open_menu_of(
+                        game.server.lan.as_ref().unwrap(),
+                        &game.server.players,
+                        &lp.pl,
+                        1
+                    ),
                     Some((1, "minecraft:generic_9x1", None))
                 );
                 assert_eq!(
@@ -810,7 +820,9 @@ pub(crate) mod tests {
                 ] {
                     let mut reloaded = guest(conn);
                     let mut record = sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
-                    let (parts, mut body, mut progress, mode) = record.all();
+                    let mut attachments =
+                        sunrise_mod_runtime::attachments::ResidentAttachments::default();
+                    let (parts, mut body, mut progress, mode) = record.all(&mut attachments);
                     assert!(sunrise_sim::lan::playerdata::load(
                         &mut reloaded,
                         parts,

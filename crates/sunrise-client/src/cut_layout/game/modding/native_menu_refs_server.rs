@@ -476,8 +476,7 @@ pub(crate) mod tests {
                     }),
                     Some(Some(stone.try_into_api().unwrap()))
                 );
-                let host = game.server.lan.as_mut().unwrap();
-                *host.menus.entry(1).or_default().crafting.table = Some((
+                *game.guest_menus_mut(lp, 1).unwrap().crafting.table = Some((
                     7,
                     0,
                     Box::new(sunrise_sim::menu::Menu::new(
@@ -498,7 +497,6 @@ pub(crate) mod tests {
                 let mut g = guest();
                 g.player = key;
                 let host = game.server.lan.as_mut().unwrap();
-                host.menus.clear();
                 host.hub.guests.replace(0, g, &mut game.server.players);
                 assert!(game.server.players.retire(old).is_ok());
                 assert_eq!(

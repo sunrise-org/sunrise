@@ -124,19 +124,24 @@ impl ServerGame<'_> {
         }
         match self.resolve_attachment_slot(lp, holder)? {
             LocalAttachmentSlot::Entity(id) => Ok(self.common.entity_attachments.get(&id)),
-            LocalAttachmentSlot::ActingPlayer => Ok(Some(&lp.common.pl.player_attachments)),
+            LocalAttachmentSlot::ActingPlayer => Ok(self
+                .server
+                .players
+                .installed_header()
+                .map(|header| &*header.attachments)),
             LocalAttachmentSlot::Guest(conn) => {
-                let guests = &self
+                let host = self
                     .server
                     .lan
                     .as_ref()
-                    .ok_or(mod_api::AttachmentError::MissingHolder)?
-                    .hub
-                    .guests;
-                let index = guests
-                    .connection_index(conn)
                     .ok_or(mod_api::AttachmentError::MissingHolder)?;
-                Ok(Some(&guests[index].attachments))
+                let key = crate::game::server_side::players::Players::key_of(host, conn)
+                    .ok_or(mod_api::AttachmentError::MissingHolder)?;
+                self.server
+                    .players
+                    .header(key)
+                    .map(|header| Some(&*header.attachments))
+                    .ok_or(mod_api::AttachmentError::MissingHolder)
             }
             LocalAttachmentSlot::World => {
                 super::mod_api_host::world_attachment_ref(&lp.common.lv.world, holder)
@@ -295,17 +300,25 @@ impl crate::game::ServerGame<'_> {
                 {
                     self.bind_player_attachments(lp, conn, true);
                 }
-                Ok(&mut lp.common.pl.player_attachments)
+                self.server
+                    .players
+                    .installed_header_mut()
+                    .map(|header| &mut *header.attachments)
+                    .ok_or(AttachmentError::MissingHolder)
             }
             LocalAttachmentSlot::Guest(conn) => {
                 if access == AttachmentAccess::Store {
                     self.bind_player_attachments(lp, conn, true);
                 }
-                self.server
+                let host = self
+                    .server
                     .lan
-                    .as_mut()
-                    .and_then(|host| host.hub.guests.attachments_mut(conn))
-                    .map(|attachments| &mut **attachments)
+                    .as_ref()
+                    .ok_or(AttachmentError::MissingHolder)?;
+                self.server
+                    .players
+                    .guest_header_mut(host, conn)
+                    .map(|header| &mut *header.attachments)
                     .ok_or(AttachmentError::MissingHolder)
             }
             LocalAttachmentSlot::World => world_attachments(&mut lp.common.lv.world, holder),

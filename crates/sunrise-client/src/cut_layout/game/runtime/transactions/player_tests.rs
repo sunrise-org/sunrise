@@ -319,12 +319,17 @@ fn nested_player_turns_preserve_binding_and_rollback_whole_membership() {
                 }
                 let storage = game
                     .server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .attachments_mut(conn)
+                    .players
+                    .attachments_mut(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .guest(conn)
+                            .unwrap()
+                            .player,
+                    )
                     .unwrap();
                 bindings.push(storage.bind_index(&index, AttachmentHolder::Player(player)));
             }
@@ -409,12 +414,17 @@ fn retained_player_records_and_save_snapshots_do_not_keep_residency() {
                     .unwrap();
                 VALUE.set(map, Holder::Level, uuid as i32).unwrap();
                 game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .attachments_mut(conn)
+                    .players
+                    .attachments_mut(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .guest(conn)
+                            .unwrap()
+                            .player,
+                    )
                     .unwrap()
                     .bind_index(&index, AttachmentHolder::Player(player));
             }
@@ -427,20 +437,24 @@ fn retained_player_records_and_save_snapshots_do_not_keep_residency() {
                 .unwrap()
                 .clone();
             let server = &mut game.server;
-            let mut removed = server
+            drop(
+                server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .remove(0, &mut server.players),
+            );
+            assert_eq!(rows(&index, "value"), [(113, 113)]);
+            assert_eq!(VALUE.get_existing(&mut saved, Holder::Level), Ok(Some(112)));
+            game.server
                 .lan
                 .as_mut()
                 .unwrap()
                 .hub
                 .guests
-                .remove(0, &mut server.players);
-            assert_eq!(rows(&index, "value"), [(113, 113)]);
-            VALUE
-                .set(&mut removed.attachments, Holder::Level, 99)
-                .unwrap();
-            assert_eq!(rows(&index, "value"), [(113, 113)]);
-            assert_eq!(VALUE.get_existing(&mut saved, Holder::Level), Ok(Some(112)));
-            game.server.lan.as_mut().unwrap().hub.guests.clear();
+                .remove_where(&mut game.server.players, |_| false);
             assert!(rows(&index, "value").is_empty());
             assert_eq!(before[0].entry.read(&VALUE), Ok(&112));
             assert_eq!(before[1].entry.read(&VALUE), Ok(&113));

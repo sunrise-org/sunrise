@@ -151,6 +151,9 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
     ) -> Result<(), Refusal> {
         let (dead, same_level) = match self.player_handle_read(lp, player).ok_or(Refusal::Stale)? {
+            PlayerRead::Guest(guest) if self.server.players.conn_suspended(guest.conn) => {
+                return Err(Refusal::Stale);
+            }
             PlayerRead::Acting { body, .. } => (
                 body.is_none_or(|p| p.health.health() <= 0.0),
                 self.acting_in_level_in_place(lp),

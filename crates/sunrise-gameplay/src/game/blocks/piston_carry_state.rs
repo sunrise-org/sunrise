@@ -1,5 +1,6 @@
 //! Position-owned state follows the payload; observers are invalidated at the owning boundary.
 use crate::game::ServerGame;
+use crate::game::server_side::lan_crafting::conn_player;
 use sunrise_gameplay_common::game::piston_carry_common::PositionChange;
 use sunrise_level::world::BlockEntityExtras;
 
@@ -50,6 +51,7 @@ impl ServerGame<'_> {
                         self.side_close_container(lp);
                     }
                     let players = &self.server.players;
+                    let turn = &*lp.pl;
                     let guests: Vec<_> = self
                         .server
                         .lan
@@ -65,8 +67,9 @@ impl ServerGame<'_> {
                                             a == from || b == from
                                         }
                                         _ => m.pos == Some(from),
-                                    }) || h.menus.get(&g.conn).is_some_and(|m| {
-                                        m.station
+                                    }) || conn_player(players, turn, h, g.conn).is_some_and(|p| {
+                                        p.menus
+                                            .station
                                             .as_ref()
                                             .is_some_and(|s| s.pos == [from.0, from.1, from.2])
                                     }) || players.by_conn(h, g.conn).is_some_and(|p| {

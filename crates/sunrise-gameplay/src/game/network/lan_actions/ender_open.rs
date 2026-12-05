@@ -1,12 +1,12 @@
-//! Ender chest opens across player turns: the suspended actor's open handed back around a guest turn, and the exact open an action pins.
+//! Ender chest opens across player turns: the exact open an action pins, and the retired guest-turn handoff.
 use super::*;
 use crate::game::server_side::Players;
 use crate::game::server_side::players::Member;
+use sunrise_gameplay_common::game::CommonLevel;
 use sunrise_gameplay_common::game::transactions::{LevelKey, WindowGuard};
 use sunrise_level::block_entities::BlockEntityIdentity;
 
-/// One ender chest open, captured at the original open before any open hook runs.
-#[allow(dead_code)]
+/// One ender chest open: the level, the live block entity and the window it opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) struct EnderOpen {
     pub level: LevelKey,
@@ -15,46 +15,65 @@ pub(in crate::game) struct EnderOpen {
     pub window: WindowGuard,
 }
 
-/// The suspended actor's ender open, taken before a guest turn and handed back after it.
+/// An ender chest open taken before any open hook runs, still waiting for its window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct PendingEnderOpen {
+    pub level: LevelKey,
+    pub pos: (i32, i32, i32),
+    pub block_entity: BlockEntityIdentity,
+}
+
+impl PendingEnderOpen {
+    /// None when no live block entity stands at `pos`: nothing is created for it.
+    pub(in crate::game) fn capture(level: &CommonLevel, pos: (i32, i32, i32)) -> Option<Self> {
+        Some(Self {
+            level: LevelKey::of(level),
+            pos,
+            block_entity: level.world.block_entities.identity(pos)?,
+        })
+    }
+
+    pub(in crate::game) fn pair(self, window: WindowGuard) -> EnderOpen {
+        EnderOpen {
+            level: self.level,
+            pos: self.pos,
+            block_entity: self.block_entity,
+            window,
+        }
+    }
+}
+
+impl EnderOpen {
+    /// All four fields must still hold: a replaced chest or another level ends the open.
+    pub(in crate::game) fn holds(&self, level: &CommonLevel, window: WindowGuard) -> bool {
+        self.level == LevelKey::of(level)
+            && self.window == window
+            && self.block_entity.position == [self.pos.0, self.pos.1, self.pos.2]
+            && level.world.block_entities.identity(self.pos) == Some(self.block_entity)
+    }
+}
+
+/// Retired: a guest turn leaves the suspended record's ender open untouched.
 #[derive(Clone, Copy)]
-pub(in crate::game) struct OuterEnder(Option<(i32, i32, i32)>);
+pub(in crate::game) struct OuterEnder;
 
 impl OuterEnder {
-    pub(in crate::game) fn capture(outer: &PlayerRecord) -> Self {
-        Self(outer.server.ender_open)
+    pub(in crate::game) fn capture(_outer: &PlayerRecord) -> Self {
+        Self
     }
 
-    /// Closes the suspended actor's ender chest for the guest turn.
     pub(in crate::game) fn park(
-        players: &mut Players,
-        outer: Member,
-        world: &mut sunrise_level::world::World,
+        _players: &mut Players,
+        _outer: Member,
+        _world: &mut sunrise_level::world::World,
     ) {
-        let outer = players
-            .record_mut(outer)
-            .expect("a guest turn keeps its outer player's record");
-        crate::game::server_side::storage_server::close_ender_chest_of(world, &mut outer.server);
     }
 
-    /// Restores the suspended player's ender chest block entity and open state.
     pub(in crate::game) fn restore(
         self,
-        players: &mut Players,
-        outer: Member,
-        world: &mut sunrise_level::world::World,
+        _players: &mut Players,
+        _outer: Member,
+        _world: &mut sunrise_level::world::World,
     ) {
-        let Some(key) = self.0 else {
-            return;
-        };
-        if world.block_entities.get(&key).is_none() {
-            world
-                .block_entities
-                .insert(key, BlockEntity::Chest(vec![None; 27]));
-        }
-        players
-            .record_mut(outer)
-            .expect("a guest turn keeps its outer player's record")
-            .server
-            .ender_open = Some(key);
     }
 }

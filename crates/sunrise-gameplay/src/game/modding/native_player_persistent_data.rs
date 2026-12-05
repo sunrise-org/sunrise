@@ -1,8 +1,17 @@
 //! Scoped access to the compound mods keep on a server player (NeoForge's
 //! `Entity.getPersistentData`).
+use crate::game::server_side::player_resolve::PlayerHome;
 use mod_api::{Compound, JavaString, PlayerPersistentDataError, PlayerRef, Tag};
 use sunrise_core::nbt::{Limits, clone_tag};
-use sunrise_gameplay_common::game::native_server::PlayerRead;
+use sunrise_sim::lan::{PlayerKey, PlayerProgress as _};
+
+/// Whether the record's saved data is in the turn's boxes: the actor's, or a leased console's.
+fn in_turn(home: PlayerHome) -> bool {
+    matches!(
+        home,
+        PlayerHome::Actor | PlayerHome::Console { leased: true }
+    )
+}
 
 /// The key NeoForge writes the mods' compound under in the player file.
 const PERSISTENT_DATA: &str = "NeoForgeData";
@@ -78,9 +87,17 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return None;
         }
-        let saved = match self.player_handle_read(lp, player)? {
-            PlayerRead::Acting { .. } => lp.pl.data.persistent.as_ref(),
-            PlayerRead::Guest(g) => g.progress.data.persistent.as_ref(),
+        let record = self.player_handle_key(lp, player)?;
+        let target = self.resolve_player(lp, record).ok()?;
+        let saved = if in_turn(target.home) {
+            lp.pl.data.persistent.as_ref()
+        } else {
+            self.server
+                .players
+                .progress_view(record)?
+                .data
+                .persistent
+                .as_ref()
         };
         persistent_data_compound(saved)
     }
@@ -98,11 +115,12 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(PlayerPersistentDataError::Client);
         }
-        let target = match self.player_handle_read(lp, player) {
-            Some(PlayerRead::Acting { .. }) => None,
-            Some(PlayerRead::Guest(g)) => Some(g.conn),
-            None => return Err(PlayerPersistentDataError::Stale),
-        };
+        let record = self
+            .player_handle_key(lp, player)
+            .ok_or(PlayerPersistentDataError::Stale)?;
+        let target = self
+            .resolve_player(lp, record)
+            .map_err(|_| PlayerPersistentDataError::Stale)?;
         if let Some(value) = value {
             if key.modified_utf8_len() > usize::from(u16::MAX) {
                 return Err(PlayerPersistentDataError::InvalidNbt);
@@ -142,53 +160,48 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         };
-        match target {
-            None => {
-                if value.is_none() && !has_key(lp.pl.data.persistent.as_ref()) {
-                    return Ok(());
-                }
-                self.journal_player_extra(lp, player.uuid());
-                edit(&mut lp.pl.data.persistent);
-                Ok(())
+        if in_turn(target.home) {
+            if value.is_none() && !has_key(lp.pl.data.persistent.as_ref()) {
+                return Ok(());
             }
-            Some(conn) => {
-                let Some(index) = self
-                    .server
-                    .lan
-                    .as_ref()
-                    .and_then(|host| host.hub.guests.connection_index(conn))
-                else {
-                    return Err(PlayerPersistentDataError::Stale);
-                };
-                use sunrise_sim::lan::PlayerProgress as _;
-                let key =
-                    self.server.lan.as_ref().expect("resolved guest").hub.guests[index].player;
-                if value.is_none() {
-                    let players = crate::game::server_side::players::ServerPlayersRef::new(
-                        &self.server.players,
-                        &lp.common.pl,
-                        &lp.pl,
-                    );
-                    let progress = players
-                        .progress_view(key)
-                        .ok_or(PlayerPersistentDataError::Stale)?;
-                    if !has_key(progress.data.persistent.as_ref()) {
-                        return Ok(());
-                    }
-                }
-                self.journal_parked_player_extra(index);
-                let mut players = crate::game::server_side::players::ServerPlayers::new(
-                    &mut self.server.players,
-                    &mut lp.common.pl,
-                    &mut lp.pl,
-                );
-                let progress = players
-                    .progress_parts(key)
-                    .ok_or(PlayerPersistentDataError::Stale)?;
-                edit(&mut progress.data.persistent);
-                Ok(())
+            self.journal_player_extra(lp, player.uuid());
+            edit(&mut lp.pl.data.persistent);
+            return Ok(());
+        }
+        if value.is_none() {
+            let progress = self
+                .server
+                .players
+                .progress_view(record)
+                .ok_or(PlayerPersistentDataError::Stale)?;
+            if !has_key(progress.data.persistent.as_ref()) {
+                return Ok(());
             }
         }
+        let row = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| {
+                host.hub
+                    .guests
+                    .identity_index(player.uuid(), player.entity().id())
+            })
+            .filter(|_| record != PlayerKey::CONSOLE);
+        match row {
+            Some(index) => self.journal_parked_player_extra(index),
+            None => self.journal_player_extra(lp, player.uuid()),
+        }
+        let mut players = crate::game::server_side::players::ServerPlayers::new(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+        );
+        let progress = players
+            .progress_parts(record)
+            .ok_or(PlayerPersistentDataError::Stale)?;
+        edit(&mut progress.data.persistent);
+        Ok(())
     }
 
     /// `PlayerList.respawn` after a death and after a first exit from the End: of the saved

@@ -114,7 +114,7 @@ impl Hub {
             border: Some((border, [from[0], from[2]])),
         };
         let on_ground = body.body.on_ground();
-        let done = if body.presence.collision_exclusions.is_empty() {
+        let done = if body.body.collision_exclusions().is_empty() {
             settled(on_ground, bounds, movement, context, &mut scene)
         } else {
             settled(
@@ -124,7 +124,7 @@ impl Hub {
                 context,
                 &mut Excluding {
                     world: &mut scene,
-                    boxes: body.presence.collision_exclusions.boxes(),
+                    boxes: body.body.collision_exclusions().boxes(),
                 },
             )
         };
@@ -250,12 +250,12 @@ impl Hub {
         // for its own moves): the server asks the same question the guest's client did.
         sunrise_world::moving_colliders::as_mover(g.entity_id as u32, || {
             // A move with no exclusions pays this one check.
-            if body.presence.collision_exclusions.is_empty() {
+            if body.body.collision_exclusions().is_empty() {
                 return check_move(
                     g, body, mode, held, from, to, requested, movement, overridden, &mut scene,
                 );
             }
-            let boxes = body.presence.collision_exclusions.boxes();
+            let boxes = body.body.collision_exclusions().boxes();
             check_move(
                 g,
                 body,

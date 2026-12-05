@@ -118,8 +118,8 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
         body.set_on_ground(on_ground);
     };
     parts_of(&hub, &mut slab, 0)
-        .presence
-        .collision_exclusions
+        .body
+        .collision_exclusions_mut()
         .set(&OPENING)
         .unwrap();
     place(&hub, &mut slab, start);
@@ -135,8 +135,8 @@ fn the_server_checks_a_guests_moves_through_the_same_exclusions_as_its_client() 
     }
     // Without the boxes, the first move into the wall touches a block the body wasn't in.
     parts_of(&hub, &mut slab, 0)
-        .presence
-        .collision_exclusions
+        .body
+        .collision_exclusions_mut()
         .clear();
     let into = through
         .iter()
@@ -181,14 +181,14 @@ fn a_change_of_level_and_a_respawn_clear_a_guests_exclusions() {
     };
     let boxes = |hub: &Hub, slab: &crate::lan::TestSlab| {
         view_of(hub, slab, 0)
-            .presence
-            .collision_exclusions
+            .body
+            .collision_exclusions()
             .boxes()
             .len()
     };
     parts_of(&hub, &mut slab, 0)
-        .presence
-        .collision_exclusions
+        .body
+        .collision_exclusions_mut()
         .set(&OPENING)
         .unwrap();
     assert_eq!(boxes(&hub, &slab), 1);
@@ -197,8 +197,8 @@ fn a_change_of_level_and_a_respawn_clear_a_guests_exclusions() {
     hub.finish_level_change(0, change, false, &ctx, &mut slab);
     assert_eq!(boxes(&hub, &slab), 0, "a change of level");
     parts_of(&hub, &mut slab, 0)
-        .presence
-        .collision_exclusions
+        .body
+        .collision_exclusions_mut()
         .set(&OPENING)
         .unwrap();
     hub.remove_player_for_respawn(0, &mut slab);

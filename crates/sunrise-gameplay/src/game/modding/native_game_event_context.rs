@@ -33,43 +33,43 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         if let Target::Guest(conn) = target {
-            let Some(key) = self
+            let alive = self
                 .command_guest(conn)
-                .filter(|guest| !self.parked_guest_read(guest).body.death.dead)
-                .map(|guest| guest.player)
-            else {
+                .is_some_and(|guest| !self.parked_guest_read(guest).body.death.dead);
+            if !alive {
                 return false;
-            };
+            }
             // Capture inside that exact guest's turn so cause and identity bind to its body.
             return self
                 .as_player(lp, conn, |game, lp| {
                     let context = game.player_context(lp, state);
-                    game.deliver_game_event(
-                        lp,
-                        event,
-                        at,
-                        context,
-                        Some(DeferredGameEventPlayer::Guest(key)),
-                    );
+                    let player = game.deferred_player_source(lp);
+                    game.deliver_game_event(lp, event, at, context, player);
                 })
                 .is_some();
         }
         let (context, player) = match target {
-            Target::Player => {
-                let context = self.player_context(lp, state);
-                let who = match self.server.players.actor_conn() {
-                    Some(conn) => self
-                        .command_guest(conn)
-                        .map(|guest| DeferredGameEventPlayer::Guest(guest.player)),
-                    None => Some(DeferredGameEventPlayer::Local),
-                };
-                (context, who)
-            }
+            Target::Player => (
+                self.player_context(lp, state),
+                self.deferred_player_source(lp),
+            ),
             Target::Mob(id) => (self.mob_context(lp, id, state), None),
             _ => (self.entity_event_context(lp, entity.id(), state), None),
         };
         self.deliver_game_event(lp, event, at, context, player);
         true
+    }
+
+    /// The installed actor as a deferred event's source, captured by record and never by connection.
+    fn deferred_player_source(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<DeferredGameEventPlayer> {
+        let source = self.capture_player_source(lp)?;
+        Some(match source.lock.key {
+            sunrise_sim::lan::PlayerKey::CONSOLE => DeferredGameEventPlayer::Local,
+            key => DeferredGameEventPlayer::Guest(key),
+        })
     }
 
     /// Posts the event now, or queues it for the root commit with its context, hook cause and source player frozen while a transaction is open.

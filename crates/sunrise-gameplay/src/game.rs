@@ -1103,15 +1103,16 @@ impl ServerGame<'_> {
         let mut turn = self
             .take_turn()
             .unwrap_or_else(|refused| panic!("{refused}"));
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // Joined-shell tests still install console bodies directly.
-            if cfg!(not(any(test, feature = "test-support"))) {
-                self.debug_assert_console_lease(&turn);
-            }
-            f(self, &mut turn)
-        }));
-        // Phase 1, operands present: each check is caught and reported as data, never raised here.
-        let player_rest = self.check_player_rest(&mut turn, outcome.is_err());
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, &mut turn)));
+        // Phase 1, operands present: data only; every check is panic-free.
+        let player_rest = self.server.players.check_at_rest();
+        let frames = match outcome {
+            Ok(_) => Ok(()),
+            Err(_) => self.server.players.check_no_frames(),
+        };
+        let lease_rest = self.check_console_lease(&turn);
+        let links = self.check_guest_links();
+        let player_faults = self.apply_player_rest_faults([player_rest, frames, lease_rest, links]);
         let release = self.release_turn(turn);
         // Phase 2, operands released.
         let release_fault = release
@@ -1125,7 +1126,7 @@ impl ServerGame<'_> {
             .assert_at_rest()
             .err()
             .map(|fault| self.apply_level_rest_fault(fault));
-        let mut faults = player_rest
+        let mut faults = player_faults
             .into_iter()
             .chain(release_fault)
             .chain(level_fault);
@@ -1148,26 +1149,45 @@ impl ServerGame<'_> {
         }
     }
 
-    /// Phase 1 of `with_turn`: the player rest checks with the operands present; a panic in one becomes its report.
-    fn check_player_rest(
+    /// Phase 1 of `with_turn`, callback-free: an open frame marks its players, a lease fault the console's crash save.
+    fn apply_player_rest_faults(
         &mut self,
-        turn: &mut server_side::ServerTurn,
-        unwound: bool,
-    ) -> Option<String> {
-        let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if unwound {
-                self.server.players.recover_after_unwind(turn);
-            } else {
-                self.assert_at_rest(turn);
+        checks: [Result<(), server_side::players::PlayerRestFault>; 4],
+    ) -> smallvec::SmallVec<[String; 2]> {
+        use server_side::players::PlayerRestFault;
+        let mut faults = smallvec::SmallVec::new();
+        for fault in checks.into_iter().filter_map(Result::err) {
+            match fault {
+                PlayerRestFault::ActionOpen | PlayerRestFault::FrameOpen => {
+                    self.server.players.mark_open_turns_faulted();
+                }
+                PlayerRestFault::ConsoleBody | PlayerRestFault::LeaseOpen(_) => {
+                    self.server.players.console_faulted = true;
+                }
+                _ => {}
             }
-        }));
-        checked.err().map(|payload| {
-            payload
-                .downcast_ref::<&str>()
-                .map(|s| (*s).to_owned())
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "the player rest check panicked".to_owned())
-        })
+            faults.push(fault.to_string());
+        }
+        faults
+    }
+
+    /// Guest rows and their records' links agree; checked in debug builds, every build kind of test included.
+    fn check_guest_links(&self) -> Result<(), server_side::players::PlayerRestFault> {
+        #[cfg(debug_assertions)]
+        {
+            let rows = self
+                .server
+                .lan
+                .iter()
+                .flat_map(|host| host.hub.guests.as_slice());
+            self.server
+                .players
+                .check_links(rows.map(|guest| guest.player))
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            Ok(())
+        }
     }
 
     /// A slot's rest fault faults only that slot; a registry's poisons it, so the next turn refuses.
@@ -1187,24 +1207,14 @@ impl ServerGame<'_> {
 
     /// Fails unless no player action is open, no console body is leased, and guest rows match their records.
     pub(in crate::game) fn assert_at_rest(&self, lp: &server_side::ServerTurn) {
-        self.server.players.assert_at_rest(lp);
-        // Joined-shell tests still install console bodies and guest rows directly.
-        if cfg!(not(any(test, feature = "test-support"))) {
-            assert_eq!(
-                self.server.console_lease_depth, 0,
-                "a console body is still leased"
-            );
-            #[cfg(debug_assertions)]
-            {
-                let rows = self
-                    .server
-                    .lan
-                    .iter()
-                    .flat_map(|host| host.hub.guests.as_slice());
-                self.server
-                    .players
-                    .audit_links(rows.map(|guest| guest.player));
-            }
+        let checked = self
+            .server
+            .players
+            .check_at_rest()
+            .and_then(|()| self.check_console_lease(lp))
+            .and_then(|()| self.check_guest_links());
+        if let Err(fault) = checked {
+            panic!("{fault}");
         }
     }
 

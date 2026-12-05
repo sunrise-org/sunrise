@@ -19,11 +19,7 @@ use crate::game::server_side::{
     levels::{LevelId, NotEntered, level_parts::LevelPartsMut},
 };
 use event_timings::{EventTimings, UseDetail, describe_burst, event_kind, note_event};
-use std::{
-    collections::{HashMap, VecDeque},
-    sync::Arc,
-    time::Instant,
-};
+use std::{collections::VecDeque, sync::Arc, time::Instant};
 use sunrise_core::game_mode::GameMode;
 use sunrise_game_data::{Result, text::Text};
 pub use sunrise_gameplay_common::game::lan_common::{LanSettings, sync};
@@ -83,8 +79,6 @@ pub struct LanHost {
     /// The mods heard that everyone still here leaves with the server.
     pub players_told_left: bool,
     pub settings: LanSettings,
-    /// Each guest's menu owners, by connection.
-    pub menus: HashMap<u32, super::lan_menus::GuestMenus>,
     /// Blocks broken this tick (their sound is a level event for the guests).
     pub broken: Vec<[f64; 3]>,
     /// Hurt time, death and swing time (while swinging) of the mobs guests
@@ -500,7 +494,6 @@ impl crate::game::ServerGame<'_> {
             hub,
             spawn_joins: Vec::new(),
             settings: LanSettings { port, ..settings },
-            menus: HashMap::new(),
             broken: Vec::new(),
             mob_state: Default::default(),
             mob_state_scratch: Default::default(),
@@ -694,8 +687,7 @@ impl crate::game::ServerGame<'_> {
         // PlayerList.remove: the vehicle it alone rides goes too.
         self.take_parent_vehicle(lp, &mut guest);
         self.save_guest(lp, &mut guest);
-        let host = self.server.lan.as_mut()?;
-        host.forget_menus(guest.conn);
+        self.server.lan.as_ref()?;
         self.clear_guest_book_connection(guest.conn);
         // PlayerList.remove after the logout: what it tracked stops (removePairing).
         for e in guest.tracker.take_events() {
@@ -1224,34 +1216,24 @@ impl crate::game::ServerGame<'_> {
             .parent_vehicle_in(lp, &dim, riding, &others, false)
             .map(|(tag, _)| tag);
         let encode_context = self.attachment_codec_context(lp);
-        let mut host = self.server.lan.take()?;
+        let host = self.server.lan.take()?;
         let mut stored = None;
         if let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn) {
-            // The owner's map is the game's only during their own turn
-            // (`guest_turn`); otherwise their record holds it, whoever acts.
-            let live = (self.server.players.actor_uuid() == Some(uuid))
-                .then(|| lp.common.pl.player_attachments.clone());
             let key = host.hub.guests[i].player;
             let records =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
             let (player, body, progress, mode) =
                 records.all_view(key).expect("a stored guest has a record");
-            host.hub.guests.update(i, |g| {
-                let held = live.map(|a| std::mem::replace(&mut g.attachments, a));
-                playerdata::store_with_context(
-                    g,
-                    player,
-                    body,
-                    progress,
-                    mode,
-                    &mut self.common.level,
-                    vehicle,
-                    encode_context.as_ref(),
-                );
-                if let Some(held) = held {
-                    g.attachments = held;
-                }
-            });
+            playerdata::store_with_context(
+                &host.hub.guests[i],
+                player,
+                body,
+                progress,
+                mode,
+                &mut self.common.level,
+                vehicle,
+                encode_context.as_ref(),
+            );
             let g = &host.hub.guests[i];
             self.save_guest_records(&host, g);
             stored = Some(g.name.clone());
@@ -1762,9 +1744,6 @@ impl crate::game::ServerGame<'_> {
                 if self.server.players.get(guest.player).is_some() {
                     self.take_parent_vehicle(lp, &mut guest);
                     self.save_guest(lp, &mut guest);
-                }
-                if let Some(host) = self.server.lan.as_mut() {
-                    host.forget_menus(guest.conn);
                 }
                 self.clear_guest_book_connection(guest.conn);
                 if let Some(host) = self.server.lan.as_ref() {
@@ -4135,7 +4114,6 @@ impl LanHost {
             hub,
             players_told_left: false,
             spawn_joins: Vec::new(),
-            menus: Default::default(),
             broken: Default::default(),
             mob_state: Default::default(),
             mob_state_scratch: Default::default(),
@@ -6443,11 +6421,11 @@ pub(in crate::game) mod tests {
         };
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
-                let host = game.server.lan.as_mut().unwrap();
                 for conn in [12, 13] {
-                    *host.menus.entry(conn).or_default().crafting.inventory =
+                    *game.guest_menus_mut(lp, conn).unwrap().crafting.inventory =
                         Some(Box::new(Menu::new(Kind::Inventory)));
                 }
+                let host = game.server.lan.as_mut().unwrap();
                 // The hub takes a guest out of its list before it reports the leave.
                 let guest = host.hub.guests.remove(0, &mut game.server.players);
                 assert_eq!(guest.conn, 12);
@@ -6455,18 +6433,17 @@ pub(in crate::game) mod tests {
                 let event = HostEvent::Left(Box::new(guest));
                 let host = game.server.lan.take().unwrap();
                 game.server.lan = game.lan_process_events(lp, host, [event], &[], [0.5, 64.0, 0.5]);
-                let host = game.server.lan.as_ref().unwrap();
-                assert!(!host.menus.contains_key(&12));
+                assert!(game.guest_menus(lp, 12).is_none());
                 assert_eq!(
                     game.server.players.home(key),
                     crate::game::server_side::players::Home::Gone
                 );
-                assert!(host.menus.contains_key(&13));
+                assert!(game.guest_menus(lp, 13).is_some());
                 assert!(matches!(
-                    ServerDecisionTarget::admit(game, 12),
+                    ServerDecisionTarget::admit(game, lp, 12),
                     Err(Admission::MissingHolder)
                 ));
-                assert!(ServerDecisionTarget::admit(game, 13).is_ok());
+                assert!(ServerDecisionTarget::admit(game, lp, 13).is_ok());
             });
         });
     }
@@ -6926,7 +6903,9 @@ pub(in crate::game) mod tests {
                         let listened = mod_api::__private::listened(
                             mod_api::HookId::EffectParticleModification,
                         );
-                        let progress = game.server.players.get(key).unwrap().progress_view();
+                        let (record, attachments) =
+                            game.server.players.record_and_attachments(key).unwrap();
+                        let progress = record.progress_view(attachments);
                         let player = hub.player_effect_meta(&hub.guests[0], progress, listened);
                         (effect_entries(&zombie.meta), effect_entries(&player))
                     };
@@ -7037,7 +7016,9 @@ pub(in crate::game) mod tests {
                         .potion_effects
                         .list = vec![faint_speed, weakness];
                     let hub = &game.server.lan.as_ref().unwrap().hub;
-                    let progress = game.server.players.get(key).unwrap().progress_view();
+                    let (record, attachments) =
+                        game.server.players.record_and_attachments(key).unwrap();
+                    let progress = record.progress_view(attachments);
                     assert_eq!(
                         effect_entries(&hub.player_effect_meta(&hub.guests[0], progress, true)),
                         guest_swirls
@@ -7586,7 +7567,6 @@ pub(in crate::game) mod merchant_packet_tests {
                         guest_commands: false,
                         force_game_mode: false,
                     },
-                    menus: Default::default(),
                     broken: Default::default(),
                     mob_state: Default::default(),
                     mob_state_scratch: Default::default(),
@@ -7702,7 +7682,7 @@ pub(in crate::game) mod merchant_packet_tests {
                     carried: None,
                 };
                 assert!(game.lan_merchant_click(lp, 1, &click));
-                let state = &game.server.lan.as_ref().unwrap().menus[&1]
+                let state = &game.guest_menus(lp, 1).unwrap()
                     .merchant
                     .as_ref()
                     .unwrap()
@@ -7730,7 +7710,7 @@ pub(in crate::game) mod merchant_packet_tests {
                 assert!(content.items[0].is_none());
                 assert!(content.items[2].is_none());
                 assert_eq!(content.carried.as_ref().unwrap().count, 6);
-                let state = &game.server.lan.as_ref().unwrap().menus[&1]
+                let state = &game.guest_menus(lp, 1).unwrap()
                     .merchant
                     .as_ref()
                     .unwrap()
@@ -7761,7 +7741,7 @@ pub(in crate::game) mod merchant_packet_tests {
                     play::Serverbound::ContainerClose(play::ContainerClose { container: window }),
                 );
                 assert!(
-                    game.server.lan.as_ref().unwrap().menus[&1]
+                    game.guest_menus(lp, 1).unwrap()
                         .merchant
                         .is_none()
                 );
@@ -7834,12 +7814,7 @@ pub(in crate::game) mod merchant_packet_tests {
                 // damage packet. Another player gets anger but no offer; mobs and lethal
                 // blows show no anger. Keep the victim's same-tick cooldown throughout.
                 let gm = game
-                    .server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .menus
-                    .get_mut(&1)
+                    .guest_menus_mut(lp, 1)
                     .unwrap()
                     .merchant
                     .as_mut()
@@ -8027,7 +8002,7 @@ pub(in crate::game) mod merchant_packet_tests {
                                 3,
                                 "the old cursor was restored"
                             );
-                            let gm = host.menus[&1]
+                            let gm = game.guest_menus(lp, 1).unwrap()
                                 .merchant
                                 .as_ref()
                                 .expect("merchant restored on abort");
@@ -8052,7 +8027,7 @@ pub(in crate::game) mod merchant_packet_tests {
                         let replacement = buyer.menu.as_ref().expect("sound hook opened a new window");
                         assert_ne!(replacement.window, merchant_window);
                         assert!(
-                            host.menus[&1].merchant.is_none(),
+                            game.guest_menus(lp, 1).unwrap().merchant.is_none(),
                             "the old merchant window was retired"
                         );
                         assert_eq!(emeralds, 4, "the payment went back to the buyer");
@@ -8115,7 +8090,7 @@ pub(in crate::game) mod merchant_packet_tests {
                         .common
                         .carried;
                     assert_eq!(carried.as_ref().unwrap().count, 3);
-                    let gm = game.server.lan.as_ref().unwrap().menus[&1]
+                    let gm = game.guest_menus(lp, 1).unwrap()
                         .merchant
                         .as_ref()
                         .unwrap();

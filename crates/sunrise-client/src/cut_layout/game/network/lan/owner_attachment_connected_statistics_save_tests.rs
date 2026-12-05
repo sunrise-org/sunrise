@@ -45,7 +45,10 @@ mod owner_attachment_save_tests {
         let host = game.server.lan.as_mut().unwrap();
         PROGRESS
             .set(
-                host.hub.guests.attachments_mut(conn).unwrap(),
+                game.server
+                    .players
+                    .attachments_mut(host.hub.guest(conn).unwrap().player)
+                    .unwrap(),
                 sunrise_mod_runtime::attachments::Holder::Level,
                 value,
             )

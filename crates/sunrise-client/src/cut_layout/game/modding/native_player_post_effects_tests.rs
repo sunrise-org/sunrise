@@ -300,7 +300,13 @@ fn post_effects_reach_acting_and_displaced_players_and_refuse_stale_or_client() 
             game.options.execution_role = saved_role;
 
             // Disconnected/cleared guests refuse with Stale.
-            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove_where(&mut game.server.players, |_| false);
             assert_eq!(
                 a.post_effects(&ServerAtRef { g: game, lp: &*lp }),
                 Err(PlayerWorldRefusal::Stale)

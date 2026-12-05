@@ -105,7 +105,8 @@ fn exercise(reopen: bool) {
                     .unwrap()
                     .hub
                     .update_guest(12, |g| {
-                        let record = players.get_mut(g.player).unwrap();
+                        let (record, attachments) =
+                            players.record_and_attachments_mut(g.player).unwrap();
                         record.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 3));
                         record.common.inventory[9] = Some(ItemStack::new("minecraft:stone", 10));
                         record.common.inventory[11] =
@@ -119,7 +120,7 @@ fn exercise(reopen: bool) {
                                 g,
                                 record.view(),
                                 record.body_view(),
-                                record.progress_view(),
+                                record.progress_view(attachments),
                                 record.mode_view(),
                                 &mut level,
                                 None,
@@ -129,7 +130,7 @@ fn exercise(reopen: bool) {
                                 g,
                                 record.view(),
                                 record.body_view(),
-                                record.progress_view(),
+                                record.progress_view(attachments),
                                 record.mode_view(),
                                 root.path(),
                                 &Default::default(),
@@ -137,7 +138,7 @@ fn exercise(reopen: bool) {
                             .unwrap();
                             record.common.inventory.fill(None);
                             let reopened = sunrise_sim::save::Level::read(root.path()).unwrap();
-                            let (parts, mut body, mut progress, mode) = record.all();
+                            let (parts, mut body, mut progress, mode) = record.all(attachments);
                             assert!(playerdata::load_owner(
                                 g,
                                 parts,

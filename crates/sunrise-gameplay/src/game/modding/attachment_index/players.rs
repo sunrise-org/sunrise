@@ -1,12 +1,41 @@
 use super::Dim;
+use crate::game::server_side::players::{AttachmentRegistration, Players, RetainedAttachments};
 use mod_api::{AttachmentHolder, EntityRef};
+use sunrise_mod_runtime::attachments::ResidentAttachments;
+
+/// A write addressed a claim that is neither its header's current one nor a live retained one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct StaleClaim;
+
+impl Players {
+    /// The map `claim` addresses: its header's while the claim is current, else a live retained original's.
+    #[allow(dead_code)]
+    pub(in crate::game) fn claimed_attachments<'a>(
+        &'a mut self,
+        claim: AttachmentRegistration,
+        retained: impl IntoIterator<Item = &'a mut RetainedAttachments>,
+    ) -> Result<&'a mut ResidentAttachments, StaleClaim> {
+        if self
+            .header(claim.key)
+            .is_some_and(|header| header.registration == Some(claim))
+        {
+            let header = self.header_mut(claim.key).ok_or(StaleClaim)?;
+            return Ok(&mut header.attachments);
+        }
+        retained
+            .into_iter()
+            .find(|kept| kept.claim == claim)
+            .map(|kept| &mut kept.map)
+            .ok_or(StaleClaim)
+    }
+}
 
 impl crate::game::ServerGame<'_> {
     /// Publish a placed player's saved map, or bind before its first store.
     /// Scope changes always replace the registration, even for an emptied map.
     pub fn bind_player_attachments(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        _lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         first_store: bool,
     ) {
@@ -30,28 +59,30 @@ impl crate::game::ServerGame<'_> {
         let Some(dim) = Dim::try_from_id(&guest.dimension) else {
             return;
         };
+        let key = guest.player;
         let uuid = guest.uuid;
         let holder = AttachmentHolder::Player(mod_api::__private::game::player_ref(
             EntityRef::new(epoch, guest.entity_id as u32),
             uuid,
         ));
-        let acting = self.server.players.actor_uuid() == Some(uuid);
-        if !acting && self.server.players.conn_in_action(conn) {
+        let Some(unclaimed) = self
+            .server
+            .players
+            .header(key)
+            .map(|header| header.registration.is_none())
+        else {
             return;
-        }
-        let map = if acting {
-            &mut lp.common.pl.player_attachments
-        } else {
-            let Some(map) = self
-                .server
-                .lan
-                .as_mut()
-                .and_then(|host| host.hub.guests.attachments_mut(conn))
-            else {
+        };
+        if unclaimed {
+            let Some((_, body)) = self.record_of_conn(conn) else {
                 return;
             };
-            map
+            self.server.players.claim_attachments(key, body);
+        }
+        let Some(header) = self.server.players.header_mut(key) else {
+            return;
         };
+        let map = &mut header.attachments;
         if first_store && map.has_index_binding() {
             return;
         }

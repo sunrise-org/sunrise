@@ -1,5 +1,6 @@
 //! A player's inventory by vanilla's slot numbers (`Inventory.getItem`/`setItem`).
 //! Reads lend the current slots; writes go through the authoritative server.
+use super::commands::items::Slot;
 use mod_api::{PlayerDataRefusal, PlayerRef};
 use sunrise_gameplay_common::game::native_server::{PlayerRead, SLOTS, inventory_slot};
 use sunrise_items::items::ItemStack;
@@ -47,6 +48,13 @@ impl crate::game::ServerGame<'_> {
         slot: u32,
         stack: Option<ItemStack>,
     ) -> Result<(), PlayerDataRefusal> {
+        if self.common.is_logical_server() && self.suspended_record_mut(lp, player).is_some() {
+            let target = inventory_slot(slot).ok_or(PlayerDataRefusal::SlotOutOfRange {
+                slot,
+                last: SLOTS - 1,
+            })?;
+            return self.set_suspended_inventory_slot(lp, player, &target, stack);
+        }
         let turn = self.native_resident_player_turn(lp, player)?;
         let target = inventory_slot(slot).ok_or(PlayerDataRefusal::SlotOutOfRange {
             slot,
@@ -68,6 +76,47 @@ impl crate::game::ServerGame<'_> {
         } else {
             Err(PlayerDataRefusal::Stale)
         }
+    }
+
+    /// `Inventory.setItem` on a suspended record: written with no turn, its trigger queued for that player's own turn end.
+    fn set_suspended_inventory_slot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+        target: &Slot,
+        stack: Option<ItemStack>,
+    ) -> Result<(), PlayerDataRefusal> {
+        self.journal_player(lp, player.uuid());
+        let (key, record) = self
+            .suspended_record_mut(lp, player)
+            .ok_or(PlayerDataRefusal::Stale)?;
+        let has_body = record.common.player.is_some();
+        let stack = stack.filter(|s| s.count > 0);
+        let items = record.parts().items;
+        let set = match target {
+            Slot::Inv(i) => items
+                .inventory
+                .get_mut(*i)
+                .map(|held| *held = stack)
+                .is_some(),
+            Slot::Armor(i) => items.armor.get_mut(*i).map(|held| *held = stack).is_some(),
+            Slot::Offhand => {
+                *items.offhand = stack;
+                true
+            }
+            Slot::Equipment(i) => items.equipment.set(*i, stack),
+            _ => false,
+        };
+        if !set {
+            return Err(PlayerDataRefusal::Stale);
+        }
+        if has_body {
+            self.after_commit(
+                lp,
+                sunrise_gameplay_common::game::transactions::After::InventoryTrigger(key),
+            );
+        }
+        Ok(())
     }
 }
 

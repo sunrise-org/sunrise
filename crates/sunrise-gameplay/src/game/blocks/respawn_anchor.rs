@@ -31,27 +31,30 @@ pub struct RespawnConfig {
 
 pub use sunrise_sim::lan::SavedRespawn;
 
-/// A player's authoritative respawn point (`saved`) and legacy personal `Level.spawn` column.
+/// A player's authoritative respawn point (`saved`) and legacy personal `Level.spawn` point.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RespawnState {
     pub saved: Option<SavedRespawn>,
-    pub legacy_spawn: Option<[f64; 3]>,
     /// The legacy personal respawn point in live coordinates, converted only at the disk boundary.
-    #[allow(dead_code)]
-    pub(in crate::game) legacy: Option<sunrise_core::geometry::Vec3>,
+    pub(in crate::game) legacy: Option<Vec3>,
 }
 
 impl RespawnState {
-    /// Load from saved respawn data and any legacy personal `Level.spawn` differing from `world_spawn`.
-    pub(in crate::game) fn loaded(
-        saved: Option<SavedRespawn>,
-        legacy_spawn: Option<[f64; 3]>,
-    ) -> Self {
+    /// Load from saved respawn data and a legacy personal `Level.spawn` (disk coordinates) differing from `world_spawn`.
+    pub(in crate::game) fn loaded(saved: Option<SavedRespawn>, legacy: Option<[f64; 3]>) -> Self {
         Self {
             saved,
-            legacy_spawn,
-            legacy: None,
+            legacy: legacy.map(|[x, y, z]| Vec3::new(x + 0.5, y, z + 0.5)),
         }
+    }
+    /// The legacy point as `Level.spawn` saves it.
+    pub(in crate::game) fn legacy_saved(&self) -> Option<[f64; 3]> {
+        self.legacy.map(|at| [at.x - 0.5, at.y, at.z - 0.5])
+    }
+    /// The save's legacy point as a literal position, in place of any respawn point.
+    pub(in crate::game) fn set_legacy(&mut self, at: Vec3) {
+        self.saved = None;
+        self.legacy = Some(at);
     }
     /// The live point when its dimension currently exists in this server.
     pub fn live(&self) -> Option<RespawnConfig> {
@@ -61,10 +64,12 @@ impl RespawnState {
     pub(in crate::game) fn to_saved(&self) -> Option<SavedRespawn> {
         self.saved.clone()
     }
-    /// Write or clear the authoritative respawn point.
+    /// Write or clear the authoritative respawn point; a point replaces the legacy one, a clear keeps it.
     pub fn set_live(&mut self, live: Option<RespawnConfig>) {
+        if live.is_some() {
+            self.legacy = None;
+        }
         self.saved = live.map(|c| c.saved());
-        self.legacy_spawn = None;
     }
 }
 
@@ -235,9 +240,6 @@ impl crate::game::ServerGame<'_> {
         if self.spawn_point_change(lp, dim, pos, forced) {
             return false;
         }
-        if config.is_some() {
-            lp.common.pl.spawn = None;
-        }
         lp.pl.respawn.set_live(config);
         true
     }
@@ -273,13 +275,6 @@ impl crate::game::ServerGame<'_> {
             // anchor replaces a bed.
             self.server_system_message(lp, Text::translate("block.minecraft.set_spawn", &[]));
             lp.pl.respawn.set_live(Some(config));
-            if let Some([x, y, z]) = self.common.level.world_spawn {
-                lp.common.pl.spawn = Some(Vec3::new(
-                    f64::from(x) + 0.5,
-                    f64::from(y),
-                    f64::from(z) + 0.5,
-                ));
-            }
             let at = [
                 f64::from(pos[0]) + 0.5,
                 f64::from(pos[1]) + 0.5,

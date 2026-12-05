@@ -26,19 +26,10 @@ fn fixture(
 ) -> (Target, Identity) {
     let mut menu = Box::new(EngineMenu::new(Kind::Inventory));
     menu.carried = Some(ItemStack::new("minecraft:stone", 3));
-    *game
-        .server
-        .lan
-        .as_mut()
-        .unwrap()
-        .menus
-        .entry(12)
-        .or_default()
-        .crafting
-        .inventory = Some(menu);
+    *game.guest_menus_mut(lp, 12).unwrap().crafting.inventory = Some(menu);
     let actor = game.player(lp, 12).unwrap().entity();
     (
-        Target::admit(game, 12).unwrap(),
+        Target::admit(game, lp, 12).unwrap(),
         Identity {
             side: Side::Server,
             world: actor.epoch(),
@@ -79,8 +70,12 @@ fn placement<'g>(
     EnginePlan(Some(preview.snapshot()))
 }
 
-fn initial(target: Target, game: &sunrise_gameplay::game::ServerGame<'_>) {
-    let (_, menu) = target.read(game).unwrap();
+fn initial(
+    target: Target,
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let (_, menu) = target.read(game, lp).unwrap();
     assert_eq!(menu.carried, Some(ItemStack::new("minecraft:stone", 3)));
     assert_eq!(menu.slot(9), None);
 }
@@ -111,12 +106,12 @@ fn actual_menu_frozen_click_and_outer_abort_use_the_game_journal() {
                     ),
                     Ok(Outcome::Applied)
                 );
-                let (_, menu) = target.read(host.game).unwrap();
+                let (_, menu) = target.read(host.game, lp).unwrap();
                 assert_eq!(menu.carried, None);
                 assert_eq!(menu.slot(9), Some(&ItemStack::new("minecraft:stone", 3)));
                 ((), false)
             });
-            initial(target, game);
+            initial(target, game, lp);
             assert!(game.transactions.is_empty());
         });
     });
@@ -145,9 +140,9 @@ fn actual_menu_cursor_aba_is_stale_and_undoes_a_nested_commit() {
                         &target,
                         |host, menu| placement(host, menu, &book),
                         |host, lp| {
-                            host.game.storage_scope(lp, |game, _, _| {
+                            host.game.storage_scope(lp, |game, lp, _| {
                                 target
-                                    .edit(game, |menu| {
+                                    .edit(game, lp, |menu| {
                                         menu.carried = Some(ItemStack::new("minecraft:dirt", 3));
                                         menu.carried = Some(ItemStack::new("minecraft:stone", 3));
                                     })
@@ -159,7 +154,7 @@ fn actual_menu_cursor_aba_is_stale_and_undoes_a_nested_commit() {
                     ),
                     Ok(Outcome::Stale(StaleReason::MenuInstance))
                 );
-                initial(target, host.game);
+                initial(target, host.game, lp);
                 assert_eq!(
                     run(
                         lp,
@@ -172,7 +167,7 @@ fn actual_menu_cursor_aba_is_stale_and_undoes_a_nested_commit() {
                 );
                 ((), false)
             });
-            initial(target, game);
+            initial(target, game, lp);
         });
     });
 }
@@ -212,25 +207,18 @@ fn actual_owner_replacement_is_stale_and_same_owner_reentry_is_busy() {
                             );
                             let same_menu = host
                                 .game
-                                .server
-                                .lan
-                                .as_mut()
-                                .unwrap()
-                                .menus
-                                .get_mut(&12)
+                                .guest_menus_mut(lp, 12)
                                 .unwrap()
                                 .crafting
                                 .inventory
                                 .take();
-                            assert!(matches!(Target::admit(host.game, 12), Err(Admission::Busy)));
+                            assert!(matches!(
+                                Target::admit(host.game, lp, 12),
+                                Err(Admission::Busy)
+                            ));
                             *host
                                 .game
-                                .server
-                                .lan
-                                .as_mut()
-                                .unwrap()
-                                .menus
-                                .get_mut(&12)
+                                .guest_menus_mut(lp, 12)
                                 .unwrap()
                                 .crafting
                                 .inventory = same_menu;
@@ -239,7 +227,7 @@ fn actual_owner_replacement_is_stale_and_same_owner_reentry_is_busy() {
                     ),
                     Ok(Outcome::Stale(StaleReason::MenuInstance))
                 );
-                initial(target, host.game);
+                initial(target, host.game, lp);
                 ((), true)
             });
             assert!(game.transactions.is_empty());
@@ -270,9 +258,9 @@ fn actual_owner_nested_edit_and_panic_roll_back_before_the_next_click() {
                         &target,
                         |host, menu| placement(host, menu, &book),
                         |host, lp| {
-                            host.game.storage_scope(lp, |game, _, _| {
+                            host.game.storage_scope(lp, |game, lp, _| {
                                 target
-                                    .edit(game, |menu| {
+                                    .edit(game, lp, |menu| {
                                         menu.carried = Some(ItemStack::new("minecraft:dirt", 2))
                                     })
                                     .unwrap();
@@ -283,7 +271,7 @@ fn actual_owner_nested_edit_and_panic_roll_back_before_the_next_click() {
                     ),
                     Ok(Outcome::ListenerFailed)
                 );
-                initial(target, host.game);
+                initial(target, host.game, lp);
                 assert_eq!(
                     run(
                         lp,
@@ -296,7 +284,7 @@ fn actual_owner_nested_edit_and_panic_roll_back_before_the_next_click() {
                 );
                 ((), false)
             });
-            initial(target, game);
+            initial(target, game, lp);
         });
     });
 }

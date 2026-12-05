@@ -52,9 +52,8 @@ impl crate::game::ServerGame<'_> {
         let Some(g) = host.hub.guest(conn) else {
             return;
         };
-        let Some(merchant) = host
-            .menus
-            .get(&conn)
+        let Some(merchant) = self
+            .guest_menus(lp, conn)
             .and_then(|menus| menus.merchant.clone())
         else {
             return;
@@ -103,29 +102,33 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        let Some(level) = self.common.transactions.last_mut() else {
+        let Some(level) = self.common.transactions.last() else {
             return;
         };
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let Some(menus) = host.menus.get(&conn).filter(|m| m.merchant.is_some()) else {
+        let Some(menus) = self.guest_menus(lp, conn).filter(|m| m.merchant.is_some()) else {
             return;
         };
         let Some(guest) = host.hub.guest(conn) else {
             return;
         };
-        level.trades.windows.entry(conn).or_insert_with(|| {
+        let kept = (!level.trades.windows.contains_key(&conn)).then(|| {
             let window =
                 guest.menu_before_replacement(record_view(&self.server.players, lp, guest.player));
-            let heard = menus.menu_heard.clone();
-            let owned = menus.owned_menu.clone();
             KeptMerchantWindow {
                 window: Box::new(window),
-                heard,
-                owned,
+                heard: menus.menu_heard.clone(),
+                owned: menus.owned_menu.clone(),
             }
         });
+        let Some(level) = self.common.transactions.last_mut() else {
+            return;
+        };
+        if let Some(kept) = kept {
+            level.trades.windows.insert(conn, kept);
+        }
         level
             .packets
             .get_or_insert_with(sunrise_sim::lan::conn::transaction_packets::Scope::begin);

@@ -873,6 +873,7 @@ impl ScopedPlayerState {
                 saturation: 5.0,
                 impulse_grace: None,
                 fall_particles: None,
+                collision_exclusions: Default::default(),
             }),
             yaw: setup.yaw,
             pitch: setup.pitch,
@@ -897,7 +898,18 @@ impl ScopedPlayerState {
         progress: ProgressParts<'_>,
         mut mode: ModeParts<'_>,
     ) {
-        body.body.swap_raw(&mut self.motion, &mut self.bodyless);
+        let (mut motion, mut bodyless) = (None, None);
+        body.body.swap_raw(&mut motion, &mut bodyless);
+        // The record's collision exclusions act with whichever body it holds.
+        if let (Some(theirs), Some(ours)) = (
+            held_exclusions(&mut motion, &mut bodyless),
+            held_exclusions(&mut self.motion, &mut self.bodyless),
+        ) {
+            std::mem::swap(theirs, ours);
+        }
+        std::mem::swap(&mut motion, &mut self.motion);
+        std::mem::swap(&mut bodyless, &mut self.bodyless);
+        body.body.swap_raw(&mut motion, &mut bodyless);
         std::mem::swap(&mut self.yaw, body.yaw);
         std::mem::swap(&mut self.pitch, body.pitch);
         std::mem::swap(&mut self.head_yaw, &mut body.presence.head_yaw);
@@ -912,6 +924,18 @@ impl ScopedPlayerState {
         std::mem::swap(&mut self.carried, player.items.carried);
         std::mem::swap(&mut self.equipment, player.items.equipment);
         std::mem::swap(&mut self.effects, progress.effects);
+    }
+}
+
+fn held_exclusions<'a>(
+    motion: &'a mut Option<Box<PlayerMotion>>,
+    bodyless: &'a mut Option<Bodyless>,
+) -> Option<&'a mut sunrise_world::collision_exclusions::CollisionExclusions> {
+    match bodyless.as_mut() {
+        Some(held) => Some(&mut held.collision_exclusions),
+        None => motion
+            .as_deref_mut()
+            .map(|body| &mut body.collision_exclusions),
     }
 }
 

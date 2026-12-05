@@ -243,7 +243,7 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
         .unwrap()
         .hub
         .guests
-        .retain(|g| g.conn != 2);
+        .remove_where(&mut game.server.players, |g| g.conn != 2);
     game.test_source_output(lp, &context, SummaryKind::Success { broadcast: true }, marker);
     game.server
         .game_tests

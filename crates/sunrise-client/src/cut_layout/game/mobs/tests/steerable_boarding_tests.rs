@@ -150,7 +150,7 @@ fn scene(
         *body.vehicle = Some(VEHICLE);
     }
     let guests = &mut server.lan.as_mut().unwrap().hub.guests;
-    guests.clear();
+    guests.remove_where(&mut server.players, |_| false);
     guests.push(guest, &mut server.players);
     if let Some(rider) = guest_rider {
         guests.push(rider, &mut server.players);

@@ -23,6 +23,21 @@ impl ServerGame<'_> {
         };
         let id = ResourceId::from_registered_book(book);
         let mut publish = false;
+        let suspended = self
+            .suspended_record_mut(lp, player)
+            .map(|(_, record)| record.server.data.recipe_book.custom.get(id.as_str()) != flags);
+        if let Some(changed) = suspended {
+            if changed {
+                let deferred = self.journal_player_book(lp, player, book);
+                if let Some((_, record)) = self.suspended_record_mut(lp, player) {
+                    publish = record.server.data.recipe_book.custom.set(&id, flags) && !deferred;
+                }
+            }
+            if publish {
+                self.publish_player_book_settings(lp, player, book.clone(), flags);
+            }
+            return true;
+        }
         if !self.native_as_player_handle(lp, player, |game, lp| {
             if lp.pl.data.recipe_book.custom.get(id.as_str()) != flags {
                 let deferred = game.journal_player_book(lp, player, book);

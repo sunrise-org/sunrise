@@ -1179,7 +1179,6 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
-
     pub(in crate::game) fn server_finish_body_restitution(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2032,7 +2031,11 @@ macro_rules! hit_reads_of {
                 player_effects: Some(&$lp.common.pl.potion_effects),
                 player_equipment: acting_equipment!($lp.common.pl),
                 player_uuid: $game.server.players.actor_uuid(),
-                player_attachments: Some(&$lp.common.pl.player_attachments),
+                player_attachments: $game
+                    .server
+                    .players
+                    .installed_header()
+                    .map(|header| &*header.attachments),
                 entity_attachments: Some(&*$game.common.entity_attachments),
             })
     };

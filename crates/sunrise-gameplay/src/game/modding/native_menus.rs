@@ -164,7 +164,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         open: NativeMenuOpen,
     ) -> Option<(i32, u64)> {
-        if self.menu_open_waits(conn) {
+        if self.menu_open_waits(lp, conn) {
             return Some((
                 self.defer_menu_open(lp, conn, PendingMenuOpen::Native(open)),
                 0,
@@ -380,7 +380,7 @@ impl crate::game::ServerGame<'_> {
             opening_hand,
             replace,
         };
-        if self.menu_open_waits(conn) {
+        if self.menu_open_waits(lp, conn) {
             let staged = self.defer_menu_open(lp, conn, PendingMenuOpen::ModMenu(open));
             return Ok(Some(menu_ref(player, staged, 0)));
         }
@@ -581,12 +581,14 @@ impl GuestMenus {
 /// mount's inventory. Not the player's own inventory menu.
 pub fn open_menu_of<'h>(
     host: &'h LanHost,
-    players: &crate::game::server_side::players::Players,
+    players: &'h crate::game::server_side::players::Players,
+    turn: &'h crate::game::server_side::ServerPlayer,
     conn: u32,
 ) -> Option<(i32, &'h str, Option<[i32; 3]>)> {
     let g = host.hub.guest(conn)?;
     let play = players.by_conn(host, conn);
-    let menus = host.menus.get(&conn);
+    let menus = crate::game::server_side::lan_crafting::conn_player(players, turn, host, conn)
+        .map(|player| &player.menus);
     if let Some(m) = &g.menu {
         // A vehicle's menu is keyed by a stand-in, not a block.
         let pos = m
@@ -628,10 +630,11 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        let Some(host) = self.server.lan.as_mut() else {
+        let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let Some((window, menu, pos)) = open_menu_of(host, &self.server.players, conn) else {
+        let Some((window, menu, pos)) = open_menu_of(host, &self.server.players, &lp.pl, conn)
+        else {
             return;
         };
         let Some(guest) = host.hub.guest(conn) else {
@@ -647,7 +650,9 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .and_then(|menu| menu.block_openers.clone()),
         };
-        host.menus.entry(conn).or_default().menu_heard = Some(menu.clone());
+        if let Some(menus) = self.guest_menus_mut(lp, conn) {
+            menus.menu_heard = Some(menu.clone());
+        }
         self.player_menu_changed(lp, conn, menu, true);
     }
 
@@ -661,16 +666,11 @@ impl crate::game::ServerGame<'_> {
         window: i32,
         generation: u64,
     ) {
-        let heard = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.menus.get_mut(&conn))
-            .and_then(|p| {
-                p.owned_menu = None;
-                p.menu_heard
-                    .take_if(|menu| menu.window == window && menu.generation == generation)
-            });
+        let heard = self.guest_menus_mut(lp, conn).and_then(|p| {
+            p.owned_menu = None;
+            p.menu_heard
+                .take_if(|menu| menu.window == window && menu.generation == generation)
+        });
         if let Some(old) = heard {
             self.player_menu_changed(lp, conn, old, false);
         }
@@ -774,7 +774,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        self.menu_places_closed(uuid, window);
+        self.menu_places_closed(lp, uuid, window);
         if mod_api::__private::has_part_hook(mod_api::HookId::MenuRemoved) {
             use sunrise_gameplay_common::game::api_values::TryIntoApi;
             let owned_slots: Vec<_> = owned_slots

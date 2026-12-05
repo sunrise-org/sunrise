@@ -366,7 +366,7 @@ mod tests {
                     back(game, lp, held_places(Hand::Main, 0..1)),
                     Err(MenuSlotBackRefusal::UnsupportedMenu)
                 );
-                assert_eq!(game.menu_places_of(1), None);
+                assert_eq!(game.menu_places_of(lp, 1), None);
                 edit_guest(game, |g| g.menu.as_mut().unwrap().slots = Slots::Native);
                 assert_eq!(back(game, lp, held_places(Hand::Main, 0..1)), Ok(()));
                 assert_eq!(

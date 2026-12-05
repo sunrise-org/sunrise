@@ -132,6 +132,11 @@ pub trait PlayerRecords {
     /// Mode, abilities, permission, sleep and respawn fields of one record.
     fn mode_parts(&mut self, key: PlayerKey) -> Option<ModeParts<'_>>;
     fn mode_view(&self, key: PlayerKey) -> Option<ModePartsRef<'_>>;
+    /// The record header's attachment map, which stays put while the boxes move.
+    fn attachments(
+        &self,
+        key: PlayerKey,
+    ) -> Option<&sunrise_mod_runtime::attachments::ResidentAttachments>;
 }
 
 /// A guest row together with its record: the read shape for menus, reach and mod reads.

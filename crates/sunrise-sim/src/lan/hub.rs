@@ -8297,14 +8297,18 @@ pub(super) mod tests {
         hub.sync_attachments = true;
 
         // Guest 0 (Bob, entity 1, uuid 1) holds a synced player attachment.
-        hub.guests.update(0, |g| {
+        let bob = hub.guests.update(0, |g| {
             g.sent_chunks.insert((0, 0));
-            g.attachments.apply_sync(AttachmentSync {
+            g.player
+        });
+        slab.record_mut(bob)
+            .unwrap()
+            .attachments
+            .apply_sync(AttachmentSync {
                 namespace: "test".into(),
                 name: "badge".into(),
                 value: Some([("n".into(), Tag::Int(9))].into()),
             });
-        });
 
         // Guest 1 negotiated attachment sync. A proxy-handoff guest can pair while held.
         let local = crate::raw_payloads::Local::capture(crate::raw_payloads::Side::Server).unwrap();
@@ -8437,8 +8441,10 @@ pub(super) mod tests {
                 name: "badge".into(),
                 value: None,
             };
-            hub.guests
-                .update(0, |g| g.attachments.apply_sync(removal.clone()));
+            slab.record_mut(hub.guests[0].player)
+                .unwrap()
+                .attachments
+                .apply_sync(removal.clone());
             let holder = Holder::Player(1);
             let delta = attachment_sync::Message {
                 holder,
@@ -9113,16 +9119,20 @@ pub(super) mod tests {
                 );
                 let (mut hub, _bob_rx, mut slab) = hub_with_sync(sync);
                 hub.sync_attachments = sync_attachments;
-                hub.guests.update(0, |g| {
+                let bob = hub.guests.update(0, |g| {
                     g.sent_chunks.insert((0, 0));
-                    if with_badge {
-                        g.attachments.apply_sync(AttachmentSync {
+                    g.player
+                });
+                if with_badge {
+                    slab.record_mut(bob)
+                        .unwrap()
+                        .attachments
+                        .apply_sync(AttachmentSync {
                             namespace: "test".into(),
                             name: "badge".into(),
                             value: Some([("n".into(), Tag::Int(9))].into()),
                         });
-                    }
-                });
+                }
                 let (ann_sender, ann_queued): (_, Box<dyn Fn() -> Vec<Vec<u8>>>) =
                     if negotiate_viewer {
                         let (sender, queued) = negotiated_sender();

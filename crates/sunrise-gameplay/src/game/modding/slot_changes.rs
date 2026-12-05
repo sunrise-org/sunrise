@@ -603,7 +603,7 @@ impl crate::game::ServerGame<'_> {
                 else {
                     return;
                 };
-                self.record_owned_slot_changed_seen(menu.conn, generation, seen);
+                self.record_owned_slot_changed_seen(lp, menu.conn, generation, seen);
             }
             SlotChangedBacking::Block { pos, .. } => {
                 let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get(&pos)
@@ -618,12 +618,13 @@ impl crate::game::ServerGame<'_> {
 
     fn record_owned_slot_changed_seen(
         &mut self,
+        lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         generation: u64,
         items: Vec<Option<ItemStack>>,
     ) {
         if !self.common.transactions.is_empty() {
-            self.journal_menu_click(conn);
+            self.journal_menu_click(lp, conn);
         }
         if let Some(host) = self.server.lan.as_mut()
             && let Some(gi) = host.hub.guests.connection_index(conn)
@@ -665,7 +666,7 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or_default();
         if !self.common.transactions.is_empty() {
             for &(conn, _) in &viewers {
-                self.journal_menu_click(conn);
+                self.journal_menu_click(lp, conn);
             }
         }
         let Some(host) = self.server.lan.as_mut() else {

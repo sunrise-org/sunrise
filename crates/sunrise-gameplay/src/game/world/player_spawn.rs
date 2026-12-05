@@ -97,7 +97,9 @@ impl crate::game::ServerGame<'_> {
         player.glider = self.common.glider_worn(&lp.common);
         self.common.previous_position = feet;
         lp.common.pl.hook.discard();
-        lp.common.pl.player_attachments.retire();
+        if let Some(header) = self.server.players.installed_header_mut() {
+            header.attachments.retire();
+        }
         Ok(Some(Box::new(player)))
     }
 

@@ -116,7 +116,7 @@ impl villager_brain::TradingPlayers for crate::game::server_side::ServerAtRef<'_
             });
         }
         let host = self.g.server.lan.as_ref()?;
-        let (conn, screen) = self.g.lan_trade_screen(villager)?;
+        let (conn, screen) = self.g.lan_trade_screen(self.lp, villager)?;
         let guest = host.hub.guest(conn)?;
         let read = self.g.command_guest_read(self.lp, conn)?;
         Some(villager_brain::TradingPlayer {
@@ -861,7 +861,7 @@ impl ServerGame<'_> {
             }
             menu.merchant_update_with_feedback(env.items, TradeFeedback::AtWork(pitch));
         };
-        if let Some(conn) = self.lan_trade_conn(id) {
+        if let Some(conn) = self.lan_trade_conn(lp, id) {
             self.lan_merchant_op(lp, conn, None, true, refresh);
         }
     }

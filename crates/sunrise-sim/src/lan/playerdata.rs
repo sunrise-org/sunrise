@@ -479,7 +479,7 @@ fn apply_loaded(
 ) {
     apply_player_fields(guest, player, body, progress, mode, level);
     if let Some(data) = saved_attachments(level) {
-        guest.attachments.read_saved_over(data.clone());
+        progress.attachments.read_saved_over(data.clone());
     }
     if level.player_extra.is_some() {
         draw_loaded_enchantment_seed(guest, body, progress);
@@ -526,7 +526,7 @@ pub fn apply(
     let attachments = saved_attachments(level).map_or_else(Default::default, |data| {
         sunrise_mod_runtime::attachments::Attachments::from_nbt(data.clone())
     });
-    guest.attachments.replace_contents(attachments);
+    progress.attachments.replace_contents(attachments);
 }
 
 fn apply_player_fields(
@@ -1056,19 +1056,18 @@ pub fn store_with_context(
     )
     .is_ok()
     {
-        Some(
-            guest
-                .attachments
-                .to_nbt_for_save(encode_context, |owner, namespace, name, error| {
-                    mod_api::__private::report_attachment_save_error(
-                        Holder::Player(guest.uuid),
-                        owner,
-                        namespace,
-                        name,
-                        error,
-                    );
-                }),
-        )
+        Some(progress.attachments.to_nbt_for_save(
+            encode_context,
+            |owner, namespace, name, error| {
+                mod_api::__private::report_attachment_save_error(
+                    Holder::Player(guest.uuid),
+                    owner,
+                    namespace,
+                    name,
+                    error,
+                );
+            },
+        ))
     } else {
         None
     };
@@ -1863,7 +1862,7 @@ mod tests {
         let dir = world("attachments");
         let mut original = guest();
         keep.set(
-            &mut original.attachments,
+            &mut original.record.attachments,
             sunrise_mod_runtime::attachments::Holder::Level,
             31,
         )
@@ -1875,16 +1874,17 @@ mod tests {
             sunrise_mod_runtime::attachments::index::AttachmentIndex::default(),
         ));
         let uuid = loaded.uuid;
-        let binding = loaded.attachments.bind_index(&index, uuid);
+        let binding = loaded.record.attachments.bind_index(&index, uuid);
         assert!(loaded.load_from(&dir));
-        let copy =
-            loaded
-                .attachments
-                .copy_on_death(CodecContext::empty(), |_, _| None, |_, _, _, _| {});
-        loaded.attachments.replace_contents(copy);
+        let copy = loaded.record.attachments.copy_on_death(
+            CodecContext::empty(),
+            |_, _| None,
+            |_, _, _, _| {},
+        );
+        loaded.record.attachments.replace_contents(copy);
         assert_eq!(
             keep.get(
-                &mut loaded.attachments,
+                &mut loaded.record.attachments,
                 sunrise_mod_runtime::attachments::Holder::Level
             ),
             Ok(31)

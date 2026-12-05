@@ -628,16 +628,17 @@ macro_rules! impl_goal_host {
             fn merchant_offers_lent(&self, mob: &Mob) -> Option<Vec<mod_api::MerchantOffer>> {
                 use sunrise_gameplay_common::game::api_values::TryIntoApi;
                 self.g
-                    .merchant_read_lent(mob, |offers, _, _| offers.try_into_api().ok())
+                    .merchant_read_lent(self.lp, mob, |offers, _, _| offers.try_into_api().ok())
             }
 
             fn merchant_trading_player_lent(&self, mob: &Mob) -> Option<mod_api::PlayerRef> {
-                let conn = self.g.lan_trade_conn(mob.core.id)?;
+                let conn = self.g.lan_trade_conn(self.lp, mob.core.id)?;
                 self.g.player(&*self.lp, self.g.lan_trade_player(conn)?)
             }
 
             fn merchant_trade_state_lent(&self, mob: &Mob) -> (i32, i32) {
-                self.g.merchant_read_lent(mob, |_, xp, level| (xp, level))
+                self.g
+                    .merchant_read_lent(self.lp, mob, |_, xp, level| (xp, level))
             }
 
             fn visit_player_passenger_seats(

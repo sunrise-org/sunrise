@@ -186,7 +186,13 @@ fn disconnect_refuses_the_owner_stale_and_offline_players() {
             assert_eq!(left_reason(game, 12), "");
             assert_eq!(left_reason(game, 13), "");
 
-            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove_where(&mut game.server.players, |_| false);
             assert!(
                 !a.disconnect(&mut game.at(lp), Text::literal("offline"))
                     .unwrap()

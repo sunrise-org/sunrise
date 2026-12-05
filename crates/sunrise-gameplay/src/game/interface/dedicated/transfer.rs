@@ -408,18 +408,18 @@ impl crate::game::ServerGame<'_> {
             let host = self.server.lan.as_mut().expect("server host is present");
             let i = host.hub.imported_arrival(uuid, id)?;
             let g = host.hub.guests.take_for_save(i, &mut self.server.players);
-            let record = self
+            let (record, attachments) = self
                 .server
                 .players
-                .get(g.player)
+                .record_and_attachments(g.player)
                 .expect("an arriving guest's record is at rest");
             let written = sunrise_sim::lan::playerdata::save_now_with_context(
                 &g,
                 record.view(),
                 record.body_view(),
-                record.progress_view(),
+                record.progress_view(attachments),
                 record.mode_view(),
-                &world_dir,
+                world_dir,
                 self.common.res.items(),
                 encode_context.as_ref(),
             )
@@ -442,7 +442,7 @@ impl crate::game::ServerGame<'_> {
                     &mut lp.pl,
                 ),
             )?;
-            let directory = sunrise_sim::lan::playerdata::directory(&world_dir);
+            let directory = sunrise_sim::lan::playerdata::directory(world_dir);
             self.native_player_save_to_file(lp, uuid, &name, &directory);
             self.arrival_placed(lp, uuid, &name, announced);
             Ok(true)

@@ -67,7 +67,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
         server.reload_datapacks(lp, true, &[]).unwrap();
         let station = place_stonecutter(server, lp);
         assert!(server.lan_open_station(lp, 12, &station));
-        let window = server.server.lan.as_ref().unwrap().menus[&12]
+        let window = server.guest_menus(lp, 12).unwrap()
             .station
             .as_ref()
             .unwrap()
@@ -283,7 +283,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
                 }),
             );
             assert!(
-                server.server.lan.as_ref().unwrap().menus[&12]
+                server.guest_menus(lp, 12).unwrap()
                     .station
                     .is_none()
             );
@@ -321,21 +321,25 @@ fn guest_stonecutter_waits_for_deferred_recipe_publication() {
             server.reload_datapacks(lp, true, &[]).unwrap();
             let station = place_stonecutter(server, lp);
             assert!(server.lan_open_station(lp, 12, &station));
-            let menu = |server: &sunrise_gameplay::game::ServerGame<'_>| {
-                server.server.lan.as_ref().unwrap().menus[&12]
-                    .station
-                    .as_ref()
-                    .map(|station| {
-                        (
-                            station.window,
-                            station.menu.stone.server_buttons.clone().unwrap(),
-                        )
-                    })
-            };
+            let menu =
+                |server: &sunrise_gameplay::game::ServerGame<'_>,
+                 lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                    server
+                        .guest_menus(lp, 12)
+                        .unwrap()
+                        .station
+                        .as_ref()
+                        .map(|station| {
+                            (
+                                station.window,
+                                station.menu.stone.server_buttons.clone().unwrap(),
+                            )
+                        })
+                };
             let buttons = |map: &sunrise_sim::menu::StonecutterButtons| {
                 [0, 1].map(|i| map.recipe("minecraft:stick", i).unwrap().to_owned())
             };
-            let (old_window, old_buttons) = menu(server).unwrap();
+            let (old_window, old_buttons) = menu(server, lp).unwrap();
             assert_eq!(buttons(&old_buttons), ["fixture:a", "fixture:b"]);
             let packets = || {
                 rx.try_iter()
@@ -379,7 +383,10 @@ fn guest_stonecutter_waits_for_deferred_recipe_publication() {
                 ["fixture:b", "fixture:a"]
             );
             assert!(server.lan_open_station(lp, 12, &station));
-            assert!(menu(server).is_none(), "opened with unpublished buttons");
+            assert!(
+                menu(server, lp).is_none(),
+                "opened with unpublished buttons"
+            );
             assert!(matches!(
                 packets().as_slice(),
                 [C::ContainerClose(close)] if close.container == old_window
@@ -387,7 +394,7 @@ fn guest_stonecutter_waits_for_deferred_recipe_publication() {
 
             server.run_native_advancement_grants(lp);
             assert!(server.lan_open_station(lp, 12, &station));
-            let (new_window, new_buttons) = menu(server).unwrap();
+            let (new_window, new_buttons) = menu(server, lp).unwrap();
             assert_ne!(new_window, old_window);
             assert_eq!(buttons(&new_buttons), ["fixture:b", "fixture:a"]);
             let sent = packets();

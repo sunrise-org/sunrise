@@ -80,6 +80,7 @@ pub struct TestRecord {
     pub advancements_changed: BTreeSet<usize>,
     pub recipes_unlocked: Vec<String>,
     pub data: PlayerData,
+    pub attachments: sunrise_mod_runtime::attachments::ResidentAttachments,
     /// With `creative`, written only by `ModeParts`.
     pub mode: GameMode,
     pub creative: bool,
@@ -168,6 +169,7 @@ impl TestRecord {
             advancements_changed: BTreeSet::new(),
             recipes_unlocked: Vec::new(),
             data: PlayerData::default(),
+            attachments: Default::default(),
             mode: GameMode::Survival,
             creative: false,
             previous_mode: None,
@@ -279,6 +281,7 @@ impl TestRecord {
             advancements_changed: &mut self.advancements_changed,
             recipes_unlocked: &mut self.recipes_unlocked,
             data: &mut self.data,
+            attachments: &mut self.attachments,
         }
     }
 
@@ -291,6 +294,7 @@ impl TestRecord {
             advancements_changed: &self.advancements_changed,
             recipes_unlocked: &self.recipes_unlocked,
             data: &self.data,
+            attachments: &self.attachments,
         }
     }
 
@@ -364,6 +368,7 @@ impl TestRecord {
                 advancements_changed: &mut self.advancements_changed,
                 recipes_unlocked: &mut self.recipes_unlocked,
                 data: &mut self.data,
+                attachments: &mut self.attachments,
             },
             ModeParts::new(
                 &mut self.mode,
@@ -470,6 +475,13 @@ impl PlayerRecords for TestSlab {
 
     fn mode_view(&self, key: PlayerKey) -> Option<ModePartsRef<'_>> {
         self.record(key).map(TestRecord::mode_view)
+    }
+
+    fn attachments(
+        &self,
+        key: PlayerKey,
+    ) -> Option<&sunrise_mod_runtime::attachments::ResidentAttachments> {
+        self.record(key).map(|record| &record.attachments)
     }
 }
 

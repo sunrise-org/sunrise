@@ -168,7 +168,11 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
             let host = game.server.lan.as_ref().unwrap();
             assert!(host.owner.is_none());
             let guest = &host.hub.guests[0];
-            let record = game.server.players.get(guest.player).unwrap();
+            let (record, attachments) = game
+                .server
+                .players
+                .record_and_attachments(guest.player)
+                .unwrap();
             let body = record.body_view();
             assert_eq!(
                 (
@@ -183,7 +187,7 @@ pub(crate) mod connected_spawnpoint_rotation_tests {
                 guest,
                 record.view(),
                 body,
-                record.progress_view(),
+                record.progress_view(attachments),
                 record.mode_view(),
                 &Default::default(),
             );

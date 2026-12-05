@@ -197,7 +197,9 @@ impl<'a> Edits<'a> {
     }
     /// `PlayerList.remove` for `conn`.
     fn leave(&mut self, conn: u32) {
-        self.host().hub.guests.retain(|g| g.conn != conn);
+        let server = &mut self.game.server;
+        let guests = &mut server.lan.as_mut().unwrap().hub.guests;
+        guests.remove_where(&mut server.players, |g| g.conn != conn);
     }
     /// `ServerGamePacketListenerImpl.handleUseItemOn` from `conn` on the top
     /// face of `pos`.

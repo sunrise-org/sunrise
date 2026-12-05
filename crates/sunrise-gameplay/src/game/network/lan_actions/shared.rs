@@ -529,12 +529,7 @@ pub mod tests {
                     Some(sunrise_items::items::ItemStack::new("minecraft:stone", 8));
                 game.lan_open_crafting(lp, 12, [1, 64, 1]);
                 let window = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .menus
-                    .get(&12)
+                    .guest_menus(lp, 12)
                     .unwrap()
                     .crafting
                     .table

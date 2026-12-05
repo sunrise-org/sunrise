@@ -1,16 +1,11 @@
-//! A player's collision exclusions for mods (#3717): boxes of its own level in which that level's
-//! blocks don't stop it, as a portal in a wall needs. The server keeps them on the guest, and its
-//! body takes them at each turn; a client keeps its own player's on the body it moves. Neither
-//! side sends its set to the other: a mod sets both.
+//! A player's collision exclusions for mods (#3717): the server keeps them on the player's body, a client on the body it moves, and a mod sets both.
 use super::commands::Target;
 use mod_api::{CollisionExclusionsError, EntityRef};
 use sunrise_gameplay_common::game::native_collision_exclusions::refused;
 use sunrise_sim::lan::PlayerBodies;
 
 impl crate::game::ServerGame<'_> {
-    /// For a server mod: the player's collision exclusions, in place of the last ones (the
-    /// guest's, which its moves are checked against, and its body's). Refused for a stale handle,
-    /// an entity that isn't a player, and boxes the set refuses; the set there was stays.
+    /// For a server mod: the body's collision exclusions, in place of the last ones; refused (the set stays) for a stale handle, a non-player or refused boxes.
     pub(in crate::game) fn entity_set_collision_exclusions(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -46,15 +41,10 @@ impl crate::game::ServerGame<'_> {
             .body_parts(key)
             .ok_or(CollisionExclusionsError::Stale)?;
         parts
-            .presence
-            .collision_exclusions
+            .body
+            .collision_exclusions_mut()
             .set(boxes)
-            .map_err(refused)?;
-        if let Some(body) = parts.body.motion_mut() {
-            body.collision_exclusions
-                .clone_from(&parts.presence.collision_exclusions);
-        }
-        Ok(())
+            .map_err(refused)
     }
 }
 

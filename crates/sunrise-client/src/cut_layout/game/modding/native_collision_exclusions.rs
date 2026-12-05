@@ -21,12 +21,7 @@ mod tests {
         let host = game.server.lan.as_ref().unwrap();
         let key = host.hub.guest(conn).unwrap().player;
         let record = game.server.players.get(key).unwrap();
-        record
-            .body_view()
-            .presence
-            .collision_exclusions
-            .boxes()
-            .len()
+        record.body_view().body.collision_exclusions().boxes().len()
     }
 
     #[test]
@@ -78,7 +73,7 @@ mod tests {
                     .unwrap()
                     .player;
                 let record = game.server.players.get(key).unwrap();
-                let exclusions = &record.body_view().presence.collision_exclusions;
+                let exclusions = record.body_view().body.collision_exclusions();
                 assert!(exclusions.spares(BlockPos::new(2, 64, 5)));
                 assert!(!exclusions.spares(BlockPos::new(2, 66, 5)));
                 assert_eq!(

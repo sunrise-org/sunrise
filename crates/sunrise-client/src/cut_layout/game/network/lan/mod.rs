@@ -291,8 +291,12 @@ pub(crate) mod world_spawn_join_tests {
                 body.body.set_position([40.5, 70.0, -12.5]);
                 *body.yaw = 135.0;
                 *body.pitch = -20.0;
-                let record = game.server.players.get(guests[0].player).unwrap();
-                let (player, body, progress, mode) = record.all_view();
+                let (record, attachments) = game
+                    .server
+                    .players
+                    .record_and_attachments(guests[0].player)
+                    .unwrap();
+                let (player, body, progress, mode) = record.all_view(attachments);
                 sunrise_sim::lan::playerdata::save(
                     &guests[0],
                     player,

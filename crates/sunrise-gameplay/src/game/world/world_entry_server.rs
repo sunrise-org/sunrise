@@ -1133,17 +1133,19 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let open: Vec<_> = host
-            .menus
-            .iter()
-            .filter_map(|(&conn, menus)| {
-                menus
-                    .station
-                    .as_ref()
-                    .filter(|menu| menu.kind == super::stations_common::Kind::Stonecutter)
-                    .map(|_| conn)
-            })
-            .collect();
+        let open: Vec<_> =
+            host.hub
+                .guests
+                .iter()
+                .filter(|guest| {
+                    self.guest_menus(lp, guest.conn).is_some_and(|menus| {
+                        menus.station.as_ref().is_some_and(|menu| {
+                            menu.kind == super::stations_common::Kind::Stonecutter
+                        })
+                    })
+                })
+                .map(|guest| guest.conn)
+                .collect();
         for conn in open {
             self.guest_close_menus_and_tell(lp, conn);
         }

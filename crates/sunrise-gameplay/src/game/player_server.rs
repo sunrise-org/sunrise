@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::server_side::players::{PlayerKey, PlayerRestFault};
 use mod_api::{EntityRef, LevelRef, PlayerAbilities, PlayerRef};
 use sunrise_command::args::GameMode;
 use sunrise_core::geometry::{Aabb, Vec3};
@@ -248,27 +249,10 @@ impl crate::game::ServerGame<'_> {
     ) {
         lp.common.pl.hook.discard();
         self.common.resident_entities.local_player.retire();
-        lp.common.pl.player_attachments.retire();
+        if let Some(header) = self.server.players.header_mut(PlayerKey::CONSOLE) {
+            header.attachments.retire();
+        }
         lp.common.pl.player = None;
-    }
-
-    fn install_console_body(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        body: Box<sunrise_sim::motion::PlayerMotion>,
-    ) {
-        assert!(
-            self.server.players.actor_conn().is_none(),
-            "a console body is leased outside a player action"
-        );
-        assert!(
-            lp.common.pl.player.is_none(),
-            "the console already holds a body"
-        );
-        lp.common.pl.player = Some(body);
-        self.common.resident_entities.local_player.renew();
-        self.server_bind_local_player_residency(lp);
-        self.server.console_lease_depth += 1;
     }
 
     /// Runs `f` with `body` leased as the console's, binding its residency and retiring it on return, error and unwind.
@@ -278,14 +262,7 @@ impl crate::game::ServerGame<'_> {
         body: Box<sunrise_sim::motion::PlayerMotion>,
         f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
-        self.install_console_body(lp, body);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp)));
-        self.server_remove_local_player_body(lp);
-        self.server.console_lease_depth -= 1;
-        match result {
-            Ok(result) => result,
-            Err(payload) => std::panic::resume_unwind(payload),
-        }
+        ConsoleLease::begin(self, lp, body).run(f)
     }
 
     /// Installs `body` as the console's for the rest of a test fixture's life, replacing any held one.
@@ -296,20 +273,25 @@ impl crate::game::ServerGame<'_> {
         body: Box<sunrise_sim::motion::PlayerMotion>,
     ) {
         lp.common.pl.player = Some(body);
-        self.server.console_lease_depth = self.server.console_lease_depth.max(1);
+        if self.server.players.hold_console() {
+            self.server.console_lease_depth += 1;
+        }
     }
 
-    /// A body in the console's place outside a lease, with no guest acting, is a bug.
-    pub(in crate::game) fn debug_assert_console_lease(
+    /// The console's lease at rest, panic-free: only a fixture's hold is open, and no body sits in its place outside one.
+    pub(in crate::game) fn check_console_lease(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-    ) {
-        debug_assert!(
-            lp.common.pl.player.is_none()
-                || self.server.players.actor_conn().is_some()
-                || self.server.console_lease_depth > 0,
-            "the console holds a body outside a lease"
-        );
+    ) -> std::result::Result<(), PlayerRestFault> {
+        let held = self.server.players.console_held();
+        let depth = self.server.console_lease_depth;
+        if depth != u32::from(held) {
+            return Err(PlayerRestFault::LeaseOpen(depth));
+        }
+        if lp.common.pl.player.is_some() && !held && self.server.players.actor().is_none() {
+            return Err(PlayerRestFault::ConsoleBody);
+        }
+        Ok(())
     }
 
     pub(in crate::game) fn server_bind_local_player_residency(
@@ -951,8 +933,64 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
 
 /// The console's body lease, held above both operands like `ActorScope`; the body is retired on every exit.
-#[allow(dead_code)]
 pub(in crate::game) struct ConsoleLease<'s, 'g> {
     game: &'s mut crate::game::ServerGame<'g>,
     lp: &'s mut crate::game::server_side::ServerTurn,
+}
+
+impl<'s, 'g> ConsoleLease<'s, 'g> {
+    /// Installs `body` as the console's, binds its residency and keeps the console header's identity in step.
+    pub(in crate::game) fn begin(
+        game: &'s mut crate::game::ServerGame<'g>,
+        lp: &'s mut crate::game::server_side::ServerTurn,
+        body: Box<sunrise_sim::motion::PlayerMotion>,
+    ) -> Self {
+        assert!(
+            game.server.players.actor_conn().is_none(),
+            "a console body is leased outside a player action"
+        );
+        assert!(
+            lp.common.pl.player.is_none(),
+            "the console already holds a body"
+        );
+        let entity_id = body.entity_id;
+        lp.common.pl.player = Some(body);
+        game.server.console_lease_depth += 1;
+        let lease = Self { game, lp };
+        lease.game.common.resident_entities.local_player.renew();
+        lease.game.server_bind_local_player_residency(lease.lp);
+        let uuid = lease.game.common.level.player_uuid.map_or(0, ints_uuid);
+        let name = lease.game.acting_player_name(lease.lp).to_owned();
+        lease.game.server.players.sync_identity(
+            PlayerKey::CONSOLE,
+            u32::MAX,
+            uuid,
+            entity_id,
+            false,
+            &name,
+        );
+        lease
+    }
+
+    pub(in crate::game) fn run<R>(
+        &mut self,
+        f: impl FnOnce(&mut crate::game::ServerGame<'g>, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> R {
+        f(&mut *self.game, &mut *self.lp)
+    }
+}
+
+impl Drop for ConsoleLease<'_, '_> {
+    /// Every exit retires the body; an unwinding one, or a depth that does not balance, skips the console's crash save.
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.game.server.players.console_faulted = true;
+        }
+        self.game.server_remove_local_player_body(self.lp);
+        let server = &mut self.game.server;
+        match server.console_lease_depth.checked_sub(1) {
+            Some(depth) => server.console_lease_depth = depth,
+            None => server.players.console_faulted = true,
+        }
+    }
 }

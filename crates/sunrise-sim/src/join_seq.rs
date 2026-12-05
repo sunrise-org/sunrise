@@ -402,18 +402,8 @@ impl<T> ResidentSlot<T> {
     pub fn membership_address(&self) -> Option<residency::table::MembershipAddress> {
         Some(self.1.as_ref()?.membership_address(self.0.as_ref()?))
     }
-    /// The whole real slot is moving into a caller-held actor frame. Its
-    /// payload and binding travel together; only this identity is unavailable.
-    pub fn begin_loan(&self) {
-        self.emit_current(PendingIdChange::Extract);
-    }
     pub fn finish_loan(&self) {
         self.emit_current(PendingIdChange::PutBack);
-    }
-    /// Begin loaning out `self`'s current owner and swap in an already-loaned slot.
-    pub fn swap_in_loan(&mut self, incoming: &mut Self) {
-        self.begin_loan();
-        std::mem::swap(self, incoming);
     }
     /// Report the existing allocator's delayed zero-to-live id assignment.
     pub fn id_assigned(&self) {
@@ -2258,7 +2248,6 @@ mod tests {
             view.get(address).unwrap().details.known_uuid,
             Some([1, 2, 3, 4])
         );
-        slot.begin_loan();
         let body = slot.extract().unwrap();
         let view = table.membership_snapshot(owner.dimension, &mut scratch);
         assert_eq!(
@@ -3378,127 +3367,6 @@ mod tests {
                 PutBack(keys[0]),
                 Extract(keys[1]),
                 Remove(keys[1]),
-            ]
-        );
-        table.end_tick().unwrap();
-    }
-
-    #[test]
-    fn slot_swap_in_loan_and_member_preserve_guest_turn_marker_order() {
-        use residency::Change::{Extract, PutBack};
-        use residency::table::{EntityLookup, EntityTable, SourceEntity};
-        use residency::{Kind, Owner, Source};
-        let journal = residency::Journal::default();
-        let observer = journal.observe_structural_events();
-        let mut table = EntityTable::new(journal.clone());
-        let dim = mod_api::DimensionKey::OVERWORLD;
-        let player_owner = Owner {
-            dimension: dim,
-            kind: Kind::Player,
-        };
-        let hook_owner = Owner {
-            dimension: dim,
-            kind: Kind::Hook,
-        };
-        let mut outer_actor = residency::member::Member::default();
-        outer_actor.bind(&journal, player_owner, 1, Source::LocalPlayer, None);
-        let mut guest_actor = residency::member::Member::default();
-        guest_actor.bind(&journal, player_owner, 2, Source::Guest(7), None);
-
-        let mut active_hook = ResidentSlot::default();
-        active_hook.bind_residency_specialized(
-            &journal,
-            hook_owner,
-            |e: &Entity| (e.value, e.join),
-            Source::Hook { caster: None },
-            None,
-            None,
-        );
-        active_hook.replace(entity(11));
-
-        let mut guest_hook = ResidentSlot::default();
-        guest_hook.bind_residency_specialized(
-            &journal,
-            hook_owner,
-            |e: &Entity| (e.value, e.join),
-            Source::Hook { caster: Some(7) },
-            None,
-            None,
-        );
-        guest_hook.replace(entity(12));
-
-        let outer_id = outer_actor.identity().unwrap();
-        let guest_id = guest_actor.identity().unwrap();
-        let outer_hook_id =
-            key(active_hook.as_ref().unwrap()).at_source(Source::Hook { caster: None });
-        let guest_hook_id =
-            key(guest_hook.as_ref().unwrap()).at_source(Source::Hook { caster: Some(7) });
-        table.drain();
-        let mut discard = Vec::new();
-        observer.drain_into(&mut discard);
-
-        // Entry bracket in turns_server.rs order.
-        guest_actor.extract();
-        guest_hook.begin_loan();
-        outer_actor.extract();
-        active_hook.swap_in_loan(&mut guest_hook);
-        guest_actor.put_back();
-        active_hook.finish_loan();
-
-        // Mid-loan handle states: guest actor/hook Found, outer actor/hook Taken.
-        assert!(matches!(
-            table.entity_lookup(&dim, 2, |at| {
-                (at.join == guest_actor.join()).then_some(SourceEntity { id: 2, value: 2 })
-            }),
-            EntityLookup::Found { value: 2, .. }
-        ));
-        assert!(matches!(
-            table.entity_lookup(&dim, 12, |at| {
-                active_hook
-                    .locate(at.join)
-                    .map(|_| SourceEntity { id: 12, value: 12 })
-            }),
-            EntityLookup::Found { value: 12, .. }
-        ));
-        assert_eq!(
-            table.entity_lookup(&dim, 1, |_| None),
-            EntityLookup::<u32>::Taken
-        );
-        assert_eq!(
-            table.entity_lookup(&dim, 11, |at| {
-                active_hook
-                    .locate(at.join)
-                    .map(|_| SourceEntity { id: 11, value: 11 })
-            }),
-            EntityLookup::Taken
-        );
-
-        // Exit bracket in turns_server.rs order.
-        guest_actor.extract();
-        active_hook.begin_loan();
-        std::mem::swap(&mut active_hook, &mut guest_hook);
-        guest_actor.put_back();
-        guest_hook.finish_loan();
-        outer_actor.put_back();
-        active_hook.finish_loan();
-
-        let mut events = Vec::new();
-        observer.drain_into(&mut events);
-        assert_eq!(
-            events.into_iter().map(|e| e.change).collect::<Vec<_>>(),
-            [
-                Extract(guest_id),
-                Extract(guest_hook_id),
-                Extract(outer_id),
-                Extract(outer_hook_id),
-                PutBack(guest_id),
-                PutBack(guest_hook_id),
-                Extract(guest_id),
-                Extract(guest_hook_id),
-                PutBack(guest_id),
-                PutBack(guest_hook_id),
-                PutBack(outer_id),
-                PutBack(outer_hook_id),
             ]
         );
         table.end_tick().unwrap();

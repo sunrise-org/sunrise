@@ -191,11 +191,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // The mod menu type's engine starts over from the block entity next click.
-        if let Some(play) = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.menus.get_mut(&conn))
+        if let Some(play) = self.guest_menus_mut(lp, conn)
             && play
                 .crafting
                 .machine
@@ -389,6 +385,7 @@ impl crate::game::ServerGame<'_> {
                             game.journal_menus(lp, player);
                         }
                         game.lan_mod_craft_store(
+                            lp,
                             gi,
                             window,
                             ModCraft {

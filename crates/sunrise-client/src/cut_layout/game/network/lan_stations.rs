@@ -119,7 +119,9 @@ pub(crate) mod anvil_tests {
                         menu.set_slot(env, 0, Some(sword));
                         menu.set_slot(env, 1, Some(ItemStack::new("minecraft:iron_ingot", 2)));
                     }));
-                    let window = game.server.lan.as_ref().unwrap().menus[&CONN]
+                    let window = game
+                        .guest_menus(lp, CONN)
+                        .unwrap()
                         .station
                         .as_ref()
                         .unwrap()
@@ -139,7 +141,13 @@ pub(crate) mod anvil_tests {
                     );
 
                     let host = game.server.lan.as_ref().unwrap();
-                    let menu = &host.menus[&CONN].station.as_ref().unwrap().menu;
+                    let menu = &game
+                        .guest_menus(lp, CONN)
+                        .unwrap()
+                        .station
+                        .as_ref()
+                        .unwrap()
+                        .menu;
                     assert!((0..=2).all(|slot| menu.slot(slot).is_none()));
                     let guest = &host.hub.guests[0];
                     let record = game.server.players.get(guest.player).unwrap();

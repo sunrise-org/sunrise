@@ -296,12 +296,7 @@ fn clicked_multi_display_recipe_sends_exact_ghost_and_ordinary_placement_sends_n
         book.recipes.insert("minecraft:crafting_table".into());
         game.lan_open_crafting(lp, 2, [12, 100, 11]);
         let window = game
-            .server
-            .lan
-            .as_ref()
-            .unwrap()
-            .menus
-            .get(&2)
+            .guest_menus(lp, 2)
             .and_then(|m| m.crafting.table.as_ref().map(|(w, ..)| *w))
             .expect("crafting table window open");
         let _ = ghosts(&rx);
@@ -408,12 +403,7 @@ fn clicked_multi_display_recipe_sends_exact_ghost_and_ordinary_placement_sends_n
             "ordinary placement emits no ghost packet"
         );
         let placed_count: usize = game
-            .server
-            .lan
-            .as_ref()
-            .unwrap()
-            .menus
-            .get(&2)
+            .guest_menus(lp, 2)
             .and_then(|m| m.crafting.table.as_ref())
             .map(|(_, _, menu, _)| {
                 (1..=9)
@@ -488,12 +478,7 @@ fn a_recipe_click_listener_replacing_the_menu_stops_the_placement() {
                 record.common.inventory[0] = Some(ItemStack::new("minecraft:oak_planks", 4));
                 game.lan_open_crafting(lp, 12, [3, 64, 6]);
                 let window = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .menus
-                    .get(&12)
+                    .guest_menus(lp, 12)
                     .and_then(|m| m.crafting.table.as_ref().map(|(w, ..)| *w))
                     .expect("crafting table window open");
                 let _ = ghosts(&rx);

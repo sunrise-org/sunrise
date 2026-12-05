@@ -1218,7 +1218,10 @@ fn a_level_commit_told_inside_another_levels_commit_keeps_its_own_batch() {
         game.build_registries();
         assert!(game.run_command(lp, "difficulty normal"));
         let _rx = crate::game::server_side::lan::world_spawn_sync_tests::host_for(game, lp);
-        game.server.lan.as_mut().unwrap().hub.guests.clear();
+        let host = game.server.lan.as_mut().unwrap();
+        host.hub
+            .guests
+            .remove_where(&mut game.server.players, |_| false);
         heard();
         game.set_root_dim(lp, Dim::Nether).unwrap();
         lp.common

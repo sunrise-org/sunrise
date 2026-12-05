@@ -810,7 +810,6 @@ impl ServerGame<'_> {
                 .server
                 .lan
                 .as_ref()
-                .filter(|_| !self.server.players.conn_suspended(conn))
                 .and_then(|host| self.server.players.by_conn(host, conn))
                 .and_then(|p| p.server.combat.0.record())
                 .and_then(|combat| combat.player_credit(self.level_data.game_time)),
@@ -847,7 +846,9 @@ impl ServerGame<'_> {
                 .kill_credit(self.level_data.game_time)
                 .and_then(|id| self.credited_entity(lp, id)),
             Target::Guest(conn) => self
-                .resting_boxes(conn)?
+                .server
+                .players
+                .by_conn(self.server.lan.as_ref()?, conn)?
                 .server
                 .combat
                 .0

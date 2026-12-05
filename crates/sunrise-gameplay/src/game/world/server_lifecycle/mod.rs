@@ -137,6 +137,12 @@ impl ServerGame<'_> {
         self.server
             .crash_save
             .note_acting(self.server.players.actor_conn().is_some());
+        if self.server.players.console_faulted && !self.server.crash_save.keep_owner_file {
+            self.server.crash_save.keep_owner_file = true;
+            warn(
+                "The panic interrupted the console player's action: that player keeps the last saved file",
+            );
+        }
         let Some(host) = self.server.lan.as_mut() else {
             if (crashed || !conns.is_empty()) && self.server.crash_save.lose_hub() {
                 warn(
@@ -214,20 +220,19 @@ impl ServerGame<'_> {
             }
         }
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
-        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_players_leaving(lp))) {
-            if result.is_ok() {
-                result = Err(shutdown_panic(payload.as_ref()).into());
-            }
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.native_players_leaving(lp)))
+            && result.is_ok()
+        {
+            result = Err(shutdown_panic(payload.as_ref()).into());
         }
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
         if !crashed
             && !dedicated
             && let Err(payload) =
                 catch_unwind(AssertUnwindSafe(|| self.award_leave_game_to_all(lp)))
+            && result.is_ok()
         {
-            if result.is_ok() {
-                result = Err(shutdown_panic(payload.as_ref()).into());
-            }
+            result = Err(shutdown_panic(payload.as_ref()).into());
         }
         match catch_unwind(AssertUnwindSafe(|| {
             if crashed {
@@ -278,10 +283,10 @@ impl ServerGame<'_> {
             }
         };
         self.exclude_interrupted_players(lp, crashed, |m| log::warn!("{m}"));
-        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.lan_disconnect(lp, false))) {
-            if result.is_ok() {
-                result = Err(shutdown_panic(payload.as_ref()).into());
-            }
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.lan_disconnect(lp, false)))
+            && result.is_ok()
+        {
+            result = Err(shutdown_panic(payload.as_ref()).into());
         }
 
         let save_world = self.server.world_adopted && self.server.session.0.locked();
@@ -319,19 +324,17 @@ impl ServerGame<'_> {
             && (self.server.world_adopted || self.server.levels.0.has_loaded_levels())
             && let Err(payload) =
                 catch_unwind(AssertUnwindSafe(|| self.close_loaded_levels_for_stop(lp)))
+            && result.is_ok()
         {
-            if result.is_ok() {
-                result = Err(shutdown_panic(payload.as_ref()).into());
-            }
+            result = Err(shutdown_panic(payload.as_ref()).into());
         }
 
         // Retire the session even when a save or close fails.
         if let Err(payload) =
             catch_unwind(AssertUnwindSafe(|| self.server_lifecycle_world_closed(lp)))
+            && result.is_ok()
         {
-            if result.is_ok() {
-                result = Err(shutdown_panic(payload.as_ref()).into());
-            }
+            result = Err(shutdown_panic(payload.as_ref()).into());
         }
         self.server.players.clear_faults();
         self.server.crash_save = Default::default();
@@ -344,10 +347,9 @@ impl ServerGame<'_> {
         // The players' files finish with their callbacks while the world is still locked.
         if let Err(payload) =
             catch_unwind(AssertUnwindSafe(|| self.finish_player_autosaves(lp, true)))
+            && result.is_ok()
         {
-            if result.is_ok() {
-                result = Err(shutdown_panic(payload.as_ref()).into());
-            }
+            result = Err(shutdown_panic(payload.as_ref()).into());
         }
         if let Err(error) = self.finish_close_world_server()
             && result.is_ok()

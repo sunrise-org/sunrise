@@ -1,18 +1,18 @@
-//! The menus a LAN guest has open that the game runs for them, kept outside the guest's
-//! player records (`PlayerRecord`). A guest's turn (`as_player`) lifts the whole `PlayerRecord` out of the host while it
-//! runs, so a menu owner kept there is out of reach of anything that runs inside the turn: another
-//! nested turn, a hook, an action that needs to find the menu to admit or undo. These owners stay
-//! in the host, by connection, for as long as the guest is here.
+//! A LAN guest's menu owners and open publications, kept on its `ServerPlayer` record.
 use std::collections::VecDeque;
 
-use super::{lan::LanHost, lan_crafting::GuestCrafting, native_menus::PendingMenuOpen};
-use crate::game::server_side::players::ServerPlayers;
+use super::{lan_crafting::GuestCrafting, native_menus::PendingMenuOpen};
+use crate::game::server_side::{
+    ServerPlayer,
+    players::{Players, ServerPlayers},
+    transactions_server::window_guard,
+};
 use sunrise_sim::lan::PlayerRecords as _;
 
 use sunrise_gameplay_common::game::{
     lan_menu_data::{ClickReply, GuestMerchant, GuestStation, MenuClickReply},
     native_menu_data::HeardMenu,
-    transactions::decision::MenuOwner,
+    transactions::decision::{MenuOwner, Outcome, StaleReason},
     transactions::{BodyGuard, WindowGuard},
 };
 use sunrise_sim::lan::PlayerKey;
@@ -44,12 +44,69 @@ pub struct GuestMenus {
 }
 
 /// A menu decision's target as values only: re-resolved after the listener and refused as stale on any mismatch.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) struct MenuTarget {
     player: PlayerKey,
     body: BodyGuard,
     window: WindowGuard,
+}
+
+impl MenuTarget {
+    pub(in crate::game) fn conn(&self) -> u32 {
+        self.window.conn
+    }
+
+    /// The target player's menu owners wherever its boxes are now.
+    pub(in crate::game) fn read<'a>(
+        &self,
+        game: &'a crate::game::ServerGame<'_>,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> Option<&'a GuestMenus> {
+        game.menu_player_by_key(lp, self.player)
+            .map(|player| &player.menus)
+    }
+
+    /// The listed guest's current player, body and window.
+    pub(in crate::game) fn capture(game: &crate::game::ServerGame<'_>, conn: u32) -> Option<Self> {
+        let guest = game.server.lan.as_ref()?.hub.guest(conn)?;
+        Some(Self {
+            player: guest.player,
+            body: game.record_body(guest.player)?,
+            window: window_guard(guest),
+        })
+    }
+
+    /// Refuses unless the exact player, body and window are still current.
+    pub(in crate::game) fn validate(
+        &self,
+        game: &crate::game::ServerGame<'_>,
+    ) -> Result<(), Outcome> {
+        let conn = self.window.conn;
+        let guest = game
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .filter(|guest| guest.player == self.player)
+            .ok_or(Outcome::Stale(StaleReason::Target))?;
+        if game.record_body(self.player) != Some(self.body) {
+            return Err(Outcome::Stale(StaleReason::Target));
+        }
+        if window_guard(guest) != self.window {
+            return Err(Outcome::Stale(StaleReason::MenuInstance));
+        }
+        Ok(())
+    }
+
+    /// The target's menu owners through its exact key; call only after `validate`, with no callback between.
+    pub(in crate::game) fn apply<'a>(
+        &self,
+        game: &'a mut crate::game::ServerGame<'_>,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+    ) -> Option<&'a mut GuestMenus> {
+        game.menu_player_by_key_mut(lp, self.player)
+            .map(|player| &mut player.menus)
+    }
 }
 
 struct QueuedMenuOpen {
@@ -66,11 +123,92 @@ pub(in crate::game) struct MenuPublications {
     publishing: bool,
 }
 
+impl MenuPublications {
+    /// An older open, a hold or a running publication keeps a fresh open waiting.
+    pub(in crate::game) fn pending(&self) -> bool {
+        !self.queue.is_empty() || self.holds != 0 || self.publishing
+    }
+}
+
 /// Moving or replacing the player's current menu holds publication until teardown and handoff
 /// complete. The hold identifies the same connection on release.
 pub(in crate::game) struct MenuOpenHold(u32);
 
 impl crate::game::ServerGame<'_> {
+    /// The record behind `conn`: the acting player's from the turn, else a listed or departing one from its slot.
+    fn menu_key(&self, conn: u32) -> Option<PlayerKey> {
+        let players = &self.server.players;
+        if players.actor_conn() == Some(conn) {
+            return players.actor();
+        }
+        self.server
+            .lan
+            .as_ref()
+            .and_then(|host| Players::key_of(host, conn))
+            .filter(|key| players.identity(*key).is_some())
+            .or_else(|| {
+                players
+                    .iter()
+                    .find(|(key, _)| players.identity(*key).is_some_and(|id| id.conn == conn))
+                    .map(|(key, _)| key)
+            })
+    }
+
+    pub(in crate::game) fn menu_player_by_key<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+    ) -> Option<&'a ServerPlayer> {
+        if self.server.players.actor() == Some(key) {
+            return Some(&*lp.pl);
+        }
+        self.server.players.get(key).map(|record| &*record.server)
+    }
+
+    pub(in crate::game) fn menu_player_by_key_mut<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+    ) -> Option<&'a mut ServerPlayer> {
+        if self.server.players.actor() == Some(key) {
+            return Some(&mut *lp.pl);
+        }
+        self.server
+            .players
+            .get_mut(key)
+            .map(|record| &mut *record.server)
+    }
+
+    /// `conn`'s menu owners, on its player record wherever the boxes are now.
+    pub fn guest_menus<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> Option<&'a GuestMenus> {
+        let key = self.menu_key(conn)?;
+        self.menu_player_by_key(lp, key).map(|player| &player.menus)
+    }
+
+    pub fn guest_menus_mut<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> Option<&'a mut GuestMenus> {
+        let key = self.menu_key(conn)?;
+        self.menu_player_by_key_mut(lp, key)
+            .map(|player| &mut player.menus)
+    }
+
+    fn menu_publications_mut<'a>(
+        &'a mut self,
+        lp: &'a mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> Option<&'a mut MenuPublications> {
+        let key = self.menu_key(conn)?;
+        self.menu_player_by_key_mut(lp, key)
+            .map(|player| &mut player.menu_publications)
+    }
+
     /// The addressed player's menu owns its level. Run its lifecycle there, even when
     /// a callback from another level requested it, and restore the caller's level.
     pub(in crate::game) fn in_menu_owner_level<R>(
@@ -158,8 +296,16 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// An open waits for its transaction or an older publication on the same connection.
-    pub(in crate::game) fn menu_open_waits(&self, conn: u32) -> bool {
-        !self.common.transactions.is_empty() || self.server.menu_publications.contains_key(&conn)
+    pub(in crate::game) fn menu_open_waits(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> bool {
+        !self.common.transactions.is_empty()
+            || self
+                .menu_key(conn)
+                .and_then(|key| self.menu_player_by_key(lp, key))
+                .is_some_and(|player| player.menu_publications.pending())
     }
 
     pub(in crate::game) fn defer_menu_open(
@@ -184,16 +330,18 @@ impl crate::game::ServerGame<'_> {
         identity
     }
 
-    pub(in crate::game) fn reserve_menu_publication(&mut self, conn: u32, identity: i32) {
-        self.server
-            .menu_publications
-            .entry(conn)
-            .or_default()
-            .queue
-            .push_back(QueuedMenuOpen {
+    pub(in crate::game) fn reserve_menu_publication(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        identity: i32,
+    ) {
+        if let Some(stream) = self.menu_publications_mut(lp, conn) {
+            stream.queue.push_back(QueuedMenuOpen {
                 identity,
                 open: None,
             });
+        }
     }
 
     pub(in crate::game) fn publish_menu_open(
@@ -203,7 +351,10 @@ impl crate::game::ServerGame<'_> {
         identity: i32,
         open: Box<PendingMenuOpen>,
     ) {
-        let queue = &mut self.server.menu_publications.entry(conn).or_default().queue;
+        let Some(stream) = self.menu_publications_mut(lp, conn) else {
+            return;
+        };
+        let queue = &mut stream.queue;
         if let Some(entry) = queue.iter_mut().find(|entry| entry.identity == identity) {
             entry.open = Some(open);
         } else {
@@ -215,8 +366,14 @@ impl crate::game::ServerGame<'_> {
         self.drain_menu_opens(lp, conn);
     }
 
-    pub(in crate::game) fn hold_menu_opens(&mut self, conn: u32) -> MenuOpenHold {
-        self.server.menu_publications.entry(conn).or_default().holds += 1;
+    pub(in crate::game) fn hold_menu_opens(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> MenuOpenHold {
+        if let Some(stream) = self.menu_publications_mut(lp, conn) {
+            stream.holds += 1;
+        }
         MenuOpenHold(conn)
     }
 
@@ -228,7 +385,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         hold: MenuOpenHold,
     ) -> Option<MenuOpenHold> {
-        if !self.server.menu_publications[&hold.0].queue.is_empty() {
+        if self
+            .menu_publications_mut(lp, hold.0)
+            .is_some_and(|stream| !stream.queue.is_empty())
+        {
             return Some(hold);
         }
         self.resume_menu_opens(lp, hold);
@@ -241,7 +401,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         MenuOpenHold(conn): MenuOpenHold,
     ) {
-        if let Some(stream) = self.server.menu_publications.get_mut(&conn) {
+        if let Some(stream) = self.menu_publications_mut(lp, conn) {
             stream.queue.clear();
             stream.holds -= 1;
         }
@@ -253,7 +413,9 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         MenuOpenHold(conn): MenuOpenHold,
     ) {
-        self.server.menu_publications.get_mut(&conn).unwrap().holds -= 1;
+        if let Some(stream) = self.menu_publications_mut(lp, conn) {
+            stream.holds -= 1;
+        }
         self.drain_menu_opens(lp, conn);
     }
 
@@ -262,7 +424,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
-        let Some(stream) = self.server.menu_publications.get_mut(&conn) else {
+        let Some(stream) = self.menu_publications_mut(lp, conn) else {
             return;
         };
         if stream.holds != 0 || stream.publishing {
@@ -270,31 +432,31 @@ impl crate::game::ServerGame<'_> {
         }
         stream.publishing = true;
         loop {
-            let stream = self.server.menu_publications.get_mut(&conn).unwrap();
+            let Some(stream) = self.menu_publications_mut(lp, conn) else {
+                return;
+            };
             if stream.holds != 0 {
                 break;
             }
             let Some(open) = stream.queue.front().and_then(|entry| entry.open.as_deref()) else {
                 break;
             };
-            // Ender slots are in Game during the owner's turn. Waiting for the record
-            // to come back must not let another open overtake this one.
-            if matches!(open, PendingMenuOpen::Ender(..))
-                && self.server.players.conn_in_action(conn)
-            {
+            let ender = matches!(open, PendingMenuOpen::Ender(..));
+            // Ender slots are in Game during the owner's turn: wait so no open overtakes this one.
+            if ender && self.server.players.conn_in_action(conn) {
                 break;
             }
-            let open = stream
-                .queue
-                .pop_front()
+            let Some(open) = self
+                .menu_publications_mut(lp, conn)
+                .and_then(|stream| stream.queue.pop_front())
                 .and_then(|entry| entry.open)
-                .unwrap();
+            else {
+                return;
+            };
             self.install_pending_menu_open(lp, conn, *open);
         }
-        let stream = self.server.menu_publications.get_mut(&conn).unwrap();
-        stream.publishing = false;
-        if stream.holds == 0 && stream.queue.is_empty() {
-            self.server.menu_publications.remove(&conn);
+        if let Some(stream) = self.menu_publications_mut(lp, conn) {
+            stream.publishing = false;
         }
     }
 
@@ -376,13 +538,6 @@ impl crate::game::ServerGame<'_> {
             }
             ClickReply::Close(_) | ClickReply::ClientClose(_) => unreachable!(),
         }
-    }
-}
-
-impl LanHost {
-    /// Forget `conn`'s menu owners: the guest left or was removed, so nothing can name them again.
-    pub(in crate::game) fn forget_menus(&mut self, conn: u32) -> Option<GuestMenus> {
-        self.menus.remove(&conn)
     }
 }
 

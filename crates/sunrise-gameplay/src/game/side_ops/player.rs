@@ -13,7 +13,11 @@ impl SideOps for crate::game::server_side::ServerState {
         use sunrise_sim::lan::PlayerProgress as _;
         let row = self.lan.as_ref()?.hub.guest(conn)?;
         let (player, body, progress, mode) = if self.players.actor() == Some(row.player) {
-            crate::game::server_side::players::turn_all_view(&lp.common.pl, &lp.pl)
+            crate::game::server_side::players::turn_all_view(
+                &lp.common.pl,
+                &lp.pl,
+                &self.players.header(row.player)?.attachments,
+            )
         } else {
             self.players.all_view(row.player)?
         };

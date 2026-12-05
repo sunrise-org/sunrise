@@ -44,7 +44,6 @@ impl GuestList {
         };
         let guest = &mut self.rows[index];
         if guest.released {
-            guest.attachments.retire();
             guest.residency.retire();
             return false;
         }
@@ -54,13 +53,6 @@ impl GuestList {
         }
         let uuid = crate::lan::playerdata::uuid_ints(guest.uuid);
         let source = crate::join_seq::residency::Source::Guest(guest.conn);
-        if guest.residency.identity().is_some_and(|identity| {
-            identity.id.get() != guest.entity_id as u32
-                || identity.source != source
-                || identity.details.known_uuid != Some(uuid)
-        }) {
-            guest.attachments.retire();
-        }
         guest.residency.bind(
             journal,
             crate::join_seq::residency::Owner {
@@ -79,7 +71,6 @@ impl GuestList {
     pub fn update<T>(&mut self, index: usize, update: impl FnOnce(&mut Guest) -> T) -> T {
         let before = index_fields(&self.rows[index]);
         let before_block_menu = block_mod_menu_pos(&self.rows[index]);
-        let registration = self.rows[index].attachments.registration();
         let dimension = self
             .residency
             .as_ref()
@@ -91,7 +82,6 @@ impl GuestList {
             index,
             before,
             before_block_menu,
-            registration,
             dimension,
             released,
             respawning,
@@ -124,7 +114,7 @@ impl GuestList {
         outputs: impl IntoIterator<Item = &'a mut Vec<super::Body>>,
         take_moved: bool,
         sync_attachments: bool,
-        players: &impl PlayerBodies,
+        players: &'a impl PlayerBodies,
     ) -> (
         Vec<super::entity::Viewer<'a>>,
         crate::fast_hash::FxHashMap<i32, (u128, &'a sunrise_mod_runtime::attachments::Attachments)>,
@@ -150,7 +140,7 @@ impl GuestList {
         take_moved: bool,
         sync_attachments: bool,
         (dimension, views): (&str, &'a mut [Vec<super::Body>]),
-        players: &impl PlayerBodies,
+        players: &'a impl PlayerBodies,
     ) -> (
         Vec<super::entity::Viewer<'a>>,
         crate::fast_hash::FxHashMap<i32, (u128, &'a sunrise_mod_runtime::attachments::Attachments)>,
@@ -175,8 +165,12 @@ impl GuestList {
             let attachment_sender =
                 (attachments_negotiated && is_visible && g.negotiated_attachment_sync())
                     .then(|| g.sender.clone());
-            if attachments_negotiated && g.attachments.has_index_entries() {
-                player_attachments.insert(g.entity_id, (g.uuid, &*g.attachments));
+            if attachments_negotiated
+                && let Some(map) = players
+                    .attachments(g.player)
+                    .filter(|map| map.has_index_entries())
+            {
+                player_attachments.insert(g.entity_id, (g.uuid, &**map));
             }
             let (chunks, sources, far, tracker, out, moved) = if is_visible {
                 let Some(out) = outputs.next() else {
@@ -232,15 +226,6 @@ impl GuestList {
         index: usize,
     ) -> Option<&mut std::collections::VecDeque<super::guest::InboxItem>> {
         Some(&mut self.rows.get_mut(index)?.inbox)
-    }
-
-    /// Borrow a player's canonical attachments without exposing identity fields.
-    pub fn attachments_mut(
-        &mut self,
-        conn: u32,
-    ) -> Option<&mut sunrise_mod_runtime::attachments::ResidentAttachments> {
-        let index = self.connection_index(conn)?;
-        Some(&mut self.rows[index].attachments)
     }
 
     /// Borrow only the stored menu items at this collection index.
@@ -397,19 +382,21 @@ impl GuestList {
 
     pub fn remove(&mut self, index: usize, slab: &mut impl PlayerSlab) -> Guest {
         let mut guest = self.take_for_save(index, slab);
-        guest.attachments.retire();
         guest.residency.retire();
         guest
     }
-    pub fn retain(&mut self, keep: impl FnMut(&Guest) -> bool) {
-        // Vec::retain may have removed earlier rows when the predicate unwinds.
-        // Publish the surviving order on both the success and unwind paths.
-        let before: Vec<u32> = self.rows.iter().map(|row| row.conn).collect();
-        let repair = Reindex(self);
-        repair.0.rows.retain(keep);
-        for conn in before {
-            if !repair.0.rows.iter().any(|row| row.conn == conn) {
-                repair.0.bodies.forget(conn);
+    /// Removes, in join order, every row `keep` rejects, each through `remove`'s link protocol; a panicking `keep` leaves the rows decided so far removed.
+    pub fn remove_where(
+        &mut self,
+        slab: &mut impl PlayerSlab,
+        mut keep: impl FnMut(&Guest) -> bool,
+    ) {
+        let mut index = 0;
+        while index < self.rows.len() {
+            if keep(&self.rows[index]) {
+                index += 1;
+            } else {
+                drop(self.remove(index, slab));
             }
         }
     }
@@ -437,13 +424,9 @@ impl GuestList {
             self.rows[index].residency.put_back();
         }
         self.reindex();
-        old.attachments.retire();
         old
     }
-    pub fn clear(&mut self) {
-        for guest in &mut self.rows {
-            guest.attachments.retire();
-        }
+    fn clear(&mut self) {
         self.rows.clear();
         self.bodies.clear();
         self.simulation.clear();
@@ -492,20 +475,12 @@ impl<'a> IntoIterator for &'a GuestList {
         self.rows.iter()
     }
 }
-struct Reindex<'a>(&'a mut GuestList);
-impl Drop for Reindex<'_> {
-    fn drop(&mut self) {
-        self.0.reindex();
-    }
-}
-
 // The guard stays private: callers cannot forget it to bypass publication.
 struct Edit<'a> {
     list: &'a mut GuestList,
     index: usize,
     before: (u32, u128, i32, bool),
     before_block_menu: Option<crate::block_entities::Pos>,
-    registration: Option<sunrise_mod_runtime::attachments::AttachmentRegistration>,
     dimension: Option<mod_api::DimensionKey>,
     released: bool,
     respawning: bool,
@@ -528,14 +503,6 @@ fn block_mod_menu_pos(guest: &Guest) -> Option<crate::block_entities::Pos> {
 }
 impl Drop for Edit<'_> {
     fn drop(&mut self) {
-        if let Some(old) = &self.registration
-            && !self.list.rows[self.index]
-                .attachments
-                .registration()
-                .is_some_and(|current| old.same_registration(&current))
-        {
-            old.unregister();
-        }
         let after = index_fields(&self.list.rows[self.index]);
         let after_block_menu = block_mod_menu_pos(&self.list.rows[self.index]);
         let identity_changed =
@@ -543,14 +510,6 @@ impl Drop for Edit<'_> {
         if (after.0, after.1) != (self.before.0, self.before.1)
             || (self.before.2 != 0 && after.2 != self.before.2)
         {
-            if self.registration.as_ref().is_some_and(|old| {
-                self.list.rows[self.index]
-                    .attachments
-                    .registration()
-                    .is_some_and(|current| old.same_registration(&current))
-            }) {
-                self.list.rows[self.index].attachments.retire();
-            }
             self.list.rows[self.index].residency.renew();
         }
         let dimension = self
@@ -686,188 +645,6 @@ mod tests {
             );
         }
     }
-    const VALUE: sunrise_mod_runtime::attachments::AttachmentType<i32> =
-        sunrise_mod_runtime::attachments::AttachmentType {
-            namespace: "guest_test",
-            name: "value",
-            default: || 0,
-            codec: None,
-            copy_on_death: false,
-            sync_codec: None,
-        };
-
-    #[test]
-    fn canonical_attachment_retirement_does_not_wait_for_removed_records_or_clones() {
-        use std::sync::{Arc, Mutex};
-        use sunrise_mod_runtime::attachments::{Holder, index::AttachmentIndex};
-
-        for action in ["remove", "replace", "retain", "clear", "drop", "update"] {
-            let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-            let key = ("guest_test".into(), "value".into());
-            let mut player = guest(1);
-            VALUE
-                .set(&mut player.attachments, Holder::Level, 7)
-                .unwrap();
-            player.attachments.bind_index(&index, player.uuid);
-            let mut saved = player.attachments.clone();
-            let before = index.lock().unwrap().snapshot(&key);
-            let mut list = GuestList::default();
-            list.push(player, &mut ThreadSlab);
-            drop(saved.clone());
-            assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-            let mut removed = match action {
-                "remove" => Some(list.remove(0, &mut ThreadSlab)),
-                "replace" => Some(list.replace(0, guest(2), &mut ThreadSlab)),
-                "retain" => {
-                    list.retain(|_| false);
-                    None
-                }
-                "clear" => {
-                    list.clear();
-                    None
-                }
-                "drop" => {
-                    drop(std::mem::take(&mut list));
-                    None
-                }
-                "update" => {
-                    list.update(0, |g| *g = guest(2));
-                    None
-                }
-                _ => unreachable!(),
-            };
-            if let Some(player) = &mut removed {
-                VALUE
-                    .set(&mut player.attachments, Holder::Level, 9)
-                    .unwrap();
-            }
-            assert!(index.lock().unwrap().snapshot(&key).is_empty(), "{action}");
-            assert_eq!(before[0].entry.read(&VALUE), Ok(&7));
-            assert_eq!(VALUE.get_existing(&mut saved, Holder::Level), Ok(Some(7)));
-        }
-    }
-
-    #[test]
-    fn identity_edits_retire_only_the_retained_old_attachment_registration() {
-        use std::sync::{Arc, Mutex};
-        use sunrise_mod_runtime::attachments::{Holder, index::AttachmentIndex};
-        for field in ["connection", "uuid", "entity"] {
-            for replace_registration in [false, true] {
-                let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-                let key = ("guest_test".into(), "value".into());
-                let mut player = guest(1);
-                VALUE
-                    .set(&mut player.attachments, Holder::Level, 7)
-                    .unwrap();
-                let old = player.attachments.bind_index(&index, player.uuid);
-                let mut table =
-                    crate::join_seq::residency::table::EntityTable::new(Default::default());
-                let mut list = GuestList::default();
-                list.bind_residency(&table.producer(), |_| mod_api::DimensionKey::OVERWORLD);
-                list.push(player, &mut ThreadSlab);
-                list.update(0, |g| {
-                    match field {
-                        "connection" => g.conn = 9,
-                        "uuid" => g.uuid = 909,
-                        _ => g.entity_id = 19,
-                    }
-                    if replace_registration {
-                        g.attachments = Default::default();
-                        VALUE.set(&mut g.attachments, Holder::Level, 9).unwrap();
-                        g.attachments.bind_index(&index, g.uuid);
-                    }
-                });
-                let entries = index.lock().unwrap().snapshot(&key);
-                assert!(
-                    !old.unregister(),
-                    "old binding already retired: {field}, replacement={replace_registration}"
-                );
-                if replace_registration {
-                    assert_eq!(entries.len(), 1);
-                    assert_eq!(entries[0].entry.read(&VALUE), Ok(&9));
-                } else {
-                    assert!(entries.is_empty(), "{field}");
-                }
-                assert!(
-                    table
-                        .server_admitted_identity(list[0].entity_id as u32, |at| resident(
-                            &list, at
-                        ))
-                        .is_some()
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn displaced_updates_retire_retained_owners() {
-        use std::sync::{Arc, Mutex};
-        use sunrise_mod_runtime::attachments::{Holder, index::AttachmentIndex};
-
-        for action in ["replace", "swap", "capture", "connection", "unwind"] {
-            let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-            let key = ("guest_test".into(), "value".into());
-            let mut player = guest(1);
-            VALUE
-                .set(&mut player.attachments, Holder::Level, 7)
-                .unwrap();
-            player.attachments.bind_index(&index, player.uuid);
-            let mut list = GuestList::default();
-            list.push(player, &mut ThreadSlab);
-            let mut retained = guest(2);
-            match action {
-                "replace" => retained = list.update(0, |g| std::mem::replace(g, guest(2))),
-                "swap" => list.update(0, |g| std::mem::swap(g, &mut retained)),
-                "capture" => list.update_all(|g| retained = std::mem::replace(g, guest(2))),
-                "connection" => {
-                    retained = list
-                        .update_connection(1, |g| std::mem::replace(g, guest(2)))
-                        .unwrap()
-                }
-                "unwind" => {
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        list.update(0, |g| {
-                            std::mem::swap(g, &mut retained);
-                            panic!("fixture")
-                        })
-                    }));
-                }
-                _ => unreachable!(),
-            }
-            assert!(index.lock().unwrap().snapshot(&key).is_empty(), "{action}");
-            VALUE
-                .set(&mut retained.attachments, Holder::Level, 9)
-                .unwrap();
-            assert!(index.lock().unwrap().snapshot(&key).is_empty(), "{action}");
-        }
-    }
-
-    #[test]
-    fn a_save_take_moves_canonical_binding_and_destruction_retires_it() {
-        use std::sync::{Arc, Mutex};
-        use sunrise_mod_runtime::attachments::{Holder, index::AttachmentIndex};
-
-        let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-        let key = ("guest_test".into(), "value".into());
-        let mut player = guest(1);
-        VALUE
-            .set(&mut player.attachments, Holder::Level, 7)
-            .unwrap();
-        let binding = player.attachments.bind_index(&index, player.uuid);
-        let mut list = GuestList::default();
-        list.push(player, &mut ThreadSlab);
-        let player = list.take_for_save(0, &mut ThreadSlab);
-        assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
-        list.insert(0, player, &mut ThreadSlab);
-        assert!(binding.unregister(), "the move did not replace the binding");
-        list.attachments_mut(1).unwrap().bind_index(&index, 101);
-        let mut borrowed = std::mem::take(&mut **list.attachments_mut(1).unwrap());
-        let player = list.take_for_save(0, &mut ThreadSlab);
-        drop(player);
-        VALUE.set(&mut borrowed, Holder::Level, 9).unwrap();
-        assert!(index.lock().unwrap().snapshot(&key).is_empty());
-    }
-
     #[test]
     fn connectionless_actors_do_not_expand_the_material_body_index() {
         let mut list = GuestList::default();
@@ -904,13 +681,13 @@ mod tests {
     }
 
     #[test]
-    fn a_panicking_retain_preserves_surviving_lookup_indexes() {
+    fn a_panicking_remove_where_preserves_surviving_lookup_indexes() {
         let mut list = GuestList::default();
         list.extend([guest(1), guest(2), guest(3)], &mut ThreadSlab);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            list.retain(|row| match row.conn {
+            list.remove_where(&mut ThreadSlab, |row| match row.conn {
                 1 => false,
-                2 => panic!("retain predicate failed"),
+                2 => panic!("remove_where predicate failed"),
                 _ => true,
             });
         }));
@@ -949,7 +726,7 @@ mod tests {
             guest.last_action_tick = 42;
         });
         check(&list);
-        list.retain(|g| g.conn != 2);
+        list.remove_where(&mut ThreadSlab, |g| g.conn != 2);
         check(&list);
         assert_eq!(list.connection_index(2), None);
         assert_eq!(list.identity_index(102, 12), None);

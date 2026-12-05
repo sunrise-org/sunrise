@@ -80,7 +80,11 @@ impl<'a, 'g, S: crate::game::SideGame<'g>> ActionTarget<GameHost<'a, 'g, S>>
     fn id(&self) -> MenuId {
         self.id
     }
-    fn capture(&self, host: &GameHost<'a, 'g, S>) -> std::result::Result<PickupReads, Outcome> {
+    fn capture(
+        &self,
+        _lp: &crate::game::Turn<S::TurnSide>,
+        host: &GameHost<'a, 'g, S>,
+    ) -> std::result::Result<PickupReads, Outcome> {
         Ok(PickupReads {
             writes: host.game.transactions.writes(),
         })

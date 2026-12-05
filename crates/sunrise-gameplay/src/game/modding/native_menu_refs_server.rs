@@ -94,7 +94,7 @@ impl crate::game::ServerGame<'_> {
             (open.window == menu.fields().window).then_some(guest)
         } else {
             let play = self.server.players.by_conn(host, guest.conn);
-            let menus = host.menus.get(&guest.conn);
+            let menus = play.map(|p| &p.server.menus);
             // A table's or station's click lifts its menu out while mods decide it: the
             // player still has that menu open, not the inventory menu, so it still refuses.
             if menu.fields().window != 0
@@ -354,11 +354,13 @@ impl crate::game::ServerGame<'_> {
                 slot: n,
             },
             SlotBacking::Ender(n) => MenuSlotBacking::Ender(n),
-            SlotBacking::Native(n) => match self.native_menu_place(guest.conn, open.window, n) {
-                Some(place) => MenuSlotBacking::Place(place),
-                None if open.owned_slots().is_some() => MenuSlotBacking::Owned(n),
-                None => MenuSlotBacking::Native(n),
-            },
+            SlotBacking::Native(n) => {
+                match self.native_menu_place(lp, guest.conn, open.window, n) {
+                    Some(place) => MenuSlotBacking::Place(place),
+                    None if open.owned_slots().is_some() => MenuSlotBacking::Owned(n),
+                    None => MenuSlotBacking::Native(n),
+                }
+            }
         })
     }
 
@@ -405,7 +407,7 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        if !self.backed_menu_slot_enabled(&guest, slot) {
+        if !self.backed_menu_slot_enabled(lp, &guest, slot) {
             return Some(0);
         }
         if matches!(backing, MenuSlotBacking::Place(_)) {
@@ -432,7 +434,7 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        if !self.backed_menu_slot_enabled(&guest, slot) {
+        if !self.backed_menu_slot_enabled(lp, &guest, slot) {
             return Some(false);
         }
         if matches!(backing, MenuSlotBacking::Place(_)) {
@@ -462,7 +464,7 @@ impl crate::game::ServerGame<'_> {
             if !self.held_places_bound(lp, conn, menu.fields().player) {
                 return Ok(None);
             }
-            if !self.backed_menu_slot_enabled(&guest, slot) {
+            if !self.backed_menu_slot_enabled(lp, &guest, slot) {
                 return Ok(Some(0));
             }
             let Some((handler, index)) = menu_slot_place_handler(
@@ -527,7 +529,7 @@ impl crate::game::ServerGame<'_> {
             if !self.held_places_bound(lp, conn, menu.fields().player) {
                 return Ok(None);
             }
-            if !self.backed_menu_slot_enabled(&guest, slot) {
+            if !self.backed_menu_slot_enabled(lp, &guest, slot) {
                 return Ok(Some(false));
             }
             let Some((handler, index)) = menu_slot_place_handler(
@@ -586,7 +588,7 @@ impl crate::game::ServerGame<'_> {
         resource: &ItemResource,
         amount: u32,
     ) -> Option<(bool, bool, u32)> {
-        let (_, _, locked) = self.menu_places_of(conn)?;
+        let (_, _, locked) = self.menu_places_of(lp, conn)?;
         let size = self
             .server
             .lan

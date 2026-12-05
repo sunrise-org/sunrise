@@ -214,12 +214,16 @@ pub(crate) mod tests {
                 ));
                 std::fs::create_dir_all(&world).unwrap();
                 let saved = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                let saved_record = game.server.players.get(saved.player).unwrap();
+                let (saved_record, saved_attachments) = game
+                    .server
+                    .players
+                    .record_and_attachments(saved.player)
+                    .unwrap();
                 playerdata::save(
                     saved,
                     saved_record.view(),
                     saved_record.body_view(),
-                    saved_record.progress_view(),
+                    saved_record.progress_view(saved_attachments),
                     saved_record.mode_view(),
                     &world,
                     &Default::default(),
@@ -230,8 +234,10 @@ pub(crate) mod tests {
                 let mut fresh_record =
                     sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
                 assert_eq!(fresh_record.server.data.last_death, None);
+                let mut fresh_attachments =
+                    sunrise_mod_runtime::attachments::ResidentAttachments::default();
                 let (fresh_parts, mut fresh_body, mut fresh_progress, fresh_mode) =
-                    fresh_record.all();
+                    fresh_record.all(&mut fresh_attachments);
                 assert!(playerdata::load(
                     &mut fresh,
                     fresh_parts,

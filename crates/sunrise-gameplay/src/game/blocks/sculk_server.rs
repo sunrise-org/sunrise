@@ -55,7 +55,6 @@ impl Drop for GameEventFaultGuard {
 }
 
 /// The player behind an event, resolved once at capture from the installed actor.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(in crate::game) struct PlayerSource {
     pub lock: crate::game::server_side::respawn_scope::ActorLock,
@@ -73,7 +72,6 @@ pub(in crate::game) struct SourceFacts {
 }
 
 /// A standing entry; the player arm carries its captured source, never a bare `Who::Player`.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub(in crate::game) enum Standing {
     Mob {
@@ -84,7 +82,6 @@ pub(in crate::game) enum Standing {
     Player(PlayerSource),
 }
 
-#[allow(dead_code)]
 impl crate::game::ServerGame<'_> {
     /// The installed actor as an event source; `None` on the client role or with no body installed.
     pub(in crate::game) fn capture_player_source(
@@ -96,10 +93,7 @@ impl crate::game::ServerGame<'_> {
         }
         let body = lp.common.pl.player.as_ref()?;
         let (key, guard) = self.acting_record(lp);
-        let uuid = match self.server.players.actor_uuid() {
-            Some(uuid) => sunrise_sim::lan::playerdata::uuid_ints(uuid),
-            None => self.common.level.player_uuid?,
-        };
+        let uuid = self.acting_source_uuid()?;
         Some(PlayerSource {
             lock: crate::game::server_side::respawn_scope::ActorLock { key, body: guard },
             facts: SourceFacts {
@@ -110,6 +104,46 @@ impl crate::game::ServerGame<'_> {
             },
         })
     }
+
+    /// The installed actor's saved UUID: the acting guest's, else the console's.
+    fn acting_source_uuid(&self) -> Option<[i32; 4]> {
+        match self.server.players.actor_uuid() {
+            Some(uuid) => Some(sunrise_sim::lan::playerdata::uuid_ints(uuid)),
+            None => self.common.level.player_uuid,
+        }
+    }
+
+    /// `key`'s source facts re-read from its record's body now, wherever the record is.
+    fn source_facts(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: sunrise_sim::lan::PlayerKey,
+    ) -> Option<SourceFacts> {
+        let view = self.view_player(lp, key).ok()?;
+        let body = view.body();
+        let motion = body.body.motion()?;
+        let uuid = match key {
+            sunrise_sim::lan::PlayerKey::CONSOLE => self.common.level.player_uuid?,
+            key => sunrise_sim::lan::playerdata::uuid_ints(self.server.players.identity(key)?.uuid),
+        };
+        Some(SourceFacts {
+            entity_id: motion.entity_id,
+            uuid,
+            at: [motion.position.x, motion.position.y, motion.position.z],
+            dead: body.death.dead,
+        })
+    }
+}
+
+/// `ctx` with the saved UUIDs its `Who::Player` source and owner name, taken from `source`.
+fn with_player_uuids(mut ctx: Context, source: &PlayerSource) -> Context {
+    if ctx.source.and_then(EventSource::actor) == Some(Who::Player) {
+        ctx.source_uuid = Some(source.facts.uuid);
+    }
+    if ctx.owner == Some(Who::Player) {
+        ctx.owner_uuid = Some(source.facts.uuid);
+    }
+    ctx
 }
 
 /// The sculk block kinds by state id, built once.
@@ -153,7 +187,7 @@ pub struct SculkState {
     pub(in crate::game) present_scratch: FxHashSet<u32>,
     pub(in crate::game) ore_items_scratch: Vec<[f64; 3]>,
     pub(in crate::game) mob_snapshot_scratch: Vec<MobSculkSnapshot>,
-    pub(in crate::game) standing_scratch: Vec<(Who, [f64; 3])>,
+    pub(in crate::game) standing_scratch: Vec<Standing>,
     /// Who causes the block changes being processed (the player's actions).
     pub actor: Option<Who>,
     pub(in crate::game) ticks: u32,
@@ -467,7 +501,7 @@ impl crate::game::ServerGame<'_> {
             source: Some(Who::Player.into()),
             owner: None,
             affected_state: state,
-            source_uuid: None,
+            source_uuid: self.acting_source_uuid(),
             owner_uuid: None,
             dampening_state: self.state_dampens(state),
             spectator: self.common.spectator(&lp.common),
@@ -488,7 +522,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.post_recorded_game_event(lp, event, pos, ctx, None);
     }
-    /// A game event queued earlier posts with the hook cause it had when queued, never the acting player's; `player` identifies the live `Player` source.
+    /// A game event queued earlier posts with the hook cause it had when queued; its `Player` source is re-resolved by record and posts only while that record's body is live, alive and in this level.
     pub(in crate::game) fn post_deferred_game_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -500,49 +534,49 @@ impl crate::game::ServerGame<'_> {
             sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer,
         >,
     ) {
+        use crate::game::server_side::player_resolve::PlayerHome;
+        use crate::game::server_side::players::Home;
         use sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer;
+        use sunrise_gameplay_common::game::transactions::LevelKey;
         let Some(player) = player else {
             self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
             return;
         };
-        let posted = match player {
-            DeferredGameEventPlayer::Local => {
-                if self.server.players.actor_conn().is_none()
-                    && self.native_live_acting_body(lp).is_some()
-                {
-                    self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
-                    true
-                } else {
-                    false
-                }
+        let key = match player {
+            DeferredGameEventPlayer::Local => sunrise_sim::lan::PlayerKey::CONSOLE,
+            DeferredGameEventPlayer::Guest(key) => key,
+        };
+        let here = LevelKey::of(&lp.common.lv);
+        let source = self.resolve_player(lp, key).ok().and_then(|target| {
+            let body = target.live.filter(|body| body.level == here)?;
+            let facts = self.source_facts(lp, key).filter(|facts| !facts.dead)?;
+            let lock = crate::game::server_side::respawn_scope::ActorLock {
+                key,
+                body: body.guard,
+            };
+            Some((target.home, PlayerSource { lock, facts }))
+        });
+        let posted = match source {
+            Some((_, source)) if self.server.players.home(key) == Home::Turn => {
+                let ctx = with_player_uuids(ctx, &source);
+                self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
+                true
             }
-            DeferredGameEventPlayer::Guest(key) => {
-                let dim = lp.common.lv.dim().id();
-                let resident = self.server.lan.as_ref().and_then(|host| {
-                    let g = host
-                        .hub
-                        .guests
-                        .iter()
-                        .find(|g| g.player == key && g.placed && g.dimension == dim)?;
-                    if self.server.players.actor_conn() == Some(g.conn) {
-                        self.native_live_acting_body(lp).map(|_| (g.conn, true))
-                    } else {
-                        (!self.parked_guest_read(g).body.death.dead).then_some((g.conn, false))
-                    }
-                });
-                match resident {
-                    Some((_, true)) => {
-                        self.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
-                        true
-                    }
-                    Some((conn, false)) => self
-                        .as_player(lp, conn, |game, lp| {
-                            game.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
-                        })
-                        .is_some(),
-                    None => false,
-                }
+            Some((PlayerHome::Parked, source)) => {
+                let ctx = with_player_uuids(ctx, &source);
+                let conn = self
+                    .server
+                    .players
+                    .identity(key)
+                    .map(|identity| identity.conn);
+                conn.and_then(|conn| {
+                    self.as_player(lp, conn, |game, lp| {
+                        game.post_recorded_game_event(lp, event, pos, ctx, Some(cause));
+                    })
+                })
+                .is_some()
             }
+            _ => false,
         };
         if !posted {
             let ctx = Context {
@@ -1655,28 +1689,36 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         mut ctx: Context,
     ) -> Context {
+        let names_player = (ctx.source_uuid.is_none()
+            && ctx.source.and_then(EventSource::actor) == Some(Who::Player))
+            || (ctx.owner_uuid.is_none() && ctx.owner == Some(Who::Player));
+        let player = names_player
+            .then(|| self.capture_player_source(lp))
+            .flatten();
         if ctx.source_uuid.is_none() {
             ctx.source_uuid = match ctx.source {
                 Some(EventSource::Entity(id)) => lp.common.lv.persist.uuid_of(id),
-                source => self.vibration_uuid(lp, source.and_then(EventSource::actor)),
+                source => {
+                    self.vibration_uuid(lp, source.and_then(EventSource::actor), player.as_ref())
+                }
             };
         }
         if ctx.owner_uuid.is_none() {
-            ctx.owner_uuid = self.vibration_uuid(lp, ctx.owner);
+            ctx.owner_uuid = self.vibration_uuid(lp, ctx.owner, player.as_ref());
         }
         ctx
     }
-    /// The saved UUID of a vibration's mob through the save layer's
-    /// `save_who_uuid`. `Who::Player` stays `None`: on a server it can be the
-    /// acting guest as well as the host, so it names no single entity here.
+    /// The saved UUID of a vibration's source: a mob's through the save layer's `save_who_uuid`, the player's from its captured source.
     pub(in crate::game::server_side) fn vibration_uuid(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         who: Option<Who>,
+        player: Option<&PlayerSource>,
     ) -> Option<[i32; 4]> {
         match who {
             Some(who @ Who::Mob(_)) => self.save_who_uuid(lp, who),
-            _ => None,
+            Some(Who::Player) => player.map(|player| player.facts.uuid),
+            None => None,
         }
     }
     /// The mob at `index` hears a game event, if it is a warden or an allay.
@@ -2204,7 +2246,11 @@ impl crate::game::ServerGame<'_> {
                         continue;
                     }
                 }
-                standing.push((Who::Mob(m.core.id), at));
+                standing.push(Standing::Mob {
+                    id: m.core.id,
+                    join: m.core.join,
+                    at,
+                });
             }
         }
         if !standing.is_empty() {
@@ -2231,17 +2277,23 @@ impl crate::game::ServerGame<'_> {
                 (at[1] - 0.2).floor() as i32,
                 at[2].floor() as i32,
             );
-            if lp.lv.sculk.index.contains(&key) {
-                self.sculk_stand_on(lp, &[(Who::Player, at)]);
+            if lp.lv.sculk.index.contains(&key)
+                && let Some(source) = self.capture_player_source(lp)
+            {
+                self.sculk_stand_on(lp, &[Standing::Player(source)]);
             }
         }
     }
     pub(in crate::game::server_side) fn sculk_stand_on(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        standing: &[(Who, [f64; 3])],
+        standing: &[Standing],
     ) {
-        for &(who, at) in standing {
+        for entry in standing {
+            let (who, at) = match *entry {
+                Standing::Mob { id, at, .. } => (Who::Mob(id), at),
+                Standing::Player(source) => (Who::Player, source.facts.at),
+            };
             // getOnPosLegacy: 0.2 below the feet.
             let key = (
                 at[0].floor() as i32,
@@ -2252,8 +2304,8 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let state = lp.common.lv.world.block(key.0, key.1, key.2);
-            let is_warden = matches!(who, Who::Mob(id)
-                if lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id && m.species() == Species::Warden));
+            let is_warden = matches!(*entry, Standing::Mob { id, join, .. }
+                if lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id && m.core.join == join && m.species() == Species::Warden));
             match self.kind_of_state(state.0) {
                 KIND_SENSOR | KIND_CALIBRATED => {
                     if is_warden
@@ -2276,7 +2328,10 @@ impl crate::game::ServerGame<'_> {
                     let d = [at[0] - dest[0], at[1] - dest[1], at[2] - dest[2]];
                     let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
                     let time = self.common.level_data.game_time;
-                    let source_uuid = self.vibration_uuid(lp, Some(who));
+                    let source_uuid = match entry {
+                        Standing::Mob { .. } => self.vibration_uuid(lp, Some(who), None),
+                        Standing::Player(source) => Some(source.facts.uuid),
+                    };
                     if let Some(e) = self.sculk_entity(lp, key) {
                         e.vibration.schedule(
                             Info {

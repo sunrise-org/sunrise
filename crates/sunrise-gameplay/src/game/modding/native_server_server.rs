@@ -35,7 +35,7 @@ use sunrise_gameplay_common::game::{GameGameExt1 as _, GameGameExt3 as _};
 use sunrise_items::items::ItemStack;
 use sunrise_level::world::World;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::lan::{ActorIdentity, GuestRead, PlayerPartsRef};
+use sunrise_sim::lan::{ActorIdentity, GuestRead, PlayerKey, PlayerPartsRef};
 use sunrise_sim::{
     lan::{
         abilities::PlayerAbilities, data::component_nbt, guest::Guest, scoreboard::SidebarContents,
@@ -101,7 +101,6 @@ impl crate::game::ServerGame<'_> {
             Ok(()) | Err(Retire::Gone) => {}
             Err(Retire::Busy) => debug_assert!(false, "a fake's action is open at its cleanup"),
         }
-        host.forget_menus(guest.conn);
         host.mob_players.retain(|_, conn| *conn != guest.conn);
     }
     pub(in crate::game) fn fake_action_actor(
@@ -364,6 +363,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 Some(PlayerTurn::Acting)
             }
+            PlayerRead::Guest(guest) if self.server.players.conn_suspended(guest.conn) => None,
             PlayerRead::Guest(guest) if !require_living || !guest.body.death.dead => {
                 Some(PlayerTurn::Parked(guest.conn))
             }
@@ -555,8 +555,9 @@ impl crate::game::ServerGame<'_> {
         if self.server.players.actor_uuid() != Some(uuid) {
             if let Some(guest) = self.native_player_holder(lp, uuid) {
                 let read = self.parked_guest_read(guest);
-                return (!read.body.death.dead && !self.server.players.conn_in_action(guest.conn))
-                    .then_some(PlayerRead::Guest(read));
+                return (!read.body.death.dead
+                    && self.server.players.actor_conn() != Some(guest.conn))
+                .then_some(PlayerRead::Guest(read));
             }
             if self.server.players.actor_uuid().is_some()
                 || self
@@ -896,15 +897,14 @@ impl crate::game::ServerGame<'_> {
                 .get_mut(player)
                 .expect("a validated fake keeps its record"),
         );
-        let slot = self
+        let (slot, attachments) = self
             .server
             .players
-            .get_mut(player)
+            .record_and_attachments_mut(player)
             .expect("a validated fake keeps its record");
         swap_kept(&mut play, slot);
-        let (parts, body, progress, mode) = slot.all();
+        let (parts, body, progress, mode) = slot.all(attachments);
         state.swap(parts, body, progress, mode);
-        let menus = host.menus.insert(conn, Default::default());
         // This body is created with the setup's equipment and never reaches a body tick.
         // Install its modifiers before the first action or calculation of attack charge.
         let acted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -920,17 +920,12 @@ impl crate::game::ServerGame<'_> {
                 Err(ActionRefused::Busy)
             }
         }));
-        let host = self
-            .server
-            .lan
-            .as_mut()
-            .expect("guest turns retain the host");
-        let slot = self
+        let (slot, attachments) = self
             .server
             .players
-            .get_mut(player)
+            .record_and_attachments_mut(player)
             .expect("a validated fake keeps its record");
-        let (parts, body, progress, mode) = slot.all();
+        let (parts, body, progress, mode) = slot.all(attachments);
         let held = parts
             .items
             .inventory
@@ -948,10 +943,6 @@ impl crate::game::ServerGame<'_> {
             .collect();
         let position = body.body.view().position();
         state.swap(parts, body, progress, mode);
-        host.menus.remove(&conn);
-        if let Some(menus) = menus {
-            host.menus.insert(conn, menus);
-        }
         let record = self
             .server
             .players
@@ -1081,6 +1072,29 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         if slot >= 9 {
             return false;
+        }
+        if let Some((key, record)) = self.suspended_record_mut(lp, player) {
+            let ends_use = record
+                .common
+                .using
+                .is_some_and(|(held, _)| held != crate::game::shield::OFFHAND_SLOT);
+            if ends_use && *record.parts().selected != slot {
+                return false;
+            }
+            *record.parts().selected = slot;
+            let conn = self
+                .server
+                .players
+                .identity(key)
+                .map(|identity| identity.conn)
+                .filter(|_| key != PlayerKey::CONSOLE);
+            if let (Some(conn), Some(host)) = (conn, self.server.lan.as_ref()) {
+                host.hub.send_to(
+                    conn,
+                    &C::SetHeldSlot(play::SetHeldSlot { slot: slot as i32 }),
+                );
+            }
+            return true;
         }
         // The guest turn stores the selected slot back but sends nothing. Tell the same
         // connection after the turn, whether the player was parked or already acting.
@@ -2468,7 +2482,7 @@ impl crate::game::ServerGame<'_> {
                     .filter(|player| player.entity.is_some())?;
                 let guest = self
                     .command_guest(pending.conn)
-                    .filter(|_| !players.conn_in_action(pending.conn))?;
+                    .filter(|_| players.actor_conn() != Some(pending.conn))?;
                 Some(Resolved::Guest(guest, None))
             }
             Who::Lookup { uuid, owner } => {
@@ -2483,7 +2497,7 @@ impl crate::game::ServerGame<'_> {
                         host.hub.guests.simulation_iter().find(|guest| {
                             host.hub.online(guest)
                                 && guest.uuid == uuid
-                                && !players.conn_in_action(guest.conn)
+                                && players.actor_conn() != Some(guest.conn)
                         })
                     }),
                 };
@@ -2521,7 +2535,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 let guests = &self.server.lan.as_ref()?.hub.guests;
                 let guest = guests.get(guests.identity_index(uuid, entity)?)?;
-                if !guest.placed || !guest.is_fake() || players.conn_in_action(guest.conn) {
+                if !guest.placed || !guest.is_fake() || players.actor_conn() == Some(guest.conn) {
                     return None;
                 }
                 Some(Resolved::Guest(guest, None))
@@ -2577,6 +2591,71 @@ impl crate::game::ServerGame<'_> {
             .map(|body| body.entity_id as u32);
         let found = self.resolve_who(Who::Handle { player, owner })?;
         Some(self.resolved_read(lp, found))
+    }
+
+    /// The record `player` names in any home: acting, parked, suspended, or the console at rest or bodyless.
+    pub(in crate::game) fn player_handle_key(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<PlayerKey> {
+        let owner = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .map(|body| body.entity_id as u32);
+        match self.resolve_who(Who::Handle { player, owner }) {
+            Some(Resolved::Acting { .. }) => {
+                Some(self.server.players.actor().unwrap_or(PlayerKey::CONSOLE))
+            }
+            Some(Resolved::Guest(guest, _)) => Some(guest.player),
+            Some(Resolved::Owner { .. }) => Some(PlayerKey::CONSOLE),
+            None => self.console_at_rest_key(player),
+        }
+    }
+
+    /// The console's key when its record rests or is suspended, with a body or without one.
+    fn console_at_rest_key(&self, player: PlayerRef) -> Option<PlayerKey> {
+        let fields = player.fields();
+        (self.common.native_lifecycle.epoch()? == fields.entity.epoch()).then_some(())?;
+        let record = self.server.players.console()?;
+        let owner = self
+            .common
+            .level
+            .player_uuid
+            .map(sunrise_sim::lan::playerdata::ints_uuid);
+        (self.server.serving.is_some()
+            && owner == Some(fields.uuid)
+            && record
+                .common
+                .player
+                .as_ref()
+                .is_none_or(|body| body.entity_id as u32 == fields.entity.id()))
+        .then_some(PlayerKey::CONSOLE)
+    }
+
+    /// Whether `player` is suspended beneath an open action, so an action on it is `Nested`.
+    pub(in crate::game) fn player_suspended(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> bool {
+        self.player_handle_key(lp, player)
+            .is_some_and(|key| self.server.players.is_suspended(key))
+    }
+
+    /// `player`'s key and record when it is suspended, for a write with no turn; none in every other home.
+    pub(in crate::game) fn suspended_record_mut(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<(PlayerKey, &mut PlayerRecord)> {
+        let key = self.player_handle_key(lp, player)?;
+        if !self.server.players.is_suspended(key) {
+            return None;
+        }
+        Some((key, self.server.players.get_mut(key)?))
     }
 
     pub(in crate::game) fn player_lookup<'a>(
@@ -2650,13 +2729,7 @@ pub(in crate::game) mod fake_action_tests {
     #[test]
     fn a_scoped_fake_acts_with_its_own_presence_and_gets_it_back() {
         use crate::game::server_side::PlayerRecord;
-        let boxes = [[0.0, 64.0, 0.0, 1.0, 66.0, 1.0]];
         let mut fake = PlayerRecord::for_guest();
-        fake.server
-            .presence
-            .collision_exclusions
-            .set(&boxes)
-            .unwrap();
         fake.server.presence.vehicle_order = 7;
         fake.server.death.dead = true;
         fake.server.known_movement = sunrise_core::geometry::Vec3::new(1.0, 2.0, 3.0);
@@ -2668,7 +2741,6 @@ pub(in crate::game) mod fake_action_tests {
         assert_eq!(fake.common.experience.level, 3);
         assert_eq!(fake.server.data.xp_seed, 5);
         assert_eq!(play.common.experience.level, 0);
-        assert_eq!(fake.server.presence.collision_exclusions.boxes().len(), 1);
         assert_eq!(fake.server.presence.vehicle_order, 7);
         assert!(fake.server.death.dead);
         assert_eq!(
@@ -2678,7 +2750,6 @@ pub(in crate::game) mod fake_action_tests {
         assert_eq!(fake.common.riding, Some(9));
         assert!(!play.server.death.dead);
         super::swap_kept(&mut play, &mut fake);
-        assert_eq!(play.server.presence.collision_exclusions.boxes().len(), 1);
         assert_eq!(play.common.riding, Some(9));
         assert!(!fake.server.death.dead);
     }

@@ -1321,14 +1321,17 @@ pub mod tests {
         moved
     }
 
-    /// The guests' inventories, by connection.
-    pub fn inventories(game: &crate::game::ServerGame<'_>) -> Vec<Vec<Option<ItemStack>>> {
+    /// The guests' inventories in list order, read through each record's view wherever it is.
+    pub fn inventories(
+        game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<Vec<Option<ItemStack>>> {
         let guests = &game.server.lan.as_ref().unwrap().hub.guests;
         guests
             .iter()
             .map(|g| {
-                let record = game.server.players.get(g.player).unwrap();
-                record.common.inventory.clone()
+                let view = game.view_player(lp, g.player).unwrap();
+                view.items().items.inventory.to_vec()
             })
             .collect()
     }

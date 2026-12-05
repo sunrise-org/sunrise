@@ -1386,16 +1386,7 @@ pub(crate) mod fake_action_tests {
                 ));
                 menu.carried = Some(ItemStack::new("minecraft:stick", 3));
                 let owner = (&*menu) as *const sunrise_sim::menu::Menu;
-                *game
-                    .server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .menus
-                    .entry(conn)
-                    .or_default()
-                    .crafting
-                    .inventory = Some(menu);
+                *game.guest_menus_mut(lp, conn).unwrap().crafting.inventory = Some(menu);
                 place(game, lp, [1, 64, 0], "minecraft:chest");
                 let setup = mod_api::PlayerActionSetup::new(
                     Some(sunrise_gameplay_common::game::api_values::test_snapshot(
@@ -1413,7 +1404,9 @@ pub(crate) mod fake_action_tests {
                     result.outcome,
                     ActionOutcome::EffectBlocked(FakeEffect::Menu)
                 );
-                let restored = game.server.lan.as_ref().unwrap().menus[&conn]
+                let restored = game
+                    .guest_menus(lp, conn)
+                    .unwrap()
                     .crafting
                     .inventory
                     .as_ref()

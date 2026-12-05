@@ -6,12 +6,13 @@
 //! (`minecraft:ender_pearl`, a mod's `mymod:wands`...);
 //! `item_cooldown_group` gives a stack's. Reads return None for a stale
 //! handle or a player who isn't online here; inside another player's turn
-//! they still read a resting guest. Item cooldown writes reach the current player
-//! record even at zero health, but not one suspended by a nested turn.
+//! they still read a resting or suspended guest. Item cooldown writes reach the current
+//! player record even at zero health, and a suspended one directly.
 use crate::game::ServerGame;
 use mod_api::{ItemCooldown, PlayerRef};
 use std::sync::Arc;
 use sunrise_items::cooldowns::Cooldowns;
+use sunrise_sim::lan::PlayerKey;
 
 impl ServerGame<'_> {
     /// The cooldowns of `player`, where they are kept now: a guest's own
@@ -29,7 +30,7 @@ impl ServerGame<'_> {
             sunrise_gameplay_common::game::native_server::PlayerRead::Guest(g) => Some(
                 self.server
                     .players
-                    .by_conn(self.server.lan.as_ref()?, g.conn)
+                    .get(g.row.player)
                     .map_or(&EMPTY, |p| &p.common.cooldowns),
             ),
         }
@@ -84,6 +85,13 @@ impl ServerGame<'_> {
         ticks: i32,
     ) -> bool {
         let group: Arc<str> = group.into();
+        if let Some((key, record)) = self.suspended_record_mut(lp, player) {
+            record.common.cooldowns.add(Arc::clone(&group), ticks);
+            if key != PlayerKey::CONSOLE {
+                record.server.out.cooldowns.push((group, ticks));
+            }
+            return true;
+        }
         self.native_as_resident_player(lp, player, |game, lp| game.add_cooldown(lp, group, ticks))
     }
     /// `ItemCooldowns.removeCooldown(group)`: ends the group's cooldown now,
@@ -95,6 +103,13 @@ impl ServerGame<'_> {
         group: &str,
     ) -> bool {
         let group: Arc<str> = group.into();
+        if let Some((key, record)) = self.suspended_record_mut(lp, player) {
+            record.common.cooldowns.remove(&group);
+            if key != PlayerKey::CONSOLE {
+                record.server.out.cooldowns.push((group, 0));
+            }
+            return true;
+        }
         self.native_as_resident_player(lp, player, |game, lp| {
             lp.common.pl.cooldowns.remove(&group);
             if game.server.players.actor_conn().is_some() {
@@ -116,7 +131,7 @@ impl ServerGame<'_> {
             sunrise_gameplay_common::game::native_server::PlayerRead::Guest(g) => Some(
                 self.server
                     .players
-                    .by_conn(self.server.lan.as_ref()?, g.conn)
+                    .get(g.row.player)
                     .map_or(0, |p| p.server.xp_delay),
             ),
         }
@@ -129,6 +144,10 @@ impl ServerGame<'_> {
         player: PlayerRef,
         ticks: u32,
     ) -> bool {
+        if let Some((_, record)) = self.suspended_record_mut(lp, player) {
+            record.server.xp_delay = ticks;
+            return true;
+        }
         self.native_as_player_handle(lp, player, |_game, lp| lp.pl.xp_delay = ticks)
     }
     /// Sets the player's `WardenSpawnTracker.cooldownTicks`: sculk shriekers

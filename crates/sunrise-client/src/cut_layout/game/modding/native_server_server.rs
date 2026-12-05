@@ -1227,7 +1227,7 @@ pub(crate) mod fake_action_tests {
                     game.player_perform_action(lp, player, on_top(ender)),
                     Ok(ActionOutcome::EffectBlocked(FakeEffect::Menu))
                 );
-                assert!(lp.pl.ender_open.is_none());
+                assert!(lp.pl.ender_open_pos().is_none());
                 match lp.common.lv.world.block_entities.get(&key) {
                     Some(sunrise_level::chunk::block_entity::BlockEntity::Chest(items)) => assert!(
                         items.iter().all(Option::is_none),
@@ -1499,7 +1499,7 @@ pub(crate) mod fake_action_tests {
                 assert_eq!(lp.common.pl.experience.level, 7);
                 assert_eq!(lp.pl.respawn.live(), Some(config));
                 assert_eq!(lp.common.pl.spawn, Some(spawn));
-                assert_eq!(lp.pl.ender_open, Some(stand_in));
+                assert_eq!(lp.pl.ender_open_pos(), Some(stand_in));
                 assert!(lp.common.lv.world.block_entities.get(&stand_in).is_some());
 
                 let setup = PlayerActionSetup::new(

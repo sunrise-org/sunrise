@@ -1,7 +1,7 @@
 use super::*;
 use crate::game::server_side::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::LevelId;
-use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
+use crate::game::server_side::players::{Players, ServerPlayers, ServerPlayersRef};
 use crate::game::server_side::respawn_scope::RemovedPlayer;
 use crate::game::{commands::Target, server_travel::SpawnAction};
 use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerProgress as _, PlayerRecords as _};
@@ -210,8 +210,8 @@ impl crate::game::ServerGame<'_> {
         if self.server.players.actor_conn() == Some(conn) {
             Some(&lp.pl.combat.0)
         } else {
-            self.resting_boxes(conn)
-                .and_then(|p| p.server.combat.0.record())
+            let key = Players::key_of(self.server.lan.as_ref()?, conn)?;
+            self.view_player(lp, key).ok()?.server().combat.0.record()
         }
     }
     /// The scalar death-tail/death-message source. `living_death` uses the
@@ -671,20 +671,22 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn place_cloned_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        removed: RemovedPlayer,
+        mut removed: RemovedPlayer,
     ) {
-        self.place_removed_player(lp, &removed, true);
+        self.place_removed_player(lp, &mut removed, true);
     }
 
     /// The unwind fallback: the same placement without any mod callback, at the level `key` names.
     pub(in crate::game) fn place_retained_raw(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        removed: RemovedPlayer,
+        mut removed: RemovedPlayer,
         key: sunrise_gameplay_common::game::transactions::LevelKey,
     ) {
         let conn = removed.conn;
-        match self.in_level_key(lp, key, |g, lp| g.place_removed_player(lp, &removed, false)) {
+        match self.in_level_key(lp, key, |g, lp| {
+            g.place_removed_player(lp, &mut removed, false)
+        }) {
             Ok(()) => {}
             Err(refused) => log::error!(
                 "the removed player of connection {conn} could not be placed in {}: {refused:?}",
@@ -696,7 +698,7 @@ impl crate::game::ServerGame<'_> {
     fn place_removed_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        removed: &RemovedPlayer,
+        removed: &mut RemovedPlayer,
         hooks: bool,
     ) {
         let (conn, to, was_death, copy, missing) = (
@@ -712,17 +714,17 @@ impl crate::game::ServerGame<'_> {
         };
         let (old_spawn, old_saved, old_config) = {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-            let (Some(old), Some(state)) = (players.mode_view(key), players.respawn(key)) else {
+            let Some(state) = players.respawn(key) else {
                 return;
             };
-            (old.spawn, state.to_saved(), state.live())
+            (state.legacy, state.to_saved(), state.live())
         };
         if let Some(host) = self.server.lan.as_ref()
             && let Some(play) = self.server.players.by_conn_mut(host, conn)
         {
             play.server.inventory_heard = None;
             play.server.level_up_sound = Default::default();
-            play.server.respawn.legacy_spawn = None;
+            play.server.respawn.legacy = None;
         }
         let keep_inventory_rule = self
             .common
@@ -732,9 +734,8 @@ impl crate::game::ServerGame<'_> {
         let motion = self.common.motion;
         if !self.restore_cloned_player(
             lp,
-            conn,
+            removed,
             to.dim,
-            was_death,
             |g, player, body, progress, mode| {
                 let previous = body.body.take();
                 body.body.set_impulse_grace(None);
@@ -750,9 +751,7 @@ impl crate::game::ServerGame<'_> {
                     let at = sunrise_core::geometry::Vec3::new(0.0, 0.0, 0.0);
                     let mut made = sunrise_sim::motion::PlayerMotion::new(motion, at);
                     made.entity_id = entity_id;
-                    made.random = sunrise_core::random::EntityRandom::own(
-                        sunrise_sim::mobs::entity_random(entity_id as u32, at),
-                    );
+                    made.random = sunrise_level::random_source::fresh_entity_random();
                     Box::new(made)
                 });
                 if let Some(previous) = previous {
@@ -764,7 +763,6 @@ impl crate::game::ServerGame<'_> {
                     let max_health = made.max_health();
                     body.body.set_health(max_health);
                 }
-                *mode.spawn = None;
                 *mode.respawn_saved = None;
                 if was_death {
                     body.death.dead = false;
@@ -828,9 +826,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     // Keep the save's legacy point as a literal position, not a block lookup.
                     if let Some(at) = legacy {
-                        lp.common.pl.spawn = Some(at);
-                        lp.pl.respawn.set_live(None);
-                        lp.pl.respawn.legacy_spawn = Some([at.x - 0.5, at.y, at.z - 0.5]);
+                        lp.pl.respawn.set_legacy(at);
                     }
                     // A config in a missing dimension is preserved in the save.
                     if config.is_none() {
@@ -1075,9 +1071,9 @@ impl crate::game::ServerGame<'_> {
                 i,
                 &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
             );
-            if let Some(map) = host.hub.guests.attachments_mut(conn) {
-                map.retire();
-                map.unbind_index();
+            if let Some(header) = self.server.players.guest_header_mut(host, conn) {
+                header.attachments.retire();
+                header.attachments.unbind_index();
             }
         }
         self.entity_section_forget(lp, entity);

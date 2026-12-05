@@ -281,7 +281,9 @@ pub(crate) fn open(
     game.server.players.get_mut(key).unwrap().common.inventory[9] =
         Some(ItemStack::new("minecraft:wheat", payment));
     game.lan_select_trade(lp, 12, 0);
-    let window = game.server.lan.as_ref().unwrap().menus[&12]
+    let window = game
+        .guest_menus(lp, 12)
+        .unwrap()
         .merchant
         .as_ref()
         .unwrap()
@@ -361,22 +363,16 @@ pub(crate) fn tick_work(
 
 pub(crate) fn work_screen<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
+    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
 ) -> &'a sunrise_gameplay_common::game::lan_menu_data::GuestMerchant {
-    game.server.lan.as_ref().unwrap().menus[&12]
-        .merchant
-        .as_ref()
-        .unwrap()
+    game.guest_menus(lp, 12).unwrap().merchant.as_ref().unwrap()
 }
 
 pub(crate) fn work_screen_mut<'a>(
     game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> &'a mut sunrise_gameplay_common::game::lan_menu_data::GuestMerchant {
-    game.server
-        .lan
-        .as_mut()
-        .unwrap()
-        .menus
-        .get_mut(&12)
+    game.guest_menus_mut(lp, 12)
         .unwrap()
         .merchant
         .as_mut()
@@ -419,7 +415,7 @@ fn a_restock_while_a_guest_trades_reaches_the_screen_the_save_and_the_mob() {
                     let save = tempfile::tempdir().unwrap();
                     open(game, lp, 2);
                     prepare_work(game, lp, save.path());
-                    work_screen_mut(game).merchant.session.offers[0].uses = 10;
+                    work_screen_mut(game, lp).merchant.session.offers[0].uses = 10;
                     let trader = lp.common.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
                     trader.offers[0].uses = 10;
                     trader.last_restock = -13_000;
@@ -440,7 +436,7 @@ fn a_restock_while_a_guest_trades_reaches_the_screen_the_save_and_the_mob() {
                         sent.iter()
                             .any(|p| matches!(p, Clientbound::ContainerSetContent(_)))
                     );
-                    let offer = &work_screen(game).merchant.session.offers[0];
+                    let offer = &work_screen(game, lp).merchant.session.offers[0];
                     assert_eq!((offer.uses, offer.demand), (0, 10));
                     let loaded = reloaded_trader(game, lp);
                     assert_eq!(
@@ -546,7 +542,7 @@ fn restock_after_hero_change(test: &str, before_work: bool) {
                             0,
                         ));
                     });
-                    let screen = work_screen_mut(game);
+                    let screen = work_screen_mut(game, lp);
                     screen.slots = [Some(ItemStack::new("minecraft:wheat", 4)), None, None];
                     let offer = &mut screen.merchant.session.offers[0];
                     (offer.base_cost_a.stack.count, offer.uses) = (5, 10);
@@ -567,7 +563,7 @@ fn restock_after_hero_change(test: &str, before_work: bool) {
                             None
                         );
                     });
-                    let screen = work_screen(game);
+                    let screen = work_screen(game, lp);
                     assert_eq!(
                         screen.slots[2],
                         (!before_work).then(|| ItemStack::new("minecraft:emerald", 1))
@@ -635,7 +631,7 @@ fn an_offer_edit_after_the_work_step_survives_the_restock() {
                         let save = tempfile::tempdir().unwrap();
                         open(game, lp, 1);
                         prepare_work(game, lp, save.path());
-                        work_screen_mut(game).merchant.session.offers[0].uses = 10;
+                        work_screen_mut(game, lp).merchant.session.offers[0].uses = 10;
                         lp.common.lv.entities.mobs[0]
                             .extra
                             .trade
@@ -650,7 +646,7 @@ fn an_offer_edit_after_the_work_step_survives_the_restock() {
                             (o.result.clone(), o.uses, o.demand)
                         };
                         let want = (ItemStack::new("minecraft:diamond", 1), 3, 17);
-                        assert_eq!(got(&work_screen(game).merchant.session.offers[0]), want);
+                        assert_eq!(got(&work_screen(game, lp).merchant.session.offers[0]), want);
                         assert_eq!(got(&reloaded_trader(game, lp).offers[0]), want);
                     });
                 })
@@ -678,7 +674,7 @@ fn a_silent_trade_edit_keeps_the_mob_clock_and_rng_when_the_threshold_wraps() {
                         session.offers[0].result = ItemStack::new("minecraft:diamond", 1);
                     }));
 
-                    let result = work_screen(game).slots[2].as_ref().unwrap();
+                    let result = work_screen(game, lp).slots[2].as_ref().unwrap();
                     assert_eq!(result.item.as_ref(), "minecraft:diamond");
                     assert_eq!(lp.common.lv.entities.mobs[0].ambient_timer, 17);
                     assert_eq!(
@@ -706,8 +702,8 @@ fn an_unused_offer_stays_unchanged_when_the_villager_starts_work() {
                     let save = tempfile::tempdir().unwrap();
                     open(game, lp, 1);
                     prepare_work(game, lp, save.path());
-                    let offer = work_screen(game).merchant.session.offers[0].clone();
-                    let result = work_screen(game).slots[2].clone();
+                    let offer = work_screen(game, lp).merchant.session.offers[0].clone();
+                    let result = work_screen(game, lp).slots[2].clone();
                     let trader = lp.common.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
                     // Signed int from RestocksToday: no Java subtraction on this same-day check.
                     trader.restocks_today = i32::MIN;
@@ -720,7 +716,7 @@ fn an_unused_offer_stays_unchanged_when_the_villager_starts_work() {
                             .iter()
                             .any(|p| matches!(p, Clientbound::MerchantOffers(_)))
                     );
-                    let screen = work_screen(game);
+                    let screen = work_screen(game, lp);
                     assert_eq!(screen.merchant.session.offers[0], offer);
                     assert_eq!(screen.slots[2], result);
                     let trader = lp.common.lv.entities.mobs[0].extra.trade.as_ref().unwrap();
@@ -766,7 +762,7 @@ fn an_earlier_restock_does_not_skip_a_paused_mobs_first_action() {
                         let save = tempfile::tempdir().unwrap();
                         open(game, lp, 1);
                         prepare_work(game, lp, save.path());
-                        work_screen_mut(game).merchant.session.offers[0].uses = 10;
+                        work_screen_mut(game, lp).merchant.session.offers[0].uses = 10;
                         lp.common.lv.entities.mobs[0]
                             .extra
                             .trade
@@ -1243,12 +1239,17 @@ pub(crate) fn unchanged(
     assert_eq!(result(game), 0);
     assert_eq!(dirt(game), 0);
     assert_eq!(stat(game), 0);
-    let session = game.lan_trade_session(12).unwrap();
+    let session = game.lan_trade_session(lp, 12).unwrap();
     assert_eq!(session.offers[0].uses, 0);
     assert_eq!(session.xp, 0);
     assert!(lp.common.lv.entities.orbs.is_empty());
-    let host = game.server.lan.as_ref().unwrap();
-    let slots = &host.menus[&12].merchant.as_ref().unwrap().slots;
+    let slots = &game
+        .guest_menus(lp, 12)
+        .unwrap()
+        .merchant
+        .as_ref()
+        .unwrap()
+        .slots;
     assert_eq!(count(slots[0].as_ref()), payment);
     assert_eq!(slots[2], Some(ItemStack::new("minecraft:emerald", 1)));
 }
@@ -1275,7 +1276,7 @@ fn accepted_trade_keeps_the_collect_answer() {
                 assert_eq!(result(game), 1);
                 assert_eq!(dirt(game), 0);
                 assert_eq!(stat(game), 1);
-                let session = game.lan_trade_session(12).unwrap();
+                let session = game.lan_trade_session(lp, 12).unwrap();
                 assert_eq!(session.xp, 7);
                 let offer = &session.offers[0];
                 assert_eq!(
@@ -1328,7 +1329,7 @@ fn a_committed_take_publishes_success_packets() {
                     ((), true)
                 });
                 assert_eq!((result(game), stat(game)), (1, 1));
-                assert_eq!(game.lan_trade_session(12).unwrap().offers[0].uses, 6);
+                assert_eq!(game.lan_trade_session(lp, 12).unwrap().offers[0].uses, 6);
                 let received = packets(&rx);
                 let [
                     Clientbound::MerchantOffers(offers),
@@ -1464,8 +1465,8 @@ fn no_subscriber_uses_the_ordinary_trade_without_a_decision() {
                 );
                 assert_eq!(CALLS.get(), 0);
                 assert_eq!((result(game), stat(game)), (3, 3));
-                assert_eq!(game.lan_trade_session(12).unwrap().offers[0].uses, 3);
-                assert_eq!(game.lan_trade_session(12).unwrap().xp, 21);
+                assert_eq!(game.lan_trade_session(lp, 12).unwrap().offers[0].uses, 3);
+                assert_eq!(game.lan_trade_session(lp, 12).unwrap().xp, 21);
                 assert!(game.transactions.is_empty());
             });
         })
@@ -1575,10 +1576,7 @@ fn shift_click_reads_each_use_and_applies_the_second_price_before_the_next_trade
                 assert!(game.lan_merchant_click(lp, 12, &click));
                 assert_eq!(USES.with(|uses| uses.borrow().clone()), [1, 2]);
                 assert_eq!((result(game), stat(game)), (2, 2));
-                let gm = game.server.lan.as_ref().unwrap().menus[&12]
-                    .merchant
-                    .as_ref()
-                    .unwrap();
+                let gm = game.guest_menus(lp, 12).unwrap().merchant.as_ref().unwrap();
                 assert_eq!(gm.slots[0].as_ref().unwrap().count, 1);
                 assert!(gm.slots[2].is_none());
             });

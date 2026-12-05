@@ -98,7 +98,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> (Option<i32>, super::super::lan_menus::MenuOpenHold) {
-        let hold = self.hold_menu_opens(conn);
+        let hold = self.hold_menu_opens(lp, conn);
         let retired = self.guest_remove_menus(lp, conn, MenuRemoval::ChangedDimension, false);
         (retired, hold)
     }
@@ -165,7 +165,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub fn guest_disconnected(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
-        let hold = self.hold_menu_opens(conn);
+        let hold = self.hold_menu_opens(lp, conn);
         self.guest_remove_menus(lp, conn, MenuRemoval::Disconnected, false);
         self.resume_menu_opens(lp, hold);
     }
@@ -214,7 +214,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let p = self.server.players.by_conn(host, conn);
-        let menus = host.menus.get(&conn);
+        let menus = self.guest_menus(lp, conn);
         menus
             .and_then(|m| m.crafting.table.as_ref())
             .is_none_or(|t| self.lan_table_valid(lp, g, t.3))
@@ -259,8 +259,13 @@ impl crate::game::ServerGame<'_> {
             let g = host.hub.guest(conn).filter(|g| host.hub.here(level, g))?;
             let dead = self.command_guest_read(lp, conn)?.body.death.dead;
             let close = (dead
-                && super::super::native_menus::open_menu_of(host, &self.server.players, conn)
-                    .is_some())
+                && super::super::native_menus::open_menu_of(
+                    host,
+                    &self.server.players,
+                    &lp.pl,
+                    conn,
+                )
+                .is_some())
                 || !self.container_menu_valid(lp, g);
             close.then_some(dead)
         }) else {

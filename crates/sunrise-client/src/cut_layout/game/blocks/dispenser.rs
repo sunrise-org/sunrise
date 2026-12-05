@@ -761,7 +761,13 @@ pub(crate) mod tests {
         let mut fixture = server_with_guest(&mut resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove_where(&mut game.server.players, |_| false);
             let at = sunrise_core::geometry::Vec3::new(8.5, 200.0, 8.5);
             let mut stands = [(1, 1u32 << 4), (2, 0)].map(|(id, locked)| {
                 let mut s = ArmorStand::new(id, at, 0.0);
@@ -880,7 +886,13 @@ pub(crate) mod tests {
         let mut fixture = server_with_guest(&mut resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove_where(&mut game.server.players, |_| false);
             // Stand boxes are 0.5 wide: x 16.2 spans 15.95..16.45.
             lp.common.lv.entities.armor_stands.clear();
             lp.common

@@ -24,15 +24,12 @@ impl ServerGame<'_> {
     }
     /// How many slots of its own the guest's open station menu has before the
     /// player's inventory (`slot_count - 36`), if one is open.
-    pub(in crate::game::server_side) fn lan_station_own_slots(&self, conn: u32) -> Option<usize> {
-        let gs = self
-            .server
-            .lan
-            .as_ref()?
-            .menus
-            .get(&conn)?
-            .station
-            .as_ref()?;
+    pub(in crate::game::server_side) fn lan_station_own_slots(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> Option<usize> {
+        let gs = self.guest_menus(lp, conn)?.station.as_ref()?;
         Some(gs.menu.slot_count() - 36)
     }
     /// A station menu's `stillValid`: its block is still that station and the

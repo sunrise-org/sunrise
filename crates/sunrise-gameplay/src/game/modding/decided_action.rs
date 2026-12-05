@@ -75,7 +75,11 @@ impl<'a, 'g, G: sunrise_gameplay_common::game::SideGame<'g>> ActionTarget<GameHo
     fn id(&self) -> MenuId {
         self.id
     }
-    fn capture(&self, host: &GameHost<'a, 'g, G>) -> std::result::Result<Reads, Outcome> {
+    fn capture(
+        &self,
+        _lp: &sunrise_gameplay_common::game::Turn<G::TurnSide>,
+        host: &GameHost<'a, 'g, G>,
+    ) -> std::result::Result<Reads, Outcome> {
         Ok(Reads {
             player_writes: host.game.transactions.player_writes(),
         })

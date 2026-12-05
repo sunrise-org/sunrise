@@ -116,7 +116,7 @@ impl ServerGame<'_> {
             .as_ref()
             .ok_or("menu state: no server")?
             .owner;
-        self.harness_in_owner_level(lp, |g, _lp| {
+        self.harness_in_owner_level(lp, |g, lp| {
             let host = g.server.lan.as_ref().ok_or("menu state: no hub")?;
             let guest = host
                 .hub
@@ -127,14 +127,16 @@ impl ServerGame<'_> {
             if let Some(menu) = &guest.menu {
                 return Ok((guest.conn, menu.size, menu.window));
             }
-            if let Some((window, _, menu, _)) = host
-                .menus
-                .get(&guest.conn)
+            if let Some((window, _, menu, _)) = g
+                .guest_menus(lp, guest.conn)
                 .and_then(|p| p.crafting.table.as_ref())
             {
                 return Ok((guest.conn, menu.slot_count() - 36, *window));
             }
-            if let Some(station) = host.menus.get(&guest.conn).and_then(|p| p.station.as_ref()) {
+            if let Some(station) = g
+                .guest_menus(lp, guest.conn)
+                .and_then(|p| p.station.as_ref())
+            {
                 return Ok((guest.conn, station.menu.slot_count() - 36, station.window));
             }
             Ok((guest.conn, 0, 0))
@@ -1131,7 +1133,7 @@ impl ServerGame<'_> {
                             .ok_or("craft fixture: no connected owner")?;
                         (|| -> Result<Value> {
                             let host = g.server.lan.as_ref().ok_or("no hub")?;
-                            let (window, revision, _, _) = host.menus.get(&conn)
+                            let (window, revision, _, _) = g.guest_menus(lp, conn)
                                 .and_then(|p| p.crafting.table.as_ref())
                                 .ok_or("craft fixture: crafting menu not open")?;
                             let (window, revision) = (*window, *revision);
@@ -1155,14 +1157,14 @@ impl ServerGame<'_> {
                                         sunrise_protocol::packets::play::ContainerClose { container: window }));
                                 return Ok(Value::Null);
                             }
-                            let (_, _, menu, _) = host.menus.get(&conn)
+                            let (_, _, menu, _) = g.guest_menus(lp, conn)
                                 .and_then(|p| p.crafting.table.as_ref()).unwrap();
                             if menu.kind() != sunrise_sim::menu::Kind::Crafting {
                                 return Err("craft fixture: wrong menu kind".into());
                             }
                             let guest = host.hub.guest(conn).ok_or("no guest")?;
-                            let players = crate::game::server_side::players::ServerPlayers::new(
-                                &mut g.server.players, &mut lp.common.pl, &mut lp.pl);
+                            let players = crate::game::server_side::players::ServerPlayersRef::new(
+                                &g.server.players, &lp.common.pl, &lp.pl);
                             let owner_items = sunrise_sim::lan::PlayerRecords::view(&players, guest.player)
                                 .expect("a listed guest row has a reachable player record").items;
                             let stack = |s: Option<&sunrise_items::items::ItemStack>| {

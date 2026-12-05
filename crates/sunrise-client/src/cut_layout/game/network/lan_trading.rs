@@ -28,12 +28,7 @@ pub(crate) mod tests {
                 offer.uses = 3;
                 let window = {
                     let gm = game
-                        .server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .menus
-                        .get_mut(&12)
+                        .guest_menus_mut(lp, 12)
                         .unwrap()
                         .merchant
                         .as_mut()
@@ -47,12 +42,7 @@ pub(crate) mod tests {
                 game.server.players.get_mut(key).unwrap().common.carried =
                     Some(ItemStack::new("minecraft:apple", 3));
                 let wheat = ItemStack::new("minecraft:wheat", 1);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .menus
-                    .get_mut(&12)
+                game.guest_menus_mut(lp, 12)
                     .unwrap()
                     .merchant
                     .as_mut()
@@ -80,11 +70,7 @@ pub(crate) mod tests {
                     tag,
                 )
                 .unwrap();
-                assert!(
-                    game.server.lan.as_ref().unwrap().menus[&12]
-                        .merchant
-                        .is_none()
-                );
+                assert!(game.guest_menus(lp, 12).unwrap().merchant.is_none());
                 game.lan_guest_packet(
                     lp,
                     12,
@@ -217,12 +203,7 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 let (_, _, _) = open_trade(game, lp, 1);
                 let session = &mut game
-                    .server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .menus
-                    .get_mut(&12)
+                    .guest_menus_mut(lp, 12)
                     .unwrap()
                     .merchant
                     .as_mut()
@@ -372,10 +353,7 @@ pub(crate) mod tests {
                     Some(3)
                 );
                 {
-                    let gm = game.server.lan.as_ref().unwrap().menus[&12]
-                        .merchant
-                        .as_ref()
-                        .unwrap();
+                    let gm = game.guest_menus(lp, 12).unwrap().merchant.as_ref().unwrap();
                     assert_eq!(gm.sent, live);
                     assert_eq!(gm.sent_level, 3);
                     assert_eq!(gm.merchant.session.offers, live);
@@ -384,21 +362,13 @@ pub(crate) mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     1
                 ));
-                let gm = game.server.lan.as_ref().unwrap().menus[&12]
-                    .merchant
-                    .as_ref()
-                    .unwrap();
+                let gm = game.guest_menus(lp, 12).unwrap().merchant.as_ref().unwrap();
                 assert_eq!(gm.sent, vec![changed.clone()]);
                 assert_eq!(sent_offers(), 1);
 
                 // Closing the screen gives the mob the edited trades.
                 let mut gm = game
-                    .server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .menus
-                    .get_mut(&12)
+                    .guest_menus_mut(lp, 12)
                     .unwrap()
                     .merchant
                     .take()
@@ -423,7 +393,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let (villager, _rx, first) = open_trade(game, lp, 3);
-                let before = game.lan_trade_session(12).unwrap().sequences.len();
+                let before = game.lan_trade_session(lp, 12).unwrap().sequences.len();
                 assert_eq!(before, 2, "levels 4 and 5 were lent");
                 assert!(villager.set_level(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -433,15 +403,10 @@ pub(crate) mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     5
                 ));
-                assert_eq!(game.lan_trade_session(12).unwrap().sequences.len(), 4);
+                assert_eq!(game.lan_trade_session(lp, 12).unwrap().sequences.len(), 4);
                 // The trade makes 12 experience: past level 1's 10, so level 2 is rolled.
                 let mut gm = game
-                    .server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .menus
-                    .get_mut(&12)
+                    .guest_menus_mut(lp, 12)
                     .unwrap()
                     .merchant
                     .take()
@@ -458,12 +423,7 @@ pub(crate) mod tests {
                 assert_eq!(session.level, 2);
                 assert!(session.offers.len() > 1, "level 2 offers were added");
                 assert_eq!(session.offers[0].uses, first.uses + 1);
-                game.server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .menus
-                    .get_mut(&12)
+                game.guest_menus_mut(lp, 12)
                     .unwrap()
                     .merchant
                     .restore(Some(gm));
@@ -479,7 +439,7 @@ pub(crate) mod tests {
                     }),
                     Some(7)
                 );
-                assert!(game.lan_trade_session(12).unwrap().sequences.is_empty());
+                assert!(game.lan_trade_session(lp, 12).unwrap().sequences.is_empty());
                 assert!(villager.set_level(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     i32::MAX
@@ -491,7 +451,7 @@ pub(crate) mod tests {
                     }),
                     Some(i32::MAX)
                 );
-                assert!(game.lan_trade_session(12).unwrap().sequences.is_empty());
+                assert!(game.lan_trade_session(lp, 12).unwrap().sequences.is_empty());
             });
         });
     }
@@ -506,7 +466,7 @@ pub(crate) mod tests {
                     "minecraft:swamp"
                 ));
                 assert_eq!(
-                    game.lan_trade_session(12).unwrap().variant,
+                    game.lan_trade_session(lp, 12).unwrap().variant,
                     "minecraft:swamp"
                 );
                 assert_eq!(lp.common.lv.entities.mobs[0].extra.variant, 5);

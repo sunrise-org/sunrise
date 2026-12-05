@@ -107,7 +107,8 @@ pub(crate) mod player_leave_tests {
                 let mut saved = guest(12);
                 saved.uuid = 12;
                 let mut record = sunrise_gameplay::game::server_side::PlayerRecord::for_guest();
-                let (parts, mut body, mut progress, mode) = record.all();
+                let mut loaded = sunrise_mod_runtime::attachments::ResidentAttachments::default();
+                let (parts, mut body, mut progress, mode) = record.all(&mut loaded);
                 assert!(playerdata::load(
                     &mut saved,
                     parts,
@@ -117,8 +118,7 @@ pub(crate) mod player_leave_tests {
                     &game.server.session.fixture_root_path()
                 ));
                 let attachments = Tag::Compound(
-                    saved
-                        .attachments
+                    loaded
                         .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
                         .unwrap(),
                 );

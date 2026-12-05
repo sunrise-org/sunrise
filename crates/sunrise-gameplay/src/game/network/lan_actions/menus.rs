@@ -1,5 +1,6 @@
 use super::*;
 use crate::game::server_side::players::ServerPlayers;
+use sunrise_gameplay_common::game::transactions::WindowGuard;
 use sunrise_sim::lan::{GuestView, PlayerRecords};
 
 fn guest_view<'a>(
@@ -43,6 +44,7 @@ impl crate::game::ServerGame<'_> {
         pos: (i32, i32, i32),
     ) -> MenuOpen {
         let generation = lp.common.lv.world.block_entities.generation(&pos);
+        let pending_ender = super::ender_open::PendingEnderOpen::capture(&lp.common.lv, pos);
         let name = &self
             .common
             .res
@@ -262,7 +264,7 @@ impl crate::game::ServerGame<'_> {
         }
         // ServerPlayer.openMenu closes the menu that was open.
         let previous_window = self.server.lan.as_ref().and_then(|host| {
-            super::super::native_menus::open_menu_of(host, &self.server.players, conn)
+            super::super::native_menus::open_menu_of(host, &self.server.players, &lp.pl, conn)
                 .map(|(window, ..)| window)
         });
         self.guest_replace_menu_then(
@@ -324,6 +326,7 @@ impl crate::game::ServerGame<'_> {
                         && super::super::native_menus::open_menu_of(
                             host,
                             &game.server.players,
+                            &lp.pl,
                             conn,
                         )
                         .is_none()
@@ -339,42 +342,46 @@ impl crate::game::ServerGame<'_> {
                 // Park the opener's window-0 cursor and build the first contents from
                 // their inventory, even when an open through BlockEntityRef runs in their turn.
                 let mut window_refused = false;
-                let Some(menu_generation) = game.with_lan_records(lp, |host, players, _, world| {
-                    if host
-                        .hub
-                        .open_menu_window(
-                            world,
-                            conn,
-                            menu,
-                            title,
-                            Some(pos),
-                            slots,
-                            items,
-                            extra,
-                            players,
-                        )
-                        .is_none()
-                    {
-                        window_refused = true;
-                        return None;
-                    }
-                    host.hub.guests.update(gi, |g| {
-                        let open = g.menu.as_mut().expect("the window was just installed");
-                        open.opener_block = Some(block.into_boxed_str());
-                        // `PlayerEnderChestContainer.activeChest`: the block entity
-                        // this menu belongs to, checked for identity on each use.
-                        if slots == Slots::Ender {
-                            open.active_chest = generation;
+                let Some((menu_generation, window)) =
+                    game.with_lan_records(lp, |host, players, _, world| {
+                        if host
+                            .hub
+                            .open_menu_window(
+                                world,
+                                conn,
+                                menu,
+                                title,
+                                Some(pos),
+                                slots,
+                                items,
+                                extra,
+                                players,
+                            )
+                            .is_none()
+                        {
+                            window_refused = true;
+                            return None;
                         }
-                    });
-                    Some(host.hub.guest(conn)?.menu_generation)
-                }) else {
+                        host.hub.guests.update(gi, |g| {
+                            let open = g.menu.as_mut().expect("the window was just installed");
+                            open.opener_block = Some(block.into_boxed_str());
+                            // `PlayerEnderChestContainer.activeChest`: the block entity
+                            // this menu belongs to, checked for identity on each use.
+                            if slots == Slots::Ender {
+                                open.active_chest = generation;
+                            }
+                        });
+                        let guest = host.hub.guest(conn)?;
+                        Some((guest.menu_generation, guest.menu.as_ref()?.window))
+                    })
+                else {
                     if window_refused
                         && let Some(container) = previous_window
                         && let Some(host) = game.server.lan.as_ref()
                         && super::super::native_menus::open_menu_of(
                             host,
                             &game.server.players,
+                            &lp.pl,
                             conn,
                         )
                         .is_none()
@@ -388,16 +395,45 @@ impl crate::game::ServerGame<'_> {
                     }
                     return Err(MenuOpen::Refused);
                 };
-                Ok(menu_generation)
+                let guard = WindowGuard {
+                    conn,
+                    window,
+                    generation: menu_generation,
+                };
+                let ender = pending_ender
+                    .filter(|_| slots == Slots::Ender)
+                    .map(|pending| pending.pair(guard));
+                Ok((guard, ender))
             },
             |game, lp, result| {
-                let menu_generation = match result {
-                    Ok(generation) => generation,
+                let (guard, ender) = match result {
+                    Ok(installed) => installed,
                     Err(refused) => return refused,
                 };
+                let menu_generation = guard.generation;
                 // ChestMenu and ShulkerBoxMenu own startOpen, including an active ender chest.
                 let partner = game.common.chest_other_half(&lp.common, pos);
                 game.guest_container_opener(lp, conn, pos, partner, true);
+                // A replaced chest or another level ends an ender open; nothing is rebuilt.
+                if let Some(open) = ender {
+                    let live = game.server.lan.as_ref().and_then(|host| {
+                        let (window, ..) = super::super::native_menus::open_menu_of(
+                            host,
+                            &game.server.players,
+                            &lp.pl,
+                            conn,
+                        )?;
+                        Some(WindowGuard {
+                            conn,
+                            window,
+                            generation: host.hub.guest(conn)?.menu_generation,
+                        })
+                    });
+                    if !live.is_some_and(|live| open.holds(&lp.common.lv, live)) {
+                        game.guest_replace_menu(lp, conn, true, |_, _| ());
+                        return MenuOpen::Stale;
+                    }
+                }
                 // The game-event listener can close or replace the installed menu.
                 if game
                     .server
@@ -632,7 +668,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
     ) -> super::super::lan_menus::MenuOpenHold {
         self.journal_merchant_replacement(lp, conn);
-        let hold = self.hold_menu_opens(conn);
+        let hold = self.hold_menu_opens(lp, conn);
         self.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
         self.lan_crafting_removed(lp, conn, Some(0), MenuRemoval::Live);
         hold
@@ -674,7 +710,7 @@ impl crate::game::ServerGame<'_> {
         notify: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, T) -> R,
     ) -> R {
         self.journal_merchant_replacement(lp, conn);
-        let hold = self.hold_menu_opens(conn);
+        let hold = self.hold_menu_opens(lp, conn);
         self.guest_remove_menus(lp, conn, MenuRemoval::Live, tell);
         let installed = install(self, lp);
         let hold = self.release_empty_menu_open_hold(lp, hold);
@@ -701,8 +737,13 @@ impl crate::game::ServerGame<'_> {
             {
                 if window == 0 {
                     game.lan_crafting_removed(lp, conn, Some(0), MenuRemoval::Live);
-                } else if super::super::native_menus::open_menu_of(host, &game.server.players, conn)
-                    .is_some_and(|(active, ..)| active == window)
+                } else if super::super::native_menus::open_menu_of(
+                    host,
+                    &game.server.players,
+                    &lp.pl,
+                    conn,
+                )
+                .is_some_and(|(active, ..)| active == window)
                 {
                     game.guest_replace_menu(lp, conn, tell, |_, _lp| ());
                 }
@@ -717,21 +758,27 @@ impl crate::game::ServerGame<'_> {
         removal: MenuRemoval,
         tell: bool,
     ) -> Option<i32> {
-        let host = self.server.lan.as_mut()?;
-        let gi = host.hub.guests.connection_index(conn)?;
-        if host.menus.get(&conn).is_some_and(|menus| menus.closing) {
+        if self
+            .guest_menus(lp, conn)
+            .is_some_and(|menus| menus.closing)
+        {
             // Nested closes of the same instance belong to the outer close.
             return None;
         }
+        let host = self.server.lan.as_ref()?;
+        let gi = host.hub.guests.connection_index(conn)?;
         let guest = &host.hub.guests[gi];
         let generation = guest.menu_generation;
         let hub_menu = guest.menu.as_ref().map(|menu| (menu.window, menu.slots));
-        let window = super::super::native_menus::open_menu_of(host, &self.server.players, conn)
-            .map(|(window, ..)| window)
-            .or_else(|| hub_menu.map(|(window, _)| window));
+        let window =
+            super::super::native_menus::open_menu_of(host, &self.server.players, &lp.pl, conn)
+                .map(|(window, ..)| window)
+                .or_else(|| hub_menu.map(|(window, _)| window));
         if let Some(container) = window {
-            host.menus.entry(conn).or_default().closing = true;
-            if tell {
+            if let Some(menus) = self.guest_menus_mut(lp, conn) {
+                menus.closing = true;
+            }
+            if tell && let Some(host) = self.server.lan.as_ref() {
                 host.hub
                     .send_to(conn, &C::ContainerClose(play::ContainerClose { container }));
             }
@@ -792,12 +839,7 @@ impl crate::game::ServerGame<'_> {
         {
             host.hub.finish_close_container(conn, generation);
         }
-        if let Some(menus) = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.menus.get_mut(&conn))
-        {
+        if let Some(menus) = self.guest_menus_mut(lp, conn) {
             menus.closing = false;
         }
         window
@@ -914,7 +956,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
     ) {
         if let Some(window) = self.server.lan.as_ref().and_then(|host| {
-            super::super::native_menus::open_menu_of(host, &self.server.players, conn)
+            super::super::native_menus::open_menu_of(host, &self.server.players, &lp.pl, conn)
                 .map(|(window, ..)| window)
         }) {
             self.reply_menu_click(
@@ -931,7 +973,7 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         removal: MenuRemoval,
     ) {
-        let hold = self.hold_menu_opens(conn);
+        let hold = self.hold_menu_opens(lp, conn);
         self.guest_remove_menus(lp, conn, removal, true);
         self.resume_menu_opens(lp, hold);
     }

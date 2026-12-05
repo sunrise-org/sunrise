@@ -460,7 +460,13 @@ fn hide_level_and_nickname_read_back() {
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                 Some("Cap")
             ));
-            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove_where(&mut game.server.players, |_| false);
             assert_eq!(
                 a.hidden(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }),
                 Ok(Some(3))

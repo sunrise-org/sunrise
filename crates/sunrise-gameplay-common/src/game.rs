@@ -1754,7 +1754,6 @@ pub struct CommonPlayer {
     pub potion_effects: sunrise_level::effects::PlayerEffects,
     /// Armor the protection table was computed for.
     pub potion_protection_for: Option<(u64, Vec<Option<ItemStack>>)>,
-    pub player_attachments: sunrise_mod_runtime::attachments::ResidentAttachments,
     /// Death message key set by the cause of death (e.g. /kill).
     pub death_cause: Option<String>,
 }
@@ -1807,7 +1806,6 @@ impl Default for CommonPlayer {
             adv_last_inventory: Default::default(),
             potion_effects: Default::default(),
             potion_protection_for: Default::default(),
-            player_attachments: Default::default(),
             death_cause: Default::default(),
         }
     }
@@ -3867,7 +3865,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             adv_last_inventory: Default::default(),
             potion_effects: Default::default(),
             potion_protection_for: Default::default(),
-            player_attachments: Default::default(),
             death_cause: Default::default(),
         });
         let game = CommonGame {

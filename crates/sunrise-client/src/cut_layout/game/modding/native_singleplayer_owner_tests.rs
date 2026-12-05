@@ -170,7 +170,7 @@ fn leave(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32) {
         .unwrap()
         .hub
         .guests
-        .retain(|g| g.conn != conn);
+        .remove_where(&mut game.server.players, |g| g.conn != conn);
 }
 
 /// What each startup hook read of the profile.

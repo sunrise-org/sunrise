@@ -100,6 +100,7 @@ impl ServerGame<'_> {
         self.native_block_entity_target(lp, entity)
             .ok_or(BlockEntityError::Stale)?;
         if self.player_handle_read(lp, player).is_none()
+            || self.player_suspended(lp, player)
             || !self.handle_is_installed(lp, entity.fields().level)
         {
             return Ok(false);
@@ -121,7 +122,7 @@ impl ServerGame<'_> {
         if self.menu_click_in_progress(conn) {
             return Ok(false);
         }
-        if self.menu_open_waits(conn) {
+        if self.menu_open_waits(lp, conn) {
             self.defer_menu_open(lp, conn, PendingMenuOpen::Block(player, entity));
             return Ok(true);
         }
@@ -147,6 +148,7 @@ impl ServerGame<'_> {
                         || guest.dimension != entity.fields().level.dimension_id()
                 })
             || self.player_handle_read(lp, player).is_none()
+            || self.player_suspended(lp, player)
         {
             return Ok(false);
         }
@@ -927,8 +929,8 @@ impl ServerGame<'_> {
             .server
             .lan
             .iter()
-            .flat_map(|host| host.hub.guests.simulation_iter().map(move |g| (host, g)))
-            .filter(|(host, g)| {
+            .flat_map(|host| host.hub.guests.simulation_iter())
+            .filter(|g| {
                 // The acting guest's mode is live in `Game` during its turn; the hub
                 // hears of a change only in the put-back at the end of `guest_turn`.
                 let spectator = if self.server.players.actor_uuid() == Some(g.uuid) {
@@ -940,11 +942,11 @@ impl ServerGame<'_> {
                     && g.placed
                     && !spectator
                     && g.dimension == level.dimension_id()
-                    && host.menus.get(&g.conn).is_some_and(|menus| {
+                    && players.menus(g.player).is_some_and(|menus| {
                         menus.menu_holds(g.menu.as_ref(), key, fields.generation)
                     })
             })
-            .map(|(_, g)| {
+            .map(|g| {
                 let id = sunrise_gameplay_common::game::entity_ids::entity_id_bits(g.entity_id);
                 player_ref(mod_api::EntityRef::new(epoch, id), g.uuid)
             })

@@ -752,20 +752,26 @@ pub(in crate::game) mod families {
             |game, lp| {
                 block(game, lp, "minecraft:crafting_table", (1, 64, 1));
                 game.lan_open_crafting(lp, 12, [1, 64, 1]);
-                let host = game.server.lan.as_ref().unwrap();
-                window.set(host.menus[&12].crafting.table.as_ref().unwrap().0);
+                window.set(
+                    game.guest_menus(lp, 12)
+                        .unwrap()
+                        .crafting
+                        .table
+                        .as_ref()
+                        .unwrap()
+                        .0,
+                );
             },
             |game, lp, plain| {
                 if plain {
                     // CraftingMenu slot 10 is the first main-inventory slot, unlike slot 10
                     // in the inventory menu. The table must still be open during the hook.
                     click_probing_menu(game, lp, packet(window.get(), 10));
-                    let host = game.server.lan.as_ref().unwrap();
                     assert_eq!(
                         guest_view(game).items.inventory[9],
                         Some(ItemStack::new("minecraft:stone", 3))
                     );
-                    assert!(host.menus[&12].crafting.table.is_some());
+                    assert!(game.guest_menus(lp, 12).unwrap().crafting.table.is_some());
                 } else {
                     game.lan_guest_packet(lp, 12, packet(window.get(), 1));
                 }
@@ -804,8 +810,14 @@ pub(in crate::game) mod families {
                 );
                 block(game, lp, "minecraft:crafting_table", (1, 64, 1));
                 game.lan_open_crafting(lp, 12, [1, 64, 1]);
-                let host = game.server.lan.as_ref().unwrap();
-                let window = host.menus[&12].crafting.table.as_ref().unwrap().0;
+                let window = game
+                    .guest_menus(lp, 12)
+                    .unwrap()
+                    .crafting
+                    .table
+                    .as_ref()
+                    .unwrap()
+                    .0;
                 *guest_items(game).items.carried = Some(ItemStack::new("minecraft:stone", 3));
                 for limit in [1, 2] {
                     script(Script {
@@ -818,8 +830,14 @@ pub(in crate::game) mod families {
                     });
                     ASKS.set(0);
                     game.lan_guest_packet(lp, 12, packet(window, 1));
-                    let host = game.server.lan.as_ref().unwrap();
-                    let menu = &host.menus[&12].crafting.table.as_ref().unwrap().2;
+                    let menu = &game
+                        .guest_menus(lp, 12)
+                        .unwrap()
+                        .crafting
+                        .table
+                        .as_ref()
+                        .unwrap()
+                        .2;
                     if limit == 1 {
                         assert_eq!(menu.slot(1), None);
                         assert_eq!(cursor(game, lp), Some(("minecraft:stone".to_owned(), 3)));
@@ -970,15 +988,20 @@ pub(in crate::game) mod families {
                     12,
                     &Station::new(Kind::Stonecutter, [1, 64, 1])
                 ));
-                let host = game.server.lan.as_ref().unwrap();
-                window.set(host.menus[&12].station.as_ref().unwrap().window);
+                window.set(
+                    game.guest_menus(lp, 12)
+                        .unwrap()
+                        .station
+                        .as_ref()
+                        .unwrap()
+                        .window,
+                );
             },
             |game, lp, plain| {
                 let click = packet(window.get(), 0);
                 if plain {
                     click_probing_menu(game, lp, click);
-                    let host = game.server.lan.as_ref().unwrap();
-                    assert!(host.menus[&12].station.is_some());
+                    assert!(game.guest_menus(lp, 12).unwrap().station.is_some());
                 } else {
                     game.lan_guest_packet(lp, 12, click);
                 }
@@ -1351,7 +1374,8 @@ pub(in crate::game) mod families {
                     },
                 );
                 window.set(
-                    game.server.lan.as_ref().unwrap().menus[&12]
+                    game.guest_menus(lp, 12)
+                        .unwrap()
                         .merchant
                         .as_ref()
                         .unwrap()
@@ -2287,7 +2311,9 @@ pub mod item_part_tests {
                             name: None,
                         },
                     );
-                    let mwin = game.server.lan.as_ref().unwrap().menus[&12]
+                    let mwin = game
+                        .guest_menus(lp, 12)
+                        .unwrap()
                         .merchant
                         .as_ref()
                         .unwrap()
@@ -2317,7 +2343,8 @@ pub mod item_part_tests {
                         );
                         assert!(observations()[0].primary);
                         assert_eq!(
-                            game.server.lan.as_ref().unwrap().menus[&12]
+                            game.guest_menus(lp, 12)
+                                .unwrap()
                                 .merchant
                                 .as_ref()
                                 .unwrap()
@@ -2329,7 +2356,8 @@ pub mod item_part_tests {
                         ((), false)
                     });
                     assert!(
-                        game.server.lan.as_ref().unwrap().menus[&12]
+                        game.guest_menus(lp, 12)
+                            .unwrap()
                             .merchant
                             .as_ref()
                             .unwrap()
@@ -2358,7 +2386,8 @@ pub mod item_part_tests {
                     );
                     assert!(!observations()[0].primary);
                     assert_eq!(
-                        game.server.lan.as_ref().unwrap().menus[&12]
+                        game.guest_menus(lp, 12)
+                            .unwrap()
                             .merchant
                             .as_ref()
                             .unwrap()
@@ -2388,7 +2417,8 @@ pub mod item_part_tests {
                         "direct pickup during active merchant drag must only reset drag"
                     );
                     assert!(
-                        game.server.lan.as_ref().unwrap().menus[&12]
+                        game.guest_menus(lp, 12)
+                            .unwrap()
                             .merchant
                             .as_ref()
                             .unwrap()
@@ -2406,12 +2436,7 @@ pub mod item_part_tests {
                     );
 
                     // 2-slot left drag on merchant payment slots 0 & 1 does NOT dispatch Parts.
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .menus
-                        .get_mut(&12)
+                    game.guest_menus_mut(lp, 12)
                         .unwrap()
                         .merchant
                         .as_mut()
@@ -2433,7 +2458,9 @@ pub mod item_part_tests {
                         trace().is_empty(),
                         "LAN merchant 2-slot drag must not dispatch Parts"
                     );
-                    let mslots = &game.server.lan.as_ref().unwrap().menus[&12]
+                    let mslots = &game
+                        .guest_menus(lp, 12)
+                        .unwrap()
                         .merchant
                         .as_ref()
                         .unwrap()

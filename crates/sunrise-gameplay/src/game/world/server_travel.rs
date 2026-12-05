@@ -1388,7 +1388,7 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(container) = retired_window
             && let Some(host) = self.server.lan.as_mut()
-            && super::native_menus::open_menu_of(host, &self.server.players, conn).is_none()
+            && super::native_menus::open_menu_of(host, &self.server.players, &lp.pl, conn).is_none()
         {
             host.hub
                 .send_to(conn, &C::ContainerClose(play::ContainerClose { container }));

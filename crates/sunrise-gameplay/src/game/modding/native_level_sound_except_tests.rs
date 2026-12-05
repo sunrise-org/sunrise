@@ -2448,15 +2448,14 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                              expected_count: u32,
                              label: &str| {
                                 let mark = {
-                                    let map = game
+                                    let host = game.server.lan.as_ref().unwrap();
+                                    let key = host.hub.guest(conn).unwrap().player;
+                                    let map = &mut game
                                         .server
-                                        .lan
-                                        .as_mut()
+                                        .players
+                                        .header_mut(key)
                                         .unwrap()
-                                        .hub
-                                        .guests
-                                        .attachments_mut(conn)
-                                        .unwrap();
+                                        .attachments;
                                     MARK.get_existing(map, Holder::Level)
                                 };
                                 assert_eq!(mark, Ok(Some(expected_mark)), "{label}: attachment");

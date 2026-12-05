@@ -899,7 +899,13 @@ mod tests {
                     );
                     game.options.execution_role = saved_role;
 
-                    game.server.lan.as_mut().unwrap().hub.guests.clear();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .remove_where(&mut game.server.players, |_| false);
                     assert_eq!(
                         player.advancement_progress(
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -1426,7 +1432,13 @@ mod tests {
                     );
                     game.options.execution_role = saved_role;
 
-                    game.server.lan.as_mut().unwrap().hub.guests.clear();
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .remove_where(&mut game.server.players, |_| false);
                     assert_eq!(
                         player.award_advancement(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

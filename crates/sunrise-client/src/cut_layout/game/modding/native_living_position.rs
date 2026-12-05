@@ -486,7 +486,13 @@ pub(crate) mod tests {
                     Some([f64::from(0.2_f32), f64::from(0.2_f32), f64::from(1.62_f32)]),
                     "Avatar.POSES dying dimensions remain fixed even at scale 2"
                 );
-                game.server.lan.as_mut().unwrap().hub.guests.clear();
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .remove_where(&mut game.server.players, |_| false);
                 assert_eq!(
                     living.dimensions_for_pose(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

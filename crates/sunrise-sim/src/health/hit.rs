@@ -427,7 +427,7 @@ impl<'a> PlayerBody<'a> {
                 player.items.offhand,
                 player.items.equipment,
             ),
-            attachments: Some(&g.attachments),
+            attachments: Some(guest.progress.attachments),
         }
     }
 }

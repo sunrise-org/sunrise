@@ -53,12 +53,13 @@ impl crate::game::ServerGame<'_> {
         index: usize,
         read: impl FnOnce(&[MerchantOffer], i32, i32) -> T,
     ) -> T {
-        self.merchant_read_lent(&lp.common.lv.entities.mobs[index], read)
+        self.merchant_read_lent(lp, &lp.common.lv.entities.mobs[index], read)
     }
 
     /// The same read while an AI tick lends this mob out of `self.entities.mobs`.
     pub(in crate::game) fn merchant_read_lent<T>(
         &self,
+        lp: &crate::game::server_side::ServerTurn,
         mob: &sunrise_sim::mobs::Mob,
         read: impl FnOnce(&[MerchantOffer], i32, i32) -> T,
     ) -> T {
@@ -76,8 +77,8 @@ impl crate::game::ServerGame<'_> {
             );
         }
         if let Some(session) = self
-            .lan_trade_conn(mob.core.id)
-            .and_then(|conn| self.lan_trade_session(conn))
+            .lan_trade_conn(lp, mob.core.id)
+            .and_then(|conn| self.lan_trade_session(lp, conn))
         {
             return read(&session.offers, session.xp, session.level);
         }
@@ -110,7 +111,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let id = mob.core.id;
-        if let Some(conn) = self.lan_trade_conn(id) {
+        if let Some(conn) = self.lan_trade_conn(lp, id) {
             let mut done = false;
             let sent = self.lan_trade_edit(lp, conn, |session| {
                 done = edit(&mut session.offers, &mut session.xp, &mut session.level);
@@ -200,7 +201,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if self
-            .lan_trade_conn(lp.common.lv.entities.mobs[mob].core.id)
+            .lan_trade_conn(lp, lp.common.lv.entities.mobs[mob].core.id)
             .is_none()
             && !lp.common.lv.entities.mobs[mob].extra.flag2
         {
@@ -240,7 +241,7 @@ impl crate::game::ServerGame<'_> {
         merchant: MerchantRef,
     ) -> Option<PlayerRef> {
         let index = self.native_merchant_index(lp, merchant)?;
-        let conn = self.lan_trade_conn(lp.common.lv.entities.mobs[index].core.id)?;
+        let conn = self.lan_trade_conn(lp, lp.common.lv.entities.mobs[index].core.id)?;
         self.player(lp, self.lan_trade_player(conn)?)
     }
 
@@ -281,7 +282,7 @@ impl crate::game::ServerGame<'_> {
             .state_index(&lp.common.lv.entities.mobs[index].extra.profession)
             .is_none()
             || lp.common.lv.entities.mobs[index].extra.flag2
-            || self.lan_trade_conn(id).is_some()
+            || self.lan_trade_conn(lp, id).is_some()
         {
             return false;
         }
@@ -348,7 +349,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let id = lp.common.lv.entities.mobs[index].core.id;
-        if let Some(conn) = self.lan_trade_conn(id) {
+        if let Some(conn) = self.lan_trade_conn(lp, id) {
             let variant = format!("minecraft:{}", VILLAGER_TYPES[kind as usize]);
             if !self.lan_trade_edit(lp, conn, |session| session.variant = variant) {
                 return false;

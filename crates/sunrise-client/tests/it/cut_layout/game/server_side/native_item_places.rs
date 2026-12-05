@@ -1542,12 +1542,7 @@ pub(crate) mod tests {
                 table_paper.data_mut().custom_name = Some(table_tag);
                 guest_record_mut(game, 0).common.carried = Some(table_paper.clone());
                 let (table_window, table_state) = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .menus
-                    .get(&1)
+                    .guest_menus(lp, 1)
                     .and_then(|play| play.crafting.table.as_ref())
                     .map(|t| (t.0, t.1))
                     .unwrap();
@@ -1596,12 +1591,7 @@ pub(crate) mod tests {
                 // A crafting click with the exact component hash agrees and sends no resync.
                 let fresh_table_hash = hash_stack(game, &Some(table_paper));
                 let (table_window, table_state) = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .menus
-                    .get(&1)
+                    .guest_menus(lp, 1)
                     .and_then(|play| play.crafting.table.as_ref())
                     .map(|t| (t.0, t.1))
                     .unwrap();
@@ -3889,7 +3879,7 @@ pub(crate) mod tests {
                     .unwrap()
                     .common
                     .inventory[2] = Some(ItemStack::new("minecraft:stone", 1));
-                let before = inventories(game);
+                let before = inventories(game, lp);
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let entity = host.entity(20).unwrap();
@@ -3902,7 +3892,7 @@ pub(crate) mod tests {
                     Err::<(), ()>(())
                 });
                 assert!(aborted.is_err());
-                assert_eq!(inventories(game), before);
+                assert_eq!(inventories(game, lp), before);
 
                 // `Inventory.add`: onto the selected stack (4 more), then the same item in order
                 // (54 more), then the first empty slot (the other 12); not onto the stone.
@@ -3910,7 +3900,7 @@ pub(crate) mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let went = host.transaction(|host, tx| items.insert(host, tx, &sticks, 70));
                 assert_eq!(went, Ok(70));
-                let after = &inventories(game)[0];
+                let after = &inventories(game, lp)[0];
                 assert_eq!(after[4], Some(ItemStack::new("minecraft:stick", 64)));
                 assert_eq!(after[7], Some(ItemStack::new("minecraft:stick", 64)));
                 assert_eq!(after[0], Some(ItemStack::new("minecraft:stick", 12)));
@@ -3933,7 +3923,7 @@ pub(crate) mod tests {
                 assert_eq!(trade(game, lp, &diamonds, &emeralds), Ok(()));
                 // The diamonds go first, into the buyer's first empty slot (1: the emeralds are
                 // still in 0), then the emeralds into the seller's emptied slot 0.
-                let after = inventories(game);
+                let after = inventories(game, lp);
                 assert_eq!(after[0][0], Some(ItemStack::new("minecraft:emerald", 5)));
                 assert_eq!(after[1][0], None);
                 assert_eq!(after[1][1], Some(ItemStack::new("minecraft:diamond", 3)));
@@ -3948,10 +3938,10 @@ pub(crate) mod tests {
                 // The buyer's other slots and off hand hold stone, so only slot 0 is free once the
                 // emeralds leave; the diamonds go before the emeralds and find no room.
                 traders(game, lp, Some(ItemStack::new("minecraft:stone", 64)));
-                let before = inventories(game);
+                let before = inventories(game, lp);
                 let (diamonds, emeralds) = offers();
                 assert_eq!(trade(game, lp, &diamonds, &emeralds), Err(TradeRefused));
-                assert_eq!(inventories(game), before);
+                assert_eq!(inventories(game, lp), before);
             });
         });
     }
@@ -3966,16 +3956,16 @@ pub(crate) mod tests {
                 // to another slot: each offer no longer matches its index.
                 guest_record_mut(game, 0).common.inventory[0] =
                     Some(ItemStack::new("minecraft:diamond", 2));
-                let before = inventories(game);
+                let before = inventories(game, lp);
                 assert_eq!(trade(game, lp, &diamonds, &emeralds), Err(TradeRefused));
-                assert_eq!(inventories(game), before);
+                assert_eq!(inventories(game, lp), before);
                 guest_record_mut(game, 0).common.inventory[0] =
                     Some(ItemStack::new("minecraft:diamond", 3));
                 let second = &mut guest_record_mut(game, 1).common;
                 second.inventory[4] = second.inventory[0].take();
-                let before = inventories(game);
+                let before = inventories(game, lp);
                 assert_eq!(trade(game, lp, &diamonds, &emeralds), Err(TradeRefused));
-                assert_eq!(inventories(game), before);
+                assert_eq!(inventories(game, lp), before);
             });
         });
     }

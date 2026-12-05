@@ -92,15 +92,7 @@ impl crate::game::ServerGame<'_> {
             return action(self, lp, menu, None);
         };
         let conn = self.server.lan.as_ref()?.hub.guests[gi].conn;
-        let route = self
-            .server
-            .lan
-            .as_mut()?
-            .menus
-            .entry(conn)
-            .or_default()
-            .hub
-            .id();
+        let route = self.guest_menus_mut(lp, conn)?.hub.id();
         let mut ran = None;
         let (carried, same, resolved_slot, primary) = (
             frozen.carried.clone(),

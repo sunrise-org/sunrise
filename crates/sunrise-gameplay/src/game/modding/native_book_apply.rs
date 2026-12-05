@@ -349,13 +349,8 @@ impl ServerGame<'_> {
         }
         let kind = Kind::Mod(opening.kind);
         let mut menu = self
-            .server
-            .lan
-            .as_mut()
+            .guest_menus_mut(lp, conn)
             .ok_or(R::Changed)?
-            .menus
-            .entry(conn)
-            .or_default()
             .crafting
             .machine
             .take()
@@ -378,9 +373,8 @@ impl ServerGame<'_> {
             Ok(post) => post,
             Err(reason) => {
                 let _ = GuestMenuEffects::take(&mut menu);
-                if let Some(host) = self.server.lan.as_mut() {
-                    *host.menus.entry(conn).or_default().crafting.machine =
-                        Some((opening.window, menu));
+                if let Some(menus) = self.guest_menus_mut(lp, conn) {
+                    *menus.crafting.machine = Some((opening.window, menu));
                 }
                 return Err(refusal(reason));
             }
@@ -434,8 +428,8 @@ impl ServerGame<'_> {
         }
         let effects = GuestMenuEffects::take(&mut menu);
         self.lan_mod_craft_settle_at(lp, opening.gi, Some(pos), &mut menu);
-        if let Some(host) = self.server.lan.as_mut() {
-            *host.menus.entry(conn).or_default().crafting.machine = Some((opening.window, menu));
+        if let Some(menus) = self.guest_menus_mut(lp, conn) {
+            *menus.crafting.machine = Some((opening.window, menu));
         }
         self.publish_guest_menu_effects(lp, conn, effects);
         Ok(post)
@@ -470,13 +464,8 @@ impl ServerGame<'_> {
         };
         let kind = Kind::Mod(opening.kind);
         let mut menu = self
-            .server
-            .lan
-            .as_mut()
+            .guest_menus_mut(lp, conn)
             .ok_or(R::Changed)?
-            .menus
-            .entry(conn)
-            .or_default()
             .owned_menu
             .take()
             .filter(|(generation, m)| *generation == opening.instance && m.kind() == kind)
@@ -495,8 +484,8 @@ impl ServerGame<'_> {
             Ok(post) => post,
             Err(reason) => {
                 let _ = GuestMenuEffects::take(&mut menu);
-                if let Some(host) = self.server.lan.as_mut() {
-                    host.menus.entry(conn).or_default().owned_menu = Some((opening.instance, menu));
+                if let Some(menus) = self.guest_menus_mut(lp, conn) {
+                    menus.owned_menu = Some((opening.instance, menu));
                 }
                 return Err(refusal(reason));
             }
@@ -512,8 +501,8 @@ impl ServerGame<'_> {
         }
         let effects = GuestMenuEffects::take(&mut menu);
         self.lan_mod_craft_settle_at(lp, opening.gi, None, &mut menu);
-        if let Some(host) = self.server.lan.as_mut() {
-            host.menus.entry(conn).or_default().owned_menu = Some((opening.instance, menu));
+        if let Some(menus) = self.guest_menus_mut(lp, conn) {
+            menus.owned_menu = Some((opening.instance, menu));
         }
         self.publish_guest_menu_effects(lp, conn, effects);
         Ok(post)
@@ -537,7 +526,7 @@ impl ServerGame<'_> {
             return Err(R::Stale);
         }
         let places: Vec<Option<MenuSlotPlace>> = (0..opening.kind.slots)
-            .map(|slot| self.native_menu_place(conn, opening.window, slot))
+            .map(|slot| self.native_menu_place(lp, conn, opening.window, slot))
             .collect();
         let mut seen_places = Vec::<MenuSlotPlace>::new();
         for place in places.iter().flatten().copied() {
@@ -606,13 +595,8 @@ impl ServerGame<'_> {
             .collect::<Result<_, _>>()?;
         let kind = Kind::Mod(opening.kind);
         let mut menu = self
-            .server
-            .lan
-            .as_mut()
+            .guest_menus_mut(lp, conn)
             .ok_or(R::Changed)?
-            .menus
-            .entry(conn)
-            .or_default()
             .crafting
             .machine
             .take()
@@ -708,17 +692,16 @@ impl ServerGame<'_> {
             Ok(post) => post,
             Err(reason) => {
                 let _ = GuestMenuEffects::take(&mut menu);
-                if let Some(host) = self.server.lan.as_mut() {
-                    *host.menus.entry(conn).or_default().crafting.machine =
-                        Some((opening.window, menu));
+                if let Some(menus) = self.guest_menus_mut(lp, conn) {
+                    *menus.crafting.machine = Some((opening.window, menu));
                 }
                 return Err(reason);
             }
         };
         let effects = GuestMenuEffects::take(&mut menu);
         self.lan_mod_craft_settle_at(lp, opening.gi, None, &mut menu);
-        if let Some(host) = self.server.lan.as_mut() {
-            *host.menus.entry(conn).or_default().crafting.machine = Some((opening.window, menu));
+        if let Some(menus) = self.guest_menus_mut(lp, conn) {
+            *menus.crafting.machine = Some((opening.window, menu));
         }
         self.publish_guest_menu_effects(lp, conn, effects);
         if synced_places {

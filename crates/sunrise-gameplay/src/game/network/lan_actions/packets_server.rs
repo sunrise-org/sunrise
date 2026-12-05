@@ -307,7 +307,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         self.journal_guest_click(lp, conn);
-        self.journal_menu_click(conn);
+        self.journal_menu_click(lp, conn);
         self.lan_default_container_click(lp, conn, click);
         true
     }
@@ -710,9 +710,9 @@ impl crate::game::ServerGame<'_> {
         }
         // The window a packet names is the open one, as in vanilla's handlers. With no menu open
         // this is 0, so a container-0 packet asks the validity of no menu.
-        let players = &self.server.players;
+        let (players, turn) = (&self.server.players, &*lp.pl);
         let open_window = |host: &LanHost| {
-            super::super::native_menus::open_menu_of(host, players, conn)
+            super::super::native_menus::open_menu_of(host, players, turn, conn)
                 .map_or(0, |(window, _, _)| window)
         };
         let watching = self.guest_spectating(lp, &host.hub.guests[gi]);
@@ -1371,8 +1371,8 @@ impl crate::game::ServerGame<'_> {
                 // ServerGamePacketListenerImpl.handleBundleItemSelectedPacket: the slot
                 // is the open menu's (#4436).
                 let own = self
-                    .lan_crafting_table_own_slots(conn)
-                    .or_else(|| self.lan_station_own_slots(conn));
+                    .lan_crafting_table_own_slots(lp, conn)
+                    .or_else(|| self.lan_station_own_slots(lp, conn));
                 let slot = usize::try_from(p.slot)
                     .ok()
                     .and_then(|slot| bundle_inventory_slot(slot, own));

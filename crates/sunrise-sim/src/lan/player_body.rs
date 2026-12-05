@@ -9,12 +9,12 @@ use crate::{
     store::{base::EntityBase, classes_generated::PlayerSyncedSlots, cold::ColdBase},
 };
 use sunrise_core::geometry::{Aabb, Vec3};
-use sunrise_world::native_load_context::LoopContext;
+use sunrise_world::{collision_exclusions::CollisionExclusions, native_load_context::LoopContext};
 
 const NO_BODY: &str = "a guest record has a body or a Bodyless";
 
 /// What a record keeps of its body's values while it has no body, or while a new body waits for them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Bodyless {
     pub position: [f64; 3],
     pub on_ground: bool,
@@ -27,6 +27,8 @@ pub struct Bodyless {
     pub impulse_grace: Option<i32>,
     /// `Level.player_fall_particles`: the body's `spawn_extra_particles_on_fall` as of its last settle.
     pub fall_particles: Option<bool>,
+    /// A mod's boxes in which the level's blocks don't stop it (#3717); a removed body leaves none. Not saved.
+    pub collision_exclusions: CollisionExclusions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +52,7 @@ impl Bodyless {
             saturation: 5.0,
             impulse_grace: None,
             fall_particles: None,
+            collision_exclusions: CollisionExclusions::default(),
         }
     }
 
@@ -66,10 +69,18 @@ impl Bodyless {
             saturation: body.health.food.saturation,
             impulse_grace: Some(body.impulse.reset_grace_time),
             fall_particles: Some(body.spawn_extra_particles_on_fall),
+            collision_exclusions: body.collision_exclusions.clone(),
         }
     }
 
-    /// In this order: health (per `HealthApply`), then food, saturation, position, `ground.on_ground`, `fall_flying` and `sprinting`.
+    /// What a removed body leaves on its record: its values, without the collision exclusions a new body starts without.
+    fn left_by(body: &PlayerMotion) -> Self {
+        let mut left = Self::of(body);
+        left.collision_exclusions.clear();
+        left
+    }
+
+    /// In this order: health (per `HealthApply`), then food, saturation, position, `ground.on_ground`, `fall_flying`, `sprinting`, then the collision exclusions.
     pub fn apply_to(&self, body: &mut PlayerMotion, health: HealthApply) {
         if health == HealthApply::Always || body.health.health().to_bits() != self.health.to_bits()
         {
@@ -88,6 +99,8 @@ impl Bodyless {
         if let Some(fall_particles) = self.fall_particles {
             body.spawn_extra_particles_on_fall = fall_particles;
         }
+        body.collision_exclusions
+            .clone_from(&self.collision_exclusions);
     }
 }
 
@@ -107,8 +120,6 @@ pub struct PlayerPresence {
     pub watching: bool,
     /// The player's place in its vehicle's `getPassengers`: the lowest goes first.
     pub vehicle_order: i64,
-    /// A mod's boxes in which the level's blocks don't stop it (#3717). Not saved.
-    pub collision_exclusions: sunrise_world::collision_exclusions::CollisionExclusions,
 }
 
 /// What a body hands to the next one, and what its file says of the first.
@@ -299,6 +310,18 @@ impl<'a> BodyCell<'a> {
         }
     }
 
+    pub fn collision_exclusions(&self) -> &CollisionExclusions {
+        self.view().collision_exclusions()
+    }
+
+    /// The set a pending or body-less record holds, else the body's: the one value movement and the mods read.
+    pub fn collision_exclusions_mut(&mut self) -> &mut CollisionExclusions {
+        match self.bodyless.as_mut() {
+            Some(held) => &mut held.collision_exclusions,
+            None => &mut self.body.as_mut().expect(NO_BODY).collision_exclusions,
+        }
+    }
+
     /// The loader and import: values written next stay pending until `settle` (keeps attributes-before-health).
     pub fn stage(&mut self) {
         if self.bodyless.is_none()
@@ -333,11 +356,11 @@ impl<'a> BodyCell<'a> {
         *self.food_heard = (body.health.food.food, body.health.food.saturation);
     }
 
-    /// Removes the body and leaves `Bodyless::of(&old)` unless one is pending.
+    /// Removes the body and leaves `Bodyless::left_by(&old)` unless one is pending.
     pub fn take(&mut self) -> Option<Box<PlayerMotion>> {
         let old = self.body.take()?;
         if self.bodyless.is_none() {
-            *self.bodyless = Some(Bodyless::of(&old));
+            *self.bodyless = Some(Bodyless::left_by(&old));
         }
         Some(old)
     }
@@ -422,19 +445,29 @@ impl<'a> BodyRef<'a> {
         }
     }
 
-    /// The live body's `impulse.reset_grace_time`, else what the record kept for it.
+    /// What the record holds for `impulse.reset_grace_time` (a pending value wins at settle), else the body's.
     pub fn impulse_grace(&self) -> Option<i32> {
-        match self.body {
-            Some(body) => Some(body.impulse.reset_grace_time),
-            None => self.bodyless.and_then(|held| held.impulse_grace),
+        let body = self.body.map(|body| body.impulse.reset_grace_time);
+        match self.bodyless {
+            Some(held) => held.impulse_grace.or(body),
+            None => body,
         }
     }
 
-    /// The live body's `spawn_extra_particles_on_fall`, else what the record kept for it.
+    /// What the record holds for `spawn_extra_particles_on_fall` (a pending value wins at settle), else the body's.
     pub fn fall_particles(&self) -> Option<bool> {
-        match self.body {
-            Some(body) => Some(body.spawn_extra_particles_on_fall),
-            None => self.bodyless.and_then(|held| held.fall_particles),
+        let body = self.body.map(|body| body.spawn_extra_particles_on_fall);
+        match self.bodyless {
+            Some(held) => held.fall_particles.or(body),
+            None => body,
+        }
+    }
+
+    pub fn collision_exclusions(&self) -> &'a CollisionExclusions {
+        match (self.bodyless, self.body) {
+            (Some(held), _) => &held.collision_exclusions,
+            (None, Some(body)) => &body.collision_exclusions,
+            (None, None) => panic!("{NO_BODY}"),
         }
     }
 }

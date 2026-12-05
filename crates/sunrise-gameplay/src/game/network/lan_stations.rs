@@ -4,7 +4,7 @@
 //! container clicks, `ServerboundContainerButtonClickPacket`, the content and
 //! data slot sync after each (`broadcastChanges`), and the inputs back into
 //! the inventory when the menu closes (`AbstractContainerMenu.clearContainer`).
-use super::lan_crafting::{NO_RECORD, mode_record_view, record_view};
+use super::lan_crafting::{NO_RECORD, conn_player, conn_player_mut, mode_record_view, record_view};
 use crate::game::ServerGame;
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use mod_api::item::menu::AnvilCraftInputs;
@@ -103,8 +103,8 @@ impl ServerGame<'_> {
             if kind == Kind::Beacon {
                 menu.data = game.beacon_data(lp, station.pos).to_vec();
             }
-            if let Some(host) = game.server.lan.as_mut() {
-                *host.menus.entry(conn).or_default().station = Some(GuestStation {
+            if let Some(menus) = game.guest_menus_mut(lp, conn) {
+                *menus.station = Some(GuestStation {
                     window,
                     state: 0,
                     kind: station.kind,
@@ -185,21 +185,15 @@ impl ServerGame<'_> {
         click: Option<super::lan_pickup::Click>,
         op: impl FnOnce(&mut Menu, &sunrise_sim::menu::Env),
     ) -> bool {
-        let Some((owner, mut gs)) = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.menus.get_mut(&conn))
-            .and_then(|p| {
-                let owner = p.station.id();
-                Some((
-                    owner,
-                    // Lifted, not taken: mods deciding the click still see the station open.
-                    p.station
-                        .lift_if(|s| window.is_none_or(|w| s.window == w))?,
-                ))
-            })
-        else {
+        let Some((owner, mut gs)) = self.guest_menus_mut(lp, conn).and_then(|p| {
+            let owner = p.station.id();
+            Some((
+                owner,
+                // Lifted, not taken: mods deciding the click still see the station open.
+                p.station
+                    .lift_if(|s| window.is_none_or(|w| s.window == w))?,
+            ))
+        }) else {
             return false;
         };
         let guest = self
@@ -316,11 +310,7 @@ impl ServerGame<'_> {
         }
         let window = gs.window;
         let grindstone = gs.kind == StationKind::Grindstone;
-        if let Some(menus) = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.menus.get_mut(&conn))
+        if let Some(menus) = self.guest_menus_mut(lp, conn)
             && menus.station.id() == owner
             && menus.station.is_none()
         {
@@ -361,9 +351,10 @@ impl ServerGame<'_> {
                 return;
             };
             if let Some(host) = game.server.lan.as_ref()
-                && let Some(play) = game.server.players.by_conn_mut(host, conn)
+                && let Some(play) =
+                    conn_player_mut(&mut game.server.players, &mut lp.pl, host, conn)
             {
-                play.server.lectern = Some(GuestLectern {
+                play.lectern = Some(GuestLectern {
                     window,
                     state: 0,
                     key,
@@ -388,8 +379,8 @@ impl ServerGame<'_> {
             .server
             .lan
             .as_ref()
-            .and_then(|host| self.server.players.by_conn(host, conn))
-            .and_then(|p| p.server.lectern.as_ref())
+            .and_then(|host| conn_player(&self.server.players, &lp.pl, host, conn))
+            .and_then(|p| p.lectern.as_ref())
             .map(|gl| (gl.key, gl.window, &gl.sent))
         else {
             return;
@@ -410,11 +401,8 @@ impl ServerGame<'_> {
         let now = Some((book.clone(), page));
         if let Some(host) = self.server.lan.as_mut()
             && let Some(gi) = host.hub.guests.connection_index(conn)
-            && let Some(gl) = self
-                .server
-                .players
-                .by_conn_mut(host, conn)
-                .and_then(|p| p.server.lectern.as_mut())
+            && let Some(gl) = conn_player_mut(&mut self.server.players, &mut lp.pl, host, conn)
+                .and_then(|p| p.lectern.as_mut())
         {
             gl.sent = now;
             gl.state = (gl.state + 1) & 0x7FFF;
@@ -465,8 +453,8 @@ impl ServerGame<'_> {
             .server
             .lan
             .as_ref()
-            .and_then(|host| self.server.players.by_conn(host, conn))
-            .and_then(|p| p.server.lectern.as_ref())
+            .and_then(|host| conn_player(&self.server.players, &lp.pl, host, conn))
+            .and_then(|p| p.lectern.as_ref())
             .filter(|l| l.window == window)
             .map(|l| (l.key, l.drag.clone()))
         else {
@@ -506,8 +494,10 @@ impl ServerGame<'_> {
                     .server
                     .lan
                     .as_ref()
-                    .and_then(|host| self.server.players.by_conn_mut(host, conn))
-                    .and_then(|p| p.server.lectern.as_mut())
+                    .and_then(|host| {
+                        conn_player_mut(&mut self.server.players, &mut lp.pl, host, conn)
+                    })
+                    .and_then(|p| p.lectern.as_mut())
                 {
                     gl.drag = menu.quick_craft_state();
                 }
@@ -851,10 +841,7 @@ impl ServerGame<'_> {
         name: &str,
     ) {
         let anvil = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.menus.get(&conn))
+            .guest_menus(lp, conn)
             .and_then(|p| p.station.as_ref())
             .is_some_and(|s| s.kind == StationKind::Anvil);
         if anvil {
@@ -998,10 +985,7 @@ impl ServerGame<'_> {
             .map(|g| (g.uuid, g.name.clone()));
         let mut selected = false;
         let kind = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.menus.get_mut(&conn))
+            .guest_menus_mut(lp, conn)
             .and_then(|p| p.station.as_mut())
             .filter(|s| s.window == window)
             .map(|s| {
@@ -1036,40 +1020,56 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
+        if self
+            .server
+            .lan
+            .as_ref()
+            .is_none_or(|host| !host.hub.guests.iter().any(|g| g.conn == conn))
+        {
+            return;
+        }
+        let Some((own_items, window, state, data, wide_cost)) =
+            self.guest_menus_mut(lp, conn).and_then(|p| {
+                let gs = p.station.as_mut()?;
+                gs.state = (gs.state + 1) & 0x7FFF;
+                let own = gs.menu.slot_count() - 36;
+                let items: Vec<Option<ItemStack>> =
+                    (0..own).map(|s| gs.menu.slot(s).cloned()).collect();
+                let state = gs.state;
+                // ContainerSetData's value is a short, so an anvil cost outside it follows on `sunrise:anvil_cost`.
+                gs.sent_data.resize(gs.menu.data.len(), None);
+                let mut data = Vec::new();
+                let mut wide_cost = None;
+                let anvil = gs.kind == StationKind::Anvil;
+                let window = gs.window;
+                for (k, &v) in gs.menu.data.iter().enumerate() {
+                    if gs.sent_data[k] == Some(v) {
+                        continue;
+                    }
+                    gs.sent_data[k] = Some(v);
+                    let mut value = v as i16;
+                    if anvil && k == 0 {
+                        let synced = sunrise_protocol::anvil_cost::sync(v);
+                        value = synced.short;
+                        wide_cost = synced.wide;
+                    }
+                    data.push(C::ContainerSetData(play::ContainerSetData {
+                        container: window,
+                        id: k as i16,
+                        value,
+                    }));
+                }
+                Some((items, window, state, data, wide_cost))
+            })
+        else {
+            return;
+        };
         self.with_lan_records(lp, |host, players, _, _| {
             let gi = host.hub.guests.iter().position(|g| g.conn == conn)?;
-            let gs = host.menus.get_mut(&conn).and_then(|p| p.station.as_mut())?;
-            gs.state = (gs.state + 1) & 0x7FFF;
-            let own = gs.menu.slot_count() - 36;
-            let mut items: Vec<Option<ItemStack>> =
-                (0..own).map(|s| gs.menu.slot(s).cloned()).collect();
+            let mut items = own_items;
             let key = host.hub.guests[gi].player;
             let inventory = players.view(key).expect(NO_RECORD).items.inventory;
             items.extend((9..36).chain(0..9).map(|i| inventory[i].clone()));
-            let state = gs.state;
-            // ContainerSetData's value is a short, so an anvil cost outside it follows on `sunrise:anvil_cost`.
-            gs.sent_data.resize(gs.menu.data.len(), None);
-            let mut data = Vec::new();
-            let mut wide_cost = None;
-            let anvil = gs.kind == StationKind::Anvil;
-            let window = gs.window;
-            for (k, &v) in gs.menu.data.iter().enumerate() {
-                if gs.sent_data[k] == Some(v) {
-                    continue;
-                }
-                gs.sent_data[k] = Some(v);
-                let mut value = v as i16;
-                if anvil && k == 0 {
-                    let synced = sunrise_protocol::anvil_cost::sync(v);
-                    value = synced.short;
-                    wide_cost = synced.wide;
-                }
-                data.push(C::ContainerSetData(play::ContainerSetData {
-                    container: window,
-                    id: k as i16,
-                    value,
-                }));
-            }
             host.hub
                 .send_menu_snapshot(gi, window, state, &items, players);
             let player = players.view(key).expect(NO_RECORD);
@@ -1103,11 +1103,8 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return false;
         };
-        let lectern = self.server.players.by_conn_mut(host, conn).and_then(|p| {
-            p.server
-                .lectern
-                .take_if(|l| window.is_none_or(|w| l.window == w))
-        });
+        let lectern = conn_player_mut(&mut self.server.players, &mut lp.pl, host, conn)
+            .and_then(|p| p.lectern.take_if(|l| window.is_none_or(|w| l.window == w)));
         if let Some(lectern) = lectern {
             // AbstractContainerMenu.removed: the carried stack goes back.
             if let Some(gi) = host.hub.guests.connection_index(conn)
@@ -1120,10 +1117,7 @@ impl ServerGame<'_> {
             }
         }
         let Some(gs) = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.menus.get_mut(&conn))
+            .guest_menus_mut(lp, conn)
             .and_then(|p| p.station.take_if(|s| window.is_none_or(|w| s.window == w)))
         else {
             return false;
@@ -1189,10 +1183,7 @@ impl ServerGame<'_> {
         secondary: Option<i32>,
     ) {
         let Some(pos) = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.menus.get(&conn))
+            .guest_menus(lp, conn)
             .and_then(|p| p.station.as_ref())
             .filter(|s| s.kind == StationKind::Beacon)
             .map(|s| s.pos)
@@ -1302,7 +1293,9 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let Some(gs) = host.menus.get(&conn).and_then(|p| p.station.as_ref()) else {
+        let Some(gs) = conn_player(&self.server.players, &lp.pl, host, conn)
+            .and_then(|p| p.menus.station.as_ref())
+        else {
             return;
         };
         let (window, beacon, pos) = (gs.window, gs.kind == StationKind::Beacon, gs.pos);
@@ -1317,10 +1310,7 @@ impl ServerGame<'_> {
             // The beacon's data slots follow its block entity.
             let data = self.beacon_data(lp, pos);
             if let Some(gs) = self
-                .server
-                .lan
-                .as_mut()
-                .and_then(|host| host.menus.get_mut(&conn))
+                .guest_menus_mut(lp, conn)
                 .and_then(|p| p.station.as_mut())
                 && gs.kind == StationKind::Beacon
                 && gs.menu.data[..] != data[..]
@@ -1340,11 +1330,8 @@ impl ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let Some((window, key)) = self
-            .server
-            .players
-            .by_conn(host, conn)
-            .and_then(|p| p.server.lectern.as_ref())
+        let Some((window, key)) = conn_player(&self.server.players, &lp.pl, host, conn)
+            .and_then(|p| p.lectern.as_ref())
             .map(|l| (l.window, l.key))
         else {
             return;
@@ -1421,12 +1408,7 @@ mod enchant_turn_tests {
                             &Station::new(StationKind::Enchanting, [1, 64, 1])
                         ));
                         let mut gs = game
-                            .server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .menus
-                            .get_mut(&12)
+                            .guest_menus_mut(lp, 12)
                             .unwrap()
                             .station
                             .take()
@@ -1494,12 +1476,7 @@ mod enchant_turn_tests {
                             &Station::new(StationKind::Enchanting, [1, 64, 1])
                         ));
                         let mut gs = game
-                            .server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .menus
-                            .get_mut(&12)
+                            .guest_menus_mut(lp, 12)
                             .unwrap()
                             .station
                             .take()

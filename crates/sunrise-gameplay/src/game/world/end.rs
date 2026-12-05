@@ -298,7 +298,7 @@ impl crate::game::ServerGame<'_> {
             ));
         }
         Some(fallback_spawn(
-            lp.common.pl.spawn,
+            lp.pl.respawn.legacy,
             self.common.level.world_spawn,
         ))
     }
@@ -355,12 +355,11 @@ impl crate::game::ServerGame<'_> {
             if let Some((at, yaw, pitch)) = self.find_respawn_and_use(lp, c, false)? {
                 return Ok(Some((at, [Some(yaw), Some(pitch)])));
             }
-            target = fallback_spawn(lp.common.pl.spawn, self.common.level.world_spawn);
+            target = fallback_spawn(lp.pl.respawn.legacy, self.common.level.world_spawn);
         }
-        // TeleportTransition.createDefault: the world spawn's yaw and pitch; a bed of
-        // the player's own (`spawn`) keeps the way it faced.
+        // TeleportTransition.createDefault: the world spawn's yaw and pitch; a legacy point (`respawn.legacy`) keeps the way it faced.
         let [yaw, pitch] = self.common.level.world_spawn_angle;
-        let facing = if lp.common.pl.spawn.is_some() {
+        let facing = if lp.pl.respawn.legacy.is_some() {
             [None, None]
         } else {
             [Some(yaw), Some(pitch)]
@@ -1438,8 +1437,7 @@ pub(in crate::game) mod tests {
                     chunk,
                     Arc::new(sunrise_level::chunk::Chunk::empty(chunk.0, chunk.1)),
                 );
-                lp.pl.respawn.set_live(None);
-                lp.common.pl.spawn = None;
+                lp.pl.respawn = Default::default();
                 game.level.world_spawn = None;
                 game.level.world_spawn_angle = [45.0, -10.0];
                 let target = Vec3::new(9.5, 70.0, -3.5);

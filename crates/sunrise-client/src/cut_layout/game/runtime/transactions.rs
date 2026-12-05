@@ -1653,30 +1653,34 @@ pub(crate) mod mod_capability_tests {
 
                     game.storage_scope(lp, |game, lp, _| {
                         game.server.players.forged_actor().uuid = Some(guest);
-                        std::mem::swap(
-                            &mut lp.common.pl.player_attachments,
-                            game.server
-                                .lan
-                                .as_mut()
-                                .unwrap()
-                                .hub
-                                .guests
-                                .attachments_mut(conn)
-                                .unwrap(),
-                        );
+                        let key = game
+                            .server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .guest(conn)
+                            .unwrap()
+                            .player;
+                        let swap_maps =
+                            |players: &mut sunrise_gameplay::game::server_side::Players| {
+                                let console = std::mem::take(
+                                    players
+                                        .attachments_mut(sunrise_sim::lan::PlayerKey::CONSOLE)
+                                        .unwrap(),
+                                );
+                                let row = std::mem::replace(
+                                    players.attachments_mut(key).unwrap(),
+                                    console,
+                                );
+                                *players
+                                    .attachments_mut(sunrise_sim::lan::PlayerKey::CONSOLE)
+                                    .unwrap() = row;
+                            };
+                        swap_maps(&mut game.server.players);
                         let host: &mut dyn ServerHost = &mut ServerAt { g: game, lp };
                         energy_key.set(host, player, 70).unwrap();
-                        std::mem::swap(
-                            &mut lp.common.pl.player_attachments,
-                            game.server
-                                .lan
-                                .as_mut()
-                                .unwrap()
-                                .hub
-                                .guests
-                                .attachments_mut(conn)
-                                .unwrap(),
-                        );
+                        swap_maps(&mut game.server.players);
                         game.server.players.forged_actor().uuid = None;
                         ((), false)
                     });

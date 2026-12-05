@@ -61,7 +61,7 @@ fn player_effect_of(after: &After) -> Option<PlayerKey> {
 }
 
 /// The window a guest's menu journal entry is taken from now.
-fn window_guard(guest: &Guest) -> WindowGuard {
+pub(in crate::game) fn window_guard(guest: &Guest) -> WindowGuard {
     WindowGuard {
         conn: guest.conn,
         window: guest.menu.as_ref().map_or(0, |menu| menu.window),
@@ -987,34 +987,44 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn journal_menu_click(&mut self, conn: u32) {
-        let Some(frame) = self.common.transactions.last_mut() else {
-            return;
-        };
-        let Some(host) = self.server.lan.as_ref() else {
-            return;
-        };
-        let Some(guest) = host.hub.guest(conn) else {
+    pub(in crate::game) fn journal_menu_click(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
+        let Some(guest) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+        else {
             return;
         };
         let Some(menu) = guest.menu.as_ref() else {
             return;
         };
-        frame
-            .menu_clicks
-            .entry(guest.menu_generation)
-            .or_insert_with(|| {
-                let owner = host.menus.get(&conn);
-                KeptClick {
-                    conn,
-                    drag: menu.drag.clone(),
-                    craft: menu.craft.clone(),
-                    slot_changed_seen: menu.slot_changed_seen.clone(),
-                    owned: owner.and_then(|owner| owner.owned_menu.clone()),
-                    machine: owner.and_then(|owner| owner.crafting.machine.as_ref().cloned()),
-                    places: owner.and_then(|owner| owner.slot_places.clone()),
-                }
-            });
+        let generation = guest.menu_generation;
+        if self
+            .common
+            .transactions
+            .last()
+            .is_none_or(|frame| frame.menu_clicks.contains_key(&generation))
+        {
+            return;
+        }
+        let owner = self.guest_menus(lp, conn);
+        let kept = KeptClick {
+            conn,
+            drag: menu.drag.clone(),
+            craft: menu.craft.clone(),
+            slot_changed_seen: menu.slot_changed_seen.clone(),
+            owned: owner.and_then(|owner| owner.owned_menu.clone()),
+            machine: owner.and_then(|owner| owner.crafting.machine.as_ref().cloned()),
+            places: owner.and_then(|owner| owner.slot_places.clone()),
+        };
+        if let Some(frame) = self.common.transactions.last_mut() {
+            frame.menu_clicks.insert(generation, kept);
+        }
     }
 
     /// On both commit and abort, defer a window's reply if any storage remains tentative.
@@ -1232,7 +1242,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         for tagged in &frame.after {
             if let After::MenuOpen(conn, identity, _) = &tagged.after {
-                self.reserve_menu_publication(*conn, *identity);
+                self.reserve_menu_publication(lp, *conn, *identity);
             }
         }
         let mut runs: Vec<LevelRun> = Vec::with_capacity(journals.len());
@@ -2126,18 +2136,19 @@ impl crate::game::ServerGame<'_> {
             self.restore_mount_drag(window, drag);
         }
         let mut native_menu_slots = std::mem::take(&mut frame.native_menu_slots);
-        if let Some(host) = self.server.lan.as_mut() {
-            for ((conn, owner), kept) in std::mem::take(&mut frame.stations) {
-                if let Some(menus) = host.menus.get_mut(&conn)
-                    && menus.station.id() == owner
-                    && menus
-                        .station
-                        .as_ref()
-                        .is_some_and(|s| s.window == kept.window)
-                {
-                    menus.station.restore(Some(kept));
-                }
+        for ((conn, owner), kept) in std::mem::take(&mut frame.stations) {
+            if let Some(menus) = self.guest_menus_mut(lp, conn)
+                && menus.station.id() == owner
+                && menus
+                    .station
+                    .as_ref()
+                    .is_some_and(|s| s.window == kept.window)
+            {
+                menus.station.restore(Some(kept));
             }
+        }
+        let mut kept_clicks = Vec::new();
+        if let Some(host) = self.server.lan.as_mut() {
             for (generation, kept) in std::mem::take(&mut frame.menu_clicks) {
                 if let Some(i) = host.hub.guests.connection_index(kept.conn)
                     && host.hub.guests[i].menu_generation == generation
@@ -2149,10 +2160,7 @@ impl crate::game::ServerGame<'_> {
                         menu.craft = kept.craft;
                         menu.slot_changed_seen = kept.slot_changed_seen;
                     });
-                    let owner = host.menus.entry(kept.conn).or_default();
-                    owner.owned_menu = kept.owned;
-                    owner.crafting.machine.restore(kept.machine);
-                    owner.slot_places = kept.places;
+                    kept_clicks.push((kept.conn, kept.owned, kept.machine, kept.places));
                 }
             }
             use sunrise_sim::lan::menu::NativeMenuEvent;
@@ -2195,8 +2203,15 @@ impl crate::game::ServerGame<'_> {
                     .craft2 = grid;
             }
         }
+        for (conn, owned, machine, places) in kept_clicks {
+            if let Some(owner) = self.guest_menus_mut(lp, conn) {
+                owner.owned_menu = owned;
+                owner.crafting.machine.restore(machine);
+                owner.slot_places = places;
+            }
+        }
         for (body, kept) in std::mem::take(&mut frame.player_attachments) {
-            self.restore_player_attachments(lp, body, kept);
+            self.restore_player_attachments(body, kept);
         }
         for ((key, guard), kept) in std::mem::take(&mut frame.player_health) {
             if self.record_body(key) != Some(guard) {
@@ -2230,6 +2245,7 @@ impl crate::game::ServerGame<'_> {
         crate::game::server_side::decision_engine_server::rollback_in(
             std::mem::take(&mut frame.actions),
             self,
+            lp,
         );
         crate::game::server_side::lan_trade_decisions_server::rollback_trade_journal(
             lp,
@@ -2286,34 +2302,21 @@ impl crate::game::ServerGame<'_> {
         self.record_of_conn(conn)
     }
 
-    /// Restore a player body's attachment map directly wherever that exact body's state lives now.
+    /// Restore a player body's attachment map on its record header while that exact body is current.
     pub(in crate::game) fn restore_player_attachments(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
         (key, guard): (PlayerKey, BodyGuard),
         kept: KeptAttachments,
     ) {
         if self.record_body(key) != Some(guard) {
             return;
         }
-        let conn = self.server.players.identity(key).map(|id| id.conn);
-        let map = if self.acting_record(lp).0 == key {
-            Some(&mut lp.common.pl.player_attachments)
-        } else if let Some(conn) = conn
-            && !self.server.players.conn_in_action(conn)
-        {
-            self.server
-                .lan
-                .as_mut()
-                .and_then(|host| host.hub.guests.attachments_mut(conn))
-        } else {
-            None
+        let Some(header) = self.server.players.header_mut(key) else {
+            return;
         };
-        if let Some(map) = map {
-            map.replace_contents(kept.contents);
-            if !kept.indexed {
-                map.unbind_index();
-            }
+        header.attachments.replace_contents(kept.contents);
+        if !kept.indexed {
+            header.attachments.unbind_index();
         }
     }
 
@@ -2437,7 +2440,7 @@ impl crate::game::ServerGame<'_> {
             }
             After::MenuClick(reply) => self.publish_menu_click(lp, *reply),
             After::MenuPlacesNotice(conn, uuid, window) => {
-                self.queue_menu_places_notice(conn, uuid, window);
+                self.queue_menu_places_notice(lp, conn, uuid, window);
             }
             After::FurnaceMenu(effects) => self.publish_furnace_menu_effects(lp, *effects),
             After::StoreCartItems(pos) => self.common.store_cart_items(&mut lp.common, pos),
@@ -2481,16 +2484,10 @@ impl crate::game::ServerGame<'_> {
             | After::PlayerEquip { .. } => unreachable!("a player effect runs as its record"),
             After::GrindstoneEvent(pos) => self.server_level_event_at(lp, 1042, pos, 0),
             After::StationContent(conn, owner, window) => {
-                if self
-                    .server
-                    .lan
-                    .as_ref()
-                    .and_then(|host| host.menus.get(&conn))
-                    .is_some_and(|menus| {
-                        menus.station.id() == owner
-                            && menus.station.as_ref().is_some_and(|s| s.window == window)
-                    })
-                {
+                if self.guest_menus(lp, conn).is_some_and(|menus| {
+                    menus.station.id() == owner
+                        && menus.station.as_ref().is_some_and(|s| s.window == window)
+                }) {
                     self.lan_send_station(lp, conn);
                 }
             }

@@ -64,10 +64,8 @@ impl crate::game::ServerGame<'_> {
             Some(())
         })
         .expect("validated merchant host");
-        let host = self.server.lan.as_mut().expect("validated merchant host");
-        let gm = host
-            .menus
-            .get_mut(&conn)
+        let gm = self
+            .guest_menus_mut(lp, conn)
             .and_then(|p| p.merchant.as_mut())
             .expect("validated merchant window");
         gm.slots = std::array::from_fn(|slot| plan.menu.slot(slot).cloned());
@@ -127,8 +125,8 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::TradeWithVillager) {
             return self.lan_merchant_click_plain(lp, conn, p);
         }
-        let Some(mob) = self.server.lan.as_ref().and_then(|host| {
-            let gm = host.menus.get(&conn)?.merchant.as_ref()?;
+        let Some(mob) = self.guest_menus(lp, conn).and_then(|menus| {
+            let gm = menus.merchant.as_ref()?;
             // A non-quick-craft click while a drag is active only resets the drag (`doClick`).
             (gm.window == p.container && !gm.drag.active())
                 .then_some(gm.merchant.mob)
@@ -164,13 +162,8 @@ impl crate::game::ServerGame<'_> {
             target: mod_api::EntityRef::new(actor.epoch(), mob),
         };
         let route = self
-            .server
-            .lan
-            .as_mut()
-            .unwrap()
-            .menus
-            .entry(conn)
-            .or_default()
+            .guest_menus_mut(lp, conn)
+            .expect("a merchant click's guest has a record")
             .merchant
             .id();
         self.storage_scope(lp, |game, lp, _| {
@@ -235,8 +228,12 @@ impl crate::game::ServerGame<'_> {
                 },
             );
             if let Some(frozen) = seen.filter(sunrise_gameplay_common::game::stacked_listens_for) {
+                let stamp = self
+                    .guest_menus(lp, conn)
+                    .expect("a planned guest has a record")
+                    .merchant
+                    .stamp();
                 let host = self.server.lan.as_ref().unwrap();
-                let stamp = host.menus[&conn].merchant.stamp();
                 let hub_generation = host.hub.guest(conn).expect("planned guest").menu_generation;
                 // The shared pickup decision checks its journal epoch as well as these stacks.
                 let (same, resolved_slot, primary) = (frozen.clone(), frozen.slot, frozen.primary);
@@ -247,9 +244,10 @@ impl crate::game::ServerGame<'_> {
                     |game, lp| {
                         let host = game.server.lan.as_ref()?;
                         let guest = host.hub.guest(conn)?;
-                        let gm = host.menus.get(&conn)?.merchant.as_ref()?;
+                        let menus = game.guest_menus(lp, conn)?;
+                        let gm = menus.merchant.as_ref()?;
                         (game.guest_actor(conn) == Some(identity.actor)
-                            && host.menus.get(&conn)?.merchant.stamp() == stamp
+                            && menus.merchant.stamp() == stamp
                             && gm.window == p.container
                             && gm.merchant.mob == Some(mob)
                             && guest.menu_generation == hub_generation
@@ -299,7 +297,7 @@ impl crate::game::ServerGame<'_> {
             let Some(guest) = host.hub.guest(conn) else {
                 return false;
             };
-            let Some(owner) = host.menus.get(&conn).map(|menus| &menus.merchant) else {
+            let Some(owner) = self.guest_menus(lp, conn).map(|menus| &menus.merchant) else {
                 return false;
             };
             let Some(gm) = owner.as_ref() else {
@@ -445,10 +443,7 @@ impl crate::game::ServerGame<'_> {
         window: i32,
         offers: bool,
     ) {
-        let Some(host) = self.server.lan.as_mut() else {
-            return;
-        };
-        let Some(open) = host.menus.get_mut(&conn).map(|p| &mut p.merchant) else {
+        let Some(open) = self.guest_menus_mut(lp, conn).map(|p| &mut p.merchant) else {
             return;
         };
         if open.as_ref().is_none_or(|gm| gm.window != window) {
@@ -459,12 +454,8 @@ impl crate::game::ServerGame<'_> {
             self.lan_send_offers(conn, &mut gm);
         }
         self.lan_send_merchant_content(lp, conn, &mut gm);
-        if let Some(host) = self.server.lan.as_mut() {
-            host.menus
-                .entry(conn)
-                .or_default()
-                .merchant
-                .restore(Some(gm));
+        if let Some(menus) = self.guest_menus_mut(lp, conn) {
+            menus.merchant.restore(Some(gm));
         }
     }
 }
@@ -483,12 +474,10 @@ pub(in crate::game) fn rollback_trade_journal(
             unlocked,
             book,
         } = *kept;
+        if let Some(menus) = game.guest_menus_mut(lp, conn) {
+            menus.merchant.restore(Some(merchant));
+        }
         if let Some(host) = game.server.lan.as_mut() {
-            host.menus
-                .entry(conn)
-                .or_default()
-                .merchant
-                .restore(Some(merchant));
             if let Some(stats) = stats
                 && let Some(play) = game.server.players.by_conn_mut(host, conn)
             {
@@ -512,11 +501,11 @@ pub(in crate::game) fn rollback_trade_journal(
             owned,
         } = kept;
         game.with_lan_records(lp, |host, players, _, _| {
-            if let Some(gi) = host.hub.guests.connection_index(conn) {
-                let mut player = players.parts(host.hub.guests[gi].player).expect(NO_RECORD);
-                host.hub.guests.update(gi, |g| window(g, &mut player));
-            }
-            let menus = host.menus.entry(conn).or_default();
+            let gi = host.hub.guests.connection_index(conn)?;
+            let key = host.hub.guests[gi].player;
+            let mut player = players.parts(key).expect(NO_RECORD);
+            host.hub.guests.update(gi, |g| window(g, &mut player));
+            let menus = players.menus_mut(key).expect(NO_RECORD);
             menus.menu_heard = heard;
             menus.owned_menu = owned;
             Some(())
@@ -570,7 +559,7 @@ impl TakeReads {
         };
         let mob = self.identity.target.id();
         game.guest_actor(self.conn) == Some(self.identity.actor)
-            && host.menus.get(&self.conn).is_some_and(|menus| {
+            && game.guest_menus(lp, self.conn).is_some_and(|menus| {
                 menus.merchant.stamp() == self.stamp
                     && menus
                         .merchant

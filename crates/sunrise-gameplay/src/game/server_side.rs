@@ -1243,7 +1243,6 @@ pub struct ServerState {
     pub(in crate::game) cart_index: minecarts_server::CartIndex,
     pub(in crate::game) cart_push_scratch: minecarts_server::CartPushScratch,
     pub(in crate::game) sync_riders_scratch: passengers::SyncRidersScratch,
-    pub(in crate::game) menu_publications: HashMap<u32, lan_menus::MenuPublications>,
     /// Negative staged-open identity counter, separate from live protocol IDs.
     pub(in crate::game) staged_menu_open: i32,
     /// Linked containers from a mod menu’s `menu_links`, deduplicated in first-seen order each tick.
@@ -1488,7 +1487,8 @@ pub struct ServerPlayer {
     pub craft2_result: Option<ItemStack>,
     /// The inventory menu's cursor while another menu is open.
     pub inactive_inventory_carried: Option<ItemStack>,
-    pub ender_open: Option<(i32, i32, i32)>,
+    pub(in crate::game) ender_open:
+        Option<crate::game::server_side::lan_actions_server::ender_open::PendingEnderOpen>,
     /// The movement a guest's client reported this tick
     /// (`ServerPlayer.getKnownMovement`), for their turn.
     pub(in crate::game) known_movement: Vec3,
@@ -1497,10 +1497,8 @@ pub struct ServerPlayer {
     /// The food level and saturation the mods last heard.
     pub food_heard: (i32, f32),
     /// This player's menu owners; retiring the record retires them.
-    #[allow(dead_code)]
     pub(in crate::game) menus: lan_menus::GuestMenus,
     /// This player's menu opens from root commit through publication.
-    #[allow(dead_code)]
     pub(in crate::game) menu_publications: lan_menus::MenuPublications,
     /// Committed effects that arrived while this player's action was suspended; run at its next turn end.
     pub(in crate::game) deferred: Vec<sunrise_gameplay_common::game::transactions::After>,
@@ -1585,6 +1583,11 @@ pub struct ServerPlayer {
 }
 
 impl ServerPlayer {
+    /// Where the player's open ender chest stands, if one is open.
+    pub fn ender_open_pos(&self) -> Option<(i32, i32, i32)> {
+        self.ender_open.map(|open| open.pos)
+    }
+
     /// The server half of `CommonPlayer::reset_advancements`.
     pub fn reset_advancements(&mut self) {
         self.adv_levitation = None;
@@ -1639,7 +1642,6 @@ impl ServerState {
         let sleep_seen = (0, 0);
         let level_pass = Default::default();
         let tick_scratch = TickScratch::default();
-        let menu_publications = HashMap::new();
         let link_scratch = Default::default();
         let inside_visited_scratch = Default::default();
         let tick_chunks = Default::default();
@@ -1836,7 +1838,6 @@ impl ServerState {
             cart_index: minecarts_server::CartIndex::default(),
             cart_push_scratch: minecarts_server::CartPushScratch::default(),
             sync_riders_scratch: passengers::SyncRidersScratch::default(),
-            menu_publications,
             staged_menu_open: 0,
             link_scratch,
             inside_visited_scratch,

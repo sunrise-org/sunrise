@@ -46,6 +46,23 @@ impl crate::game::ServerGame<'_> {
         slot: u32,
         stack: Option<ItemStack>,
     ) -> Result<(), PlayerDataRefusal> {
+        if self.common.is_logical_server() && self.suspended_record_mut(lp, player).is_some() {
+            if slot as usize >= SLOTS {
+                return Err(PlayerDataRefusal::SlotOutOfRange {
+                    slot,
+                    last: SLOTS as u32 - 1,
+                });
+            }
+            self.journal_player(lp, player.uuid());
+            let (_, record) = self
+                .suspended_record_mut(lp, player)
+                .ok_or(PlayerDataRefusal::Stale)?;
+            if record.server.ender_items.len() < SLOTS {
+                record.server.ender_items.resize(SLOTS, None);
+            }
+            record.server.ender_items[slot as usize] = stack.filter(|s| s.count > 0);
+            return Ok(());
+        }
         let turn = self.native_resident_player_turn(lp, player)?;
         if slot as usize >= SLOTS {
             return Err(PlayerDataRefusal::SlotOutOfRange {
@@ -89,7 +106,7 @@ impl crate::game::ServerGame<'_> {
         if self.menu_click_in_progress(conn) {
             return Ok(false);
         }
-        if self.menu_open_waits(conn) {
+        if self.menu_open_waits(lp, conn) {
             self.defer_menu_open(lp, conn, PendingMenuOpen::Ender(player, title));
             return Ok(true);
         }

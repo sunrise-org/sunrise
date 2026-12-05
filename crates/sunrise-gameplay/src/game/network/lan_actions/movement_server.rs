@@ -112,8 +112,8 @@ impl crate::game::ServerGame<'_> {
         let spared = |x: i32, z: i32| {
             guest.is_some_and(|g| {
                 g.body
-                    .presence
-                    .collision_exclusions
+                    .body
+                    .collision_exclusions()
                     .spares(BlockPos::new(x, y, z))
             })
         };

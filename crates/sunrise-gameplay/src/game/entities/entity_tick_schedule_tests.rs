@@ -1231,8 +1231,9 @@ fn check_parked_guest_view(
     let capture = crate::tick_profile::capture_guest_views();
     let attachments = sunrise_perf_format::counter("mob_guest_views", &[("path", "attachments")]);
     game.bind_player_attachments(lp, 1, true);
-    let host = game.server.lan.as_ref().unwrap();
-    assert!(host.hub.guests[0].attachments.registration().is_some());
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    let header = game.server.players.header(key).unwrap();
+    assert!(header.attachments.registration().is_some());
     let n = GUEST_VIEW_LOANS.get();
     let attached = attachments.get();
     assert_eq!(game.resume_guest_views(lp).len(), 1);
@@ -1240,13 +1241,10 @@ fn check_parked_guest_view(
     assert_eq!(attachments.get(), attached + 1);
     drop(capture);
     game.server
-        .lan
-        .as_mut()
+        .players
+        .header_mut(key)
         .unwrap()
-        .hub
-        .guests
-        .attachments_mut(1)
-        .unwrap()
+        .attachments
         .retire();
 
     {
@@ -2412,7 +2410,7 @@ fn parked_guest_state(
                 parts.body.on_ground(),
                 parts.vehicle,
                 g.vehicle_good,
-                parts.presence.collision_exclusions.boxes(),
+                parts.body.collision_exclusions().boxes(),
                 mode.respawn_saved,
                 mode.sleeping,
                 mode.sleep_timer
@@ -2812,7 +2810,13 @@ fn assert_guest_resume_pair(
                         .0
                         .record()
                         .is_some(),
-                    game.server.menu_publications.contains_key(&1),
+                    game.server
+                        .players
+                        .by_conn(host, 1)
+                        .unwrap()
+                        .server
+                        .menu_publications
+                        .pending(),
                     game.server.teleport_notes.len(),
                 ),
             );
@@ -2948,8 +2952,8 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .unwrap()
                 },
                 |_, b, _| {
-                    b.presence
-                        .collision_exclusions
+                    b.body
+                        .collision_exclusions_mut()
                         .set(&[[1.0, 99.0, 70.0, 2.0, 100.0, 71.0]])
                         .unwrap()
                 },
@@ -3008,8 +3012,9 @@ fn parked_guest_fallback_edits_match_full_turns() {
             for (case, edit) in names.into_iter().zip(motion_edits) {
                 assert_guest_resume_pair(case, 1, |game, _| {
                     let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                    let (_, mut body, _, mut mode) =
-                        game.server.players.get_mut(key).unwrap().all();
+                    let (record, attachments) =
+                        game.server.players.record_and_attachments_mut(key).unwrap();
+                    let (_, mut body, _, mut mode) = record.all(attachments);
                     game.server
                         .lan
                         .as_mut()
@@ -3024,8 +3029,8 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 ("rotation", |_, lp| {
                     crate::game::server_side::lan_mobs::set_pending_guest_view_rotation(lp)
                 }),
-                ("menu publication", |g, _| {
-                    g.server.menu_publications.insert(1, Default::default());
+                ("menu publication", |g, lp| {
+                    let _hold = g.hold_menu_opens(lp, 1);
                 }),
                 ("craft item", |g, _| {
                     g.server
@@ -3098,7 +3103,16 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .pop();
                 }),
                 ("open ender chest", |_, lp| {
-                    lp.pl.ender_open = Some((2, 99, 70));
+                    let pos = (2, 99, 70);
+                    lp.common.lv.world.block_entities.insert(
+                        pos,
+                        sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
+                    );
+                    lp.pl.ender_open =
+                        crate::game::server_side::lan_actions_server::ender_open::PendingEnderOpen::capture(
+                            &lp.common.lv,
+                            pos,
+                        );
                 }),
                 ("moving level border", |_, lp| {
                     let size = lp.common.lv.border.size();

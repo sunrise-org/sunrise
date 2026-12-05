@@ -1825,7 +1825,13 @@ fn server_services_preserve_identity_and_message_delivery() {
             })
             .unwrap();
             // Vanish is UUID-persistent, not a live-body operation.
-            game.server.lan.as_mut().unwrap().hub.guests.clear();
+            game.server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .remove_where(&mut game.server.players, |_| false);
             assert!(a.hide(&mut ServerAt { g: game, lp }, Some(2)));
             assert_eq!(
                 game.server.lan.as_ref().unwrap().hub.hidden.get(&12),

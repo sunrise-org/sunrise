@@ -133,20 +133,6 @@ impl ServerGame<'_> {
         lp.pl.action.input.use_item = held;
     }
 
-    #[allow(dead_code)]
-    #[inline(always)]
-    pub(in crate::game) fn server_set_acting_sprint(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        held: bool,
-    ) {
-        assert!(
-            self.is_logical_server(),
-            "server_set_acting_sprint called on Client role"
-        );
-        lp.pl.action.input.sprint = held;
-    }
-
     #[inline(always)]
     pub(in crate::game::server_side) fn server_clear_acting_input(
         &mut self,

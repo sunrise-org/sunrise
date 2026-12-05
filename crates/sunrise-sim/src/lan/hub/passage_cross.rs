@@ -249,7 +249,7 @@ impl Hub {
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             // A new player: a mod's collision exclusions were the dead one's (#3717).
-            body.presence.collision_exclusions.clear();
+            body.body.collision_exclusions_mut().clear();
             // restartClientLoadTimerAfterRespawn: the client loads a whole new level before it
             // reports it loaded.
             g.load_timeout = super::super::guest::CLIENT_LOADED_TIMEOUT;
@@ -415,7 +415,7 @@ impl Hub {
             g.dimension = entered.to_owned();
             g.level_entered = self.ticks;
             // A mod's collision exclusions were the old level's (#3717).
-            body.presence.collision_exclusions.clear();
+            body.body.collision_exclusions_mut().clear();
             // The load timer is not restarted: vanilla resets the client's loaded state on death and
             // respawn only, and covers a level change with its separate `isChangingDimension` term.
             g.center = None;

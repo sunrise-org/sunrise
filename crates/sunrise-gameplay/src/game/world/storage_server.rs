@@ -19,7 +19,7 @@ impl ServerGame<'_> {
     pub fn close_ender_chest(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         close_ender_chest_of(&mut lp.common.lv.world, &mut lp.pl);
     }
-    /// Opening an ender chest shows the player's ender inventory in its place.
+    /// Opening an ender chest shows the player's ender inventory in its place; the open is pinned before any open hook runs.
     pub fn open_ender_chest(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -29,8 +29,12 @@ impl ServerGame<'_> {
         if blocks.get(&key).is_none() {
             blocks.insert(key, BlockEntity::Chest(vec![None; 27]));
         }
+        lp.pl.ender_open =
+            crate::game::server_side::lan_actions_server::ender_open::PendingEnderOpen::capture(
+                &lp.common.lv,
+                key,
+            );
         lp.common.pl.container = Some(key);
-        lp.pl.ender_open = Some(key);
     }
     /// `ServerPlayerGameMode.useItemOn` for a spectator: the block's menu
     /// (`BlockState.getMenuProvider`) opens, and nothing else happens. The

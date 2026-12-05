@@ -770,8 +770,8 @@ impl crate::game::ServerGame<'_> {
             return self.main_hand_custom_name(lp);
         }
         let g = self.server.lan.as_ref()?.hub.guest(player?)?;
-        let record = self.server.players.get(g.player)?;
-        let stack = record.view().main_hand()?;
+        let view = self.view_player(lp, g.player).ok()?;
+        let stack = view.items().main_hand()?;
         has_custom_name(stack).then(|| self.stack_display_name(stack))
     }
     /// The killer's item for `getLocalizedDeathMessage` and

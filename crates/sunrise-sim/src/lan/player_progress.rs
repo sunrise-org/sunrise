@@ -10,6 +10,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 use sunrise_core::nbt::Tag;
+use sunrise_mod_runtime::attachments::ResidentAttachments;
 
 /// The server-only progression and data a player keeps across turns and saves.
 #[derive(Clone, Debug, Default)]
@@ -45,6 +46,8 @@ pub struct ProgressParts<'a> {
     pub advancements_changed: &'a mut BTreeSet<usize>,
     pub recipes_unlocked: &'a mut Vec<String>,
     pub data: &'a mut PlayerData,
+    /// The record header's attachment map: it stays put while the boxes move.
+    pub attachments: &'a mut ResidentAttachments,
 }
 
 #[derive(Clone, Copy)]
@@ -56,6 +59,7 @@ pub struct ProgressPartsRef<'a> {
     pub advancements_changed: &'a BTreeSet<usize>,
     pub recipes_unlocked: &'a Vec<String>,
     pub data: &'a PlayerData,
+    pub attachments: &'a ResidentAttachments,
 }
 
 impl<'a> ProgressParts<'a> {
@@ -68,6 +72,7 @@ impl<'a> ProgressParts<'a> {
             advancements_changed: &*self.advancements_changed,
             recipes_unlocked: &*self.recipes_unlocked,
             data: &*self.data,
+            attachments: &*self.attachments,
         }
     }
 
@@ -80,6 +85,7 @@ impl<'a> ProgressParts<'a> {
             advancements_changed: &mut *self.advancements_changed,
             recipes_unlocked: &mut *self.recipes_unlocked,
             data: &mut *self.data,
+            attachments: &mut *self.attachments,
         }
     }
 }

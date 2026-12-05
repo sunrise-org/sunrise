@@ -144,12 +144,9 @@ fn issue_6828_menus_follow_the_live_block_range() {
         game.lan_open_crafting(lp, 1, [table.0, table.1, table.2]);
         let table_open = |game: &crate::game::ServerGame<'_>| {
             game.server
-                .lan
-                .as_ref()
-                .unwrap()
-                .menus
-                .get(&1)
-                .is_some_and(|m| m.crafting.table.is_some())
+                .players
+                .by_conn(game.server.lan.as_ref().unwrap(), 1)
+                .is_some_and(|p| p.server.menus.crafting.table.is_some())
         };
         assert!(table_open(game), "the crafting table menu is recorded");
         assert!(

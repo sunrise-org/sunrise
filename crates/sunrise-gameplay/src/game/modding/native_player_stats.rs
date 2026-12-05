@@ -3,7 +3,7 @@
 //! `ServerRecipeBook`. Reads return None for a stale handle or a player who
 //! isn't online here. Writes return false (or None) for those, for a dead
 //! player, and, inside another player's turn, for anyone but that player.
-use super::{advancements::progress_snapshot, lan_actions_server::CombatPlayer, stats::Stats};
+use super::{advancements::progress_snapshot, stats::Stats};
 use core::ops::ControlFlow;
 use mod_api::{
     AdvancementError, AdvancementProgress, EntityReadError, Identifier, PlayerRef, StatType,
@@ -29,25 +29,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|p| &p.common.stats),
             ),
             Some(PlayerRead::Acting { .. }) => Some(Some(&lp.common.pl.stats)),
-            None => {
-                let entity = player.entity();
-                if self.common.native_lifecycle.epoch()? != entity.epoch() {
-                    return None;
-                }
-                let CombatPlayer::Home {
-                    row: Some(guest), ..
-                } = self.combat_player(lp, entity.id())?
-                else {
-                    return None;
-                };
-                self.server
-                    .players
-                    .conn_suspended(guest.conn)
-                    .then_some(())?;
-                (guest.uuid == player.uuid()).then_some(Some(
-                    &self.server.players.get(guest.row.player)?.common.stats,
-                ))
-            }
+            None => None,
         }
     }
 
@@ -98,28 +80,7 @@ impl crate::game::ServerGame<'_> {
                 .pl
                 .adv_loaded
                 .then_some(&lp.common.pl.adv_progress),
-            None => {
-                let entity = player.entity();
-                if self.common.native_lifecycle.epoch()? != entity.epoch() {
-                    return None;
-                }
-                let CombatPlayer::Home {
-                    row: Some(guest), ..
-                } = self.combat_player(lp, entity.id())?
-                else {
-                    return None;
-                };
-                self.server
-                    .players
-                    .conn_suspended(guest.conn)
-                    .then_some(())?;
-                if guest.uuid != player.uuid()
-                    || !self.server.players.get(guest.row.player)?.common.adv_loaded
-                {
-                    return None;
-                }
-                Some(guest.progress.advancements)
-            }
+            None => None,
         }
     }
 
@@ -334,7 +295,9 @@ impl crate::game::ServerGame<'_> {
         match self.player_handle_read(lp, player) {
             None => false,
             Some(PlayerRead::Acting { .. }) => true,
-            Some(PlayerRead::Guest(g)) => !g.body.death.dead,
+            Some(PlayerRead::Guest(g)) => {
+                !g.body.death.dead && !self.server.players.conn_suspended(g.conn)
+            }
         }
     }
 

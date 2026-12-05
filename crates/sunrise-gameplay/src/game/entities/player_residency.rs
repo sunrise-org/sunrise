@@ -1,6 +1,7 @@
 //! Specialized authoritative owners that are not homogeneous entity lists.
 use super::commands::Target;
 use sunrise_gameplay_common::game::fishing_common::Hook;
+use sunrise_sim::lan::PlayerKey;
 
 pub(in crate::game) enum SpecializedSource<'a> {
     Player(&'a sunrise_sim::motion::PlayerMotion),
@@ -163,14 +164,6 @@ impl crate::game::ServerGame<'_> {
             self.common.resident_entities.local_player.extract();
         }
         self.bind_current_hook_residency(lp);
-        if lp.common.pl.hook.resident_location().is_some_and(|at| {
-            at.source
-                != (Source::Hook {
-                    caster: self.server.players.actor_conn(),
-                })
-        }) {
-            lp.common.pl.hook.begin_loan();
-        }
         if let Some(host) = &mut self.server.lan {
             host.hub
                 .guests
@@ -187,7 +180,6 @@ impl crate::game::ServerGame<'_> {
             }
             for guest in host.hub.guests.iter() {
                 let conn = guest.conn;
-                let in_action = self.server.players.conn_in_action(conn);
                 let Some(play) = self.server.players.get_mut(guest.player) else {
                     continue;
                 };
@@ -211,10 +203,6 @@ impl crate::game::ServerGame<'_> {
                     None,
                     Some(|hook| Some(hook.uuid)),
                 );
-                // A guest suspended in a turn has its hook on loan, as its entry left it.
-                if in_action {
-                    play.common.hook.begin_loan();
-                }
             }
         }
     }
@@ -229,23 +217,26 @@ impl crate::game::ServerGame<'_> {
         use sunrise_mod_runtime::attachments::HasAttachmentLifetime;
         match at.source {
             Source::LocalPlayer => {
-                SlotAccess::Done(visit(lp.common.pl.player_attachments.attachment_lifetime()))
+                let key = self.server.players.actor().unwrap_or(PlayerKey::CONSOLE);
+                let Some(header) = self.server.players.header_mut(key) else {
+                    return SlotAccess::Missing;
+                };
+                SlotAccess::Done(visit(header.attachments.attachment_lifetime()))
             }
             Source::Guest(conn) => {
-                if self.server.players.actor_conn() == Some(conn) {
-                    return SlotAccess::Done(visit(
-                        lp.common.pl.player_attachments.attachment_lifetime(),
-                    ));
-                }
-                let Some(attachments) = self
+                let Some(key) = self
                     .server
                     .lan
-                    .as_mut()
-                    .and_then(|host| host.hub.guests.attachments_mut(conn))
+                    .as_ref()
+                    .and_then(|host| host.hub.guest(conn))
+                    .map(|guest| guest.player)
                 else {
                     return SlotAccess::Missing;
                 };
-                SlotAccess::Done(visit(attachments.attachment_lifetime()))
+                let Some(header) = self.server.players.header_mut(key) else {
+                    return SlotAccess::Missing;
+                };
+                SlotAccess::Done(visit(header.attachments.attachment_lifetime()))
             }
             Source::Hook { caster } => {
                 let hook = if caster == self.server.players.actor_conn() {

@@ -177,7 +177,6 @@ impl ServerGame<'_> {
             let mut count = 0;
             let mut next_range: f64 = 0.0;
             if let Some(host) = &self.server.lan {
-                let menus = &host.menus;
                 let mut players = crate::game::server_side::players::ServerPlayers::new(
                     &mut self.server.players,
                     &mut lp.common.pl,
@@ -188,8 +187,8 @@ impl ServerGame<'_> {
                         (g.placed_in(dim)
                             && !read.spectator()
                             && read.bounds().intersects(area)
-                            && menus
-                                .get(&g.conn)
+                            && players
+                                .menus(g.player)
                                 .is_some_and(|m| m.menu_holds(g.menu.as_ref(), pos, generation)))
                         .then(|| read.creative())
                     });

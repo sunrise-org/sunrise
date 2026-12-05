@@ -456,8 +456,6 @@ pub struct Guest {
     pub menu_generation: u64,
     /// An unfinished drag in the inventory menu.
     pub drag: Option<(u8, Vec<usize>)>,
-    /// Server-owned attachment data for this player.
-    pub attachments: sunrise_mod_runtime::attachments::ResidentAttachments,
     /// `ServerPlayer.postEffectsDirty`.
     pub post_effects_dirty: bool,
     /// Whether the first advancement snapshot reached this connection.
@@ -906,7 +904,6 @@ impl Guest {
             next_window: 0,
             menu_generation: menu_generation(),
             drag: None,
-            attachments: Default::default(),
             post_effects_dirty: true,
             advancements_sent: false,
             advancements_visible: Vec::new(),

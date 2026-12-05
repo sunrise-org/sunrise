@@ -1536,13 +1536,10 @@ impl crate::game::ServerGame<'_> {
     /// Projects live Fire as the low 16 bits in a signed short, as in `Entity.saveWithoutId`.
     pub fn sync_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.sync_world_level_data(lp);
-        let body = lp.common.pl.player.as_ref();
-        self.common.level.player_impulse_grace = body
-            .map(|p| p.impulse.reset_grace_time)
-            .or(lp.pl.bodyless.and_then(|b| b.impulse_grace));
-        self.common.level.player_fall_particles = body
-            .map(|p| p.spawn_extra_particles_on_fall)
-            .or(lp.pl.bodyless.and_then(|b| b.fall_particles));
+        let view =
+            sunrise_sim::lan::BodyRef::new(lp.common.pl.player.as_deref(), lp.pl.bodyless.as_ref());
+        self.common.level.player_impulse_grace = view.impulse_grace();
+        self.common.level.player_fall_particles = view.fall_particles();
         // A server has no player of its own; the entry of `guest_turn` puts one in
         // `self.player` only while a command reads it.
         if lp.common.pl.player.is_none() && self.common.options.dedicated.is_some() {
@@ -1563,12 +1560,12 @@ impl crate::game::ServerGame<'_> {
         level.creative = lp.common.pl.creative;
         level.game_mode = mode;
         level.previous_game_mode = lp.common.pl.previous_mode.map(mod_api::GameMode::id);
+        // With no legacy point of the player's own, `Level.spawn` stays the world spawn.
         level.spawn = lp
-            .common
             .pl
-            .spawn
-            .map(|s| [s.x, s.y, s.z])
-            .or(lp.pl.respawn.legacy_spawn);
+            .respawn
+            .legacy_saved()
+            .or(level.world_spawn.map(|w| w.map(f64::from)));
         level.respawn_elsewhere = lp.pl.respawn.to_saved();
         level.recipe_book.clone_from(&lp.pl.data.recipe_book);
         level.last_death.clone_from(&lp.pl.data.last_death);
@@ -1593,8 +1590,10 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if let Some(p) = &lp.common.pl.player {
-            level.position = Some([p.position.x, p.position.y, p.position.z]);
-            level.health = p.health.health();
+            // A pending Bodyless is what the body becomes at settle, so the save reads it.
+            let view = sunrise_sim::lan::BodyRef::new(Some(&**p), lp.pl.bodyless.as_ref());
+            level.position = Some(view.position());
+            level.health = view.health();
             level.absorption = p.health.absorption();
             let extra = level
                 .player_extra
@@ -1625,8 +1624,8 @@ impl crate::game::ServerGame<'_> {
             }
             level.fall_distance = p.fall_distance;
 
-            level.food = p.health.food.food;
-            level.saturation = p.health.food.saturation;
+            level.food = view.food();
+            level.saturation = view.saturation();
             level.flying = p.flying;
         }
         level.inventory = lp
@@ -1944,19 +1943,6 @@ impl crate::game::ServerGame<'_> {
                 if moved {
                     self.tell_sleeper(lp, "block.minecraft.set_spawn", "Respawn point set", false);
                 }
-                // The fallback becomes the world spawn: a guest's is none of its
-                // own, so it follows `setworldspawn`.
-                lp.common.pl.spawn = if self.server.players.actor_conn().is_some() {
-                    None
-                } else {
-                    self.common
-                        .level
-                        .world_spawn
-                        .map(|[x, y, z]| {
-                            Vec3::new(f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5)
-                        })
-                        .or(lp.common.pl.spawn)
-                };
             }
         }
         if problem.is_none() && !self.bed_can_sleep_now(lp) {

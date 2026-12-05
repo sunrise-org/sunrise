@@ -444,7 +444,7 @@ impl Kept {
                     progress.score,
                     progress.data.seen_credits,
                     progress.data.post_effects.clone(),
-                    sunrise_mod_runtime::attachments::Attachments::clone(&g.attachments),
+                    sunrise_mod_runtime::attachments::Attachments::clone(progress.attachments),
                 )
             }),
             dimension: g.dimension.clone(),
@@ -539,7 +539,7 @@ impl Kept {
                 progress.data.seen_credits,
                 progress.data.post_effects,
             ) = (saved, death, score, credits, post);
-            g.attachments.replace_contents(attachments);
+            progress.attachments.replace_contents(attachments);
         }
         // The client is in one dimension, and only a login can change it.
         g.dimension = self.dimension;

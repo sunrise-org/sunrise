@@ -1,13 +1,24 @@
 //! The player resolver: exact record lookups and the targets and views every player read and write goes through.
-use crate::game::server_side::ServerTurn;
-use crate::game::server_side::players::{Home, Member, ServerPlayers, ServerPlayersRef};
+use crate::game::server_side::players::{
+    Home, Member, ServerPlayers, ServerPlayersRef, turn_all, turn_all_view, turn_body_parts,
+    turn_body_view, turn_both, turn_mode_parts, turn_mode_view, turn_parts, turn_progress_parts,
+    turn_progress_view, turn_view,
+};
 use crate::game::server_side::respawn_scope::ActorLock;
+use crate::game::server_side::{ServerPlayer, ServerTurn};
 use crate::game::state_seam::PlayerId;
-use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::transactions::{BodyGuard, LevelKey};
+use sunrise_gameplay_common::game::{CommonPlayer, Dim};
+use sunrise_items::items::ItemStack;
+use sunrise_mod_runtime::attachments::ResidentAttachments;
 use sunrise_sim::lan::playerdata::ints_uuid;
 use sunrise_sim::lan::track::ConnIncarnation;
-use sunrise_sim::lan::{GuestRead, PlayerKey};
+use sunrise_sim::lan::{
+    BodyParts, BodyPartsRef, GuestRead, ModeParts, ModePartsRef, PlayerBodies as _, PlayerKey,
+    PlayerParts, PlayerPartsRef, PlayerProgress as _, PlayerRecords as _, ProgressParts,
+    ProgressPartsRef,
+};
+use sunrise_world::food::FoodData;
 
 /// Where a record's boxes and body are now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +88,57 @@ pub(in crate::game) enum FoodWrite {
 pub(in crate::game) struct PlayerView<'a> {
     pub target: PlayerTarget,
     pub records: ServerPlayersRef<'a>,
+    common: &'a CommonPlayer,
+    server: &'a ServerPlayer,
+    attachments: &'a ResidentAttachments,
+}
+
+impl<'a> PlayerView<'a> {
+    pub(in crate::game) fn key(&self) -> PlayerKey {
+        self.target.key
+    }
+
+    /// The record's common box, wherever it is: the turn's, its slot's, or a suspended one's.
+    pub(in crate::game) fn common(&self) -> &'a CommonPlayer {
+        self.common
+    }
+
+    /// The record's server box, wherever it is.
+    pub(in crate::game) fn server(&self) -> &'a ServerPlayer {
+        self.server
+    }
+
+    pub(in crate::game) fn items(&self) -> PlayerPartsRef<'a> {
+        turn_view(self.common, self.server)
+    }
+
+    pub(in crate::game) fn body(&self) -> BodyPartsRef<'a> {
+        turn_body_view(self.common, self.server)
+    }
+
+    pub(in crate::game) fn progress(&self) -> ProgressPartsRef<'a> {
+        turn_progress_view(self.common, self.server, self.attachments)
+    }
+
+    pub(in crate::game) fn mode(&self) -> ModePartsRef<'a> {
+        turn_mode_view(self.common, self.server)
+    }
+
+    pub(in crate::game) fn all(
+        &self,
+    ) -> (
+        PlayerPartsRef<'a>,
+        BodyPartsRef<'a>,
+        ProgressPartsRef<'a>,
+        ModePartsRef<'a>,
+    ) {
+        turn_all_view(self.common, self.server, self.attachments)
+    }
+
+    /// The stack in `slot`, as the equipment sync reads it.
+    pub(in crate::game) fn equipment(&self, slot: mod_api::EquipmentSlot) -> Option<&'a ItemStack> {
+        crate::game::native_mobs::guest_equipment_slot(self.items(), slot)
+    }
 }
 
 /// A write view over one resolved record; `food` is how a class (c) food write reaches it.
@@ -84,6 +146,103 @@ pub(in crate::game) struct PlayerViewMut<'a> {
     pub target: PlayerTarget,
     pub records: ServerPlayers<'a>,
     pub food: Option<FoodWrite>,
+    console_turn: Option<(&'a mut CommonPlayer, &'a mut ServerPlayer)>,
+}
+
+impl PlayerViewMut<'_> {
+    pub(in crate::game) fn key(&self) -> PlayerKey {
+        self.target.key
+    }
+
+    pub(in crate::game) fn items(&self) -> Option<PlayerPartsRef<'_>> {
+        match &self.console_turn {
+            Some((common, server)) => Some(turn_view(common, server)),
+            None => self.records.view(self.target.key),
+        }
+    }
+
+    pub(in crate::game) fn body(&self) -> Option<BodyPartsRef<'_>> {
+        match &self.console_turn {
+            Some((common, server)) => Some(turn_body_view(common, server)),
+            None => self.records.body_view(self.target.key),
+        }
+    }
+
+    pub(in crate::game) fn progress(&self) -> Option<ProgressPartsRef<'_>> {
+        match &self.console_turn {
+            Some((common, server)) => Some(turn_progress_view(
+                common,
+                server,
+                self.records.attachments(self.target.key)?,
+            )),
+            None => self.records.progress_view(self.target.key),
+        }
+    }
+
+    pub(in crate::game) fn mode(&self) -> Option<ModePartsRef<'_>> {
+        match &self.console_turn {
+            Some((common, server)) => Some(turn_mode_view(common, server)),
+            None => self.records.mode_view(self.target.key),
+        }
+    }
+
+    pub(in crate::game) fn items_mut(&mut self) -> Option<PlayerParts<'_>> {
+        match &mut self.console_turn {
+            Some((common, server)) => Some(turn_parts(common, server)),
+            None => self.records.parts(self.target.key),
+        }
+    }
+
+    pub(in crate::game) fn body_mut(&mut self) -> Option<BodyParts<'_>> {
+        match &mut self.console_turn {
+            Some((common, server)) => Some(turn_body_parts(common, server)),
+            None => self.records.body_parts(self.target.key),
+        }
+    }
+
+    pub(in crate::game) fn progress_mut(&mut self) -> Option<ProgressParts<'_>> {
+        match &mut self.console_turn {
+            Some((common, server)) => Some(turn_progress_parts(
+                common,
+                server,
+                self.records.attachments_mut(self.target.key)?,
+            )),
+            None => self.records.progress_parts(self.target.key),
+        }
+    }
+
+    pub(in crate::game) fn mode_mut(&mut self) -> Option<ModeParts<'_>> {
+        match &mut self.console_turn {
+            Some((common, server)) => Some(turn_mode_parts(common, server)),
+            None => self.records.mode_parts(self.target.key),
+        }
+    }
+
+    /// Items and body at once (disjoint borrows).
+    pub(in crate::game) fn both_mut(&mut self) -> Option<(PlayerParts<'_>, BodyParts<'_>)> {
+        match &mut self.console_turn {
+            Some((common, server)) => Some(turn_both(common, server)),
+            None => self.records.both(self.target.key),
+        }
+    }
+
+    pub(in crate::game) fn all_mut(
+        &mut self,
+    ) -> Option<(
+        PlayerParts<'_>,
+        BodyParts<'_>,
+        ProgressParts<'_>,
+        ModeParts<'_>,
+    )> {
+        match &mut self.console_turn {
+            Some((common, server)) => Some(turn_all(
+                common,
+                server,
+                self.records.attachments_mut(self.target.key)?,
+            )),
+            None => self.records.all(self.target.key),
+        }
+    }
 }
 
 impl crate::game::ServerGame<'_> {
@@ -115,19 +274,9 @@ impl crate::game::ServerGame<'_> {
         Some((guest.player, PlayerId::guest(guest).journal_guard()))
     }
 
-    /// The record behind a UUID: the actor's first, then the listed row in the turn's level, then any listed row.
+    /// The record behind a UUID, in the one pinned order of [`Self::select_player_by_uuid`].
     pub(in crate::game) fn record_of_uuid(&self, lp: &ServerTurn, uuid: u128) -> Option<PlayerKey> {
-        let players = &self.server.players;
-        if let Some(actor) = players.actor()
-            && players.actor_uuid() == Some(uuid)
-        {
-            return Some(actor);
-        }
-        if let Some(guest) = self.native_player_holder(lp, uuid) {
-            return Some(guest.player);
-        }
-        let local = self.common.level.player_uuid.map(ints_uuid);
-        (local == Some(uuid)).then_some(PlayerKey::CONSOLE)
+        self.select_player_by_uuid(lp, uuid)
     }
 
     /// The record behind a UUID in the one pinned order: the actor, placed rows here, other placed rows, unplaced rows, then the console.
@@ -137,18 +286,22 @@ impl crate::game::ServerGame<'_> {
         uuid: u128,
     ) -> Option<PlayerKey> {
         let players = &self.server.players;
-        if let Some(actor) = players.actor()
-            && players.actor_uuid() == Some(uuid)
-        {
-            return Some(actor);
+        let console = self.common.level.player_uuid.map(ints_uuid) == Some(uuid);
+        match players.actor() {
+            Some(actor) if players.actor_uuid() == Some(uuid) => return Some(actor),
+            None if console && players.home(PlayerKey::CONSOLE) == Home::Turn => {
+                return Some(PlayerKey::CONSOLE);
+            }
+            _ => {}
         }
         if let Some(host) = self.server.lan.as_ref() {
             let here = lp.common.lv.dim().id();
             let rows = || {
-                host.hub
-                    .guests
-                    .iter()
-                    .filter(|g| g.uuid == uuid && players.identity(g.player).is_some())
+                host.hub.guests.iter().filter(|g| {
+                    players
+                        .identity(g.player)
+                        .is_some_and(|identity| identity.uuid == uuid)
+                })
             };
             let row = rows()
                 .find(|g| g.placed && g.dimension == here)
@@ -158,8 +311,7 @@ impl crate::game::ServerGame<'_> {
                 return Some(row.player);
             }
         }
-        let local = self.common.level.player_uuid.map(ints_uuid);
-        (local == Some(uuid)).then_some(PlayerKey::CONSOLE)
+        console.then_some(PlayerKey::CONSOLE)
     }
 
     /// The record `uuid` names, resolved; only genuine UUID-only APIs call this.
@@ -197,32 +349,39 @@ impl crate::game::ServerGame<'_> {
             return Err(PlayerRefusal::Client);
         }
         let home = self.player_home(lp, key).ok_or(PlayerRefusal::Gone)?;
+        let players = &self.server.players;
         let row = (key != PlayerKey::CONSOLE)
             .then(|| {
-                let conn = self.server.players.identity(key)?.conn;
+                let conn = players.identity(key)?.conn;
                 self.server.lan.as_ref()?.hub.guest(conn)
             })
-            .flatten();
+            .flatten()
+            .filter(|row| row.player == key);
         let conn = row.map(|row| row.incarnation());
-        let in_turn = self.server.players.home(key) == Home::Turn;
+        let in_turn = players.home(key) == Home::Turn;
+        let member = match key {
+            PlayerKey::CONSOLE => Member::Console,
+            key => Member::Player(key),
+        };
+        let resting_console = (key == PlayerKey::CONSOLE && !in_turn)
+            .then(|| {
+                players
+                    .console()
+                    .and_then(|record| record.common.player.as_deref())
+            })
+            .flatten();
         let present = if in_turn {
             lp.common.pl.player.is_some()
         } else if key == PlayerKey::CONSOLE {
-            self.server
-                .players
-                .console()
-                .is_some_and(|record| record.common.player.is_some())
+            resting_console.is_some()
         } else {
-            row.and_then(|row| GuestRead::of(row, &self.server.players))
+            row.and_then(|row| GuestRead::of(row, players))
                 .is_some_and(|read| read.body_present())
         };
         let dim = if in_turn {
             Some(lp.common.lv.dim())
-        } else if key == PlayerKey::CONSOLE {
-            self.server
-                .players
-                .suspension(Member::Console)
-                .map(|suspension| suspension.level)
+        } else if let Some(suspension) = players.suspension(member) {
+            Some(suspension.level)
         } else {
             row.and_then(|row| Dim::try_from_id(&row.dimension))
         };
@@ -236,8 +395,14 @@ impl crate::game::ServerGame<'_> {
         };
         let eye = if in_turn {
             self.common.eye_position(&lp.common)
+        } else if let Some(body) = resting_console {
+            Some([
+                body.position.x,
+                body.position.y + f64::from(body.dimensions.eye_height),
+                body.position.z,
+            ])
         } else {
-            row.and_then(|row| GuestRead::of(row, &self.server.players))
+            row.and_then(|row| GuestRead::of(row, players))
                 .map(|read| read.eye())
         };
         let location = match (home, live, eye) {
@@ -284,16 +449,27 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    /// A read view over `key`'s record wherever it lives.
+    /// A read view over `key`'s record wherever it lives: the turn's boxes, its slot, or under an open action.
     pub(in crate::game) fn view_player<'a>(
         &'a self,
         lp: &'a ServerTurn,
         key: PlayerKey,
     ) -> Result<PlayerView<'a>, PlayerRefusal> {
         let target = self.resolve_player(lp, key)?;
+        let players = &self.server.players;
+        let (common, server) = if players.home(key) == Home::Turn {
+            (&*lp.common.pl, &*lp.pl)
+        } else {
+            let record = players.get(key).ok_or(PlayerRefusal::Gone)?;
+            (&*record.common, &*record.server)
+        };
+        let attachments = &players.header(key).ok_or(PlayerRefusal::Gone)?.attachments;
         Ok(PlayerView {
             target,
-            records: ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
+            records: ServerPlayersRef::new(players, &lp.common.pl, &lp.pl),
+            common,
+            server,
+            attachments,
         })
     }
 
@@ -304,16 +480,73 @@ impl crate::game::ServerGame<'_> {
         key: PlayerKey,
     ) -> Result<PlayerViewMut<'a>, PlayerRefusal> {
         let target = self.resolve_player(lp, key)?;
+        let in_turn = self.server.players.home(key) == Home::Turn;
         let food = match target.home {
             PlayerHome::Departing => None,
             PlayerHome::Suspended { .. } => Some(FoodWrite::SuspendedBody),
-            _ if self.server.players.home(key) == Home::Turn => Some(FoodWrite::Direct),
+            _ if in_turn => Some(FoodWrite::Direct),
             _ => Some(FoodWrite::RecordAction),
+        };
+        let (records, console_turn) = if in_turn && key == PlayerKey::CONSOLE {
+            (
+                ServerPlayers::at_rest(&mut self.server.players),
+                Some((&mut *lp.common.pl, &mut *lp.pl)),
+            )
+        } else {
+            let records =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            (records, None)
         };
         Ok(PlayerViewMut {
             target,
-            records: ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+            records,
             food,
+            console_turn,
         })
+    }
+
+    /// A class (c) food write (P-spec §6.3): in place for the turn's record, as an action on a resting guest, through any other body with its `food_heard` baseline left for that player's own S3.
+    pub(in crate::game) fn write_player_food(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: PlayerKey,
+        write: impl FnOnce(&mut FoodData),
+    ) -> Result<(), PlayerRefusal> {
+        let food = self
+            .view_player_mut(lp, key)?
+            .food
+            .ok_or(PlayerRefusal::Gone)?;
+        match food {
+            FoodWrite::Direct => {
+                let body = lp.common.pl.player.as_mut().ok_or(PlayerRefusal::Gone)?;
+                write(&mut body.health.food);
+                Ok(())
+            }
+            FoodWrite::RecordAction if key != PlayerKey::CONSOLE => {
+                let conn = self
+                    .server
+                    .players
+                    .identity(key)
+                    .ok_or(PlayerRefusal::Gone)?
+                    .conn;
+                let written = self.as_player(lp, conn, |_, lp| {
+                    let body = lp.common.pl.player.as_mut()?;
+                    write(&mut body.health.food);
+                    Some(())
+                });
+                match written {
+                    Some(Some(())) => Ok(()),
+                    Some(None) => Err(PlayerRefusal::Gone),
+                    None => Err(PlayerRefusal::Stale),
+                }
+            }
+            FoodWrite::RecordAction | FoodWrite::SuspendedBody => {
+                let mut view = self.view_player_mut(lp, key)?;
+                let mut body = view.body_mut().ok_or(PlayerRefusal::Gone)?;
+                let motion = body.body.motion_mut().ok_or(PlayerRefusal::Gone)?;
+                write(&mut motion.health.food);
+                Ok(())
+            }
+        }
     }
 }

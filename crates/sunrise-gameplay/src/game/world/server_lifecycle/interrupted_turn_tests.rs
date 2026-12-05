@@ -277,7 +277,7 @@ mod exit_contract {
     use crate::game::{
         ServerGame,
         native_guest_turn_tests::{place_host, with_guest_body},
-        server_side::{PlayerRecord, ServerTurn, server_travel::TeleportNote},
+        server_side::{PlayerRecord, ServerTurn, players::PlayerKey, server_travel::TeleportNote},
     };
     use std::{
         cell::{Cell, RefCell},
@@ -539,7 +539,8 @@ mod exit_contract {
         let (mut reopened, _rx) = placed_guest(conn, Dim::Overworld, [0.0, 0.0, 0.0]);
         reopened.uuid = u128::from(conn);
         let mut saved = PlayerRecord::for_guest();
-        let (player, mut body, mut progress, mode) = saved.all();
+        let mut attachments = sunrise_mod_runtime::attachments::ResidentAttachments::default();
+        let (player, mut body, mut progress, mode) = saved.all(&mut attachments);
         assert!(playerdata::load(
             &mut reopened,
             player,
@@ -612,7 +613,7 @@ mod exit_contract {
     }
 
     fn assert_local(game: &ServerGame<'_>, lp: &ServerTurn) {
-        game.server.players.assert_at_rest(lp);
+        assert_eq!(game.server.players.check_at_rest(), Ok(()));
         assert!(game.server.players.stack_conns().next().is_none());
         assert_eq!(game.server.players.actor_conn(), None);
         assert_eq!(lp.common.pl.player.as_ref().unwrap().entity_id, 99);
@@ -1014,16 +1015,20 @@ mod exit_contract {
                     let index = std::sync::Arc::new(Mutex::new(
                         sunrise_mod_runtime::attachments::index::AttachmentIndex::<u32>::default(),
                     ));
-                    let local_attachment = lp.common.pl.player_attachments.bind_index(&index, 99);
+                    let local_attachment = game
+                        .server
+                        .players
+                        .header_mut(PlayerKey::CONSOLE)
+                        .unwrap()
+                        .attachments
+                        .bind_index(&index, 99);
+                    let a_key = guest(game, A).player;
                     let guest_attachment = game
                         .server
-                        .lan
-                        .as_mut()
+                        .players
+                        .header_mut(a_key)
                         .unwrap()
-                        .hub
-                        .guests
-                        .attachments_mut(A)
-                        .unwrap()
+                        .attachments
                         .bind_index(&index, A);
                     let probes = ProbeScope::new();
                     if matches!(cut, Cut::IndexedReturn) {
@@ -1048,45 +1053,26 @@ mod exit_contract {
                     .unwrap_err();
                     assert_fault(error, cut.partial_fault());
                     let entry = matches!(cut, Cut::Entry);
-                    let open = matches!(
-                        cut,
-                        Cut::BeforeBodyReturn | Cut::IndexedReturn | Cut::BeforePop
-                    );
                     assert_eq!(ran.get(), !entry);
-                    assert_eq!(game.server.players.actor_conn(), open.then_some(A));
-                    assert_eq!(
-                        game.server.players.stack_conns().collect::<Vec<_>>(),
-                        if open { vec![A] } else { vec![] }
-                    );
-                    game.server.players.recover_after_unwind(lp);
+                    // The scope restored its frame on the way out: nothing is left open to recover.
+                    assert_eq!(game.server.players.actor_conn(), None);
+                    assert_eq!(game.server.players.stack_conns().count(), 0);
+                    assert_eq!(game.server.players.check_no_frames(), Ok(()));
                     assert_eq!(lp.common.lv.dim(), Dim::Overworld);
-                    assert!(
-                        lp.common
-                            .pl
-                            .player_attachments
+                    // The headers never move: each keeps its own registration whatever the cut.
+                    let registration = |game: &crate::game::ServerGame<'_>, key| {
+                        game.server
+                            .players
+                            .header(key)
+                            .unwrap()
+                            .attachments
                             .registration()
                             .unwrap()
-                            .same_registration(&local_attachment)
+                    };
+                    assert!(
+                        registration(game, PlayerKey::CONSOLE).same_registration(&local_attachment)
                     );
-                    if matches!(cut, Cut::BeforeBodyReturn) {
-                        assert!(guest(game, A).attachments.registration().is_none());
-                        assert!(
-                            record(game, A)
-                                .common
-                                .player_attachments
-                                .registration()
-                                .unwrap()
-                                .same_registration(&guest_attachment)
-                        );
-                    } else {
-                        assert!(
-                            guest(game, A)
-                                .attachments
-                                .registration()
-                                .unwrap()
-                                .same_registration(&guest_attachment)
-                        );
-                    }
+                    assert!(registration(game, a_key).same_registration(&guest_attachment));
                     assert_local(game, lp);
                     assert_eq!(
                         record(game, A).common.inventory[0],
@@ -1105,11 +1091,8 @@ mod exit_contract {
                     }
                     let events = player_journal(&journal);
                     let expected = match cut {
-                        Cut::BeforeBodyReturn => &[(A, false), (A, true)][..],
-                        Cut::IndexedReturn | Cut::BeforePop => {
-                            &[(A, false), (A, true), (A, false)][..]
-                        }
-                        Cut::Entry | Cut::AfterPop => {
+                        Cut::Entry | Cut::BeforeBodyReturn => &[(A, false), (A, true)][..],
+                        Cut::IndexedReturn | Cut::BeforePop | Cut::AfterPop => {
                             &[(A, false), (A, true), (A, false), (A, true)][..]
                         }
                         _ => unreachable!(),
@@ -1511,7 +1494,7 @@ mod exit_contract {
                     lp.common.pl.swings_started = 40;
                     lp.common.pl.craft_size = 3;
                     lp.pl.craft_table = Some([1, 64, 5]);
-                    lp.pl.respawn.legacy_spawn = Some([1.0, 64.0, 5.0]);
+                    lp.pl.respawn.legacy = Some(Vec3::new(1.0, 64.0, 5.0));
                     lp.pl.known_movement = Vec3::new(1.0, 0.0, 0.0);
                     game.as_player(lp, A, |_, lp| set_scratch(lp, 2)).unwrap();
                     game.as_player(lp, B, |_, lp| set_scratch(lp, 3)).unwrap();
@@ -1536,7 +1519,7 @@ mod exit_contract {
                         assert_eq!(lp.common.pl.craft_size, 2);
                         assert!(lp.pl.craft_table.is_none());
                         lp.common.pl.craft_grid[0] = diamond(12);
-                        lp.pl.respawn.legacy_spawn = Some([8.0, 64.0, 5.0]);
+                        lp.pl.respawn.legacy = Some(Vec3::new(8.0, 64.0, 5.0));
                         lp.pl.known_movement = Vec3::new(8.0, 0.0, 0.0);
                         lp.common.pl.swings_started += 2;
                         game.as_player(lp, B, |game, lp| {
@@ -1544,7 +1527,7 @@ mod exit_contract {
                             assert_eq!(game.ui.registries.permission, 3);
                             assert_eq!(lp.pl.out.pending_ui, ServerPendingGuestUi::default());
                             assert!(lp.common.pl.craft_grid.iter().all(Option::is_none));
-                            lp.pl.respawn.legacy_spawn = Some([9.0, 64.0, 5.0]);
+                            lp.pl.respawn.legacy = Some(Vec3::new(9.0, 64.0, 5.0));
                             assert_eq!(lp.common.pl.swings_started, 42);
                             lp.common.pl.swings_started += 5;
                             set_scratch(lp, 4);
@@ -1556,7 +1539,7 @@ mod exit_contract {
                         assert_eq!(lp.pl.out.pending_ui, guest_ui);
                         lp.pl.out.pending_ui = ServerPendingGuestUi::default();
                         assert_eq!(lp.common.pl.craft_grid[0], diamond(12));
-                        assert_eq!(lp.pl.respawn.legacy_spawn, Some([8.0, 64.0, 5.0]));
+                        assert_eq!(lp.pl.respawn.legacy, Some(Vec3::new(8.0, 64.0, 5.0)));
                         assert_eq!(lp.pl.known_movement, Vec3::new(8.0, 0.0, 0.0));
                         set_scratch(lp, 5);
                     })
@@ -1568,7 +1551,7 @@ mod exit_contract {
                     assert_eq!(lp.common.pl.craft_grid[0], diamond(1));
                     assert_eq!(lp.common.pl.craft_size, 3);
                     assert_eq!(lp.pl.craft_table, Some([1, 64, 5]));
-                    assert_eq!(lp.pl.respawn.legacy_spawn, Some([1.0, 64.0, 5.0]));
+                    assert_eq!(lp.pl.respawn.legacy, Some(Vec3::new(1.0, 64.0, 5.0)));
                     assert_eq!(lp.pl.known_movement, Vec3::new(1.0, 0.0, 0.0));
                     assert_eq!(
                         record(game, A).server.known_movement,
@@ -1647,18 +1630,17 @@ mod exit_contract {
                     game.as_player(lp, A, |_, _| ()).unwrap();
                     game.as_player(lp, B, |_, _| ()).unwrap();
                     let index = Arc::new(Mutex::new(AttachmentIndex::<u32>::default()));
-                    let local = lp.common.pl.player_attachments.bind_index(&index, 99);
-                    let [attached_a, attached_b] = [A, B].map(|conn| {
+                    let keys = [A, B].map(|conn| guest(game, conn).player);
+                    let bind = |game: &mut ServerGame<'_>, key, id| {
                         game.server
-                            .lan
-                            .as_mut()
+                            .players
+                            .header_mut(key)
                             .unwrap()
-                            .hub
-                            .guests
-                            .attachments_mut(conn)
-                            .unwrap()
-                            .bind_index(&index, conn)
-                    });
+                            .attachments
+                            .bind_index(&index, id)
+                    };
+                    let local = bind(game, PlayerKey::CONSOLE, 99);
+                    let attached = [bind(game, keys[0], A), bind(game, keys[1], B)];
                     let journal = game
                         .common
                         .resident_entities
@@ -1666,49 +1648,39 @@ mod exit_contract {
                         .borrow()
                         .producer()
                         .observe_structural_events();
-                    game.as_player(lp, A, |game, lp| {
-                        let registration = lp.common.pl.player_attachments.registration().unwrap();
-                        assert!(registration.same_registration(&attached_a));
-                        game.as_player(lp, B, |game, lp| {
-                            let registration =
-                                lp.common.pl.player_attachments.registration().unwrap();
-                            assert!(registration.same_registration(&attached_b));
-                            assert!(guest(game, A).attachments.registration().is_none());
-                        })
-                        .unwrap();
-                        let registration = lp.common.pl.player_attachments.registration().unwrap();
-                        assert!(registration.same_registration(&attached_a));
-                        assert!(
-                            guest(game, B)
+                    // The headers never move: the installed actor's is its own, every other keeps its claim, at every depth.
+                    let check = |game: &ServerGame<'_>, installed: Option<usize>| {
+                        let registration = |key| {
+                            game.server
+                                .players
+                                .header(key)
+                                .unwrap()
                                 .attachments
                                 .registration()
                                 .unwrap()
-                                .same_registration(&attached_b)
+                        };
+                        assert!(registration(PlayerKey::CONSOLE).same_registration(&local));
+                        for (key, claim) in keys.iter().zip(&attached) {
+                            assert!(registration(*key).same_registration(claim));
+                        }
+                        let header = game.server.players.installed_header().unwrap();
+                        let expected = installed.map_or(&local, |at| &attached[at]);
+                        assert!(
+                            header
+                                .attachments
+                                .registration()
+                                .unwrap()
+                                .same_registration(expected)
                         );
+                    };
+                    game.as_player(lp, A, |game, lp| {
+                        check(game, Some(0));
+                        game.as_player(lp, B, |game, _| check(game, Some(1)))
+                            .unwrap();
+                        check(game, Some(0));
                     })
                     .unwrap();
-                    assert!(
-                        lp.common
-                            .pl
-                            .player_attachments
-                            .registration()
-                            .unwrap()
-                            .same_registration(&local)
-                    );
-                    assert!(
-                        guest(game, A)
-                            .attachments
-                            .registration()
-                            .unwrap()
-                            .same_registration(&attached_a)
-                    );
-                    assert!(
-                        guest(game, B)
-                            .attachments
-                            .registration()
-                            .unwrap()
-                            .same_registration(&attached_b)
-                    );
+                    check(game, None);
 
                     let changes = player_journal(&journal);
                     assert_eq!(
@@ -2047,7 +2019,7 @@ mod exit_contract {
                     assert!(game.server.players.stack_conns().next().is_none());
                     assert!(super::interrupted(game).is_empty());
                     assert_eq!(lp.common.pl.container, Some(OUTER_CHEST));
-                    assert_eq!(lp.pl.ender_open, Some(OUTER_CHEST));
+                    assert_eq!(lp.pl.ender_open.map(|open| open.pos), Some(OUTER_CHEST));
                     assert_eq!(lp.pl.ender_items[0], diamond(11));
                     assert_eq!(record(game, A).server.ender_items[0], diamond(16));
                     let row = guest(game, A);

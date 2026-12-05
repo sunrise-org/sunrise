@@ -1,4 +1,5 @@
 use super::lan::LanHost;
+use crate::game::server_side::lan_actions_server::turns::InstalledActor;
 use crate::game::server_side::{ServerPlayer, ServerTurn};
 use std::{
     marker::PhantomData,
@@ -59,12 +60,19 @@ impl PlayerRecord {
         turn_both(&mut self.common, &mut self.server)
     }
 
-    pub fn progress_parts(&mut self) -> ProgressParts<'_> {
-        turn_progress_parts(&mut self.common, &mut self.server)
+    /// `attachments` is the record header's map, which stays in the slab.
+    pub fn progress_parts<'a>(
+        &'a mut self,
+        attachments: &'a mut ResidentAttachments,
+    ) -> ProgressParts<'a> {
+        turn_progress_parts(&mut self.common, &mut self.server, attachments)
     }
 
-    pub fn progress_view(&self) -> ProgressPartsRef<'_> {
-        turn_progress_view(&self.common, &self.server)
+    pub fn progress_view<'a>(
+        &'a self,
+        attachments: &'a ResidentAttachments,
+    ) -> ProgressPartsRef<'a> {
+        turn_progress_view(&self.common, &self.server, attachments)
     }
 
     pub fn mode_parts(&mut self) -> ModeParts<'_> {
@@ -75,26 +83,28 @@ impl PlayerRecord {
         turn_mode_view(&self.common, &self.server)
     }
 
-    pub fn all(
-        &mut self,
+    pub fn all<'a>(
+        &'a mut self,
+        attachments: &'a mut ResidentAttachments,
     ) -> (
-        PlayerParts<'_>,
-        BodyParts<'_>,
-        ProgressParts<'_>,
-        ModeParts<'_>,
+        PlayerParts<'a>,
+        BodyParts<'a>,
+        ProgressParts<'a>,
+        ModeParts<'a>,
     ) {
-        turn_all(&mut self.common, &mut self.server)
+        turn_all(&mut self.common, &mut self.server, attachments)
     }
 
-    pub fn all_view(
-        &self,
+    pub fn all_view<'a>(
+        &'a self,
+        attachments: &'a ResidentAttachments,
     ) -> (
-        PlayerPartsRef<'_>,
-        BodyPartsRef<'_>,
-        ProgressPartsRef<'_>,
-        ModePartsRef<'_>,
+        PlayerPartsRef<'a>,
+        BodyPartsRef<'a>,
+        ProgressPartsRef<'a>,
+        ModePartsRef<'a>,
     ) {
-        turn_all_view(&self.common, &self.server)
+        turn_all_view(&self.common, &self.server, attachments)
     }
 }
 
@@ -131,10 +141,11 @@ pub fn turn_mode_view<'a>(common: &'a CommonPlayer, server: &'a ServerPlayer) ->
     }
 }
 
-/// A player's progression out of its two boxes, wherever they are.
+/// A player's progression out of its two boxes, wherever they are, with its header's attachments.
 pub fn turn_progress_parts<'a>(
     common: &'a mut CommonPlayer,
     server: &'a mut ServerPlayer,
+    attachments: &'a mut ResidentAttachments,
 ) -> ProgressParts<'a> {
     ProgressParts {
         experience: &mut common.experience,
@@ -144,12 +155,14 @@ pub fn turn_progress_parts<'a>(
         advancements_changed: &mut server.adv_changed,
         recipes_unlocked: &mut server.adv_unlocked,
         data: &mut server.data,
+        attachments,
     }
 }
 
 pub fn turn_progress_view<'a>(
     common: &'a CommonPlayer,
     server: &'a ServerPlayer,
+    attachments: &'a ResidentAttachments,
 ) -> ProgressPartsRef<'a> {
     ProgressPartsRef {
         experience: common.experience,
@@ -159,6 +172,7 @@ pub fn turn_progress_view<'a>(
         advancements_changed: &server.adv_changed,
         recipes_unlocked: &server.adv_unlocked,
         data: &server.data,
+        attachments,
     }
 }
 
@@ -166,6 +180,7 @@ pub fn turn_progress_view<'a>(
 pub fn turn_all<'a>(
     common: &'a mut CommonPlayer,
     server: &'a mut ServerPlayer,
+    attachments: &'a mut ResidentAttachments,
 ) -> (
     PlayerParts<'a>,
     BodyParts<'a>,
@@ -208,6 +223,7 @@ pub fn turn_all<'a>(
         advancements_changed: &mut server.adv_changed,
         recipes_unlocked: &mut server.adv_unlocked,
         data: &mut server.data,
+        attachments,
     };
     let mode = ModeParts::new(
         &mut common.mode,
@@ -227,6 +243,7 @@ pub fn turn_all<'a>(
 pub fn turn_all_view<'a>(
     common: &'a CommonPlayer,
     server: &'a ServerPlayer,
+    attachments: &'a ResidentAttachments,
 ) -> (
     PlayerPartsRef<'a>,
     BodyPartsRef<'a>,
@@ -236,7 +253,7 @@ pub fn turn_all_view<'a>(
     (
         turn_view(common, server),
         turn_body_view(common, server),
-        turn_progress_view(common, server),
+        turn_progress_view(common, server, attachments),
         turn_mode_view(common, server),
     )
 }
@@ -372,6 +389,37 @@ pub struct ExitTicket {
     depth: u32,
     serial: u32,
     _no_send: PhantomData<*const ()>,
+}
+
+/// Why the players were not at rest when a turn ended: collected as data, raised once the operands are back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum PlayerRestFault {
+    ActionOpen,
+    ConsoleAway,
+    #[cfg(any(test, feature = "test-support"))]
+    Forged,
+    Installed,
+    FrameOpen,
+    ConsoleBody,
+    LeaseOpen(u32),
+    Slab(&'static str),
+    Links(&'static str),
+}
+
+impl std::fmt::Display for PlayerRestFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ActionOpen => f.write_str("a player action is open"),
+            Self::ConsoleAway => f.write_str("the console's record is not in the turn"),
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Forged => f.write_str("a forged actor is left at rest"),
+            Self::Installed => f.write_str("an installed actor is left at rest"),
+            Self::FrameOpen => f.write_str("an actor frame outlived its scope"),
+            Self::ConsoleBody => f.write_str("the console holds a body outside a lease"),
+            Self::LeaseOpen(depth) => write!(f, "a console body is still leased ({depth} deep)"),
+            Self::Slab(why) | Self::Links(why) => f.write_str(why),
+        }
+    }
 }
 
 /// A member of the open action stack other than the actor.
@@ -555,10 +603,12 @@ pub struct Players {
     console: ConsoleSlot,
     console_header: PlayerHeader,
     /// The console's crash save is skipped after a fault inside its lease.
-    #[allow(dead_code)]
     pub(in crate::game) console_faulted: bool,
+    #[cfg(any(test, feature = "test-support"))]
+    console_held: bool,
     claims: u64,
     actor: Option<PlayerKey>,
+    installed: Option<InstalledActor>,
     depth: u32,
     serial: u32,
     live_in_stack: u32,
@@ -589,8 +639,11 @@ impl Players {
                 name: Box::default(),
             }),
             console_faulted: false,
+            #[cfg(any(test, feature = "test-support"))]
+            console_held: false,
             claims: 0,
             actor: None,
+            installed: None,
             depth: 0,
             serial: 0,
             live_in_stack: 0,
@@ -642,12 +695,77 @@ impl Players {
         self.live_mut(key).map(|slot| &mut slot.header)
     }
 
+    /// A live record's attachment map, which stays in its header while the record acts.
+    pub fn attachments(&self, key: PlayerKey) -> Option<&ResidentAttachments> {
+        self.header(key).map(|header| &header.attachments)
+    }
+
+    pub fn attachments_mut(&mut self, key: PlayerKey) -> Option<&mut ResidentAttachments> {
+        self.header_mut(key).map(|header| &mut header.attachments)
+    }
+
+    /// A record at rest or suspended with its header's attachment map; none for the acting player.
+    pub fn record_and_attachments(
+        &self,
+        key: PlayerKey,
+    ) -> Option<(&PlayerRecord, &ResidentAttachments)> {
+        if key == PlayerKey::CONSOLE {
+            return self
+                .console()
+                .map(|record| (record, &self.console_header.attachments));
+        }
+        let slot = self.live(key)?;
+        match &slot.state {
+            State::Home(record) | State::Suspended { record, .. } => {
+                Some((record, &slot.header.attachments))
+            }
+            State::Acting { .. } => None,
+        }
+    }
+
+    pub fn record_and_attachments_mut(
+        &mut self,
+        key: PlayerKey,
+    ) -> Option<(&mut PlayerRecord, &mut ResidentAttachments)> {
+        if key == PlayerKey::CONSOLE {
+            return match &mut self.console {
+                ConsoleSlot::Home(record) | ConsoleSlot::Suspended { record, .. } => {
+                    Some((record, &mut self.console_header.attachments))
+                }
+                ConsoleSlot::InTurn => None,
+            };
+        }
+        let PlayerSlot { header, state, .. } = self.live_mut(key)?;
+        match state {
+            State::Home(record) | State::Suspended { record, .. } => {
+                Some((record, &mut header.attachments))
+            }
+            State::Acting { .. } => None,
+        }
+    }
+
     /// The installed actor's header: the acting player's, else the console's while its boxes are in the turn.
     pub(in crate::game) fn installed_header(&self) -> Option<&PlayerHeader> {
         match self.actor {
             Some(key) => self.header(key),
             None => matches!(self.console, ConsoleSlot::InTurn).then_some(&self.console_header),
         }
+    }
+
+    pub(in crate::game) fn installed_header_mut(&mut self) -> Option<&mut PlayerHeader> {
+        match self.actor {
+            Some(key) => self.header_mut(key),
+            None => matches!(self.console, ConsoleSlot::InTurn).then_some(&mut self.console_header),
+        }
+    }
+
+    /// The header of `conn`'s listed row.
+    pub(in crate::game) fn guest_header_mut(
+        &mut self,
+        host: &LanHost,
+        conn: u32,
+    ) -> Option<&mut PlayerHeader> {
+        self.header_mut(Self::key_of(host, conn)?)
     }
 
     /// The mod-facing record token of a live key.
@@ -750,6 +868,39 @@ impl Players {
 
     pub fn actor(&self) -> Option<PlayerKey> {
         self.actor
+    }
+
+    /// The actor an `ActorScope` installed: none while the console acts at rest.
+    pub(in crate::game) fn installed(&self) -> Option<InstalledActor> {
+        self.installed
+    }
+
+    /// Written only by `ActorScope` at entry and exit and by a same-level rebody.
+    pub(in crate::game) fn install(&mut self, actor: Option<InstalledActor>) {
+        self.installed = actor;
+    }
+
+    /// Whether `key`'s action is open, acting or suspended; read from its header.
+    pub fn is_busy(&self, key: PlayerKey) -> bool {
+        self.live(key).is_some_and(|slot| slot.header.in_stack)
+    }
+
+    /// Whether a test fixture holds a console body for the rest of its life.
+    pub(in crate::game) fn console_held(&self) -> bool {
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.console_held
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            false
+        }
+    }
+
+    /// Marks the fixture's console lease as held; true when this call took it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(in crate::game) fn hold_console(&mut self) -> bool {
+        !std::mem::replace(&mut self.console_held, true)
     }
 
     /// The acting player's slab identity, or `None` while the console acts.
@@ -1179,9 +1330,9 @@ impl Players {
         })
     }
 
-    /// Undoes the `enter` that made `ticket`; a ticket that is not the stack's top panics before any change.
-    pub fn exit(&mut self, ticket: ExitTicket, lp: &mut ServerTurn) {
-        self.exit_boxes(ticket, &mut lp.common.pl, &mut lp.pl);
+    /// Undoes the `enter` that made `ticket`; a ticket that is not the stack's top comes back unused, with nothing changed.
+    pub fn exit(&mut self, ticket: ExitTicket, lp: &mut ServerTurn) -> Result<(), ExitTicket> {
+        self.exit_boxes(ticket, &mut lp.common.pl, &mut lp.pl)
     }
 
     fn exit_boxes(
@@ -1189,7 +1340,7 @@ impl Players {
         ticket: ExitTicket,
         common: &mut Box<CommonPlayer>,
         server: &mut Box<ServerPlayer>,
-    ) {
+    ) -> Result<(), ExitTicket> {
         let top = match self.live(ticket.key) {
             Some(PlayerSlot {
                 state: State::Acting { serial, .. },
@@ -1197,13 +1348,14 @@ impl Players {
             }) => Some(*serial),
             _ => None,
         };
-        assert!(
-            self.actor == Some(ticket.key)
-                && self.depth == ticket.depth
-                && top == Some(ticket.serial),
-            "a turn ended out of order"
-        );
+        if self.actor != Some(ticket.key)
+            || self.depth != ticket.depth
+            || top != Some(ticket.serial)
+        {
+            return Err(ticket);
+        }
         self.unwind_one(common, server);
+        Ok(())
     }
 
     /// Pops the acting player: its boxes go home and the outer actor's come back into the turn.
@@ -1254,95 +1406,98 @@ impl Players {
         self.live_in_stack -= 1;
     }
 
-    /// After a panic skipped the exits, marks and unwinds every open action so the turn holds the console's boxes.
-    pub fn recover_after_unwind(&mut self, lp: &mut ServerTurn) {
-        self.recover_boxes(&mut lp.common.pl, &mut lp.pl);
-    }
-
-    fn recover_boxes(&mut self, common: &mut Box<CommonPlayer>, server: &mut Box<ServerPlayer>) {
-        self.mark_open_turns_faulted();
-        while self.actor.is_some() {
-            self.unwind_one(common, server);
+    /// No player action is open, no actor is installed and the console's record is in the turn; panic-free.
+    pub(in crate::game) fn check_at_rest(&self) -> Result<(), PlayerRestFault> {
+        if self.actor.is_some() || self.depth != 0 || self.live_in_stack != 0 {
+            return Err(PlayerRestFault::ActionOpen);
         }
-    }
-
-    /// Fails unless no player action is open and the console's record is in the turn `lp`.
-    pub fn assert_at_rest(&self, lp: &ServerTurn) {
+        if !matches!(self.console, ConsoleSlot::InTurn) {
+            return Err(PlayerRestFault::ConsoleAway);
+        }
         #[cfg(any(test, feature = "test-support"))]
-        let forged_at_rest = self.forged.conn.is_none();
-        #[cfg(not(any(test, feature = "test-support")))]
-        let forged_at_rest = true;
-        assert!(
-            self.actor.is_none()
-                && self.depth == 0
-                && self.live_in_stack == 0
-                && forged_at_rest
-                && matches!(self.console, ConsoleSlot::InTurn),
-            "a player action is open"
-        );
-        if cfg!(not(any(test, feature = "test-support"))) {
-            debug_assert!(
-                lp.common.pl.player.is_none(),
-                "the console holds a body outside a lease"
-            );
+        if self.forged.conn.is_some() {
+            return Err(PlayerRestFault::Forged);
+        }
+        if self.installed.is_some() {
+            return Err(PlayerRestFault::Installed);
         }
         #[cfg(debug_assertions)]
-        self.audit_slab();
+        self.check_slab()?;
+        Ok(())
     }
 
-    /// Fails unless the free list names exactly the vacant slots and every live record is at home.
+    /// After an unwound turn: every `ActorScope` restored its frame on the way out; this only verifies it.
+    pub(in crate::game) fn check_no_frames(&self) -> Result<(), PlayerRestFault> {
+        if self.actor.is_some()
+            || self.depth != 0
+            || self.live_in_stack != 0
+            || self.installed.is_some()
+        {
+            return Err(PlayerRestFault::FrameOpen);
+        }
+        Ok(())
+    }
+
+    /// The free list names exactly the vacant slots and every live record is at home, out of the stack.
     #[cfg(debug_assertions)]
-    pub fn audit_slab(&self) {
+    fn check_slab(&self) -> Result<(), PlayerRestFault> {
         let mut free = vec![false; self.slots.len()];
         let mut next = self.free;
         while let Some(index) = next {
             let Some(Slot::Vacant { next_free, .. }) = self.slots.get(index as usize) else {
-                panic!("the free list names a slot that is not vacant");
+                return Err(PlayerRestFault::Slab(
+                    "the free list names a slot that is not vacant",
+                ));
             };
-            assert!(
-                !std::mem::replace(&mut free[index as usize], true),
-                "the free list loops"
-            );
+            match free.get_mut(index as usize) {
+                Some(seen) if !*seen => *seen = true,
+                _ => return Err(PlayerRestFault::Slab("the free list loops")),
+            }
             next = *next_free;
         }
-        for (index, slot) in self.slots.iter().enumerate() {
-            assert_eq!(
-                matches!(slot, Slot::Vacant { .. }),
-                free[index],
-                "a vacant slot is missing from the free list"
-            );
-            if let Slot::Live { slot, .. } = slot {
-                assert!(
-                    matches!(slot.state, State::Home(_)),
-                    "a record is away from home at rest"
-                );
+        for (slot, listed) in self.slots.iter().zip(&free) {
+            if matches!(slot, Slot::Vacant { .. }) != *listed {
+                return Err(PlayerRestFault::Slab(
+                    "a vacant slot is missing from the free list",
+                ));
+            }
+            if let Slot::Live { slot, .. } = slot
+                && (!matches!(slot.state, State::Home(_)) || slot.header.in_stack)
+            {
+                return Err(PlayerRestFault::Slab("a record is away from home at rest"));
             }
         }
+        Ok(())
     }
 
-    /// Fails unless `listed`, the keys the guest rows carry, are exactly the live records linked as listed, each once.
+    /// `listed`, the keys the guest rows carry, are exactly the live records linked as listed, each once.
     #[cfg(debug_assertions)]
-    pub fn audit_links(&self, listed: impl IntoIterator<Item = PlayerKey>) {
+    pub(in crate::game) fn check_links(
+        &self,
+        listed: impl IntoIterator<Item = PlayerKey>,
+    ) -> Result<(), PlayerRestFault> {
         let mut seen = vec![false; self.slots.len()];
         for key in listed {
-            assert!(
-                matches!(self.link(key), Some(GuestLink::Listed)),
-                "a guest row carries a key that is not live and listed"
-            );
-            assert!(
-                !std::mem::replace(&mut seen[key.index() as usize], true),
-                "two guest rows carry one key"
-            );
-        }
-        for (index, slot) in self.slots.iter().enumerate() {
-            if let Slot::Live { slot, .. } = slot {
-                assert_eq!(
-                    matches!(slot.link, GuestLink::Listed),
-                    seen[index],
-                    "a record is linked as listed without a guest row, or the reverse"
-                );
+            if !matches!(self.link(key), Some(GuestLink::Listed)) {
+                return Err(PlayerRestFault::Links(
+                    "a guest row carries a key that is not live and listed",
+                ));
+            }
+            match seen.get_mut(key.index() as usize) {
+                Some(once) if !*once => *once = true,
+                _ => return Err(PlayerRestFault::Links("two guest rows carry one key")),
             }
         }
+        for (slot, listed) in self.slots.iter().zip(&seen) {
+            if let Slot::Live { slot, .. } = slot
+                && matches!(slot.link, GuestLink::Listed) != *listed
+            {
+                return Err(PlayerRestFault::Links(
+                    "a record is linked as listed without a guest row, or the reverse",
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Marks the player so the tick's crash save leaves its file alone.
@@ -1376,6 +1531,7 @@ impl Players {
 
     /// Forgets every mark: the marks of an earlier epoch no longer match.
     pub fn clear_faults(&mut self) {
+        self.console_faulted = false;
         match self.fault_epoch.checked_add(1) {
             Some(epoch) => self.fault_epoch = epoch,
             None => {
@@ -1425,10 +1581,11 @@ impl Players {
 
     /// Frees one record. Refuses while the player's action is open, leaving the record intact.
     pub fn retire(&mut self, key: PlayerKey) -> Result<(), Retire> {
-        match self.live(key).map(|slot| &slot.state) {
-            None => return Err(Retire::Gone),
-            Some(State::Home(_)) => {}
-            Some(_) => return Err(Retire::Busy),
+        if self.live(key).is_none() {
+            return Err(Retire::Gone);
+        }
+        if self.is_busy(key) {
+            return Err(Retire::Busy);
         }
         self.departing.retain(|departing| *departing != key);
         drop(self.free_slot(key));
@@ -1762,6 +1919,10 @@ impl PlayerRecords for Players {
     fn mode_view(&self, key: PlayerKey) -> Option<ModePartsRef<'_>> {
         self.get(key).map(PlayerRecord::mode_view)
     }
+
+    fn attachments(&self, key: PlayerKey) -> Option<&ResidentAttachments> {
+        Players::attachments(self, key)
+    }
 }
 
 impl PlayerBodies for Players {
@@ -1780,11 +1941,13 @@ impl PlayerBodies for Players {
 
 impl PlayerProgress for Players {
     fn progress_parts(&mut self, key: PlayerKey) -> Option<ProgressParts<'_>> {
-        self.get_mut(key).map(PlayerRecord::progress_parts)
+        self.record_and_attachments_mut(key)
+            .map(|(record, attachments)| record.progress_parts(attachments))
     }
 
     fn progress_view(&self, key: PlayerKey) -> Option<ProgressPartsRef<'_>> {
-        self.get(key).map(PlayerRecord::progress_view)
+        self.record_and_attachments(key)
+            .map(|(record, attachments)| record.progress_view(attachments))
     }
 
     fn all(
@@ -1796,7 +1959,8 @@ impl PlayerProgress for Players {
         ProgressParts<'_>,
         ModeParts<'_>,
     )> {
-        self.get_mut(key).map(PlayerRecord::all)
+        self.record_and_attachments_mut(key)
+            .map(|(record, attachments)| record.all(attachments))
     }
 
     fn all_view(
@@ -1808,7 +1972,8 @@ impl PlayerProgress for Players {
         ProgressPartsRef<'_>,
         ModePartsRef<'_>,
     )> {
-        self.get(key).map(PlayerRecord::all_view)
+        self.record_and_attachments(key)
+            .map(|(record, attachments)| record.all_view(attachments))
     }
 }
 
@@ -1827,6 +1992,35 @@ impl<'a> ServerPlayers<'a> {
     ) -> Self {
         let actor = players.actor().map(|key| (key, common, server));
         Self { players, actor }
+    }
+
+    /// The record's menu owners, the acting player's from the turn box.
+    pub(in crate::game) fn menus(
+        &self,
+        key: PlayerKey,
+    ) -> Option<&crate::game::server_side::lan_menus::GuestMenus> {
+        match &self.actor {
+            Some((actor, _, server)) if *actor == key => Some(&server.menus),
+            _ => self.players.get(key).map(|record| &record.server.menus),
+        }
+    }
+
+    pub(in crate::game) fn menus_mut(
+        &mut self,
+        key: PlayerKey,
+    ) -> Option<&mut crate::game::server_side::lan_menus::GuestMenus> {
+        match &mut self.actor {
+            Some((actor, _, server)) if *actor == key => Some(&mut server.menus),
+            _ => self
+                .players
+                .get_mut(key)
+                .map(|record| &mut record.server.menus),
+        }
+    }
+
+    /// The record header's attachment map, the acting player's included.
+    pub fn attachments_mut(&mut self, key: PlayerKey) -> Option<&mut ResidentAttachments> {
+        self.players.attachments_mut(key)
     }
 
     /// Outside any player action: `players.actor()` is none.
@@ -1885,6 +2079,10 @@ impl PlayerRecords for ServerPlayers<'_> {
             _ => self.players.mode_view(key),
         }
     }
+
+    fn attachments(&self, key: PlayerKey) -> Option<&ResidentAttachments> {
+        self.players.attachments(key)
+    }
 }
 
 impl PlayerBodies for ServerPlayers<'_> {
@@ -1913,18 +2111,22 @@ impl PlayerBodies for ServerPlayers<'_> {
 impl PlayerProgress for ServerPlayers<'_> {
     fn progress_parts(&mut self, key: PlayerKey) -> Option<ProgressParts<'_>> {
         match &mut self.actor {
-            Some((actor, common, server)) if *actor == key => {
-                Some(turn_progress_parts(common, server))
-            }
+            Some((actor, common, server)) if *actor == key => Some(turn_progress_parts(
+                common,
+                server,
+                &mut self.players.header_mut(key)?.attachments,
+            )),
             _ => self.players.progress_parts(key),
         }
     }
 
     fn progress_view(&self, key: PlayerKey) -> Option<ProgressPartsRef<'_>> {
         match &self.actor {
-            Some((actor, common, server)) if *actor == key => {
-                Some(turn_progress_view(common, server))
-            }
+            Some((actor, common, server)) if *actor == key => Some(turn_progress_view(
+                common,
+                server,
+                &self.players.header(key)?.attachments,
+            )),
             _ => self.players.progress_view(key),
         }
     }
@@ -1939,7 +2141,11 @@ impl PlayerProgress for ServerPlayers<'_> {
         ModeParts<'_>,
     )> {
         match &mut self.actor {
-            Some((actor, common, server)) if *actor == key => Some(turn_all(common, server)),
+            Some((actor, common, server)) if *actor == key => Some(turn_all(
+                common,
+                server,
+                &mut self.players.header_mut(key)?.attachments,
+            )),
             _ => self.players.all(key),
         }
     }
@@ -1954,7 +2160,11 @@ impl PlayerProgress for ServerPlayers<'_> {
         ModePartsRef<'_>,
     )> {
         match &self.actor {
-            Some((actor, common, server)) if *actor == key => Some(turn_all_view(common, server)),
+            Some((actor, common, server)) if *actor == key => Some(turn_all_view(
+                common,
+                server,
+                &self.players.header(key)?.attachments,
+            )),
             _ => self.players.all_view(key),
         }
     }
@@ -1971,6 +2181,17 @@ impl<'a> ServerPlayersRef<'a> {
     pub fn new(players: &'a Players, common: &'a CommonPlayer, server: &'a ServerPlayer) -> Self {
         let actor = players.actor().map(|key| (key, common, server));
         Self { players, actor }
+    }
+
+    /// The record's menu owners, the acting player's from the turn box.
+    pub(in crate::game) fn menus(
+        &self,
+        key: PlayerKey,
+    ) -> Option<&crate::game::server_side::lan_menus::GuestMenus> {
+        match &self.actor {
+            Some((actor, _, server)) if *actor == key => Some(&server.menus),
+            _ => self.players.get(key).map(|record| &record.server.menus),
+        }
     }
 
     /// The record's respawn point: the acting player's from the turn boxes.
@@ -2004,6 +2225,10 @@ impl PlayerRecords for ServerPlayersRef<'_> {
             _ => self.players.mode_view(key),
         }
     }
+
+    fn attachments(&self, key: PlayerKey) -> Option<&ResidentAttachments> {
+        self.players.attachments(key)
+    }
 }
 
 impl PlayerBodies for ServerPlayersRef<'_> {
@@ -2030,9 +2255,11 @@ impl PlayerProgress for ServerPlayersRef<'_> {
 
     fn progress_view(&self, key: PlayerKey) -> Option<ProgressPartsRef<'_>> {
         match &self.actor {
-            Some((actor, common, server)) if *actor == key => {
-                Some(turn_progress_view(common, server))
-            }
+            Some((actor, common, server)) if *actor == key => Some(turn_progress_view(
+                common,
+                server,
+                &self.players.header(key)?.attachments,
+            )),
             _ => self.players.progress_view(key),
         }
     }
@@ -2059,7 +2286,11 @@ impl PlayerProgress for ServerPlayersRef<'_> {
         ModePartsRef<'_>,
     )> {
         match &self.actor {
-            Some((actor, common, server)) if *actor == key => Some(turn_all_view(common, server)),
+            Some((actor, common, server)) if *actor == key => Some(turn_all_view(
+                common,
+                server,
+                &self.players.header(key)?.attachments,
+            )),
             _ => self.players.all_view(key),
         }
     }
@@ -2157,6 +2388,10 @@ impl PlayerRecords for ClickRecord {
     fn mode_view(&self, _key: PlayerKey) -> Option<ModePartsRef<'_>> {
         None
     }
+
+    fn attachments(&self, _key: PlayerKey) -> Option<&ResidentAttachments> {
+        None
+    }
 }
 
 /// Faults the restoration tests raise at named points of a turn or a departure.
@@ -2216,7 +2451,6 @@ pub(in crate::game) mod failpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::panic::{AssertUnwindSafe, catch_unwind};
 
     /// Stands in for the turn's two boxes.
     struct Seat {
@@ -2264,7 +2498,12 @@ mod tests {
     }
 
     fn exit(players: &mut Players, ticket: ExitTicket, seat: &mut Seat) {
-        players.exit_boxes(ticket, &mut seat.common, &mut seat.server);
+        assert!(
+            players
+                .exit_boxes(ticket, &mut seat.common, &mut seat.server)
+                .is_ok(),
+            "a turn ended out of order"
+        );
     }
 
     fn tag_of(players: &Players, key: PlayerKey) -> Option<usize> {
@@ -2367,42 +2606,46 @@ mod tests {
     }
 
     #[test]
-    fn an_out_of_order_ticket_panics_before_it_changes_anything() {
+    fn an_out_of_order_ticket_comes_back_before_it_changes_anything() {
         let (mut players, mut seat) = rested();
         let (a, b) = (add(&mut players, 1), add(&mut players, 2));
         let ta = enter(&mut players, a, &mut seat).unwrap();
-        let _tb = enter(&mut players, b, &mut seat).unwrap();
-        let fault = catch_unwind(AssertUnwindSafe(|| exit(&mut players, ta, &mut seat)));
-        assert!(fault.is_err());
+        let tb = enter(&mut players, b, &mut seat).unwrap();
+        let ta = players
+            .exit_boxes(ta, &mut seat.common, &mut seat.server)
+            .expect_err("the outer ticket is not the stack's top");
         assert_eq!(
             (players.actor(), players.depth(), seat.common.selected),
             (Some(b), 2, 2)
         );
-        assert!(players.is_suspended(a));
+        assert!(players.is_suspended(a) && players.is_busy(a) && players.is_busy(b));
+        exit(&mut players, tb, &mut seat);
+        exit(&mut players, ta, &mut seat);
+        assert!(!players.is_busy(a) && !players.is_busy(b));
     }
 
     #[test]
-    fn unwind_recovery_restores_a_three_deep_stack() {
+    fn open_frames_fail_the_rest_checks_without_being_recovered() {
         let (mut players, mut seat) = rested();
         let keys = [1, 2, 3].map(|conn| add(&mut players, conn));
+        let mut tickets = Vec::new();
         for key in keys {
-            let _ = enter(&mut players, key, &mut seat).unwrap();
+            tickets.push(enter(&mut players, key, &mut seat).unwrap());
         }
-        players.recover_boxes(&mut seat.common, &mut seat.server);
-        assert_eq!(seat.common.selected, 0);
-        assert_eq!(
-            keys.map(|key| (players.home(key), tag_of(&players, key))),
-            [
-                (Home::Slot, Some(1)),
-                (Home::Slot, Some(2)),
-                (Home::Slot, Some(3))
-            ]
-        );
-        assert_eq!(
-            (players.actor(), players.depth(), players.live_in_stack),
-            (None, 0, 0)
-        );
-        assert!(keys.iter().all(|key| players.is_faulted(*key)));
+        assert_eq!(players.check_no_frames(), Err(PlayerRestFault::FrameOpen));
+        assert_eq!(players.check_at_rest(), Err(PlayerRestFault::ActionOpen));
+        assert_eq!((players.depth(), seat.common.selected), (3, 3));
+        assert!(keys.iter().all(|key| !players.is_faulted(*key)));
+        while let Some(ticket) = tickets.pop() {
+            exit(&mut players, ticket, &mut seat);
+        }
+        assert_eq!(players.check_no_frames(), Ok(()));
+        assert_eq!(players.check_at_rest(), Ok(()));
+        players.put_console(PlayerRecord {
+            common: seat.common,
+            server: seat.server,
+        });
+        assert_eq!(players.check_at_rest(), Err(PlayerRestFault::ConsoleAway));
     }
 
     #[test]
@@ -2557,15 +2800,15 @@ mod tests {
     }
 
     #[test]
-    fn a_busy_departing_record_stays_pending_until_its_action_has_recovered() {
+    fn a_busy_departing_record_stays_pending_until_its_action_has_ended() {
         let (mut players, mut seat) = rested();
         let (a, b) = (add(&mut players, 1), add(&mut players, 2));
         players.depart(a);
-        let _ticket = enter(&mut players, a, &mut seat).unwrap();
+        let ticket = enter(&mut players, a, &mut seat).unwrap();
         players.retire_departing(a);
         players.retire_departed();
         assert_eq!(players.home(a), Home::Turn);
-        players.recover_boxes(&mut seat.common, &mut seat.server);
+        exit(&mut players, ticket, &mut seat);
         assert_eq!(players.home(a), Home::Slot);
         players.retire_departed();
         assert_eq!((players.home(a), players.home(b)), (Home::Gone, Home::Slot));

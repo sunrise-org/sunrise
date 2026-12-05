@@ -1,6 +1,6 @@
 use super::super::lan_crafting::{NO_RECORD, record_view};
 use super::*;
-use crate::game::server_side::players::{ClickRecord, ServerPlayers, ServerPlayersRef};
+use crate::game::server_side::players::{ClickRecord, Players, ServerPlayers, ServerPlayersRef};
 use std::cell::RefCell;
 use sunrise_gameplay_common::game::{lan_menu_data::ClickReply, stacked_on_other::Pickup};
 use sunrise_sim::lan::PlayerRecords as _;
@@ -110,7 +110,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             None
         };
-        let route = host.menus.entry(conn).or_default().hub.id();
+        let route = players.menus_mut(Players::key_of(host, conn)?)?.hub.id();
         // The block entities behind the container the click writes into.
         let blocks: Vec<_> = host
             .hub

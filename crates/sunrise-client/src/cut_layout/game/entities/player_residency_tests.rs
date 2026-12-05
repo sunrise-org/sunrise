@@ -32,7 +32,11 @@ fn actual_guest_membership_and_lifetime_survive_nested_body_loans_and_reset() {
             let id = NonZeroU32::new(12).unwrap();
             let host = game.server.lan.as_mut().unwrap();
             host.hub.guests.update(0, |guest| guest.placed = false);
-            let attachments = host.hub.guests.attachments_mut(12).unwrap();
+            let attachments = game
+                .server
+                .players
+                .attachments_mut(host.hub.guest(12).unwrap().player)
+                .unwrap();
             VALUE.set(attachments, Holder::Level, 7).unwrap();
             let registration = attachments.bind_index(&index, 12u32);
             assert!(matches!(

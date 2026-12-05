@@ -54,7 +54,8 @@ fn init(
     guest: &Guest,
     record: &mut sunrise_gameplay::game::server_side::PlayerRecord,
 ) {
-    let (_, mut body, progress, mode) = record.all();
+    let mut attachments = sunrise_mod_runtime::attachments::ResidentAttachments::default();
+    let (_, mut body, progress, mode) = record.all(&mut attachments);
     initialize(resources, guest, &mut body, progress.as_ref(), mode.view());
 }
 
@@ -100,7 +101,8 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
         level.singleplayer_file = true;
         let mut g = guest(entity_id);
         let mut record = record();
-        let (player, mut body, mut progress, mut mode) = record.all();
+        let mut attachments = sunrise_mod_runtime::attachments::ResidentAttachments::default();
+        let (player, mut body, mut progress, mut mode) = record.all(&mut attachments);
         playerdata::load_owner(
             &mut g,
             player,
@@ -132,7 +134,7 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
     let (_, mut zero_record) = loaded(2, Tag::compound([("Pos", at()), ("XpSeed", Tag::Int(0))]));
     let mut own = stream(2);
     assert_eq!(
-        zero_record.progress_view().data.xp_seed,
+        zero_record.progress_view(&Default::default()).data.xp_seed,
         own.next_int(),
         "drawn from the player's own stream"
     );
@@ -148,7 +150,10 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
         3,
         Tag::compound([("Pos", at()), ("XpSeed", Tag::Int(-123_456_789))]),
     );
-    assert_eq!(kept_record.progress_view().data.xp_seed, -123_456_789);
+    assert_eq!(
+        kept_record.progress_view(&Default::default()).data.xp_seed,
+        -123_456_789
+    );
     let mut parts = kept_record.body_parts();
     let body = &mut parts.body.motion_mut().unwrap().random;
     assert_eq!(
@@ -160,7 +165,10 @@ fn the_enchanting_seed_is_drawn_at_load_from_the_players_own_random() {
     let fresh = guest(5);
     let mut fresh_record = record();
     init(&resources, &fresh, &mut fresh_record);
-    assert_eq!(fresh_record.progress_view().data.xp_seed, 0);
+    assert_eq!(
+        fresh_record.progress_view(&Default::default()).data.xp_seed,
+        0
+    );
 }
 
 #[test]
@@ -248,7 +256,8 @@ fn accepted_hit_moves_through_teleport_restore_but_not_respawn() {
     for restore_all in [true, false] {
         let player = guest(2);
         let mut record = record();
-        let (_, mut body, progress, mode) = record.all();
+        let mut attachments = sunrise_mod_runtime::attachments::ResidentAttachments::default();
+        let (_, mut body, progress, mode) = record.all(&mut attachments);
         initialize(
             &resources,
             &player,
@@ -313,7 +322,8 @@ fn entity_tick_count_moves_through_teleport_bodies_but_respawn_starts_at_zero() 
 
     let guest = guest(2);
     let mut record = record();
-    let (_, mut body, progress, mode) = record.all();
+    let mut attachments = sunrise_mod_runtime::attachments::ResidentAttachments::default();
+    let (_, mut body, progress, mode) = record.all(&mut attachments);
     initialize(
         &resources,
         &guest,

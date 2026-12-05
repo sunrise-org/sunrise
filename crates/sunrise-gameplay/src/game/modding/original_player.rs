@@ -204,9 +204,8 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn restore_cloned_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        conn: u32,
+        removed: &mut crate::game::server_side::respawn_scope::RemovedPlayer,
         destination: Dim,
-        was_death: bool,
         restore_replacement: impl FnOnce(
             &mut sunrise_sim::lan::guest::Guest,
             &mut sunrise_sim::lan::PlayerParts<'_>,
@@ -216,49 +215,21 @@ impl crate::game::ServerGame<'_> {
         ),
         after_clone: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
     ) -> bool {
-        let Some((uuid, name)) = self.command_guest(conn).map(|g| (g.uuid, g.name.clone())) else {
+        let (conn, was_death) = (removed.conn, removed.was_death);
+        let Some((uuid, name, key)) = self
+            .command_guest(conn)
+            .map(|g| (g.uuid, g.name.clone(), g.player))
+        else {
             return false;
         };
         debug_assert!(
             self.transactions.is_empty(),
             "respawn must not replace an open journal's player"
         );
-        let Some(map) = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.hub.guests.attachments_mut(conn))
-        else {
-            return false;
-        };
-        let previous = std::mem::take(&mut **map);
         let _ = self.with_cloning_player(lp, conn, CloneScope::Constructing, |game, lp| {
             game.reinitialize_server_player(lp, uuid, conn);
         });
-        let encode_context = self.attachment_codec_context(lp);
-        let Some(map) = self
-            .server
-            .lan
-            .as_mut()
-            .and_then(|host| host.hub.guests.attachments_mut(conn))
-        else {
-            return false;
-        };
-        map.copy_clone_attachments_from(
-            &previous,
-            was_death,
-            encode_context.as_ref(),
-            mod_api::__private::registered_clone_attachment_policy,
-            |owner, namespace, name, error| {
-                mod_api::__private::report_attachment_clone_error(
-                    Holder::Player(uuid),
-                    owner,
-                    namespace,
-                    name,
-                    error,
-                );
-            },
-        );
+        let previous = self.place_retained_attachments(lp, removed, key, uuid);
         let mut original = self.retain_original_player(lp, conn, previous);
         // NeoForge's clone keeps only the `PlayerPersisted` part of a mod's saved compound.
         self.keep_only_player_persisted(conn);
@@ -312,8 +283,8 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<()> {
         let host = self.server.lan.as_mut()?;
         let key = host.hub.guest(conn)?.player;
-        let (mut player, mut body, mut progress, mut mode) =
-            self.server.players.get_mut(key)?.all();
+        let (record, attachments) = self.server.players.record_and_attachments_mut(key)?;
+        let (mut player, mut body, mut progress, mut mode) = record.all(attachments);
         host.hub.update_guest(conn, |g| {
             restore(g, &mut player, &mut body, &mut progress, &mut mode)
         })

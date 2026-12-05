@@ -6,6 +6,7 @@ use super::respawn_position::Respawn;
 use super::server_travel::{SpawnAction, Trip};
 use crate::game::ServerGame;
 use crate::game::server_side::ServerTurn;
+use crate::game::server_side::players::RetainedAttachments;
 use sunrise_gameplay_common::game::transactions::{BodyGuard, LevelKey};
 use sunrise_sim::lan::PlayerKey;
 
@@ -44,6 +45,7 @@ pub(in crate::game) struct RemovedPlayer {
     pub(in crate::game) was_death: bool,
     pub(in crate::game) copy: bool,
     pub(in crate::game) missing: bool,
+    pub(in crate::game) attachments: Option<RetainedAttachments>,
 }
 
 pub(in crate::game) struct RespawnScope<'s, 'g> {
@@ -65,6 +67,54 @@ impl ServerGame<'_> {
         let conn = self.server.players.identity(lock.key)?.conn;
         let (key, body) = self.record_of_conn(conn)?;
         (key == lock.key && body == lock.body).then_some(conn)
+    }
+
+    /// Moves the old header's map and claim out for the removal and gives the header a fresh empty claim.
+    fn retain_attachments(&mut self, actor: &ActorLock) -> Option<RetainedAttachments> {
+        let players = &mut self.server.players;
+        let current = players.header(actor.key)?.registration;
+        let claim = match current {
+            Some(claim) => claim,
+            None => players.claim_attachments(actor.key, actor.body)?,
+        };
+        let mut map = std::mem::take(&mut players.header_mut(actor.key)?.attachments);
+        map.retire();
+        map.unbind_index();
+        players.claim_attachments(actor.key, actor.body)?;
+        Some(RetainedAttachments { claim, map })
+    }
+
+    /// Copies the retained original's eligible entries over the replacement's header map, retires the retained claim and hands back the original's map.
+    pub(in crate::game) fn place_retained_attachments(
+        &mut self,
+        lp: &ServerTurn,
+        removed: &mut RemovedPlayer,
+        key: PlayerKey,
+        uuid: u128,
+    ) -> mod_api::Attachments {
+        let Some(mut retained) = removed.attachments.take() else {
+            return mod_api::Attachments::default();
+        };
+        let context = self.attachment_codec_context(lp);
+        let Some(header) = self.server.players.header_mut(key) else {
+            return std::mem::take(&mut *retained.map);
+        };
+        header.attachments.copy_clone_attachments_from(
+            &retained.map,
+            removed.was_death,
+            context.as_ref(),
+            mod_api::__private::registered_clone_attachment_policy,
+            |owner, namespace, name, error| {
+                mod_api::__private::report_attachment_clone_error(
+                    mod_api::Holder::Player(uuid),
+                    owner,
+                    namespace,
+                    name,
+                    error,
+                );
+            },
+        );
+        std::mem::take(&mut *retained.map)
     }
 
     /// Why a respawn or teleport from `source` into `dest` is no longer what was captured, if it is not.
@@ -146,12 +196,14 @@ impl<'s, 'g> RespawnScope<'s, 'g> {
             scope.game.apply_end_exit(scope.lp, trip, found);
             return Ok(RespawnOutcome::EndExit);
         }
+        let attachments = scope.game.retain_attachments(trip.actor());
         let removed = RemovedPlayer {
             conn,
             to,
             was_death,
             copy,
             missing: trip.missing().is_some(),
+            attachments,
         };
         scope
             .game

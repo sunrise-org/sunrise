@@ -2878,7 +2878,7 @@ fn guest_projectile_uses_current_main_hand_or_none_after_departure() {
                             .unwrap()
                             .hub
                             .guests
-                            .retain(|guest| guest.conn != 12);
+                            .remove_where(&mut game.server.players, |guest| guest.conn != 12);
                     }
                     game.projectile_hit(
                         lp,

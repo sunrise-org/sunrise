@@ -67,6 +67,10 @@ impl ServerGame<'_> {
         player: PlayerRef,
         ticks: i32,
     ) -> bool {
+        if let Some((_, record)) = self.suspended_record_mut(lp, player) {
+            record.server.attack_ticks = ticks;
+            return true;
+        }
         self.native_as_resident_player(lp, player, |_game, lp| lp.pl.attack_ticks = ticks)
     }
 
@@ -135,11 +139,10 @@ impl ServerGame<'_> {
     /// A guest between turns: its attack ticker and its attack speed with the main-hand item of
     /// its last tick.
     fn guest_attack_charge(&self, guest: sunrise_sim::lan::GuestRead<'_>) -> Option<(i32, f64)> {
-        let host = self.server.lan.as_ref()?;
         let (ticks, item) = self
             .server
             .players
-            .by_conn(host, guest.conn)
+            .get(guest.row.player)
             .map_or((0, None), |play| (play.attack_ticks(), play.attack_item()));
         Some((ticks, guest_attack_speed(self, guest, item)))
     }

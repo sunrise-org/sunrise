@@ -34,8 +34,8 @@ fn exclude(game: &mut sunrise_gameplay::game::ServerGame<'_>, boxes: &[[f64; 6]]
         .get_mut(key)
         .unwrap()
         .body_parts()
-        .presence
-        .collision_exclusions
+        .body
+        .collision_exclusions_mut()
         .set(boxes)
         .unwrap();
 }
