@@ -1,0 +1,3 @@
+sunrise-client cut_layout::game::client_side::native_visuals::tests::visuals_v2_two_listeners_share_selection_and_clear_on_disable lib daily resources
+sunrise-client cut_layout::game::client_side::native_visuals::tests::visuals_v2_sees_this_frame_camera_world_partial_tick_and_frozen_world lib daily resources
+sunrise-client cut_layout::game::client_side::native_visuals::tests::client_tracked_item_entity_and_living_equipment_follow_packets_and_removal lib daily resources

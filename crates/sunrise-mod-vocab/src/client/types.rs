@@ -1113,6 +1113,30 @@ impl ColoredLight {
     }
 }
 
+/// A frame-local, render-only dynamic block light source.
+///
+/// Raises the effective block light of nearby terrain and entities before
+/// lightmap sampling (`max(block_light, level - distance)`), without touching
+/// chunk lighting, meshes, or saves. Across all `visuals` listeners, Sunrise
+/// selects the nearest 16 valid sources within 96 blocks of the camera (ignoring
+/// non-finite positions and level `0`, clamping levels above `15`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+// no wire: local client world-space dynamic block light.
+pub struct DynamicLight {
+    /// The light's world-space position in blocks (`[x, y, z]`).
+    pub at: [f64; 3],
+    /// Block light level, `1..=15` (`0` is ignored; values above `15` clamp to `15`).
+    pub level: u8,
+}
+
+impl DynamicLight {
+    /// A dynamic block light at world position `at` with block-light `level` (`1..=15`).
+    pub const fn new(at: [f64; 3], level: u8) -> Self {
+        Self { at, level }
+    }
+}
+
 // no wire: screen geometry is constructed and consumed in the client window.
 /// Layout for a window's [`crate::MenuScreen`]: its size, where
 /// each of the container's slots is (`Slot.x`, `Slot.y`), and the player

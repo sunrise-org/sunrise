@@ -1,4 +1,4 @@
-//! Sunrise's optional extras (dynamic lights, inventory tools, chat, sound and
+//! Sunrise's optional extras (chat, sound and
 //! menu options, `/pregen`): their settings, kept in `sunrise-extras.txt`
 //! next to `options.txt` so that file
 //! stays exactly vanilla's, and the logic behind them. Every extra is off by
@@ -51,8 +51,6 @@ impl Corner {
 pub struct Extras {
     /// Make /pregen available in single-player and hosted LAN worlds.
     pub pregen: bool,
-    /// Held, dropped and burning light sources light their surroundings (`dynamic_light`).
-    pub dynamic_lights: bool,
     /// Positional sounds leave a few static sound channels free for UI sounds
     /// and others played to the listener (`sound_engine::HEARD_RESERVE`).
     pub ui_sound_reserve: bool,
@@ -104,7 +102,6 @@ impl Default for Extras {
     fn default() -> Self {
         Self {
             pregen: false,
-            dynamic_lights: false,
             ui_sound_reserve: false,
             own_name_tag: false,
             skip_modded_splashes_if_vanilla_modified: true,
@@ -175,7 +172,6 @@ impl Extras {
             };
             match key.trim() {
                 "pregen" => e.pregen = flag(e.pregen),
-                "dynamicLights" => e.dynamic_lights = flag(e.dynamic_lights),
                 "uiSoundReserve" => e.ui_sound_reserve = flag(e.ui_sound_reserve),
                 "ownNameTag" => e.own_name_tag = flag(e.own_name_tag),
                 "skipModdedSplashesIfVanillaModified" => {
@@ -228,7 +224,6 @@ impl Extras {
             text.push_str(&format!("{key}:{value}\n"));
         };
         push("pregen", &bool_text(self.pregen));
-        push("dynamicLights", &bool_text(self.dynamic_lights));
         push("uiSoundReserve", &bool_text(self.ui_sound_reserve));
         push("ownNameTag", &bool_text(self.own_name_tag));
         push(
@@ -339,7 +334,6 @@ impl Extras {
 /// The settings Sunrise Settings' Gameplay page shows, one per row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
-    DynamicLights,
     OwnNameTag,
     HideBlockParticles,
     UiSoundReserve,
@@ -364,8 +358,8 @@ pub enum Item {
 /// Sunrise Settings' Gameplay page: headers (language keys) and items.
 pub fn rows() -> Vec<Result<Item, &'static str>> {
     use Item::*;
-    // Dynamic lights and Hide block-break particles change the picture: they
-    // live in the built-in Video+ mod until their own built-ins take them over, not here. A
+    // Hide block-break particles changes the picture: it lives in the built-in
+    // Video+ mod until its own built-in takes it over, not here. A
     // section a crate adds joins the group its title names (`sunrise_hooks::pages::Place::Extras`).
     let mut rows = vec![
         Err("sunrise.extras.header.third_person"),
@@ -396,7 +390,6 @@ impl Item {
     /// The language key of the caption (`sunrise.*`, assets/sunrise/lang).
     pub fn caption_key(self) -> &'static str {
         match self {
-            Item::DynamicLights => "sunrise.extras.dynamic_lights",
             Item::OwnNameTag => "sunrise.extras.own_name_tag",
             Item::HideBlockParticles => "sunrise.extras.hide_block_particles",
             Item::UiSoundReserve => "sunrise.extras.ui_sound_reserve",
@@ -415,7 +408,6 @@ impl Item {
     /// The language key of the description shown as the row's tooltip.
     pub fn description_key(self) -> &'static str {
         match self {
-            Item::DynamicLights => "sunrise.extras.dynamic_lights.tooltip",
             Item::OwnNameTag => "sunrise.extras.own_name_tag.tooltip",
             Item::HideBlockParticles => "sunrise.extras.hide_block_particles.tooltip",
             Item::UiSoundReserve => "sunrise.extras.ui_sound_reserve.tooltip",
@@ -443,7 +435,6 @@ impl Item {
     /// `sunrise.extras.*` in en_us.json.
     pub fn caption(self) -> &'static str {
         match self {
-            Item::DynamicLights => "Dynamic lights",
             Item::OwnNameTag => "Own name tag",
             Item::HideBlockParticles => "Hide block-break particles",
             Item::UiSoundReserve => "Keep channels for UI sounds",
@@ -469,9 +460,6 @@ impl Item {
         match self {
             Item::Pregen => {
                 "Enables /pregen in your single-player and LAN worlds. With cheats enabled, use /pregen start to generate an area before exploring it. Does not enable the command on servers you join."
-            }
-            Item::DynamicLights => {
-                "Torches and other light sources held, dropped or on fire light the blocks around them."
             }
             Item::OwnNameTag => {
                 "Shows your name above your head in third person, as other players see it. Hidden when the server hides your team's names or you're invisible."
@@ -513,7 +501,6 @@ impl Item {
         match self {
             Item::UiSoundReserve => Some(Cost::None),
             Item::MusicPage => Some(Cost::None),
-            Item::DynamicLights => Some(Cost::Low),
             Item::ChatAnimation => Some(Cost::None),
             Item::OwnNameTag | Item::HideBlockParticles | Item::WheelCyclesSettings => {
                 Some(Cost::None)
@@ -524,7 +511,6 @@ impl Item {
     /// On/off items and their value.
     pub fn switch(self, e: &Extras) -> Option<bool> {
         Some(match self {
-            Item::DynamicLights => e.dynamic_lights,
             Item::OwnNameTag => e.own_name_tag,
             Item::HideBlockParticles => e.hide_block_particles,
             Item::UiSoundReserve => e.ui_sound_reserve,
@@ -553,7 +539,6 @@ impl Item {
     /// A click toggles a switch. The shader pack key binds instead.
     pub fn cycle(self, e: &mut Extras) {
         match self {
-            Item::DynamicLights => e.dynamic_lights = !e.dynamic_lights,
             Item::OwnNameTag => e.own_name_tag = !e.own_name_tag,
             Item::HideBlockParticles => e.hide_block_particles = !e.hide_block_particles,
             Item::UiSoundReserve => e.ui_sound_reserve = !e.ui_sound_reserve,
@@ -687,7 +672,7 @@ mod tests {
         fs::write(dir.join(FILE), bytes).unwrap();
         let mut e = Extras::load(&dir);
         assert!(e.own_name_tag);
-        e.dynamic_lights = true;
+        e.hide_block_particles = true;
         e.save(&dir);
         assert_eq!(fs::read(dir.join(FILE)).unwrap(), bytes);
         // A file that can't be read at all (a folder in its place) is left alone.
@@ -717,7 +702,6 @@ mod tests {
     #[test]
     fn everything_is_off_by_default_and_round_trips() {
         let d = Extras::default();
-        assert!(!d.dynamic_lights);
         assert!(!d.own_name_tag && !d.ui_sound_reserve);
         assert!(!d.hide_block_particles && !d.pregen);
         assert!(!d.music_page && d.music_off.is_empty());
@@ -725,9 +709,6 @@ mod tests {
         assert_eq!(Extras::parse(""), d);
         assert_eq!(Extras::parse(&d.serialize()), d);
         let mut e = d.clone();
-        Item::DynamicLights.cycle(&mut e);
-        assert_eq!(Item::DynamicLights.switch(&e), Some(true));
-        assert_eq!(Extras::parse(&e.serialize()), e);
         Item::Pregen.cycle(&mut e);
         assert_eq!(Item::Pregen.switch(&e), Some(true));
         Item::OwnNameTag.cycle(&mut e);

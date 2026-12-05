@@ -322,6 +322,10 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_living_equipment_stack(self, living, slot)
     }
 
+    fn side_living_narrow(&self, entity: EntityRef) -> Option<LivingRef> {
+        <Self::State as SideOps>::side_living_narrow(self, entity)
+    }
+
     fn side_living_read_target(&self, living: LivingRef) -> Option<Target> {
         <Self::State as SideOps>::side_living_read_target(self, living)
     }
@@ -641,6 +645,7 @@ pub trait SideOps: Sized {
         living: LivingRef,
         slot: EquipmentSlot,
     ) -> Option<EquipmentRead<'__side_g>>;
+    fn side_living_narrow(game: &Self::Game<'_>, entity: EntityRef) -> Option<LivingRef>;
     fn side_living_read_target(game: &Self::Game<'_>, living: LivingRef) -> Option<Target>;
     fn side_living_target_alive(game: &Self::Game<'_>, id: u32) -> bool;
     fn side_living_use_ticks(game: &Self::Game<'_>, living: LivingRef) -> Option<Option<u32>>;

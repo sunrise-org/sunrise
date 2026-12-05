@@ -1,0 +1,8 @@
+ids = [
+  "hook:visuals",
+  "type:DynamicLight",
+  "type:RenderControlsState.dynamic_lights",
+  "type:RenderControlsChange.dynamic_lights",
+]
+why = "Extends `visuals` (v2) with `partial_tick` (the world interpolation fraction) and `block_lights: &mut Vec<DynamicLight>` for frame-local, render-only dynamic block lights evaluated before lightmap sampling, reorders extraction so `visuals` sees this frame's camera, widens client reads for tracked dropped item stacks and living equipment, and retires the engine's `dynamic_lights` toggle from `RenderControlsState` / `RenderControlsChange` now that dynamic lights is the built-in `sunrise_dynamic_lights` mod."
+migrate = "Rebuild against this SDK. `visuals` listeners now receive `event.partial_tick` and `event.block_lights: &mut Vec<DynamicLight>` alongside `event.rims` and `event.lights`; `host.camera()` now returns this frame's extracted camera inside `visuals`. Client mods can also call `host.item_entity(entity)` / `ItemEntityRef::with_stack` and `host.living(entity)` / `LivingRef::with_equipment` / `with_hand_item` on tracked entities. Remove references to `RenderControlsState::dynamic_lights` and `RenderControlsChange::dynamic_lights`."

@@ -316,6 +316,9 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<EquipmentRead<'__side_g>> {
         game.client_living_equipment_stack(living, slot)
     }
+    fn side_living_narrow(game: &Self::Game<'_>, entity: EntityRef) -> Option<LivingRef> {
+        game.client_living_narrow(entity)
+    }
     fn side_living_read_target(game: &Self::Game<'_>, living: LivingRef) -> Option<Target> {
         game.client_living_read_target(living)
     }

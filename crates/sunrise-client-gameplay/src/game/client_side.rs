@@ -150,8 +150,6 @@ pub(in crate::game) mod dialogs;
 #[path = "mobs/dragon_client.rs"]
 pub(in crate::game) mod dragon_client;
 #[cfg(feature = "client")]
-#[path = "interface/dynamic_lights.rs"]
-pub(in crate::game) mod dynamic_lights;
 #[cfg(any(test, feature = "client"))]
 #[path = "world/end_client.rs"]
 pub(in crate::game) mod end_client;

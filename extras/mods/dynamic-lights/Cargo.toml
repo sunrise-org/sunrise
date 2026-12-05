@@ -1,0 +1,13 @@
+[package]
+name = "sunrise-dynamic-lights"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Built-in typed-API dynamic lights mod for Sunrise."
+
+[dependencies]
+mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+
+[lints]
+workspace = true

@@ -214,7 +214,6 @@ mod tests {
             assert!(render.sky.is_none());
             assert!(render.fog.is_none());
             assert!(render.weather.is_none());
-            assert!(render.dynamic_lights.is_none());
             assert!(render.hide_block_particles.is_none());
 
             // Independent state construction matches detect_preset.

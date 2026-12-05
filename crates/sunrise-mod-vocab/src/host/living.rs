@@ -9,8 +9,11 @@ pub trait LivingHost {
     /// player, an armor stand or the dragon), or None for another kind or a
     /// stale handle.
     ///
-    /// On a client, only the local player is one: the client keeps the others'
-    /// equipment, effects and health only as far as it draws them. API 382.
+    /// On a client, resolves the local player and tracked living entities whose
+    /// synchronized equipment the client holds (mobs, remote players, and armor
+    /// stands). Equipment reads (`with_equipment`, `with_hand_item`) work for
+    /// all of them; local-player-only reads (effects, health, attributes,
+    /// active item use) still return `None` for other entities. API 382.
     fn living(&self, entity: EntityRef) -> Option<LivingRef>;
 }
 /// The handles' reads of the `living` area, implemented by the game and reached through [`Backend`].

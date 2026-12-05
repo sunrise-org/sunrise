@@ -4408,12 +4408,6 @@ impl crate::game::ClientGame<'_> {
         lines.extend(g.lines);
         let on_top = g.on_top;
         pr.lap("pr_debug");
-        let visuals = if self.client.title.0.is_none() {
-            self.native_frame_visuals(&mut lines)
-        } else {
-            native_visuals::FrameVisuals::default()
-        };
-        pr.lap("pr_native_visuals");
         let view = if view_roll == 0.0 {
             sunrise_client::camera::view_matrix(view_yaw, view_pitch)
         } else {
@@ -4432,7 +4426,6 @@ impl crate::game::ClientGame<'_> {
             let scale = HudBatch::new(size, self.client.settings.gui_scale_inputs()).scale;
             crosshair.debug_crosshair(at, view_pitch, view_yaw, scale);
         }
-        let debug_lines = sunrise_client::gizmos::camera_relative(&lines, at, view);
         let debug_lines_on_top = sunrise_client::gizmos::camera_relative(&on_top, at, view);
         let debug_crosshair = sunrise_client::gizmos::camera_relative(&crosshair.on_top, at, view);
         // LevelExtractor.extractBlockOutline: model translucency controls draw order;
@@ -4569,6 +4562,13 @@ impl crate::game::ClientGame<'_> {
         });
         let _projection_frame = (!title).then(|| self.activate_projection_frame());
         pr.lap("pr_projection");
+        let visuals = if self.client.title.0.is_none() && !title {
+            self.native_frame_visuals(alpha as f32, &mut lines)
+        } else {
+            native_visuals::FrameVisuals::default()
+        };
+        let debug_lines = sunrise_client::gizmos::camera_relative(&lines, at, view);
+        pr.lap("pr_native_visuals");
         let vanilla_skin = self.apply_player_skin_override(title);
         // GUI hooks project against this frame's camera, including its bob/spin and FOV.
         let mut hud = sunrise_level::spans::time("hud", || {
@@ -4773,10 +4773,10 @@ impl crate::game::ClientGame<'_> {
             .then(|| self.border_draw(camera.to_array(), alpha as f32))
             .flatten();
         pr.lap("pr_weather_border");
-        if title {
+        if title || self.client.title.0.is_some() {
             self.client.dynamic_lights.clear();
         } else {
-            self.gather_dynamic_lights(camera, alpha);
+            visuals.finish_block_lights(camera, &mut self.client.dynamic_lights);
         }
         pr.lap("pr_lights");
         pack_inputs.frame_timing = self

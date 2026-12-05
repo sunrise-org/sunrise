@@ -11,7 +11,7 @@ again restores vanilla's behaviour completely.
 |---|---|
 | Settings, parsing and saving | `crates/sunrise-client-render/src/extras.rs` |
 | FPS and click counters (for native mods) | `extras.rs` (pure logic, unit tested) |
-| Dynamic lights: item glow, nearest sources | `crates/sunrise-client-render/src/dynamic_light.rs` (unit tested), `game/interface/dynamic_lights.rs`, `terrain.wgsl` and `entity.wgsl` (`dynamic_block_light`) |
+| Dynamic lights (built-in mod `sunrise_dynamic_lights`) | `extras/mods/dynamic-lights/` (on the typed `visuals` hook); shared selection and shaders in `crates/sunrise-client-render/src/dynamic_light.rs`, `terrain.wgsl`, `visbuffer.wgsl` and `entity.wgsl` (`dynamic_block_light`) |
 | HUD drawing (mods' panels, corner stacking) | `crates/sunrise-client/src/extras_hud.rs` |
 | Auto-reconnect: its setting, its row, the policy and the backoff | crate `sunrise-reconnect`, which the official executable registers ([forking.md](forking.md#modding-and-rendering)); the engine shows its countdown and connects again when it asks (`Hooks::retry`, `game/network/remote/connection.rs`) |
 | Game glue (input hooks, per-frame update) | `crates/sunrise-client-gameplay/src/game/interface/extras.rs`; each extra's own glue in a child module, `crates/sunrise-client-gameplay/src/game/interface/extras/` |
@@ -52,20 +52,20 @@ in Controls, and adding one would put a non-vanilla mapping into `options.txt`.
 - Turning it off hides the command without cancelling an existing task; turn it on again to manage
   that task, or cancel it first. See [pregeneration](pregeneration.md).
 
-### Dynamic lights (`dynamicLights`, default off)
+### Dynamic lights (`sunrise_dynamic_lights`, built-in mod, default off)
+- Built-in client mod in `extras/mods/dynamic-lights/` (`id = "sunrise_dynamic_lights"`,
+  `default_enabled = false`), toggled in the launcher's Sunrise Extras menu without rebuilding.
 - A light source held by a player or mob (main or off hand), dropped as an item, or an entity on
-  fire lights the blocks, entities and hand around it, as dynamic-light mods do. Not
-  in vanilla; the idea is ported, not a mod's code (issue #814).
-- An item glows like its block's default state (`getLightEmission`): torches 14, lanterns,
+  fire emits a frame-local `DynamicLight` through the typed `visuals` hook.
+- An item glows like its block's default state (`BlockState.getLightEmission`): torches 14, lanterns,
   glowstone, sea lanterns and jack o'lanterns 15, soul torches 10, a redstone torch 7; a lava bucket
   15. An entity on fire gives 15.
 - Client-only, at render time: the light engine, meshes, saves and other players never see it.
-  Each frame the game picks the 16 sources nearest the camera (within 96 blocks,
-  `dynamic_light::select`); terrain.wgsl and entity.wgsl raise each vertex's block light to the
-  source's level minus its distance in blocks when that is brighter, then light it through the
-  lightmap as usual. The light doesn't stop at walls.
-- Off: nothing is gathered and the shaders' loop runs zero times (the count is 0), so it costs
-  nothing measurable (numbers in the pull request, #814).
+  Each frame the renderer picks the 16 sources nearest the camera (within 96 blocks,
+  `dynamic_light::select_iter`) across all `visuals` listeners; `terrain.wgsl`, `visbuffer.wgsl`
+  and `entity.wgsl` raise each vertex's block light to `level - distance` before lightmap sampling,
+  and shader packs receive `sunriseDynamicLightCount` / `sunriseDynamicLight0..15`.
+- Off: the built-in mod does not run, no entity scan happens, and no stale lights remain.
 
 ### Mod audio streams (`modAudioStreams`, default on)
 - Mods can play audio by supplying a native source to `ClientHost::open_audio_stream`

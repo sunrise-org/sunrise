@@ -506,8 +506,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The entity as a living entity (`LivingEntity`), or None for another kind or a stale handle.
     fn living(&self, entity: EntityRef) -> Option<mod_api::LivingRef> {
-        let living = mod_api::LivingRef::new(entity);
-        self.native_living_read_target(living).map(|_| living)
+        self.side_living_narrow(entity)
     }
 
     /// Resolve a living entity handle for reads on either side.

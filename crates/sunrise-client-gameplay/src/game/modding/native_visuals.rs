@@ -1,20 +1,36 @@
 use crate::game::ClientGame;
+use glam::DVec3;
 use sunrise_client::{dynamic_light, gizmos};
 
 /// The lights the mods asked for this frame, kept until the nearest are selected.
 #[derive(Default)]
 pub struct FrameVisuals {
     mod_lights: Vec<mod_api::ColoredLight>,
+    block_lights: Vec<mod_api::DynamicLight>,
 }
 
 impl FrameVisuals {
-    pub fn finish(self, camera: glam::DVec3) -> Vec<dynamic_light::Colored> {
+    pub fn finish(self, camera: DVec3) -> Vec<dynamic_light::Colored> {
         dynamic_light::select_colored(
             self.mod_lights
                 .into_iter()
                 .map(|l| (l.at, l.rgb, l.radius, l.intensity)),
             camera,
         )
+    }
+
+    /// Select the nearest `dynamic_light::MAX` (16) block-light sources within 96 blocks of
+    /// `camera` across all `visuals` listeners, stable on equal distance.
+    pub fn finish_block_lights(&self, camera: DVec3, out: &mut Vec<[f32; 4]>) {
+        let _span = sunrise_level::spans::guard("pr_light_gather");
+        dynamic_light::select_iter(
+            self.block_lights.iter().map(|l| dynamic_light::Source {
+                at: DVec3::from_array(l.at),
+                level: l.level,
+            }),
+            camera,
+            out,
+        );
     }
 }
 
@@ -28,14 +44,22 @@ pub fn rim_target_valid(
 
 impl ClientGame<'_> {
     /// Frame-local requests never persist after a mod is removed or a world changes.
-    pub fn native_frame_visuals(&self, lines: &mut Vec<gizmos::Line>) -> FrameVisuals {
+    pub fn native_frame_visuals(
+        &self,
+        partial_tick: f32,
+        lines: &mut Vec<gizmos::Line>,
+    ) -> FrameVisuals {
         let mut visuals = FrameVisuals::default();
+        if !mod_api::__private::listened(mod_api::HookId::Visuals) {
+            return visuals;
+        }
         let Some(position) = self.common.player.as_ref().map(|player| player.position) else {
             return visuals;
         };
         let mut rims = Vec::new();
         let mut lights = Vec::new();
-        self.native_visuals(&mut rims, &mut lights);
+        let mut block_lights = Vec::new();
+        self.native_visuals(partial_tick, &mut rims, &mut lights, &mut block_lights);
         let close = |at: [f64; 3]| {
             at.iter().all(|v| v.is_finite())
                 && (at[0] - position.x).powi(2)
@@ -86,6 +110,7 @@ impl ClientGame<'_> {
                 ))
         });
         visuals.mod_lights = lights;
+        visuals.block_lights = block_lights;
         visuals
     }
 }

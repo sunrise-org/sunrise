@@ -6,7 +6,7 @@ use crate::*;
 pub trait ItemEntitiesHost {
     /// Side: both.
     /// Narrows an entity to a dropped item, or None for another kind, a
-    /// stale handle, a client, or an item temporarily taken out for ticking.
+    /// stale or untracked handle, or an item temporarily taken out for ticking.
     fn item_entity(&self, entity: EntityRef) -> Option<ItemEntityRef>;
 }
 /// The handles' reads of the `item_entities` area, implemented by the game and reached through [`Backend`].
@@ -14,8 +14,9 @@ pub trait ItemEntitiesHost {
 #[doc(hidden)]
 #[sunrise_mod_api_macros::host_area]
 pub trait ItemEntitiesBackend {
-    /// Side: server.
+    /// Side: both.
     /// Lend `ItemEntity.getItem` once, as in [`ItemEntityRef::with_stack`].
+    /// On a client, reads the tracked dropped item's synchronized stack (components included).
     #[manual_handle]
     fn item_entity_stack(
         &self,

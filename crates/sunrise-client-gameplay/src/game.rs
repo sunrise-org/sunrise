@@ -182,9 +182,6 @@ pub(in crate::game) use client_side::demo_intro;
 pub(in crate::game) use client_side::dialogs;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
-pub(in crate::game) use client_side::dynamic_lights;
-#[cfg(feature = "client")]
-#[allow(unused_imports)]
 pub(in crate::game) use client_side::entity_culling;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]

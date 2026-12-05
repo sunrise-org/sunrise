@@ -374,15 +374,22 @@ pub trait Notes {
   inside the level's write with the level host, so it reads but cannot write blocks or spawn entities; a mod that
   needs either reports the gap on #44. The cost with no part on the block is one `has_part_hook` read.
 
-- `visuals`: a world-frame hook that appends block-rim and
-  colored-light requests (`BlockRim::new(pos, argb, width)`,
-  `ColoredLight::new(at, rgb, radius, intensity)`). Rims trace the client's existing block outline edges,
-  depth-tested against terrain. Lights add camera-local RGB illumination to the
-  normal terrain/entity shaders, not gameplay light. Only the first eight rims
-  and eight lights are examined; positions must be within 32 blocks of the player,
-  values must be finite and bounded, and source chunks must be loaded. At most
-  256 rim edges and 16 colored lights are rendered. Requests are frame-local,
-  so disabling a native mod or leaving the world clears them without a retained
+- `visuals` (v2): a world-frame hook that runs after this frame's camera is
+  extracted, passes the world interpolation fraction `partial_tick` (distinct from
+  `host.camera().partial_tick` when the world is frozen), and appends block-rim,
+  colored-light, and dynamic block-light requests (`BlockRim::new(pos, argb, width)`,
+  `ColoredLight::new(at, rgb, radius, intensity)`, `DynamicLight::new(at, level)`).
+  Rims trace the client's existing block outline edges, depth-tested against terrain.
+  Colored lights add camera-local RGB illumination after lightmap sampling, not
+  gameplay light; only the first eight rims and eight colored lights are examined,
+  within 32 blocks of the player in loaded chunks (at most 256 rim edges and 16
+  colored lights). Dynamic block lights (`block_lights`) raise vertex block light
+  before lightmap sampling (`max(block_light, level - distance)`) without touching
+  chunk lighting, meshes, or saves, and feed the shader-pack `sunriseDynamicLight*`
+  uniforms; Sunrise selects the nearest 16 valid sources within 96 blocks of the
+  camera across all listeners (stable on equal distance, ignoring non-finite
+  positions and level `0`, clamping levels above `15`). Requests are frame-local,
+  so disabling a native mod or leaving the world clears them without retained
   state. It also adds `emissive`: a registration-context hook called at client
   startup and on every resource reload to register typed `EmissiveSpriteRegistration`
   pairs (`base` and `overlay` `Identifier`s). Transparent pixels in an overlay leave its

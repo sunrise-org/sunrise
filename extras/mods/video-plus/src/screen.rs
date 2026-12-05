@@ -457,17 +457,6 @@ fn build_quality(
     ));
     controls.push(toggle_btn(
         controls.len(),
-        "sunrise_video_plus.dynamic_lights",
-        r.dynamic_lights,
-        state,
-        |v| {
-            let mut c = RenderControlsChange::default();
-            c.dynamic_lights = Some(v);
-            c
-        },
-    ));
-    controls.push(toggle_btn(
-        controls.len(),
         "sunrise_video_plus.hide_block_particles",
         r.hide_block_particles,
         state,

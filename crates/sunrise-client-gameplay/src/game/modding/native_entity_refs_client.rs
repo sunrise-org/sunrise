@@ -71,9 +71,40 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn client_item_entity(
         &self,
-        _entity: EntityRef,
+        entity: EntityRef,
     ) -> Option<mod_api::ItemEntityRef> {
-        None
+        matches!(
+            self.native_client_entity_target(entity),
+            Some(super::commands_common::Target::Item(_))
+        )
+        .then(|| mod_api::ItemEntityRef::new(entity))
+    }
+
+    /// Lend `ItemEntity.getItem` for a tracked client dropped item.
+    pub(in crate::game) fn item_entity_stack(
+        &self,
+        item: mod_api::ItemEntityRef,
+        read: &mut dyn for<'a> FnMut(mod_api::ItemStackView<'a>),
+    ) -> Option<()> {
+        let Some(super::commands_common::Target::Item(id)) =
+            self.native_client_entity_target(item.entity())
+        else {
+            return None;
+        };
+        let stack = &self
+            .common
+            .entities
+            .dropped
+            .iter()
+            .find(|e| e.id() == id)?
+            .stack;
+        let metadata =
+            sunrise_gameplay_common::game::api_values::stack_read_metadata(stack).ok()?;
+        let project = |metadata| {
+            sunrise_gameplay_common::game::api_values::project_stack(stack, metadata).ok()
+        };
+        read(mod_api::ItemStackView::resident(metadata, &project));
+        Some(())
     }
 
     /// Visit intersecting, readable entities in `ClientLevel.getEntities` query order.

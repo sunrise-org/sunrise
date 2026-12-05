@@ -20,6 +20,7 @@ impl ClientGame<'_> {
 
     /// Client epochs retire without dispatching server lifecycle hooks.
     pub(in crate::game) fn client_lifecycle_world_closed(&mut self) {
+        self.client.dynamic_lights.clear();
         self.client.instance_groups.borrow_mut().clear();
         self.client.prepared_items.borrow_mut().clear();
         if let Some(renderer) = &self.client.renderer.0 {

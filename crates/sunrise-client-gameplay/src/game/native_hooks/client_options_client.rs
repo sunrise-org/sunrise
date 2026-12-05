@@ -302,7 +302,6 @@ impl crate::game::ClientGame<'_> {
         out.hdr_paper_white = s.hdr_paper_white;
         out.hdr_ui_nits = s.hdr_ui_nits;
         out.hdr_lighting = s.hdr_lighting;
-        out.dynamic_lights = self.client.settings.extras.dynamic_lights;
         out.hide_block_particles = self.client.settings.extras.hide_block_particles;
         out
     }
@@ -531,9 +530,6 @@ impl crate::game::ClientGame<'_> {
         }
         s.normalize();
 
-        if let Some(v) = change.dynamic_lights {
-            self.client.settings.extras.dynamic_lights = v;
-        }
         if let Some(v) = change.hide_block_particles {
             self.client.settings.extras.hide_block_particles = v;
         }

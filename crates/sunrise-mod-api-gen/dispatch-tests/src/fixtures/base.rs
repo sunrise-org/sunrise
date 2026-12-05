@@ -854,6 +854,7 @@ mod stubs {
     pub(super) struct MusicLayer;
     pub(super) struct BlockRim;
     pub(super) struct ColoredLight;
+    pub(super) struct DynamicLight;
     pub(super) struct PanelEvent;
     pub(super) struct ModContainer;
     pub(super) struct MerchantOffer;

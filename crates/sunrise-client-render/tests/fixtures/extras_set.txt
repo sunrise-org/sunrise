@@ -1,5 +1,4 @@
 pregen:true
-dynamicLights:false
 uiSoundReserve:false
 ownNameTag:true
 skipModdedSplashesIfVanillaModified:true

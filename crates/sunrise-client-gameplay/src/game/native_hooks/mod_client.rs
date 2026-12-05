@@ -14,7 +14,9 @@ use mod_api::{
     self, Answered, ClientModifiers, EntityRef, PlayerRef, RecipeBookCategory, ScreenId,
     ScreenOpening, ScreenTarget,
 };
-pub use mod_api::{BlockRim, ColoredLight, EnchantmentEffects, PanelEvent, ScreenView};
+pub use mod_api::{
+    BlockRim, ColoredLight, DynamicLight, EnchantmentEffects, PanelEvent, ScreenView,
+};
 use mod_api::{FluidStack, LogicalSide, TriState};
 use std::{sync::Arc, time::Duration};
 use sunrise_client::{

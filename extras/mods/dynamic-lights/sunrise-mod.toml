@@ -1,0 +1,12 @@
+id = "sunrise_dynamic_lights"
+name = "Dynamic Lights"
+version = "0.1.0"
+description = "Torches and other light sources held, dropped, or on fire light the blocks and entities around them."
+authors = ["The Sunrise contributors"]
+license = "PolyForm Shield 1.0.0"
+side = "client"
+builtin = true
+default_enabled = false
+legacy_enabled_from = [
+    { file = "sunrise-extras.txt", key = "dynamicLights" },
+]

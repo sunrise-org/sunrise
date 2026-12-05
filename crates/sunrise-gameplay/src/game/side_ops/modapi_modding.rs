@@ -309,6 +309,10 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Option<EquipmentRead<'__side_g>> {
         game.server_living_equipment_stack(living, slot)
     }
+    fn side_living_narrow(game: &Self::Game<'_>, entity: EntityRef) -> Option<LivingRef> {
+        let living = LivingRef::new(entity);
+        game.server_living_read_target(living).map(|_| living)
+    }
     fn side_living_read_target(game: &Self::Game<'_>, living: LivingRef) -> Option<Target> {
         game.server_living_read_target(living)
     }

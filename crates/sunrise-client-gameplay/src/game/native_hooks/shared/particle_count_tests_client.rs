@@ -216,7 +216,6 @@ pub fn frame_scene(game: &mut crate::game::ClientGame<'_>) -> winit::event_loop:
         game.set_renderer(renderer);
     }
     game.client.title.0 = None;
-    game.client.settings.extras.dynamic_lights = true;
     game.client.settings.sunrise.particle_culling =
         sunrise_client::graphics::ParticleCullingMode::Off;
     let mut chunk = sunrise_level::chunk::Chunk::empty(0, 0);

@@ -4968,6 +4968,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sunrise-dynamic-lights"
+version = "0.1.0"
+dependencies = [
+ "sunrise-mod-api",
+]
+
+[[package]]
 name = "sunrise-entity-data"
 version = "0.1.0"
 dependencies = [
@@ -5497,6 +5504,7 @@ dependencies = [
  "sunrise-controllers",
  "sunrise-core",
  "sunrise-discord",
+ "sunrise-dynamic-lights",
  "sunrise-friends",
  "sunrise-game",
  "sunrise-gameplay-common",

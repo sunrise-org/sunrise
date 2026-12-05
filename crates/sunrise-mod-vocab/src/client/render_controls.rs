@@ -269,8 +269,6 @@ pub struct RenderControlsState {
     pub hdr_ui_nits: u32,
     /// Enable HDR world lighting lift when HDR output is active.
     pub hdr_lighting: bool,
-    /// Dynamic light sources around held/dropped items and entities.
-    pub dynamic_lights: bool,
     /// Hide debris particles from breaking and mining blocks.
     pub hide_block_particles: bool,
 }
@@ -366,8 +364,6 @@ pub struct RenderControlsChange {
     pub hdr_ui_nits: Option<u32>,
     /// Update HDR world lighting lift toggle.
     pub hdr_lighting: Option<bool>,
-    /// Update dynamic lights toggle.
-    pub dynamic_lights: Option<bool>,
     /// Update hide block-break particles toggle.
     pub hide_block_particles: Option<bool>,
 }

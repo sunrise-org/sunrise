@@ -1136,9 +1136,15 @@ impl crate::game::ClientGame<'_> {
         self.fire_tooltip_image(stack, component);
     }
     /// The world frame's local visual sources. Push requests; Sunrise validates
-    /// and limits them before rendering. Called only while a world is visible.
-    pub(crate) fn native_visuals(&self, rims: &mut Vec<BlockRim>, lights: &mut Vec<ColoredLight>) {
-        self.fire_visuals(rims, lights);
+    /// and selects them before rendering. Called only while a world is visible.
+    pub(crate) fn native_visuals(
+        &self,
+        partial_tick: f32,
+        rims: &mut Vec<BlockRim>,
+        lights: &mut Vec<ColoredLight>,
+        block_lights: &mut Vec<DynamicLight>,
+    ) {
+        self.fire_visuals(partial_tick, rims, lights, block_lights);
     }
     /// Shows the panel beside container screens with these items (at most
     /// 8192), as the game's own slots in pages, with a search box; the
