@@ -876,6 +876,7 @@ mod plain_stack_decorations_tests {
                     game: g,
                     surface: &mut b,
                     clip: None,
+                    frame: Default::default(),
                     tooltip_font: None,
                 };
                 assert!(ctx.item_stack(s, [16.0, 24.0], 16.0));
@@ -1240,6 +1241,7 @@ mod plain_stack_decorations_tests {
                         game: g,
                         surface: &mut batch,
                         clip: None,
+                        frame: Default::default(),
                         tooltip_font: None,
                     };
                     for (i, api_stack) in page.iter().enumerate() {
@@ -1271,6 +1273,7 @@ mod plain_stack_decorations_tests {
                             game: g,
                             surface: &mut batch,
                             clip: None,
+                            frame: Default::default(),
                             tooltip_font: None,
                         };
                         for (i, api_stack) in page.iter().enumerate() {
@@ -1352,6 +1355,7 @@ mod plain_stack_decorations_tests {
                     game: g,
                     surface: &mut batch,
                     clip: None,
+                    frame: Default::default(),
                     tooltip_font: None,
                 };
                 for (i, id) in page.iter().enumerate() {
