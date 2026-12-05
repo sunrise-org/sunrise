@@ -195,7 +195,6 @@ fn draw(
             lightmap_only: false,
             explicit_alpha_cutoff: false,
             no_lightmap: false,
-            glint_scale: None,
         });
     }
     for (child_name, child) in &part.children {

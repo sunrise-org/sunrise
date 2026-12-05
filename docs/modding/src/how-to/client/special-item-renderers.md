@@ -149,13 +149,15 @@ the same `SpecialModelContext`. The game does not cache the renderer's draw outp
   (`Diffuse` or `LightmapOnly`) per submission.
 - A `Custom(RenderTypeRef)` render type applies its `RenderSetup` to the submitted quads, as
   vanilla's `RenderType.draw` does. `layering` offsets the quads in view space.
-  `texture_transform` `Offset` moves the atlas UVs. `Glint`, `EntityGlint` and
-  `ArmorEntityGlint` draw a glint-only pass, with the glint texture scrolling over the model's own
-  UVs. Without `use_lightmap` no lightmap is bound and the quads are not lit by it, so call
+  `texture_transform` `Offset` moves the atlas UVs; `Glint`, `EntityGlint` and
+  `ArmorEntityGlint` are refused at submission until custom render-type texture bindings (#5992)
+  allow applying the glint matrix to the layer's own material. With `use_lightmap(false)` the
+  item shaders skip sampling the lightmap so the quads stay unlit, so call
   `.use_lightmap(true)` for quads lit by the world. A glowing dropped item or item display draws
   an `OutlineProperty::IsOutline` layer only into its outline, never as colour. It outlines an
   `OutlineProperty::AffectsOutline` layer when the setup binds the named outline texture
-  (`Sampler0` unless named) to an atlas sprite, and an `OutlineProperty::None` layer (the
+  (`Sampler0` unless named) to the atlas sprite used by every quad in the layer, and an
+  `OutlineProperty::None` layer (the
   `RenderSetup::new` default) not at all. The setup's other texture bindings and its `pipeline`
   are not used by item draws yet: the quads sample the item atlas with the item shaders.
 - `with_pose(transform, |child| ...)` lends a collector at a child pose. The transform is a

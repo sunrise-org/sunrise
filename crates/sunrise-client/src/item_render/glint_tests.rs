@@ -2629,10 +2629,10 @@ fn render_setup() -> mod_api::RenderSetup {
 /// The atlas UVs of the fixture's `item/book` quad (model UVs `[0, 0]`, `[0, 1]`, `[1, 1]`,
 /// `[1, 0]`).
 const BOOK_UV: [[f32; 2]; 4] = [[0.25, 0.5], [0.25, 0.75], [0.5, 0.75], [0.5, 0.5]];
-const BOOK_MODEL_UV: [[f32; 2]; 4] = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
 
-/// Every `TextureTransform` a custom render type can name maps to the matrix `RenderType.draw`
-/// sets (#5786): the three glint transforms at vanilla's scales 8, 0.5 and 0.16.
+/// Only `Default` and `Offset` texture transforms are drawn on item quads (#5786, #7247);
+/// glint transforms return `None` so submission refuses them rather than dropping base quads
+/// into a glint-only pass until render-type texture bindings (#5992) are wired.
 #[test]
 fn every_texture_transform_maps_to_its_item_draw() {
     use mod_api::TextureTransform as T;
@@ -2644,24 +2644,14 @@ fn every_texture_transform_maps_to_its_item_draw() {
         item_texture_transform(T::Offset([0.125, -0.25])),
         Some(ItemTextureTransform::Offset([0.125, -0.25]))
     );
-    assert_eq!(
-        item_texture_transform(T::Glint),
-        Some(ItemTextureTransform::Glint(8.0))
-    );
-    assert_eq!(
-        item_texture_transform(T::EntityGlint),
-        Some(ItemTextureTransform::Glint(0.5))
-    );
-    assert_eq!(
-        item_texture_transform(T::ArmorEntityGlint),
-        Some(ItemTextureTransform::Glint(0.16))
-    );
+    assert_eq!(item_texture_transform(T::Glint), None);
+    assert_eq!(item_texture_transform(T::EntityGlint), None);
+    assert_eq!(item_texture_transform(T::ArmorEntityGlint), None);
 }
 
-/// A custom render type's texture matrix reaches the submitted quads exactly (#5786): `Offset`
-/// moves the atlas UVs; a glint transform draws a glint-only pass whose atlas UVs are untouched
-/// and whose glint texture is sampled at `TextureTransform.setupGlintTexturing` of the model's own
-/// UVs at the transform's scale, in the world and in the GUI.
+/// A custom render type's texture matrix reaches the submitted quads exactly (#5786, #7247):
+/// `Default` keeps `BOOK_UV`, `Offset` moves the atlas UVs by the exact offset, and unsupported
+/// glint transforms emit no quads (refused at submission by `registered_special`).
 #[test]
 fn a_render_types_texture_transform_reaches_the_submitted_quads() {
     use mod_api::TextureTransform as T;
@@ -2680,69 +2670,27 @@ fn a_render_types_texture_transform_reaches_the_submitted_quads() {
         )];
         let mut quads: Vec<ItemQuad> = Vec::new();
         state.submit(&renderer, &sprites, &NoHost, Mat4::IDENTITY, &mut quads);
-        assert_eq!(quads.len(), 1, "{transform:?}");
-        quads[0]
+        quads
     };
 
     let default = submitted(T::Default);
-    assert_eq!(
-        (default.uv, default.foil, default.glint_scale),
-        (BOOK_UV, Foil::None, None)
-    );
+    assert_eq!(default.len(), 1);
+    assert_eq!((default[0].uv, default[0].foil), (BOOK_UV, Foil::None));
     let offset = submitted(T::Offset([0.125, -0.25]));
+    assert_eq!(offset.len(), 1);
     assert_eq!(
-        (offset.uv, offset.foil, offset.glint_scale),
+        (offset[0].uv, offset[0].foil),
         (
             [[0.375, 0.25], [0.375, 0.5], [0.625, 0.5], [0.625, 0.25]],
             Foil::None,
-            None
         )
     );
 
-    let frame = Glint {
-        speed: 0.5,
-        alpha: 0.75,
-        millis: 55_000,
-        scale: Glint::ITEM_SCALE,
-    };
-    for (transform, scale) in [
-        (T::Glint, Glint::ITEM_SCALE),
-        (T::EntityGlint, Glint::ENTITY_SCALE),
-        (T::ArmorEntityGlint, Glint::ARMOR_SCALE),
-    ] {
-        let quad = submitted(transform);
-        assert_eq!(
-            (quad.uv, quad.foil_uv, quad.gui_glint_uv, quad.foil),
-            (BOOK_UV, BOOK_MODEL_UV, None, Foil::GlintOnly),
-            "{transform:?}"
+    for transform in [T::Glint, T::EntityGlint, T::ArmorEntityGlint] {
+        assert!(
+            submitted(transform).is_empty(),
+            "{transform:?} must not fall back to a glint-only pass"
         );
-        assert_eq!(quad.glint_scale, Some(scale), "{transform:?}");
-        let expected = Glint { scale, ..frame };
-        assert_eq!(frame.for_item_quad(&quad).scale, scale, "{transform:?}");
-
-        let mut vertices = Vec::new();
-        let mut sink = WorldSink {
-            out: &mut vertices,
-            light: 0x20 | 0x30 << 8,
-            lights: None,
-            glint: Some(frame),
-            tier: 0,
-        };
-        sink.quad(quad);
-        assert_eq!(vertices.len(), 4, "{transform:?}");
-        for (i, vertex) in vertices.iter().enumerate() {
-            assert_eq!(
-                vertex.layer,
-                crate::gfx::GLINT_ONLY_OVERLAY,
-                "{transform:?}"
-            );
-            assert_eq!(vertex.uv, BOOK_UV[i], "{transform:?}");
-            assert_eq!(
-                vertex.glint_uv,
-                expected.uv(BOOK_MODEL_UV[i]),
-                "{transform:?} corner {i}"
-            );
-        }
     }
 }
 
@@ -2818,11 +2766,34 @@ fn a_glowing_items_outline_follows_each_layers_render_type() {
         )
     };
     let atlas = || RenderTypeTextureSource::AtlasSprite(id("minecraft:item/book"));
+    let other_atlas = || RenderTypeTextureSource::AtlasSprite(id("minecraft:item/apple"));
     let affects = |texture: Option<&str>| OutlineProperty::AffectsOutline {
         texture: texture.map(String::from),
     };
     let mut state = state("item/book", FoilType::None, DisplayContext::Ground);
     let plain = state.layers[0].clone();
+    // A two-sprite layer (one `item/book` quad and one `item/apple` quad) to verify that a
+    // mask naming `item/book` does not silently outline a layer containing another sprite.
+    let mut mixed_layer = plain.clone();
+    if let LayerGeometry::Quads(baked) = &mut mixed_layer.geometry {
+        let mut model = (**baked).clone();
+        let mut apple_quad = model.quads[0].clone();
+        apple_quad.material.sprite = "item/apple".into();
+        model.quads.push(apple_quad);
+        *baked = Arc::new(model);
+    }
+    let mut sprites = sprites;
+    sprites.insert(
+        "item/apple".into(),
+        Rect {
+            u0: 0.5,
+            v0: 0.5,
+            u1: 0.75,
+            v1: 0.75,
+            w: 8,
+            h: 16,
+        },
+    );
     state.layers = vec![
         // 0: `NONE`.
         custom_layer(&plain, Some(render_setup()), 0.0),
@@ -2832,7 +2803,7 @@ fn a_glowing_items_outline_follows_each_layers_render_type() {
             Some(render_setup().outline(OutlineProperty::IsOutline)),
             1.0,
         ),
-        // 2: masked by the atlas.
+        // 2: masked by the quads' own atlas sprite (`item/book`).
         custom_layer(
             &plain,
             Some(bound(render_setup(), "Sampler0", atlas()).outline(affects(None))),
@@ -2855,7 +2826,7 @@ fn a_glowing_items_outline_follows_each_layers_render_type() {
         ),
         // 5: no custom render type.
         custom_layer(&plain, None, 5.0),
-        // 6: masked by the atlas, with a UV offset.
+        // 6: masked by the quads' own atlas sprite, with a UV offset.
         custom_layer(
             &plain,
             Some(
@@ -2864,6 +2835,18 @@ fn a_glowing_items_outline_follows_each_layers_render_type() {
                     .texture_transform(mod_api::TextureTransform::Offset([0.125, 0.0])),
             ),
             6.0,
+        ),
+        // 7: masked by a different atlas sprite (`item/apple` vs the quad's `item/book`).
+        custom_layer(
+            &plain,
+            Some(bound(render_setup(), "Sampler0", other_atlas()).outline(affects(None))),
+            7.0,
+        ),
+        // 8: two-sprite layer (`item/book` + `item/apple`) masked only by `item/book`.
+        custom_layer(
+            &mixed_layer,
+            Some(bound(render_setup(), "Sampler0", atlas()).outline(affects(None))),
+            8.0,
         ),
     ];
     // The layer a quad came from (its corners start at `x - 0.5`) and its UVs.
@@ -2876,6 +2859,7 @@ fn a_glowing_items_outline_follows_each_layers_render_type() {
             .collect::<Vec<_>>()
     };
     let moved = [[0.375, 0.5], [0.375, 0.75], [0.625, 0.75], [0.625, 0.5]];
+    let apple_uv = [[0.5, 0.5], [0.5, 0.75], [0.75, 0.75], [0.75, 0.5]];
     assert_eq!(
         drawn(&state),
         [
@@ -2884,7 +2868,10 @@ fn a_glowing_items_outline_follows_each_layers_render_type() {
             (3, BOOK_UV),
             (4, BOOK_UV),
             (5, BOOK_UV),
-            (6, moved)
+            (6, moved),
+            (7, BOOK_UV),
+            (8, BOOK_UV),
+            (8, apple_uv),
         ],
         "the colour draw leaves out the IS_OUTLINE layer"
     );
@@ -2894,13 +2881,25 @@ fn a_glowing_items_outline_follows_each_layers_render_type() {
     assert_eq!(
         drawn(&outlined),
         [(1, BOOK_UV), (2, BOOK_UV), (5, BOOK_UV), (6, BOOK_UV)],
-        "the outline: IS_OUTLINE and the atlas-masked layers, untransformed"
+        "the outline: IS_OUTLINE and layers whose atlas mask matches every quad's sprite"
+    );
+
+    // A lone layer masked by a different atlas sprite is not outlined as drawn.
+    let mismatched = ItemRenderState {
+        layers: vec![state.layers[7].clone()],
+        ..state.clone()
+    };
+    assert!(
+        mismatched
+            .outline_layers()
+            .expect("mismatched atlas sprite mask must not outline as drawn")
+            .is_empty()
     );
 
     state.layers = vec![state.layers[2].clone(), state.layers[5].clone()];
     assert!(
         state.outline_layers().is_none(),
-        "atlas-masked layers are their own silhouette"
+        "atlas-masked layers matching their quads' sprite are their own silhouette"
     );
 }
 

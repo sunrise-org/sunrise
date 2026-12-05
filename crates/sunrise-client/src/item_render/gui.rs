@@ -1375,7 +1375,7 @@ pub fn draw_posed(
             if q.foil != Foil::None
                 && let Some(glint) = glint
             {
-                foil.push((glint.for_item_quad(q), corners));
+                foil.push((glint.for_quad(q.entity_glint), corners));
             }
         }
     }
@@ -1455,7 +1455,7 @@ fn draw_quads_with(
                 }
             }
             if q.foil != Foil::None {
-                let quad_glint = glint.map(|g| g.for_item_quad(q));
+                let quad_glint = glint.map(|g| g.for_quad(q.entity_glint));
                 emit(batch, &fan, |_| color, 0, quad_glint.as_ref());
             }
         }
@@ -1636,7 +1636,6 @@ mod tests {
             lightmap_only: false,
             explicit_alpha_cutoff: false,
             no_lightmap: false,
-            glint_scale: None,
         }
     }
 

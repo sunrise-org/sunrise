@@ -108,10 +108,6 @@ pub struct ItemQuad {
     /// ([`NO_LIGHTMAP`]), which `entity.wgsl` leaves unlit; a GUI draw never samples the
     /// lightmap for it, whatever `packed_light` says.
     pub no_lightmap: bool,
-    /// The scale of the quad's custom render type's glint `TextureTransform` (`GLINT_TEXTURING`
-    /// 8, `ENTITY_GLINT_TEXTURING` 0.5, `ARMOR_ENTITY_GLINT_TEXTURING` 0.16), which replaces
-    /// [`Self::entity_glint`]'s choice for its glint-only pass.
-    pub glint_scale: Option<f32>,
 }
 /// The world vertex light of a quad whose render type binds no lightmap
 /// ([`ItemQuad::no_lightmap`]): `light.z = 2`, which `entity.wgsl`'s `entity_vertex` reads as
@@ -126,15 +122,14 @@ pub struct Glint {
     pub alpha: f32,
     /// `Util.getMillis()`.
     pub millis: i64,
-    /// The transform's scale: `GLINT_TEXTURING`'s 8.0 for cuboid items (GUI and world),
-    /// `ENTITY_GLINT_TEXTURING`'s 0.5 for entity-model special items (`Trident`, `Shield`), and
-    /// `ARMOR_ENTITY_GLINT_TEXTURING`'s 0.16 for armour (entity.wgsl).
+    /// The transform's scale: `GLINT_TEXTURING`'s 8.0 for cuboid items (GUI and world), or
+    /// `ENTITY_GLINT_TEXTURING`'s 0.5 for entity-model special items (`Trident`, `Shield`).
+    /// (`ARMOR_ENTITY_GLINT_TEXTURING`'s 0.16 is applied in `entity.wgsl`.)
     pub scale: f32,
 }
 impl Glint {
     pub const ITEM_SCALE: f32 = 8.0;
     pub const ENTITY_SCALE: f32 = 0.5;
-    pub const ARMOR_SCALE: f32 = 0.16;
 
     /// Select vanilla's item (`8.0`) or entity (`0.5`) texturing scale for a quad.
     pub fn for_quad(self, entity_glint: bool) -> Self {
@@ -145,14 +140,6 @@ impl Glint {
                 Self::ITEM_SCALE
             },
             ..self
-        }
-    }
-    /// The texturing scale of `quad`'s glint: its custom render type's glint transform, else
-    /// [`Self::for_quad`]'s.
-    pub fn for_item_quad(self, quad: &ItemQuad) -> Self {
-        match quad.glint_scale {
-            Some(scale) => Self { scale, ..self },
-            None => self.for_quad(quad.entity_glint),
         }
     }
     /// `Util.getMillis() * glintSpeed * 8.0` as vanilla's long.
@@ -224,13 +211,11 @@ pub(crate) enum ItemTextureTransform {
     Default,
     /// `OffsetTextureTransform`: the atlas UVs moved by the offset.
     Offset([f32; 2]),
-    /// `GLINT_TEXTURING`, `ENTITY_GLINT_TEXTURING` or `ARMOR_ENTITY_GLINT_TEXTURING` at this
-    /// scale: the glint texture, sampled at the matrix times the model's own UVs (the glint
-    /// texture's UV space, repeating), drawn as a glint-only pass, as the item glint is.
-    Glint(f32),
 }
-/// `transform` as an item draw applies it; `None` for a transform this renderer does not draw,
-/// which refuses the layer when it is submitted rather than drawing it untransformed.
+/// `transform` as an item draw applies it; `None` for a transform this renderer does not draw
+/// (including glint transforms until custom render-type texture bindings are wired in #5992),
+/// which refuses the layer when it is submitted rather than drawing it untransformed or dropping
+/// its base quads.
 pub(crate) fn item_texture_transform(
     transform: mod_api::TextureTransform,
 ) -> Option<ItemTextureTransform> {
@@ -238,9 +223,6 @@ pub(crate) fn item_texture_transform(
     Some(match transform {
         T::Default => ItemTextureTransform::Default,
         T::Offset(offset) => ItemTextureTransform::Offset(offset),
-        T::Glint => ItemTextureTransform::Glint(Glint::ITEM_SCALE),
-        T::EntityGlint => ItemTextureTransform::Glint(Glint::ENTITY_SCALE),
-        T::ArmorEntityGlint => ItemTextureTransform::Glint(Glint::ARMOR_SCALE),
         _ => return None,
     })
 }
@@ -439,20 +421,28 @@ impl ItemRenderState {
     /// adds to it only by `RenderType.isOutline` (an `IS_OUTLINE` layer, drawn only here) or
     /// `RenderType.outline()` (an `AFFECTS_OUTLINE` layer with its named texture bound). The
     /// outline samples the item atlas at the quads' untransformed UVs, so a mask bound to an
-    /// atlas sprite is the quads' own texture; a mask on another texture is not drawn (render
-    /// type texture bindings are #5992). `None` when every layer is outlined as drawn.
+    /// atlas sprite matches only when it names the quads' own sprite; a mask on another sprite or
+    /// another texture is not drawn (render type texture bindings are #5992). `None` when every
+    /// layer is outlined as drawn.
     pub fn outline_layers(&self) -> Option<Self> {
         use sunrise_client_render::mod_pipelines::RenderTypeOutline as O;
         let outline = |layer: &LayerRender| layer.render_type.map(|resolved| resolved.outline());
         // Masked by the atlas the quads sample: the default (a built-in or no render type), or
-        // an atlas sprite binding.
-        let atlas_masked = |layer: &LayerRender| {
-            matches!(
-                outline(layer),
-                None | Some(O::Masked(
-                    None | Some(mod_api::RenderTypeTextureSource::AtlasSprite(_))
-                ))
-            )
+        // an atlas sprite binding whose sprite matches every quad in the layer.
+        let atlas_masked = |layer: &LayerRender| match outline(layer) {
+            None | Some(O::Masked(None)) => true,
+            Some(O::Masked(Some(mod_api::RenderTypeTextureSource::AtlasSprite(sprite)))) => {
+                let target = sprite_name(sprite.as_str());
+                matches!(
+                    &layer.geometry,
+                    LayerGeometry::Quads(baked)
+                        if baked
+                            .quads
+                            .iter()
+                            .all(|q| sprite_name(&q.material.sprite) == target)
+                )
+            }
+            _ => false,
         };
         let as_drawn = |layer: &LayerRender| {
             atlas_masked(layer)
@@ -1216,16 +1206,10 @@ fn submit_quads_with(
         },
         None => ItemTextureTransform::Default,
     };
-    let glint_scale = match texture_transform {
-        ItemTextureTransform::Glint(scale) => Some(scale),
-        _ => None,
-    };
-    let foil = match (glint_scale, layer.foil) {
-        // The glint transform's render type draws the glint texture only.
-        (Some(_), _) => Foil::GlintOnly,
-        (None, FoilType::None) => Foil::None,
-        (None, FoilType::Standard) => Foil::Standard,
-        (None, FoilType::Special) => Foil::Special,
+    let foil = match layer.foil {
+        FoilType::None => Foil::None,
+        FoilType::Standard => Foil::Standard,
+        FoilType::Special => Foil::Special,
     };
     let (item_atlas, block_atlas) = if foil == Foil::Standard {
         (
@@ -1315,7 +1299,7 @@ fn submit_quads_with(
         };
         let uv = match texture_transform {
             ItemTextureTransform::Offset([u, v]) => uv.map(|[x, y]| [x + u, y + v]),
-            ItemTextureTransform::Default | ItemTextureTransform::Glint(_) => uv,
+            ItemTextureTransform::Default => uv,
         };
         let lightmap_only = matches!(
             layer.submit_options.lighting,
@@ -1363,7 +1347,6 @@ fn submit_quads_with(
             lightmap_only,
             explicit_alpha_cutoff,
             no_lightmap,
-            glint_scale,
         });
     }
 }
@@ -2343,7 +2326,7 @@ impl ItemSink for WorldSink<'_> {
         let glint = (q.foil != Foil::None)
             .then_some(self.glint)
             .flatten()
-            .map(|g| g.for_item_quad(&q));
+            .map(|g| g.for_quad(q.entity_glint));
         if q.foil == Foil::GlintOnly {
             let Some(glint) = glint else {
                 return;
