@@ -35,7 +35,7 @@ use std::{
 };
 
 /// Bumped with every change to what [`carry_jar`] writes, so cached folders are built again.
-pub const CARRY_VERSION: u32 = 4;
+pub const CARRY_VERSION: u32 = 5;
 
 /// The Minecraft version the game is: a jar made for it or later is loaded as it is.
 pub const CURRENT: Version = Version::new(26, 3, 0);
@@ -395,7 +395,105 @@ pub fn carry_jar(jar: &Path, out: &Path, loaded: &dyn Fn(&str) -> bool) -> Resul
             write_file(&out.join(name), &bytes)?;
         }
     }
+    if !report.left_out.is_empty() {
+        let gone = left_out_ids(&report.left_out);
+        let mut tags = Vec::new();
+        tag_files(&out.join("data"), &mut tags);
+        for path in tags {
+            let Ok(rel) = path.strip_prefix(out) else {
+                continue;
+            };
+            let name = rel.to_string_lossy().replace('\\', "/");
+            if let Some(removed) = drop_entries(&path, &name, &gone)? {
+                report.partial.entry(name).or_default().extend(removed);
+            }
+        }
+    }
     Ok(report)
+}
+
+/// The tag folder (`worldgen/biome`, `recipe`) and id (`ns:path`, `#ns:path` for a tag) of each left-out
+/// data file.
+fn left_out_ids(left_out: &BTreeMap<String, String>) -> BTreeSet<(String, String)> {
+    left_out
+        .keys()
+        .filter_map(|name| {
+            let (ns, rest) = name
+                .strip_prefix("data/")?
+                .strip_suffix(".json")?
+                .split_once('/')?;
+            let (hash, rest) = rest.strip_prefix("tags/").map_or(("", rest), |r| ("#", r));
+            let kind = if rest.starts_with("worldgen/") { 2 } else { 1 };
+            let mut parts = rest.splitn(kind + 1, '/');
+            let folder: Vec<&str> = parts.by_ref().take(kind).collect();
+            Some((folder.join("/"), format!("{hash}{ns}:{}", parts.next()?)))
+        })
+        .collect()
+}
+
+/// Every `data/<ns>/tags/**.json` under `dir`.
+fn tag_files(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            tag_files(&path, found);
+        } else if path.extension().is_some_and(|e| e == "json")
+            && path.to_string_lossy().replace('\\', "/").contains("/tags/")
+        {
+            found.push(path);
+        }
+    }
+}
+
+/// Removes from the tag file at `path` (`name` in the carried folder) its required entries that name a
+/// left-out file: 26.3 drops a whole tag that has a required entry it cannot find. `false` for `required`
+/// keeps an entry. The removals, or `None` when none.
+fn drop_entries(
+    path: &Path,
+    name: &str,
+    gone: &BTreeSet<(String, String)>,
+) -> Result<Option<Vec<String>>, String> {
+    let Some((_, rest)) = name.split_once("/tags/") else {
+        return Ok(None);
+    };
+    let kind = if rest.starts_with("worldgen/") { 2 } else { 1 };
+    let folder = rest
+        .splitn(kind + 1, '/')
+        .take(kind)
+        .collect::<Vec<_>>()
+        .join("/");
+    let Ok(mut v) = serde_json::from_slice::<Value>(&fs::read(path).map_err(|e| e.to_string())?)
+    else {
+        return Ok(None);
+    };
+    let Some(values) = v.get_mut("values").and_then(Value::as_array_mut) else {
+        return Ok(None);
+    };
+    let mut removed = Vec::new();
+    values.retain(|e| {
+        let (id, required) = match e {
+            Value::String(s) => (s.as_str(), true),
+            o => (
+                o["id"].as_str().unwrap_or_default(),
+                o["required"].as_bool().unwrap_or(true),
+            ),
+        };
+        let id = match id.strip_prefix('#') {
+            Some(t) if !t.contains(':') => format!("#minecraft:{t}"),
+            None if !id.contains(':') => format!("minecraft:{id}"),
+            _ => id.to_owned(),
+        };
+        let hit = required && gone.contains(&(folder.clone(), id.clone()));
+        if hit {
+            removed.push(format!("entry {id} dropped: its file is left out"));
+        }
+        !hit
+    });
+    if removed.is_empty() {
+        return Ok(None);
+    }
+    write(path, &pretty(&v))?;
+    Ok(Some(removed))
 }
 
 /// `(namespace, item)` of `assets/<ns>/models/item/<item>.json`.

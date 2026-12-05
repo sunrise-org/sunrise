@@ -202,6 +202,24 @@ Jar bytes stay external. The original's `assets/` and `data/` are passive pack l
 files. Do not copy a jar or its extracted files into the mod's source or `.smod`. A jar reference supplies assets
 and data, not the original Java behavior: port that behavior through the mod API.
 
+A jar made for Minecraft 1.18.2 to 26.2 (the version comes from its loader metadata, else its `pack.mcmeta`, else
+its folder names) is converted when the game loads it. The result goes into a player-local cache,
+`<game home>/jars/<sha512>.carried/`, never into the mod or its `.smod`, and is rebuilt when the converter version
+or the answer to a loader condition changes. A jar of 26.3, or one that names no version, loads as it is.
+
+The conversion covers the data folder renames, recipes, loot tables, advancements, predicates, item components,
+item definitions (model overrides included), world generation from 1.18.2 and 1.19, block atlases below 1.19.3, and
+Forge and Fabric convention tags, which become the `c:` ones. The Forge, NeoForge and Fabric load conditions on a
+file are settled at load, and the file keeps none.
+
+What 26.3 would refuse is left out of the cache, with a warning in the load log: recipes of a type a mod registers,
+files whose loader conditions fail or are unknown, legacy smithing recipes with no template, and old world
+generation types with no 26.3 form, with every world generation file or tag entry that names one. A model
+override on a mod's own predicate is converted in part and logged the same way.
+
+Reading what a library mod defines is not this conversion's job: GeckoLib models and animations, player animations,
+Patchouli books and loot modifiers are read by those libraries' own ports.
+
 ### Content mods (API 0.2)
 
 A content mod has capability `registries` and carries `assets/` and `data/` in the `.smod`. It adds blocks and items

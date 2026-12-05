@@ -366,3 +366,47 @@ fn a_1_18_2_jar_is_carried_as_26_3_reads_it() {
             .any(|n| n.contains("legacy_unicode"))
     );
 }
+
+/// A tag naming a left-out biome loses that entry (26.3 drops a whole tag with a missing required one),
+/// except an entry marked not required.
+#[test]
+fn tags_lose_entries_of_left_out_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let jar = dir.path().join("t.jar");
+    let toml = "[[dependencies.m]]\nmodId=\"minecraft\"\nversionRange=\"[1.18.2]\"\n";
+    let biome = r#"{"precipitation":"rain","category":"forest","temperature":0.8,"downfall":0.4,
+        "effects":{"sky_color":1,"fog_color":2,"water_color":3,"water_fog_color":4},
+        "spawners":{},"spawn_costs":{},"carvers":{},"features":[[],[],[],[],[],[],[],[],[],["m:k"]]}"#;
+    write_jar(
+        &jar,
+        &[
+            ("META-INF/mods.toml", toml),
+            ("data/m/worldgen/biome/cut.json", biome),
+            (
+                "data/m/worldgen/configured_feature/kelp.json",
+                r#"{"type":"minecraft:kelp","config":{}}"#,
+            ),
+            (
+                "data/m/worldgen/placed_feature/k.json",
+                r#"{"feature":"m:kelp","placement":[]}"#,
+            ),
+            (
+                "data/m/tags/worldgen/biome/is_x.json",
+                r#"{"values":["m:cut","minecraft:plains",{"id":"m:cut","required":false}]}"#,
+            ),
+        ],
+    );
+    let out = dir.path().join("out");
+    let report = carry_jar(&jar, &out, &|_| false).unwrap();
+    assert!(
+        report
+            .left_out
+            .contains_key("data/m/worldgen/biome/cut.json")
+    );
+    let tag = "data/m/tags/worldgen/biome/is_x.json";
+    assert_eq!(
+        json_at(&out, tag)["values"],
+        json!(["minecraft:plains", {"id": "m:cut", "required": false}])
+    );
+    assert!(report.partial[tag][0].contains("m:cut"));
+}
