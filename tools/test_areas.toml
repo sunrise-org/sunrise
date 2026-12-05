@@ -358,6 +358,7 @@ cargo = [
   { package = "sunrise-client", target = "lib", filter = "game::server_side::functions::" }, { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::functions::" },
   { package = "sunrise-client", target = "lib", filter = "game::server_side::server_reload::" },
   { package = "sunrise-client", target = "lib", filter = "game::mob_discard_tests::" },
+  { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::command_harness::tests::" },
 ]
 harnesses = [
   "command_*", "function_*", "tick_function_time", "macro_source_type", "scoreboard", "entity_scores", "selector_*",
