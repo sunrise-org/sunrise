@@ -2,6 +2,8 @@
 //! lenient mode, `GsonHelper.toStableString`, and `JsonOps.convertTo` into NBT.
 //! Strings stay UTF-16 like Java's; numbers keep their literal like Gson's
 //! `LazilyParsedNumber`.
+use std::collections::HashMap;
+
 use sunrise_core::nbt::{Compound, JavaString, Tag};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,6 +183,10 @@ impl Reader<'_> {
     fn object(&mut self, depth: usize) -> R<Json> {
         self.pos += 1;
         let mut entries = Vec::new();
+        // `JsonObject` is a `LinkedTreeMap`: a repeated name replaces the value
+        // at its first position. Index the names read so far so each member costs
+        // one hash lookup instead of a scan of every earlier member.
+        let mut seen: HashMap<Vec<u16>, usize> = HashMap::new();
         if self.skip_ws()? == Some(u('}')) {
             self.pos += 1;
             return Ok(Json::Obj(entries));
@@ -216,7 +222,13 @@ impl Reader<'_> {
                 _ => return Err(()),
             }
             let value = self.value(depth + 1)?;
-            Json::insert(&mut entries, name, value);
+            match seen.get(&name) {
+                Some(&index) => entries[index].1 = value,
+                None => {
+                    seen.insert(name.clone(), entries.len());
+                    entries.push((name, value));
+                }
+            }
             match self.skip_ws()?.ok_or(())? {
                 0x7D => {
                     self.pos += 1;
@@ -750,6 +762,26 @@ mod tests {
         assert_eq!(
             parse_lenient(&w("{a:'b'}")),
             Some(Json::object(vec![("a", Json::string("b"))]))
+        );
+    }
+    /// Gson's default `JsonObject` reader replaces repeated members in place.
+    #[test]
+    fn repeated_object_names_keep_their_first_position() {
+        let expected = Json::Obj(vec![
+            (w("a"), Json::Num("3".into())),
+            (w("b"), Json::Num("2".into())),
+        ]);
+        assert_eq!(
+            parse_strict(&w(r#"{"a":1,"b":2,"a":3}"#)),
+            Some(expected.clone())
+        );
+        assert_eq!(parse_lenient(&w("{a:1,b:2,a:3}")), Some(expected.clone()));
+        assert_eq!(
+            parse_lenient(&w("{outer:{a:1;b:2; a:3}, c:true}")),
+            Some(Json::object(vec![
+                ("outer", expected),
+                ("c", Json::Bool(true)),
+            ]))
         );
     }
     #[test]
