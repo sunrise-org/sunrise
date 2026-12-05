@@ -653,7 +653,8 @@ mod tests {
             edit.begin_scope();
             assert_eq!(edit.view().barrier().journals(), 2);
             assert!(edit.abort_scope());
-            assert!(edit.abort_scope());
+            assert!(!edit.abort_scope());
+            assert!(edit.abort());
         }
         assert_eq!(
             h.store.compact().unwrap_err(),
@@ -1005,7 +1006,8 @@ mod tests {
             assert!(write_int_in(&mut edit, key, BASE_SLOT_TICKS_FROZEN, 9));
             assert!(matches!(edit.commit_scope(), Some(CommitOutcome::Nested)));
             assert_eq!(edit.store().journal().inverse().len(), 2);
-            assert!(edit.abort_scope());
+            assert!(!edit.abort_scope());
+            assert!(edit.abort());
         }
         assert_eq!(synced_of(&h.store, key), committed);
     }
@@ -1534,11 +1536,9 @@ mod tests {
         let pin = lives.pin(store.lifetime()).expect("open instance");
         let mut edit = store.edit_server(&mut dir, pin);
         edit.remove(item, RemovalReason::Killed).expect("removed");
-        assert!(matches!(
-            edit.commit_scope(),
-            Some(CommitOutcome::Root { .. })
-        ));
-        drop(edit);
+        assert!(edit.commit_scope().is_none());
+        assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+        assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
         assert_unwound(&lives, &store);
         assert!(store.base(item).is_none());
         assert_eq!(lives.close(instance).map(|l| l.instance), Ok(instance));
@@ -1762,11 +1762,7 @@ mod tests {
         let mut edit = store.edit_server(&mut dir, pin);
         edit.tracking()
             .admit(track_row(2), audience.clone(), pair_inputs(2));
-        assert!(matches!(
-            edit.commit_scope(),
-            Some(CommitOutcome::Root { .. })
-        ));
-        drop(edit);
+        assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
         assert_eq!(lives.pins(store.instance()), Some(0));
         let out = store.drain_tracker_stream().collect::<Vec<_>>();
         assert_eq!(out.len(), 1);
@@ -2213,6 +2209,88 @@ mod tests {
         for &part_id in &part_ids {
             assert_eq!(dir.resolve(part_id), None);
         }
+        assert_eq!(lives.close(instance).map(|l| l.instance), Ok(instance));
+    }
+
+    #[test]
+    fn p7_server_edit_pin_outlives_nested_scopes_until_consumed_or_dropped() {
+        let (mut lives, mut store) = open_store();
+        let mut dir = ServerDirectory::default();
+        let instance = store.instance();
+        let pos = Vec3::new(1.0, 64.0, 1.0);
+
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_server(&mut dir, pin);
+            assert_eq!(edit.journal_depth(), 1);
+            assert!(edit.commit_scope().is_none());
+            assert!(!edit.abort_scope());
+            assert_eq!(edit.journal_depth(), 1);
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+
+            edit.begin_scope();
+            assert_eq!(edit.journal_depth(), 2);
+            let nested_key = edit
+                .spawn(body(1, 1, pos), ColdBase::new(), bounds_at(pos), false)
+                .expect("nested spawn");
+            assert!(matches!(edit.commit_scope(), Some(CommitOutcome::Nested)));
+            assert_eq!(edit.journal_depth(), 1);
+            assert!(edit.commit_scope().is_none());
+            assert!(!edit.abort_scope());
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+
+            edit.begin_scope();
+            assert!(edit.remove(nested_key, RemovalReason::Killed).is_some());
+            assert!(edit.abort_scope());
+            assert_eq!(edit.journal_depth(), 1);
+            assert!(!edit.abort_scope());
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
+        }
+        assert_eq!(lives.pins(instance), Some(0));
+        assert_eq!(store.len(), 1);
+
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_server_direct(&mut dir, pin);
+            assert_eq!(edit.journal_depth(), 0);
+            assert!(edit.commit_scope().is_none());
+            assert!(!edit.abort_scope());
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+
+            assert_eq!(edit.begin_scope(), 1);
+            edit.spawn(body(2, 2, pos), ColdBase::new(), bounds_at(pos), false)
+                .expect("direct scoped spawn");
+            assert!(matches!(
+                edit.commit_scope(),
+                Some(CommitOutcome::Root { .. })
+            ));
+            assert_eq!(edit.journal_depth(), 0);
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+
+            assert_eq!(edit.begin_scope(), 1);
+            edit.spawn(body(3, 3, pos), ColdBase::new(), bounds_at(pos), false)
+                .expect("aborted direct scoped spawn");
+            assert!(edit.abort_scope());
+            assert_eq!(edit.journal_depth(), 0);
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+            drop(edit);
+        }
+        assert_eq!(lives.pins(instance), Some(0));
+        assert_eq!(store.len(), 2);
+        assert_eq!(dir.resolve(eid(3)), None);
+
+        {
+            let pin = lives.pin(store.lifetime()).expect("open instance");
+            let mut edit = store.edit_server(&mut dir, pin);
+            edit.spawn(body(4, 4, pos), ColdBase::new(), bounds_at(pos), false)
+                .expect("dropped root spawn");
+            assert!(!edit.abort_scope());
+            assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
+            drop(edit);
+        }
+        assert_unwound(&lives, &store);
+        assert_eq!(dir.resolve(eid(4)), None);
         assert_eq!(lives.close(instance).map(|l| l.instance), Ok(instance));
     }
 }

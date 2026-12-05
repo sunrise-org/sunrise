@@ -1,7 +1,7 @@
 use super::actors::ActorRef;
 use mod_api::{__private::entity_types as vt, EntityId};
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     marker::PhantomData,
 };
 use sunrise_core::{
@@ -11,10 +11,11 @@ use sunrise_core::{
 };
 use sunrise_gameplay::teleport_transition::{Pose, Transition, absolute_pitch};
 use sunrise_sim::{
-    lan::{player_record::PlayerBody, track::ConnIncarnation},
+    lan::{PlayerKey, player_record::PlayerBody, track::ConnIncarnation},
     store::{
         base::{EntityBase, RemovalReason},
         cold::ColdBase,
+        departures::DepartureEvent,
         entity_store::{EntityStore, FamilyBody, Notice, PlayerSyncedBody, ServerTransferEdit},
         level_lifetime::{LevelInstance, LevelLifetime, LevelLives, LevelPin},
         occupant::ServerOccupant,
@@ -183,8 +184,8 @@ pub(in crate::game) enum TransitPacket {
     },
 }
 
-/// Post-veto R-A admission ticket authorizing one exact player body to move between two levels.
-#[derive(Clone, Debug, PartialEq)]
+/// Owned linear R-A admission ticket consumed once by `commit` to settle one exact player body.
+#[derive(Debug, PartialEq)]
 pub(in crate::game) struct PlayerTransitTicket {
     pub(in crate::game) source_body: PlayerBody,
     pub(in crate::game) dest_body: PlayerBody,
@@ -204,8 +205,19 @@ pub(in crate::game) struct StagedTransitPackets {
     pub(in crate::game) packets: Vec<TransitPacket>,
 }
 
-/// Callback-free player transit admitter evaluated after all vetoes during admission.
-pub(in crate::game) trait PlayerTransitAdmitter {
+/// Authoritative home of one live player record: its current level, active body, UUID and connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct PlayerRecordHome {
+    pub(in crate::game) level: LevelInstance,
+    pub(in crate::game) body: PlayerBody,
+    pub(in crate::game) uuid: u128,
+    pub(in crate::game) conn: ConnIncarnation,
+}
+
+/// Callback-free player-record home and transit contract consumed by `admit` and `commit`.
+pub(in crate::game) trait PlayerRecordTransit {
+    fn record_home(&self, key: PlayerKey) -> Option<PlayerRecordHome>;
+
     fn admit_player_transit(
         &mut self,
         source_body: PlayerBody,
@@ -213,6 +225,129 @@ pub(in crate::game) trait PlayerTransitAdmitter {
         to: LevelLifetime,
         dest_pose: Pose,
     ) -> Option<PlayerTransitTicket>;
+
+    fn settle_player_transit(&mut self, ticket: PlayerTransitTicket);
+
+    fn take_staged_transit_outbox(&mut self) -> Vec<StagedTransitPackets>;
+}
+
+/// Concrete player-record home authority and `ConnIncarnation` transit packet staging outbox.
+#[derive(Default)]
+pub(in crate::game) struct PlayerRecordHomes {
+    homes: HashMap<PlayerKey, PlayerRecordHome>,
+    staged_outbox: Vec<StagedTransitPackets>,
+}
+
+impl PlayerRecordHomes {
+    pub(in crate::game) fn register(&mut self, home: PlayerRecordHome) {
+        self.homes.insert(home.body.key, home);
+    }
+
+    pub(in crate::game) fn replace_body(
+        &mut self,
+        key: PlayerKey,
+        level: LevelInstance,
+        body: PlayerBody,
+    ) {
+        assert_eq!(
+            body.key, key,
+            "replacement body must preserve the exact PlayerKey"
+        );
+        if let Some(home) = self.homes.get_mut(&key) {
+            home.level = level;
+            home.body = body;
+        }
+    }
+
+    pub(in crate::game) fn home(&self, key: PlayerKey) -> Option<PlayerRecordHome> {
+        self.homes.get(&key).copied()
+    }
+
+    pub(in crate::game) fn staged_outbox(&self) -> &[StagedTransitPackets] {
+        &self.staged_outbox
+    }
+}
+
+impl PlayerRecordTransit for PlayerRecordHomes {
+    fn record_home(&self, key: PlayerKey) -> Option<PlayerRecordHome> {
+        self.homes.get(&key).copied()
+    }
+
+    fn admit_player_transit(
+        &mut self,
+        source_body: PlayerBody,
+        from: LevelLifetime,
+        to: LevelLifetime,
+        dest_pose: Pose,
+    ) -> Option<PlayerTransitTicket> {
+        let home = self.homes.get(&source_body.key).copied()?;
+        if home.level != from.instance || home.body != source_body {
+            return None;
+        }
+        let next_guard = source_body.guard.next()?;
+        let dest_body = PlayerBody {
+            key: source_body.key,
+            guard: next_guard,
+        };
+        Some(PlayerTransitTicket {
+            source_body,
+            dest_body,
+            uuid: home.uuid,
+            from: from.instance,
+            to: to.instance,
+            conn: home.conn,
+            packets: vec![TransitPacket::RespawnDimension {
+                from,
+                to,
+                dest_body,
+                position: dest_pose.position,
+                rotation: dest_pose.rotation,
+            }],
+        })
+    }
+
+    fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) {
+        assert_eq!(
+            ticket.dest_body.key, ticket.source_body.key,
+            "settled player transit must preserve PlayerKey"
+        );
+        assert_ne!(
+            ticket.dest_body, ticket.source_body,
+            "settled player transit must advance BodyGuard"
+        );
+        let home = self
+            .homes
+            .get_mut(&ticket.source_body.key)
+            .expect("admitted player record must exist at commit");
+        assert_eq!(
+            home.level, ticket.from,
+            "admitted source level must match record home"
+        );
+        assert_eq!(
+            home.body, ticket.source_body,
+            "admitted source body must match record home"
+        );
+        assert_eq!(
+            home.uuid, ticket.uuid,
+            "admitted uuid must match record home"
+        );
+        assert_eq!(
+            home.conn, ticket.conn,
+            "admitted connection must match record home"
+        );
+        home.level = ticket.to;
+        home.body = ticket.dest_body;
+        self.staged_outbox.push(StagedTransitPackets {
+            conn: ticket.conn,
+            source_body: ticket.source_body,
+            dest_body: ticket.dest_body,
+            packets: ticket.packets,
+        });
+    }
+
+    fn take_staged_transit_outbox(&mut self) -> Vec<StagedTransitPackets> {
+        std::mem::take(&mut self.staged_outbox)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -447,17 +582,19 @@ pub(in crate::game) struct CommittedNode {
     pub(in crate::game) state: TransferredState,
 }
 
-/// Published results and outbox effects returned once `CommittedTransfer::publish` releases both pins.
-pub(in crate::game) struct PublishedTransfer {
-    pub(in crate::game) nodes: Vec<CommittedNode>,
-    pub(in crate::game) commit_order: Vec<CommitStep>,
-    pub(in crate::game) excluded: Vec<(u16, TransferRefusal)>,
-    pub(in crate::game) source_notices: Vec<Notice<ServerOccupant>>,
-    pub(in crate::game) dest_notices: Vec<Notice<ServerOccupant>>,
-    pub(in crate::game) transit_outbox: Vec<StagedTransitPackets>,
+/// Ordered §6.5 transfer publication sink invoked while `CommittedTransfer` holds both level pins.
+pub(in crate::game) trait TransferPublisher {
+    fn deliver_transit_packets(&mut self, packets: &[StagedTransitPackets]);
+    fn deliver_notices(
+        &mut self,
+        source: &[Notice<ServerOccupant>],
+        dest: &[Notice<ServerOccupant>],
+    );
+    fn deliver_departures(&mut self, departures: &[DepartureEvent]);
+    fn post_teleport(&mut self, committed: &[CommittedNode]);
 }
 
-/// Result of an infallible transfer commit; keeps both level pins alive until `publish` releases them.
+/// Single publication owner of one committed transfer; holds both level pins through all §6.5 hooks.
 pub(in crate::game) struct CommittedTransfer {
     from_pin: LevelPin,
     to_pin: LevelPin,
@@ -466,6 +603,7 @@ pub(in crate::game) struct CommittedTransfer {
     excluded: Vec<(u16, TransferRefusal)>,
     source_notices: Vec<Notice<ServerOccupant>>,
     dest_notices: Vec<Notice<ServerOccupant>>,
+    departures: Vec<DepartureEvent>,
     transit_outbox: Vec<StagedTransitPackets>,
 }
 
@@ -507,22 +645,32 @@ impl CommittedTransfer {
         &self.dest_notices
     }
 
+    pub(in crate::game) fn departures(&self) -> &[DepartureEvent] {
+        &self.departures
+    }
+
     pub(in crate::game) fn transit_outbox(&self) -> &[StagedTransitPackets] {
         &self.transit_outbox
     }
 
-    /// Releases both level pins after publication finishes and returns both levels' notices and transit outbox.
-    pub(in crate::game) fn publish(self) -> PublishedTransfer {
-        drop(self.from_pin);
-        drop(self.to_pin);
-        PublishedTransfer {
-            nodes: self.nodes,
-            commit_order: self.commit_order,
-            excluded: self.excluded,
-            source_notices: self.source_notices,
-            dest_notices: self.dest_notices,
-            transit_outbox: self.transit_outbox,
-        }
+    /// Runs §6.5 publication in strict order while holding both level pins, releasing them only on return.
+    pub(in crate::game) fn publish<P: TransferPublisher>(self, publisher: &mut P) {
+        let Self {
+            from_pin,
+            to_pin,
+            nodes,
+            source_notices,
+            dest_notices,
+            departures,
+            transit_outbox,
+            ..
+        } = self;
+        let pins = (from_pin, to_pin);
+        publisher.deliver_transit_packets(&transit_outbox);
+        publisher.deliver_notices(&source_notices, &dest_notices);
+        publisher.deliver_departures(&departures);
+        publisher.post_teleport(&nodes);
+        drop(pins);
     }
 }
 
@@ -559,13 +707,13 @@ impl PublishQueue<'_> {
     }
 }
 
-/// Concrete callback-free operand over source/dest stores, shared directory, level lives and transit admitter.
+/// Concrete callback-free operand over source/dest stores, shared directory, level lives and record homes.
 pub(in crate::game) struct TransferCommitOperand<'a> {
     pub(in crate::game) source: &'a mut EntityStore<ServerOccupant>,
     pub(in crate::game) dest: &'a mut EntityStore<ServerOccupant>,
     pub(in crate::game) directory: &'a mut ServerDirectory,
     pub(in crate::game) lives: &'a LevelLives,
-    pub(in crate::game) transit: &'a mut dyn PlayerTransitAdmitter,
+    pub(in crate::game) transit: &'a mut dyn PlayerRecordTransit,
     next_entity_id: &'a mut u32,
 }
 
@@ -575,7 +723,7 @@ impl<'a> TransferCommitOperand<'a> {
         dest: &'a mut EntityStore<ServerOccupant>,
         directory: &'a mut ServerDirectory,
         lives: &'a LevelLives,
-        transit: &'a mut dyn PlayerTransitAdmitter,
+        transit: &'a mut dyn PlayerRecordTransit,
         next_entity_id: &'a mut u32,
     ) -> Self {
         Self {
@@ -686,6 +834,7 @@ pub(in crate::game) fn admit(
     let mut reserved_uuids: HashSet<u128> = HashSet::new();
     let mut reserved_ids: HashSet<EntityId> = HashSet::new();
     let mut reserved_player_bodies: HashSet<PlayerBody> = HashSet::new();
+    let mut reserved_player_keys: HashSet<PlayerKey> = HashSet::new();
     let mut source_poses: Vec<Option<Pose>> = vec![None; node_count];
     let mut dest_poses: Vec<Option<Pose>> = vec![None; node_count];
     let mut admitted: Vec<AdmittedNode> = Vec::with_capacity(node_count);
@@ -943,6 +1092,20 @@ pub(in crate::game) fn admit(
                         },
                     ),
                 };
+                let Some(home) = operand.transit.record_home(source_body.key) else {
+                    if plan_index == 0 {
+                        return Err((plan, TransferRefusal::TransitRefused));
+                    }
+                    plan.exclude(plan_index, TransferRefusal::TransitRefused);
+                    continue;
+                };
+                if home.level != from_lt.instance || home.body != source_body {
+                    if plan_index == 0 {
+                        return Err((plan, TransferRefusal::TransitRefused));
+                    }
+                    plan.exclude(plan_index, TransferRefusal::TransitRefused);
+                    continue;
+                }
                 let Some(ticket) =
                     operand
                         .transit
@@ -955,10 +1118,15 @@ pub(in crate::game) fn admit(
                     continue;
                 };
                 if ticket.source_body != source_body
+                    || ticket.dest_body.key != ticket.source_body.key
+                    || ticket.dest_body == ticket.source_body
                     || ticket.from != from_lt.instance
                     || ticket.to != to_lt.instance
+                    || ticket.uuid != home.uuid
+                    || ticket.conn != home.conn
                     || operand.dest.player_body(ticket.dest_body).is_some()
                     || reserved_player_bodies.contains(&ticket.dest_body)
+                    || reserved_player_keys.contains(&source_body.key)
                 {
                     if plan_index == 0 {
                         return Err((plan, TransferRefusal::TransitRefused));
@@ -997,6 +1165,7 @@ pub(in crate::game) fn admit(
                 let uuid = ticket.uuid;
                 reserved_uuids.insert(uuid);
                 reserved_player_bodies.insert(ticket.dest_body);
+                reserved_player_keys.insert(source_body.key);
                 source_poses[index] = Some(src_pose);
                 dest_poses[index] = Some(dest_pose);
                 admitted.push(AdmittedNode {
@@ -1028,16 +1197,16 @@ pub(in crate::game) fn admit(
     })
 }
 
-struct CommitCtx<'a> {
+struct CommitCtx<'a, 't> {
     tx: ServerTransferEdit<'a>,
+    transit: &'a mut (dyn PlayerRecordTransit + 't),
     pending: Vec<Option<AdmittedNode>>,
     children_of: Vec<Vec<usize>>,
     committed: Vec<Option<CommittedNode>>,
     commit_order: Vec<CommitStep>,
-    transit_outbox: Vec<StagedTransitPackets>,
 }
 
-fn commit_subtree(slot: usize, ctx: &mut CommitCtx<'_>) -> ServerOccupant {
+fn commit_subtree(slot: usize, ctx: &mut CommitCtx<'_, '_>) -> ServerOccupant {
     let source_occupant = ctx.pending[slot]
         .as_ref()
         .expect("admitted node present")
@@ -1091,12 +1260,7 @@ fn commit_subtree(slot: usize, ctx: &mut CommitCtx<'_>) -> ServerOccupant {
                 .dest_edit()
                 .register_player_body(dst_body, prepared.body)
                 .expect("certified destination player body cannot clash");
-            ctx.transit_outbox.push(StagedTransitPackets {
-                conn: ticket.conn,
-                source_body: src_body,
-                dest_body: dst_body,
-                packets: ticket.packets,
-            });
+            ctx.transit.settle_player_transit(ticket);
             ServerOccupant::Player(dst_body)
         }
     };
@@ -1172,16 +1336,17 @@ pub(in crate::game) fn commit(
     );
     let mut ctx = CommitCtx {
         tx,
+        transit: operand.transit,
         pending: nodes.into_iter().map(Some).collect(),
         children_of,
         committed: (0..count).map(|_| None).collect(),
         commit_order: Vec::with_capacity(count),
-        transit_outbox: Vec::new(),
     };
     if count > 0 {
         commit_subtree(0, &mut ctx);
     }
     let effects = ctx.tx.commit();
+    let transit_outbox = ctx.transit.take_staged_transit_outbox();
     let committed_nodes: Vec<CommittedNode> = ctx
         .committed
         .into_iter()
@@ -1196,7 +1361,8 @@ pub(in crate::game) fn commit(
         excluded,
         source_notices: effects.source_notices,
         dest_notices: effects.dest_notices,
-        transit_outbox: ctx.transit_outbox,
+        departures: effects.departures,
+        transit_outbox,
     }
 }
 

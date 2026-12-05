@@ -899,6 +899,10 @@ impl<O: Occupant> Notices<O> {
     pub fn drain_released(&mut self) -> std::vec::Drain<'_, Notice<O>> {
         self.released.drain(..)
     }
+
+    fn take_staged_from(&mut self, mark: usize) -> Vec<Notice<O>> {
+        self.staged.split_off(mark)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2494,8 +2498,8 @@ impl EntityStore<ServerOccupant> {
                 authority: ServerMembership { directory, level },
                 opened_scopes: 1,
             },
-            direct_pin: None,
-            keep_pin_after_root: false,
+            pin: None,
+            root_depth: 1,
         }
     }
 
@@ -2517,8 +2521,8 @@ impl EntityStore<ServerOccupant> {
                 authority: ServerMembership { directory, level },
                 opened_scopes: 0,
             },
-            direct_pin: Some(pin),
-            keep_pin_after_root: true,
+            pin: Some(pin),
+            root_depth: 0,
         }
     }
 
@@ -3696,8 +3700,8 @@ impl ClientEdit<'_> {
 /// Sole pinned server membership authority holding `&mut ServerDirectory` across every mutation and unwind.
 pub struct ServerEdit<'a> {
     core: EditCore<'a, ServerOccupant, ServerMembership<'a>>,
-    direct_pin: Option<LevelPin>,
-    keep_pin_after_root: bool,
+    pin: Option<LevelPin>,
+    root_depth: usize,
 }
 
 impl<'a> ServerEdit<'a> {
@@ -3743,15 +3747,12 @@ impl<'a> ServerEdit<'a> {
         self.core.journal_depth()
     }
 
-    /// Opens a root scope (consuming this direct edit's pin) or a nested scope when one is open.
+    /// Opens a root scope (moving a direct edit's pin into the journal) or a nested scope when one is open.
     pub fn begin_scope(&mut self) -> usize {
         let depth = if self.core.store.journal.is_open() {
             self.core.store.begin_nested_scope()
         } else {
-            let pin = self
-                .direct_pin
-                .take()
-                .expect("direct server edit holds level pin");
+            let pin = self.pin.take().expect("direct server edit holds level pin");
             self.core.store.begin_scope_pinned(pin)
         };
         self.core.opened_scopes += 1;
@@ -3769,37 +3770,47 @@ impl<'a> ServerEdit<'a> {
                 },
                 opened_scopes: 1,
             },
-            direct_pin: None,
-            keep_pin_after_root: false,
+            pin: None,
+            root_depth: 1,
         }
     }
 
+    /// Settles one nested scope while keeping the edit's root scope and level pin held for the full borrow.
     pub fn commit_scope(&mut self) -> Option<CommitOutcome> {
+        if self.core.opened_scopes <= self.root_depth {
+            return None;
+        }
         let (outcome, released_pin) = self.core.commit_scope_keep_pin()?;
-        if self.keep_pin_after_root
-            && let Some(pin) = released_pin
-        {
-            self.direct_pin = Some(pin);
+        if let Some(pin) = released_pin {
+            self.pin = Some(pin);
         }
         Some(outcome)
     }
 
+    /// Consumes this edit, settling its active scope and releasing its level pin on return.
     pub fn commit(mut self) -> Option<CommitOutcome> {
-        self.commit_scope()
+        let (outcome, released_pin) = self.core.commit_scope_keep_pin()?;
+        drop(released_pin);
+        Some(outcome)
     }
 
+    /// Aborts one nested scope while keeping the edit's root scope and level pin held for the full borrow.
     pub fn abort_scope(&mut self) -> bool {
+        if self.core.opened_scopes <= self.root_depth {
+            return false;
+        }
         let (ok, released_pin) = self.core.abort_scope_keep_pin();
-        if self.keep_pin_after_root
-            && let Some(pin) = released_pin
-        {
-            self.direct_pin = Some(pin);
+        if let Some(pin) = released_pin {
+            self.pin = Some(pin);
         }
         ok
     }
 
+    /// Consumes this edit, aborting its active scope and releasing its level pin on return.
     pub fn abort(mut self) -> bool {
-        self.abort_scope()
+        let (ok, released_pin) = self.core.abort_scope_keep_pin();
+        drop(released_pin);
+        ok
     }
 
     pub fn spawn(
@@ -4168,11 +4179,12 @@ impl<'a> ServerEdit<'a> {
     }
 }
 
-/// Notices released together by one atomic two-level `ServerTransferEdit::commit`.
+/// Notices and departures moved out together by one atomic two-level `ServerTransferEdit::commit`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TransferCommitEffects {
     pub source_notices: Vec<Notice<ServerOccupant>>,
     pub dest_notices: Vec<Notice<ServerOccupant>>,
+    pub departures: Vec<DepartureEvent>,
 }
 
 /// Atomic two-level transfer edit holding pinned root scopes on both stores over one `ServerDirectory`.
@@ -4196,6 +4208,10 @@ impl<'a> ServerTransferEdit<'a> {
             dest.instance(),
             "transfer edit requires two distinct level instances"
         );
+        assert!(
+            !source.journal.is_open() && !dest.journal.is_open(),
+            "transfer edit requires both stores at rest"
+        );
         source.begin_scope_pinned(from_pin);
         dest.begin_scope_pinned(to_pin);
         Self {
@@ -4217,8 +4233,8 @@ impl<'a> ServerTransferEdit<'a> {
                 },
                 opened_scopes: 0,
             },
-            direct_pin: None,
-            keep_pin_after_root: false,
+            pin: None,
+            root_depth: 0,
         }
     }
 
@@ -4233,14 +4249,34 @@ impl<'a> ServerTransferEdit<'a> {
                 },
                 opened_scopes: 0,
             },
-            direct_pin: None,
-            keep_pin_after_root: false,
+            pin: None,
+            root_depth: 0,
         }
     }
 
     pub fn commit(mut self) -> TransferCommitEffects {
         self.opened = false;
-        let src_before = self.source.notices.released().len();
+        assert_eq!(
+            self.source.journal.depth(),
+            1,
+            "transfer source must be at root scope depth"
+        );
+        assert_eq!(
+            self.dest.journal.depth(),
+            1,
+            "transfer dest must be at root scope depth"
+        );
+        let src_frame = *self
+            .source
+            .journal
+            .current_frame()
+            .expect("transfer source root scope open");
+        let source_notices = self
+            .source
+            .notices
+            .take_staged_from(src_frame.notices_start);
+        let mut departures = self.source.departures.staged().to_vec();
+        self.source.departures.abort_to(src_frame.departures_mark);
         let mut src_auth = ServerMembership {
             directory: self.directory,
             level: self.source.lifetime.instance,
@@ -4250,9 +4286,15 @@ impl<'a> ServerTransferEdit<'a> {
             .commit_scope_with(&mut src_auth)
             .expect("transfer source root scope commits");
         drop(src_pin);
-        let source_notices = self.source.notices.released()[src_before..].to_vec();
 
-        let dst_before = self.dest.notices.released().len();
+        let dst_frame = *self
+            .dest
+            .journal
+            .current_frame()
+            .expect("transfer dest root scope open");
+        let dest_notices = self.dest.notices.take_staged_from(dst_frame.notices_start);
+        departures.extend_from_slice(self.dest.departures.staged());
+        self.dest.departures.abort_to(dst_frame.departures_mark);
         let mut dst_auth = ServerMembership {
             directory: self.directory,
             level: self.dest.lifetime.instance,
@@ -4262,11 +4304,11 @@ impl<'a> ServerTransferEdit<'a> {
             .commit_scope_with(&mut dst_auth)
             .expect("transfer dest root scope commits");
         drop(dst_pin);
-        let dest_notices = self.dest.notices.released()[dst_before..].to_vec();
 
         TransferCommitEffects {
             source_notices,
             dest_notices,
+            departures,
         }
     }
 }

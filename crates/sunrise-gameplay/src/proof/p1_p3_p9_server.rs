@@ -4,11 +4,12 @@ mod tests {
     use super::super::actors::{ActorRef, ActorResolveError, Actors, Located};
     use super::super::server_facts::ServerFacts;
     use super::super::transfer::{
-        CommitStep, CommittedTransfer, DRAGON_PART_COUNT, NodeKind, OpenScopes, PlanNode,
-        PlayerTransitAdmitter, PlayerTransitTicket, PublishQueue, RelativePose,
-        StagedTransitPackets, TransferBoundary, TransferCause, TransferCommitOperand,
-        TransferIntent, TransferOutcome, TransferOuterSteps, TransferPlan, TransferRefusal,
-        TransferVetoResult, TransitPacket, admit_and_commit, rebuild_tags_for_restore_from,
+        CommitStep, CommittedNode, CommittedTransfer, DRAGON_PART_COUNT, NodeKind, OpenScopes,
+        PlanNode, PlayerRecordHome, PlayerRecordHomes, PlayerRecordTransit, PlayerTransitTicket,
+        PublishQueue, RelativePose, StagedTransitPackets, TransferBoundary, TransferCause,
+        TransferCommitOperand, TransferIntent, TransferOutcome, TransferOuterSteps, TransferPlan,
+        TransferPublisher, TransferRefusal, TransferVetoResult, TransitPacket, admit_and_commit,
+        rebuild_tags_for_restore_from,
     };
     use crate::teleport_transition::{Pose, Transition};
     use mod_api::__private::entity_types as vt;
@@ -27,6 +28,7 @@ mod tests {
     use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason};
     use sunrise_sim::store::classes_generated::{LivingEntityC, kind_spec};
     use sunrise_sim::store::cold::ColdBase;
+    use sunrise_sim::store::departures::DepartureEvent;
     use sunrise_sim::store::entity_store::{EntityStore, FamilyBody, Notice, PlayerSyncedBody};
     use sunrise_sim::store::key::EntityKey;
     use sunrise_sim::store::level_lifetime::{
@@ -362,6 +364,20 @@ mod tests {
         Release(TransferRefusal),
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum PublishPhase {
+        TransitPackets,
+        Notices,
+        Departures,
+        PostTeleport,
+    }
+
+    type CloseProbe = (
+        PublishPhase,
+        Result<LevelLifetime, CloseRefused>,
+        Result<LevelLifetime, CloseRefused>,
+    );
+
     struct PublishedSummary {
         from: LevelLifetime,
         to: LevelLifetime,
@@ -378,9 +394,113 @@ mod tests {
         root_tags: JavaHashSet<JavaString>,
         source_notices: Vec<Notice<ServerOccupant>>,
         dest_notices: Vec<Notice<ServerOccupant>>,
+        departures: Vec<DepartureEvent>,
         transit_outbox: Vec<StagedTransitPackets>,
-        from_close_during_publish: Result<LevelLifetime, CloseRefused>,
-        to_close_during_publish: Result<LevelLifetime, CloseRefused>,
+        publish_phases: Vec<PublishPhase>,
+        close_probes: Vec<CloseProbe>,
+        pins_after_publish: (Option<u32>, Option<u32>),
+    }
+
+    struct TransferPublishSink<'a, 'q> {
+        lives: &'a mut LevelLives,
+        from: LevelLifetime,
+        to: LevelLifetime,
+        queue: &'a mut PublishQueue<'q>,
+        publish_raises: &'a mut Option<TransferIntent>,
+        phases: Vec<PublishPhase>,
+        close_probes: Vec<CloseProbe>,
+        transit_outbox: Vec<StagedTransitPackets>,
+        source_notices: Vec<Notice<ServerOccupant>>,
+        dest_notices: Vec<Notice<ServerOccupant>>,
+        departures: Vec<DepartureEvent>,
+        included: Vec<u16>,
+        dest_occupants: Vec<ServerOccupant>,
+        dest_ids: Vec<Option<EntityId>>,
+        dest_part_ids: Vec<Vec<EntityId>>,
+        uuids: Vec<u128>,
+        dest_poses: Vec<Pose>,
+        relative_poses: Vec<Option<RelativePose>>,
+        saved_health: Option<f32>,
+        root_tags: JavaHashSet<JavaString>,
+    }
+
+    impl TransferPublishSink<'_, '_> {
+        fn record_phase(&mut self, phase: PublishPhase) {
+            self.phases.push(phase);
+            let from_close = self.lives.close(self.from.instance);
+            let to_close = self.lives.close(self.to.instance);
+            self.close_probes.push((phase, from_close, to_close));
+        }
+    }
+
+    impl TransferPublisher for TransferPublishSink<'_, '_> {
+        fn deliver_transit_packets(&mut self, packets: &[StagedTransitPackets]) {
+            self.record_phase(PublishPhase::TransitPackets);
+            self.transit_outbox.extend_from_slice(packets);
+        }
+
+        fn deliver_notices(
+            &mut self,
+            source: &[Notice<ServerOccupant>],
+            dest: &[Notice<ServerOccupant>],
+        ) {
+            self.record_phase(PublishPhase::Notices);
+            self.source_notices.extend_from_slice(source);
+            self.dest_notices.extend_from_slice(dest);
+        }
+
+        fn deliver_departures(&mut self, departures: &[DepartureEvent]) {
+            self.record_phase(PublishPhase::Departures);
+            self.departures.extend_from_slice(departures);
+        }
+
+        fn post_teleport(&mut self, committed: &[CommittedNode]) {
+            self.record_phase(PublishPhase::PostTeleport);
+            self.included = committed.iter().map(|n| n.plan_index).collect();
+            self.dest_occupants = committed.iter().map(|n| n.dest_occupant).collect();
+            self.dest_ids = committed.iter().map(|n| n.dest_id).collect();
+            self.dest_part_ids = committed.iter().map(|n| n.dest_part_ids.clone()).collect();
+            self.uuids = committed.iter().map(|n| n.uuid).collect();
+            self.dest_poses = committed.iter().map(|n| n.dest_pose).collect();
+            self.relative_poses = committed.iter().map(|n| n.relative_pose).collect();
+            if let Some(root) = committed.first() {
+                self.saved_health = root.state.saved().get(&js("Health")).and_then(|tag| {
+                    if let Tag::Float(h) = tag {
+                        Some(f32::from_bits(*h))
+                    } else {
+                        None
+                    }
+                });
+                self.root_tags = root.state.tags().clone();
+            }
+            if let Some(next) = self.publish_raises.take() {
+                self.queue.raise(next);
+            }
+        }
+    }
+
+    fn assert_pins_held_through_all_publish_hooks(done: &PublishedSummary) {
+        let expected = [
+            PublishPhase::TransitPackets,
+            PublishPhase::Notices,
+            PublishPhase::Departures,
+            PublishPhase::PostTeleport,
+        ];
+        assert_eq!(done.publish_phases, expected);
+        assert_eq!(done.close_probes.len(), expected.len());
+        for (phase, from_close, to_close) in &done.close_probes {
+            assert_eq!(
+                *from_close,
+                Err(CloseRefused::Busy { pins: 1 }),
+                "source pin must stay held during {phase:?}"
+            );
+            assert_eq!(
+                *to_close,
+                Err(CloseRefused::Busy { pins: 1 }),
+                "dest pin must stay held during {phase:?}"
+            );
+        }
+        assert_eq!(done.pins_after_publish, (Some(0), Some(0)));
     }
 
     enum VetoAction {
@@ -402,13 +522,16 @@ mod tests {
 
     #[derive(Default)]
     struct TicketAdmitter {
+        homes: PlayerRecordHomes,
         refuse_player_transit: bool,
-        player_uuids: HashMap<PlayerBody, u128>,
-        player_conns: HashMap<PlayerBody, ConnIncarnation>,
         override_ticket: Option<PlayerTransitTicket>,
     }
 
-    impl PlayerTransitAdmitter for TicketAdmitter {
+    impl PlayerRecordTransit for TicketAdmitter {
+        fn record_home(&self, key: PlayerKey) -> Option<PlayerRecordHome> {
+            self.homes.record_home(key)
+        }
+
         fn admit_player_transit(
             &mut self,
             source_body: PlayerBody,
@@ -422,28 +545,16 @@ mod tests {
             if let Some(ticket) = self.override_ticket.take() {
                 return Some(ticket);
             }
-            let uuid = self.player_uuids.get(&source_body).copied()?;
-            let conn = self.player_conns.get(&source_body).copied()?;
-            let next_guard = source_body.guard.next().unwrap_or(source_body.guard);
-            let dest_body = PlayerBody {
-                key: source_body.key,
-                guard: next_guard,
-            };
-            Some(PlayerTransitTicket {
-                source_body,
-                dest_body,
-                uuid,
-                from: from.instance,
-                to: to.instance,
-                conn,
-                packets: vec![TransitPacket::RespawnDimension {
-                    from,
-                    to,
-                    dest_body,
-                    position: dest_pose.position,
-                    rotation: dest_pose.rotation,
-                }],
-            })
+            self.homes
+                .admit_player_transit(source_body, from, to, dest_pose)
+        }
+
+        fn settle_player_transit(&mut self, ticket: PlayerTransitTicket) {
+            self.homes.settle_player_transit(ticket);
+        }
+
+        fn take_staged_transit_outbox(&mut self) -> Vec<StagedTransitPackets> {
+            self.homes.take_staged_transit_outbox()
         }
     }
 
@@ -528,6 +639,20 @@ mod tests {
                 .iter()
                 .find(|s| s.instance() == instance)
                 .expect("level store")
+        }
+
+        fn store_mut(&mut self, instance: LevelInstance) -> &mut Store {
+            self.stores
+                .iter_mut()
+                .find(|s| s.instance() == instance)
+                .expect("level store")
+        }
+
+        fn drain_store_queues(&mut self) {
+            for store in &mut self.stores {
+                drop(store.notices_mut().drain_released());
+                drop(store.departures_mut().drain_released());
+            }
         }
 
         fn spawn_in(
@@ -629,8 +754,12 @@ mod tests {
             edit.register_player_body(player_body, state)
                 .expect("register player body");
             edit.commit().expect("root commit");
-            self.transit.player_uuids.insert(player_body, uuid);
-            self.transit.player_conns.insert(player_body, conn);
+            self.transit.homes.register(PlayerRecordHome {
+                level: lt.instance,
+                body: player_body,
+                uuid,
+                conn,
+            });
             ServerOccupant::Player(player_body)
         }
 
@@ -794,6 +923,9 @@ mod tests {
                     )
                     .expect("replacement player mounts");
                     edit.commit().expect("veto player replace commits");
+                    self.transit
+                        .homes
+                        .replace_body(replacement.key, from_lt.instance, replacement);
                 }
                 VetoAction::SpawnDestCompetingUuid(uuid) => {
                     let dest_id = self.next_id;
@@ -847,38 +979,39 @@ mod tests {
             self.events.push(Event::Publish);
             let from = committed.from();
             let to = committed.to();
-            let from_close_during_publish = self.lives.close(from.instance);
-            let to_close_during_publish = self.lives.close(to.instance);
-            let published = committed.publish();
-            let included = published.nodes.iter().map(|n| n.plan_index).collect();
-            let dest_occupants = published.nodes.iter().map(|n| n.dest_occupant).collect();
-            let dest_ids = published.nodes.iter().map(|n| n.dest_id).collect();
-            let dest_part_ids = published
-                .nodes
-                .iter()
-                .map(|n| n.dest_part_ids.clone())
-                .collect();
-            let uuids = published.nodes.iter().map(|n| n.uuid).collect();
-            let dest_poses = published.nodes.iter().map(|n| n.dest_pose).collect();
-            let relative_poses = published.nodes.iter().map(|n| n.relative_pose).collect();
-            let saved_health = published.nodes[0]
-                .state
-                .saved()
-                .get(&js("Health"))
-                .and_then(|tag| {
-                    if let Tag::Float(h) = tag {
-                        Some(f32::from_bits(*h))
-                    } else {
-                        None
-                    }
-                });
-            let root_tags = published.nodes[0].state.tags().clone();
-            self.completed.push(PublishedSummary {
+            let commit_order = committed.commit_order().to_vec();
+            let excluded = committed.excluded().to_vec();
+            let mut sink = TransferPublishSink {
+                lives: &mut self.lives,
                 from,
                 to,
+                queue,
+                publish_raises: &mut self.publish_raises,
+                phases: Vec::new(),
+                close_probes: Vec::new(),
+                transit_outbox: Vec::new(),
+                source_notices: Vec::new(),
+                dest_notices: Vec::new(),
+                departures: Vec::new(),
+                included: Vec::new(),
+                dest_occupants: Vec::new(),
+                dest_ids: Vec::new(),
+                dest_part_ids: Vec::new(),
+                uuids: Vec::new(),
+                dest_poses: Vec::new(),
+                relative_poses: Vec::new(),
+                saved_health: None,
+                root_tags: JavaHashSet::default(),
+            };
+            committed.publish(&mut sink);
+            let TransferPublishSink {
+                phases,
+                close_probes,
+                transit_outbox,
+                source_notices,
+                dest_notices,
+                departures,
                 included,
-                commit_order: published.commit_order,
-                excluded: published.excluded,
                 dest_occupants,
                 dest_ids,
                 dest_part_ids,
@@ -887,15 +1020,31 @@ mod tests {
                 relative_poses,
                 saved_health,
                 root_tags,
-                source_notices: published.source_notices,
-                dest_notices: published.dest_notices,
-                transit_outbox: published.transit_outbox,
-                from_close_during_publish,
-                to_close_during_publish,
+                ..
+            } = sink;
+            let pins_after_publish = (self.lives.pins(from.instance), self.lives.pins(to.instance));
+            self.completed.push(PublishedSummary {
+                from,
+                to,
+                included,
+                commit_order,
+                excluded,
+                dest_occupants,
+                dest_ids,
+                dest_part_ids,
+                uuids,
+                dest_poses,
+                relative_poses,
+                saved_health,
+                root_tags,
+                source_notices,
+                dest_notices,
+                departures,
+                transit_outbox,
+                publish_phases: phases,
+                close_probes,
+                pins_after_publish,
             });
-            if let Some(next) = self.publish_raises.take() {
-                queue.raise(next);
-            }
         }
 
         fn release(&mut self, _plan: TransferPlan, why: TransferRefusal) {
@@ -1407,6 +1556,7 @@ mod tests {
             default_pose(),
             JavaHashSet::default(),
         );
+        steps.drain_store_queues();
         steps.close_probe = Some(nether.instance);
         assert_eq!(
             steps.run(actor(1)),
@@ -1416,16 +1566,32 @@ mod tests {
             steps.close_result,
             Some(Err(CloseRefused::Busy { pins: 1 }))
         );
-        assert_eq!(
-            steps.completed[0].from_close_during_publish,
-            Err(CloseRefused::Busy { pins: 1 })
+        assert_pins_held_through_all_publish_hooks(&steps.completed[0]);
+        assert!(
+            steps
+                .store_mut(ow.instance)
+                .notices_mut()
+                .drain_released()
+                .next()
+                .is_none()
         );
-        assert_eq!(
-            steps.completed[0].to_close_during_publish,
-            Err(CloseRefused::Busy { pins: 1 })
+        assert!(
+            steps
+                .store_mut(nether.instance)
+                .notices_mut()
+                .drain_released()
+                .next()
+                .is_none()
         );
-        assert_eq!(steps.lives.pins(nether.instance), Some(0));
-        assert_eq!(steps.lives.pins(ow.instance), Some(0));
+        assert!(
+            steps
+                .store_mut(ow.instance)
+                .departures_mut()
+                .drain_released()
+                .next()
+                .is_none()
+        );
+        assert_eq!(steps.lives.close(ow.instance), Ok(ow));
         assert_eq!(steps.lives.close(nether.instance), Ok(nether));
     }
 
@@ -1611,6 +1777,16 @@ mod tests {
             steps.store(ow.instance).riding().passengers_of(zombie),
             [chicken]
         );
+        assert_eq!(
+            steps.transit.homes.home(old_pb.key),
+            Some(PlayerRecordHome {
+                level: ow.instance,
+                body: old_pb,
+                uuid: uuid_of(4),
+                conn: player_conn,
+            })
+        );
+        steps.drain_store_queues();
 
         assert_eq!(
             steps.run(actor(1)),
@@ -1626,14 +1802,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [1, 3, 2, 0]
         );
-        assert_eq!(
-            done.from_close_during_publish,
-            Err(CloseRefused::Busy { pins: 1 })
-        );
-        assert_eq!(
-            done.to_close_during_publish,
-            Err(CloseRefused::Busy { pins: 1 })
-        );
+        assert_pins_held_through_all_publish_hooks(done);
         assert_eq!(steps.lives.pins(ow.instance), Some(0));
         assert_eq!(steps.lives.pins(nether.instance), Some(0));
 
@@ -1654,18 +1823,44 @@ mod tests {
             done.dest_occupants[2],
             done.dest_occupants[3],
         ];
+        let dest_pb = dest_player.player().expect("dest player body");
+        assert_eq!(dest_pb.key, old_pb.key);
+        assert_eq!(dest_pb.guard, old_pb.guard.next().unwrap());
+        assert_eq!(
+            steps.transit.homes.home(old_pb.key),
+            Some(PlayerRecordHome {
+                level: nether.instance,
+                body: dest_pb,
+                uuid: uuid_of(4),
+                conn: player_conn,
+            })
+        );
+        assert!(steps.transit.homes.staged_outbox().is_empty());
         assert_eq!(done.transit_outbox.len(), 1);
         assert_eq!(done.transit_outbox[0].conn, player_conn);
         assert_eq!(done.transit_outbox[0].source_body, old_pb);
-        assert_eq!(
-            ServerOccupant::Player(done.transit_outbox[0].dest_body),
-            dest_player
-        );
+        assert_eq!(done.transit_outbox[0].dest_body, dest_pb);
         assert!(matches!(
             done.transit_outbox[0].packets.as_slice(),
             [TransitPacket::RespawnDimension { from, to, dest_body, .. }]
-                if *from == ow && *to == nether && ServerOccupant::Player(*dest_body) == dest_player
+                if *from == ow && *to == nether && *dest_body == dest_pb
         ));
+        let departed_ids: Vec<EntityId> = done
+            .departures
+            .iter()
+            .map(|dep| match *dep {
+                DepartureEvent::Transferred(rec) => rec.id,
+                DepartureEvent::Removed(rec) => panic!("unexpected removal {rec:?}"),
+            })
+            .collect();
+        assert_eq!(
+            departed_ids,
+            [
+                EntityId::new(3).unwrap(),
+                EntityId::new(2).unwrap(),
+                EntityId::new(1).unwrap()
+            ]
+        );
         let dest_joined: Vec<ServerOccupant> = done
             .dest_notices
             .iter()
@@ -1754,6 +1949,40 @@ mod tests {
             ),
             ["p", "a"]
         );
+        assert!(
+            steps
+                .store_mut(ow.instance)
+                .notices_mut()
+                .drain_released()
+                .next()
+                .is_none()
+        );
+        assert!(
+            steps
+                .store_mut(nether.instance)
+                .notices_mut()
+                .drain_released()
+                .next()
+                .is_none()
+        );
+        assert!(
+            steps
+                .store_mut(ow.instance)
+                .departures_mut()
+                .drain_released()
+                .next()
+                .is_none()
+        );
+        assert!(
+            steps
+                .store_mut(nether.instance)
+                .departures_mut()
+                .drain_released()
+                .next()
+                .is_none()
+        );
+        assert_eq!(steps.lives.close(ow.instance), Ok(ow));
+        assert_eq!(steps.lives.close(nether.instance), Ok(nether));
     }
 
     #[test]
@@ -1897,36 +2126,381 @@ mod tests {
         );
         assert!(revoked.store(ow.instance).player_body(pb).is_some());
         assert!(revoked.store(revoked.nether.instance).is_empty());
+        assert_eq!(
+            revoked
+                .transit
+                .homes
+                .home(pb.key)
+                .map(|h| (h.level, h.body)),
+            Some((ow.instance, pb))
+        );
+        assert!(revoked.transit.homes.staged_outbox().is_empty());
         assert_eq!(revoked.lives.pins(ow.instance), Some(0));
 
-        let mut mismatched = Steps::new();
-        let ow = mismatched.overworld;
+        let mut mismatched_level = Steps::new();
+        let ow = mismatched_level.overworld;
         let pb = body(0, 1);
         let wrong_dest = body(0, 2);
-        mismatched.spawn_player_in(ow, pb, uuid_of(2), default_pose(), JavaHashSet::default());
-        mismatched.transit.override_ticket = Some(PlayerTransitTicket {
+        let conn_a = ConnIncarnation::from_u64(55).unwrap();
+        mismatched_level.spawn_player_with_conn_in(
+            ow,
+            pb,
+            uuid_of(2),
+            conn_a,
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        mismatched_level.transit.override_ticket = Some(PlayerTransitTicket {
             source_body: pb,
             dest_body: wrong_dest,
             uuid: uuid_of(2),
             from: ow.instance,
             to: ow.instance,
-            conn: ConnIncarnation::from_u64(55).unwrap(),
+            conn: conn_a,
             packets: Vec::new(),
         });
         assert_eq!(
-            mismatched.run(ActorRef::Player(pb)),
+            mismatched_level.run(ActorRef::Player(pb)),
             [TransferOutcome::Refused {
                 root: ActorRef::Player(pb),
                 why: TransferRefusal::TransitRefused,
             }]
         );
-        assert!(mismatched.store(ow.instance).player_body(pb).is_some());
         assert!(
-            mismatched
-                .store(mismatched.nether.instance)
+            mismatched_level
+                .store(ow.instance)
+                .player_body(pb)
+                .is_some()
+        );
+        assert!(
+            mismatched_level
+                .store(mismatched_level.nether.instance)
                 .player_body(wrong_dest)
                 .is_none()
         );
+        assert_eq!(
+            mismatched_level
+                .transit
+                .homes
+                .home(pb.key)
+                .map(|h| (h.level, h.body)),
+            Some((ow.instance, pb))
+        );
+
+        let mut mismatched_key = Steps::new();
+        let ow = mismatched_key.overworld;
+        let nether = mismatched_key.nether;
+        let pb = body(0, 1);
+        let other_key_dest = body(1, 2);
+        assert_ne!(other_key_dest.key, pb.key);
+        let conn_b = ConnIncarnation::from_u64(88).unwrap();
+        mismatched_key.spawn_player_with_conn_in(
+            ow,
+            pb,
+            uuid_of(3),
+            conn_b,
+            default_pose(),
+            JavaHashSet::default(),
+        );
+        mismatched_key.transit.override_ticket = Some(PlayerTransitTicket {
+            source_body: pb,
+            dest_body: other_key_dest,
+            uuid: uuid_of(3),
+            from: ow.instance,
+            to: nether.instance,
+            conn: conn_b,
+            packets: Vec::new(),
+        });
+        assert_eq!(
+            mismatched_key.run(ActorRef::Player(pb)),
+            [TransferOutcome::Refused {
+                root: ActorRef::Player(pb),
+                why: TransferRefusal::TransitRefused,
+            }]
+        );
+        assert!(mismatched_key.store(ow.instance).player_body(pb).is_some());
+        assert!(
+            mismatched_key
+                .store(nether.instance)
+                .player_body(other_key_dest)
+                .is_none()
+        );
+        assert_eq!(
+            mismatched_key
+                .transit
+                .homes
+                .home(pb.key)
+                .map(|h| (h.level, h.body)),
+            Some((ow.instance, pb))
+        );
+        assert_eq!(mismatched_key.transit.homes.home(other_key_dest.key), None);
+        assert!(mismatched_key.transit.homes.staged_outbox().is_empty());
+        assert_eq!(mismatched_key.lives.pins(ow.instance), Some(0));
+        assert_eq!(mismatched_key.lives.pins(nether.instance), Some(0));
+
+        let mut wrong_home = Steps::new();
+        let ow = wrong_home.overworld;
+        let nether = wrong_home.nether;
+        let pb = body(0, 1);
+        wrong_home.spawn_player_in(ow, pb, uuid_of(4), default_pose(), JavaHashSet::default());
+        wrong_home
+            .transit
+            .homes
+            .replace_body(pb.key, nether.instance, pb);
+        assert_eq!(
+            wrong_home.run(ActorRef::Player(pb)),
+            [TransferOutcome::Refused {
+                root: ActorRef::Player(pb),
+                why: TransferRefusal::TransitRefused,
+            }]
+        );
+        assert!(wrong_home.store(ow.instance).player_body(pb).is_some());
+        assert!(wrong_home.store(nether.instance).is_empty());
+        assert_eq!(
+            wrong_home
+                .transit
+                .homes
+                .home(pb.key)
+                .map(|h| (h.level, h.body)),
+            Some((nether.instance, pb))
+        );
+    }
+
+    #[test]
+    fn a_transfer_preserves_preexisting_store_notices_and_settles_concrete_player_record_homes_directly()
+     {
+        let mut lives = LevelLives::default();
+        let ow = lives.open(LevelKey::OVERWORLD);
+        let nether = lives.open(LevelKey::NETHER);
+        let mut dir = ServerDirectory::default();
+        let mut src = Store::new(ow);
+        let mut dst = Store::new(nether);
+        let mut homes = PlayerRecordHomes::default();
+        let mut next_id = 900u32;
+
+        let boat_base = EntityBase::new(
+            EntityId::new(10).unwrap(),
+            vt::OAK_BOAT,
+            sunrise_sim::store::base::u128_to_uuid(uuid_of(10)),
+            default_pose().position,
+            DEFAULT_MAX_AIR,
+        );
+        let boat_bounds = Aabb::new(
+            default_pose().position,
+            default_pose().position.add_vector(Vec3::new(1.0, 1.0, 1.0)),
+        );
+        let boat_occ = {
+            let pin = lives.pin(ow).unwrap();
+            let mut edit = src.edit_server(&mut dir, pin);
+            let key = edit
+                .spawn(boat_base, ColdBase::new(), boat_bounds, false)
+                .expect("boat spawn");
+            edit.commit().expect("commit");
+            ServerOccupant::Entity(key)
+        };
+        let bystander_base = EntityBase::new(
+            EntityId::new(20).unwrap(),
+            vt::ZOMBIE,
+            sunrise_sim::store::base::u128_to_uuid(uuid_of(20)),
+            default_pose().position,
+            DEFAULT_MAX_AIR,
+        );
+        {
+            let pin = lives.pin(nether).unwrap();
+            let mut edit = dst.edit_server(&mut dir, pin);
+            edit.spawn(bystander_base, ColdBase::new(), boat_bounds, false)
+                .expect("bystander spawn");
+            edit.commit().expect("commit");
+        }
+        let old_pb = body(7, 1);
+        let conn = ConnIncarnation::from_u64(303).unwrap();
+        {
+            let pin = lives.pin(ow).unwrap();
+            let mut edit = src.edit_server(&mut dir, pin);
+            edit.register_player_body(
+                old_pb,
+                PlayerSyncedBody::with_health(20.0).with_pose(
+                    default_pose().position,
+                    default_pose().rotation[0],
+                    default_pose().rotation[1],
+                ),
+            )
+            .expect("register player");
+            edit.start_riding(
+                ServerOccupant::Player(old_pb),
+                boat_occ,
+                false,
+                &rules(Side::Server),
+            )
+            .expect("seat player");
+            edit.commit().expect("commit");
+        }
+        homes.register(PlayerRecordHome {
+            level: ow.instance,
+            body: old_pb,
+            uuid: uuid_of(40),
+            conn,
+        });
+
+        let src_pre_notices = src.notices().released().to_vec();
+        let dst_pre_notices = dst.notices().released().to_vec();
+        assert_eq!(src_pre_notices.len(), 2);
+        assert_eq!(dst_pre_notices.len(), 1);
+
+        let plan = TransferPlan::stage_tree(
+            lives.pin(ow).unwrap(),
+            lives.pin(nether).unwrap(),
+            &src,
+            actor(10),
+            boat_occ,
+            at(),
+        )
+        .expect("stage tree");
+        let committed = {
+            let mut operand = TransferCommitOperand::new(
+                &mut src,
+                &mut dst,
+                &mut dir,
+                &lives,
+                &mut homes,
+                &mut next_id,
+            );
+            admit_and_commit(&mut operand, plan)
+                .unwrap_or_else(|(_, why)| panic!("admit and commit refused: {why:?}"))
+        };
+
+        struct DirectSink<'a> {
+            lives: &'a mut LevelLives,
+            from: LevelInstance,
+            to: LevelInstance,
+            phases: Vec<PublishPhase>,
+            close_probes: Vec<CloseProbe>,
+            packets: Vec<StagedTransitPackets>,
+            source_notices: Vec<Notice<ServerOccupant>>,
+            dest_notices: Vec<Notice<ServerOccupant>>,
+            departures: Vec<DepartureEvent>,
+            dest_occupants: Vec<ServerOccupant>,
+        }
+
+        impl DirectSink<'_> {
+            fn probe(&mut self, phase: PublishPhase) {
+                self.phases.push(phase);
+                let f = self.lives.close(self.from);
+                let t = self.lives.close(self.to);
+                self.close_probes.push((phase, f, t));
+            }
+        }
+
+        impl TransferPublisher for DirectSink<'_> {
+            fn deliver_transit_packets(&mut self, packets: &[StagedTransitPackets]) {
+                self.probe(PublishPhase::TransitPackets);
+                self.packets.extend_from_slice(packets);
+            }
+
+            fn deliver_notices(
+                &mut self,
+                source: &[Notice<ServerOccupant>],
+                dest: &[Notice<ServerOccupant>],
+            ) {
+                self.probe(PublishPhase::Notices);
+                self.source_notices.extend_from_slice(source);
+                self.dest_notices.extend_from_slice(dest);
+            }
+
+            fn deliver_departures(&mut self, departures: &[DepartureEvent]) {
+                self.probe(PublishPhase::Departures);
+                self.departures.extend_from_slice(departures);
+            }
+
+            fn post_teleport(&mut self, committed: &[CommittedNode]) {
+                self.probe(PublishPhase::PostTeleport);
+                self.dest_occupants = committed.iter().map(|n| n.dest_occupant).collect();
+            }
+        }
+
+        let mut sink = DirectSink {
+            lives: &mut lives,
+            from: ow.instance,
+            to: nether.instance,
+            phases: Vec::new(),
+            close_probes: Vec::new(),
+            packets: Vec::new(),
+            source_notices: Vec::new(),
+            dest_notices: Vec::new(),
+            departures: Vec::new(),
+            dest_occupants: Vec::new(),
+        };
+        committed.publish(&mut sink);
+        let DirectSink {
+            phases,
+            close_probes,
+            packets,
+            source_notices,
+            dest_notices,
+            departures,
+            dest_occupants,
+            ..
+        } = sink;
+
+        assert_eq!(
+            phases,
+            [
+                PublishPhase::TransitPackets,
+                PublishPhase::Notices,
+                PublishPhase::Departures,
+                PublishPhase::PostTeleport,
+            ]
+        );
+        for (_, from_close, to_close) in &close_probes {
+            assert_eq!(*from_close, Err(CloseRefused::Busy { pins: 1 }));
+            assert_eq!(*to_close, Err(CloseRefused::Busy { pins: 1 }));
+        }
+        assert_eq!(lives.close(ow.instance), Ok(ow));
+        assert_eq!(lives.close(nether.instance), Ok(nether));
+
+        let dest_pb = dest_occupants[1].player().expect("dest player");
+        assert_eq!(dest_pb.key, old_pb.key);
+        assert_eq!(dest_pb.guard, old_pb.guard.next().unwrap());
+        assert_eq!(
+            homes.home(old_pb.key),
+            Some(PlayerRecordHome {
+                level: nether.instance,
+                body: dest_pb,
+                uuid: uuid_of(40),
+                conn,
+            })
+        );
+        assert!(homes.staged_outbox().is_empty());
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].conn, conn);
+        assert_eq!(packets[0].dest_body, dest_pb);
+        assert_eq!(departures.len(), 1);
+        assert!(matches!(
+            departures[0],
+            DepartureEvent::Transferred(rec) if rec.id == EntityId::new(10).unwrap()
+        ));
+        assert!(source_notices.iter().any(|n| matches!(
+            n,
+            Notice::Left {
+                reason: RemovalReason::ChangedDimension,
+                ..
+            }
+        )));
+        assert!(
+            dest_notices
+                .iter()
+                .any(|n| matches!(n, Notice::Joined { .. }))
+        );
+        assert_eq!(
+            src.notices_mut().drain_released().collect::<Vec<_>>(),
+            src_pre_notices
+        );
+        assert_eq!(
+            dst.notices_mut().drain_released().collect::<Vec<_>>(),
+            dst_pre_notices
+        );
+        assert!(src.departures_mut().drain_released().next().is_none());
+        assert!(dst.departures_mut().drain_released().next().is_none());
     }
 
     #[test]
@@ -1945,6 +2519,7 @@ mod tests {
             grown_a_and_p(),
         );
         assert_eq!((steps.directory.len(), steps.directory.part_len()), (1, 8));
+        steps.drain_store_queues();
 
         assert_eq!(
             steps.run(actor(100)),
@@ -1953,14 +2528,12 @@ mod tests {
         let done = &steps.completed[0];
         assert_eq!(done.included, [0]);
         assert!(done.excluded.is_empty());
-        assert_eq!(
-            done.from_close_during_publish,
-            Err(CloseRefused::Busy { pins: 1 })
-        );
-        assert_eq!(
-            done.to_close_during_publish,
-            Err(CloseRefused::Busy { pins: 1 })
-        );
+        assert_pins_held_through_all_publish_hooks(done);
+        assert_eq!(done.departures.len(), 1);
+        assert!(matches!(
+            done.departures[0],
+            DepartureEvent::Transferred(rec) if rec.id == EntityId::new(100).unwrap()
+        ));
         assert_eq!(steps.lives.pins(ow.instance), Some(0));
         assert_eq!(steps.lives.pins(nether.instance), Some(0));
 
@@ -2007,6 +2580,38 @@ mod tests {
         assert_eq!(
             order(steps.store(nether.instance).cold(dest_key).unwrap().tags()),
             ["p", "a"]
+        );
+        assert!(
+            steps
+                .store_mut(ow.instance)
+                .notices_mut()
+                .drain_released()
+                .next()
+                .is_none()
+        );
+        assert!(
+            steps
+                .store_mut(nether.instance)
+                .notices_mut()
+                .drain_released()
+                .next()
+                .is_none()
+        );
+        assert!(
+            steps
+                .store_mut(ow.instance)
+                .departures_mut()
+                .drain_released()
+                .next()
+                .is_none()
+        );
+        assert!(
+            steps
+                .store_mut(nether.instance)
+                .departures_mut()
+                .drain_released()
+                .next()
+                .is_none()
         );
     }
 
