@@ -99,6 +99,27 @@ fn next_revision() -> u64 {
 /// The membership changes one map keeps for the consumers that read them
 /// every tick (`TickChunkMembership.synchronize`); older ones are dropped.
 const MAX_RECENT_DELTAS: usize = 256;
+/// The content/membership changes kept for per-tick incremental chunk scanners
+/// (such as `PortalSections::level_may_hold`). Sized at 8192 (~128 KiB): 60-bot
+/// ticks touch ~1–2k distinct columns across block ticks, relighting, and chunk
+/// streaming, so 8192 with consecutive-key coalescing avoids ring overflow.
+const MAX_RECENT_CONTENT_CHANGES: usize = 8192;
+
+/// Process-unique token for a [`ChunkMap`]'s content/membership revision.
+/// Comparing tokens detects both map swaps and per-map mutations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ContentRevision {
+    map_id: u64,
+    rev: u64,
+}
+
+impl ContentRevision {
+    /// Process-unique identity of the [`ChunkMap`] this token belongs to.
+    #[inline]
+    pub fn map_id(self) -> u64 {
+        self.map_id
+    }
+}
 
 /// One membership change of one `ChunkMap`, stamped with the revision it
 /// brought the map to.
@@ -136,6 +157,15 @@ pub struct ChunkMap {
     /// the other maps (a server thread's, another dimension's), which say
     /// nothing about this one's keys.
     recent_deltas: VecDeque<(u64, ChunkMembershipDelta)>,
+    /// Process-unique identity for this map, so a swapped map invalidates
+    /// [`ContentRevision`] tokens without hitting a global atomic on every `get_mut`.
+    map_id: u64,
+    /// Monotonic per-map revision bumped on any visible column addition,
+    /// removal, replacement, or mutable borrow (`get_mut`/`values_mut`).
+    content_revision: u64,
+    content_min_valid_revision: u64,
+    /// Recent content/membership changes per visible column.
+    recent_content_changes: VecDeque<(u64, Key)>,
     /// The resident chunks generation has not placed its animals in yet.
     fresh: FxHashSet<Key>,
     attachment_observer: Option<Arc<dyn AttachmentObserver>>,
@@ -175,6 +205,10 @@ impl Default for ChunkMap {
             revision,
             min_valid_revision: revision,
             recent_deltas: VecDeque::new(),
+            map_id: revision,
+            content_revision: 1,
+            content_min_valid_revision: 1,
+            recent_content_changes: VecDeque::new(),
             fresh: FxHashSet::default(),
             attachment_observer: None,
             group_residency: None,
@@ -421,6 +455,12 @@ impl ChunkMap {
     /// Light is owned by the level, not by the block cache's current view.
     pub fn resident_get_mut(&mut self, key: &Key) -> Option<&mut Arc<Chunk>> {
         if let Some(chunk) = self.columns.get_mut(key) {
+            Self::push_content_change(
+                &mut self.content_revision,
+                &mut self.content_min_valid_revision,
+                &mut self.recent_content_changes,
+                *key,
+            );
             return Some(chunk);
         }
         if self.hidden.is_empty() {
@@ -432,6 +472,73 @@ impl ChunkMap {
 
     pub fn membership_revision(&self) -> u64 {
         self.revision
+    }
+    /// Monotonic revision bumped whenever a visible column is added,
+    /// removed, replaced, or mutably borrowed.
+    pub fn content_revision(&self) -> ContentRevision {
+        ContentRevision {
+            map_id: self.map_id,
+            rev: self.content_revision,
+        }
+    }
+    fn push_content_change(
+        content_revision: &mut u64,
+        content_min_valid_revision: &mut u64,
+        recent_content_changes: &mut VecDeque<(u64, Key)>,
+        key: Key,
+    ) {
+        *content_revision += 1;
+        // Consecutive writes to the same column (lighting, fluid spreads, tree
+        // placement) coalesce into one ring slot, keeping the window from
+        // overflowing during heavy ticks.
+        if let Some(back) = recent_content_changes.back_mut()
+            && back.1 == key
+        {
+            back.0 = *content_revision;
+            return;
+        }
+        if recent_content_changes.len() >= MAX_RECENT_CONTENT_CHANGES
+            && let Some((evicted, _)) = recent_content_changes.pop_front()
+        {
+            *content_min_valid_revision = evicted;
+        }
+        recent_content_changes.push_back((*content_revision, key));
+    }
+    fn record_content_change(&mut self, key: Key) {
+        Self::push_content_change(
+            &mut self.content_revision,
+            &mut self.content_min_valid_revision,
+            &mut self.recent_content_changes,
+            key,
+        );
+    }
+    fn reset_content_changes(&mut self) {
+        self.content_revision += 1;
+        self.recent_content_changes.clear();
+        self.content_min_valid_revision = self.content_revision;
+    }
+    /// Visible column keys added, removed, replaced, or mutably borrowed since
+    /// `last_revision`, or `None` when a full rescan is required (first call,
+    /// map swap, clear/`values_mut`, or ring overflow).
+    pub fn content_changes_since(
+        &self,
+        last_revision: ContentRevision,
+    ) -> Option<impl Iterator<Item = Key> + '_> {
+        if last_revision.map_id != self.map_id
+            || last_revision.rev < self.content_min_valid_revision
+            || last_revision.rev > self.content_revision
+        {
+            return None;
+        }
+        let range = if last_revision.rev == self.content_revision {
+            0..0
+        } else {
+            let pos = self
+                .recent_content_changes
+                .partition_point(|(rev, _)| *rev <= last_revision.rev);
+            pos..self.recent_content_changes.len()
+        };
+        Some(self.recent_content_changes.range(range).map(|&(_, k)| k))
     }
     fn record_delta(&mut self, delta: ChunkMembershipDelta) {
         if self.recent_deltas.len() >= MAX_RECENT_DELTAS
@@ -521,6 +628,8 @@ impl ChunkMap {
         }
         if previous.is_none() {
             self.add_visible(key);
+        } else {
+            self.record_content_change(key);
         }
         self.recheck_send_ready(key);
         previous
@@ -541,6 +650,7 @@ impl ChunkMap {
         }
         self.revision = next_revision();
         self.record_delta(ChunkMembershipDelta::Added(key));
+        self.record_content_change(key);
     }
     fn remove_visible(&mut self, key: Key) {
         self.ordered.remove(&key);
@@ -560,6 +670,7 @@ impl ChunkMap {
         }
         self.revision = next_revision();
         self.record_delta(ChunkMembershipDelta::Removed(key));
+        self.record_content_change(key);
     }
     pub fn remove(&mut self, key: &Key) -> Option<Arc<Chunk>> {
         self.fresh.remove(key);
@@ -611,6 +722,7 @@ impl ChunkMap {
             self.recent_deltas
                 .push_back((self.revision, ChunkMembershipDelta::Reset));
             self.min_valid_revision = self.revision;
+            self.reset_content_changes();
         }
     }
     /// Resident columns in lexical (x, z) order, independently of hash iteration.
@@ -697,9 +809,17 @@ impl ChunkMap {
         self.fresh.remove(key);
     }
     pub fn get_mut(&mut self, key: &Key) -> Option<&mut Arc<Chunk>> {
-        self.columns.get_mut(key)
+        let chunk = self.columns.get_mut(key)?;
+        Self::push_content_change(
+            &mut self.content_revision,
+            &mut self.content_min_valid_revision,
+            &mut self.recent_content_changes,
+            *key,
+        );
+        Some(chunk)
     }
     pub fn values_mut(&mut self) -> ValuesMut<'_, Key, Arc<Chunk>> {
+        self.reset_content_changes();
         self.columns.values_mut()
     }
 }
@@ -1267,5 +1387,77 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn content_changes_since_ring_eviction_reset_hidden_and_foreign() {
+        let mut map = ChunkMap::default();
+        let mut other = ChunkMap::default();
+        other.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+
+        // Foreign map token returns None.
+        assert!(
+            map.content_changes_since(other.content_revision())
+                .is_none()
+        );
+
+        // Hidden then shown column is reported on both transitions.
+        let _ = map.set_client_chunk_range(ClientChunkRange::new((0, 0), 2));
+        map.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        let rev_visible = map.content_revision();
+        let (hidden, shown) = map.set_client_chunk_range(ClientChunkRange::new((20, 0), 2));
+        assert_eq!(hidden, vec![(0, 0)]);
+        assert!(shown.is_empty());
+        let after_hide: Vec<_> = map
+            .content_changes_since(rev_visible)
+            .expect("hide must replay")
+            .collect();
+        assert_eq!(after_hide, vec![(0, 0)]);
+
+        let rev_hidden = map.content_revision();
+        let (hidden, shown) = map.set_client_chunk_range(ClientChunkRange::new((0, 0), 2));
+        assert!(hidden.is_empty());
+        assert_eq!(shown, vec![(0, 0)]);
+        let after_show: Vec<_> = map
+            .content_changes_since(rev_hidden)
+            .expect("show must replay")
+            .collect();
+        assert_eq!(after_show, vec![(0, 0)]);
+
+        // values_mut and clear both force None for earlier cursors.
+        let rev_before_values_mut = map.content_revision();
+        let _ = map.values_mut();
+        assert!(map.content_changes_since(rev_before_values_mut).is_none());
+
+        let rev_before_clear = map.content_revision();
+        map.clear();
+        assert!(map.content_changes_since(rev_before_clear).is_none());
+
+        // Ring overflow returns None for a dropped cursor, while a cursor equal
+        // to the minimum valid revision still replays cleanly.
+        let _ = map.set_client_chunk_range(ClientChunkRange::new((0, 0), 2));
+        map.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        map.insert((1, 0), Arc::new(Chunk::empty(1, 0)));
+        let stale_rev = map.content_revision();
+        // Alternating two distinct keys fills every ring slot without coalescing.
+        let mut min_valid_rev = stale_rev;
+        for i in 0..(MAX_RECENT_CONTENT_CHANGES + 1) {
+            let key = if i % 2 == 0 { (0, 0) } else { (1, 0) };
+            let _ = map.get_mut(&key);
+            if i == 0 {
+                // After the very first change, this revision is evicted by the
+                // (MAX_RECENT_CONTENT_CHANGES + 1)-th change and becomes min_valid_revision.
+                min_valid_rev = map.content_revision();
+            }
+        }
+        assert!(
+            map.content_changes_since(stale_rev).is_none(),
+            "overflowed cursor must return None"
+        );
+        let replayed: Vec<_> = map
+            .content_changes_since(min_valid_rev)
+            .expect("cursor at content_min_valid_revision must still replay")
+            .collect();
+        assert_eq!(replayed.len(), MAX_RECENT_CONTENT_CHANGES);
     }
 }

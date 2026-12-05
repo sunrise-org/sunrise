@@ -1342,10 +1342,12 @@ impl crate::game::ServerGame<'_> {
         }
         let y_mask = SectionMask::below(y1 as usize + 1).from(y0 as usize);
         let chunks = &self.common.world.chunks;
+        let map_id = chunks.content_revision().map_id();
         (x0..=x1).any(|cx| {
             (z0..=z1).any(|cz| {
                 chunks.get(&(cx, cz)).is_some_and(|chunk| {
-                    let portals = sections.get((cx, cz), chunk, |v| self.is_portal_state(v));
+                    let portals =
+                        sections.get(map_id, (cx, cz), chunk, |v| self.is_portal_state(v));
                     !(portals & y_mask).is_empty()
                 })
             })
@@ -1357,11 +1359,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         sections: &mut sunrise_sim::portal_sections::PortalSections,
     ) -> bool {
-        self.common.world.chunks.iter().any(|(&key, chunk)| {
-            !sections
-                .get(key, chunk, |v| self.is_portal_state(v))
-                .is_empty()
-        })
+        sections.level_may_hold(&self.common.world.chunks, |v| self.is_portal_state(v))
     }
     /// A nether or End portal state, by its id in a palette.
     pub(in crate::game::server_side) fn is_portal_state(&self, v: u32) -> bool {
