@@ -1,3 +1,13 @@
 sunrise-gameplay game::server_side::native_bots::tests::player_simulate_move_hears_living_travel_edits lib daily resources
 sunrise-client cut_layout::game::remote::tests::movement_snap_tests::client_entity_move_fires_for_simulated_bodies_and_not_observed lib daily resources
 sunrise-client cut_layout::game::remote::tests::movement_snap_tests::entity_interpolate_to_steps_observed_boat_and_refuses_simulated_bodies lib daily resources
+sunrise-client cut_layout::game::remote::tests::movement_snap_tests::an_interpolated_mob_turns_as_set_rot_and_a_snapped_one_keeps_the_raw_angle lib daily resources
+sunrise-client cut_layout::game::remote::tests::movement_snap_tests::a_remote_player_eases_its_motion_and_a_mob_decays lib daily resources
+sunrise-client cut_layout::game::remote::tests::mob_interpolation_tests::a_far_position_sync_keeps_the_interpolation_and_the_motion lib daily resources
+sunrise-client cut_layout::game::remote::tests::mob_interpolation_tests::an_observed_mobs_own_move_carries_its_target_only_where_it_fits lib daily resources
+sunrise-client cut_layout::game::remote::tests::mob_interpolation_tests::a_shulkers_sync_is_measured_from_where_it_stands lib daily resources
+sunrise-client cut_layout::game::remote::tests::mob_interpolation_tests::a_far_teleport_slides_a_shulker_from_the_block_it_left lib daily resources
+sunrise-client cut_layout::game::remote::tests::mob_interpolation_tests::a_happy_ghast_stops_a_remote_players_carried_target_from_above lib daily resources
+sunrise-client cut_layout::game::remote::tests::mob_interpolation_tests::a_stands_queue_follows_its_continuous_yaw lib daily resources
+sunrise-client cut_layout::game::remote::tests::mob_interpolation_tests::a_boat_stops_a_stands_carried_target lib daily resources
+sunrise-client cut_layout::game::remote::tests::mob_interpolation_tests::a_relative_far_teleport_counts_a_shulkers_old_pose_after_set_pos lib daily resources

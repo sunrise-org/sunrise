@@ -2383,11 +2383,14 @@ impl ArmorStand {
     }
     /// EntityType.ARMOR_STAND dimensions (0.5 x 1.975F, half for small).
     pub fn bounds(&self) -> Aabb {
+        self.bounds_at(self.core.position)
+    }
+    /// `Entity.makeBoundingBox(p)`: [`Self::bounds`] with the stand at `p`.
+    pub fn bounds_at(&self, p: Vec3) -> Aabb {
         let s = if self.small { 0.5 } else { 1.0 };
         // EntityDimensions.makeBoundingBox adds the float height, widened
         // (halving it for the small stand is exact).
         let (w, h) = (0.25 * s, f64::from(1.975_f32) * s);
-        let p = self.core.position;
         let vanilla = Aabb::new(
             Vec3::new(p.x - w, p.y, p.z - w),
             Vec3::new(p.x + w, p.y + h, p.z + w),

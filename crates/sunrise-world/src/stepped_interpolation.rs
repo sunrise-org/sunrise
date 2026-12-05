@@ -8,6 +8,42 @@
 
 use std::collections::VecDeque;
 
+/// `LivingEntity.aiStep`'s motion for a mob this client doesn't simulate: 0.98 of itself unless interpolating, then an axis under 0.003 drops to zero.
+pub fn mob_motion(motion: [f64; 3], interpolating: bool) -> [f64; 3] {
+    let motion = if interpolating {
+        motion
+    } else {
+        motion.map(|v| v * 0.98)
+    };
+    motion.map(|v| if v.abs() < 0.003 { 0.0 } else { v })
+}
+
+/// `RemotePlayer`'s motion: `lerpMotion` sets a target `aiStep` eases to.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RemotePlayerMotion {
+    target: [f64; 3],
+    steps: u32,
+}
+
+impl RemotePlayerMotion {
+    /// `RemotePlayer.lerpMotion`: the player type's update interval (2) + 1.
+    pub fn lerp_to(&mut self, motion: [f64; 3]) {
+        *self = Self {
+            target: motion,
+            steps: 3,
+        };
+    }
+    /// `RemotePlayer.aiStep`'s `addDeltaMovement`: a tick closer to the target.
+    pub fn step(&mut self, motion: [f64; 3]) -> [f64; 3] {
+        if self.steps == 0 {
+            return motion;
+        }
+        let steps = f64::from(self.steps);
+        self.steps -= 1;
+        [0, 1, 2].map(|i| motion[i] + (self.target[i] - motion[i]) / steps)
+    }
+}
+
 /// A position and rotation (`PositionAndRotation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PosRot {
@@ -17,6 +53,23 @@ pub struct PosRot {
 }
 
 impl PosRot {
+    /// `Entity.setRot`: yaw and pitch within a turn, through `setYRot` and `setXRot`.
+    pub fn set_rot(&mut self, yaw: f32, pitch: f32) {
+        self.set_y_rot(yaw % 360.0);
+        self.set_x_rot(pitch % 360.0);
+    }
+    /// `Entity.setYRot`: a yaw that isn't finite is discarded.
+    pub fn set_y_rot(&mut self, yaw: f32) {
+        if yaw.is_finite() {
+            self.yaw = yaw;
+        }
+    }
+    /// `Entity.setXRot`: the pitch within a turn and clamped to ±90; a non-finite one is discarded.
+    pub fn set_x_rot(&mut self, pitch: f32) {
+        if pitch.is_finite() {
+            self.pitch = (pitch % 360.0).clamp(-90.0, 90.0);
+        }
+    }
     /// `PositionAndRotation.is`: the same rotation and `Vec3.equals`
     /// position (`Double.compare`, so -0.0 is not 0.0).
     fn is(&self, position: [f64; 3], yaw: f32, pitch: f32) -> bool {
@@ -180,37 +233,11 @@ impl SteppedInterpolation {
         self.remaining_ticks = 0.0;
         self.speed = 1.0;
     }
-    /// `AbstractInterpolationHandler.interpolate`, once a client tick: where
-    /// the entity is put, or None when there is nothing to walk (and the
-    /// handler resets). An entity the client moves only this way needs
-    /// nothing before it; one it also moves itself (the mount it drives) has
-    /// [`Self::follow`] first.
-    pub fn interpolate(&mut self) -> Option<PosRot> {
+    /// `AbstractInterpolationHandler.interpolate` at `entity`: its own move (where `fits`) and turn carry the target, then the next pose to apply and hand to [`Self::placed`].
+    pub fn step(&mut self, entity: PosRot, fits: impl FnOnce([f64; 3]) -> bool) -> Option<PosRot> {
         if !self.active() {
             self.cancel();
             return None;
-        }
-        // doInterpolate: getNewPositionAndRotation, then advance by the
-        // level's relative tick speed (1 at the normal tick rate).
-        let at = self.new_position();
-        self.advance(1.0);
-        // setLastPositionAndRotation: the rotation setRot applied (setXRot clamps the
-        // pitch), so only the entity's own turns move the steps later.
-        self.placed = PosRot {
-            yaw: at.yaw % 360.0,
-            pitch: (at.pitch % 360.0).clamp(-90.0, 90.0),
-            ..at
-        };
-        Some(at)
-    }
-    /// `adjustInterpolationTargetFromDeltas`, at the start of `interpolate`:
-    /// what the entity, now at `entity`, moved and turned by itself since the
-    /// handler last put it carries the target and its steps along, the move
-    /// only where `fits` says the entity fits at the moved target
-    /// (`adjustInterpolationPosition`'s `noCollision`).
-    pub fn follow(&mut self, entity: PosRot, fits: impl FnOnce([f64; 3]) -> bool) {
-        if !self.active() {
-            return;
         }
         let moved: [f64; 3] = [0, 1, 2].map(|i| entity.position[i] - self.placed.position[i]);
         if moved.iter().map(|d| d * d).sum::<f64>() > f64::from(1.0e-5_f32) {
@@ -219,11 +246,17 @@ impl SteppedInterpolation {
                 self.add_delta(moved);
             }
         }
-        // The client's yaw may be a whole turn from the handler's.
         self.add_rotation(
-            wrap_degrees(entity.yaw - self.placed.yaw),
+            entity.yaw - self.placed.yaw,
             entity.pitch - self.placed.pitch,
         );
+        let at = self.new_position();
+        self.advance(1.0);
+        Some(at)
+    }
+    /// `setLastPositionAndRotation`: the pose the entity's own setters stored for the step.
+    pub fn placed(&mut self, entity: PosRot) {
+        self.placed = entity;
     }
     /// `InterpolationData.addDelta`: the target, every step left and the
     /// step being walked from move by `delta`.
@@ -348,7 +381,8 @@ mod tests {
         let mut entity = at(0.0);
         h.interpolate_to(entity, Some(Path::Linear([0.3, 0.0, 0.0])), None);
         let mut seen = Vec::new();
-        while let Some(p) = h.interpolate() {
+        while let Some(p) = h.step(entity, |_| true) {
+            h.placed(p);
             entity = p;
             seen.push((p.position[0] * 1000.0).round() / 1000.0);
         }
@@ -365,11 +399,11 @@ mod tests {
         for (fits, target, second) in [(true, 3.5, 2.5), (false, 3.0, 2.0)] {
             let mut h = SteppedInterpolation::new(3);
             h.interpolate_to(at(0.0), Some(Path::Linear([3.0, 0.0, 0.0])), None);
-            let first = h.interpolate().unwrap();
+            let first = h.step(at(0.0), |_| true).unwrap();
+            h.placed(first);
             assert!((first.position[0] - 1.0).abs() < 1e-6);
-            h.follow(at(1.5), |_| fits);
+            let next = h.step(at(1.5), |_| fits).unwrap();
             assert!((h.heading(at(1.5)).position[0] - target).abs() < 1e-6);
-            let next = h.interpolate().unwrap();
             assert!((next.position[0] - second).abs() < 1e-6, "{fits}: {next:?}");
         }
     }
@@ -381,18 +415,60 @@ mod tests {
         let mut ticks = 0;
         for k in 1..=4 {
             h.interpolate_to(entity, Some(Path::Linear([f64::from(k), 0.0, 0.0])), None);
-            if let Some(p) = h.interpolate() {
+            if let Some(p) = h.step(entity, |_| true) {
+                h.placed(p);
                 entity = p;
             }
             ticks += 1;
         }
-        while let Some(p) = h.interpolate() {
+        while let Some(p) = h.step(entity, |_| true) {
+            h.placed(p);
             entity = p;
             ticks += 1;
         }
         // Four packets a tick apart: 12 ticks of steps, walked in fewer.
         assert!(ticks < 12, "{ticks}");
         assert_eq!(entity.position[0], 4.0);
+    }
+
+    /// A continuous yaw crossing 360 adds no turn at the next step, so a packet repeated after it is the same target.
+    #[test]
+    fn a_continuous_yaw_crossing_a_turn_keeps_the_queue() {
+        let mut h = SteppedInterpolation::new(3);
+        let mut entity = PosRot {
+            yaw: 359.0,
+            ..at(0.0)
+        };
+        let packet = (Some(Path::Linear([0.3, 0.0, 0.0])), Some((365.0, 0.0)));
+        h.interpolate_to(entity, packet.0.clone(), packet.1);
+        let mut yaws = Vec::new();
+        while let Some(p) = h.step(entity, |_| true) {
+            entity.position = p.position;
+            entity.yaw += wrap_degrees(p.yaw - entity.yaw);
+            h.placed(entity);
+            yaws.push(entity.yaw.round());
+            if yaws.len() == 2 {
+                assert_eq!(
+                    h.interpolate_to(entity, packet.0.clone(), packet.1),
+                    Start::Unchanged
+                );
+            }
+        }
+        assert_eq!(yaws, [361.0, 363.0, 365.0]);
+    }
+
+    #[test]
+    fn a_step_keeps_the_yaw_within_a_turn_and_a_snap_does_not() {
+        let mut r = PosRot::default();
+        r.set_rot(570.0, 100.0);
+        assert_eq!((r.yaw, r.pitch), (210.0, 90.0));
+        r.set_rot(-490.0, f32::NAN);
+        assert_eq!((r.yaw, r.pitch), (-130.0, 90.0));
+        r.set_rot(f32::INFINITY, -400.0);
+        assert_eq!((r.yaw, r.pitch), (-130.0, -40.0));
+        r.set_y_rot(570.0);
+        r.set_x_rot(f32::NEG_INFINITY);
+        assert_eq!((r.yaw, r.pitch), (570.0, -40.0));
     }
 
     #[test]

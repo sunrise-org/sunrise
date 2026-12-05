@@ -1080,8 +1080,6 @@ impl crate::game::ClientGame<'_> {
                     && self.client.remote.as_ref().is_some_and(|r| {
                         r.remote_player_info_game_mode(id as i32) == Some(SPECTATOR)
                     });
-            let r = self.client.remote.as_mut().unwrap();
-            let stepped = &mut r.stepped;
             let m = &mut self.common.entities.mobs[i];
             let section_from = m.core.position;
             if player {
@@ -1164,13 +1162,8 @@ impl crate::game::ClientGame<'_> {
             // LivingEntity.updateSwingTime.
             m.anim.attack_anim_o = m.anim.attack_anim;
             sunrise_sim::mobs::ai::tick_swing(m);
-            // Entity.tick: the SteppedInterpolationHandler's step.
-            if let Some(at) = stepped
-                .get_mut(&(m.core.id as i32))
-                .and_then(|h| h.interpolate())
-            {
-                place_interpolated(m, at);
-            }
+            // Entity.tick's SteppedInterpolationHandler step.
+            let interpolating = self.step_mob_interpolation(i, player) == Some(true);
             // `ClientLevel.tickNonPassenger`'s `commonTick` interpolated the
             // entity before `Player.tick`, which `Pre` precedes.
             if let Some(player) = player_ref {
@@ -1190,6 +1183,19 @@ impl crate::game::ClientGame<'_> {
             {
                 m.head_yaw += wrap_degrees(*yaw - m.head_yaw) / *steps as f32;
                 *steps -= 1;
+            }
+            // LivingEntity.aiStep's motion for an observed mob, RemotePlayer.aiStep's for another player.
+            {
+                let r = self.client.remote.as_mut().unwrap();
+                let motion = [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z];
+                let eased = if player {
+                    r.player_motions
+                        .get_mut(&(m.core.id as i32))
+                        .map_or(motion, |ease| ease.step(motion))
+                } else {
+                    sunrise_world::stepped_interpolation::mob_motion(motion, interpolating)
+                };
+                m.core.velocity = Vec3::new(eased[0], eased[1], eased[2]);
             }
             // Fox.tick: the head tilt and crouch follow the synched flags.
             if m.species() == sunrise_sim::mobs::Species::Fox {
@@ -1543,21 +1549,15 @@ impl crate::game::ClientGame<'_> {
     /// SteppedInterpolationHandler's step, as the mobs', `LivingEntity.baseTick`'s
     /// tickEffects, and the pick index's move.
     fn tick_remote_armor_stands(&mut self, ticks: impl Fn(u32) -> bool) {
-        let Some(r) = self.client.remote.as_mut() else {
+        if self.client.remote.is_none() {
             return;
-        };
-        for a in &mut self.common.entities.armor_stands {
-            if !ticks(a.core.id) {
+        }
+        for i in 0..self.common.entities.armor_stands.len() {
+            if !ticks(self.common.entities.armor_stands[i].core.id) {
                 continue;
             }
-            let step = r
-                .stepped
-                .get_mut(&(a.core.id as i32))
-                .and_then(|h| h.interpolate());
-            a.interpolate(step.map(|at| {
-                let p = at.position;
-                (Vec3::new(p[0], p[1], p[2]), at.yaw, at.pitch)
-            }));
+            self.step_stand_interpolation(i);
+            let a = &mut self.common.entities.armor_stands[i];
             // LivingEntity.baseTick's tickEffects.
             super::super::potions::client_tick_effects(
                 &mut a.client_effects,

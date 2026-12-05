@@ -193,6 +193,10 @@ pub(crate) mod tests {
         include!("menu_title_tests.rs");
     }
     #[cfg(test)]
+    pub(crate) mod mob_interpolation_tests {
+        include!("mob_interpolation_tests.rs");
+    }
+    #[cfg(test)]
     pub(crate) mod movement_snap_tests {
         include!("movement_snap_tests.rs");
     }

@@ -22,7 +22,7 @@ use sunrise_protocol::{
 };
 use sunrise_server_files::profiles::ServicesKeySet;
 use sunrise_sim::{first_person_sim::Hand, join_seq::JoinSeq, mobs::MobType};
-use sunrise_world::stepped_interpolation::SteppedInterpolation;
+use sunrise_world::stepped_interpolation::{RemotePlayerMotion, SteppedInterpolation};
 use {
     crate::game::client_side::raw_backlog::Received,
     crate::game::client_side::remote_chunks::ChunkDecoder,
@@ -421,6 +421,8 @@ pub struct Remote {
     pub(in crate::game) stepped: HashMap<i32, SteppedInterpolation>,
     /// `LivingEntity.lerpHeadTo`: the head yaw and the ticks left to reach it.
     pub(in crate::game) head_lerps: HashMap<i32, (f32, u32)>,
+    /// Other players' `RemotePlayer.lerpMotion` targets.
+    pub(in crate::game) player_motions: HashMap<i32, RemotePlayerMotion>,
     /// The happy ghast the player just got off, until the server's teleport
     /// puts the player on top of it (`place_ghast_under`).
     pub ghast_dismount: Option<u32>,
@@ -840,3 +842,18 @@ impl crate::game::ClientGame<'_> {
 }
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
+
+impl Remote {
+    /// Whether another player still has a motion ease in flight, for a fixture.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn has_player_motion_for_test(&self, id: i32) -> bool {
+        self.player_motions.contains_key(&id)
+    }
+    /// Whether entity `id`'s stepped handler still has steps queued, for a fixture.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn interpolating_for_test(&self, id: i32) -> bool {
+        self.stepped
+            .get(&id)
+            .is_some_and(SteppedInterpolation::active)
+    }
+}

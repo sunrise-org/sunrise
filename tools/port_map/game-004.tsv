@@ -38,9 +38,9 @@ RegenerationMobEffect.shouldApplyEffectTickThisTick	port	crates/sunrise-level/sr
 SaturationMobEffect.applyEffectTick	port	crates/sunrise-level/src/effects.rs::periodic	Eat(level + 1, 1.0) applied to the food data; player only
 WeavingMobEffect.onMobRemoved	inline	crates/sunrise-gameplay/src/game/items/potions_server.rs::Game::effects_on_death	weaving branch (killed, player or mob_griefing) calls spawn_cobwebs_around: 2 or 3 cobwebs among 15 random blocks
 WitherMobEffect.shouldApplyEffectTickThisTick	port	crates/sunrise-level/src/effects.rs::periodic	40 >> level interval; mobs in mobs/ai.rs::tick_effects take magic damage, not wither damage
-AbstractInterpolationHandler.adjustInterpolationPosition	skip:other		Sunrise moves a remote entity only through SteppedInterpolation, so there is no client-side move to add to the target
-AbstractInterpolationHandler.adjustInterpolationTargetFromDeltas	skip:other		same: the entity never drifts from where the interpolation put it (see SteppedInterpolation::interpolate)
-AbstractInterpolationHandler.setLastPositionAndRotation	skip:other		only feeds the delta adjustments above; Sunrise's own last is the start of the step
+AbstractInterpolationHandler.adjustInterpolationPosition	port	crates/sunrise-client-gameplay/src/game/network/remote/interpolation_client.rs::Game::interpolation_fits	the fit; SteppedInterpolation::step shifts the target where it holds
+AbstractInterpolationHandler.adjustInterpolationTargetFromDeltas	inline	crates/sunrise-world/src/stepped_interpolation.rs::SteppedInterpolation::step
+AbstractInterpolationHandler.setLastPositionAndRotation	port	crates/sunrise-world/src/stepped_interpolation.rs::SteppedInterpolation::placed	the caller hands back the pose its own setters stored
 AgeableMob.defineSynchedData	port	crates/sunrise-gameplay-common/src/game/network/lan_mob_metadata.rs::mob_meta	the baby flag (baby_index) and AGE_LOCKED after it; a kind outside baby_index (sulfur cube, nautilus, happy ghast) sends neither
 AgeableMob.getAge	inline	crates/sunrise-client-gameplay/src/game/network/remote_mob_data.rs::apply	m.extra.age on the host; a remote client only learns baby or not (-1 or 0)
 AgeableMob.addAdditionalSaveData	port	crates/sunrise-sim/src/entity_nbt/mob_write.rs::mob_to_nbt	modeled Age, ForcedAge and AgeLocked for baby-capable creatures; zombie nautiluses omit ignored raw age keys

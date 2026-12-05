@@ -10,7 +10,7 @@ use sunrise_gameplay_common::game::{
     held_items::attack_reach,
     pick_entity_common::{AttackRangePickResult, CrosshairDecision, aabb_extents},
     pick_ray::{PickAccumulator, PickCandidate, pick_ray_segment},
-    remote::movement::MovePacket,
+    remote::movement::{MovePacket, PositionChange},
     view_vector,
 };
 use sunrise_items::items::ItemStack;
@@ -18,7 +18,6 @@ use sunrise_sim::{
     join_seq::residency::{Kind, Owner, Source},
     lan::playerdata::ints_uuid,
 };
-use sunrise_world::stepped_interpolation::PosRot;
 
 fn v3(a: [f64; 3]) -> Vec3 {
     Vec3::new(a[0], a[1], a[2])
@@ -732,7 +731,7 @@ impl crate::game::ServerGame<'_> {
         _has_path: bool,
         _rotation: Option<(f32, f32)>,
         _packet: MovePacket,
-        _snap_old: Option<PosRot>,
+        _snap_old: Option<PositionChange>,
     ) -> bool {
         false
     }

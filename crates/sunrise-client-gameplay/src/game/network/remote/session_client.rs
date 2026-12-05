@@ -395,6 +395,7 @@ impl crate::game::ClientGame<'_> {
                 r.cart_lerps.clear();
                 r.stepped.clear();
                 r.head_lerps.clear();
+                r.player_motions.clear();
                 r.pending_items.clear();
                 // The entity ids are the old world's; the new dimension's
                 // player entities re-map to their profiles on AddEntity.
@@ -1059,6 +1060,7 @@ impl crate::game::ClientGame<'_> {
             cart_lerps: HashMap::new(),
             stepped: HashMap::new(),
             head_lerps: HashMap::new(),
+            player_motions: HashMap::new(),
             ghast_dismount: None,
             first_passenger: false,
             own_tick_count: 0,

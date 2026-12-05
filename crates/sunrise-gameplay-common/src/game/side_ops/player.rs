@@ -1,10 +1,13 @@
-use crate::game::{Hit, commands_common::Target, remote::movement::MovePacket};
+use crate::game::{
+    Hit,
+    commands_common::Target,
+    remote::movement::{MovePacket, PositionChange},
+};
 use mod_api::{EntityRef, LevelRef, PlayerAbilities, PlayerRef};
 use sunrise_command::args::GameMode;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{lan::guest::Guest, motion::PlayerMotion};
-use sunrise_world::stepped_interpolation::PosRot;
 
 pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     #[inline(always)]
@@ -195,7 +198,7 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         has_path: bool,
         rotation: Option<(f32, f32)>,
         packet: MovePacket,
-        snap_old: Option<PosRot>,
+        snap_old: Option<PositionChange>,
     ) -> bool {
         <Self::State as SideOps>::side_move_remote_interaction(
             self, id, position, has_path, rotation, packet, snap_old,
@@ -276,7 +279,7 @@ pub trait SideOps: Sized {
         has_path: bool,
         rotation: Option<(f32, f32)>,
         packet: MovePacket,
-        snap_old: Option<PosRot>,
+        snap_old: Option<PositionChange>,
     ) -> bool;
     fn side_move_remote_hook(
         game: &mut Self::Game<'_>,

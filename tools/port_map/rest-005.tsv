@@ -1,6 +1,6 @@
 RemotePlayer.shouldRenderAtSqrDistance	port	crates/sunrise-client-gameplay/src/entity_occlusion.rs::entity_view_scale	every entity's draw distance is scaled by the view scale and the limit, remote players included
-RemotePlayer.aiStep	inline	crates/sunrise-client-gameplay/src/game/network/remote/tick_client.rs::Game::tick_remote_entities	gap: minor: the head yaws over its lerp steps; the smoothed delta movement and the push step are not ported
-RemotePlayer.lerpMotion	missing		unsure: no lerp of received remote-player motion found in game/network/remote/mod.rs
+RemotePlayer.aiStep	inline	crates/sunrise-client-gameplay/src/game/network/remote/tick_client.rs::Game::tick_remote_entities	gap: minor: the head yaws over its lerp steps and the motion eases through RemotePlayerMotion::step; the push step is not ported
+RemotePlayer.lerpMotion	port	crates/sunrise-world/src/stepped_interpolation.rs::RemotePlayerMotion::lerp_to
 Hotbar.storeFrom	port	crates/sunrise-client-gameplay/src/game/items/creative_hotbar.rs::Game::hotbar_load_or_save	save copies the nine slots into the hotbar.nbt row
 Hotbar.isEmpty	inline	crates/sunrise-client-gameplay/src/game/items/creative_hotbar.rs::Game::refresh_saved_hotbars	the empty creative hotbar row carries the inventory.hotbarInfo hint
 ClientMetricsSamplersProvider.registerStaticSamplers	skip:debug		F3 metrics samplers

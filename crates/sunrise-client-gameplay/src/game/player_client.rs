@@ -8,16 +8,19 @@ use sunrise_sim::{
 };
 use sunrise_world::stepped_interpolation::PosRot;
 use {
-    crate::game::client_side::interactions, crate::game::pick_entity::CrosshairDecision,
-    crate::game::pick_entity::aabb_extents, crate::game::text_displays::Shows,
-    crate::game::tutorial, sunrise_gameplay_common::game::Hit,
+    crate::game::client_side::interactions,
+    crate::game::pick_entity::CrosshairDecision,
+    crate::game::pick_entity::aabb_extents,
+    crate::game::text_displays::Shows,
+    crate::game::tutorial,
+    sunrise_gameplay_common::game::Hit,
     sunrise_gameplay_common::game::commands_common::Target,
     sunrise_gameplay_common::game::dragon_common::SPECIAL,
     sunrise_gameplay_common::game::dragon_common::dragon_part_index,
     sunrise_gameplay_common::game::game_mode_common::mode_from_id,
     sunrise_gameplay_common::game::pick_ray::PickAccumulator,
     sunrise_gameplay_common::game::pick_ray::pick_ray_segment,
-    sunrise_gameplay_common::game::remote::movement::MovePacket,
+    sunrise_gameplay_common::game::remote::movement::{MovePacket, PositionChange},
     sunrise_gameplay_common::game::view_vector,
 };
 
@@ -663,7 +666,7 @@ impl crate::game::ClientGame<'_> {
         has_path: bool,
         rotation: Option<(f32, f32)>,
         packet: MovePacket,
-        snap_old: Option<PosRot>,
+        snap_old: Option<PositionChange>,
     ) -> bool {
         let Some(i) = self.client.interactions.get_mut(&id) else {
             return false;
@@ -675,8 +678,13 @@ impl crate::game::ClientGame<'_> {
                 && d.x * d.x + d.y * d.y + d.z * d.z > 4096.0);
         if snap {
             let (yaw, pitch) = rotation.unwrap_or((i.yaw, i.pitch));
+            let old = PosRot {
+                position: i.previous.components(),
+                yaw: i.previous_yaw,
+                pitch: i.previous_pitch,
+            };
             interactions::snap_to(i, target_pos, yaw, pitch);
-            if let Some(old) = snap_old {
+            if let Some(old) = snap_old.map(|change| change.resolve(old)) {
                 i.previous = Vec3::new(old.position[0], old.position[1], old.position[2]);
                 i.previous_yaw = if old.yaw.is_finite() { old.yaw } else { i.yaw };
                 i.previous_pitch = if old.pitch.is_finite() {

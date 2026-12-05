@@ -13,8 +13,8 @@ SpawnPlacements.register	skip:data		placements and heightmaps are read from tabl
 SpawnPlacements.getPlacementType	port	crates/sunrise-sim/src/mobs/data.rs::placement	on ground when unregistered
 SteppedInterpolationHandler.create	port	crates/sunrise-world/src/stepped_interpolation.rs::new	client branch only: remote.rs builds one per living entity with its type's update interval; the server tracker is not created (see SteppedInterpolationTracker)
 SteppedInterpolationHandler.InterpolationData.advance	port	crates/sunrise-world/src/stepped_interpolation.rs::advance
-SteppedInterpolationHandler.InterpolationData.addDelta	skip:other		remote mobs are only moved by interpolation here, so there is no predicted movement to fold in (see SteppedInterpolation::interpolate)
-SteppedInterpolationHandler.InterpolationData.addRotation	skip:other		same: no client-side movement of remote mobs to adjust the target for
+SteppedInterpolationHandler.InterpolationData.addDelta	port	crates/sunrise-world/src/stepped_interpolation.rs::add_delta
+SteppedInterpolationHandler.InterpolationData.addRotation	port	crates/sunrise-world/src/stepped_interpolation.rs::add_rotation
 SteppedInterpolationHandler.InterpolationData.addStep	port	crates/sunrise-world/src/stepped_interpolation.rs::add_step
 SteppedInterpolationHandler.InterpolationData.addSteps	port	crates/sunrise-world/src/stepped_interpolation.rs::add_steps
 SteppedInterpolationHandler.InterpolationData.getInterpolationTicks	inline	crates/sunrise-world/src/stepped_interpolation.rs::add_steps	the sum of the steps' ticks

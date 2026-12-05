@@ -295,9 +295,7 @@ fn a_far_move_snaps_by_the_packets_own_measure() {
     assert!(!MovePacket::Teleport.snaps(&idle, at(0.0), [60.0, 0.0, 0.0]));
 }
 
-/// A far sync puts the entity there and drops the steps it was walking;
-/// a rotation alone keeps the position it is headed for and turns there
-/// over the update interval.
+/// A far sync leaves the steps running, shifted by the jump; a rotation alone turns over the update interval.
 #[test]
 fn a_living_entitys_move_snaps_or_steps() {
     use {
@@ -314,7 +312,6 @@ fn a_living_entitys_move_snaps_or_steps() {
     let mut handler = SteppedInterpolation::new(3);
     // Walking to x 5 when the far sync comes.
     handler.interpolate_to(at(0.0, 0.0), Some(Path::Linear([5.0, 0.0, 0.0])), None);
-    assert!(handler.active());
     let far = [100.0, 0.0, 0.0];
     let snap = stepped_move(
         &mut handler,
@@ -325,9 +322,12 @@ fn a_living_entitys_move_snaps_or_steps() {
         Some((90.0, 0.0)),
     );
     assert_eq!(snap, Some(at(100.0, 90.0)));
-    assert!(!handler.active());
-    assert_eq!(handler.interpolate(), None, "no step back toward x 5");
+    assert!(handler.active());
+    // The step after it walks toward x 105, not back toward x 5.
+    let step = handler.step(at(100.0, 90.0), |_| true).unwrap();
+    assert!((step.position[0] - (100.0 + 5.0 / 3.0)).abs() < 1e-6);
     // A rotation-only move packet.
+    let mut handler = SteppedInterpolation::new(3);
     let turn = stepped_move(
         &mut handler,
         MovePacket::Move,
@@ -337,7 +337,14 @@ fn a_living_entitys_move_snaps_or_steps() {
         Some((180.0, 0.0)),
     );
     assert_eq!(turn, None);
-    let steps: Vec<_> = std::iter::from_fn(|| handler.interpolate()).collect();
+    let mut entity = at(100.0, 90.0);
+    let steps: Vec<_> = std::iter::from_fn(|| {
+        let at = handler.step(entity, |_| true)?;
+        handler.placed(at);
+        entity = at;
+        Some(at)
+    })
+    .collect();
     assert_eq!(
         steps.iter().map(|s| s.yaw).collect::<Vec<_>>(),
         [120.0, 150.0, 180.0]
@@ -519,6 +526,307 @@ fn entity_interpolate_to_steps_observed_boat_and_refuses_simulated_bodies() {
             assert!(!boat_ref.interpolate_to(host, [20.0, 64.0, 5.0], None));
         }
         assert_eq!(game.common.entities.boats[0].core.position, before);
+    });
+}
+
+/// An interpolated step turns the mob as `Entity.setRot` does (its yaw kept continuous), a far sync's `snapTo` keeps the raw angle.
+#[test]
+#[ignore = "daily"]
+fn an_interpolated_mob_turns_as_set_rot_and_a_snapped_one_keeps_the_raw_angle() {
+    use crate::game::native_entity_refs::tests::with_game_role_client;
+    use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay_common::game::execution_role::ExecutionRole;
+    use sunrise_gameplay_common::game::test_fixtures::fixture_root;
+    use sunrise_protocol::packets::play::{self, Clientbound as C};
+    with_game_role_client(fixture_root(), ExecutionRole::Client, |game| {
+        let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+        game.connect_local(client, "MobRotation").unwrap();
+        {
+            let remote = game.client.remote.as_mut().unwrap();
+            remote.logged_in = true;
+            remote.loaded_sent = true;
+            remote.entity_id = 7;
+        }
+        // Both chunks tick, so distance decides whether a sync interpolates.
+        for x in [0, 7] {
+            game.client.streaming.insert_remote(
+                &mut game.common.world,
+                sunrise_level::chunk::Chunk::empty(x, 0),
+            );
+        }
+        let pig = game
+            .client
+            .remote
+            .as_ref()
+            .unwrap()
+            .builtin
+            .get("minecraft:entity_type")
+            .unwrap()
+            .id("minecraft:pig")
+            .unwrap();
+        game.handle_packet(C::AddEntity(play::AddEntity {
+            id: 60,
+            uuid: 60,
+            kind: pig,
+            position: [10.0, 64.0, 5.0],
+            velocity: [0.0; 3],
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        }))
+        .unwrap();
+        // More than 64 blocks: snapTo keeps the packet's 570 degrees.
+        game.handle_packet(C::EntityPositionSync(play::EntityPositionSync {
+            id: 60,
+            path: play::PositionPath::Linear([120.0, 64.0, 5.0]),
+            yaw: 570.0,
+            pitch: 30.0,
+            on_ground: false,
+        }))
+        .unwrap();
+        let mob = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 60)
+            .unwrap();
+        assert_eq!(mob.yaw.to_bits(), 570.0f32.to_bits());
+        // snapTo's setOldPosAndRot: no interpolation from the old pose.
+        assert_eq!(mob.previous, mob.core.position);
+        assert_eq!((mob.previous_yaw, mob.previous_head_pitch), (570.0, 30.0));
+        // A near sync interpolates over three steps, each through setRot.
+        game.handle_packet(C::EntityPositionSync(play::EntityPositionSync {
+            id: 60,
+            path: play::PositionPath::Linear([121.0, 64.0, 5.0]),
+            yaw: 570.0,
+            pitch: 30.0,
+            on_ground: false,
+        }))
+        .unwrap();
+        for _ in 0..3 {
+            game.tick_remote_entities(true);
+        }
+        let mob = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 60)
+            .unwrap();
+        assert_eq!(mob.yaw.rem_euclid(360.0), 210.0);
+
+        // A shulker's NO_OP handler: a near sync is setRot, a far one snapTo.
+        game.spawn_entity(61, "minecraft:shulker", [10.0, 64.0, 5.0], [0.0; 3]);
+        game.handle_packet(C::EntityPositionSync(play::EntityPositionSync {
+            id: 61,
+            path: play::PositionPath::Linear([11.0, 64.0, 5.0]),
+            yaw: 570.0,
+            pitch: 30.0,
+            on_ground: false,
+        }))
+        .unwrap();
+        let shulker = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 61)
+            .unwrap();
+        assert_eq!(shulker.yaw.rem_euclid(360.0), 210.0);
+        game.handle_packet(C::EntityPositionSync(play::EntityPositionSync {
+            id: 61,
+            path: play::PositionPath::Linear([120.0, 64.0, 5.0]),
+            yaw: 570.0,
+            pitch: -100.0,
+            on_ground: false,
+        }))
+        .unwrap();
+        let shulker = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 61)
+            .unwrap();
+        assert_eq!(shulker.yaw.to_bits(), 570.0f32.to_bits());
+        assert_eq!(shulker.head_pitch.to_bits(), (-90.0f32).to_bits());
+        assert_eq!(shulker.core.position, Vec3::new(120.5, 64.0, 5.5));
+        assert_eq!(shulker.previous, Vec3::new(120.0, 64.0, 5.0));
+        assert_eq!(shulker.previous_yaw.to_bits(), 570.0f32.to_bits());
+
+        // A driven mount on a zero-step handler: its teleport is snapTo too.
+        game.spawn_entity(62, "minecraft:pig", [10.0, 64.0, 5.0], [0.0; 3]);
+        game.set_stepped_steps_for_test(62, 0);
+        game.interpolate_driven_mount_to_for_test(
+            62,
+            sunrise_world::stepped_interpolation::PosRot {
+                position: [121.0, 64.0, 5.0],
+                yaw: 570.0,
+                pitch: 30.0,
+            },
+        );
+        let mount = game
+            .common
+            .entities
+            .mobs
+            .iter()
+            .find(|m| m.core.id == 62)
+            .unwrap();
+        assert_eq!(mount.yaw.to_bits(), 570.0f32.to_bits());
+        assert_eq!(mount.previous, mount.core.position);
+        assert_eq!(
+            (mount.previous_yaw, mount.previous_head_pitch),
+            (570.0, 30.0)
+        );
+    });
+}
+
+/// Another player's motion eases over three ticks while an observed mob keeps 0.98 a tick; a spawn or removal drops the ease.
+#[test]
+#[ignore = "daily"]
+fn a_remote_player_eases_its_motion_and_a_mob_decays() {
+    use crate::game::native_entity_refs::tests::with_game_role_client;
+    use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay_common::game::execution_role::ExecutionRole;
+    use sunrise_gameplay_common::game::test_fixtures::fixture_root;
+    use sunrise_level::chunk::Chunk;
+    use sunrise_protocol::packets::play::{self, Clientbound as C};
+    use sunrise_sim::motion::PlayerMotion;
+
+    with_game_role_client(fixture_root(), ExecutionRole::Client, |game| {
+        let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+        game.connect_local(client, "MotionEase").unwrap();
+        {
+            let remote = game.client.remote.as_mut().unwrap();
+            remote.logged_in = true;
+            remote.loaded_sent = true;
+            remote.entity_id = 7;
+        }
+        game.client
+            .streaming
+            .insert_remote(&mut game.common.world, Chunk::empty(0, 0));
+        let mut player = PlayerMotion::new(game.motion, Vec3::new(1.0, 64.0, 1.0));
+        player.entity_id = 7;
+        game.common.player = Some(player);
+        let kind = |game: &sunrise_client_gameplay::game::ClientGame<'_>, name: &str| {
+            game.client
+                .remote
+                .as_ref()
+                .unwrap()
+                .builtin
+                .get("minecraft:entity_type")
+                .unwrap()
+                .id(name)
+                .unwrap()
+        };
+        let add =
+            |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, id: i32, uuid, name| {
+                if name == "minecraft:player" {
+                    super::camera_parity_red_tests::add_player_info(game, id, uuid);
+                }
+                let kind = kind(game, name);
+                game.handle_packet(C::AddEntity(play::AddEntity {
+                    id,
+                    uuid,
+                    kind,
+                    position: [10.0, 64.0, 5.0],
+                    velocity: [0.0; 3],
+                    pitch: 0,
+                    yaw: 0,
+                    head_yaw: 0,
+                    data: 0,
+                }))
+                .unwrap();
+            };
+        add(game, 41, 41, "minecraft:player");
+        add(game, 60, 60, "minecraft:pig");
+        let push = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, id| {
+            game.handle_packet(C::SetEntityMotion(play::SetEntityMotion {
+                id,
+                velocity: [3.0, 0.0, 0.0],
+            }))
+            .unwrap();
+        };
+        push(game, 41);
+        push(game, 60);
+        let x = |game: &sunrise_client_gameplay::game::ClientGame<'_>, id: u32| {
+            game.common
+                .entities
+                .mobs
+                .iter()
+                .find(|m| m.core.id == id)
+                .unwrap()
+                .core
+                .velocity
+                .x
+        };
+        // The player's own tick moves a third of the way each tick...
+        game.tick_remote_entities(true);
+        assert_eq!(x(game, 41), 1.0);
+        game.tick_remote_entities(true);
+        assert_eq!(x(game, 41), 2.0);
+        game.tick_remote_entities(true);
+        assert_eq!(x(game, 41), 3.0);
+        // ...while the mob keeps 0.98 of it.
+        assert_eq!(x(game, 60), 3.0 * 0.98 * 0.98 * 0.98);
+        // A spawn under the player's id starts the ease again from nothing...
+        push(game, 41);
+        assert!(
+            game.client
+                .remote
+                .as_ref()
+                .unwrap()
+                .has_player_motion_for_test(41)
+        );
+        add(game, 41, 99, "minecraft:player");
+        assert!(
+            !game
+                .client
+                .remote
+                .as_ref()
+                .unwrap()
+                .has_player_motion_for_test(41)
+        );
+        game.tick_remote_entities(true);
+        assert_eq!(x(game, 41), 0.0);
+        // ...and so does a removal, in its own step.
+        push(game, 41);
+        assert!(
+            game.client
+                .remote
+                .as_ref()
+                .unwrap()
+                .has_player_motion_for_test(41)
+        );
+        game.handle_packet(C::RemoveEntities(play::RemoveEntities { ids: vec![41] }))
+            .unwrap();
+        assert!(
+            !game
+                .client
+                .remote
+                .as_ref()
+                .unwrap()
+                .has_player_motion_for_test(41)
+        );
+
+        // A world replacement also discards pending motion for the old world's IDs.
+        add(game, 41, 101, "minecraft:player");
+        push(game, 41);
+        assert!(
+            game.client
+                .remote
+                .as_ref()
+                .unwrap()
+                .has_player_motion_for_test(41)
+        );
+        let old_epoch = game.native_lifecycle.epoch();
+        let next = super::client_level_environment_tests::spawn(0, "test:motion_destination");
+        super::client_level_environment_tests::respawn(game, next);
+        assert_ne!(game.native_lifecycle.epoch(), old_epoch);
+        let remote = game.client.remote.as_ref().unwrap();
+        assert!(!remote.has_player_motion_for_test(41));
     });
 }
 

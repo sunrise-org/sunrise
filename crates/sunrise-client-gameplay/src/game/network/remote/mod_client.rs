@@ -52,7 +52,7 @@ use sunrise_gameplay_common::game::remote::look_at_rotation;
 use sunrise_gameplay_common::game::remote::menu_title;
 use sunrise_gameplay_common::game::remote::minecarts::CartLerp;
 use sunrise_gameplay_common::game::remote::mob_pos_rot;
-use sunrise_gameplay_common::game::remote::movement::MovePacket;
+use sunrise_gameplay_common::game::remote::movement::{MovePacket, PositionChange};
 use sunrise_gameplay_common::game::remote::number_format;
 use sunrise_gameplay_common::game::remote::object_skin_changed;
 use sunrise_gameplay_common::game::remote::place_interpolated;
@@ -181,6 +181,9 @@ pub(in crate::game) mod inventory;
 
 #[path = "item_use_client.rs"]
 pub(in crate::game) mod item_use;
+
+#[path = "interpolation_client.rs"]
+pub(in crate::game) mod interpolation;
 
 #[path = "kept_columns_client.rs"]
 pub(in crate::game) mod kept_columns;

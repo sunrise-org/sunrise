@@ -282,6 +282,21 @@ impl crate::game::ClientGame<'_> {
             }
             return Ok(());
         }
+        // Another player: `RemotePlayer.lerpMotion` eases to it.
+        if self
+            .client
+            .remote
+            .as_ref()
+            .is_some_and(|r| r.level_players.contains_key(&p.id))
+        {
+            if let Some(r) = self.client.remote.as_mut() {
+                r.player_motions
+                    .entry(p.id)
+                    .or_default()
+                    .lerp_to(p.velocity);
+            }
+            return Ok(());
+        }
         // The same packet for another entity: Entity.lerpMotion.
         self.remote_motion(p.id, p.velocity);
         Ok(())
@@ -521,7 +536,7 @@ impl crate::game::ClientGame<'_> {
             self.entity_section_moved_id(p.id as u32);
             return Ok(());
         }
-        let (base, now_yaw, now_pitch, old_pos, old_yaw, old_pitch, now_vel) = if let Some(m) = self
+        let (base, now_yaw, now_pitch, now_vel) = if let Some(m) = self
             .common
             .mob_index
             .get(&self.common.entities.mobs, p.id as u32)
@@ -536,9 +551,6 @@ impl crate::game::ClientGame<'_> {
                 at.position,
                 at.yaw,
                 at.pitch,
-                [m.previous.x, m.previous.y, m.previous.z],
-                m.previous_yaw,
-                m.previous_head_pitch,
                 [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z],
             )
         } else if let Some(i) = self.client.interactions.get(&p.id) {
@@ -546,9 +558,6 @@ impl crate::game::ClientGame<'_> {
                 [i.position.x, i.position.y, i.position.z],
                 i.yaw,
                 i.pitch,
-                [i.previous.x, i.previous.y, i.previous.z],
-                i.previous_yaw,
-                i.previous_pitch,
                 [0.0; 3],
             )
         } else if let Some(a) = self
@@ -573,9 +582,6 @@ impl crate::game::ClientGame<'_> {
                 at.position,
                 at.yaw,
                 at.pitch,
-                [a.previous.x, a.previous.y, a.previous.z],
-                a.previous_yaw,
-                a.previous_pitch,
                 [a.core.velocity.x, a.core.velocity.y, a.core.velocity.z],
             )
         } else if let Some(b) = self
@@ -588,9 +594,6 @@ impl crate::game::ClientGame<'_> {
             (
                 [b.core.position.x, b.core.position.y, b.core.position.z],
                 b.yaw,
-                b.pitch,
-                [b.previous.x, b.previous.y, b.previous.z],
-                b.previous_yaw,
                 b.pitch,
                 [b.core.velocity.x, b.core.velocity.y, b.core.velocity.z],
             )
@@ -605,9 +608,6 @@ impl crate::game::ClientGame<'_> {
                 [c.core.position.x, c.core.position.y, c.core.position.z],
                 c.yaw,
                 c.pitch,
-                [c.previous.x, c.previous.y, c.previous.z],
-                c.previous_yaw,
-                c.previous_pitch,
                 [c.core.velocity.x, c.core.velocity.y, c.core.velocity.z],
             )
         } else if let Some(t) = self
@@ -616,50 +616,23 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .and_then(|r| r.entities.get(&p.id))
         {
-            (
-                t.position,
-                t.yaw,
-                t.pitch,
-                t.previous,
-                t.previous_yaw,
-                t.previous_pitch,
-                [0.0; 3],
-            )
+            (t.position, t.yaw, t.pitch, [0.0; 3])
         } else {
-            ([0.0; 3], 0.0, 0.0, [0.0; 3], 0.0, 0.0, [0.0; 3])
+            ([0.0; 3], 0.0, 0.0, [0.0; 3])
         };
-        let resolve = |origin: [f64; 3], origin_yaw: f32, origin_pitch: f32| {
-            let coord = |bit: i32, i: usize| {
-                if p.relatives & bit != 0 {
-                    origin[i] + p.position[i]
-                } else {
-                    p.position[i]
-                }
-            };
-            let pos = [
-                coord(play::relative::X, 0),
-                coord(play::relative::Y, 1),
-                coord(play::relative::Z, 2),
-            ];
-            let yaw = if p.relatives & play::relative::Y_ROT != 0 {
-                origin_yaw + p.yaw
-            } else {
-                p.yaw
-            };
-            let pitch = (if p.relatives & play::relative::X_ROT != 0 {
-                origin_pitch + p.pitch
-            } else {
-                p.pitch
-            })
-            .clamp(-90.0, 90.0);
-            PosRot {
-                position: pos,
-                yaw,
-                pitch,
-            }
+        let change = PositionChange {
+            change: PosRot {
+                position: p.position,
+                yaw: p.yaw,
+                pitch: p.pitch,
+            },
+            relatives: p.relatives,
         };
-        let target = resolve(base, now_yaw, now_pitch);
-        let snap_old = resolve(old_pos, old_yaw, old_pitch);
+        let target = change.resolve(PosRot {
+            position: base,
+            yaw: now_yaw,
+            pitch: now_pitch,
+        });
         let vel = |bit: i32, i: usize| {
             if p.relatives & bit != 0 {
                 now_vel[i] + p.delta[i]
@@ -672,14 +645,14 @@ impl crate::game::ClientGame<'_> {
             vel(play::relative::DELTA_Y, 1),
             vel(play::relative::DELTA_Z, 2),
         ];
-        // setValuesFromPositionPacket: interpolated unless too far; old pose resolved separately on snap.
+        // setValuesFromPositionPacket: interpolated unless too far; a snap counts the old pose from the one `setPos` left.
         self.move_entity_with_old(
             p.id,
             Some(Path::Linear(target.position)),
             Some((target.yaw, target.pitch)),
             p.on_ground,
             MovePacket::Teleport,
-            Some(snap_old),
+            Some(change),
         );
         self.remote_motion(p.id, delta);
         self.entity_section_moved_id(p.id as u32);

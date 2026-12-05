@@ -67,8 +67,8 @@ pub enum Side {
 /// Who is moving, which decides the rule.
 #[derive(Clone, Copy, Debug)]
 pub enum Mover {
-    /// A mob: a living shulker, or a happy ghast held still (or one carrying someone, when the
-    /// mover is a happy ghast), except itself, its vehicle and its fellow passengers.
+    /// A mob: a boat, a living shulker, or a happy ghast held still (or one carrying someone, when
+    /// the mover is a happy ghast), except itself, its vehicle and its fellow passengers.
     Mob {
         id: u32,
         happy_ghast: bool,
@@ -97,8 +97,7 @@ impl Mover {
     /// before it works a candidate out.
     pub fn takes(self, kind: SolidKind) -> bool {
         match self {
-            Mover::Mob { .. } => matches!(kind, SolidKind::Shulker | SolidKind::HappyGhast),
-            Mover::Player { .. } | Mover::Passive => matches!(
+            Mover::Mob { .. } | Mover::Player { .. } | Mover::Passive => matches!(
                 kind,
                 SolidKind::Shulker | SolidKind::HappyGhast | SolidKind::Boat
             ),
@@ -122,6 +121,7 @@ impl Mover {
                         SolidKind::HappyGhast => {
                             ghast_adult && (c.still || (c.carrying && happy_ghast))
                         }
+                        SolidKind::Boat => true,
                         _ => false,
                     }
                     && !(mount == Some(c.id)
@@ -201,6 +201,25 @@ impl Solids {
 mod tests {
     use super::*;
     use sunrise_core::geometry::Vec3;
+
+    /// `AbstractBoat.canBeCollidedWith` holds for a mob too, but `isPassengerOfSameVehicle` keeps
+    /// out the boat it rides.
+    #[test]
+    fn a_boat_is_solid_to_a_mob_that_does_not_ride_it() {
+        let boat = Candidate::fixed(
+            SolidKind::Boat,
+            9,
+            Aabb::new(Vec3::new(0.0, 64.0, 0.0), Vec3::new(1.375, 64.5625, 1.375)),
+        );
+        let mob = |mount| Mover::Mob {
+            id: 3,
+            happy_ghast: false,
+            mount,
+        };
+        assert!(mob(None).takes(SolidKind::Boat));
+        assert!(mob(None).solid(&boat, || None));
+        assert!(!mob(Some(9)).solid(&boat, || None));
+    }
 
     /// `HappyGhast.canBeCollidedWith(Player)`: an adult alive ghast is solid to a player while it
     /// is held still, and on the client also to one whose feet are at or over its top; never a

@@ -367,6 +367,7 @@ impl crate::game::ClientGame<'_> {
             // A new entity has a new interpolation handler (a mob's or an
             // armor stand's), even under an id the server used before.
             r.stepped.remove(&id);
+            r.player_motions.remove(&id);
             r.synced_attributes.remove(&id);
             if r.entities
                 .get(&id)

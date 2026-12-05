@@ -157,7 +157,7 @@ impl SideOps for crate::game::client_side::ClientState {
         has_path: bool,
         rotation: Option<(f32, f32)>,
         packet: MovePacket,
-        snap_old: Option<PosRot>,
+        snap_old: Option<PositionChange>,
     ) -> bool {
         game.client_move_remote_interaction(id, position, has_path, rotation, packet, snap_old)
     }
@@ -182,9 +182,8 @@ use sunrise_core::geometry::Aabb;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::Hit;
 use sunrise_gameplay_common::game::commands_common::Target;
-use sunrise_gameplay_common::game::remote::movement::MovePacket;
+use sunrise_gameplay_common::game::remote::movement::{MovePacket, PositionChange};
 use sunrise_gameplay_common::game::side_ops::player::SideOps;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::lan::guest::Guest;
 use sunrise_sim::motion::PlayerMotion;
-use sunrise_world::stepped_interpolation::PosRot;

@@ -146,4 +146,4 @@ MappedRegistry.bindAllTagsToEmpty	skip:data		registry bookkeeping; Sunrise's tab
 MappedRegistry.prepareTagReload	skip:data		registry bookkeeping; Sunrise's tables fix the registry contents
 NonNullList.withSize	skip:java		a list filled with a default value
 NonNullList.clear	skip:java		a list reset to its default values
-PositionAndRotation.Mutable.addRotation	missing		minor: when an entity turns itself while steps are pending, vanilla shifts those steps by the same delta (AbstractInterpolationHandler); Sunrise does not
+PositionAndRotation.Mutable.addRotation	inline	crates/sunrise-world/src/stepped_interpolation.rs::add_rotation
