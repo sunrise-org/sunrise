@@ -2,8 +2,8 @@
 #[cfg(test)]
 mod tests {
     use crate::save::handoff::{
-        DecidedEffects, ForwardRefusal, HandoffTransition, ObligationRefusal, OccurrenceOwner,
-        ReceiptRefusal, ReplayError, SubmitRefusal,
+        DecidedEffects, ForwardRefusal, HandoffTransition, HoldRefusal, ObligationRefusal,
+        OccurrenceOwner, ReceiptRefusal, ReplayError, RetargetRefusal, SubmitRefusal,
     };
     use crate::save::ownership::{
         AssignmentToken, CommitId, DecideRefusal, Decision, FenceRefusal, FileFenceState,
@@ -139,6 +139,7 @@ mod tests {
     fn hold(
         handoff: HandoffGen,
         assign: AssignmentToken,
+        previous: OccurrenceRef,
         path: &'static [u16],
     ) -> impl FnOnce(&mut PublishIntent) {
         move |intent: &mut PublishIntent| {
@@ -146,9 +147,15 @@ mod tests {
             intent.holds.push(HeldOccurrence {
                 handoff,
                 assign,
+                previous,
                 occurrence,
             });
         }
+    }
+
+    // A predecessor the check ignores: the destination holds no occurrence yet.
+    fn nowhere() -> OccurrenceRef {
+        at(&gen_of(file(99), 0), &[], uuid(7))
     }
 
     fn open_handoff(
@@ -156,7 +163,9 @@ mod tests {
         to: SaveFile,
     ) -> (OccurrenceRef, HandoffGen, AssignmentToken) {
         let source = at(&gen_of(file(0), 0), &[0], uuid(7));
-        let (handoff, assign) = auth.begin(source.clone(), SmallVec::from_slice(&[uuid(7)]), to);
+        let (handoff, assign) = auth
+            .begin(source.clone(), SmallVec::from_slice(&[uuid(7)]), to)
+            .unwrap();
         (source, handoff, assign)
     }
 
@@ -613,7 +622,12 @@ mod tests {
         let mut auth = OwnershipAuthority::new();
         let mut log = Vec::new();
         let (source, handoff, to_b) = open_handoff(&mut auth, file(1));
-        let (a_id, a_target) = stage(&mut auth, &file(0), hold(handoff, to_b, &[2])).unwrap();
+        let (a_id, a_target) = stage(
+            &mut auth,
+            &file(0),
+            hold(handoff, to_b, source.clone(), &[2]),
+        )
+        .unwrap();
         let a_occ = at(&a_target, &[2], uuid(7));
         let (to_c, _) = auth.retarget(handoff, file(2)).unwrap();
         assert!(!auth.assignment_active(handoff, to_b));
@@ -640,7 +654,8 @@ mod tests {
         let mut auth = OwnershipAuthority::new();
         let mut log = Vec::new();
         let (_, handoff, to_b) = open_handoff(&mut auth, file(1));
-        let (id, target) = stage(&mut auth, &file(1), hold(handoff, to_b, &[0])).unwrap();
+        let (id, target) =
+            stage(&mut auth, &file(1), hold(handoff, to_b, nowhere(), &[0])).unwrap();
         let landed = at(&target, &[0], uuid(7));
         auth.retarget(handoff, file(2)).unwrap();
         let effects = settle_logged(&mut auth, &mut log, id, Decision::Durable(target));
@@ -649,6 +664,76 @@ mod tests {
         log.extend(auth.take_log());
         for owner in [&auth, &replayed(&log)] {
             assert_eq!(owner.owner_of_occurrence(&landed), OccurrenceOwner::Stale);
+        }
+    }
+
+    #[test]
+    fn an_uncertain_decision_blocks_a_dependent_retarget_until_it_settles() {
+        let mut auth = OwnershipAuthority::new();
+        let mut log = Vec::new();
+        let (source, handoff, to_b) = open_handoff(&mut auth, file(1));
+        let (id, target) = stage(&mut auth, &file(1), receive(handoff, to_b, &[0])).unwrap();
+        let dest = at(&target, &[0], uuid(7));
+        log.extend(auth.take_log());
+        let durable = Decision::Durable(target);
+        let first = auth.prepare_decision(id, durable.clone()).unwrap();
+        let entry = first.entry();
+        assert!(auth.mark_uncertain(id));
+        drop(first);
+        let refused = RetargetRefusal::PendingDecision { commit: id };
+        assert_eq!(auth.retarget(handoff, file(2)), Err(refused.clone()));
+        assert_eq!(
+            auth.begin(source.clone(), SmallVec::from_slice(&[uuid(7)]), file(2)),
+            Err(refused)
+        );
+        assert!(auth.take_log().is_empty());
+        assert!(auth.assignment_active(handoff, to_b));
+        let retry = auth.prepare_decision(id, durable).unwrap();
+        assert_eq!(retry.entry(), entry);
+        let effects = auth.apply_forced_decision(retry.forced()).unwrap();
+        assert_eq!(effects.received.len(), 1);
+        assert_eq!(
+            auth.retarget(handoff, file(2)),
+            Err(RetargetRefusal::NotOpen)
+        );
+        assert!(auth.take_log().is_empty());
+        log.push(entry.clone());
+        log.push(entry);
+        let reopened = replayed(&log);
+        for occ in [&source, &dest] {
+            assert_eq!(
+                reopened.owner_of_occurrence(occ),
+                auth.owner_of_occurrence(occ)
+            );
+        }
+        assert_eq!(auth.owner_of_occurrence(&dest), OccurrenceOwner::Durable);
+        assert_eq!(auth.owner_of_occurrence(&source), OccurrenceOwner::Stale);
+    }
+
+    #[test]
+    fn a_source_rewrite_cancelled_back_to_the_source_lands_durable_on_its_exact_predecessor() {
+        let mut auth = OwnershipAuthority::new();
+        let mut log = Vec::new();
+        let (a0, handoff, to_b) = open_handoff(&mut auth, file(1));
+        let (a_id, a_target) =
+            stage(&mut auth, &file(0), hold(handoff, to_b, a0.clone(), &[2])).unwrap();
+        let a1 = at(&a_target, &[2], uuid(7));
+        let (closing, transition) = auth.retarget(handoff, file(0)).unwrap();
+        assert_eq!(transition, HandoffTransition::CancelledToSource);
+        assert!(closing != to_b && !auth.assignment_active(handoff, to_b));
+        let effects = settle_logged(&mut auth, &mut log, a_id, Decision::Durable(a_target));
+        assert_eq!(effects.held.len(), 1);
+        assert!(effects.ignored_holds.is_empty());
+        let forged = stage(&mut auth, &file(0), hold(handoff, to_b, a0.clone(), &[3]));
+        let Err(SubmitRefusal::Obligation(ObligationRefusal::Hold(_, why))) = forged else {
+            panic!("a hold on a superseded predecessor must be refused");
+        };
+        assert_eq!(why, HoldRefusal::SourceMismatch);
+        log.extend(auth.take_log());
+        for owner in [&auth, &replayed(&log)] {
+            assert_eq!(owner.owner_of_occurrence(&a1), OccurrenceOwner::Durable);
+            assert_eq!(owner.owner_of_occurrence(&a0), OccurrenceOwner::Stale);
+            assert_eq!(owner.trees().handoff(handoff).unwrap().source, a1);
         }
     }
 
@@ -742,8 +827,12 @@ mod tests {
             Decision::Durable(retire_target),
         );
         assert_eq!(effects.retired.len(), 1);
-        let (rewrite, rewrite_target) =
-            stage(&mut auth, &file(1), hold(handoff, assign, &[3])).unwrap();
+        let (rewrite, rewrite_target) = stage(
+            &mut auth,
+            &file(1),
+            hold(handoff, assign, first.clone(), &[3]),
+        )
+        .unwrap();
         let second = at(&rewrite_target, &[3], uuid(7));
         let effects = settle_logged(
             &mut auth,
@@ -753,8 +842,12 @@ mod tests {
         );
         assert_eq!(effects.held.len(), 1);
         assert!(effects.ignored_holds.is_empty());
-        let (again, again_target) =
-            stage(&mut auth, &file(1), hold(handoff, assign, &[4])).unwrap();
+        let (again, again_target) = stage(
+            &mut auth,
+            &file(1),
+            hold(handoff, assign, second.clone(), &[4]),
+        )
+        .unwrap();
         let third = at(&again_target, &[4], uuid(7));
         settle_logged(&mut auth, &mut log, again, Decision::Durable(again_target));
         log.extend(auth.take_log());
@@ -791,7 +884,8 @@ mod tests {
             auth.owner_of_occurrence(&untouched),
             OccurrenceOwner::Unmanaged
         );
-        let (id, target) = stage(&mut auth, &file(1), hold(handoff, assign, &[0])).unwrap();
+        let (id, target) =
+            stage(&mut auth, &file(1), hold(handoff, assign, nowhere(), &[0])).unwrap();
         let held = at(&target, &[0], uuid(7));
         settle(&mut auth, id, Decision::Durable(target));
         assert_eq!(
@@ -823,6 +917,7 @@ mod tests {
             holds: SmallVec::from_vec(vec![HeldOccurrence {
                 handoff,
                 assign,
+                previous: nowhere(),
                 occurrence: old.clone(),
             }]),
         };
@@ -838,6 +933,7 @@ mod tests {
             HeldOccurrence {
                 handoff,
                 assign,
+                previous: nowhere(),
                 occurrence: new.clone()
             }
         );
@@ -877,11 +973,18 @@ mod tests {
     fn a_durable_first_write_goes_stale_when_the_second_moves_the_occurrence() {
         let mut auth = OwnershipAuthority::new();
         let (_, handoff, assign) = open_handoff(&mut auth, file(1));
-        let (first, t1) = stage(&mut auth, &file(1), hold(handoff, assign, &[0])).unwrap();
+        let (first, t1) =
+            stage(&mut auth, &file(1), hold(handoff, assign, nowhere(), &[0])).unwrap();
         settle(&mut auth, first, Decision::Durable(t1.clone()));
-        let (second, t2) = stage(&mut auth, &file(1), hold(handoff, assign, &[1])).unwrap();
+        let one = at(&t1, &[0], uuid(7));
+        let (second, t2) = stage(
+            &mut auth,
+            &file(1),
+            hold(handoff, assign, one.clone(), &[1]),
+        )
+        .unwrap();
         settle(&mut auth, second, Decision::Durable(t2.clone()));
-        let (one, two) = (at(&t1, &[0], uuid(7)), at(&t2, &[1], uuid(7)));
+        let two = at(&t2, &[1], uuid(7));
         assert_eq!(auth.owner_of_occurrence(&one), OccurrenceOwner::Stale);
         assert_eq!(
             auth.owner_of_occurrence(&two),

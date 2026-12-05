@@ -25,7 +25,7 @@ mod tests {
     use crate::store::barrier::BarrierActive;
     use crate::store::base::{
         BASE_SLOT_AIR_SUPPLY, BASE_SLOT_CUSTOM_NAME, BASE_SLOT_CUSTOM_NAME_VISIBLE,
-        BASE_SLOT_NO_GRAVITY, BASE_SLOT_POSE, BASE_SLOT_SILENT, BASE_SLOT_TICKS_FROZEN,
+        BASE_SLOT_NO_GRAVITY, BASE_SLOT_POSE, BASE_SLOT_SILENT, BASE_SLOT_TICKS_FROZEN, BaseFlags,
         DEFAULT_MAX_AIR, EntityBase, EntityPose, RemovalReason, SYNCED_BIT_CUSTOM_NAME_VISIBLE,
         SYNCED_BIT_NO_GRAVITY, SYNCED_BIT_SILENT, SyncedBase,
     };
@@ -34,11 +34,11 @@ mod tests {
     };
     use crate::store::cold::ColdBase;
     use crate::store::entity_store::{
-        Edit, EntityStore, FamilyBody, Notice, PlayerSyncedBody, ServerEdit,
+        EntityStore, FamilyBody, Notice, PlayerBodyError, PlayerSyncedBody, ServerEdit,
     };
     use crate::store::journal::{CommitOutcome, DerivedUndo, Inverse};
     use crate::store::key::EntityKey;
-    use crate::store::level_lifetime::{CloseRefused, LevelLives, LevelRegistryPin};
+    use crate::store::level_lifetime::{CloseRefused, LevelLives, LevelPin, LevelRegistryPin};
     use crate::store::move_gate::{MoveGate, MoveOutcome};
     use crate::store::occupant::ServerOccupant;
     use crate::store::owner::{
@@ -89,38 +89,66 @@ mod tests {
         Aabb::new(pos, pos.add_vector(Vec3::new(0.7, 0.7, 0.7)))
     }
 
-    fn spawn_at(store: &mut Store, id: u32, pos: Vec3, ticking: bool) -> EntityKey {
-        store
-            .edit()
-            .spawn(
-                body(id, id as i32, pos),
-                ColdBase::new(),
-                bounds_at(pos),
-                ticking,
-            )
-            .expect("spawn")
+    struct Harness {
+        lives: LevelLives,
+        dir: ServerDirectory,
+        store: Store,
     }
 
-    fn spawn_kind(store: &mut Store, id: u32, kind: EntityTypeKey, pos: Vec3) -> EntityKey {
-        store
-            .edit()
-            .spawn(
-                body_of(id, kind, pos),
-                ColdBase::new(),
-                bounds_at(pos),
-                false,
-            )
-            .expect("spawn")
+    impl Harness {
+        fn new() -> Self {
+            let mut lives = LevelLives::default();
+            let lifetime = lives.open(LevelKey::OVERWORLD);
+            Self {
+                lives,
+                dir: ServerDirectory::default(),
+                store: Store::new(lifetime),
+            }
+        }
+
+        fn pin(&self) -> LevelPin {
+            self.lives
+                .pin(self.store.lifetime())
+                .expect("open instance")
+        }
+
+        fn scoped(&mut self) -> ServerEdit<'_> {
+            let pin = self.pin();
+            self.store.edit_server(&mut self.dir, pin)
+        }
+
+        fn direct(&mut self) -> ServerEdit<'_> {
+            let pin = self.pin();
+            self.store.edit_server_direct(&mut self.dir, pin)
+        }
+
+        fn spawn_at(&mut self, id: u32, pos: Vec3, ticking: bool) -> EntityKey {
+            self.direct()
+                .spawn(
+                    body(id, id as i32, pos),
+                    ColdBase::new(),
+                    bounds_at(pos),
+                    ticking,
+                )
+                .expect("spawn")
+        }
+
+        fn spawn_kind(&mut self, id: u32, kind: EntityTypeKey, pos: Vec3) -> EntityKey {
+            self.direct()
+                .spawn(
+                    body_of(id, kind, pos),
+                    ColdBase::new(),
+                    bounds_at(pos),
+                    false,
+                )
+                .expect("spawn")
+        }
     }
 
     fn open_store() -> (LevelLives, Store) {
         let mut lives = LevelLives::default();
         let lifetime = lives.open(LevelKey::OVERWORLD);
         (lives, Store::new(lifetime))
-    }
-
-    fn new_store() -> Store {
-        open_store().1
     }
 
     fn order(store: &Store, section: u64) -> Vec<Occ> {
@@ -153,8 +181,7 @@ mod tests {
         *store.base(key).expect("live base").synced()
     }
 
-    fn write_int(store: &mut Store, key: EntityKey, slot: u8, value: i32) -> bool {
-        let mut edit = store.edit();
+    fn write_int_in(edit: &mut ServerEdit<'_>, key: EntityKey, slot: u8, value: i32) -> bool {
         let mut synced = edit.synced(occ(key)).expect("live entity");
         let mut view = synced.view::<EntityC>().expect("entity class");
         let changed = match slot {
@@ -165,22 +192,24 @@ mod tests {
         changed == Changed::Changed
     }
 
-    fn write_pose(store: &mut Store, key: EntityKey, pose: EntityPose) -> Changed {
-        let mut edit = store.edit();
+    fn write_pose_in(edit: &mut ServerEdit<'_>, key: EntityKey, pose: EntityPose) -> Changed {
         let mut synced = edit.synced(occ(key)).expect("live entity");
         let mut view = synced.view::<EntityC>().expect("entity class");
         view.set(EntityC::DATA_POSE, SlotPose(pose.id()))
     }
 
-    fn write_custom_name(store: &mut Store, key: EntityKey, name: Option<&str>) -> Changed {
+    fn write_custom_name_in(
+        edit: &mut ServerEdit<'_>,
+        key: EntityKey,
+        name: Option<&str>,
+    ) -> Changed {
         let next = name.map(|n| SlotComponent(Tag::String(js(n))));
-        let mut edit = store.edit();
         let mut synced = edit.synced(occ(key)).expect("live entity");
         let mut view = synced.view::<EntityC>().expect("entity class");
         view.set(EntityC::DATA_CUSTOM_NAME, next)
     }
 
-    fn set_air_of(edit: &mut Edit<'_, Occ>, at: Occ, value: i32) -> Changed {
+    fn set_air_of(edit: &mut ServerEdit<'_>, at: Occ, value: i32) -> Changed {
         let mut synced = edit.synced(at).expect("registered occupant");
         let mut view = synced.view::<EntityC>().expect("entity class");
         view.set(EntityC::DATA_AIR_SUPPLY_ID, value)
@@ -281,6 +310,7 @@ mod tests {
 
     struct World {
         lives: LevelLives,
+        dir: ServerDirectory,
         store: Store,
         boat: EntityKey,
         rider: EntityKey,
@@ -288,25 +318,27 @@ mod tests {
     }
 
     fn world() -> World {
-        let (lives, mut store) = open_store();
+        let mut h = Harness::new();
         let pos = Vec3::new(1.0, 64.0, 1.0);
-        let boat = spawn_kind(&mut store, 1, vt::OAK_BOAT, pos);
-        let rider = spawn_kind(&mut store, 2, vt::ZOMBIE, pos);
-        let item = spawn_kind(&mut store, 3, vt::ITEM, pos);
-        store
-            .edit()
-            .start_riding(occ(rider), occ(boat), false, &OpenRules)
-            .expect("seated");
-        assert!(store.edit().latch_jump(occ(boat), 50));
-        store.at_rest_tracking().expect("at rest").admit(
+        let boat = h.spawn_kind(1, vt::OAK_BOAT, pos);
+        let rider = h.spawn_kind(2, vt::ZOMBIE, pos);
+        let item = h.spawn_kind(3, vt::ITEM, pos);
+        {
+            let mut edit = h.direct();
+            edit.start_riding(occ(rider), occ(boat), false, &OpenRules)
+                .expect("seated");
+            assert!(edit.latch_jump(occ(boat), 50));
+        }
+        h.store.at_rest_tracking().expect("at rest").admit(
             track_row(1),
             Audience::single(conn(1), ViewerCaps::VANILLA),
             pair_inputs(1),
         );
-        assert_eq!(store.drain_tracker_stream().count(), 1);
+        assert_eq!(h.store.drain_tracker_stream().count(), 1);
         World {
-            lives,
-            store,
+            lives: h.lives,
+            dir: h.dir,
+            store: h.store,
             boat,
             rider,
             item,
@@ -375,26 +407,23 @@ mod tests {
             .collect()
     }
 
-    fn seeded_tag_store() -> (Store, EntityKey, TagSet, JavaString, JavaString) {
+    fn seeded_tag_store() -> (Harness, EntityKey, TagSet, JavaString, JavaString) {
         let (seed, high, low) = seed_tags();
-        let mut store = new_store();
-        let key = spawn_at(&mut store, 1, Vec3::new(1.0, 64.0, 1.0), false);
-        for tag in &seed {
-            assert!(
-                store
-                    .edit()
-                    .tags(occ(key))
-                    .expect("live body")
-                    .add(tag.clone())
-            );
+        let mut h = Harness::new();
+        let key = h.spawn_at(1, Vec3::new(1.0, 64.0, 1.0), false);
+        {
+            let mut edit = h.direct();
+            for tag in &seed {
+                assert!(edit.tags(occ(key)).expect("live body").add(tag.clone()));
+            }
         }
-        let pre = tags_of(&store, key);
+        let pre = tags_of(&h.store, key);
         assert_eq!(pre.len(), 12);
         assert!(position_of(&pre, &high) < position_of(&pre, &low));
         let mut grown = pre.clone();
         assert!(grown.insert(js("extra")));
         assert!(position_of(&grown, &low) < position_of(&grown, &high));
-        (store, key, pre, high, low)
+        (h, key, pre, high, low)
     }
 
     fn assert_same_bucket_state(restored: &TagSet, pre: &TagSet) {
@@ -444,17 +473,17 @@ mod tests {
 
     #[test]
     fn p2_move_then_query_overlay_order() {
-        let mut store = new_store();
+        let mut h = Harness::new();
         let home = Vec3::new(1.0, 64.0, 1.0);
         let far = Vec3::new(40.0, 64.0, 1.0);
         let s_home = section_for_position(home);
         let s_far = section_for_position(far);
         assert_ne!(s_home, s_far);
-        let a = spawn_at(&mut store, 1, home, false);
-        let b = spawn_at(&mut store, 2, Vec3::new(2.0, 64.0, 2.0), false);
-        assert_eq!(order(&store, s_home), vec![occ(a), occ(b)]);
+        let a = h.spawn_at(1, home, false);
+        let b = h.spawn_at(2, Vec3::new(2.0, 64.0, 2.0), false);
+        assert_eq!(order(&h.store, s_home), vec![occ(a), occ(b)]);
 
-        let out = store.edit().set_position(occ(a), far);
+        let out = h.direct().set_position(occ(a), far);
         assert!(out.moved());
         assert!(out.section_changed());
         let record = out.record().expect("moved record");
@@ -462,27 +491,27 @@ mod tests {
         assert_eq!(record.to_section.expect("to seat").section, s_far);
         assert_eq!(record.to_pos, far);
         assert!(matches!(record.cause, MoverType::SelfMovement));
-        assert_eq!(order(&store, s_home), vec![occ(b)]);
-        assert_eq!(order(&store, s_far), vec![occ(a)]);
+        assert_eq!(order(&h.store, s_home), vec![occ(b)]);
+        assert_eq!(order(&h.store, s_far), vec![occ(a)]);
         assert_eq!(
-            store.section_of(occ(a)),
+            h.store.section_of(occ(a)),
             Some(SectionSeat {
                 section: s_far,
                 at: 0
             })
         );
-        assert_eq!(store.sections().tombstone_count(), 1);
+        assert_eq!(h.store.sections().tombstone_count(), 1);
 
         let back = far.vector_to(home);
         let mut gate = MoveGate::arm(MoverType::SelfMovement, back);
         gate.resolve(back, None);
-        let returned = store.edit().move_entity(occ(a), &gate);
+        let returned = h.direct().move_entity(occ(a), &gate);
         assert!(returned.moved());
         assert!(returned.section_changed());
-        assert_eq!(store.base(a).expect("base").position(), home);
-        assert_eq!(order(&store, s_home), vec![occ(b), occ(a)]);
-        assert!(order(&store, s_far).is_empty());
-        let seat_back = store.section_of(occ(a)).expect("seated");
+        assert_eq!(h.store.base(a).expect("base").position(), home);
+        assert_eq!(order(&h.store, s_home), vec![occ(b), occ(a)]);
+        assert!(order(&h.store, s_far).is_empty());
+        let seat_back = h.store.section_of(occ(a)).expect("seated");
         assert_eq!(
             seat_back,
             SectionSeat {
@@ -490,373 +519,379 @@ mod tests {
                 at: 2
             }
         );
-        assert_eq!(store.sections().tombstone_count(), 2);
-        assert_eq!(store.sections().len(), 2);
+        assert_eq!(h.store.sections().tombstone_count(), 2);
+        assert_eq!(h.store.sections().len(), 2);
 
         let nan = Vec3::new(f64::NAN, 64.0, 1.0);
         assert!(matches!(
-            store.edit().set_position(occ(a), nan),
+            h.direct().set_position(occ(a), nan),
             MoveOutcome::Skipped
         ));
         let ghost = occ(EntityKey::from_parts(99, 1));
         assert!(matches!(
-            store.edit().set_position(ghost, far),
+            h.direct().set_position(ghost, far),
             MoveOutcome::Missing
         ));
 
-        store.begin_scope();
-        assert!(store.edit().set_position(occ(a), far).section_changed());
-        assert_eq!(order(&store, s_far), vec![occ(a)]);
-        assert_eq!(order(&store, s_home), vec![occ(b)]);
-        assert!(store.abort_scope());
-        assert_eq!(order(&store, s_home), vec![occ(b), occ(a)]);
-        assert!(order(&store, s_far).is_empty());
-        assert_eq!(store.section_of(occ(a)), Some(seat_back));
-        assert_eq!(store.base(a).expect("base").position(), home);
-        assert_eq!(store.sections().tombstone_count(), 2);
+        {
+            let mut edit = h.scoped();
+            assert!(edit.set_position(occ(a), far).section_changed());
+            assert_eq!(order(edit.store(), s_far), vec![occ(a)]);
+            assert_eq!(order(edit.store(), s_home), vec![occ(b)]);
+            assert!(edit.abort());
+        }
+        assert_eq!(order(&h.store, s_home), vec![occ(b), occ(a)]);
+        assert!(order(&h.store, s_far).is_empty());
+        assert_eq!(h.store.section_of(occ(a)), Some(seat_back));
+        assert_eq!(h.store.base(a).expect("base").position(), home);
+        assert_eq!(h.store.sections().tombstone_count(), 2);
     }
 
     #[test]
     fn p2_tick_walk_is_a_frozen_snapshot_across_removal_and_reentry() {
-        let mut store = new_store();
+        let mut h = Harness::new();
         let keys: Vec<EntityKey> = (1..=4u32)
-            .map(|n| spawn_at(&mut store, n, Vec3::new(f64::from(n), 64.0, 1.0), true))
+            .map(|n| h.spawn_at(n, Vec3::new(f64::from(n), 64.0, 1.0), true))
             .collect();
         let [a, b, c, d] = [occ(keys[0]), occ(keys[1]), occ(keys[2]), occ(keys[3])];
-        assert_eq!(walk_all(&mut store), vec![a, b, c, d]);
+        assert_eq!(walk_all(&mut h.store), vec![a, b, c, d]);
 
-        let mut walk = store.begin_tick_walk();
-        assert_eq!(store.barrier().walks(), 1);
-        assert_eq!(store.next_tick_occupant(&mut walk), Some(a));
-        store.begin_scope();
-        assert!(
-            store
-                .edit()
-                .remove(keys[2], RemovalReason::Killed)
-                .is_some()
-        );
-        assert!(!store.view().is_ticking(c));
-        assert!(store.abort_scope());
-        assert!(store.view().is_ticking(c));
+        let mut walk = h.store.begin_tick_walk();
+        assert_eq!(h.store.barrier().walks(), 1);
+        assert_eq!(h.store.next_tick_occupant(&mut walk), Some(a));
+        {
+            let mut edit = h.scoped();
+            assert!(edit.remove(keys[2], RemovalReason::Killed).is_some());
+            assert!(!edit.view().is_ticking(c));
+            assert!(edit.abort());
+        }
+        assert!(h.store.view().is_ticking(c));
         let mut rest = Vec::new();
-        while let Some(o) = store.next_tick_occupant(&mut walk) {
+        while let Some(o) = h.store.next_tick_occupant(&mut walk) {
             rest.push(o);
         }
-        store.end_tick_walk(walk);
+        h.store.end_tick_walk(walk);
         assert_eq!(rest, vec![b, c, d]);
-        assert_eq!(store.barrier().walks(), 0);
-        assert_eq!(store.base(keys[2]).expect("restored").removal(), None);
-        assert_eq!(store.tick_list().index_of(c), Some(2));
+        assert_eq!(h.store.barrier().walks(), 0);
+        assert_eq!(h.store.base(keys[2]).expect("restored").removal(), None);
+        assert_eq!(h.store.tick_list().index_of(c), Some(2));
 
-        let mut walk = store.begin_tick_walk();
-        assert_eq!(store.next_tick_occupant(&mut walk), Some(a));
-        let removed = store
-            .edit()
+        let mut walk = h.store.begin_tick_walk();
+        assert_eq!(h.store.next_tick_occupant(&mut walk), Some(a));
+        let removed = h
+            .direct()
             .remove(keys[2], RemovalReason::Killed)
             .expect("victim removed in the hook");
         assert_eq!(removed.tick, Some(2));
-        assert!(!store.view().is_ticking(c));
+        assert!(!h.store.view().is_ticking(c));
         let mut rest = Vec::new();
-        while let Some(o) = store.next_tick_occupant(&mut walk) {
+        while let Some(o) = h.store.next_tick_occupant(&mut walk) {
             rest.push(o);
         }
-        store.end_tick_walk(walk);
+        h.store.end_tick_walk(walk);
         assert_eq!(rest, vec![b, c, d]);
-        assert!(store.base(keys[2]).is_none());
-        let report = store.compact().expect("walk ended");
+        assert!(h.store.base(keys[2]).is_none());
+        let report = h.store.compact().expect("walk ended");
         assert_eq!(report.tick_entries, 1);
         assert_eq!(report.base_slots, 1);
-        assert_eq!(walk_all(&mut store), vec![a, b, d]);
+        assert_eq!(walk_all(&mut h.store), vec![a, b, d]);
 
-        let mut walk = store.begin_tick_walk();
-        assert_eq!(store.next_tick_occupant(&mut walk), Some(a));
-        assert!(store.edit().set_ticking(b, false));
-        assert!(store.edit().set_ticking(b, true));
+        let mut walk = h.store.begin_tick_walk();
+        assert_eq!(h.store.next_tick_occupant(&mut walk), Some(a));
+        {
+            let mut edit = h.direct();
+            assert!(edit.set_ticking(b, false));
+            assert!(edit.set_ticking(b, true));
+        }
         let mut rest = Vec::new();
-        while let Some(o) = store.next_tick_occupant(&mut walk) {
+        while let Some(o) = h.store.next_tick_occupant(&mut walk) {
             rest.push(o);
         }
-        store.end_tick_walk(walk);
+        h.store.end_tick_walk(walk);
         assert_eq!(rest, vec![b, d]);
-        assert_eq!(walk_all(&mut store), vec![a, d, b]);
+        assert_eq!(walk_all(&mut h.store), vec![a, d, b]);
 
-        store.begin_scope();
-        assert!(store.edit().set_ticking(b, false));
-        assert!(store.edit().set_ticking(b, true));
-        assert!(store.abort_scope());
-        assert_eq!(walk_all(&mut store), vec![a, d, b]);
-        assert_eq!(store.tick_list().index_of(b), Some(3));
-        assert_eq!(store.tick_list().len(), 3);
+        {
+            let mut edit = h.scoped();
+            assert!(edit.set_ticking(b, false));
+            assert!(edit.set_ticking(b, true));
+            assert!(edit.abort());
+        }
+        assert_eq!(walk_all(&mut h.store), vec![a, d, b]);
+        assert_eq!(h.store.tick_list().index_of(b), Some(3));
+        assert_eq!(h.store.tick_list().len(), 3);
     }
 
     #[test]
     fn p2_store_barrier_blocks_compact_while_walk_or_journal_is_open() {
-        let mut store = new_store();
+        let mut h = Harness::new();
         let keys: Vec<EntityKey> = (1..=3u32)
-            .map(|n| spawn_at(&mut store, n, Vec3::new(f64::from(n), 64.0, 1.0), true))
+            .map(|n| h.spawn_at(n, Vec3::new(f64::from(n), 64.0, 1.0), true))
             .collect();
-        store
-            .edit()
+        h.direct()
             .remove(keys[1], RemovalReason::Killed)
             .expect("removed");
-        assert!(store.barrier().can_compact());
+        assert!(h.store.barrier().can_compact());
 
-        let walk = store.begin_tick_walk();
+        let walk = h.store.begin_tick_walk();
         assert_eq!(
-            store.compact().unwrap_err(),
+            h.store.compact().unwrap_err(),
             BarrierActive {
                 walks: 1,
                 journals: 0
             }
         );
-        store.begin_scope();
+        {
+            let mut edit = h.scoped();
+            assert_eq!(
+                edit.compact().unwrap_err(),
+                BarrierActive {
+                    walks: 1,
+                    journals: 1
+                }
+            );
+            edit.begin_scope();
+            assert_eq!(edit.view().barrier().journals(), 2);
+            assert!(edit.abort_scope());
+            assert!(edit.abort_scope());
+        }
         assert_eq!(
-            store.compact().unwrap_err(),
-            BarrierActive {
-                walks: 1,
-                journals: 1
-            }
-        );
-        store.begin_scope();
-        assert_eq!(store.barrier().journals(), 2);
-        assert!(store.abort_scope());
-        assert!(store.abort_scope());
-        assert_eq!(
-            store.compact().unwrap_err(),
+            h.store.compact().unwrap_err(),
             BarrierActive {
                 walks: 1,
                 journals: 0
             }
         );
-        store.end_tick_walk(walk);
-        assert!(store.compact().is_ok());
+        h.store.end_tick_walk(walk);
+        assert!(h.store.compact().is_ok());
 
-        store.begin_scope();
-        assert_eq!(
-            store.compact().unwrap_err(),
-            BarrierActive {
-                walks: 0,
-                journals: 1
-            }
-        );
-        assert!(matches!(
-            store.commit_scope(),
-            Some(CommitOutcome::Root { .. })
-        ));
-        assert!(store.compact().is_ok());
+        {
+            let mut edit = h.scoped();
+            assert_eq!(
+                edit.compact().unwrap_err(),
+                BarrierActive {
+                    walks: 0,
+                    journals: 1
+                }
+            );
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
+        }
+        assert!(h.store.compact().is_ok());
     }
 
     #[test]
     fn p2_abort_after_would_be_compaction_point_restores_exact_offsets() {
-        let mut store = new_store();
+        let mut h = Harness::new();
         let far = Vec3::new(40.0, 64.0, 1.0);
         let keys: Vec<EntityKey> = (1..=5u32)
-            .map(|n| spawn_at(&mut store, n, Vec3::new(f64::from(n), 64.0, 1.0), true))
+            .map(|n| h.spawn_at(n, Vec3::new(f64::from(n), 64.0, 1.0), true))
             .collect();
-        store
-            .edit()
+        h.direct()
             .remove(keys[0], RemovalReason::Killed)
             .expect("pre-existing hole");
         let live = &keys[1..];
-        let before = offsets(&store, live);
-        let tombstones = store.sections().tombstone_count();
-        let stamped = store.tick_list().stamped_len();
+        let before = offsets(&h.store, live);
+        let tombstones = h.store.sections().tombstone_count();
+        let stamped = h.store.tick_list().stamped_len();
         assert_eq!(tombstones, 1);
         assert_eq!(stamped, 1);
 
-        store.begin_scope();
-        store
-            .edit()
-            .remove(keys[2], RemovalReason::Killed)
-            .expect("removed in scope");
-        assert!(
-            store
-                .edit()
-                .set_position(occ(keys[1]), far)
-                .section_changed()
-        );
-        assert!(store.edit().set_ticking(occ(keys[3]), false));
-        assert_eq!(
-            store.compact().unwrap_err(),
-            BarrierActive {
-                walks: 0,
-                journals: 1
-            }
-        );
-        assert_ne!(offsets(&store, live), before);
-        assert!(store.abort_scope());
+        {
+            let mut edit = h.scoped();
+            edit.remove(keys[2], RemovalReason::Killed)
+                .expect("removed in scope");
+            assert!(edit.set_position(occ(keys[1]), far).section_changed());
+            assert!(edit.set_ticking(occ(keys[3]), false));
+            assert_eq!(
+                edit.compact().unwrap_err(),
+                BarrierActive {
+                    walks: 0,
+                    journals: 1
+                }
+            );
+            assert_ne!(offsets(edit.store(), live), before);
+            assert!(edit.abort());
+        }
 
-        assert_eq!(offsets(&store, live), before);
-        assert_eq!(store.sections().tombstone_count(), tombstones);
-        assert_eq!(store.tick_list().stamped_len(), stamped);
-        assert_eq!(store.base(keys[2]).expect("restored").removal(), None);
-        assert_eq!(store.barrier().journals(), 0);
-        assert!(store.level_at_rest().is_some());
+        assert_eq!(offsets(&h.store, live), before);
+        assert_eq!(h.store.sections().tombstone_count(), tombstones);
+        assert_eq!(h.store.tick_list().stamped_len(), stamped);
+        assert_eq!(h.store.base(keys[2]).expect("restored").removal(), None);
+        assert_eq!(h.store.barrier().journals(), 0);
+        assert!(h.store.level_at_rest().is_some());
 
-        let report = store.compact().expect("barrier released");
+        let report = h.store.compact().expect("barrier released");
         assert_eq!(report.tick_entries, 1);
         for &k in live {
-            let seat = store.section_of(occ(k)).expect("seated");
+            let seat = h.store.section_of(occ(k)).expect("seated");
             assert!(
-                store
+                h.store
                     .sections()
                     .iter_section(seat.section)
                     .any(|o| o == occ(k))
             );
-            let idx = store.tick_list().index_of(occ(k)).expect("ticking");
-            assert!((idx as usize) < store.tick_list().len());
+            let idx = h.store.tick_list().index_of(occ(k)).expect("ticking");
+            assert!((idx as usize) < h.store.tick_list().len());
         }
     }
 
     #[test]
     fn p2_aborted_spawn_leaves_no_row_seat_departure_or_notice() {
-        let mut store = new_store();
+        let mut h = Harness::new();
         let pos = Vec3::new(1.0, 64.0, 1.0);
+        let instance = h.store.instance();
 
-        store.begin_scope();
-        let key = store
-            .edit()
-            .spawn(body(7, 7, pos), ColdBase::new(), bounds_at(pos), true)
-            .expect("spawn");
-        let o = occ(key);
-        let uuid = store.base(key).expect("base").uuid_u128();
-        assert_eq!(store.directory().by_id(eid(7)), Some(o));
-        assert_eq!(store.directory().by_uuid(uuid), Some(o));
-        assert_eq!(
-            store.section_of(o).map(|s| s.section),
-            Some(section_for_position(pos))
-        );
-        assert!(store.view().is_ticking(o));
-        assert_eq!(
-            store.notices().staged().to_vec(),
-            vec![Notice::Joined {
-                at: o,
-                id: eid(7),
-                kind: vt::PUFFERFISH
-            }]
-        );
-        assert!(store.level_at_rest().is_none());
-        assert!(store.abort_scope());
+        let (key, o, uuid) = {
+            let mut edit = h.scoped();
+            let key = edit
+                .spawn(body(7, 7, pos), ColdBase::new(), bounds_at(pos), true)
+                .expect("spawn");
+            let o = occ(key);
+            let uuid = edit.base(key).expect("base").uuid_u128();
+            assert_eq!(edit.view().directory().by_id(eid(7)), Some(o));
+            assert_eq!(edit.view().directory().by_uuid(uuid), Some(o));
+            assert!(edit.directory().resolve_in(instance, eid(7)).is_some());
+            assert_eq!(
+                edit.view().section_of(o).map(|s| s.section),
+                Some(section_for_position(pos))
+            );
+            assert!(edit.view().is_ticking(o));
+            assert_eq!(
+                edit.store().notices().staged().to_vec(),
+                vec![Notice::Joined {
+                    at: o,
+                    id: eid(7),
+                    kind: vt::PUFFERFISH
+                }]
+            );
+            assert!(edit.store().level_at_rest().is_none());
+            assert!(edit.abort());
+            (key, o, uuid)
+        };
 
-        assert_eq!(store.directory().by_id(eid(7)), None);
-        assert_eq!(store.directory().by_uuid(uuid), None);
-        assert!(store.directory().is_empty());
-        assert_eq!(store.section_of(o), None);
-        assert!(store.sections().is_empty());
-        assert!(store.tick_list().is_empty());
-        assert!(store.base(key).is_none());
-        assert!(store.cold(key).is_none());
-        assert!(store.bounds(key).is_none());
-        assert!(store.is_empty());
-        assert!(store.notices().staged().is_empty());
-        assert!(store.notices().released().is_empty());
-        assert!(store.departures().staged().is_empty());
-        assert_eq!(store.barrier().journals(), 0);
-        assert!(store.level_at_rest().is_some());
+        assert_eq!(h.store.directory().by_id(eid(7)), None);
+        assert_eq!(h.store.directory().by_uuid(uuid), None);
+        assert!(h.store.directory().is_empty());
+        assert!(h.dir.is_empty());
+        assert_eq!(h.store.section_of(o), None);
+        assert!(h.store.sections().is_empty());
+        assert!(h.store.tick_list().is_empty());
+        assert!(h.store.base(key).is_none());
+        assert!(h.store.cold(key).is_none());
+        assert!(h.store.bounds(key).is_none());
+        assert!(h.store.is_empty());
+        assert!(h.store.notices().staged().is_empty());
+        assert!(h.store.notices().released().is_empty());
+        assert!(h.store.departures().staged().is_empty());
+        assert_eq!(h.store.barrier().journals(), 0);
+        assert!(h.store.level_at_rest().is_some());
 
-        store.begin_scope();
-        let doomed = store
-            .edit()
-            .spawn(body(8, 8, pos), ColdBase::new(), bounds_at(pos), true)
-            .expect("spawn");
-        store
-            .edit()
-            .remove(doomed, RemovalReason::Discarded)
-            .expect("removed in the same scope");
-        assert_eq!(store.departures().staged().len(), 1);
-        assert_eq!(store.notices().staged().len(), 2);
-        assert!(store.abort_scope());
-        assert!(store.departures().staged().is_empty());
-        assert!(store.notices().staged().is_empty());
-        assert!(store.notices().released().is_empty());
-        assert!(store.directory().is_empty());
-        assert!(store.sections().is_empty());
-        assert!(store.tick_list().is_empty());
+        {
+            let mut edit = h.scoped();
+            let doomed = edit
+                .spawn(body(8, 8, pos), ColdBase::new(), bounds_at(pos), true)
+                .expect("spawn");
+            edit.remove(doomed, RemovalReason::Discarded)
+                .expect("removed in the same scope");
+            assert_eq!(edit.store().departures().staged().len(), 1);
+            assert_eq!(edit.store().notices().staged().len(), 2);
+            assert!(edit.abort());
+        }
+        assert!(h.store.departures().staged().is_empty());
+        assert!(h.store.notices().staged().is_empty());
+        assert!(h.store.notices().released().is_empty());
+        assert!(h.store.directory().is_empty());
+        assert!(h.dir.is_empty());
+        assert!(h.store.sections().is_empty());
+        assert!(h.store.tick_list().is_empty());
 
-        let again = store
-            .edit()
+        let again = h
+            .direct()
             .spawn(body(7, 7, pos), ColdBase::new(), bounds_at(pos), false)
             .expect("same id and uuid spawn again without a clash");
-        assert_eq!(store.directory().by_id(eid(7)), Some(occ(again)));
-        assert_eq!(store.notices().released().len(), 1);
+        assert_eq!(h.store.directory().by_id(eid(7)), Some(occ(again)));
+        assert!(h.dir.resolve_in(instance, eid(7)).is_some());
+        assert_eq!(h.store.notices().released().len(), 1);
     }
 
     #[test]
     fn p2_single_key_tag_writes_abort_to_identical_traversal() {
-        let (mut store, key, pre, _, _) = seeded_tag_store();
+        let (mut h, key, pre, _, _) = seeded_tag_store();
         let o = occ(key);
-        let pre_order = tag_order(&store, key);
+        let pre_order = tag_order(&h.store, key);
 
-        store.begin_scope();
         {
-            let mut edit = store.edit();
-            let mut tags = edit.tags(o).expect("live body");
-            assert!(tags.add(js("extra")));
-            assert!(tags.remove(&js("fill3")));
-            assert!(tags.add(js("later")));
-            assert!(!tags.add(js("later")));
-            assert_eq!(tags.set().len(), 13);
+            let mut edit = h.scoped();
+            {
+                let mut tags = edit.tags(o).expect("live body");
+                assert!(tags.add(js("extra")));
+                assert!(tags.remove(&js("fill3")));
+                assert!(tags.add(js("later")));
+                assert!(!tags.add(js("later")));
+                assert_eq!(tags.set().len(), 13);
+            }
+            edit.flush();
+            assert_eq!(edit.store().journal().inverse().len(), 1);
+            assert!(matches!(
+                edit.store().journal().inverse()[0],
+                Inverse::BodyTags { .. }
+            ));
+            assert_ne!(tags_of(edit.store(), key), pre);
+            assert!(edit.abort());
         }
-        assert_eq!(store.journal().inverse().len(), 1);
-        assert!(matches!(
-            store.journal().inverse()[0],
-            Inverse::BodyTags { .. }
-        ));
-        assert_ne!(tags_of(&store, key), pre);
-        assert!(store.abort_scope());
 
-        assert_eq!(tag_order(&store, key), pre_order);
-        assert_same_bucket_state(&tags_of(&store, key), &pre);
-        assert!(store.level_at_rest().is_some());
+        assert_eq!(tag_order(&h.store, key), pre_order);
+        assert_same_bucket_state(&tags_of(&h.store, key), &pre);
+        assert!(h.store.level_at_rest().is_some());
     }
 
     #[test]
     fn p2_bulk_tag_reload_aborts_after_resize_to_identical_traversal() {
-        let (mut store, key, pre, high, low) = seeded_tag_store();
+        let (mut h, key, pre, high, low) = seeded_tag_store();
         let o = occ(key);
-        let pre_order = tag_order(&store, key);
+        let pre_order = tag_order(&h.store, key);
         let bulk: Vec<JavaString> = (0..20).map(|i| js(&format!("bulk{i}"))).collect();
 
-        store.begin_scope();
-        store
-            .edit()
-            .tags(o)
-            .expect("live body")
-            .reload_in_place(bulk.clone());
-        assert_eq!(store.journal().inverse().len(), 1);
-        let reloaded = tags_of(&store, key);
-        assert_eq!(reloaded.len(), 20);
-        assert_ne!(reloaded, pre);
-        assert!(store.abort_scope());
-        assert_eq!(tag_order(&store, key), pre_order);
-        assert_same_bucket_state(&tags_of(&store, key), &pre);
-
-        store.begin_scope();
         {
-            let mut edit = store.edit();
-            let mut tags = edit.tags(o).expect("live body");
-            assert!(tags.add(js("extra")));
-            tags.reload_in_place(bulk);
-            assert!(tags.remove(&js("bulk0")));
+            let mut edit = h.scoped();
+            edit.tags(o)
+                .expect("live body")
+                .reload_in_place(bulk.clone());
+            edit.flush();
+            assert_eq!(edit.store().journal().inverse().len(), 1);
+            let reloaded = tags_of(edit.store(), key);
+            assert_eq!(reloaded.len(), 20);
+            assert_ne!(reloaded, pre);
+            assert!(edit.abort());
         }
-        assert_eq!(store.journal().inverse().len(), 1);
-        assert!(store.abort_scope());
-        assert_same_bucket_state(&tags_of(&store, key), &pre);
+        assert_eq!(tag_order(&h.store, key), pre_order);
+        assert_same_bucket_state(&tags_of(&h.store, key), &pre);
 
-        store.begin_scope();
-        store
-            .edit()
-            .tags(o)
-            .expect("live body")
-            .reload_in_place([low.clone(), high.clone()]);
-        assert!(matches!(
-            store.commit_scope(),
-            Some(CommitOutcome::Root { .. })
-        ));
+        {
+            let mut edit = h.scoped();
+            {
+                let mut tags = edit.tags(o).expect("live body");
+                assert!(tags.add(js("extra")));
+                tags.reload_in_place(bulk);
+                assert!(tags.remove(&js("bulk0")));
+            }
+            edit.flush();
+            assert_eq!(edit.store().journal().inverse().len(), 1);
+            assert!(edit.abort());
+        }
+        assert_same_bucket_state(&tags_of(&h.store, key), &pre);
+
+        {
+            let mut edit = h.scoped();
+            edit.tags(o)
+                .expect("live body")
+                .reload_in_place([low.clone(), high.clone()]);
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
+        }
         let mut control = pre.cleared();
         control.extend([low, high]);
-        assert_eq!(tags_of(&store, key), control);
-        assert_eq!(tags_of(&store, key).len(), 2);
+        assert_eq!(tags_of(&h.store, key), control);
+        assert_eq!(tags_of(&h.store, key).len(), 2);
     }
 
     #[test]
@@ -871,121 +906,130 @@ mod tests {
         let expected_order: Vec<String> =
             expected.iter().map(JavaString::to_string_lossy).collect();
 
-        let mut store = new_store();
+        let mut h = Harness::new();
         let pos = Vec3::new(1.0, 64.0, 1.0);
-        let key = store
-            .edit()
+        let key = h
+            .direct()
             .spawn(body(1, 1, pos), loaded, bounds_at(pos), false)
             .expect("spawn");
-        assert_eq!(tag_order(&store, key), expected_order);
-        assert_eq!(tags_of(&store, key), expected);
+        assert_eq!(tag_order(&h.store, key), expected_order);
+        assert_eq!(tags_of(&h.store, key), expected);
 
-        store.begin_scope();
         {
-            let mut edit = store.edit();
-            let mut tags = edit.tags(occ(key)).expect("live body");
-            assert!(tags.add(js("e")));
-            assert!(tags.remove(&js("b")));
+            let mut edit = h.scoped();
+            {
+                let mut tags = edit.tags(occ(key)).expect("live body");
+                assert!(tags.add(js("e")));
+                assert!(tags.remove(&js("b")));
+            }
+            edit.flush();
+            assert_eq!(edit.store().journal().inverse().len(), 1);
+            assert!(edit.abort());
         }
-        assert_eq!(store.journal().inverse().len(), 1);
-        assert!(store.abort_scope());
-        assert_eq!(tag_order(&store, key), expected_order);
-        assert_same_bucket_state(&tags_of(&store, key), &expected);
+        assert_eq!(tag_order(&h.store, key), expected_order);
+        assert_same_bucket_state(&tags_of(&h.store, key), &expected);
     }
 
     #[test]
     fn p7_pre_existing_dirt_survives_abort_and_new_value_is_undone() {
-        let mut store = new_store();
-        let key = spawn_at(&mut store, 1, Vec3::new(1.0, 64.0, 1.0), false);
-        assert!(write_int(&mut store, key, BASE_SLOT_AIR_SUPPLY, 250));
-        let before = synced_of(&store, key);
+        let mut h = Harness::new();
+        let key = h.spawn_at(1, Vec3::new(1.0, 64.0, 1.0), false);
+        assert!(write_int_in(
+            &mut h.direct(),
+            key,
+            BASE_SLOT_AIR_SUPPLY,
+            250
+        ));
+        let before = synced_of(&h.store, key);
         assert_eq!(before.air, 250);
         assert_eq!(before.dirty, 1 << BASE_SLOT_AIR_SUPPLY);
 
-        store.begin_scope();
-        assert!(write_int(&mut store, key, BASE_SLOT_AIR_SUPPLY, 100));
-        assert!(write_int(&mut store, key, BASE_SLOT_TICKS_FROZEN, 40));
-        assert!(write_int(&mut store, key, BASE_SLOT_AIR_SUPPLY, 90));
-        assert!(!write_int(&mut store, key, BASE_SLOT_TICKS_FROZEN, 40));
-        assert_eq!(store.journal().inverse().len(), 2);
-        assert!(matches!(
-            &store.journal().inverse()[0],
-            Inverse::Synced { slot, was_dirty: true, .. } if *slot == BASE_SLOT_AIR_SUPPLY
-        ));
-        assert!(matches!(
-            &store.journal().inverse()[1],
-            Inverse::Synced { slot, was_dirty: false, .. } if *slot == BASE_SLOT_TICKS_FROZEN
-        ));
-        assert!(store.abort_scope());
+        {
+            let mut edit = h.scoped();
+            assert!(write_int_in(&mut edit, key, BASE_SLOT_AIR_SUPPLY, 100));
+            assert!(write_int_in(&mut edit, key, BASE_SLOT_TICKS_FROZEN, 40));
+            assert!(write_int_in(&mut edit, key, BASE_SLOT_AIR_SUPPLY, 90));
+            assert!(!write_int_in(&mut edit, key, BASE_SLOT_TICKS_FROZEN, 40));
+            assert_eq!(edit.store().journal().inverse().len(), 2);
+            assert!(matches!(
+                &edit.store().journal().inverse()[0],
+                Inverse::Synced { slot, was_dirty: true, .. } if *slot == BASE_SLOT_AIR_SUPPLY
+            ));
+            assert!(matches!(
+                &edit.store().journal().inverse()[1],
+                Inverse::Synced { slot, was_dirty: false, .. } if *slot == BASE_SLOT_TICKS_FROZEN
+            ));
+            assert!(edit.abort());
+        }
 
-        let after = synced_of(&store, key);
+        let after = synced_of(&h.store, key);
         assert_eq!(after, before);
         assert_eq!(after.air, 250);
         assert_eq!(after.ticks_frozen, 0);
         assert_eq!(after.dirty, 1 << BASE_SLOT_AIR_SUPPLY);
-        assert!(store.level_at_rest().is_some());
+        assert!(h.store.level_at_rest().is_some());
     }
 
     #[test]
     fn p7_nested_abort_inside_committed_parent_keeps_the_parent_write() {
-        let mut store = new_store();
-        let key = spawn_at(&mut store, 1, Vec3::new(1.0, 64.0, 1.0), false);
+        let mut h = Harness::new();
+        let key = h.spawn_at(1, Vec3::new(1.0, 64.0, 1.0), false);
 
-        store.begin_scope();
-        assert!(write_int(&mut store, key, BASE_SLOT_AIR_SUPPLY, 250));
-        store.begin_scope();
-        assert_eq!(store.journal().depth(), 2);
-        assert!(write_int(&mut store, key, BASE_SLOT_AIR_SUPPLY, 200));
-        assert!(write_int(&mut store, key, BASE_SLOT_TICKS_FROZEN, 40));
-        assert_eq!(store.journal().inverse().len(), 3);
-        assert!(store.abort_scope());
-        let mid = synced_of(&store, key);
-        assert_eq!(mid.air, 250);
-        assert_eq!(mid.ticks_frozen, 0);
-        assert_eq!(mid.dirty, 1 << BASE_SLOT_AIR_SUPPLY);
-        assert_eq!(store.journal().inverse().len(), 1);
-        assert!(store.level_at_rest().is_none());
-        assert!(matches!(
-            store.commit_scope(),
-            Some(CommitOutcome::Root { .. })
-        ));
-        assert!(store.level_at_rest().is_some());
-        assert!(store.journal().is_empty());
-        let committed = synced_of(&store, key);
+        {
+            let mut edit = h.scoped();
+            assert!(write_int_in(&mut edit, key, BASE_SLOT_AIR_SUPPLY, 250));
+            edit.begin_scope();
+            assert_eq!(edit.journal_depth(), 2);
+            assert!(write_int_in(&mut edit, key, BASE_SLOT_AIR_SUPPLY, 200));
+            assert!(write_int_in(&mut edit, key, BASE_SLOT_TICKS_FROZEN, 40));
+            assert_eq!(edit.store().journal().inverse().len(), 3);
+            assert!(edit.abort_scope());
+            let mid = synced_of(edit.store(), key);
+            assert_eq!(mid.air, 250);
+            assert_eq!(mid.ticks_frozen, 0);
+            assert_eq!(mid.dirty, 1 << BASE_SLOT_AIR_SUPPLY);
+            assert_eq!(edit.store().journal().inverse().len(), 1);
+            assert!(edit.store().level_at_rest().is_none());
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
+        }
+        assert!(h.store.level_at_rest().is_some());
+        assert!(h.store.journal().is_empty());
+        let committed = synced_of(&h.store, key);
         assert_eq!(committed.air, 250);
         assert_eq!(committed.dirty, 1 << BASE_SLOT_AIR_SUPPLY);
 
-        store.begin_scope();
-        store.begin_scope();
-        assert!(write_int(&mut store, key, BASE_SLOT_AIR_SUPPLY, 100));
-        assert!(write_int(&mut store, key, BASE_SLOT_TICKS_FROZEN, 9));
-        assert!(matches!(store.commit_scope(), Some(CommitOutcome::Nested)));
-        assert_eq!(store.journal().inverse().len(), 2);
-        assert!(store.abort_scope());
-        assert_eq!(synced_of(&store, key), committed);
+        {
+            let mut edit = h.scoped();
+            edit.begin_scope();
+            assert!(write_int_in(&mut edit, key, BASE_SLOT_AIR_SUPPLY, 100));
+            assert!(write_int_in(&mut edit, key, BASE_SLOT_TICKS_FROZEN, 9));
+            assert!(matches!(edit.commit_scope(), Some(CommitOutcome::Nested)));
+            assert_eq!(edit.store().journal().inverse().len(), 2);
+            assert!(edit.abort_scope());
+        }
+        assert_eq!(synced_of(&h.store, key), committed);
     }
 
     #[test]
     fn p7_committed_a_to_b_to_a_stays_dirty_and_sends_a() {
-        let mut store = new_store();
-        let key = spawn_at(&mut store, 1, Vec3::new(1.0, 64.0, 1.0), false);
-        assert_eq!(synced_of(&store, key).air, DEFAULT_MAX_AIR);
-        assert!(!synced_of(&store, key).is_dirty());
+        let mut h = Harness::new();
+        let key = h.spawn_at(1, Vec3::new(1.0, 64.0, 1.0), false);
+        assert_eq!(synced_of(&h.store, key).air, DEFAULT_MAX_AIR);
+        assert!(!synced_of(&h.store, key).is_dirty());
 
-        store.begin_scope();
-        assert!(write_int(&mut store, key, BASE_SLOT_AIR_SUPPLY, 200));
-        assert!(write_int(
-            &mut store,
-            key,
-            BASE_SLOT_AIR_SUPPLY,
-            DEFAULT_MAX_AIR
-        ));
-        assert!(matches!(
-            store.commit_scope(),
-            Some(CommitOutcome::Root { .. })
-        ));
+        {
+            let mut edit = h.scoped();
+            assert!(write_int_in(&mut edit, key, BASE_SLOT_AIR_SUPPLY, 200));
+            assert!(write_int_in(
+                &mut edit,
+                key,
+                BASE_SLOT_AIR_SUPPLY,
+                DEFAULT_MAX_AIR
+            ));
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
+        }
 
-        let base = synced_of(&store, key);
+        let base = synced_of(&h.store, key);
         assert_eq!(base.air, DEFAULT_MAX_AIR);
         assert!(base.is_slot_dirty(BASE_SLOT_AIR_SUPPLY));
         assert_eq!(
@@ -996,230 +1040,235 @@ mod tests {
                 &DEFAULT_MAX_AIR
             )]
         );
-        assert!(store.journal().is_empty());
-        assert!(store.level_at_rest().is_some());
+        assert!(h.store.journal().is_empty());
+        assert!(h.store.level_at_rest().is_some());
     }
 
     #[test]
     fn p7_cold_custom_name_set_and_aborted() {
-        let mut store = new_store();
-        let key = spawn_at(&mut store, 1, Vec3::new(1.0, 64.0, 1.0), false);
+        let mut h = Harness::new();
+        let key = h.spawn_at(1, Vec3::new(1.0, 64.0, 1.0), false);
 
-        store.begin_scope();
-        assert_eq!(
-            write_custom_name(&mut store, key, Some("Bob")),
-            Changed::Changed
-        );
-        assert_eq!(
-            store.cold(key).expect("cold").custom_name(),
-            Some(&Tag::String(js("Bob")))
-        );
-        assert!(synced_of(&store, key).is_slot_dirty(BASE_SLOT_CUSTOM_NAME));
-        assert!(store.abort_scope());
-        assert!(store.cold(key).expect("cold").custom_name().is_none());
-        assert_eq!(synced_of(&store, key).dirty, 0);
+        {
+            let mut edit = h.scoped();
+            assert_eq!(
+                write_custom_name_in(&mut edit, key, Some("Bob")),
+                Changed::Changed
+            );
+            assert_eq!(
+                edit.cold(key).expect("cold").custom_name(),
+                Some(&Tag::String(js("Bob")))
+            );
+            assert!(synced_of(edit.store(), key).is_slot_dirty(BASE_SLOT_CUSTOM_NAME));
+            assert!(edit.abort());
+        }
+        assert!(h.store.cold(key).expect("cold").custom_name().is_none());
+        assert_eq!(synced_of(&h.store, key).dirty, 0);
 
-        write_custom_name(&mut store, key, Some("Ann"));
-        assert!(synced_of(&store, key).is_slot_dirty(BASE_SLOT_CUSTOM_NAME));
-        store.begin_scope();
-        write_custom_name(&mut store, key, Some("Bob"));
-        write_custom_name(&mut store, key, None);
-        assert_eq!(store.journal().inverse().len(), 1);
-        assert!(store.abort_scope());
+        write_custom_name_in(&mut h.direct(), key, Some("Ann"));
+        assert!(synced_of(&h.store, key).is_slot_dirty(BASE_SLOT_CUSTOM_NAME));
+        {
+            let mut edit = h.scoped();
+            write_custom_name_in(&mut edit, key, Some("Bob"));
+            write_custom_name_in(&mut edit, key, None);
+            assert_eq!(edit.store().journal().inverse().len(), 1);
+            assert!(edit.abort());
+        }
         assert_eq!(
-            store.cold(key).expect("cold").custom_name(),
+            h.store.cold(key).expect("cold").custom_name(),
             Some(&Tag::String(js("Ann")))
         );
-        assert_eq!(synced_of(&store, key).dirty, 1 << BASE_SLOT_CUSTOM_NAME);
+        assert_eq!(synced_of(&h.store, key).dirty, 1 << BASE_SLOT_CUSTOM_NAME);
     }
 
     #[test]
     fn p7_pose_change_with_derived_bounds_and_section_move_aborts_whole() {
-        let mut store = new_store();
+        let mut h = Harness::new();
         let home = Vec3::new(15.5, 64.0, 1.0);
         let next = Vec3::new(16.5, 64.0, 1.0);
         let s_home = section_for_position(home);
         let s_next = section_for_position(next);
         assert_ne!(s_home, s_next);
-        let key = spawn_at(&mut store, 1, home, false);
+        let key = h.spawn_at(1, home, false);
         let o = occ(key);
-        let bounds_before = store.bounds(key).expect("bounds");
-        let seat_before = store.section_of(o).expect("seated");
-        let synced_before = synced_of(&store, key);
+        let bounds_before = h.store.bounds(key).expect("bounds");
+        let seat_before = h.store.section_of(o).expect("seated");
+        let synced_before = synced_of(&h.store, key);
         assert_eq!(synced_before.pose, EntityPose::Standing);
 
         let swim_home = Aabb::new(home, home.add_vector(Vec3::new(0.6, 0.6, 0.6)));
         let swim_next = Aabb::new(next, next.add_vector(Vec3::new(0.6, 0.6, 0.6)));
-        store.begin_scope();
-        assert_eq!(
-            write_pose(&mut store, key, EntityPose::Swimming),
-            Changed::Changed
-        );
-        assert_eq!(
-            store.edit().set_bounds(o, 0.6, 0.6, 0.4, swim_home),
-            Some(bounds_before)
-        );
-        let delta = home.vector_to(next);
-        let mut gate = MoveGate::arm(MoverType::SelfMovement, delta);
-        gate.resolve(delta, Some(swim_next));
-        let moved = store.edit().move_entity(o, &gate);
-        assert!(moved.moved());
-        assert!(moved.section_changed());
-        assert_eq!(store.bounds(key), Some(swim_next));
-        assert_eq!(order(&store, s_next), vec![o]);
+        {
+            let mut edit = h.scoped();
+            assert_eq!(
+                write_pose_in(&mut edit, key, EntityPose::Swimming),
+                Changed::Changed
+            );
+            assert_eq!(
+                edit.set_bounds(o, 0.6, 0.6, 0.4, swim_home),
+                Some(bounds_before)
+            );
+            let delta = home.vector_to(next);
+            let mut gate = MoveGate::arm(MoverType::SelfMovement, delta);
+            gate.resolve(delta, Some(swim_next));
+            let moved = edit.move_entity(o, &gate);
+            assert!(moved.moved());
+            assert!(moved.section_changed());
+            assert_eq!(edit.view().bounds(key), Some(swim_next));
+            assert_eq!(order(edit.store(), s_next), vec![o]);
 
-        let inverse = store.journal().inverse();
-        assert!(
-            inverse
+            let inverse = edit.store().journal().inverse();
+            assert!(
+                inverse
+                    .iter()
+                    .any(|i| matches!(i, Inverse::Synced { slot, .. } if *slot == BASE_SLOT_POSE))
+            );
+            let derived = inverse
                 .iter()
-                .any(|i| matches!(i, Inverse::Synced { slot, .. } if *slot == BASE_SLOT_POSE))
-        );
-        let derived = inverse
-            .iter()
-            .filter(|i| {
-                matches!(
-                    i,
-                    Inverse::Derived {
-                        undo: DerivedUndo::Bounds { .. },
-                        ..
-                    }
-                )
-            })
-            .count();
-        assert_eq!(derived, 2);
-        assert!(inverse.iter().any(|i| matches!(
-            i,
-            Inverse::Moved {
-                from_seat: Some(_),
-                to_seat: Some(_),
-                ..
-            }
-        )));
-        let during = synced_of(&store, key);
-        assert_eq!(during.pose, EntityPose::Swimming);
-        assert_eq!(
-            sent(&during),
-            vec![WireSyncedEntry::of(BASE_SLOT_POSE, 20, &SlotPose(3))]
-        );
-
-        assert!(store.abort_scope());
-        assert_eq!(synced_of(&store, key), synced_before);
-        assert_eq!(store.bounds(key), Some(bounds_before));
-        assert_eq!(store.base(key).expect("base").position(), home);
-        assert_eq!(store.section_of(o), Some(seat_before));
-        assert_eq!(order(&store, s_home), vec![o]);
-        assert_eq!(store.sections().section_len(s_next), 0);
-        assert!(store.level_at_rest().is_some());
+                .filter(|i| {
+                    matches!(
+                        i,
+                        Inverse::Derived {
+                            undo: DerivedUndo::Bounds { .. },
+                            ..
+                        }
+                    )
+                })
+                .count();
+            assert_eq!(derived, 2);
+            assert!(inverse.iter().any(|i| matches!(
+                i,
+                Inverse::Moved {
+                    from_seat: Some(_),
+                    to_seat: Some(_),
+                    ..
+                }
+            )));
+            let during = synced_of(edit.store(), key);
+            assert_eq!(during.pose, EntityPose::Swimming);
+            assert_eq!(
+                sent(&during),
+                vec![WireSyncedEntry::of(BASE_SLOT_POSE, 20, &SlotPose(3))]
+            );
+            assert!(edit.abort());
+        }
+        assert_eq!(synced_of(&h.store, key), synced_before);
+        assert_eq!(h.store.bounds(key), Some(bounds_before));
+        assert_eq!(h.store.base(key).expect("base").position(), home);
+        assert_eq!(h.store.section_of(o), Some(seat_before));
+        assert_eq!(order(&h.store, s_home), vec![o]);
+        assert_eq!(h.store.sections().section_len(s_next), 0);
+        assert!(h.store.level_at_rest().is_some());
     }
 
     #[test]
     fn p7_packed_base_bits_and_the_one_byte_pose_write_through_the_real_edit_and_abort() {
-        let mut store = new_store();
-        let key = spawn_at(&mut store, 1, Vec3::new(1.0, 64.0, 1.0), false);
+        let mut h = Harness::new();
+        let key = h.spawn_at(1, Vec3::new(1.0, 64.0, 1.0), false);
         let o = occ(key);
-        let before = synced_of(&store, key);
+        let before = synced_of(&h.store, key);
         assert_eq!(size_of::<EntityPose>(), 1);
         assert_eq!((before.bits, before.dirty), (0, 0));
 
-        store.begin_scope();
         {
-            let mut edit = store.edit();
-            let mut synced = edit.synced(o).expect("live entity");
-            let mut view = synced.view::<EntityC>().expect("entity class");
-            assert_eq!(view.set(EntityC::DATA_SILENT, true), Changed::Changed);
-            assert_eq!(view.set(EntityC::DATA_SILENT, true), Changed::Unchanged);
-            assert_eq!(view.set(EntityC::DATA_NO_GRAVITY, true), Changed::Changed);
-            assert_eq!(
-                view.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, true),
-                Changed::Changed
-            );
-            assert_eq!(
-                view.set(EntityC::DATA_POSE, SlotPose(EntityPose::Crouching.id())),
-                Changed::Changed
-            );
-            assert!(view.get(EntityC::DATA_SILENT));
-            assert!(view.get(EntityC::DATA_NO_GRAVITY));
-            assert!(view.get(EntityC::DATA_CUSTOM_NAME_VISIBLE));
-            assert_eq!(view.get(EntityC::DATA_POSE), SlotPose(5));
-        }
-        let during = synced_of(&store, key);
-        assert_eq!(
-            during.bits,
-            SYNCED_BIT_SILENT | SYNCED_BIT_NO_GRAVITY | SYNCED_BIT_CUSTOM_NAME_VISIBLE
-        );
-        assert!(during.silent() && during.no_gravity() && during.custom_name_visible());
-        assert_eq!(during.pose, EntityPose::Crouching);
-        assert_eq!(during.pose as u8, 5);
-        assert_eq!(
-            during.dirty,
-            (1 << BASE_SLOT_SILENT)
-                | (1 << BASE_SLOT_NO_GRAVITY)
-                | (1 << BASE_SLOT_CUSTOM_NAME_VISIBLE)
-                | (1 << BASE_SLOT_POSE)
-        );
-        assert_eq!(
-            SyncedHost::read_plain(&store, o, BASE_SLOT_SILENT),
-            Some(Value::Bool(true))
-        );
-        assert_eq!(
-            SyncedHost::read_plain(&store, o, BASE_SLOT_POSE),
-            Some(Value::Id(5))
-        );
-        let slots: Vec<u8> = store
-            .journal()
-            .inverse()
-            .iter()
-            .map(|inverse| match inverse {
-                Inverse::Synced {
-                    slot, was_dirty, ..
-                } => {
-                    assert!(!was_dirty);
-                    *slot
-                }
-                other => panic!("unexpected inverse {other:?}"),
-            })
-            .collect();
-        assert_eq!(
-            slots,
-            [
-                BASE_SLOT_SILENT,
-                BASE_SLOT_NO_GRAVITY,
-                BASE_SLOT_CUSTOM_NAME_VISIBLE,
-                BASE_SLOT_POSE
-            ]
-        );
-        assert!(matches!(
-            &store.journal().inverse()[3],
-            Inverse::Synced {
-                was: SyncedSnapshotValue::Plain(Value::Id(0)),
-                ..
+            let mut edit = h.scoped();
+            {
+                let mut synced = edit.synced(o).expect("live entity");
+                let mut view = synced.view::<EntityC>().expect("entity class");
+                assert_eq!(view.set(EntityC::DATA_SILENT, true), Changed::Changed);
+                assert_eq!(view.set(EntityC::DATA_SILENT, true), Changed::Unchanged);
+                assert_eq!(view.set(EntityC::DATA_NO_GRAVITY, true), Changed::Changed);
+                assert_eq!(
+                    view.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, true),
+                    Changed::Changed
+                );
+                assert_eq!(
+                    view.set(EntityC::DATA_POSE, SlotPose(EntityPose::Crouching.id())),
+                    Changed::Changed
+                );
+                assert!(view.get(EntityC::DATA_SILENT));
+                assert!(view.get(EntityC::DATA_NO_GRAVITY));
+                assert!(view.get(EntityC::DATA_CUSTOM_NAME_VISIBLE));
+                assert_eq!(view.get(EntityC::DATA_POSE), SlotPose(5));
             }
-        ));
-
-        assert!(store.abort_scope());
-        assert_eq!(synced_of(&store, key), before);
+            let during = synced_of(edit.store(), key);
+            assert_eq!(
+                during.bits,
+                SYNCED_BIT_SILENT | SYNCED_BIT_NO_GRAVITY | SYNCED_BIT_CUSTOM_NAME_VISIBLE
+            );
+            assert!(during.silent() && during.no_gravity() && during.custom_name_visible());
+            assert_eq!(during.pose, EntityPose::Crouching);
+            assert_eq!(during.pose as u8, 5);
+            assert_eq!(
+                during.dirty,
+                (1 << BASE_SLOT_SILENT)
+                    | (1 << BASE_SLOT_NO_GRAVITY)
+                    | (1 << BASE_SLOT_CUSTOM_NAME_VISIBLE)
+                    | (1 << BASE_SLOT_POSE)
+            );
+            assert_eq!(
+                SyncedHost::read_plain(edit.store(), o, BASE_SLOT_SILENT),
+                Some(Value::Bool(true))
+            );
+            assert_eq!(
+                SyncedHost::read_plain(edit.store(), o, BASE_SLOT_POSE),
+                Some(Value::Id(5))
+            );
+            let slots: Vec<u8> = edit
+                .store()
+                .journal()
+                .inverse()
+                .iter()
+                .map(|inverse| match inverse {
+                    Inverse::Synced {
+                        slot, was_dirty, ..
+                    } => {
+                        assert!(!was_dirty);
+                        *slot
+                    }
+                    other => panic!("unexpected inverse {other:?}"),
+                })
+                .collect();
+            assert_eq!(
+                slots,
+                [
+                    BASE_SLOT_SILENT,
+                    BASE_SLOT_NO_GRAVITY,
+                    BASE_SLOT_CUSTOM_NAME_VISIBLE,
+                    BASE_SLOT_POSE
+                ]
+            );
+            assert!(matches!(
+                &edit.store().journal().inverse()[3],
+                Inverse::Synced {
+                    was: SyncedSnapshotValue::Plain(Value::Id(0)),
+                    ..
+                }
+            ));
+            assert!(edit.abort());
+        }
+        assert_eq!(synced_of(&h.store, key), before);
         assert_eq!(
-            SyncedHost::read_plain(&store, o, BASE_SLOT_NO_GRAVITY),
+            SyncedHost::read_plain(&h.store, o, BASE_SLOT_NO_GRAVITY),
             Some(Value::Bool(false))
         );
-        assert!(store.level_at_rest().is_some());
+        assert!(h.store.level_at_rest().is_some());
     }
 
     #[test]
     fn p7_typed_live_views_turn_view_and_player_journal_routes() {
-        let (lives, mut store) = open_store();
+        let mut h = Harness::new();
         let pos = Vec3::new(1.0, 64.0, 1.0);
-        let zombie = spawn_kind(&mut store, 1, vt::ZOMBIE, pos);
-        let dragon = spawn_kind(&mut store, 2, vt::ENDER_DRAGON, pos);
-        let item = spawn_kind(&mut store, 3, vt::ITEM, pos);
-        assert!(matches!(store.body(zombie), Some(FamilyBody::Mob(_))));
-        assert!(matches!(store.body(dragon), Some(FamilyBody::Dragon(_))));
-        assert!(matches!(store.body(item), Some(FamilyBody::Item(_))));
-        assert_eq!(store.body(zombie).expect("body").health(), Some(1.0));
+        let zombie = h.spawn_kind(1, vt::ZOMBIE, pos);
+        let dragon = h.spawn_kind(2, vt::ENDER_DRAGON, pos);
+        let item = h.spawn_kind(3, vt::ITEM, pos);
+        assert!(matches!(h.store.body(zombie), Some(FamilyBody::Mob(_))));
+        assert!(matches!(h.store.body(dragon), Some(FamilyBody::Dragon(_))));
+        assert!(matches!(h.store.body(item), Some(FamilyBody::Item(_))));
+        assert_eq!(h.store.body(zombie).expect("body").health(), Some(1.0));
 
         {
-            let pin = lives.pin(store.lifetime()).expect("open instance");
-            let mut edit = store.edit_scoped_pinned(pin);
+            let mut edit = h.scoped();
             {
                 let mut synced = edit.synced(occ(zombie)).expect("live zombie");
                 let mut living = synced.view::<LivingEntityC>().expect("living");
@@ -1246,19 +1295,16 @@ mod tests {
                 let mut d = synced.view::<EnderDragonC>().expect("dragon");
                 assert_eq!(d.set(EnderDragonC::DATA_PHASE, 5), Changed::Changed);
             }
-            assert!(matches!(
-                edit.commit_scope(),
-                Some(CommitOutcome::Root { .. })
-            ));
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
         }
-        let mob = store.body(zombie).expect("body");
+        let mob = h.store.body(zombie).expect("body");
         assert_eq!(
             (mob.health(), mob.no_ai(), mob.is_dead_or_dying()),
             (Some(6.0), true, false)
         );
-        assert_eq!(store.body(dragon).expect("body").health(), Some(200.0));
+        assert_eq!(h.store.body(dragon).expect("body").health(), Some(200.0));
         assert_eq!(
-            store
+            h.store
                 .body(dragon)
                 .expect("body")
                 .dragon()
@@ -1268,7 +1314,7 @@ mod tests {
         );
 
         {
-            let mut edit = store.edit();
+            let mut edit = h.direct();
             let mut z_live = edit.body_live(zombie).expect("live body");
             assert_eq!(z_live.health(), Some(6.0));
             assert!(z_live.set_ai_cooldown(12));
@@ -1299,7 +1345,7 @@ mod tests {
                     .iter_section(section_for_position(pos))
                     .any(|o| o == occ(dragon))
             );
-            assert_eq!(query.iter_bases().len(), 2);
+            assert_eq!(query.iter_bases().count(), 2);
             actor.set_velocity(Vec3::new(0.5, 0.0, -0.25));
             actor.set_rotation(45.0, -10.0);
             actor.set_portal_cooldown(7);
@@ -1307,24 +1353,23 @@ mod tests {
             assert!(query.riding().passengers_of(occ(dragon)).is_empty());
         }
         assert_eq!(
-            store.base(zombie).expect("base").velocity,
+            h.store.base(zombie).expect("base").velocity,
             Vec3::new(0.5, 0.0, -0.25)
         );
-        assert_eq!(store.base(zombie).expect("base").portal_cooldown, 7);
+        assert_eq!(h.store.base(zombie).expect("base").portal_cooldown, 7);
         assert_eq!(
-            store.edit().body_live(zombie).expect("live").ai_cooldown(),
+            h.direct().body_live(zombie).expect("live").ai_cooldown(),
             Some(33)
         );
 
         {
-            let pin = lives.pin(store.lifetime()).expect("open instance");
-            let mut edit = store.edit_scoped_pinned(pin);
+            let mut edit = h.scoped();
             edit.remove(zombie, RemovalReason::Killed).expect("removed");
             assert!(edit.body_live(zombie).is_none() && edit.body(zombie).is_none());
             assert!(edit.body_pair_live(zombie, dragon).is_none());
             assert!(edit.turn_view(zombie).is_none());
         }
-        assert!(store.edit().body_live(zombie).is_some());
+        assert!(h.direct().body_live(zombie).is_some());
 
         let player = PlayerBody {
             key: PlayerKey::from_parts(0, NonZeroU32::MIN),
@@ -1333,29 +1378,27 @@ mod tests {
         let at = ServerOccupant::Player(player);
         let init_cold = ColdBase::load_fresh([js("alpha"), js("beta")]);
         let init_tags = init_cold.tags().clone();
-        assert!(
-            store
-                .register_player_body(
-                    player,
-                    PlayerSyncedBody::with_health_and_cold(20.0, init_cold)
-                )
-                .is_none()
+        assert_eq!(
+            h.direct().register_player_body(
+                player,
+                PlayerSyncedBody::with_health_and_cold(20.0, init_cold)
+            ),
+            Ok(())
         );
         {
-            let mut edit = store.edit();
+            let mut edit = h.direct();
             let mut p_live = edit.player_live(player).expect("registered body");
             assert_eq!(p_live.health(), 20.0);
             assert_eq!(p_live.cold().tags(), &init_tags);
             p_live.set_pose(Vec3::new(3.0, 65.0, 4.0), 90.0, 15.0);
             p_live.set_portal_cooldown(5);
         }
-        let cell = store.player_body(player).expect("registered body");
+        let cell = h.store.player_body(player).expect("registered body");
         assert_eq!(cell.position(), Vec3::new(3.0, 65.0, 4.0));
         assert_eq!(cell.portal_cooldown(), 5);
 
         {
-            let pin = lives.pin(store.lifetime()).expect("open instance");
-            let mut edit = store.edit_scoped_pinned(pin);
+            let mut edit = h.scoped();
             {
                 let mut synced = edit.synced(at).expect("player occupant");
                 let mut view = synced.view::<LivingEntityC>().expect("living class");
@@ -1386,15 +1429,15 @@ mod tests {
             assert!(live_cell.cold().tags().contains(&js("gamma")));
             assert!(!live_cell.cold().tags().contains(&js("alpha")));
         }
-        assert_unwound(&lives, &store);
-        let cell = store.player_body(player).expect("registered body");
+        assert_unwound(&h.lives, &h.store);
+        let cell = h.store.player_body(player).expect("registered body");
         assert_eq!(cell.health(), 20.0);
         assert_eq!(cell.score(), 0);
         assert!(!cell.synced_slots().header.any_dirty());
         assert_same_bucket_state(cell.cold().tags(), &init_tags);
-        assert!(store.unregister_player_body(player).is_some());
-        assert!(store.edit().synced(at).is_none());
-        assert!(store.edit().tags(at).is_none());
+        assert_eq!(h.direct().unregister_player_body(player), Ok(()));
+        assert!(h.direct().synced(at).is_none());
+        assert!(h.direct().tags(at).is_none());
     }
 
     #[test]
@@ -1413,59 +1456,54 @@ mod tests {
             ServerOccupant::Player(second),
         );
         assert_ne!(p1, p2);
-        let mut store = new_store();
-        assert!(
-            store
-                .register_player_body(first, PlayerSyncedBody::new())
-                .is_none()
-        );
-        assert!(
-            store
-                .register_player_body(second, PlayerSyncedBody::new())
-                .is_none()
-        );
+        let mut h = Harness::new();
+        {
+            let mut edit = h.direct();
+            assert_eq!(
+                edit.register_player_body(first, PlayerSyncedBody::new()),
+                Ok(())
+            );
+            assert_eq!(
+                edit.register_player_body(second, PlayerSyncedBody::new()),
+                Ok(())
+            );
+        }
         let base_of =
             |store: &Store, body| *store.player_body(body).expect("registered").synced_base();
-        assert_eq!(base_of(&store, first), SyncedBase::default());
-        assert!(store.level_at_rest().is_some());
+        assert_eq!(base_of(&h.store, first), SyncedBase::default());
+        assert!(h.store.level_at_rest().is_some());
 
-        store.begin_scope();
-        assert!(store.level_at_rest().is_none());
-        assert!(store.journal().level_at_rest().is_none());
         {
-            let mut edit = store.edit();
+            let mut edit = h.scoped();
+            assert!(edit.store().level_at_rest().is_none());
+            assert!(edit.store().journal().level_at_rest().is_none());
             assert!(edit.is_journal_open());
             assert_eq!(set_air_of(&mut edit, p1, 120), Changed::Changed);
             assert!(edit.is_synced_captured(p1, BASE_SLOT_AIR_SUPPLY));
             assert!(!edit.is_synced_captured(p2, BASE_SLOT_AIR_SUPPLY));
             assert_eq!(set_air_of(&mut edit, p1, 110), Changed::Changed);
             assert_eq!(set_air_of(&mut edit, p2, 80), Changed::Changed);
+            assert_eq!(edit.store().journal().inverse().len(), 2);
+            assert_eq!(base_of(edit.store(), first).air, 110);
+            assert_eq!(base_of(edit.store(), second).air, 80);
+            assert!(edit.store().level_at_rest().is_none());
+            assert!(edit.abort());
         }
-        assert_eq!(store.journal().inverse().len(), 2);
-        assert_eq!(base_of(&store, first).air, 110);
-        assert_eq!(base_of(&store, second).air, 80);
-        assert!(store.level_at_rest().is_none());
+        assert_eq!(base_of(&h.store, first), SyncedBase::default());
+        assert_eq!(base_of(&h.store, second), SyncedBase::default());
+        assert!(h.store.level_at_rest().is_some());
+        assert_eq!(h.store.barrier().journals(), 0);
+        assert!(h.store.journal().is_empty());
 
-        assert!(store.abort_scope());
-        assert_eq!(base_of(&store, first), SyncedBase::default());
-        assert_eq!(base_of(&store, second), SyncedBase::default());
-        assert!(store.level_at_rest().is_some());
-        assert_eq!(store.barrier().journals(), 0);
-        assert!(store.journal().is_empty());
-
-        store.begin_scope();
-        assert!(store.level_at_rest().is_none());
         {
-            let mut edit = store.edit();
+            let mut edit = h.scoped();
+            assert!(edit.store().level_at_rest().is_none());
             assert_eq!(set_air_of(&mut edit, p1, 60), Changed::Changed);
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
         }
-        assert!(matches!(
-            store.commit_scope(),
-            Some(CommitOutcome::Root { .. })
-        ));
-        assert!(store.level_at_rest().is_some());
-        assert!(store.journal().is_empty());
-        let committed = base_of(&store, first);
+        assert!(h.store.level_at_rest().is_some());
+        assert!(h.store.journal().is_empty());
+        let committed = base_of(&h.store, first);
         assert_eq!(committed.air, 60);
         assert!(committed.is_slot_dirty(BASE_SLOT_AIR_SUPPLY));
     }
@@ -1474,6 +1512,7 @@ mod tests {
     fn p7_a_pinned_scope_holds_the_level_until_commit_and_a_dropped_edit_releases_it() {
         let World {
             mut lives,
+            mut dir,
             mut store,
             item,
             ..
@@ -1482,7 +1521,7 @@ mod tests {
         assert_eq!(lives.pins(instance), Some(0));
         {
             let pin = lives.pin(store.lifetime()).expect("open instance");
-            let mut edit = store.edit_scoped_pinned(pin);
+            let mut edit = store.edit_server(&mut dir, pin);
             assert_eq!(lives.pins(instance), Some(1));
             assert_eq!(edit.journal_depth(), 1);
             assert_eq!(lives.close(instance), Err(CloseRefused::Busy { pins: 1 }));
@@ -1493,7 +1532,7 @@ mod tests {
         assert!(store.base(item).expect("restored").removal().is_none());
 
         let pin = lives.pin(store.lifetime()).expect("open instance");
-        let mut edit = store.edit_scoped_pinned(pin);
+        let mut edit = store.edit_server(&mut dir, pin);
         edit.remove(item, RemovalReason::Killed).expect("removed");
         assert!(matches!(
             edit.commit_scope(),
@@ -1509,6 +1548,7 @@ mod tests {
     fn p7_a_dropped_edit_unwinds_an_entity_removal_and_its_ride_edges() {
         let World {
             lives,
+            mut dir,
             mut store,
             boat,
             rider,
@@ -1520,7 +1560,7 @@ mod tests {
         let seat = store.section_of(passenger);
         {
             let pin = lives.pin(store.lifetime()).expect("open instance");
-            let mut edit = store.edit_scoped_pinned(pin);
+            let mut edit = store.edit_server(&mut dir, pin);
             edit.remove(rider, RemovalReason::Killed).expect("removed");
             assert!(edit.base(rider).is_none());
             assert_eq!(edit.view().riding().vehicle_of(passenger), None);
@@ -1540,6 +1580,7 @@ mod tests {
     fn p7_a_dropped_edit_restores_the_replaced_rider_and_the_jump_latch() {
         let World {
             lives,
+            mut dir,
             mut store,
             boat,
             rider,
@@ -1549,7 +1590,7 @@ mod tests {
         let pos = Vec3::new(1.0, 64.0, 1.0);
         {
             let pin = lives.pin(store.lifetime()).expect("open instance");
-            let mut edit = store.edit_scoped_pinned(pin);
+            let mut edit = store.edit_server(&mut dir, pin);
             edit.remove(rider, RemovalReason::Killed).expect("removed");
             let second = occ(edit
                 .spawn(
@@ -1574,15 +1615,16 @@ mod tests {
         assert_eq!(store.riding().vehicle_of(first), Some(vehicle));
         assert_eq!(store.riding().ride_state_raw(vehicle), latched());
         assert_eq!(store.directory().by_id(eid(4)), None);
+        assert_eq!(dir.resolve(eid(4)), None);
         assert_eq!(store.len(), 3);
     }
 
     #[test]
     fn p7_a_replacement_slot_generation_never_inherits_a_left_behind_ride_edge() {
         let pos = Vec3::new(1.0, 64.0, 1.0);
-        let mut store = new_store();
-        let boat = spawn_kind(&mut store, 1, vt::OAK_BOAT, pos);
-        let old = spawn_kind(&mut store, 2, vt::ZOMBIE, pos);
+        let mut h = Harness::new();
+        let boat = h.spawn_kind(1, vt::OAK_BOAT, pos);
+        let old = h.spawn_kind(2, vt::ZOMBIE, pos);
         let (vehicle, rider) = (occ(boat), occ(old));
         let successor = occ(EntityKey::from_parts(old.slot(), old.r#gen() + 1));
         let successor_boat = occ(EntityKey::from_parts(boat.slot(), boat.r#gen() + 1));
@@ -1604,24 +1646,24 @@ mod tests {
         assert_eq!(graph.vehicle_of(rider), Some(vehicle));
         assert_eq!(graph.passengers_of(vehicle), [rider]);
 
-        store
-            .edit()
+        h.direct()
             .start_riding(rider, vehicle, false, &OpenRules)
             .expect("seated");
-        assert!(store.edit().remove(old, RemovalReason::Killed).is_some());
-        assert!(store.base(old).is_none());
-        assert_eq!(store.riding().vehicle_of(rider), None);
-        assert_eq!(store.riding().vehicle_of(successor), None);
-        assert!(store.riding().passengers_of(vehicle).is_empty());
-        let reborn = occ(spawn_kind(&mut store, 5, vt::ZOMBIE, pos));
-        assert_eq!(store.riding().vehicle_of(reborn), None);
-        assert!(!store.riding().is_passenger(reborn));
+        assert!(h.direct().remove(old, RemovalReason::Killed).is_some());
+        assert!(h.store.base(old).is_none());
+        assert_eq!(h.store.riding().vehicle_of(rider), None);
+        assert_eq!(h.store.riding().vehicle_of(successor), None);
+        assert!(h.store.riding().passengers_of(vehicle).is_empty());
+        let reborn = occ(h.spawn_kind(5, vt::ZOMBIE, pos));
+        assert_eq!(h.store.riding().vehicle_of(reborn), None);
+        assert!(!h.store.riding().is_passenger(reborn));
     }
 
     #[test]
     fn p7_a_dropped_edit_unwinds_a_synced_slot_write_and_an_identity_assignment() {
         let World {
             lives,
+            mut dir,
             mut store,
             item,
             ..
@@ -1638,7 +1680,7 @@ mod tests {
         }
         {
             let pin = lives.pin(store.lifetime()).expect("open instance");
-            let mut edit = store.edit_scoped_pinned(pin);
+            let mut edit = store.edit_server(&mut dir, pin);
             {
                 let mut synced = edit.synced(o).expect("live entity");
                 let mut view = synced.view::<EntityC>().expect("entity class");
@@ -1681,14 +1723,17 @@ mod tests {
     #[test]
     fn p7_a_dropped_edit_unwinds_a_tracker_admission_and_retirement_with_their_outputs() {
         let World {
-            lives, mut store, ..
+            lives,
+            mut dir,
+            mut store,
+            ..
         } = world();
         let before = store.tracker().clone();
         assert_eq!(before.len(), 1);
         let audience = Audience::single(conn(2), ViewerCaps::SUNRISE);
         {
             let pin = lives.pin(store.lifetime()).expect("open instance");
-            let mut edit = store.edit_scoped_pinned(pin);
+            let mut edit = store.edit_server(&mut dir, pin);
             {
                 let mut tracking = edit.tracking();
                 tracking.admit(track_row(2), audience.clone(), pair_inputs(2));
@@ -1714,7 +1759,7 @@ mod tests {
         );
 
         let pin = lives.pin(store.lifetime()).expect("open instance");
-        let mut edit = store.edit_scoped_pinned(pin);
+        let mut edit = store.edit_server(&mut dir, pin);
         edit.tracking()
             .admit(track_row(2), audience.clone(), pair_inputs(2));
         assert!(matches!(
@@ -1733,6 +1778,7 @@ mod tests {
     fn p7_one_dropped_edit_unwinds_removal_rider_replacement_slot_write_and_admission_together() {
         let World {
             lives,
+            mut dir,
             mut store,
             boat,
             rider,
@@ -1745,7 +1791,7 @@ mod tests {
         let len_before = store.len();
         {
             let pin = lives.pin(store.lifetime()).expect("open instance");
-            let mut edit = store.edit_scoped_pinned(pin);
+            let mut edit = store.edit_server(&mut dir, pin);
             assert_eq!(lives.pins(edit.lifetime().instance), Some(1));
             edit.remove(rider, RemovalReason::Killed).expect("removed");
             let second = occ(edit
@@ -1783,6 +1829,249 @@ mod tests {
         assert_eq!(synced_of(&store, item), synced_before);
         assert_eq!(*store.tracker(), tracker_before);
         assert_eq!(store.directory().by_id(eid(4)), None);
+        assert_eq!(dir.resolve(eid(4)), None);
+    }
+
+    #[test]
+    fn p7_turn_view_split_borrows_and_live_setters_abort_through_journal() {
+        let mut h = Harness::new();
+        let pos = Vec3::new(1.0, 64.0, 1.0);
+        let zombie = h.spawn_kind(1, vt::ZOMBIE, pos);
+        let dragon = h.spawn_kind(2, vt::ENDER_DRAGON, pos);
+        let item = h.spawn_kind(3, vt::ITEM, pos);
+        let p1 = PlayerBody {
+            key: PlayerKey::from_parts(0, NonZeroU32::MIN),
+            guard: BodyGuard::FIRST,
+        };
+        let p2 = PlayerBody {
+            key: PlayerKey::from_parts(1, NonZeroU32::MIN),
+            guard: BodyGuard::FIRST,
+        };
+        {
+            let mut edit = h.direct();
+            edit.register_player_body(
+                p1,
+                PlayerSyncedBody::with_health(20.0).with_pose(Vec3::new(5.0, 70.0, 5.0), 15.0, 5.0),
+            )
+            .expect("register p1");
+            edit.register_player_body(
+                p2,
+                PlayerSyncedBody::with_health(18.0).with_pose(Vec3::new(9.0, 70.0, 9.0), 0.0, 0.0),
+            )
+            .expect("register p2");
+            let (mut actor, _) = edit.turn_view(item).expect("item turn");
+            actor.set_velocity(Vec3::new(0.1, 0.2, 0.3));
+            actor.set_rotation(10.0, -5.0);
+            actor.set_fall_distance(1.5);
+            assert!(actor.set_pickup_delay(7));
+        }
+
+        let item_base_before = *h.store.base(item).expect("item base");
+        let item_delay_before = h
+            .direct()
+            .body_live(item)
+            .and_then(|b| b.pickup_delay())
+            .expect("item delay");
+        let zombie_base_before = *h.store.base(zombie).expect("zombie base");
+        let p1_pos_before = h.store.player_body(p1).expect("p1").position();
+        let p1_yaw_before = h.store.player_body(p1).expect("p1").yaw();
+        let p1_pitch_before = h.store.player_body(p1).expect("p1").pitch();
+        let p1_cd_before = h.store.player_body(p1).expect("p1").portal_cooldown();
+
+        {
+            let mut edit = h.scoped();
+            {
+                let (mut actor, query) = edit.turn_view(item).expect("split item turn");
+                assert_eq!(query.actor(), occ(item));
+                assert!(query.base(item).is_none());
+                assert!(query.body(item).is_none());
+                assert_eq!(query.base(zombie).map(|b| b.id), Some(eid(1)));
+                assert_eq!(query.base(dragon).map(|b| b.id), Some(eid(2)));
+                assert!(matches!(query.body(dragon), Some(FamilyBody::Dragon(_))));
+                assert_eq!(
+                    query.player_body(p1).map(PlayerSyncedBody::health),
+                    Some(20.0)
+                );
+                assert_eq!(query.iter_bases().count(), 2);
+
+                actor.set_velocity(Vec3::new(9.0, -4.0, 2.0));
+                actor.set_velocity(Vec3::new(11.0, -1.0, 3.0));
+                actor.set_rotation(180.0, 45.0);
+                actor.set_fall_distance(22.0);
+                actor.set_on_ground(true);
+                assert!(actor.set_pickup_delay(40));
+                assert!(actor.set_pickup_delay(55));
+            }
+            {
+                let (mut actor, query) = edit.turn_view(zombie).expect("split zombie turn");
+                assert!(query.base(zombie).is_none());
+                assert_eq!(
+                    query.base(item).map(|b| b.velocity),
+                    Some(Vec3::new(11.0, -1.0, 3.0))
+                );
+                assert!(actor.set_ai_cooldown(88));
+                actor.set_fire_ticks(120);
+                actor.set_portal_cooldown(15);
+            }
+            {
+                let (mut p_live, query) = edit.player_turn_view(p1).expect("split player turn");
+                assert_eq!(query.actor(), ServerOccupant::Player(p1));
+                assert!(query.player_body(p1).is_none());
+                assert_eq!(
+                    query.player_body(p2).map(PlayerSyncedBody::health),
+                    Some(18.0)
+                );
+                assert_eq!(query.base(zombie).map(|b| b.fire_ticks), Some(120));
+                p_live.set_pos(Vec3::new(99.0, 80.0, -12.0));
+                p_live.set_pos(Vec3::new(105.0, 81.0, -14.0));
+                p_live.set_rotation(270.0, -30.0);
+                p_live.set_portal_cooldown(25);
+            }
+            let base_snaps = edit
+                .store()
+                .journal()
+                .inverse()
+                .iter()
+                .filter(|inv| matches!(inv, Inverse::BaseSnapshot { .. }))
+                .count();
+            let body_snaps = edit
+                .store()
+                .journal()
+                .inverse()
+                .iter()
+                .filter(|inv| matches!(inv, Inverse::BodySnapshot { .. }))
+                .count();
+            let player_snaps = edit
+                .store()
+                .journal()
+                .inverse()
+                .iter()
+                .filter(|inv| matches!(inv, Inverse::PlayerBaseSnapshot { .. }))
+                .count();
+            assert_eq!((base_snaps, body_snaps, player_snaps), (2, 2, 1));
+            assert!(
+                edit.base(item)
+                    .expect("item")
+                    .flags
+                    .contains(BaseFlags::ON_GROUND)
+            );
+        }
+
+        assert_unwound(&h.lives, &h.store);
+        assert_eq!(*h.store.base(item).expect("item base"), item_base_before);
+        assert_eq!(
+            h.direct().body_live(item).and_then(|b| b.pickup_delay()),
+            Some(item_delay_before)
+        );
+        assert_eq!(
+            *h.store.base(zombie).expect("zombie base"),
+            zombie_base_before
+        );
+        assert_eq!(
+            h.direct().body_live(zombie).and_then(|b| b.ai_cooldown()),
+            Some(0)
+        );
+        let p1_after = h.store.player_body(p1).expect("p1 restored");
+        assert_eq!(p1_after.position(), p1_pos_before);
+        assert_eq!(
+            (p1_after.yaw(), p1_after.pitch()),
+            (p1_yaw_before, p1_pitch_before)
+        );
+        assert_eq!(p1_after.portal_cooldown(), p1_cd_before);
+    }
+
+    #[test]
+    fn p7_player_body_lifecycle_refuses_duplicate_and_aborts_to_exact_tag_order() {
+        let mut h = Harness::new();
+        let (seed, _, _) = seed_tags();
+        let mut init_cold = ColdBase::load_fresh(seed.clone());
+        let mut initial_tags = init_cold.tags().clone();
+        assert!(initial_tags.insert(js("extra")));
+        init_cold.set_initial_tags(initial_tags.clone());
+        let expected_order: Vec<String> = initial_tags
+            .iter()
+            .map(JavaString::to_string_lossy)
+            .collect();
+
+        let player = PlayerBody {
+            key: PlayerKey::from_parts(3, NonZeroU32::MIN),
+            guard: BodyGuard::FIRST,
+        };
+        let ghost = PlayerBody {
+            key: PlayerKey::from_parts(9, NonZeroU32::MIN),
+            guard: BodyGuard::FIRST,
+        };
+        let brand_new = PlayerBody {
+            key: PlayerKey::from_parts(4, NonZeroU32::MIN),
+            guard: BodyGuard::FIRST,
+        };
+
+        {
+            let mut edit = h.scoped();
+            assert_eq!(
+                edit.register_player_body(
+                    player,
+                    PlayerSyncedBody::with_health_and_cold(19.0, init_cold).with_pose(
+                        Vec3::new(4.0, 65.0, 6.0),
+                        30.0,
+                        -5.0
+                    ),
+                ),
+                Ok(())
+            );
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
+        }
+
+        {
+            let mut edit = h.scoped();
+            assert_eq!(
+                edit.register_player_body(player, PlayerSyncedBody::new()),
+                Err(PlayerBodyError::AlreadyRegistered(player))
+            );
+            assert_eq!(
+                edit.unregister_player_body(ghost),
+                Err(PlayerBodyError::NotRegistered(ghost))
+            );
+            assert_eq!(edit.unregister_player_body(player), Ok(()));
+            let replacement_cold = ColdBase::load_fresh([js("replaced_only")]);
+            assert_eq!(
+                edit.register_player_body(
+                    player,
+                    PlayerSyncedBody::with_health_and_cold(5.0, replacement_cold),
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                edit.register_player_body(brand_new, PlayerSyncedBody::with_health(10.0)),
+                Ok(())
+            );
+            assert_eq!(
+                edit.player_body(player).map(PlayerSyncedBody::health),
+                Some(5.0)
+            );
+            assert!(
+                edit.player_body(player)
+                    .expect("tentative replacement")
+                    .cold()
+                    .tags()
+                    .contains(&js("replaced_only"))
+            );
+            assert!(edit.player_body(brand_new).is_some());
+        }
+
+        assert_unwound(&h.lives, &h.store);
+        assert!(h.store.player_body(brand_new).is_none());
+        let restored = h.store.player_body(player).expect("prior player restored");
+        assert_eq!(restored.health(), 19.0);
+        assert_eq!(restored.position(), Vec3::new(4.0, 65.0, 6.0));
+        let restored_order: Vec<String> = restored
+            .cold()
+            .tags()
+            .iter()
+            .map(JavaString::to_string_lossy)
+            .collect();
+        assert_eq!(restored_order, expected_order);
+        assert_same_bucket_state(restored.cold().tags(), &initial_tags);
     }
 
     #[test]

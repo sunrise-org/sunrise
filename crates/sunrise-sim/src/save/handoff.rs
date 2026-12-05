@@ -1,5 +1,5 @@
 use super::ownership::{
-    AssignmentToken, DecideRefusal, Decision, ForcedDecision, HandoffGen, HandoffPhase,
+    AssignmentToken, CommitId, DecideRefusal, Decision, ForcedDecision, HandoffGen, HandoffPhase,
     HandoffRecord, HeldOccurrence, IntentRefusal, LineageState, LogEntry, MissingRemap,
     Obligations, OccurrenceRef, OwnershipAuthority, PublishIntent, Receipt, RetireRefusal,
     Retirement, SaveFile, TreeState, Uuid,
@@ -30,6 +30,7 @@ pub enum HandoffTransition {
 pub enum RetargetRefusal {
     UnknownHandoff,
     NotOpen,
+    PendingDecision { commit: CommitId },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,29 +152,40 @@ fn check_hold(trees: &TreeState, held: &HeldOccurrence) -> Result<(), HoldRefusa
         .get(&held.handoff)
         .ok_or(HoldRefusal::UnknownHandoff)?;
     let file = &held.occurrence.r#gen.file;
-    let source_side = *file == record.source.r#gen.file;
-    if !source_side && *file != record.dest {
-        return Err(HoldRefusal::WrongFile);
-    }
-    if source_side && record.phase == HandoffPhase::Open {
-        let current = &record.source;
-        let carries = held.occurrence.root_uuid == current.root_uuid
-            && held.occurrence.r#gen.seq >= current.r#gen.seq;
-        return if carries {
+    if *file == record.source.r#gen.file {
+        if !matches!(record.phase, HandoffPhase::Open | HandoffPhase::Cancelled) {
+            return Err(HoldRefusal::Closed);
+        }
+        return if held.previous == record.source {
             Ok(())
         } else {
             Err(HoldRefusal::SourceMismatch)
         };
     }
-    if held.assign != record.active {
-        return Err(HoldRefusal::StaleAssignment {
-            active: record.active,
-        });
+    if *file != record.dest {
+        return Err(HoldRefusal::WrongFile);
     }
-    if *file == record.dest && record.phase == HandoffPhase::Cancelled {
-        return Err(HoldRefusal::Closed);
+    match &record.phase {
+        HandoffPhase::Cancelled => Err(HoldRefusal::Closed),
+        HandoffPhase::Open => {
+            if held.assign != record.active {
+                return Err(HoldRefusal::StaleAssignment {
+                    active: record.active,
+                });
+            }
+            match &record.dest_occ {
+                Some(current) if held.previous != *current => Err(HoldRefusal::SourceMismatch),
+                _ => Ok(()),
+            }
+        }
+        HandoffPhase::Received(_) | HandoffPhase::Retired => {
+            if record.dest_occ.as_ref() == Some(&held.previous) {
+                Ok(())
+            } else {
+                Err(HoldRefusal::SourceMismatch)
+            }
+        }
     }
-    Ok(())
 }
 
 fn check_obligations(trees: &TreeState, intent: &PublishIntent) -> Result<(), ObligationRefusal> {
@@ -302,11 +314,10 @@ impl<'a> HandoffTracker<'a> {
         source: OccurrenceRef,
         nodes: SmallVec<[Uuid; 4]>,
         to: SaveFile,
-    ) -> (HandoffGen, AssignmentToken, HandoffTransition) {
-        if let Some(open) = self.trees.open_by_source.get(&source).copied()
-            && let Ok((assign, transition)) = self.retarget(open, to.clone())
-        {
-            return (open, assign, transition);
+    ) -> Result<(HandoffGen, AssignmentToken, HandoffTransition), RetargetRefusal> {
+        if let Some(open) = self.trees.open_by_source.get(&source).copied() {
+            let (assign, transition) = self.retarget(open, to)?;
+            return Ok((open, assign, transition));
         }
         self.trees.last_handoff += 1;
         let handoff = HandoffGen::mint(self.trees.last_handoff);
@@ -320,7 +331,7 @@ impl<'a> HandoffTracker<'a> {
         };
         self.apply(&entry);
         self.log.push(entry);
-        (handoff, assign, HandoffTransition::Opened)
+        Ok((handoff, assign, HandoffTransition::Opened))
     }
 
     /// Every retarget mints a fresh token; a return to the original source collapses to `Cancelled` with a closing token.
@@ -407,20 +418,14 @@ impl<'a> HandoffTracker<'a> {
         let new = held.occurrence.clone();
         if held.occurrence.r#gen.file == record.source.r#gen.file {
             let old = std::mem::replace(&mut record.source, new.clone());
-            let live = matches!(record.phase, HandoffPhase::Open | HandoffPhase::Cancelled);
             if old != new {
                 self.trees
                     .lineage
                     .insert(old.clone(), LineageState::Stale { handoff });
             }
-            self.trees.lineage.insert(
-                new.clone(),
-                if live {
-                    LineageState::Durable { handoff }
-                } else {
-                    LineageState::Stale { handoff }
-                },
-            );
+            self.trees
+                .lineage
+                .insert(new.clone(), LineageState::Durable { handoff });
             if record.phase == HandoffPhase::Open && old != new {
                 self.trees.open_by_source.remove(&old);
                 self.trees.open_by_source.insert(new, handoff);
@@ -498,25 +503,41 @@ impl OwnershipAuthority {
         source: OccurrenceRef,
         nodes: SmallVec<[Uuid; 4]>,
         to: SaveFile,
-    ) -> (HandoffGen, AssignmentToken) {
-        let (handoff, assign, _) = self.begin_with_transition(source, nodes, to);
-        (handoff, assign)
+    ) -> Result<(HandoffGen, AssignmentToken), RetargetRefusal> {
+        let (handoff, assign, _) = self.begin_with_transition(source, nodes, to)?;
+        Ok((handoff, assign))
     }
 
+    /// Refused while an attempted decision of the source's handoff awaits its log force, so live order equals replay order.
     pub fn begin_with_transition(
         &mut self,
         source: OccurrenceRef,
         nodes: SmallVec<[Uuid; 4]>,
         to: SaveFile,
-    ) -> (HandoffGen, AssignmentToken, HandoffTransition) {
+    ) -> Result<(HandoffGen, AssignmentToken, HandoffTransition), RetargetRefusal> {
+        let open = self.trees.open_by_source.get(&source).copied();
+        let lineage = self.trees.lineage.get(&source).map(|state| match state {
+            LineageState::Durable { handoff }
+            | LineageState::Pending { handoff, .. }
+            | LineageState::Stale { handoff } => *handoff,
+        });
+        for handoff in open.into_iter().chain(lineage) {
+            if let Some(commit) = self.publications.pending_decision_for_handoff(handoff) {
+                return Err(RetargetRefusal::PendingDecision { commit });
+            }
+        }
         self.tracker().begin_with_transition(source, nodes, to)
     }
 
+    /// Refused without any change while an attempted decision of `handoff` awaits its log force.
     pub fn retarget(
         &mut self,
         handoff: HandoffGen,
         to: SaveFile,
     ) -> Result<(AssignmentToken, HandoffTransition), RetargetRefusal> {
+        if let Some(commit) = self.publications.pending_decision_for_handoff(handoff) {
+            return Err(RetargetRefusal::PendingDecision { commit });
+        }
         self.tracker().retarget(handoff, to)
     }
 
@@ -602,7 +623,7 @@ impl OwnershipAuthority {
         })
     }
 
-    pub fn retire_commit(&mut self, id: super::ownership::CommitId) -> Result<(), RetireRefusal> {
+    pub fn retire_commit(&mut self, id: CommitId) -> Result<(), RetireRefusal> {
         self.publications.retire(id)?;
         self.pending_log.push(LogEntry::Retired { id });
         Ok(())

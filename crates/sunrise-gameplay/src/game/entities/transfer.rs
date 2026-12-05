@@ -1,5 +1,5 @@
 use super::actors::ActorRef;
-use mod_api::EntityId;
+use mod_api::{__private::entity_types as vt, EntityId};
 use std::{
     collections::{HashSet, VecDeque},
     marker::PhantomData,
@@ -11,18 +11,20 @@ use sunrise_core::{
 };
 use sunrise_gameplay::teleport_transition::{Pose, Transition, absolute_pitch};
 use sunrise_sim::{
-    lan::player_record::PlayerBody,
+    lan::{player_record::PlayerBody, track::ConnIncarnation},
     store::{
         base::{EntityBase, RemovalReason},
         cold::ColdBase,
-        entity_store::{EntityStore, FamilyBody, PlayerSyncedBody},
-        level_lifetime::{LevelLifetime, LevelLives, LevelPin},
+        entity_store::{EntityStore, FamilyBody, Notice, PlayerSyncedBody, ServerTransferEdit},
+        level_lifetime::{LevelInstance, LevelLifetime, LevelLives, LevelPin},
         occupant::ServerOccupant,
         owner::{DirectoryEntry, ServerDirectory, ServerTarget},
         riding::{RideRules, RidingGraph},
         riding_authority::Side,
     },
 };
+
+pub(in crate::game) const DRAGON_PART_COUNT: usize = 8;
 
 /// Why an actor asked to change level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -169,18 +171,54 @@ impl TransferredState {
     }
 }
 
-/// Prepared player transit parameters evaluated before the callback-free admission pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::game) struct PlayerTransit {
+/// One staged dimension-change packet bound to a connection incarnation until transfer publication.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::game) enum TransitPacket {
+    RespawnDimension {
+        from: LevelLifetime,
+        to: LevelLifetime,
+        dest_body: PlayerBody,
+        position: Vec3,
+        rotation: [f32; 2],
+    },
+}
+
+/// Post-veto R-A admission ticket authorizing one exact player body to move between two levels.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::game) struct PlayerTransitTicket {
+    pub(in crate::game) source_body: PlayerBody,
     pub(in crate::game) dest_body: PlayerBody,
     pub(in crate::game) uuid: u128,
-    pub(in crate::game) can_admit: bool,
+    pub(in crate::game) from: LevelInstance,
+    pub(in crate::game) to: LevelInstance,
+    pub(in crate::game) conn: ConnIncarnation,
+    pub(in crate::game) packets: Vec<TransitPacket>,
+}
+
+/// Connection-bound transit packets staged during commit and released at `publish`.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::game) struct StagedTransitPackets {
+    pub(in crate::game) conn: ConnIncarnation,
+    pub(in crate::game) source_body: PlayerBody,
+    pub(in crate::game) dest_body: PlayerBody,
+    pub(in crate::game) packets: Vec<TransitPacket>,
+}
+
+/// Callback-free player transit admitter evaluated after all vetoes during admission.
+pub(in crate::game) trait PlayerTransitAdmitter {
+    fn admit_player_transit(
+        &mut self,
+        source_body: PlayerBody,
+        from: LevelLifetime,
+        to: LevelLifetime,
+        dest_pose: Pose,
+    ) -> Option<PlayerTransitTicket>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) enum NodeKind {
     Entity,
-    Player { transit: PlayerTransit },
+    Player,
 }
 
 /// Staged exact occupant and riding-edge witness for one node in a transfer tree.
@@ -231,24 +269,18 @@ impl TransferPlan {
     }
 
     /// Stages a live riding tree from `source` in pre-order with exact occupant and parent-seat witnesses.
-    pub(in crate::game) fn stage_tree<F>(
+    pub(in crate::game) fn stage_tree(
         from: LevelPin,
         to: LevelPin,
         source: &EntityStore<ServerOccupant>,
         root_actor: ActorRef,
         root_occupant: ServerOccupant,
         root_transition: Transition,
-        mut player_transit: F,
-    ) -> Option<Self>
-    where
-        F: FnMut(PlayerBody) -> Option<PlayerTransit>,
-    {
+    ) -> Option<Self> {
         let root_pose = live_pose_of(source, root_occupant)?;
         let root_kind = match root_occupant {
             ServerOccupant::Entity(_) => NodeKind::Entity,
-            ServerOccupant::Player(body) => NodeKind::Player {
-                transit: player_transit(body)?,
-            },
+            ServerOccupant::Player(_) => NodeKind::Player,
         };
         let root_seat = source
             .riding()
@@ -274,12 +306,7 @@ impl TransferPlan {
                         let base = source.base(key).filter(|b| !b.is_removed())?;
                         (ActorRef::Entity(base.id), NodeKind::Entity)
                     }
-                    ServerOccupant::Player(body) => (
-                        ActorRef::Player(body),
-                        NodeKind::Player {
-                            transit: player_transit(body)?,
-                        },
-                    ),
+                    ServerOccupant::Player(body) => (ActorRef::Player(body), NodeKind::Player),
                 };
                 let child_tr = parent_tr.for_passenger(parent_pose, child_pose);
                 let child_idx = u16::try_from(nodes.len()).ok()?;
@@ -341,12 +368,12 @@ pub(in crate::game) struct PreparedEntityBody {
     pub(in crate::game) cold: ColdBase,
     pub(in crate::game) bounds: Aabb,
     pub(in crate::game) body: FamilyBody,
+    pub(in crate::game) part_ids: Vec<EntityId>,
     pub(in crate::game) ticking: bool,
 }
 
 pub(in crate::game) struct PreparedPlayerBody {
-    pub(in crate::game) source_body: PlayerBody,
-    pub(in crate::game) dest_body: PlayerBody,
+    pub(in crate::game) ticket: PlayerTransitTicket,
     pub(in crate::game) body: PlayerSyncedBody,
 }
 
@@ -367,6 +394,7 @@ pub(in crate::game) struct AdmittedNode {
     pub(in crate::game) state: TransferredState,
     pub(in crate::game) uuid: u128,
     pub(in crate::game) dest_id: Option<EntityId>,
+    pub(in crate::game) dest_part_ids: Vec<EntityId>,
     pub(in crate::game) prepared: PreparedNodeBody,
 }
 
@@ -397,6 +425,14 @@ impl AdmittedTransfer {
     }
 }
 
+/// One node's execution entry in vanilla post-order commit sequence (passengers before vehicle).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) struct CommitStep {
+    pub(in crate::game) plan_index: u16,
+    pub(in crate::game) source_occupant: ServerOccupant,
+    pub(in crate::game) dest_occupant: ServerOccupant,
+}
+
 /// One committed node transferred from `source_occupant` to `dest_occupant`.
 pub(in crate::game) struct CommittedNode {
     pub(in crate::game) plan_index: u16,
@@ -404,10 +440,21 @@ pub(in crate::game) struct CommittedNode {
     pub(in crate::game) source_occupant: ServerOccupant,
     pub(in crate::game) dest_occupant: ServerOccupant,
     pub(in crate::game) dest_id: Option<EntityId>,
+    pub(in crate::game) dest_part_ids: Vec<EntityId>,
     pub(in crate::game) uuid: u128,
     pub(in crate::game) relative_pose: Option<RelativePose>,
     pub(in crate::game) dest_pose: Pose,
     pub(in crate::game) state: TransferredState,
+}
+
+/// Published results and outbox effects returned once `CommittedTransfer::publish` releases both pins.
+pub(in crate::game) struct PublishedTransfer {
+    pub(in crate::game) nodes: Vec<CommittedNode>,
+    pub(in crate::game) commit_order: Vec<CommitStep>,
+    pub(in crate::game) excluded: Vec<(u16, TransferRefusal)>,
+    pub(in crate::game) source_notices: Vec<Notice<ServerOccupant>>,
+    pub(in crate::game) dest_notices: Vec<Notice<ServerOccupant>>,
+    pub(in crate::game) transit_outbox: Vec<StagedTransitPackets>,
 }
 
 /// Result of an infallible transfer commit; keeps both level pins alive until `publish` releases them.
@@ -415,7 +462,11 @@ pub(in crate::game) struct CommittedTransfer {
     from_pin: LevelPin,
     to_pin: LevelPin,
     nodes: Vec<CommittedNode>,
+    commit_order: Vec<CommitStep>,
     excluded: Vec<(u16, TransferRefusal)>,
+    source_notices: Vec<Notice<ServerOccupant>>,
+    dest_notices: Vec<Notice<ServerOccupant>>,
+    transit_outbox: Vec<StagedTransitPackets>,
 }
 
 impl CommittedTransfer {
@@ -440,15 +491,38 @@ impl CommittedTransfer {
         &self.nodes
     }
 
+    pub(in crate::game) fn commit_order(&self) -> &[CommitStep] {
+        &self.commit_order
+    }
+
     pub(in crate::game) fn excluded(&self) -> &[(u16, TransferRefusal)] {
         &self.excluded
     }
 
-    /// Drops both level pins explicitly after publication completes and returns the committed records.
-    pub(in crate::game) fn release_pins(self) -> (Vec<CommittedNode>, Vec<(u16, TransferRefusal)>) {
+    pub(in crate::game) fn source_notices(&self) -> &[Notice<ServerOccupant>] {
+        &self.source_notices
+    }
+
+    pub(in crate::game) fn dest_notices(&self) -> &[Notice<ServerOccupant>] {
+        &self.dest_notices
+    }
+
+    pub(in crate::game) fn transit_outbox(&self) -> &[StagedTransitPackets] {
+        &self.transit_outbox
+    }
+
+    /// Releases both level pins after publication finishes and returns both levels' notices and transit outbox.
+    pub(in crate::game) fn publish(self) -> PublishedTransfer {
         drop(self.from_pin);
         drop(self.to_pin);
-        (self.nodes, self.excluded)
+        PublishedTransfer {
+            nodes: self.nodes,
+            commit_order: self.commit_order,
+            excluded: self.excluded,
+            source_notices: self.source_notices,
+            dest_notices: self.dest_notices,
+            transit_outbox: self.transit_outbox,
+        }
     }
 }
 
@@ -485,12 +559,13 @@ impl PublishQueue<'_> {
     }
 }
 
-/// Concrete callback-free operand over only source/dest stores, shared directory and level lives.
+/// Concrete callback-free operand over source/dest stores, shared directory, level lives and transit admitter.
 pub(in crate::game) struct TransferCommitOperand<'a> {
     pub(in crate::game) source: &'a mut EntityStore<ServerOccupant>,
     pub(in crate::game) dest: &'a mut EntityStore<ServerOccupant>,
     pub(in crate::game) directory: &'a mut ServerDirectory,
     pub(in crate::game) lives: &'a LevelLives,
+    pub(in crate::game) transit: &'a mut dyn PlayerTransitAdmitter,
     next_entity_id: &'a mut u32,
 }
 
@@ -500,6 +575,7 @@ impl<'a> TransferCommitOperand<'a> {
         dest: &'a mut EntityStore<ServerOccupant>,
         directory: &'a mut ServerDirectory,
         lives: &'a LevelLives,
+        transit: &'a mut dyn PlayerTransitAdmitter,
         next_entity_id: &'a mut u32,
     ) -> Self {
         Self {
@@ -507,19 +583,44 @@ impl<'a> TransferCommitOperand<'a> {
             dest,
             directory,
             lives,
+            transit,
             next_entity_id,
         }
     }
 
-    fn alloc_entity_id(&mut self, reserved: &HashSet<EntityId>) -> EntityId {
+    fn alloc_contiguous_entity_ids(
+        &mut self,
+        count: usize,
+        reserved: &HashSet<EntityId>,
+    ) -> Vec<EntityId> {
+        let span = u32::try_from(count).expect("entity id span fits u32");
+        let mut start = (*self.next_entity_id).max(1);
         loop {
-            let raw = (*self.next_entity_id).max(1);
-            *self.next_entity_id = raw.wrapping_add(1).max(1);
-            if let Some(id) = EntityId::new(raw)
-                && self.directory.resolve(id).is_none()
-                && !reserved.contains(&id)
-            {
-                return id;
+            let mut ids = Vec::with_capacity(count);
+            let mut ok = true;
+            for offset in 0..span {
+                let Some(raw) = start.checked_add(offset) else {
+                    start = 1;
+                    ok = false;
+                    break;
+                };
+                let Some(id) = EntityId::new(raw) else {
+                    ok = false;
+                    break;
+                };
+                if self.directory.resolve(id).is_some()
+                    || self.dest.directory().by_id(id).is_some()
+                    || reserved.contains(&id)
+                {
+                    start = raw.wrapping_add(1).max(1);
+                    ok = false;
+                    break;
+                }
+                ids.push(id);
+            }
+            if ok {
+                *self.next_entity_id = start.wrapping_add(span).max(1);
+                return ids;
             }
         }
     }
@@ -558,7 +659,7 @@ impl RideRules<ServerOccupant> for TransferReattachRules {
     }
 }
 
-/// Revalidates every staged node and seat edge, captures post-veto state, and prepares destination bodies.
+/// Revalidates every staged node and seat edge, captures post-veto state, and certifies destination membership.
 pub(in crate::game) fn admit(
     operand: &mut TransferCommitOperand<'_>,
     scope: &AdmissionScope<'_>,
@@ -584,6 +685,7 @@ pub(in crate::game) fn admit(
     let node_count = plan.nodes.len();
     let mut reserved_uuids: HashSet<u128> = HashSet::new();
     let mut reserved_ids: HashSet<EntityId> = HashSet::new();
+    let mut reserved_player_bodies: HashSet<PlayerBody> = HashSet::new();
     let mut source_poses: Vec<Option<Pose>> = vec![None; node_count];
     let mut dest_poses: Vec<Option<Pose>> = vec![None; node_count];
     let mut admitted: Vec<AdmittedNode> = Vec::with_capacity(node_count);
@@ -656,6 +758,7 @@ pub(in crate::game) fn admit(
                 }
                 let uuid = src_base.uuid_u128();
                 if operand.directory.by_uuid(to_lt.instance, uuid).is_some()
+                    || operand.dest.directory().by_uuid(uuid).is_some()
                     || reserved_uuids.contains(&uuid)
                 {
                     if plan_index == 0 {
@@ -724,7 +827,19 @@ pub(in crate::game) fn admit(
                 );
                 let dest_body = src_body.clone();
                 let ticking = operand.source.view().is_ticking(occupant);
-                let dest_id = operand.alloc_entity_id(&reserved_ids);
+                let part_count = if src_base.kind == vt::ENDER_DRAGON {
+                    operand
+                        .source
+                        .part_aliases(key)
+                        .len()
+                        .max(DRAGON_PART_COUNT)
+                } else {
+                    operand.source.part_aliases(key).len()
+                };
+                let mut alloc_ids =
+                    operand.alloc_contiguous_entity_ids(1 + part_count, &reserved_ids);
+                let dest_id = alloc_ids.remove(0);
+                let part_ids = alloc_ids;
                 let mut dest_base = EntityBase::new(
                     dest_id,
                     src_base.kind,
@@ -743,6 +858,9 @@ pub(in crate::game) fn admit(
 
                 reserved_uuids.insert(uuid);
                 reserved_ids.insert(dest_id);
+                for &part_id in &part_ids {
+                    reserved_ids.insert(part_id);
+                }
                 source_poses[index] = Some(src_pose);
                 dest_poses[index] = Some(dest_pose);
                 admitted.push(AdmittedNode {
@@ -756,16 +874,18 @@ pub(in crate::game) fn admit(
                     state,
                     uuid,
                     dest_id: Some(dest_id),
+                    dest_part_ids: part_ids.clone(),
                     prepared: PreparedNodeBody::Entity(PreparedEntityBody {
                         base: dest_base,
                         cold: dest_cold,
                         bounds: dest_bounds,
                         body: dest_body,
+                        part_ids,
                         ticking,
                     }),
                 });
             }
-            NodeKind::Player { transit } => {
+            NodeKind::Player => {
                 let (ServerOccupant::Player(source_body), ActorRef::Player(actor_body)) =
                     (occupant, actor)
                 else {
@@ -782,35 +902,27 @@ pub(in crate::game) fn admit(
                     plan.exclude(plan_index, TransferRefusal::Canceled);
                     continue;
                 }
-                let Some(src_player) = operand.source.player_body(source_body) else {
+                let Some((src_pose, src_air, src_health, src_score, src_tags, src_name, src_nbt)) =
+                    operand.source.player_body(source_body).map(|src_player| {
+                        (
+                            Pose {
+                                position: src_player.position(),
+                                rotation: [src_player.yaw(), src_player.pitch()],
+                            },
+                            src_player.synced_base().air,
+                            src_player.health(),
+                            src_player.score(),
+                            src_player.cold().tags().clone(),
+                            src_player.cold().custom_name.clone(),
+                            src_player.cold().unknown_nbt.clone(),
+                        )
+                    })
+                else {
                     if plan_index == 0 {
                         return Err((plan, TransferRefusal::Canceled));
                     }
                     plan.exclude(plan_index, TransferRefusal::Canceled);
                     continue;
-                };
-                if !transit.can_admit {
-                    if plan_index == 0 {
-                        return Err((plan, TransferRefusal::TransitRefused));
-                    }
-                    plan.exclude(plan_index, TransferRefusal::TransitRefused);
-                    continue;
-                }
-                if operand
-                    .directory
-                    .by_uuid(to_lt.instance, transit.uuid)
-                    .is_some()
-                    || reserved_uuids.contains(&transit.uuid)
-                {
-                    if plan_index == 0 {
-                        return Err((plan, TransferRefusal::UuidOccupied));
-                    }
-                    plan.exclude(plan_index, TransferRefusal::UuidOccupied);
-                    continue;
-                }
-                let src_pose = Pose {
-                    position: src_player.position(),
-                    rotation: [src_player.yaw(), src_player.pitch()],
                 };
                 let (relative_pose, dest_pose) = match parent {
                     Some(parent_idx) => {
@@ -831,29 +943,60 @@ pub(in crate::game) fn admit(
                         },
                     ),
                 };
+                let Some(ticket) =
+                    operand
+                        .transit
+                        .admit_player_transit(source_body, from_lt, to_lt, dest_pose)
+                else {
+                    if plan_index == 0 {
+                        return Err((plan, TransferRefusal::TransitRefused));
+                    }
+                    plan.exclude(plan_index, TransferRefusal::TransitRefused);
+                    continue;
+                };
+                if ticket.source_body != source_body
+                    || ticket.from != from_lt.instance
+                    || ticket.to != to_lt.instance
+                    || operand.dest.player_body(ticket.dest_body).is_some()
+                    || reserved_player_bodies.contains(&ticket.dest_body)
+                {
+                    if plan_index == 0 {
+                        return Err((plan, TransferRefusal::TransitRefused));
+                    }
+                    plan.exclude(plan_index, TransferRefusal::TransitRefused);
+                    continue;
+                }
+                if operand
+                    .directory
+                    .by_uuid(to_lt.instance, ticket.uuid)
+                    .is_some()
+                    || operand.dest.directory().by_uuid(ticket.uuid).is_some()
+                    || reserved_uuids.contains(&ticket.uuid)
+                {
+                    if plan_index == 0 {
+                        return Err((plan, TransferRefusal::UuidOccupied));
+                    }
+                    plan.exclude(plan_index, TransferRefusal::UuidOccupied);
+                    continue;
+                }
                 let mut saved = Compound::new();
-                saved.insert(
-                    JavaString::from("Air"),
-                    Tag::Int(src_player.synced_base().air),
-                );
-                saved.insert(
-                    JavaString::from("Health"),
-                    Tag::Float(src_player.health().to_bits()),
-                );
-                saved.insert(JavaString::from("Score"), Tag::Int(src_player.score()));
-                let state = TransferredState::capture(scope, saved, src_player.cold().tags());
+                saved.insert(JavaString::from("Air"), Tag::Int(src_air));
+                saved.insert(JavaString::from("Health"), Tag::Float(src_health.to_bits()));
+                saved.insert(JavaString::from("Score"), Tag::Int(src_score));
+                let state = TransferredState::capture(scope, saved, &src_tags);
                 let mut dest_cold = ColdBase::with_tags(state.tags().clone());
-                dest_cold.custom_name = src_player.cold().custom_name.clone();
-                dest_cold.unknown_nbt = src_player.cold().unknown_nbt.clone();
-                let dest_player =
-                    PlayerSyncedBody::with_health_and_cold(src_player.health(), dest_cold)
-                        .with_pose(
-                            dest_pose.position,
-                            dest_pose.rotation[0],
-                            dest_pose.rotation[1],
-                        );
+                dest_cold.custom_name = src_name;
+                dest_cold.unknown_nbt = src_nbt;
+                let dest_player = PlayerSyncedBody::with_health_and_cold(src_health, dest_cold)
+                    .with_pose(
+                        dest_pose.position,
+                        dest_pose.rotation[0],
+                        dest_pose.rotation[1],
+                    );
 
-                reserved_uuids.insert(transit.uuid);
+                let uuid = ticket.uuid;
+                reserved_uuids.insert(uuid);
+                reserved_player_bodies.insert(ticket.dest_body);
                 source_poses[index] = Some(src_pose);
                 dest_poses[index] = Some(dest_pose);
                 admitted.push(AdmittedNode {
@@ -865,11 +1008,11 @@ pub(in crate::game) fn admit(
                     relative_pose,
                     dest_pose,
                     state,
-                    uuid: transit.uuid,
+                    uuid,
                     dest_id: None,
+                    dest_part_ids: Vec::new(),
                     prepared: PreparedNodeBody::Player(PreparedPlayerBody {
-                        source_body,
-                        dest_body: transit.dest_body,
+                        ticket,
                         body: dest_player,
                     }),
                 });
@@ -885,7 +1028,107 @@ pub(in crate::game) fn admit(
     })
 }
 
-/// Applies real source removals, destination spawns and riding-graph re-attachment inside pinned server edits.
+struct CommitCtx<'a> {
+    tx: ServerTransferEdit<'a>,
+    pending: Vec<Option<AdmittedNode>>,
+    children_of: Vec<Vec<usize>>,
+    committed: Vec<Option<CommittedNode>>,
+    commit_order: Vec<CommitStep>,
+    transit_outbox: Vec<StagedTransitPackets>,
+}
+
+fn commit_subtree(slot: usize, ctx: &mut CommitCtx<'_>) -> ServerOccupant {
+    let source_occupant = ctx.pending[slot]
+        .as_ref()
+        .expect("admitted node present")
+        .source_occupant;
+    ctx.tx.source_edit().eject_passengers(source_occupant);
+
+    let child_slots = ctx.children_of[slot].clone();
+    let mut committed_children = Vec::with_capacity(child_slots.len());
+    for child_slot in child_slots {
+        committed_children.push(commit_subtree(child_slot, ctx));
+    }
+
+    let node = ctx.pending[slot]
+        .take()
+        .expect("admitted node committed once");
+    let dest_occupant = match node.prepared {
+        PreparedNodeBody::Entity(prepared) => {
+            let ServerOccupant::Entity(src_key) = node.source_occupant else {
+                unreachable!("entity node carries entity occupant");
+            };
+            ctx.tx
+                .source_edit()
+                .remove(src_key, RemovalReason::ChangedDimension)
+                .expect("admitted live source entity must exist");
+            let new_key = ctx
+                .tx
+                .dest_edit()
+                .spawn_with_body_and_parts(
+                    prepared.base,
+                    prepared.cold,
+                    prepared.bounds,
+                    prepared.body,
+                    &prepared.part_ids,
+                    prepared.ticking,
+                )
+                .expect("certified destination entity spawn cannot clash");
+            ServerOccupant::Entity(new_key)
+        }
+        PreparedNodeBody::Player(prepared) => {
+            let ticket = prepared.ticket;
+            let src_body = ticket.source_body;
+            let dst_body = ticket.dest_body;
+            {
+                let mut src_edit = ctx.tx.source_edit();
+                src_edit.stop_riding(ServerOccupant::Player(src_body));
+                src_edit
+                    .unregister_player_body(src_body)
+                    .expect("admitted source player body must exist");
+            }
+            ctx.tx
+                .dest_edit()
+                .register_player_body(dst_body, prepared.body)
+                .expect("certified destination player body cannot clash");
+            ctx.transit_outbox.push(StagedTransitPackets {
+                conn: ticket.conn,
+                source_body: src_body,
+                dest_body: dst_body,
+                packets: ticket.packets,
+            });
+            ServerOccupant::Player(dst_body)
+        }
+    };
+
+    for child_dest in committed_children {
+        ctx.tx
+            .dest_edit()
+            .start_riding(child_dest, dest_occupant, true, &TransferReattachRules)
+            .expect("forced re-attachment of admitted subtree cannot refuse");
+    }
+
+    ctx.commit_order.push(CommitStep {
+        plan_index: node.plan_index,
+        source_occupant: node.source_occupant,
+        dest_occupant,
+    });
+    ctx.committed[slot] = Some(CommittedNode {
+        plan_index: node.plan_index,
+        source_actor: node.actor,
+        source_occupant: node.source_occupant,
+        dest_occupant,
+        dest_id: node.dest_id,
+        dest_part_ids: node.dest_part_ids,
+        uuid: node.uuid,
+        relative_pose: node.relative_pose,
+        dest_pose: node.dest_pose,
+        state: node.state,
+    });
+    dest_occupant
+}
+
+/// Applies the certified mixed-tree commit atomically in vanilla post-order across one two-level boundary.
 pub(in crate::game) fn commit(
     operand: &mut TransferCommitOperand<'_>,
     _scope: &AdmissionScope<'_>,
@@ -898,82 +1141,62 @@ pub(in crate::game) fn commit(
         excluded,
     } = admitted;
 
-    {
-        let mut src_edit = operand
-            .source
-            .edit_server(operand.directory, from_pin.clone());
-        for node in nodes.iter().rev() {
-            src_edit.eject_passengers(node.source_occupant);
-            match node.source_occupant {
-                ServerOccupant::Entity(key) => {
-                    src_edit.remove(key, RemovalReason::ChangedDimension);
-                }
-                ServerOccupant::Player(body) => {
-                    src_edit.stop_riding(ServerOccupant::Player(body));
-                    src_edit.unregister_player_body(body);
-                }
-            }
+    let count = nodes.len();
+    let max_plan = nodes
+        .iter()
+        .map(|n| usize::from(n.plan_index))
+        .max()
+        .unwrap_or(0);
+    let mut slot_by_plan: Vec<Option<usize>> = vec![None; max_plan + 1];
+    for (slot, node) in nodes.iter().enumerate() {
+        slot_by_plan[usize::from(node.plan_index)] = Some(slot);
+    }
+    let mut children_of: Vec<Vec<usize>> = vec![Vec::new(); count];
+    for (slot, node) in nodes.iter().enumerate() {
+        if let Some(parent_plan) = node.parent {
+            let parent_slot = slot_by_plan[usize::from(parent_plan)]
+                .expect("admitted passenger has an admitted parent");
+            children_of[parent_slot].push(slot);
         }
-        src_edit.commit().expect("source transfer edit commits");
+    }
+    for siblings in &mut children_of {
+        siblings.sort_by_key(|&child| nodes[child].seat);
     }
 
-    let mut committed_nodes = Vec::with_capacity(nodes.len());
-    let mut dest_by_plan: Vec<Option<ServerOccupant>> = Vec::new();
-    {
-        let mut dst_edit = operand.dest.edit_server(operand.directory, to_pin.clone());
-        for node in nodes {
-            let dest_occupant = match node.prepared {
-                PreparedNodeBody::Entity(prepared) => {
-                    let new_key = dst_edit
-                        .spawn_with_body(
-                            prepared.base,
-                            prepared.cold,
-                            prepared.bounds,
-                            prepared.body,
-                            prepared.ticking,
-                        )
-                        .expect("admitted entity reservation cannot clash");
-                    ServerOccupant::Entity(new_key)
-                }
-                PreparedNodeBody::Player(prepared) => {
-                    dst_edit.register_player_body(prepared.dest_body, prepared.body);
-                    ServerOccupant::Player(prepared.dest_body)
-                }
-            };
-            let idx = usize::from(node.plan_index);
-            if dest_by_plan.len() <= idx {
-                dest_by_plan.resize(idx + 1, None);
-            }
-            dest_by_plan[idx] = Some(dest_occupant);
-            if let Some(parent_idx) = node.parent {
-                let parent_dest = dest_by_plan[usize::from(parent_idx)]
-                    .expect("admitted parent spawns before passenger");
-                dst_edit
-                    .start_riding(dest_occupant, parent_dest, true, &TransferReattachRules)
-                    .expect("forced re-attachment of admitted tree cannot refuse");
-            }
-            committed_nodes.push(CommittedNode {
-                plan_index: node.plan_index,
-                source_actor: node.actor,
-                source_occupant: node.source_occupant,
-                dest_occupant,
-                dest_id: node.dest_id,
-                uuid: node.uuid,
-                relative_pose: node.relative_pose,
-                dest_pose: node.dest_pose,
-                state: node.state,
-            });
-        }
-        dst_edit
-            .commit()
-            .expect("destination transfer edit commits");
+    let tx = ServerTransferEdit::open(
+        operand.source,
+        operand.dest,
+        operand.directory,
+        from_pin.clone(),
+        to_pin.clone(),
+    );
+    let mut ctx = CommitCtx {
+        tx,
+        pending: nodes.into_iter().map(Some).collect(),
+        children_of,
+        committed: (0..count).map(|_| None).collect(),
+        commit_order: Vec::with_capacity(count),
+        transit_outbox: Vec::new(),
+    };
+    if count > 0 {
+        commit_subtree(0, &mut ctx);
     }
+    let effects = ctx.tx.commit();
+    let committed_nodes: Vec<CommittedNode> = ctx
+        .committed
+        .into_iter()
+        .map(|slot| slot.expect("every admitted node commits"))
+        .collect();
 
     CommittedTransfer {
         from_pin,
         to_pin,
         nodes: committed_nodes,
+        commit_order: ctx.commit_order,
         excluded,
+        source_notices: effects.source_notices,
+        dest_notices: effects.dest_notices,
+        transit_outbox: ctx.transit_outbox,
     }
 }
 

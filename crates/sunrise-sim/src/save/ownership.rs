@@ -137,6 +137,7 @@ pub struct Generation {
 pub struct HeldOccurrence {
     pub handoff: HandoffGen,
     pub assign: AssignmentToken,
+    pub previous: OccurrenceRef,
     pub occurrence: OccurrenceRef,
 }
 
@@ -466,6 +467,20 @@ impl OwnershipState {
         self.intents.get(&id).and_then(|o| o.decision.as_ref())
     }
 
+    /// An undecided intent whose attempted decision is latched and whose obligations name `handoff`.
+    pub(super) fn pending_decision_for_handoff(&self, handoff: HandoffGen) -> Option<CommitId> {
+        self.intents
+            .values()
+            .find(|o| {
+                o.decision.is_none()
+                    && o.pending_decision.is_some()
+                    && (o.intent.receives.iter().any(|r| r.handoff == handoff)
+                        || o.intent.retires.iter().any(|r| r.0 == handoff)
+                        || o.intent.holds.iter().any(|h| h.handoff == handoff))
+            })
+            .map(|o| o.intent.id)
+    }
+
     /// Readers of a file with an undecided intent wait on its reconciliation.
     pub fn blocks_readers(&self, file: &SaveFile) -> bool {
         self.intents
@@ -740,7 +755,7 @@ impl Obligations {
         intent.holds = self.holds;
     }
 
-    /// Moves `self` into the superseding job, re-pointing every exact occurrence; the superseding job's own entry per `(handoff, assign)` wins.
+    /// Moves `self` into the superseding job, re-pointing each landed occurrence but never its durable `previous`; the superseding job's own entry per `(handoff, assign)` wins.
     pub fn forward_into(
         self,
         into: &mut Obligations,

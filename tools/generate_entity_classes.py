@@ -277,47 +277,54 @@ ON_SYNCED_DATA_UPDATED_MAP = {
     ],
 }
 
-# Reviewed SHA-256 digests of comment- and whitespace-stripped onSyncedDataUpdated(EntityDataAccessor) bodies.
+# Reviewed SHA-256 digests of comment- and whitespace-stripped onSyncedDataUpdated bodies shared identically by server and client.
+SHARED_ON_SYNCED_DATA_UPDATED_DIGESTS = {
+    ("net.minecraft.world.entity.AgeableMob", "EntityDataAccessor"): "249208304f9068a759d288fcd146640809a11477c92b683804c1447226100aa2",
+    ("net.minecraft.world.entity.AreaEffectCloud", "EntityDataAccessor"): "977c5c4ce7973055ef0ab2c0bcc72ced7b83a9394f837587b83f07b4eda417b5",
+    ("net.minecraft.world.entity.Display", "EntityDataAccessor"): "c5f2603a221c917256c296f307936090222b614995b353d3b539dac8cbffe22b",
+    ("net.minecraft.world.entity.Display.BlockDisplay", "EntityDataAccessor"): "c5b8974d36aa82b8f260c81d115d16f3b6015d1ff3937b58f83de697fae689f5",
+    ("net.minecraft.world.entity.Display.ItemDisplay", "EntityDataAccessor"): "d4474a4485e769d02d96b9e845aae2f64859a547bd2b207255bb3a91063671d1",
+    ("net.minecraft.world.entity.Display.TextDisplay", "EntityDataAccessor"): "4468454325a64548cf380701316f8db54b3ef97fb985daaca9efb14efe64b9e3",
+    ("net.minecraft.world.entity.Entity", "EntityDataAccessor"): "c60987053cb9d77f0b1dd7319e3afb03e467bcd7d9a39d98c09b6d20099f4979",
+    ("net.minecraft.world.entity.Entity", "List"): "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    ("net.minecraft.world.entity.Interaction", "EntityDataAccessor"): "10714876ddc7dd706cfc9d476c2458d55b939ac66ca48c3c189fe66fa68c5892",
+    ("net.minecraft.world.entity.LivingEntity", "EntityDataAccessor"): "c706a392b81789d626d1e3f2c97d00b265ca7827d9416dc18548d01481e353c4",
+    ("net.minecraft.world.entity.animal.armadillo.Armadillo", "EntityDataAccessor"): "214ebd036ac1ed05eaf1528bd90a1d140dc95df4e6b365cf7189cac77f943228",
+    ("net.minecraft.world.entity.animal.camel.Camel", "EntityDataAccessor"): "77bde959f02581339c8c25c08f147a6eeca617a889a5d9f0b504a5d2ee13fdd0",
+    ("net.minecraft.world.entity.animal.fish.Pufferfish", "EntityDataAccessor"): "e57e168f5c195cb9d15d00105d4b97da3b0c87a4a1444ccda21f79d60fe300db",
+    ("net.minecraft.world.entity.animal.fish.Salmon", "EntityDataAccessor"): "3c5615b608048894856cc59ef8cc1eaa4f15c8dcaed9fd4d7b7089a3fbfd1997",
+    ("net.minecraft.world.entity.animal.frog.Frog", "EntityDataAccessor"): "e5aa264d6486a64d95cafc80985994075e9c09b099e07852260579128b34f9aa",
+    ("net.minecraft.world.entity.animal.nautilus.AbstractNautilus", "EntityDataAccessor"): "1283db7d5639fee569554d0359fbd0877112ad9052b64dee479612956a3689ae",
+    ("net.minecraft.world.entity.animal.pig.Pig", "EntityDataAccessor"): "bb878db7e9131d065641bbbc661b7dd24746aa616fccd8867190ed79d881e678",
+    ("net.minecraft.world.entity.animal.sniffer.Sniffer", "EntityDataAccessor"): "a90d68ab87968f325842a1bb48cb4e22ca68491882b801bdacbbf254f9b5d905",
+    ("net.minecraft.world.entity.boss.enderdragon.EnderDragon", "EntityDataAccessor"): "9ec5595486871d7c8d74b271aea20f07012ddebc5425531558b38d502bd45af4",
+    ("net.minecraft.world.entity.decoration.ArmorStand", "EntityDataAccessor"): "8cc5f89eca05b34a2652e625c8791ae9c51058dbfbfd6a0958cdf5ce5b0e1602",
+    ("net.minecraft.world.entity.decoration.HangingEntity", "EntityDataAccessor"): "268c1db274e90ff611c0198c3da0ec7b87733c187fb39e24ca2093f1a8618ae1",
+    ("net.minecraft.world.entity.decoration.ItemFrame", "EntityDataAccessor"): "f544b3ff5ee9decf7dcf3d402b0ad10d914bec744ac266cf3c160c0623186330",
+    ("net.minecraft.world.entity.decoration.painting.Painting", "EntityDataAccessor"): "a48148d7061a8f88d8936818e044fa959d56bde9491111f6d5ed87b801f99ed6",
+    ("net.minecraft.world.entity.monster.Enderman", "EntityDataAccessor"): "98b9053284728cc90b050e4a3e6dee2514c8ff05718bdb1befbd1b70ff397b0a",
+    ("net.minecraft.world.entity.monster.Guardian", "EntityDataAccessor"): "060fae7aefd49b13c99bfce14a16c32e984d9be9358ed9878d8e43370c7544d0",
+    ("net.minecraft.world.entity.monster.Phantom", "EntityDataAccessor"): "ede4c6c95b13f5391fb1f12d211876e1ec2a76641cbd36a7483c92e0e610db93",
+    ("net.minecraft.world.entity.monster.Shulker", "EntityDataAccessor"): "36bcd19964974457f342ce61c2ae94d2cbcf3ef262a52b29a5d064de904c142a",
+    ("net.minecraft.world.entity.monster.Strider", "EntityDataAccessor"): "bb878db7e9131d065641bbbc661b7dd24746aa616fccd8867190ed79d881e678",
+    ("net.minecraft.world.entity.monster.Zoglin", "EntityDataAccessor"): "57e3eb14de9915b10927a249ac1d1cd238ed0202acc9c2b00e8b544fac96e09a",
+    ("net.minecraft.world.entity.monster.breeze.Breeze", "EntityDataAccessor"): "f87deb1a41b0a54bb8656994da5655f815f1b8fdfe376fe4848e62b943da4c48",
+    ("net.minecraft.world.entity.monster.cubemob.AbstractCubeMob", "EntityDataAccessor"): "411afb84e0be4bebea79a5c2f9de4d74e6d6d99838bf8b8500c4b89693f58835",
+    ("net.minecraft.world.entity.monster.cubemob.SulfurCube", "EntityDataAccessor"): "bd9e39ee5c5eb8069c6c0b6b83ba59324a8157f263159bf708a4f0a263bb2c24",
+    ("net.minecraft.world.entity.monster.piglin.Piglin", "EntityDataAccessor"): "57e3eb14de9915b10927a249ac1d1cd238ed0202acc9c2b00e8b544fac96e09a",
+    ("net.minecraft.world.entity.monster.warden.Warden", "EntityDataAccessor"): "cea9cbe803cdf3ca4db37b550014db3a0f0f2b5a259a6c41182dcd7b8d88339d",
+    ("net.minecraft.world.entity.monster.zombie.Zombie", "EntityDataAccessor"): "249208304f9068a759d288fcd146640809a11477c92b683804c1447226100aa2",
+    ("net.minecraft.world.entity.projectile.FishingHook", "EntityDataAccessor"): "8173d49f5ef3f54675b28f946377e749b9ebf89a2a196122b48da7058840dd38",
+    ("net.minecraft.world.entity.projectile.arrow.AbstractArrow", "EntityDataAccessor"): "ef23b31ff0be9934419dd67e337dc01e453b98f41ecc9ef32af71b81221cdb31",
+    ("net.minecraft.world.entity.vehicle.minecart.MinecartCommandBlock", "EntityDataAccessor"): "07b74a0a8338524baa9f055b65ffb3635d792b083219960cee0be14a1b129669",
+}
+
+# Per-side reviewed onSyncedDataUpdated inventory keyed by (side, class, signature) -> SHA-256 digest.
 ON_SYNCED_DATA_UPDATED_FINGERPRINTS = {
-    "net.minecraft.client.entity.ClientMannequin": "6f12b4954d0b818c8897f401f2afa9dd2293c5061c175c22d58f7799aaf55b8d",
-    "net.minecraft.client.player.LocalPlayer": "e79561414583cb8a6e58467390bc5741f2f9f392680799cfecaf5b4cc38d6993",
-    "net.minecraft.world.entity.AgeableMob": "249208304f9068a759d288fcd146640809a11477c92b683804c1447226100aa2",
-    "net.minecraft.world.entity.AreaEffectCloud": "977c5c4ce7973055ef0ab2c0bcc72ced7b83a9394f837587b83f07b4eda417b5",
-    "net.minecraft.world.entity.Display": "c5f2603a221c917256c296f307936090222b614995b353d3b539dac8cbffe22b",
-    "net.minecraft.world.entity.Display.BlockDisplay": "c5b8974d36aa82b8f260c81d115d16f3b6015d1ff3937b58f83de697fae689f5",
-    "net.minecraft.world.entity.Display.ItemDisplay": "d4474a4485e769d02d96b9e845aae2f64859a547bd2b207255bb3a91063671d1",
-    "net.minecraft.world.entity.Display.TextDisplay": "4468454325a64548cf380701316f8db54b3ef97fb985daaca9efb14efe64b9e3",
-    "net.minecraft.world.entity.Entity": "c60987053cb9d77f0b1dd7319e3afb03e467bcd7d9a39d98c09b6d20099f4979",
-    "net.minecraft.world.entity.Interaction": "10714876ddc7dd706cfc9d476c2458d55b939ac66ca48c3c189fe66fa68c5892",
-    "net.minecraft.world.entity.LivingEntity": "c706a392b81789d626d1e3f2c97d00b265ca7827d9416dc18548d01481e353c4",
-    "net.minecraft.world.entity.animal.armadillo.Armadillo": "214ebd036ac1ed05eaf1528bd90a1d140dc95df4e6b365cf7189cac77f943228",
-    "net.minecraft.world.entity.animal.camel.Camel": "77bde959f02581339c8c25c08f147a6eeca617a889a5d9f0b504a5d2ee13fdd0",
-    "net.minecraft.world.entity.animal.fish.Pufferfish": "e57e168f5c195cb9d15d00105d4b97da3b0c87a4a1444ccda21f79d60fe300db",
-    "net.minecraft.world.entity.animal.fish.Salmon": "3c5615b608048894856cc59ef8cc1eaa4f15c8dcaed9fd4d7b7089a3fbfd1997",
-    "net.minecraft.world.entity.animal.frog.Frog": "e5aa264d6486a64d95cafc80985994075e9c09b099e07852260579128b34f9aa",
-    "net.minecraft.world.entity.animal.nautilus.AbstractNautilus": "1283db7d5639fee569554d0359fbd0877112ad9052b64dee479612956a3689ae",
-    "net.minecraft.world.entity.animal.pig.Pig": "bb878db7e9131d065641bbbc661b7dd24746aa616fccd8867190ed79d881e678",
-    "net.minecraft.world.entity.animal.sniffer.Sniffer": "a90d68ab87968f325842a1bb48cb4e22ca68491882b801bdacbbf254f9b5d905",
-    "net.minecraft.world.entity.boss.enderdragon.EnderDragon": "9ec5595486871d7c8d74b271aea20f07012ddebc5425531558b38d502bd45af4",
-    "net.minecraft.world.entity.decoration.ArmorStand": "8cc5f89eca05b34a2652e625c8791ae9c51058dbfbfd6a0958cdf5ce5b0e1602",
-    "net.minecraft.world.entity.decoration.HangingEntity": "268c1db274e90ff611c0198c3da0ec7b87733c187fb39e24ca2093f1a8618ae1",
-    "net.minecraft.world.entity.decoration.ItemFrame": "f544b3ff5ee9decf7dcf3d402b0ad10d914bec744ac266cf3c160c0623186330",
-    "net.minecraft.world.entity.decoration.painting.Painting": "a48148d7061a8f88d8936818e044fa959d56bde9491111f6d5ed87b801f99ed6",
-    "net.minecraft.world.entity.monster.Enderman": "98b9053284728cc90b050e4a3e6dee2514c8ff05718bdb1befbd1b70ff397b0a",
-    "net.minecraft.world.entity.monster.Guardian": "060fae7aefd49b13c99bfce14a16c32e984d9be9358ed9878d8e43370c7544d0",
-    "net.minecraft.world.entity.monster.Phantom": "ede4c6c95b13f5391fb1f12d211876e1ec2a76641cbd36a7483c92e0e610db93",
-    "net.minecraft.world.entity.monster.Shulker": "36bcd19964974457f342ce61c2ae94d2cbcf3ef262a52b29a5d064de904c142a",
-    "net.minecraft.world.entity.monster.Strider": "bb878db7e9131d065641bbbc661b7dd24746aa616fccd8867190ed79d881e678",
-    "net.minecraft.world.entity.monster.Zoglin": "57e3eb14de9915b10927a249ac1d1cd238ed0202acc9c2b00e8b544fac96e09a",
-    "net.minecraft.world.entity.monster.breeze.Breeze": "f87deb1a41b0a54bb8656994da5655f815f1b8fdfe376fe4848e62b943da4c48",
-    "net.minecraft.world.entity.monster.cubemob.AbstractCubeMob": "411afb84e0be4bebea79a5c2f9de4d74e6d6d99838bf8b8500c4b89693f58835",
-    "net.minecraft.world.entity.monster.cubemob.SulfurCube": "bd9e39ee5c5eb8069c6c0b6b83ba59324a8157f263159bf708a4f0a263bb2c24",
-    "net.minecraft.world.entity.monster.piglin.Piglin": "57e3eb14de9915b10927a249ac1d1cd238ed0202acc9c2b00e8b544fac96e09a",
-    "net.minecraft.world.entity.monster.warden.Warden": "cea9cbe803cdf3ca4db37b550014db3a0f0f2b5a259a6c41182dcd7b8d88339d",
-    "net.minecraft.world.entity.monster.zombie.Zombie": "249208304f9068a759d288fcd146640809a11477c92b683804c1447226100aa2",
-    "net.minecraft.world.entity.projectile.FishingHook": "8173d49f5ef3f54675b28f946377e749b9ebf89a2a196122b48da7058840dd38",
-    "net.minecraft.world.entity.projectile.arrow.AbstractArrow": "ef23b31ff0be9934419dd67e337dc01e453b98f41ecc9ef32af71b81221cdb31",
-    "net.minecraft.world.entity.vehicle.minecart.MinecartCommandBlock": "07b74a0a8338524baa9f055b65ffb3635d792b083219960cee0be14a1b129669",
+    **{("server", fq, sig): digest for (fq, sig), digest in SHARED_ON_SYNCED_DATA_UPDATED_DIGESTS.items()},
+    **{("client", fq, sig): digest for (fq, sig), digest in SHARED_ON_SYNCED_DATA_UPDATED_DIGESTS.items()},
+    ("client", "net.minecraft.client.entity.ClientMannequin", "EntityDataAccessor"): "6f12b4954d0b818c8897f401f2afa9dd2293c5061c175c22d58f7799aaf55b8d",
+    ("client", "net.minecraft.client.player.LocalPlayer", "EntityDataAccessor"): "e79561414583cb8a6e58467390bc5741f2f9f392680799cfecaf5b4cc38d6993",
 }
 
 CLIENT_CLASS_ATTACH = {
@@ -827,20 +834,51 @@ def hook_body_fingerprint(mbody):
     return hashlib.sha256(re.sub(r"\s+", "", mbody).encode("utf-8")).hexdigest()
 
 
+def classify_hook_signature(side, fq, raw_sig):
+    m_acc = re.fullmatch(r"(?:final\s+)?EntityDataAccessor\s*<\s*\?\s*>\s+(\w+)", raw_sig)
+    if m_acc:
+        return "EntityDataAccessor", m_acc.group(1)
+    m_list = re.fullmatch(r"(?:final\s+)?List\s*<\s*(?:SynchedEntityData\.)?DataValue\s*<\s*\?\s*>\s*>\s+(\w+)", raw_sig)
+    if m_list:
+        return "List", m_list.group(1)
+    fail(f"{side} {fq}: unexpected onSyncedDataUpdated signature: ({raw_sig})")
+
+
 def verify_on_synced_data_updated(client_root, server_root):
-    seen_single = set()
-    verified_hooks = 0
-    verified_pairs = set()
+    expected = ON_SYNCED_DATA_UPDATED_FINGERPRINTS
     valid_effects = set(EFFECT_VARIANTS)
     valid_latches = set(LATCH_VARIANTS)
-    if set(ON_SYNCED_DATA_UPDATED_FINGERPRINTS) != set(ON_SYNCED_DATA_UPDATED_MAP):
-        missing_fp = sorted(set(ON_SYNCED_DATA_UPDATED_MAP) - set(ON_SYNCED_DATA_UPDATED_FINGERPRINTS))
-        extra_fp = sorted(set(ON_SYNCED_DATA_UPDATED_FINGERPRINTS) - set(ON_SYNCED_DATA_UPDATED_MAP))
-        fail(f"ON_SYNCED_DATA_UPDATED_FINGERPRINTS mismatch: missing={missing_fp} extra={extra_fp}")
+    valid_sides = ("server", "client")
+    valid_sigs = ("EntityDataAccessor", "List")
+
+    for key, digest in expected.items():
+        if not (isinstance(key, tuple) and len(key) == 3):
+            fail(f"ON_SYNCED_DATA_UPDATED_FINGERPRINTS has malformed key: {key!r}")
+        side, fq, sig = key
+        if side not in valid_sides:
+            fail(f"ON_SYNCED_DATA_UPDATED_FINGERPRINTS has invalid side {side!r} for {key}")
+        if sig not in valid_sigs:
+            fail(f"ON_SYNCED_DATA_UPDATED_FINGERPRINTS has invalid signature {sig!r} for {key}")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            fail(f"ON_SYNCED_DATA_UPDATED_FINGERPRINTS has invalid SHA-256 digest for {key}: {digest!r}")
+
+    expected_accessor_classes = {fq for (_, fq, sig) in expected if sig == "EntityDataAccessor"}
+    if expected_accessor_classes != set(ON_SYNCED_DATA_UPDATED_MAP):
+        missing_fp = sorted(set(ON_SYNCED_DATA_UPDATED_MAP) - expected_accessor_classes)
+        extra_fp = sorted(expected_accessor_classes - set(ON_SYNCED_DATA_UPDATED_MAP))
+        fail(
+            f"ON_SYNCED_DATA_UPDATED_FINGERPRINTS class mismatch with ON_SYNCED_DATA_UPDATED_MAP: "
+            f"missing={missing_fp} extra={extra_fp}"
+        )
+
     for fq, entries in ON_SYNCED_DATA_UPDATED_MAP.items():
         if not entries:
             fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}] is empty")
+        seen_slots = set()
         for slot_name, on_set, on_assign, consumer in entries:
+            if slot_name in seen_slots:
+                fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}] has duplicate slot '{slot_name}'")
+            seen_slots.add(slot_name)
             if not on_set and not on_assign:
                 fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} emits no effects")
             for eff in list(on_set) + list(on_assign):
@@ -853,54 +891,111 @@ def verify_on_synced_data_updated(client_root, server_root):
                 fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} references unknown latch consumer '{cval}'")
             elif ckind not in ("Immediate", "Latched"):
                 fail(f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} has invalid consumer kind '{ckind}'")
-    for label, root in [("client", client_root), ("server", server_root)]:
+
+    method_re = re.compile(r"\bvoid\s+onSyncedDataUpdated\s*\(([^)]*)\)\s*\{")
+    observed = {}
+    observed_bodies = {}
+    for side, root in [("server", server_root), ("client", client_root)]:
+        side_count = 0
         all_root_cls = parse_java_classes(root, required_substr="onSyncedDataUpdated")
-        for fq, info in all_root_cls.items():
+        for fq, info in sorted(all_root_cls.items()):
             if fq.endswith(".SyncedDataHolder") or fq.endswith(".SynchedEntityData"):
                 continue
             body = info["own_body"]
             int_sets = parse_class_int_sets(body)
-            for m in re.finditer(r"\bvoid\s+onSyncedDataUpdated\s*\(([^)]*)\)\s*\{", body):
-                sig = re.sub(r"\s+", " ", m.group(1).strip())
-                if "List<" in sig:
-                    if fq != "net.minecraft.world.entity.Entity":
-                        fail(f"{label} {fq} overrides batch onSyncedDataUpdated(List)")
-                elif "EntityDataAccessor" in sig:
-                    if fq not in ON_SYNCED_DATA_UPDATED_MAP:
-                        fail(f"{label} {fq} has unmapped onSyncedDataUpdated(EntityDataAccessor)")
-                    param_m = re.search(r"(\w+)\s*$", sig)
-                    if not param_m:
-                        fail(f"{label} {fq}: cannot parse parameter name from '{sig}'")
-                    sb = m.end() - 1
-                    eb = find_matching_brace(body, sb)
-                    mbody = body[sb : eb + 1]
-                    actual_fp = hook_body_fingerprint(mbody)
-                    expected_fp = ON_SYNCED_DATA_UPDATED_FINGERPRINTS[fq]
-                    if actual_fp != expected_fp:
-                        fail(
-                            f"{label} {fq}: onSyncedDataUpdated source-body SHA-256 mismatch: "
-                            f"expected {expected_fp}, got {actual_fp}"
-                        )
-                    parsed_slots = extract_hook_accessors(label, fq, param_m.group(1), mbody, int_sets)
-                    mapped_slots = {entry[0] for entry in ON_SYNCED_DATA_UPDATED_MAP[fq]}
-                    if parsed_slots != mapped_slots:
-                        unmapped = sorted(parsed_slots - mapped_slots)
-                        stale = sorted(mapped_slots - parsed_slots)
-                        fail(f"{label} {fq}: onSyncedDataUpdated accessor mismatch: unmapped={unmapped} stale={stale}")
-                    seen_single.add(fq)
-                    verified_hooks += 1
-                    for sname in parsed_slots:
-                        verified_pairs.add((fq, sname))
-                else:
-                    fail(f"{label} {fq} has unexpected onSyncedDataUpdated signature: {sig}")
-    missing = set(ON_SYNCED_DATA_UPDATED_MAP) - seen_single
-    if missing:
-        fail(f"ON_SYNCED_DATA_UPDATED_MAP entries missing from 26.3 sources: {sorted(missing)}")
+            for m in method_re.finditer(body):
+                raw_sig = re.sub(r"\s+", " ", m.group(1).strip())
+                sig, param = classify_hook_signature(side, fq, raw_sig)
+                sb = m.end() - 1
+                eb = find_matching_brace(body, sb)
+                mbody = body[sb : eb + 1]
+                key = (side, fq, sig)
+                if key in observed:
+                    fail(f"duplicate onSyncedDataUpdated override for {key}")
+                observed[key] = hook_body_fingerprint(mbody)
+                observed_bodies[key] = (param, mbody, int_sets)
+                side_count += 1
+        # Cross-check against every Java file on this side so non-class declarations cannot slip past class parsing.
+        raw_defs = 0
+        for path in sorted(root.rglob("*.java")):
+            if path.stem in ("SyncedDataHolder", "SynchedEntityData"):
+                continue
+            raw = path.read_text()
+            if "onSyncedDataUpdated" not in raw:
+                continue
+            raw_defs += sum(1 for _ in method_re.finditer(clean_java(raw, mask_literals=True)))
+        if raw_defs != side_count:
+            fail(f"{side}: onSyncedDataUpdated raw method count ({raw_defs}) != parsed class override count ({side_count})")
+
+    missing = sorted(set(expected) - set(observed))
+    unexpected = sorted(set(observed) - set(expected))
+    mismatched = [
+        (key, expected[key], observed[key])
+        for key in sorted(set(expected) & set(observed))
+        if observed[key] != expected[key]
+    ]
+    if missing or unexpected or mismatched:
+        parts = []
+        if missing:
+            parts.append(f"missing={missing}")
+        if unexpected:
+            parts.append(f"unexpected={unexpected}")
+        if mismatched:
+            diff_str = ", ".join(f"{k}: expected {exp}, got {got}" for k, exp, got in mismatched)
+            parts.append(f"digest_mismatch=[{diff_str}]")
+        fail("onSyncedDataUpdated per-side inventory mismatch: " + "; ".join(parts))
+
+    noop_fp = hook_body_fingerprint("{}")
+    observed_slots = {}
+    verified_pairs = set()
+    for key in sorted(observed):
+        side, fq, sig = key
+        param, mbody, int_sets = observed_bodies[key]
+        if sig == "List":
+            if fq != "net.minecraft.world.entity.Entity" or observed[key] != noop_fp:
+                fail(f"{side} {fq}: non-noop batch onSyncedDataUpdated(List) override is not supported")
+            continue
+        parsed_slots = extract_hook_accessors(side, fq, param, mbody, int_sets)
+        mapped_slots = {entry[0] for entry in ON_SYNCED_DATA_UPDATED_MAP[fq]}
+        if parsed_slots != mapped_slots:
+            unmapped = sorted(parsed_slots - mapped_slots)
+            stale = sorted(mapped_slots - parsed_slots)
+            fail(f"{side} {fq}: onSyncedDataUpdated accessor mismatch: unmapped={unmapped} stale={stale}")
+        observed_slots[key] = parsed_slots
+        for sname in parsed_slots:
+            verified_pairs.add((fq, sname))
+
+    for fq, entries in sorted(ON_SYNCED_DATA_UPDATED_MAP.items()):
+        for slot_name, on_set, on_assign, _ in entries:
+            if on_set:
+                server_key = ("server", fq, "EntityDataAccessor")
+                if server_key not in observed_slots or slot_name not in observed_slots[server_key]:
+                    fail(
+                        f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} defines server on_set effects {on_set} "
+                        f"without an observed server override {server_key}"
+                    )
+            if on_assign:
+                client_key = ("client", fq, "EntityDataAccessor")
+                if client_key not in observed_slots or slot_name not in observed_slots[client_key]:
+                    fail(
+                        f"ON_SYNCED_DATA_UPDATED_MAP[{fq}].{slot_name} defines client on_assign effects {on_assign} "
+                        f"without an observed client override {client_key}"
+                    )
+
+    server_total = sum(1 for side, _, _ in observed if side == "server")
+    client_total = sum(1 for side, _, _ in observed if side == "client")
+    server_accessor = sum(1 for side, _, sig in observed if side == "server" and sig == "EntityDataAccessor")
+    client_accessor = sum(1 for side, _, sig in observed if side == "client" and sig == "EntityDataAccessor")
     return {
-        "hook_classes": len(seen_single),
-        "hook_bodies_checked": verified_hooks,
+        "hook_classes": len(expected_accessor_classes),
+        "hook_bodies_checked": len(observed),
+        "server_hooks": server_total,
+        "client_hooks": client_total,
+        "server_accessor_hooks": server_accessor,
+        "client_accessor_hooks": client_accessor,
+        "accessor_hooks": server_accessor + client_accessor,
         "mapped_accessors": len(verified_pairs),
-        "fingerprints_checked": verified_hooks,
+        "fingerprints_checked": len(observed),
     }
 
 
@@ -1888,7 +1983,9 @@ def main():
         f"(slot_classes={stats['slot_classes']}) slots={stats['slots']} "
         f"max_index={stats['max_index']} forced={stats['forced_slots']} "
         f"identity={stats['identity_slots']} "
-        f"hooks={hook_stats['hook_classes']}({hook_stats['hook_bodies_checked']} bodies/"
+        f"hooks={hook_stats['hook_classes']}(server={hook_stats['server_hooks']} "
+        f"[accessor={hook_stats['server_accessor_hooks']}], client={hook_stats['client_hooks']} "
+        f"[accessor={hook_stats['client_accessor_hooks']}], total={hook_stats['hook_bodies_checked']}/"
         f"{hook_stats['fingerprints_checked']} sha256, {hook_stats['mapped_accessors']} accessors) "
         f"forced_scan={forced_stats['forced_accessors']}({forced_stats['forced_calls']} calls/"
         f"{forced_stats['scanned_set_calls']} total set calls across "

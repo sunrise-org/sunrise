@@ -10,8 +10,9 @@ use sunrise_core::{
 };
 
 use super::{
-    base::RemovalReason,
+    base::{BaseFlags, RemovalReason},
     departures::DepartureMark,
+    entity_store::PlayerSyncedBody,
     key::{EntityKey, Occupant},
     level_lifetime::{LevelInstance, LevelLifetime, LevelPin},
     owner::{DirectoryRow, PartAlias},
@@ -45,10 +46,43 @@ pub enum DerivedUndo {
     Position(Vec3),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnsyncedBaseSnapshot {
+    pub velocity: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub fall_distance: f64,
+    pub fire_ticks: i32,
+    pub portal_cooldown: i32,
+    pub tick_count: u32,
+    pub flags: BaseFlags,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnsyncedBodySnapshot {
+    Mob { ai_cooldown: u32 },
+    Dragon { ai_cooldown: u32 },
+    Item { pickup_delay: i16 },
+    Display { interpolation_ticks: i32 },
+    Cloud { wait_time: i32 },
+    Empty,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnsyncedPlayerSnapshot {
+    pub position: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub portal_cooldown: i32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CaptureKey<O: Occupant> {
     Synced { at: O, slot: u8 },
     BodyTags { at: O },
+    UnsyncedBase { key: EntityKey },
+    UnsyncedBody { key: EntityKey },
+    UnsyncedPlayer { body: PlayerBody },
 }
 
 #[derive(Debug)]
@@ -56,7 +90,6 @@ pub enum Inverse<O: Occupant> {
     Spawned {
         key: EntityKey,
         directory: Option<DirectoryRow>,
-        server_directory: bool,
         part_aliases: Vec<(EntityId, PartAlias)>,
         seat: Option<SectionSeat>,
         ticked: bool,
@@ -102,6 +135,25 @@ pub enum Inverse<O: Occupant> {
         key: EntityKey,
         was: Option<RemovalReason>,
     },
+    BaseSnapshot {
+        key: EntityKey,
+        before: UnsyncedBaseSnapshot,
+    },
+    BodySnapshot {
+        key: EntityKey,
+        before: UnsyncedBodySnapshot,
+    },
+    PlayerBaseSnapshot {
+        body: PlayerBody,
+        before: UnsyncedPlayerSnapshot,
+    },
+    PlayerBodyRegistered {
+        body: PlayerBody,
+    },
+    PlayerBodyUnregistered {
+        body: PlayerBody,
+        data: Box<PlayerSyncedBody>,
+    },
 }
 
 impl<O: Occupant> Inverse<O> {
@@ -113,6 +165,11 @@ impl<O: Occupant> Inverse<O> {
                 slot: *slot,
             }),
             Self::BodyTags { at, .. } => Some(CaptureKey::BodyTags { at: *at }),
+            Self::BaseSnapshot { key, .. } => Some(CaptureKey::UnsyncedBase { key: *key }),
+            Self::BodySnapshot { key, .. } => Some(CaptureKey::UnsyncedBody { key: *key }),
+            Self::PlayerBaseSnapshot { body, .. } => {
+                Some(CaptureKey::UnsyncedPlayer { body: *body })
+            }
             Self::Spawned { .. }
             | Self::Removed { .. }
             | Self::Moved { .. }
@@ -121,7 +178,9 @@ impl<O: Occupant> Inverse<O> {
             | Self::Ticking { .. }
             | Self::Derived { .. }
             | Self::Tracker(_)
-            | Self::RemovalFlag { .. } => None,
+            | Self::RemovalFlag { .. }
+            | Self::PlayerBodyRegistered { .. }
+            | Self::PlayerBodyUnregistered { .. } => None,
         }
     }
 }
@@ -272,16 +331,6 @@ impl<O: Occupant> LevelJournal<O> {
         self.free_sets.len()
     }
 
-    #[cfg(test)]
-    pub(super) fn begin_scope_unpinned(
-        &mut self,
-        notices_start: usize,
-        departures_mark: DepartureMark,
-        removals_start: usize,
-    ) -> usize {
-        self.begin_scope_inner(notices_start, departures_mark, removals_start, None)
-    }
-
     pub fn begin_scope_pinned(
         &mut self,
         notices_start: usize,
@@ -401,6 +450,56 @@ impl<O: Occupant> LevelJournal<O> {
 
     pub fn record_tracker(&mut self, undo: TrackerUndo<PlayerBody>) {
         self.push_inverse(Inverse::Tracker(undo));
+    }
+
+    pub fn record_base_snapshot(&mut self, key: EntityKey, before: UnsyncedBaseSnapshot) -> bool {
+        self.flush_pending_tag_undo();
+        let Some(scope_idx) = self.scopes.len().checked_sub(1) else {
+            return false;
+        };
+        let capture = CaptureKey::UnsyncedBase { key };
+        let start = self.scopes[scope_idx].inverse_start;
+        if self.scope_has_captured_in_range(scope_idx, start, capture) {
+            return false;
+        }
+        self.inverse.push(Inverse::BaseSnapshot { key, before });
+        self.register_capture_in_scope(scope_idx, capture);
+        true
+    }
+
+    pub fn record_body_snapshot(&mut self, key: EntityKey, before: UnsyncedBodySnapshot) -> bool {
+        self.flush_pending_tag_undo();
+        let Some(scope_idx) = self.scopes.len().checked_sub(1) else {
+            return false;
+        };
+        let capture = CaptureKey::UnsyncedBody { key };
+        let start = self.scopes[scope_idx].inverse_start;
+        if self.scope_has_captured_in_range(scope_idx, start, capture) {
+            return false;
+        }
+        self.inverse.push(Inverse::BodySnapshot { key, before });
+        self.register_capture_in_scope(scope_idx, capture);
+        true
+    }
+
+    pub fn record_player_base_snapshot(
+        &mut self,
+        body: PlayerBody,
+        before: UnsyncedPlayerSnapshot,
+    ) -> bool {
+        self.flush_pending_tag_undo();
+        let Some(scope_idx) = self.scopes.len().checked_sub(1) else {
+            return false;
+        };
+        let capture = CaptureKey::UnsyncedPlayer { body };
+        let start = self.scopes[scope_idx].inverse_start;
+        if self.scope_has_captured_in_range(scope_idx, start, capture) {
+            return false;
+        }
+        self.inverse
+            .push(Inverse::PlayerBaseSnapshot { body, before });
+        self.register_capture_in_scope(scope_idx, capture);
+        true
     }
 
     pub fn record_body_tags(&mut self, at: O, was: BodyUndoTags) -> bool {

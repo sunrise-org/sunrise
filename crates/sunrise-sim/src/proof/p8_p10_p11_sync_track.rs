@@ -15,12 +15,13 @@ mod tests {
     };
     use crate::store::cold::ColdBase;
     use crate::store::entity_store::{
-        DISPLAY_LATCH_START_TICK, Edit, EntityStore, FamilyBody, ItemBody,
+        DISPLAY_LATCH_START_TICK, EntityStore, FamilyBody, ItemBody, ServerEdit,
     };
     use crate::store::journal::{CommitOutcome, Inverse};
     use crate::store::key::EntityKey;
-    use crate::store::level_lifetime::LevelLives;
+    use crate::store::level_lifetime::{LevelLives, LevelPin, LevelRegistryPin};
     use crate::store::occupant::ServerOccupant;
+    use crate::store::owner::ServerDirectory;
     use crate::store::synced::identity::{IdentityAssign, IdentitySlotValue, SlotIdentity};
     use crate::store::synced::receive::{
         ReceiveCallbacks, ReceiveError, SyncedPackSource, SyncedReceiveTarget, SyncedWireValue,
@@ -47,9 +48,38 @@ mod tests {
     type Occ = ServerOccupant;
     type Store = EntityStore<Occ>;
 
-    fn store() -> Store {
-        let mut lives = LevelLives::default();
-        Store::new(lives.open(LevelKey::OVERWORLD))
+    struct Harness {
+        lives: LevelLives,
+        dir: ServerDirectory,
+        store: Store,
+    }
+
+    impl Harness {
+        fn new() -> Self {
+            let mut lives = LevelLives::default();
+            let lifetime = lives.open(LevelKey::OVERWORLD);
+            Self {
+                lives,
+                dir: ServerDirectory::default(),
+                store: Store::new(lifetime),
+            }
+        }
+
+        fn pin(&self) -> LevelPin {
+            self.lives
+                .pin(self.store.lifetime())
+                .expect("open instance")
+        }
+
+        fn scoped(&mut self) -> ServerEdit<'_> {
+            let pin = self.pin();
+            self.store.edit_server(&mut self.dir, pin)
+        }
+
+        fn direct(&mut self) -> ServerEdit<'_> {
+            let pin = self.pin();
+            self.store.edit_server_direct(&mut self.dir, pin)
+        }
     }
 
     fn pos() -> Vec3 {
@@ -70,23 +100,21 @@ mod tests {
         Aabb::new(pos(), pos().add_vector(Vec3::new(0.5, 0.5, 0.5)))
     }
 
-    fn spawn(store: &mut Store, id: u32, kind: EntityTypeKey) -> EntityKey {
-        store
-            .edit()
+    fn spawn(h: &mut Harness, id: u32, kind: EntityTypeKey) -> EntityKey {
+        h.direct()
             .spawn(base_of(id, kind), ColdBase::new(), bounds(), false)
             .expect("spawn")
     }
 
-    fn spawn_with(store: &mut Store, id: u32, kind: EntityTypeKey, body: FamilyBody) -> EntityKey {
-        store
-            .edit()
+    fn spawn_with(h: &mut Harness, id: u32, kind: EntityTypeKey, body: FamilyBody) -> EntityKey {
+        h.direct()
             .spawn_with_body(base_of(id, kind), ColdBase::new(), bounds(), body, false)
             .expect("spawn")
     }
 
-    fn spawn_item_holding(store: &mut Store, id: u32, stack: SlotItemStack) -> EntityKey {
+    fn spawn_item_holding(h: &mut Harness, id: u32, stack: SlotItemStack) -> EntityKey {
         let body = FamilyBody::Item(ItemBody::with_item(Identified::fresh(stack)));
-        spawn_with(store, id, vt::ITEM, body)
+        spawn_with(h, id, vt::ITEM, body)
     }
 
     fn item_of(store: &Store, key: EntityKey) -> &Identified<SlotItemStack> {
@@ -160,7 +188,7 @@ mod tests {
     }
 
     fn assign_item_in(
-        edit: &mut Edit<'_, Occ>,
+        edit: &mut ServerEdit<'_>,
         key: EntityKey,
         assign: IdentityAssign<SlotItemStack>,
     ) -> Changed {
@@ -171,15 +199,7 @@ mod tests {
         view.assign(ItemEntityC::DATA_ITEM, assign)
     }
 
-    fn assign_item(
-        store: &mut Store,
-        key: EntityKey,
-        assign: IdentityAssign<SlotItemStack>,
-    ) -> Changed {
-        assign_item_in(&mut store.edit(), key, assign)
-    }
-
-    fn shrink_in(edit: &mut Edit<'_, Occ>, key: EntityKey, count: i32) {
+    fn shrink_in(edit: &mut ServerEdit<'_>, key: EntityKey, count: i32) {
         let mut synced = edit
             .synced(ServerOccupant::Entity(key))
             .expect("live entity");
@@ -187,7 +207,7 @@ mod tests {
         view.mutate_held(ItemEntityC::DATA_ITEM, |stack| stack.shrink(count));
     }
 
-    fn grow_in(edit: &mut Edit<'_, Occ>, key: EntityKey, count: i32) {
+    fn grow_in(edit: &mut ServerEdit<'_>, key: EntityKey, count: i32) {
         let mut synced = edit
             .synced(ServerOccupant::Entity(key))
             .expect("live entity");
@@ -195,8 +215,8 @@ mod tests {
         view.mutate_held(ItemEntityC::DATA_ITEM, |stack| stack.grow(count));
     }
 
-    fn assign_particles(store: &mut Store, key: EntityKey, list: SlotParticles) -> Changed {
-        let mut edit = store.edit();
+    fn assign_particles(h: &mut Harness, key: EntityKey, list: SlotParticles) -> Changed {
+        let mut edit = h.direct();
         let mut synced = edit
             .synced(ServerOccupant::Entity(key))
             .expect("live entity");
@@ -209,68 +229,70 @@ mod tests {
 
     #[test]
     fn an_absent_item_assigns_the_canonical_default_and_stays_clean() {
-        let mut store = store();
-        let key = spawn(&mut store, 1, vt::ITEM);
-        store.begin_scope();
+        let mut h = Harness::new();
+        let key = spawn(&mut h, 1, vt::ITEM);
+        let mut edit = h.scoped();
         assert_eq!(
-            assign_item(&mut store, key, IdentityAssign::CanonicalDefault),
+            assign_item_in(&mut edit, key, IdentityAssign::CanonicalDefault),
             Changed::Unchanged
         );
-        assert!(!slot_dirty(&store, key, 8));
-        assert!(item_packed(&store, key).is_empty());
+        assert!(!slot_dirty(edit.store(), key, 8));
+        assert!(item_packed(edit.store(), key).is_empty());
         assert_eq!(
-            assign_item(&mut store, key, IdentityAssign::ReuseCurrent),
+            assign_item_in(&mut edit, key, IdentityAssign::ReuseCurrent),
             Changed::Unchanged
         );
-        assert!(!slot_dirty(&store, key, 8) && item_packed(&store, key).is_empty());
-        assert!(store.journal().inverse().is_empty());
-        assert!(store.edit().abort_scope());
+        assert!(!slot_dirty(edit.store(), key, 8) && item_packed(edit.store(), key).is_empty());
+        assert!(edit.store().journal().inverse().is_empty());
+        assert!(edit.abort());
     }
 
     #[test]
     fn a_distinct_equal_content_stack_changes_dirties_and_packs() {
-        let mut store = store();
-        let key = spawn(&mut store, 1, vt::ITEM);
-        store.begin_scope();
-        let changed = assign_item(
-            &mut store,
+        let mut h = Harness::new();
+        let key = spawn(&mut h, 1, vt::ITEM);
+        let mut edit = h.scoped();
+        let changed = assign_item_in(
+            &mut edit,
             key,
             IdentityAssign::Distinct(SlotItemStack::empty()),
         );
         assert_eq!(changed, Changed::Changed);
-        assert!(slot_dirty(&store, key, 8));
+        assert!(slot_dirty(edit.store(), key, 8));
         assert!(matches!(
-            item_of(&store, key).identity(),
+            item_of(edit.store(), key).identity(),
             SlotIdentity::Instance(_)
         ));
-        let entries = item_packed(&store, key);
+        let entries = item_packed(edit.store(), key);
         assert_eq!(entries.len(), 1);
         assert_eq!(
             (entries[0].index, entries[0].serializer, &entries[0].value),
             (8, 7, &Value::Item(None))
         );
-        assert_eq!(store.journal().inverse().len(), 1);
-        assert!(store.edit().abort_scope());
+        assert_eq!(edit.store().journal().inverse().len(), 1);
+        assert!(edit.abort());
     }
 
     #[test]
     fn aborting_a_distinct_assignment_restores_the_canonical_empty_stack() {
-        let mut store = store();
-        let key = spawn(&mut store, 1, vt::ITEM);
+        let mut h = Harness::new();
+        let key = spawn(&mut h, 1, vt::ITEM);
         let canonical = SlotIdentity::Canonical(CanonicalId::EmptyStack);
-        store.begin_scope();
-        assign_item(
-            &mut store,
-            key,
-            IdentityAssign::Distinct(SlotItemStack::empty()),
-        );
-        assert!(store.edit().abort_scope());
-        assert_eq!(item_of(&store, key).identity(), canonical);
-        assert!(!slot_dirty(&store, key, 8));
-        assert!(item_packed(&store, key).is_empty());
+        {
+            let mut edit = h.scoped();
+            assign_item_in(
+                &mut edit,
+                key,
+                IdentityAssign::Distinct(SlotItemStack::empty()),
+            );
+            assert!(edit.abort());
+        }
+        assert_eq!(item_of(&h.store, key).identity(), canonical);
+        assert!(!slot_dirty(&h.store, key, 8));
+        assert!(item_packed(&h.store, key).is_empty());
 
         {
-            let mut edit = store.edit_scoped();
+            let mut edit = h.scoped();
             assert_eq!(
                 assign_item_in(
                     &mut edit,
@@ -287,48 +309,47 @@ mod tests {
                 Some(2)
             );
         }
-        assert_eq!(item_of(&store, key).identity(), canonical);
-        assert!(item_of(&store, key).value().is_empty());
-        assert!(!slot_dirty(&store, key, 8));
-        assert!(store.journal().is_empty());
-        assert_eq!(store.barrier().journals(), 0);
+        assert_eq!(item_of(&h.store, key).identity(), canonical);
+        assert!(item_of(&h.store, key).value().is_empty());
+        assert!(!slot_dirty(&h.store, key, 8));
+        assert!(h.store.journal().is_empty());
+        assert_eq!(h.store.barrier().journals(), 0);
     }
 
     #[test]
     fn aborting_the_first_in_place_shrink_restores_count_identity_and_clean_state() {
-        let mut store = store();
-        let key = spawn_item_holding(&mut store, 1, SlotItemStack::new(3, 5));
-        let identity = item_of(&store, key).identity();
+        let mut h = Harness::new();
+        let key = spawn_item_holding(&mut h, 1, SlotItemStack::new(3, 5));
+        let identity = item_of(&h.store, key).identity();
         assert!(matches!(identity, SlotIdentity::Instance(_)));
-        assert!(!slot_dirty(&store, key, 8));
+        assert!(!slot_dirty(&h.store, key, 8));
 
-        store.begin_scope();
         {
-            let mut edit = store.edit();
+            let mut edit = h.scoped();
             shrink_in(&mut edit, key, 2);
             shrink_in(&mut edit, key, 1);
+            assert_eq!(item_of(edit.store(), key).value().count(), 2);
+            assert_eq!(item_of(edit.store(), key).identity(), identity);
+            assert!(!slot_dirty(edit.store(), key, 8));
+            assert_eq!(edit.store().journal().inverse().len(), 1);
+            assert!(matches!(
+                &edit.store().journal().inverse()[0],
+                Inverse::Synced {
+                    slot: 8,
+                    was: SyncedSnapshotValue::IdentifiedItem { .. },
+                    was_dirty: false,
+                    ..
+                }
+            ));
+            assert!(edit.abort());
         }
-        assert_eq!(item_of(&store, key).value().count(), 2);
-        assert_eq!(item_of(&store, key).identity(), identity);
-        assert!(!slot_dirty(&store, key, 8));
-        assert_eq!(store.journal().inverse().len(), 1);
-        assert!(matches!(
-            &store.journal().inverse()[0],
-            Inverse::Synced {
-                slot: 8,
-                was: SyncedSnapshotValue::IdentifiedItem { .. },
-                was_dirty: false,
-                ..
-            }
-        ));
-        assert!(store.edit().abort_scope());
-        assert_eq!(item_of(&store, key).value().count(), 5);
-        assert_eq!(item_of(&store, key).identity(), identity);
-        assert!(!slot_dirty(&store, key, 8));
-        assert!(store.journal().is_empty());
+        assert_eq!(item_of(&h.store, key).value().count(), 5);
+        assert_eq!(item_of(&h.store, key).identity(), identity);
+        assert!(!slot_dirty(&h.store, key, 8));
+        assert!(h.store.journal().is_empty());
 
         {
-            let mut edit = store.edit_scoped();
+            let mut edit = h.scoped();
             shrink_in(&mut edit, key, 4);
             assert_eq!(edit.journal_depth(), 1);
             assert_eq!(
@@ -339,84 +360,88 @@ mod tests {
                 Some(1)
             );
         }
-        assert_eq!(item_of(&store, key).value().count(), 5);
-        assert_eq!(item_of(&store, key).identity(), identity);
-        assert!(!slot_dirty(&store, key, 8));
-        assert!(store.journal().is_empty());
-        assert_eq!(store.barrier().journals(), 0);
-        assert!(store.level_at_rest().is_some());
+        assert_eq!(item_of(&h.store, key).value().count(), 5);
+        assert_eq!(item_of(&h.store, key).identity(), identity);
+        assert!(!slot_dirty(&h.store, key, 8));
+        assert!(h.store.journal().is_empty());
+        assert_eq!(h.store.barrier().journals(), 0);
+        assert!(h.store.level_at_rest().is_some());
     }
 
     #[test]
     fn aborting_a_mutation_or_replacement_of_a_zero_count_stack_preserves_its_backing_item() {
-        let mut store = store();
+        let mut h = Harness::new();
         let mut raw = Stack::new(42, 2);
         raw.removed.push(7);
-        let key = spawn_item_holding(&mut store, 1, SlotItemStack::from_stack(Some(raw)));
-        let identity = item_of(&store, key).identity();
-        shrink_in(&mut store.edit(), key, 2);
-        assert_eq!(item_of(&store, key).value().count(), 0);
-        assert!(item_of(&store, key).value().is_empty());
-        assert!(item_of(&store, key).value().stack().is_none());
+        let key = spawn_item_holding(&mut h, 1, SlotItemStack::from_stack(Some(raw)));
+        let identity = item_of(&h.store, key).identity();
+        shrink_in(&mut h.direct(), key, 2);
+        assert_eq!(item_of(&h.store, key).value().count(), 0);
+        assert!(item_of(&h.store, key).value().is_empty());
+        assert!(item_of(&h.store, key).value().stack().is_none());
 
-        store.begin_scope();
-        grow_in(&mut store.edit(), key, 4);
-        assert_eq!(item_of(&store, key).value().count(), 4);
-        assert!(matches!(
-            &store.journal().inverse()[0],
-            Inverse::Synced {
-                slot: 8,
-                was: SyncedSnapshotValue::IdentifiedItem {
-                    identity: captured,
+        {
+            let mut edit = h.scoped();
+            grow_in(&mut edit, key, 4);
+            assert_eq!(item_of(edit.store(), key).value().count(), 4);
+            assert!(matches!(
+                &edit.store().journal().inverse()[0],
+                Inverse::Synced {
+                    slot: 8,
+                    was: SyncedSnapshotValue::IdentifiedItem {
+                        identity: captured,
+                        ..
+                    },
+                    was_dirty: false,
                     ..
-                },
-                was_dirty: false,
-                ..
-            } if *captured == identity
-        ));
-        assert!(store.edit().abort_scope());
-        assert_eq!(item_of(&store, key).value().count(), 0);
-        assert_eq!(item_of(&store, key).identity(), identity);
-        assert!(!slot_dirty(&store, key, 8));
+                } if *captured == identity
+            ));
+            assert!(edit.abort());
+        }
+        assert_eq!(item_of(&h.store, key).value().count(), 0);
+        assert_eq!(item_of(&h.store, key).identity(), identity);
+        assert!(!slot_dirty(&h.store, key, 8));
 
-        grow_in(&mut store.edit(), key, 3);
-        let restored = item_of(&store, key)
+        grow_in(&mut h.direct(), key, 3);
+        let restored = item_of(&h.store, key)
             .value()
             .stack()
             .expect("backing stack survives mutate_held abort");
         assert_eq!((restored.item, restored.count), (42, 3));
         assert_eq!(restored.removed, [7]);
 
-        shrink_in(&mut store.edit(), key, 3);
-        assert_eq!(item_of(&store, key).value().count(), 0);
-        store.begin_scope();
-        assert_eq!(
-            assign_item(
-                &mut store,
-                key,
-                IdentityAssign::Distinct(SlotItemStack::new(99, 1)),
-            ),
-            Changed::Changed
-        );
-        assert!(matches!(
-            &store.journal().inverse()[0],
-            Inverse::Synced {
-                slot: 8,
-                was: SyncedSnapshotValue::IdentifiedItem {
-                    identity: captured,
+        shrink_in(&mut h.direct(), key, 3);
+        assert_eq!(item_of(&h.store, key).value().count(), 0);
+        {
+            let mut edit = h.scoped();
+            assert_eq!(
+                assign_item_in(
+                    &mut edit,
+                    key,
+                    IdentityAssign::Distinct(SlotItemStack::new(99, 1)),
+                ),
+                Changed::Changed
+            );
+            assert!(matches!(
+                &edit.store().journal().inverse()[0],
+                Inverse::Synced {
+                    slot: 8,
+                    was: SyncedSnapshotValue::IdentifiedItem {
+                        identity: captured,
+                        ..
+                    },
+                    was_dirty: false,
                     ..
-                },
-                was_dirty: false,
-                ..
-            } if *captured == identity
-        ));
-        assert!(store.edit().abort_scope());
-        assert_eq!(item_of(&store, key).value().count(), 0);
-        assert_eq!(item_of(&store, key).identity(), identity);
-        assert!(!slot_dirty(&store, key, 8));
+                } if *captured == identity
+            ));
+            assert!(edit.abort());
+        }
+        assert_eq!(item_of(&h.store, key).value().count(), 0);
+        assert_eq!(item_of(&h.store, key).identity(), identity);
+        assert!(!slot_dirty(&h.store, key, 8));
 
-        grow_in(&mut store.edit(), key, 3);
-        let restored = item_of(&store, key)
+        grow_in(&mut h.direct(), key, 3);
+        let restored = item_of(&h.store, key)
             .value()
             .stack()
             .expect("backing stack survives assign abort");
@@ -426,29 +451,29 @@ mod tests {
 
     #[test]
     fn a_distinct_empty_particle_list_equals_the_empty_default() {
-        let mut store = store();
-        let key = spawn(&mut store, 1, vt::ZOMBIE);
+        let mut h = Harness::new();
+        let key = spawn(&mut h, 1, vt::ZOMBIE);
         assert_eq!(
-            assign_particles(&mut store, key, SlotParticles::new()),
+            assign_particles(&mut h, key, SlotParticles::new()),
             Changed::Unchanged
         );
-        assert!(!slot_dirty(&store, key, 10));
-        assert!(particles_packed(&store, key).is_empty());
+        assert!(!slot_dirty(&h.store, key, 10));
+        assert!(particles_packed(&h.store, key).is_empty());
         let one = SlotParticles(vec![Identified::fresh(SlotParticle::default())]);
-        assert_eq!(assign_particles(&mut store, key, one), Changed::Changed);
-        assert!(slot_dirty(&store, key, 10));
-        assert_eq!(particles_packed(&store, key).len(), 1);
+        assert_eq!(assign_particles(&mut h, key, one), Changed::Changed);
+        assert!(slot_dirty(&h.store, key, 10));
+        assert_eq!(particles_packed(&h.store, key).len(), 1);
 
         assert_eq!(
-            assign_particles(&mut store, key, SlotParticles::new()),
+            assign_particles(&mut h, key, SlotParticles::new()),
             Changed::Changed
         );
         assert!(matches!(
-            particles_of(&store, key).identity(),
+            particles_of(&h.store, key).identity(),
             SlotIdentity::Instance(_)
         ));
-        assert!(particles_of(&store, key).value().is_empty());
-        assert!(particles_packed(&store, key).is_empty());
+        assert!(particles_of(&h.store, key).value().is_empty());
+        assert!(particles_packed(&h.store, key).is_empty());
     }
 
     #[test]
@@ -651,10 +676,10 @@ mod tests {
 
     #[test]
     fn a_forced_start_delta_dirties_on_an_equal_value_and_a_plain_set_does_not() {
-        let mut store = store();
-        let key = spawn(&mut store, 1, vt::TEXT_DISPLAY);
+        let mut h = Harness::new();
+        let key = spawn(&mut h, 1, vt::TEXT_DISPLAY);
         {
-            let mut edit = store.edit();
+            let mut edit = h.direct();
             let mut synced = edit
                 .synced(ServerOccupant::Entity(key))
                 .expect("live entity");
@@ -674,9 +699,10 @@ mod tests {
                 Changed::Unchanged
             );
         }
-        assert!(slot_dirty(&store, key, 8) && slot_dirty(&store, key, 20));
-        assert!(!slot_dirty(&store, key, 21));
-        let display = store
+        assert!(slot_dirty(&h.store, key, 8) && slot_dirty(&h.store, key, 20));
+        assert!(!slot_dirty(&h.store, key, 21));
+        let display = h
+            .store
             .body(key)
             .and_then(FamilyBody::display_body)
             .expect("display body");
@@ -1140,19 +1166,19 @@ mod tests {
         assert!(!pair.needs_capability_split());
     }
 
-    fn admitted_store(viewer: ConnIncarnation) -> Store {
-        let mut store = store();
-        store.at_rest_tracking().expect("at rest").admit(
+    fn admitted_harness(viewer: ConnIncarnation) -> Harness {
+        let mut h = Harness::new();
+        h.store.at_rest_tracking().expect("at rest").admit(
             row(1),
             Audience::single(viewer, ViewerCaps::VANILLA),
             inputs(1, [0.0; 3], vec![byte_entry(0, 1)]),
         );
         assert!(matches!(
-            store.tracker_stream(),
+            h.store.tracker_stream(),
             [TrackOutput::Pair { id: 1, .. }]
         ));
-        assert_eq!(store.drain_tracker_stream().count(), 1);
-        store
+        assert_eq!(h.store.drain_tracker_stream().count(), 1);
+        h
     }
 
     fn attribute() -> AttributeSnapshot {
@@ -1166,12 +1192,13 @@ mod tests {
     #[test]
     fn an_attribute_only_change_sends_attributes_and_no_entity_data() {
         let viewer = conn(1);
-        let mut store = admitted_store(viewer);
+        let mut h = admitted_harness(viewer);
         let snapshot = attribute();
-        let clean_before = store.tracker().get(1).unwrap().pairing.clone();
+        let clean_before = h.store.tracker().get(1).unwrap().pairing.clone();
         let to = Audience::single(viewer, ViewerCaps::VANILLA);
 
-        let sent = store
+        let sent = h
+            .store
             .at_rest_tracking()
             .expect("at rest")
             .send_dirty_entity_data(
@@ -1182,25 +1209,25 @@ mod tests {
                 vec![snapshot.clone()],
             );
         assert!(sent);
-        let out: Vec<TrackOutput> = store.drain_tracker_stream().collect();
+        let out: Vec<TrackOutput> = h.store.drain_tracker_stream().collect();
         assert_eq!(out.len(), 1);
         assert!(
             matches!(&out[0], TrackOutput::DirtyAttributes { id: 1, to: audience, attributes }
                 if *audience == to && *attributes == [snapshot.clone()])
         );
         assert!(!out[0].needs_capability_split());
-        assert_eq!(store.tracker().get(1).unwrap().pairing, clean_before);
+        assert_eq!(h.store.tracker().get(1).unwrap().pairing, clean_before);
 
         assert!(
-            !store
+            !h.store
                 .at_rest_tracking()
                 .expect("at rest")
                 .send_dirty_entity_data(99, None, Vec::new(), |_| {}, vec![snapshot.clone()])
         );
-        assert!(store.tracker_stream().is_empty());
+        assert!(h.store.tracker_stream().is_empty());
 
         assert!(
-            store
+            h.store
                 .at_rest_tracking()
                 .expect("at rest")
                 .send_dirty_entity_data(
@@ -1211,7 +1238,7 @@ mod tests {
                     vec![snapshot.clone()],
                 )
         );
-        let out: Vec<TrackOutput> = store.drain_tracker_stream().collect();
+        let out: Vec<TrackOutput> = h.store.drain_tracker_stream().collect();
         assert!(matches!(
             out.as_slice(),
             [
@@ -1220,7 +1247,7 @@ mod tests {
             ]
         ));
         assert_eq!(
-            store.tracker().get(1).unwrap().pairing.as_slice(),
+            h.store.tracker().get(1).unwrap().pairing.as_slice(),
             [byte_entry(0, 2)]
         );
     }
@@ -1228,10 +1255,10 @@ mod tests {
     #[test]
     fn a_scoped_attribute_send_reaches_the_stream_only_when_the_scope_commits() {
         let viewer = conn(1);
-        let mut store = admitted_store(viewer);
+        let mut h = admitted_harness(viewer);
         let snapshot = attribute();
         {
-            let mut edit = store.edit_scoped();
+            let mut edit = h.scoped();
             assert!(edit.tracking().send_dirty_entity_data(
                 1,
                 None,
@@ -1240,23 +1267,21 @@ mod tests {
                 vec![snapshot.clone()],
             ));
         }
-        assert!(store.tracker_stream().is_empty());
-        assert!(store.journal().track_outputs().is_empty());
+        assert!(h.store.tracker_stream().is_empty());
+        assert!(h.store.journal().track_outputs().is_empty());
 
-        let mut edit = store.edit_scoped();
-        assert!(edit.tracking().send_dirty_entity_data(
-            1,
-            None,
-            Vec::new(),
-            |_entries| unreachable!("no entity data is dirty"),
-            vec![snapshot.clone()],
-        ));
-        assert!(matches!(
-            edit.commit_scope(),
-            Some(CommitOutcome::Root { .. })
-        ));
-        drop(edit);
-        let out: Vec<TrackOutput> = store.drain_tracker_stream().collect();
+        {
+            let mut edit = h.scoped();
+            assert!(edit.tracking().send_dirty_entity_data(
+                1,
+                None,
+                Vec::new(),
+                |_entries| unreachable!("no entity data is dirty"),
+                vec![snapshot.clone()],
+            ));
+            assert!(matches!(edit.commit(), Some(CommitOutcome::Root { .. })));
+        }
+        let out: Vec<TrackOutput> = h.store.drain_tracker_stream().collect();
         assert!(matches!(
             out.as_slice(),
             [TrackOutput::DirtyAttributes { id: 1, attributes, .. }] if *attributes == [snapshot]
@@ -1612,8 +1637,8 @@ mod tests {
     #[test]
     fn a_tracker_row_for_a_player_body_keys_the_store_tracker() {
         let viewer = conn(1);
-        let store = admitted_store(viewer);
-        let tracked: &TrackedRow<PlayerBody> = store.tracker().get(1).expect("admitted row");
+        let h = admitted_harness(viewer);
+        let tracked: &TrackedRow<PlayerBody> = h.store.tracker().get(1).expect("admitted row");
         assert!(tracked.seen_by().contains(viewer));
         assert_eq!(tracked.key.id(), 1);
     }
