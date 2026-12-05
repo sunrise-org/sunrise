@@ -26,6 +26,7 @@ shard. Use `--single` to run only these cases, without preparing sample worlds.
   test_datafix_parity.py [--keep] [--binary PROBE] [--single | VERSION...]
 """
 import argparse
+import io
 import json
 import os
 import re
@@ -33,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,6 +76,13 @@ SINGLE_COMPOUNDS = [
     ('riding', 'entity_tree', 100, '{id:"Pig",Riding:{id:"Pig"}}'),
     ('passengers', 'entity_tree', 1900, '{id:"minecraft:villager",Profession:1,Career:2,CareerLevel:1,Passengers:[{id:"minecraft:villager",Profession:2,Career:1,CareerLevel:1}]}'),
 ]
+
+
+# The structure templates of these server jars, and the local-only mod jars below, are upgraded by vanilla and by Sunrise.
+STRUCTURE_VERSIONS = ['1.18.2', '1.19.4', '1.20.1', '1.21.1']
+# Templates of mods are never committed: this set runs only where the jar is.
+LOCAL_STRUCTURE_JARS = {'irons_spellbooks-1.21.1': Path.home() / 'Projects/irons-spellbooks-src/irons_spellbooks-1.21.1-3.16.4.jar'}
+STRUCTURE_ENTRY = re.compile(r'^data/[^/]+/structures?/.+\.nbt$')
 
 
 def world_path(name):
@@ -134,6 +143,50 @@ def check_single_compounds(classpath, binary):
         if binary is not None:
             subprocess.run([str(binary), 'datafix_world', '--single', str(cases), str(oracle)], check=True)
             print('standalone datafix parity ok', flush=True)
+        check_structure_templates(classpath, binary)
+
+
+def template_jar(version):
+    """A server jar's own jar: 1.18 on bundle it under META-INF/versions."""
+    path = LOCAL / 'servers' / version / 'server.jar'
+    if not path.exists():
+        path = datafix_worlds.server_jar(version)[0]
+    jar = zipfile.ZipFile(path)
+    inner = [n for n in jar.namelist() if re.fullmatch(r'META-INF/versions/[^/]+/server-[^/]+\.jar', n)]
+    return zipfile.ZipFile(io.BytesIO(jar.read(inner[0]))) if inner else jar
+
+
+def check_structure_templates(classpath, binary):
+    sets = {f'vanilla {v}': (lambda v=v: template_jar(v)) for v in STRUCTURE_VERSIONS}
+    sets.update({f'local {name}': (lambda jar=jar: zipfile.ZipFile(jar)) for name, jar in LOCAL_STRUCTURE_JARS.items() if jar.is_file()})
+    failures = 0
+    for label, open_jar in sets.items():
+        with tempfile.TemporaryDirectory(prefix='structures-', dir=LOCAL) as work:
+            work = Path(work)
+            names = []
+            with open_jar() as jar:
+                for i, entry in enumerate(sorted(n for n in jar.namelist() if STRUCTURE_ENTRY.match(n))):
+                    (work / f'{i}.nbt').write_bytes(jar.read(entry))
+                    names.append(entry)
+            (work / 'cases.tsv').write_text(''.join(f'{n}\t{work / f"{i}.nbt"}\n' for i, n in enumerate(names)), encoding='utf-8')
+            subprocess.run(['java', '-Xmx3g', '-Djava.awt.headless=true', '-cp', classpath, 'dev.sunriselab.parity.VanillaDataFixOracle',
+                            '--structures', str(work / 'cases.tsv'), str(work / 'vanilla.nbt')], check=True)
+            if binary is None:
+                continue
+            subprocess.run([str(binary), 'datafix_world', '--structures', str(work / 'cases.tsv'), str(work / 'sunrise.nbt')], check=True)
+            vanilla, sunrise = (norm(anvil_dump.read_dat(str(work / f'{w}.nbt'))) for w in ('vanilla', 'sunrise'))
+            bad = 0
+            for name in names:
+                out = []
+                diff(vanilla[name], sunrise[name], name, out)
+                if out:
+                    bad += 1
+                    for path, a, b in out[:3]:
+                        print(f'  DIFF {path}\n        vanilla {json.dumps(a, default=str)[:200]}\n        sunrise {json.dumps(b, default=str)[:200]}')
+            print(f'structure templates, {label}: {len(names) - bad} equal, {bad} differ', flush=True)
+            failures += bad
+    if failures:
+        sys.exit(f'structure template parity FAILED ({failures} templates differ)')
 
 
 # ---------------------------------------------------------------- comparison

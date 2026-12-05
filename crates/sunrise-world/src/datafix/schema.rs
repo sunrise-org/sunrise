@@ -42,6 +42,8 @@ pub enum Ty {
     Advancements,
     Stats,
     Hotbar,
+    /// `STRUCTURE`: a structure template (`.nbt`).
+    Structure,
     Objective,
     Team,
     WorldGenSettings,
@@ -284,6 +286,29 @@ impl Walker<'_> {
                 if k >= key(3818, 4) {
                     self.field(Ty::ItemStack, v, "item");
                     self.field(Ty::BlockState, v, "block_state");
+                }
+            }
+            // V99 to V1460 and every schema since declare the same fields.
+            Ty::Structure => {
+                // `optionalFields("nbt", ENTITY_TREE)`: an entity of an id no schema
+                // registers (a mod's) does not read, and stays as it is.
+                if let Some(Tag::List(entities)) = v.get_mut("entities") {
+                    for e in entities {
+                        let vanilla = e.get("nbt").is_some_and(|t| {
+                            namespaced(&as_str(t.get("id")).unwrap_or_default())
+                                .starts_with("minecraft:")
+                        });
+                        if vanilla {
+                            self.field(Ty::EntityTree, e, "nbt");
+                        }
+                    }
+                }
+                self.list_of_field(Ty::BlockEntity, v, "blocks", "nbt");
+                self.list(Ty::BlockState, v, "palette");
+                if let Some(Tag::List(palettes)) = v.get_mut("palettes") {
+                    for palette in palettes {
+                        self.list_in(Ty::BlockState, palette);
+                    }
                 }
             }
             Ty::Hotbar => {

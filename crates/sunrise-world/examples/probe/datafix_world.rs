@@ -3,10 +3,14 @@
 //! `datafix_world IN_WORLD OUT_WORLD [TARGET]` (used by tools/test_datafix_parity.py).
 //! With a TARGET DataVersion only the data fixes up to it run, on a world in the
 //! layout of before 1.16. `--single CASES VANILLA_NBT` checks standalone upgrades.
+//! `--structures CASES OUT_NBT` upgrades the structure templates named by CASES and writes them.
 use mod_api::NbtDataType;
 use std::{fs, io, path::Path, process::ExitCode};
-use sunrise_core::nbt::{Limits, Tag, parse_snbt, read_named};
-use sunrise_world::datafix::{files, upgrade_compound};
+use sunrise_core::nbt::{self, Compound, Limits, NamedTag, Tag, parse_snbt, read_named};
+use sunrise_world::{
+    compression::Compression,
+    datafix::{files, update_structure, upgrade_compound},
+};
 
 fn copy(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
@@ -35,12 +39,23 @@ pub fn main() -> ExitCode {
             }
         };
     }
+    if let [flag, cases, output] = args.as_slice()
+        && flag == "--structures"
+    {
+        return match structures(Path::new(cases), Path::new(output)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("datafix_world --structures: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let (input, output, target) = match args.as_slice() {
         [input, output] => (input, output, None),
         [input, output, target] => (input, output, target.parse::<i32>().ok()),
         _ => {
             eprintln!(
-                "usage: datafix_world IN_WORLD OUT_WORLD [TARGET] | --single CASES VANILLA_NBT"
+                "usage: datafix_world IN_WORLD OUT_WORLD [TARGET] | --single CASES VANILLA_NBT | --structures CASES OUT_NBT"
             );
             return ExitCode::from(2);
         }
@@ -91,5 +106,27 @@ fn single_compounds(cases: &Path, expected: &Path) -> Result<(), Box<dyn std::er
         // Compare tags, not rendered JSON: a count written as a byte rather than an int differs.
         assert_eq!(Some(&Tag::Compound(actual)), expected.get(name), "{name}");
     }
+    Ok(())
+}
+
+/// Each `name TAB path` line of `cases` is a gzip template, read and upgraded as the template
+/// loader does; the results go to `output` as one compound keyed by name.
+fn structures(cases: &Path, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let limits = Limits::templates();
+    let mut results = Compound::new();
+    for line in fs::read_to_string(cases)?.lines() {
+        let (name, path) = line
+            .split_once('\t')
+            .ok_or_else(|| format!("bad structure case: {line}"))?;
+        let raw = Compression::Gzip.decode(&fs::read(path)?, limits.max_bytes)?;
+        let mut tag = read_named(&raw, limits)?.0.tag;
+        update_structure(&mut tag);
+        results.insert(name.into(), tag);
+    }
+    let root = NamedTag {
+        name: Default::default(),
+        tag: Tag::Compound(results),
+    };
+    fs::write(output, nbt::write_named(&root, Limits::saved())?)?;
     Ok(())
 }

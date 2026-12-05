@@ -397,6 +397,7 @@ impl StructureTemplate {
         let mut palettes: Option<Vec<Vec<Tag>>> = None;
         let mut palette: Option<Vec<Tag>> = None;
         let mut entities = Vec::new();
+        let mut data_version = None;
         // A later key of the same name replaces an earlier one, as the tree's
         // compound map keeps only the last; a `palettes` that is not a list
         // falls back to `palette` in both readers.
@@ -420,10 +421,21 @@ impl StructureTemplate {
             } else if key.is("entities") {
                 entities =
                     list_stream(&mut cursor, id, 1)?.map_or_else(Vec::new, |l| entities_of(&l));
+            } else if key.is("DataVersion") {
+                let tag = cursor.tag(id, 1)?;
+                data_version = Some(crate::datafix::dynamic::as_int(Some(&tag), 500));
             } else {
-                // `DataVersion`, `author`, ...: read (and checked), then dropped.
+                // `author`, ...: read (and checked), then dropped.
                 cursor.tag(id, 1)?;
             }
+        }
+        // `TemplateSource.readStructure`: an older template (no DataVersion reads as 500) is
+        // upgraded as a tree. The streamed read of it is dropped; current ones keep it.
+        if data_version.unwrap_or(500) < crate::datafix::CURRENT {
+            let (root, _) = nbt::read_named(bytes, limits)?;
+            let mut root = root.tag;
+            crate::datafix::update_structure(&mut root);
+            return Ok(Self::from_nbt(&root, registry, transforms));
         }
         let mut palettes_out = Vec::new();
         match palettes {

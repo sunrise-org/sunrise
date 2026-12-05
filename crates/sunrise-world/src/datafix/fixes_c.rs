@@ -839,9 +839,24 @@ fn remove_bed_block_entities(cx: &mut Cx) {
             remove(e, "TileEntityData");
         }
     });
+    remove_structure_block_entities(cx, is_bed);
     cx.each(Ty::Chunk, |c| {
         if let Some(Tag::List(bes)) = c.get_mut("block_entities") {
             bes.retain(|be| !is_bed(be));
+        }
+    });
+}
+
+/// `RemoveBlockEntityTagFix.createStructureBlockEntityRemover`: the `nbt` of a structure
+/// template block goes when its block entity is one to drop.
+pub(super) fn remove_structure_block_entities(cx: &mut Cx, drop: impl Fn(&Tag) -> bool) {
+    cx.each(Ty::Structure, |s| {
+        if let Some(Tag::List(blocks)) = s.get_mut("blocks") {
+            for block in blocks.iter_mut() {
+                if block.get("nbt").is_some_and(&drop) {
+                    remove(block, "nbt");
+                }
+            }
         }
     });
 }

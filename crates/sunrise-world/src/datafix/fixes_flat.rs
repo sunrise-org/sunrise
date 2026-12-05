@@ -521,6 +521,7 @@ fn remove_block_entity_tags(cx: &mut Cx) {
             remove(e, "TileEntityData");
         }
     });
+    super::fixes_c::remove_structure_block_entities(cx, |be| dropped_block_entity(Some(be)));
 }
 
 fn spawn_eggs(cx: &mut Cx) {

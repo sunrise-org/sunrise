@@ -371,3 +371,30 @@ fn mid_uuid_fix_accepts_signed_group_on_wolf_owner_uuid() {
     update(Ty::Entity, &mut wolf, 2500, 2550);
     assert_eq!(wolf.get("Owner"), Some(&Tag::IntArray(vec![0, 0, 0, 1])));
 }
+
+// Values from the vanilla 26.3 DataFixer (`test_datafix_parity.py --single`, ISS priest_house).
+#[test]
+fn structure_templates_drop_bed_data_and_keep_mod_entities() {
+    let mut template = snbt(
+        "{DataVersion: 3465, palette: [{Name: \"minecraft:red_bed\"}], \
+         blocks: [{pos: [4, 5, 5], state: 0, nbt: {id: \"minecraft:bed\"}}], \
+         entities: [{pos: [0.5d, 1d, 0.5d], blockPos: [0, 1, 0], nbt: {id: \"irons_spellbooks:priest\", FallDistance: 0.0f}}, \
+         {pos: [1.5d, 1d, 0.5d], blockPos: [1, 1, 0], nbt: {id: \"minecraft:zombie\", FallDistance: 0.0f}}]}",
+    );
+    update_structure(&mut template);
+    let block = &dynamic::stream(template.get("blocks"))[0];
+    assert!(block.get("nbt").is_none());
+    let entities = dynamic::stream(template.get("entities"));
+    let priest = entities[0].get("nbt").unwrap();
+    assert_eq!(
+        priest.get("FallDistance"),
+        Some(&Tag::Float(0f32.to_bits()))
+    );
+    assert!(priest.get("fall_distance").is_none());
+    let zombie = entities[1].get("nbt").unwrap();
+    assert!(zombie.get("FallDistance").is_none());
+    assert_eq!(
+        zombie.get("fall_distance"),
+        Some(&Tag::Double(0f64.to_bits()))
+    );
+}

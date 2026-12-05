@@ -58,6 +58,10 @@ public final class VanillaDataFixOracle {
             singleCompounds(Path.of(args[1]), Path.of(args[2]));
             return;
         }
+        if (args[0].equals("--structures")) {
+            structureTemplates(Path.of(args[1]), Path.of(args[2]));
+            return;
+        }
         Path in = Path.of(args[0]);
         Path out = Path.of(args[1]);
         delete(out);
@@ -121,6 +125,23 @@ public final class VanillaDataFixOracle {
             Files.writeString(file, GSON.toJson(fixed.getValue()), StandardCharsets.UTF_8);
         }
         System.exit(0);
+    }
+
+    /**
+     * Structure templates upgraded as TemplateSource does: the gzip NBT files named by CASES
+     * (lines "name TAB path"), from their DataVersion (500 when missing), to the current one.
+     */
+    private static void structureTemplates(Path cases, Path output) throws Exception {
+        var fixer = DataFixers.getDataFixer();
+        var results = new CompoundTag();
+        for (String line : Files.readAllLines(cases)) {
+            String[] row = line.split("\t", 2);
+            CompoundTag tag = NbtIo.readCompressed(Path.of(row[1]), NbtAccounter.unlimitedHeap());
+            results.put(row[0], DataFixTypes.STRUCTURE.updateToCurrentVersion(fixer, tag, NbtUtils.getDataVersion(tag, 500)));
+        }
+        try (var stream = new DataOutputStream(Files.newOutputStream(output))) {
+            NbtIo.write(results, stream);
+        }
     }
 
     private static void singleCompounds(Path cases, Path output) throws Exception {
