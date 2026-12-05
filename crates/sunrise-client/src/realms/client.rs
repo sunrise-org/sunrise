@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
-use sunrise_core::version;
+use sunrise_core::{java_string, version};
 
 /// `RealmsClient.Environment.PRODUCTION`'s base URL.
 pub const DEFAULT_REALMS_HOST: &str = "https://pc.realms.minecraft.net";
@@ -1095,7 +1095,6 @@ impl RealmsError {
     }
     /// `RealmsError.parse` of a non-2xx answer.
     fn from_answer(status: u16, body: &str, html: bool) -> Self {
-        let body = body.trim();
         let service = |code, reason, message| Self::Service {
             status,
             code,
@@ -1111,7 +1110,7 @@ impl RealmsError {
                 .find("<body>")
                 .zip(body.find("</body>"))
                 .filter(|(a, b)| b > a)
-                .map(|(a, b)| body[a + 6..b].trim().to_owned());
+                .map(|(a, b)| java_string::java_trim(&body[a + 6..b]).to_owned());
             return service(None, None, inner);
         }
         if let Ok(serde_json::Value::Object(o)) = serde_json::from_str::<serde_json::Value>(body) {
@@ -1794,7 +1793,7 @@ impl RealmsClient {
 
     /// `RealmsClient.redeemInviteCode`: `POST api/v1.0/invite/codes/use/{code}`.
     pub(crate) fn redeem_invite_code(&self, code: &str) -> Result<(), RealmsError> {
-        let code = path_segment(code.trim())?;
+        let code = path_segment(java_string::java_trim(code))?;
         self.frontend(
             "POST",
             &format!("api/v1.0/invite/codes/use/{code}"),

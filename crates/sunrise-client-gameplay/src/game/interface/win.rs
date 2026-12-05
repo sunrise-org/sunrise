@@ -99,12 +99,32 @@ impl crate::game::ClientGame<'_> {
                 .get(n)
                 .map_or([0.0; 4], |r| [r.u0, r.v0, r.u1 - r.u0, r.v1 - r.v0])
         };
+        // GameRenderer.render passes zero time and partial tick when no level is drawn.
+        let (game_time, partial_tick) = if self.shows_panorama(lp) {
+            (0, 0.0)
+        } else {
+            (self.level_data.game_time, self.frame_partial_ticks(lp).0)
+        };
+        let flags = |n: &str| {
+            self.client
+                .gui
+                .atlas
+                .flags
+                .get(n)
+                .copied()
+                .unwrap_or_default()
+        };
+        let sky_flags = flags("environment/end_sky");
+        let portal_flags = flags("entity/end_portal/end_portal");
         let fill = EndPortalFill {
             sprites: [
                 sprite("environment/end_sky"),
                 sprite("entity/end_portal/end_portal"),
             ],
-            game_time: (self.level_data.game_time % 24000) as f32 / 24000.0,
+            blur: [sky_flags.blur, portal_flags.blur],
+            clamp: [sky_flags.clamp, portal_flags.clamp],
+            // GlobalSettingsUniform.update: ((gameTime % 24000) + worldPartialTicks) / 24000.
+            game_time: ((game_time % 24000) as f32 + partial_tick) / 24000.0,
         };
         win.screen
             .draw_background(batch, &self.client.gui.atlas, fill);

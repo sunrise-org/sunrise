@@ -13,6 +13,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use sunrise_core::java_string;
 use sunrise_protocol::servers::{self, ServerEntry};
 
 const SERVER_NAME: crate::clipboard::FieldId = ("server.name", 0);
@@ -1641,7 +1642,10 @@ impl Screen {
                 // Held through the save: a ping storing an icon meanwhile would undo the edit.
                 let guard = servers::lock();
                 let (mut list, mut hidden) = servers::load_all(&servers_file(saves));
-                let mut entry = ServerEntry::new(name.trim(), address.trim());
+                let mut entry = ServerEntry::new(
+                    java_string::java_trim(name),
+                    java_string::java_trim(address),
+                );
                 entry.accept_textures = *packs;
                 match index.and_then(|i| list.get_mut(i)) {
                     Some(e) => {
@@ -2061,7 +2065,7 @@ fn direct_address(address: &str) -> String {
     if crate::net::is_invite(&code, true) {
         format!("{}{code}", crate::net::FRIEND)
     } else {
-        address.trim().to_owned()
+        java_string::java_trim(address).to_owned()
     }
 }
 /// Y positions on the disconnect screen.

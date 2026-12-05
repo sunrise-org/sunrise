@@ -17,6 +17,7 @@ use std::{
 };
 use sunrise_core::nbt::Tag;
 use sunrise_core::random::{LegacyRandom, RandomSource};
+use sunrise_world::enchant_values;
 
 impl Items {
     /// Vanilla's enchantment-provider tag gives 1.0; non-members give 0.0.
@@ -972,33 +973,6 @@ impl Enchantments {
         }
         out
     }
-    fn weighted<R: RandomSource>(
-        &self,
-        random: &mut R,
-        list: &[(Arc<str>, u32)],
-    ) -> Option<(Arc<str>, u32)> {
-        let total: i64 = list
-            .iter()
-            .map(|(id, _)| self.get(id).map_or(0, |e| i64::from(e.weight)))
-            .sum();
-        if total <= 0 {
-            return None;
-        }
-        // Preserve vanilla's int draw. Oversized pack totals use one unsigned
-        // long modulo the total, a bounded, slightly biased fallback.
-        let mut index = if total <= i64::from(i32::MAX) {
-            i64::from(next_int(random, total as i32))
-        } else {
-            ((random.next_long() as u64) % total as u64) as i64
-        };
-        for (id, l) in list {
-            index -= self.get(id).map_or(0, |e| i64::from(e.weight));
-            if index < 0 {
-                return Some((id.clone(), *l));
-            }
-        }
-        None
-    }
     /// Select enchantments using the stack's enchantable component.
     pub fn select<R: RandomSource>(
         &self,
@@ -1027,40 +1001,25 @@ impl Enchantments {
         pool: &[Arc<str>],
         value: u32,
     ) -> Levels {
-        let mut results = Vec::new();
         let Ok(value) = i32::try_from(value) else {
-            return results;
+            return Vec::new();
         };
-        if value == 0 {
-            return results;
-        }
-        let bound = value / 4 + 1;
-        let mut cost = cost
-            .wrapping_add(1)
-            .wrapping_add(next_int(random, bound))
-            .wrapping_add(next_int(random, bound));
-        let span = (random.next_float() + random.next_float() - 1.0) * 0.15;
-        cost = ((cost as f32 + cost as f32 * span).round() as i32).max(1);
-        let mut available = self.available_results(items, cost, item, pool);
-        if !available.is_empty() {
-            if let Some(first) = self.weighted(random, &available) {
-                results.push(first);
-            }
-            while next_int(random, 50) <= cost {
-                if let Some((last, _)) = results.last() {
-                    let last = last.clone();
-                    available.retain(|(e, _)| self.compatible(&last, e));
-                }
-                if available.is_empty() {
-                    break;
-                }
-                if let Some(next) = self.weighted(random, &available) {
-                    results.push(next);
-                }
-                cost /= 2;
-            }
-        }
-        results
+        enchant_values::select_enchantment(
+            random,
+            cost,
+            value,
+            |cost| {
+                self.available_results(items, cost, item, pool)
+                    .into_iter()
+                    .map(|pick| {
+                        let weight = self.get(&pick.0).map_or(0, |e| e.weight);
+                        (pick, weight)
+                    })
+                    .collect()
+            },
+            |last, next| self.compatible(&last.0, &next.0),
+        )
+        .expect("pack enchantment weights are decoded within 1..=1024")
     }
 
     // ---- Effect components ----
@@ -2665,55 +2624,6 @@ mod ignite_tests {
             list: vec![fire_aspect],
             index,
             ..Default::default()
-        }
-    }
-
-    #[test]
-    fn weight_totals_enchantments() {
-        for weights in [
-            [0, 0, 0],
-            [1, 2, 3],
-            [7, 0, 11],
-            [i32::MAX as u32; 3],
-            [u32::MAX; 3],
-        ] {
-            let mut reg = registry();
-            let template = reg.list[0].clone();
-            reg.list.clear();
-            reg.index.clear();
-            let mut list = vec![];
-            for (i, weight) in weights.into_iter().enumerate() {
-                let mut e = template.clone();
-                e.id = Arc::from(format!("test:{i}"));
-                e.weight = weight;
-                list.push((e.id.clone(), 1));
-                reg.index.insert(e.id.clone(), i);
-                reg.list.push(e);
-            }
-            let total: i64 = weights.iter().map(|&w| i64::from(w)).sum();
-            for seed in 0..64 {
-                let mut expected = LegacyRandom::new(seed);
-                let pick = if total == 0 {
-                    None
-                } else {
-                    let mut at = if total <= i64::from(i32::MAX) {
-                        i64::from(expected.next_int_bound(total as i32).unwrap())
-                    } else {
-                        ((expected.next_long() as u64) % total as u64) as i64
-                    };
-                    weights
-                        .iter()
-                        .position(|&w| {
-                            at -= i64::from(w);
-                            at < 0
-                        })
-                        .map(|i| list[i].clone())
-                };
-                let mut random = LegacyRandom::new(seed);
-                assert_eq!(reg.weighted(&mut random, &list), pick);
-                assert_eq!(random.next_long(), expected.next_long());
-            }
-            assert!(reg.weighted(&mut LegacyRandom::new(0), &[]).is_none());
         }
     }
 

@@ -710,10 +710,11 @@ impl crate::game::ClientGame<'_> {
         self.settle_options_page(lp);
         Ok(())
     }
-    /// LanguageManager.setSelected + reload: translations, then re-wrap chat.
+    /// LanguageManager.setSelected + reload: translations, then re-wrap chat; a refused stack changes nothing.
     pub(in crate::game::client_side) fn load_language(&mut self, code: &str) {
-        lang::set(lang::Language::load(&[&self.common.pack.source], code));
-        self.refresh_remote_language();
+        if !self.select_language(code) {
+            return;
+        }
         self.client.chat_ui.chat.rescale(&self.client.gui.atlas);
         self.client.creative_screen.0.forget_items();
         // Text meshes keep the old language's translations and direction: they go stale, as on

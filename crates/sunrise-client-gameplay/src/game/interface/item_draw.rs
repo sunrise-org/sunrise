@@ -25,8 +25,18 @@ use sunrise_client::{
     skins::HeadSkinJournal,
 };
 use sunrise_core::geometry::{Aabb, Vec3};
+#[cfg(feature = "client")]
+use sunrise_core::random::{ClientRandom, LegacyRandom, RandomSource};
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_items::items::ItemStack;
+
+#[cfg(feature = "client")]
+thread_local! {
+    // The item-model `time` source's own cosmetic stream, `RandomSource.create()` as vanilla's is.
+    static CLIENT_RANDOM: RefCell<ClientRandom> = RefCell::new(ClientRandom::for_client(
+        LegacyRandom::new(sunrise_level::random_source::unique_seed()),
+    ));
+}
 
 struct GuiModelDrawOpts<'a> {
     owner: Option<&'a OwnerState>,
@@ -329,8 +339,7 @@ impl ItemEnv for Env<'_, '_> {
                 (self.game.visual_ticks(self.lp) ^ 0x9e37_79b9).wrapping_mul(0x9e37_79b9_7f4a_7c15);
             return (mixed >> 40) as f32 / (1u64 << 24) as f32;
         }
-        let nanos = self.game.client.started.elapsed().subsec_nanos();
-        (nanos % 1_000_000) as f32 / 1_000_000.0
+        CLIENT_RANDOM.with_borrow_mut(RandomSource::next_float)
     }
 }
 /// The fluid a mod's `contained_fluid` answer `key` draws in a stack of `item`: none (the stack

@@ -10,7 +10,7 @@ use crate::{
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 use sunrise_client_render::gfx::pack_timing::{Counters, DetailSupport, PartsMode, PassCounters};
-use sunrise_core::java_number;
+use sunrise_core::{java_number, mth};
 
 /// `extractLines`'s background: ARGB 0x90505050.
 const BACKGROUND: u32 = 0x9050_5050;
@@ -232,18 +232,6 @@ pub fn pass_detail_lines(
     lines
 }
 
-/// `Mth.wrapDegrees`.
-fn wrap_degrees(angle: f32) -> f32 {
-    let wrapped = angle % 360.0;
-    if wrapped >= 180.0 {
-        wrapped - 360.0
-    } else if wrapped < -180.0 {
-        wrapped + 360.0
-    } else {
-        wrapped
-    }
-}
-
 /// `DebugEntryPosition` and `DebugEntrySectionPosition` for a camera at
 /// `pos` looking `yaw`/`pitch` in `dimension` with `forced` force-loaded chunks.
 pub fn position(
@@ -256,7 +244,7 @@ pub fn position(
     let block = pos.map(|v| v.floor() as i32);
     let (cx, sy, cz) = (block[0] >> 4, block[1] >> 4, block[2] >> 4);
     // Direction.fromYRot: floor(yRot / 90 + 0.5) & 3 as a 2D data value.
-    let (direction, towards) = match ((f64::from(yaw) / 90.0 + 0.5).floor() as i32) & 3 {
+    let (direction, towards) = match mth::floor(f64::from(yaw) / 90.0 + 0.5) & 3 {
         0 => ("south", "Towards positive Z"),
         1 => ("west", "Towards negative X"),
         2 => ("north", "Towards negative Z"),
@@ -279,8 +267,8 @@ pub fn position(
         ),
         format!(
             "Facing: {direction} ({towards}) ({} / {})",
-            java_number::format_fixed(wrap_degrees(yaw) as f64, 1),
-            java_number::format_fixed(wrap_degrees(pitch) as f64, 1),
+            java_number::format_fixed(mth::wrap_degrees_f32(yaw) as f64, 1),
+            java_number::format_fixed(mth::wrap_degrees_f32(pitch) as f64, 1),
         ),
         format!("{dimension} FC: {forced}"),
         format!(

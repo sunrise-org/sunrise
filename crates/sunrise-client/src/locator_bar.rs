@@ -9,6 +9,7 @@ use std::{borrow::Cow, collections::HashMap};
 use sunrise_assets::animation::{AnimationClip, AnimationMetadata};
 use sunrise_assets::resource_source::ResourceSource;
 use sunrise_core::geometry::trig;
+use sunrise_core::mth;
 use sunrise_core::random::java_string_hash;
 use sunrise_protocol::packets::play::{
     TrackedWaypoint, WaypointId, WaypointTarget, waypoint_operation,
@@ -334,18 +335,6 @@ pub fn set_brightness(color: u32, brightness: f32) -> u32 {
     }
 }
 
-/// `Mth.wrapDegrees`.
-fn wrap_degrees(angle: f32) -> f32 {
-    let mut a = angle % 360.0;
-    if a >= 180.0 {
-        a -= 360.0;
-    }
-    if a < -180.0 {
-        a += 360.0;
-    }
-    a
-}
-
 fn centre(v: [i32; 3]) -> [f64; 3] {
     v.map(|c| f64::from(c) + 0.5)
 }
@@ -373,7 +362,7 @@ impl View<'_> {
         // Vec3.rotateClockwise90: (-z, y, x).
         let (x, z) = (-(c[2] - p[2]), c[0] - p[0]);
         let angle = trig::atan2(z, x) as f32 * (180.0 / std::f32::consts::PI);
-        f64::from(wrap_degrees(angle - self.yaw))
+        f64::from(mth::wrap_degrees_f32(angle - self.yaw))
     }
     /// `ChunkPos.getMiddleBlockPosition(y)`'s centre.
     fn chunk_middle(chunk: [i32; 2], y: i32) -> [f64; 3] {
@@ -386,9 +375,9 @@ impl View<'_> {
             WaypointTarget::Chunk(c) => {
                 self.yaw_to(Self::chunk_middle(c, self.camera_pos[1] as i32))
             }
-            WaypointTarget::Azimuth(a) => {
-                f64::from(wrap_degrees(a * (180.0 / std::f32::consts::PI) - self.yaw))
-            }
+            WaypointTarget::Azimuth(a) => f64::from(mth::wrap_degrees_f32(
+                a * (180.0 / std::f32::consts::PI) - self.yaw,
+            )),
         }
     }
     /// `GameRenderer.projectSunriseToScreen`.

@@ -1101,6 +1101,11 @@ pub(in crate::game) fn call_owner<R>(
     }
 }
 
+/// Drops the labelled widgets and raw UI targets a failed owner call registered since `mark`.
+fn rollback_widget_frame(mark: (usize, usize)) {
+    widgets::clip_frame(mark, 0.0, 0.0);
+}
+
 pub(in crate::game) fn valid_widget_rect([x, y, w, h]: [f32; 4]) -> bool {
     [x, y, w, h, x + w, y + h].into_iter().all(f32::is_finite)
 }
@@ -3076,6 +3081,7 @@ impl crate::game::ClientGame<'_> {
                     }
                     MountedWidgetKind::Custom(widget) => {
                         let paint = batch.paint_checkpoint();
+                        let frame = widgets::frame_mark();
                         let mut custom_tip = None;
                         let mut custom_narration = None;
                         let bounds = widget.bounds();
@@ -3122,6 +3128,7 @@ impl crate::game::ClientGame<'_> {
                         );
                         if outcome.is_none() {
                             paint.discard(batch);
+                            rollback_widget_frame(frame);
                         } else {
                             if let Some(narration) = custom_narration {
                                 let hovered = point_in_rect(mouse, bounds);
@@ -4542,6 +4549,31 @@ mod inventory_native_action_tests {
             InventoryNativeAction::RecipeBook(RecipeBookAction::OverlayRecipe(usize::MAX)).encode(),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod widget_frame_rollback_tests {
+    use super::rollback_widget_frame;
+    use sunrise_client::widgets::{self, Kind};
+
+    #[test]
+    fn rollback_drops_the_targets_a_failed_owner_call_staged() {
+        let kept = widgets::frame_mark();
+        widgets::target_as(
+            [1.0, 1.0, 4.0, 4.0],
+            Kind::Mounted {
+                id: 1,
+                field: false,
+            },
+        );
+        let after_kept = widgets::frame_mark();
+        widgets::target_as([9.0, 9.0, 4.0, 4.0], Kind::Mounted { id: 2, field: true });
+        widgets::target_as([20.0, 9.0, 4.0, 4.0], Kind::Button);
+        assert_eq!(widgets::targets_mark(), kept.1 + 3);
+        rollback_widget_frame(after_kept);
+        assert_eq!(widgets::frame_mark(), after_kept);
+        assert_eq!(widgets::targets_mark(), kept.1 + 1);
     }
 }
 

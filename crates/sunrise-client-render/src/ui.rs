@@ -331,65 +331,150 @@ pub fn nine_slice(
     h: f32,
     color: u32,
 ) {
-    let Some(r) = atlas.gui_draw_rect(sprite) else {
+    let Some(rect) = atlas.gui_draw_rect(sprite).copied() else {
         return;
     };
-    match crate::hud::sprite_modifiers::draws(atlas, sprite, *r, [x, y, w, h], color) {
-        Some(draws) => {
-            for d in draws {
-                let start = batch.vertices.len();
-                draw_whole_sprite(batch, atlas, &d.key, d.rect, d.at, d.color);
-                batch.bind_gui_atlas(start, atlas, &d.key);
-            }
-        }
-        None => {
-            let start = batch.vertices.len();
-            draw_whole_sprite(batch, atlas, sprite, *r, [x, y, w, h], color);
-            batch.bind_gui_atlas(start, atlas, sprite);
-        }
-    }
+    let emit = SpriteEmit {
+        sprite: ResolvedSprite {
+            name: sprite,
+            rect,
+            scales: true,
+        },
+        region: SpriteRegion::Whole([x, y, w, h]),
+        blend: &alpha_blend,
+    };
+    emit_sprite(batch, atlas, emit, color);
 }
 /// Draws `[u, v, w, h]` of logical `[tw, th]` GUI sprite `sprite` at `[x, y]`, honoring scaling and modifiers.
 pub fn sprite_sub(
     batch: &mut HudBatch,
     atlas: &HudAtlas,
     sprite: &str,
-    [tw, th]: [f32; 2],
-    [u, v, w, h]: [f32; 4],
-    [x, y]: [f32; 2],
+    size: [f32; 2],
+    sub: [f32; 4],
+    at: [f32; 2],
     color: u32,
 ) {
-    if w <= 0.0 || h <= 0.0 || tw <= 0.0 || th <= 0.0 {
-        return;
-    }
-    let Some(r) = atlas.gui_draw_rect(sprite) else {
+    let Some(rect) = atlas.gui_draw_rect(sprite).copied() else {
         return;
     };
-    let full = [x - u, y - v, tw, th];
-    let clip = [x, y, x + w, y + h];
-    match crate::hud::sprite_modifiers::draws(atlas, sprite, *r, full, color) {
-        Some(draws) => {
-            for d in draws {
-                let start = batch.vertices.len();
-                let sx = d.at[2] / tw;
-                let sy = d.at[3] / th;
-                let cx = d.at[0] + u * sx;
-                let cy = d.at[1] + v * sy;
-                draw_whole_sprite(batch, atlas, &d.key, d.rect, d.at, d.color);
+    let emit = SpriteEmit {
+        sprite: ResolvedSprite {
+            name: sprite,
+            rect,
+            scales: true,
+        },
+        region: SpriteRegion::Sub { size, sub, at },
+        blend: &alpha_blend,
+    };
+    emit_sprite(batch, atlas, emit, color);
+}
+/// The atlas page a GUI sprite draws from, none for the base GUI atlas.
+pub type AtlasPage = Option<usize>;
+/// Which draw of one sprite's resolution a blend is chosen for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawRole {
+    /// The sprite itself, as a Polytone modifier changed it or unchanged.
+    Base,
+    /// Another texture a Polytone modifier draws instead of the sprite.
+    Replacement,
+    /// A Polytone overlay drawn over the sprite.
+    Overlay,
+}
+/// A GUI sprite resolved once: its name, its atlas rect and whether `gui.scaling` applies to it.
+#[derive(Clone, Copy)]
+pub struct ResolvedSprite<'a> {
+    pub name: &'a str,
+    pub rect: Rect,
+    pub scales: bool,
+}
+/// Where a sprite lands in GUI-local pixels; the `GuiFrame` places and clips the batch once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SpriteRegion {
+    /// The whole sprite scaled to `[x, y, w, h]`.
+    Whole([f32; 4]),
+    /// `blitSprite`'s region: `sub = [u, v, w, h]` of a sprite of logical `size`, drawn at `at`.
+    Sub {
+        size: [f32; 2],
+        sub: [f32; 4],
+        at: [f32; 2],
+    },
+}
+/// One sprite emission: what to draw, where, and the blend each of its draws takes.
+pub struct SpriteEmit<'a> {
+    pub sprite: ResolvedSprite<'a>,
+    pub region: SpriteRegion,
+    pub blend: &'a dyn Fn(DrawRole, AtlasPage) -> crate::hud::Blend,
+}
+/// The blend of `TRANSLUCENT` GUI sprites: the draw's own atlas page, or the base atlas.
+pub fn alpha_blend(_: DrawRole, page: AtlasPage) -> crate::hud::Blend {
+    match page {
+        Some(page) => crate::hud::Blend::AtlasPage(page, crate::hud::AtlasBlend::Alpha),
+        None => crate::hud::Blend::Alpha,
+    }
+}
+/// The blend of `RenderPipelines.CROSSHAIR` sprites: the draw's own atlas page, or the base atlas.
+pub fn invert_blend(_: DrawRole, page: AtlasPage) -> crate::hud::Blend {
+    match page {
+        Some(page) => crate::hud::Blend::AtlasPage(page, crate::hud::AtlasBlend::Invert),
+        None => crate::hud::Blend::Invert,
+    }
+}
+/// The one path every GUI sprite takes: modifier resolution, scaling, crop and a per-draw blend.
+pub fn emit_sprite(batch: &mut HudBatch, atlas: &HudAtlas, emit: SpriteEmit<'_>, color: u32) {
+    let SpriteEmit {
+        sprite,
+        region,
+        blend,
+    } = emit;
+    let (full, crop) = match region {
+        SpriteRegion::Whole(at) => (at, None),
+        SpriteRegion::Sub {
+            size: [tw, th],
+            sub: [u, v, w, h],
+            at: [x, y],
+        } => {
+            if w <= 0.0 || h <= 0.0 || tw <= 0.0 || th <= 0.0 {
+                return;
+            }
+            ([x - u, y - v, tw, th], Some(([u, v, w, h], [tw, th])))
+        }
+    };
+    let draw =
+        |batch: &mut HudBatch, role: DrawRole, key: &str, rect: Rect, at: [f32; 4], color: u32| {
+            let start = batch.vertices.len();
+            if sprite.scales {
+                draw_whole_sprite(batch, atlas, key, rect, at, color);
+            } else {
+                batch.rect_uv(at[0], at[1], at[2], at[3], rect, color);
+            }
+            if let Some(([u, v, w, h], [tw, th])) = crop {
+                let (sx, sy) = (at[2] / tw, at[3] / th);
+                let (cx, cy) = (at[0] + u * sx, at[1] + v * sy);
                 clip_quads(
                     &mut batch.vertices,
                     start,
                     [cx, cy, cx + w * sx, cy + h * sy],
                 );
-                batch.bind_gui_atlas(start, atlas, &d.key);
+            }
+            batch.blend_since(start, blend(role, atlas.gui_atlas_page(key)));
+        };
+    match crate::hud::sprite_modifiers::draws(atlas, sprite.name, sprite.rect, full, color) {
+        Some(draws) => {
+            let name = sprite
+                .name
+                .strip_prefix("minecraft:")
+                .unwrap_or(sprite.name);
+            for (i, d) in draws.into_iter().enumerate() {
+                let role = match (i, d.key == name) {
+                    (0, true) => DrawRole::Base,
+                    (0, false) => DrawRole::Replacement,
+                    _ => DrawRole::Overlay,
+                };
+                draw(batch, role, &d.key, d.rect, d.at, d.color);
             }
         }
-        None => {
-            let start = batch.vertices.len();
-            draw_whole_sprite(batch, atlas, sprite, *r, full, color);
-            clip_quads(&mut batch.vertices, start, clip);
-            batch.bind_gui_atlas(start, atlas, sprite);
-        }
+        None => draw(batch, DrawRole::Base, sprite.name, sprite.rect, full, color),
     }
 }
 fn clip_quads(

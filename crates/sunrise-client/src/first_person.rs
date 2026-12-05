@@ -408,17 +408,6 @@ pub fn equip_displacement(height: f32, swap_animation_scale: f32) -> f32 {
     swap_animation_scale * (1.0 - height)
 }
 
-/// `Mth.wrapDegrees`: an angle difference in -180..=180.
-fn wrap_degrees(d: f32) -> f32 {
-    let d = d % 360.0;
-    if d >= 180.0 {
-        d - 360.0
-    } else if d < -180.0 {
-        d + 360.0
-    } else {
-        d
-    }
-}
 /// `LocalPlayer.xBob` and `yBob`: the hands lag behind the view when it
 /// turns. `LocalPlayer.applyInput` eases them halfway to the rotation every
 /// tick; `FirstPersonHandsAndItemsRenderer` turns the hands by a tenth of
@@ -444,7 +433,7 @@ impl HandSway {
     /// yaw runs on without wrapping, so `yRot - yBob` is always the short way round; this
     /// follows the wrapped yaw by its short steps to give `tick` the same unwrapped yaw.
     pub fn tick_wrapped(&mut self, x_rot: f32, y_rot: f32) {
-        self.y_rot += wrap_degrees(y_rot - self.y_rot);
+        self.y_rot += sunrise_core::mth::wrap_degrees_f32(y_rot - self.y_rot);
         self.tick(x_rot, self.y_rot);
     }
     /// The degrees the hands turn about X, then Y, before either is drawn:
@@ -456,7 +445,7 @@ impl HandSway {
         let y_bob = crate::camera::lerp(partial, self.y_bob_o, self.y_bob);
         [
             (view_x_rot - x_bob) * 0.1,
-            wrap_degrees(view_y_rot - y_bob) * 0.1,
+            sunrise_core::mth::wrap_degrees_f32(view_y_rot - y_bob) * 0.1,
         ]
     }
     /// The hands' view space to camera-relative world space, turned by the

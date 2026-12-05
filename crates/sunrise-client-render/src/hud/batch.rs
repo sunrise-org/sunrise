@@ -237,11 +237,12 @@ pub enum AtlasBlend {
     Tiled,
 }
 
-/// What a `Blend::EndPortal` fill samples: the atlas rects (u0, v0, width,
-/// height) of `end_sky.png` and `end_portal.png`, and the `GameTime` uniform.
+/// `Blend::EndPortal` atlas rects, per-texture `.mcmeta` sampler flags, and `GameTime` uniform.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EndPortalFill {
     pub sprites: [[f32; 4]; 2],
+    pub blur: [bool; 2],
+    pub clamp: [bool; 2],
     pub game_time: f32,
 }
 pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
@@ -1247,13 +1248,14 @@ pub(super) struct HudUniform {
 }
 impl HudUniform {
     pub(super) fn new(size: [f32; 4], fill: EndPortalFill) -> Self {
+        let pack_flags = |i: usize| ((fill.blur[i] as u8) | ((fill.clamp[i] as u8) << 1)) as f32;
         Self {
             size,
             origin: [0.0; 4],
             end_portal: [
                 fill.sprites[0],
                 fill.sprites[1],
-                [fill.game_time, 0.0, 0.0, 0.0],
+                [fill.game_time, pack_flags(0), pack_flags(1), 0.0],
             ],
         }
     }

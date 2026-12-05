@@ -1,7 +1,7 @@
 //! `VillageSiege`: one night in ten, zombies spawn near a village a player stands in.
 use crate::custom_spawner::{CustomSpawnerLevel, section, sections_to_village};
 use std::collections::HashSet;
-use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_core::{geometry::Vec3, mth, random::RandomSource};
 use sunrise_game_data::gamerules::vanilla::{SPAWN_MOBS, SPAWN_MONSTERS};
 use sunrise_sim::mobs::raider;
 
@@ -100,9 +100,9 @@ impl VillageSiege {
             for _ in 0..10 {
                 let angle = l.parts().world.random.next_float() * std::f32::consts::TAU;
                 let spot = [
-                    center[0] + (angle.cos() * 32.0).floor() as i32,
+                    center[0] + mth::floor_f32(mth::cos(f64::from(angle)) * 32.0),
                     center[1],
-                    center[2] + (angle.sin() * 32.0).floor() as i32,
+                    center[2] + mth::floor_f32(mth::sin(f64::from(angle)) * 32.0),
                 ];
                 if let Some(attempted_pos) = Self::find_siege_spawn_pos(l, &centers, spot) {
                     if l.village_siege_cancelled(player.uuid, attempted_pos) {

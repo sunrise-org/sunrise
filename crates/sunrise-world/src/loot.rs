@@ -11,13 +11,19 @@
 pub mod access;
 pub mod bind;
 mod component_validation;
+pub mod conditions;
+pub mod eval;
 mod fill;
+pub mod functions;
 pub mod global_modifiers;
 pub mod kinds;
 mod location;
+pub mod pool;
+pub mod providers;
 pub mod roll_random;
 pub mod schema;
 pub mod tree;
+pub mod visit;
 pub use location::{
     LootLocation, block_entity_matches, components_match, location_offset, location_offset_tag,
     reads_block_entity,

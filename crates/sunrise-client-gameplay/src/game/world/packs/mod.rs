@@ -675,6 +675,8 @@ impl crate::game::ClientGame<'_> {
             .skip_modded_splashes_if_vanilla_modified;
         let gui = gui.with_splashes(&pack.source, &self.common.vanilla_root(), skip);
         let has_renderer = renderer.is_some();
+        // `ParticleEngine.clearParticles` runs before the atlas upload: active and pending pickups go.
+        self.client.pickups.0.clear();
         let upload = self.publish_client_atlases(lp, &client_pack.render, gui, renderer);
         // With the atlas visible, admit the models at the model manager's point
         // in the listener order. All renderer and model validation is finished.
