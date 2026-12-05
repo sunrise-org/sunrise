@@ -7,8 +7,7 @@ pub trait Hooks {
         contract = "listen",
         context = "loop",
         neoforge = "LivingEvent.LivingJumpEvent",
-        version = 3,
-        target = "sunrise_sim::motion::native_living_jump"
+        version = 3
     )]
     fn living_jump(entity: u32, kind: &str, velocity: [f64; 3]);
 }

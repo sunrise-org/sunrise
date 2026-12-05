@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// A crafter at `pos` completed recipe `recipe`.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_crafter_craft",
         dispatch = "flat",
         side = "server",
         contract = "listen",

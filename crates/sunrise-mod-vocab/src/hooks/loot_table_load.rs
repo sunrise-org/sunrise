@@ -16,7 +16,6 @@ pub trait Hooks {
         out = "table",
         context = "data_load",
         version = 2,
-        target = "sunrise_world::loot::native_loot_table_load",
         neoforge = "LootTableLoadEvent"
     )]
     fn loot_table_load(id: &str, table: &mut Value);

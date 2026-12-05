@@ -12,8 +12,7 @@ pub trait Hooks {
         neoforge = "none (NeoForge has no such event; Bukkit's EntityChangeBlockEvent is cancellable)",
         cancellable = true,
         version = 2,
-        out = "cancel",
-        target = "sunrise_gameplay::game::native_hooks::entity_change_block_pre::ServerGame<'_>::native_entity_change_block_pre"
+        out = "cancel"
     )]
     fn entity_change_block_pre(
         player: Option<u128>,

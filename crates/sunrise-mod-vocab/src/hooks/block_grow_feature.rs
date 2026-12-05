@@ -13,8 +13,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "BlockGrowFeatureEvent",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::block_grow_feature::GameLevel<'_>::native_block_grow_feature"
+        cancellable = true
     )]
     fn block_grow_feature(
         dimension: LevelDimension,

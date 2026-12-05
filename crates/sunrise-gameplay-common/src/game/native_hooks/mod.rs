@@ -733,4 +733,6 @@ use crate::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
 use crate::game::player_identity::PlayerIdentityGameExt1 as _;
 
 mod client_callbacks;
-pub use client_callbacks::install_client_hooks;
+pub use client_callbacks::{
+    enchantment_level_hook, install_client_hooks, native_load_hooks, native_worldgen_hooks,
+};

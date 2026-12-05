@@ -11,8 +11,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "none (NeoForge has no such event)",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::base::GameLevel<'_>::native_block_form"
+        cancellable = true
     )]
     fn block_form(
         dimension: LevelDimension,

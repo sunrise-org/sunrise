@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// A player ignited a creeper with an item.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_creeper_ignite",
         dispatch = "flat",
         side = "server",
         contract = "listen",

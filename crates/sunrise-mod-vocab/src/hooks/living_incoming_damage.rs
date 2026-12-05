@@ -36,8 +36,7 @@ pub trait Hooks {
         out = "canceled",
         host = "hit",
         neoforge = "LivingIncomingDamageEvent",
-        version = 6,
-        target = "sunrise_gameplay_common::game::native_hooks::base::HitLevel<'_>::native_living_incoming_damage"
+        version = 6
     )]
     fn living_incoming_damage(
         entity: i32,

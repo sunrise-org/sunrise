@@ -23,7 +23,6 @@ pub trait Hooks {
         contract = "replace",
         out = "identity",
         context = "client_identity",
-        target = "sunrise_client_lib::net::native_client_identity",
         neoforge = "none (NeoForge patches ClientBrandRetriever.getClientModName to use BrandingControl.getClientBranding, without a per-address event)"
     )]
     fn client_identity(identity: &mut Option<ClientIdentity>);

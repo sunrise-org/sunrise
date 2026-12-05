@@ -105,7 +105,7 @@ non-catalog methods), handles, and cross-linked rustdoc, build the crate docs lo
 
 /// Reads the checkout's declarations and renders the API reference page.
 pub fn generate(root: &Path) -> Result<String, String> {
-    let catalog = Catalog::load(root).map_err(|error| error.to_string())?;
+    let catalog = crate::gameplay::Routing::load_catalog(root)?;
     let areas = host::load(root)?;
     Ok(render(&catalog, &areas))
 }

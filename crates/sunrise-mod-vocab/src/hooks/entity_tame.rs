@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// A mob became tamed after its owner and persistent state were set.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_entity_tame",
         dispatch = "flat",
         side = "server",
         contract = "listen",

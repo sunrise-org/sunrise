@@ -45,8 +45,7 @@ pub trait Hooks {
         out = "cancel",
         neoforge = "BlockDropsEvent",
         cancellable = true,
-        version = 4,
-        target = "sunrise_gameplay_common::game::native_hooks::block_drops::GameLevel<'_>::native_block_drops"
+        version = 4
     )]
     fn block_drops(
         dimension: LevelDimension,

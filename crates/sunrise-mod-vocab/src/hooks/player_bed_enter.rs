@@ -4,7 +4,6 @@ pub trait Hooks {
     /// A server player is about to enter a bed after the sleep checks pass. Set `cancel` to keep them
     /// out. The player's state is swapped in.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_bed_enter",
         dispatch = "flat",
         side = "server",
         contract = "cancel",

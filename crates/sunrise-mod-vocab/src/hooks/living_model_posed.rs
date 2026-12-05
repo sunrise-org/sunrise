@@ -34,8 +34,7 @@ pub trait Hooks {
         side = "client",
         contract = "listen",
         context = "loop",
-        neoforge = "none (vanilla EntityModel.setupAnim RETURN; NeoForge has no event there)",
-        target = "sunrise_client_lib::mobs::render::native_living_model_posed"
+        neoforge = "none (vanilla EntityModel.setupAnim RETURN; NeoForge has no event there)"
     )]
     fn living_model_posed(
         entity: &EntityRenderState,

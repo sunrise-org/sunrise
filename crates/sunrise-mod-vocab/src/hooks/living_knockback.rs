@@ -47,8 +47,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "canceled",
         host = "level",
-        neoforge = "LivingKnockBackEvent",
-        target = "sunrise_gameplay_common::game::native_hooks::base::HitLevel<'_>::native_living_knockback"
+        neoforge = "LivingKnockBackEvent"
     )]
     fn living_knockback(
         entity: i32,

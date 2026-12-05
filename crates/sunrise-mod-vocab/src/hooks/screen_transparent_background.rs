@@ -22,8 +22,7 @@ the same atlas. The whole-screen `screen_render_pre` remains a separate moment."
         contract = "cancel",
         neoforge = "ScreenEvent.Render.Pre (transparent background)",
         cancellable = true,
-        out = "canceled",
-        target = "sunrise_client_gameplay::game::native_hooks::screen_transparent_background::ClientGame<'_>::native_screen_transparent_background"
+        out = "canceled"
     )]
     fn screen_transparent_background(
         screen: &str,

@@ -16,7 +16,6 @@ pub trait Hooks {
     /// Afterwards [`Hooks::item_tooltip`]
     /// sees the finished list, including these parts' lines.
     #[hook(
-        target = "sunrise_client_gameplay::game::native_hooks::base::ClientGame<'_>::native_tooltip",
         receiver = "read",
         dispatch = "flat",
         side = "client",

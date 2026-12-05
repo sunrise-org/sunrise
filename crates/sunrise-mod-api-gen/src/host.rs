@@ -1259,6 +1259,30 @@ pub(crate) struct HostCallee {
     pub arity: usize,
 }
 
+pub(crate) fn host_method_labels(
+    areas: &[Area],
+    package: GameplayPackage,
+    routing: &Routing,
+) -> Result<BTreeSet<String>, String> {
+    let mut audit = GameplayAudit::default();
+    let plan = gameplay_forwarder_plan(areas, package, routing, &mut audit)?;
+    if !audit.issues.is_empty() {
+        return Err(audit
+            .issues
+            .iter()
+            .map(|issue| format!("{}: {}", issue.entry, issue.reason))
+            .collect::<Vec<_>>()
+            .join("\n"));
+    }
+    let mut labels = BTreeSet::new();
+    for implementation in plan {
+        for (entry, _) in implementation.methods {
+            labels.insert(format!("{}::{}", implementation.trait_name, entry.name));
+        }
+    }
+    Ok(labels)
+}
+
 pub(crate) fn host_callees(
     areas: &[Area],
     package: GameplayPackage,

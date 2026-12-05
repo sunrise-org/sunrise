@@ -57,8 +57,7 @@ pub trait Hooks {
         context = "loop",
         cancellable = true,
         output_validator = "crate::entity::types::refused_move_output",
-        neoforge = "none (fork addition, #2308)",
-        target = "sunrise_sim::move_gate::native_entity_move"
+        neoforge = "none (fork addition, #2308)"
     )]
     fn entity_move(
         entity: u32,

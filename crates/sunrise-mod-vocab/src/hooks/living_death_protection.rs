@@ -20,8 +20,7 @@ pub trait Hooks {
         contract = "collect",
         out = "protector",
         host = "hit",
-        neoforge = "none (vanilla LivingEntity.checkTotemDeathProtection; accessory mods inject there)",
-        target = "sunrise_gameplay_common::game::native_hooks::living_death_protection::HitLevel<'_>::native_living_death_protection"
+        neoforge = "none (vanilla LivingEntity.checkTotemDeathProtection; accessory mods inject there)"
     )]
     fn living_death_protection(
         entity: i32,

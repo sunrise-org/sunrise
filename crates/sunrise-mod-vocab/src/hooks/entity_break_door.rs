@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// A mob broke the door at `pos`.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_entity_break_door",
         dispatch = "flat",
         side = "server",
         contract = "listen",

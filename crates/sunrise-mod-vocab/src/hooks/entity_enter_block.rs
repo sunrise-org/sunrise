@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// A bee entered the hive at `pos` and was stored there.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_entity_enter_block",
         dispatch = "flat",
         side = "server",
         contract = "listen",

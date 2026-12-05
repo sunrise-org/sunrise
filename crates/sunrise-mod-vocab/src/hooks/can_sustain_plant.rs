@@ -28,7 +28,6 @@ pub trait Hooks {
         scope = "block",
         inert = "signal",
         key = "ground",
-        target = "sunrise_gameplay_common::game::native_hooks::can_sustain_plant::LevelView<'_>::native_can_sustain_plant",
         neoforge = "IBlockExtension.canSustainPlant"
     )]
     fn can_sustain_plant(

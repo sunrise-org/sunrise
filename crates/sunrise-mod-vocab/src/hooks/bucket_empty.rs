@@ -10,7 +10,6 @@ pub trait Hooks {
     /// for guests of a server. Not heard: a dispenser, a cauldron, and a fluid
     /// a block places itself.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_bucket_empty",
         dispatch = "flat",
         side = "server",
         contract = "cancel",

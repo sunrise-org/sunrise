@@ -4,7 +4,6 @@ pub trait Hooks {
     /// A server player selected a bundle item in `slot` at `index`. The guest's
     /// state is not swapped in during packet handling.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_bundle_item_select",
         dispatch = "flat",
         side = "server",
         contract = "listen",

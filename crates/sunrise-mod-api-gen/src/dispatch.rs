@@ -154,7 +154,7 @@ fn rollback_pointee_is_copy(field_ty: &Type) -> bool {
     }
 }
 
-fn part_trait_and_table(kind: PartKind) -> (&'static str, &'static str) {
+pub(crate) fn part_trait_and_table(kind: PartKind) -> (&'static str, &'static str) {
     match kind {
         PartKind::Block => ("BlockPart", "block"),
         PartKind::BlockEntity => ("BlockEntityPart", "block_entity"),
