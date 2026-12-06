@@ -641,3 +641,5 @@ impl<'w> DryLevel<'w> {
 }
 
 use crate::game::GameGameExt1 as _;
+
+use crate::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;

@@ -295,3 +295,5 @@ fn a_placed_command_block_ticks_as_its_loaded_data_asks() {
         },
     );
 }
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;

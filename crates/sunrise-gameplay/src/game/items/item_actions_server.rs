@@ -129,7 +129,7 @@ impl crate::game::ServerGame<'_> {
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.food.food < 20),
-            game_master: self.common.can_use_game_master_blocks(),
+            game_master: self.can_use_game_master_blocks(),
             // RespawnConfig.isSamePosition compares the dimension and the block;
             // where an anchor cannot set spawn (`canSetSpawn`), a click on it
             // explodes before that comparison.
@@ -256,3 +256,5 @@ use sunrise_gameplay_common::game::native_hooks::use_item_hand::UseItemHandGameE
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;

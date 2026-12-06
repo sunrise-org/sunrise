@@ -837,6 +837,13 @@ impl crate::game::ServerGame<'_> {
         });
         self.server.chat_capture = Some(Vec::new());
         self.server.use_failed = false;
+        let acting_abilities = self.server.acting_abilities;
+        if let Some(instabuild) = op["instabuild"].as_bool() {
+            let mut abilities = sunrise_sim::lan::abilities::PlayerAbilities::default();
+            abilities.update_for_mode(self.common.mode.id());
+            abilities.instabuild = instabuild;
+            self.server.acting_abilities = Some(abilities);
+        }
         // A case's `game_master`: the oracle's player is an operator at game master level, or none.
         let permission = self.common.ui.registries.permission;
         if let Some(game_master) = op["game_master"].as_bool() {
@@ -844,6 +851,7 @@ impl crate::game::ServerGame<'_> {
         }
         let used = self.use_item_as_player();
         self.common.ui.registries.permission = permission;
+        self.server.acting_abilities = acting_abilities;
         self.server.forced_hit = None;
         let messages = self.server.chat_capture.take().unwrap_or_default();
         // The hand whose click ended `startUseItem` and whether it failed, which the

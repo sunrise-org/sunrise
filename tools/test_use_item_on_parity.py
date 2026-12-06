@@ -1110,12 +1110,13 @@ def command_block_cases(facts):
     tick of a block that turns automatic while unpowered, chains aside); `CommandBlock.setPlacedBy`
     then applies the defaults to an item without data and powers the block from its neighbours
     (`setPoweredAndUpdate`). Each case prints the block's flags and the block ticks left pending.
-    A player who is not a game master, or not in Creative, places nothing
-    (`GameMasterBlockItem.getPlacementState`)."""
+    A player without game-master permission or the `instabuild` ability places
+    nothing (`GameMasterBlockItem.getPlacementState`). The ability can differ
+    from the game mode (`Player.canUseGameMasterBlocks`)."""
     rng = random.Random('command blocks')
     states = d.States(facts)
 
-    def case(block, data, ground, conditional, creative=True, game_master=True):
+    def case(block, data, ground, conditional, creative=True, game_master=True, instabuild=None):
         components = []
         if data is not None:
             components.append('"minecraft:block_entity_data":{id:"minecraft:command_block",%s}' % data)
@@ -1126,6 +1127,8 @@ def command_block_cases(facts):
                'items': [], 'mode': 'dispense', 'pending': True,
                'use_item': {'item': '{id:"minecraft:%s",count:1%s}' % (block, patch), 'creative': creative,
                             'sneaking': False, 'food': 20, 'game_master': game_master}}
+        if instabuild is not None:
+            out['use_item']['instabuild'] = instabuild
         out.pop('raining', None)
         out.pop('thundering', None)
         return out
@@ -1135,9 +1138,11 @@ def command_block_cases(facts):
             for ground in ('stone', 'redstone_block'):
                 for conditional in (False, True):
                     yield case(block, data, ground, conditional)
-        # Not in Creative, or not a game master: nothing placed, nothing scheduled.
-        for creative, game_master in ((False, True), (True, False)):
-            yield case(block, 'auto:1b', 'stone', False, creative, game_master)
+        # Without permission or instabuild: nothing placed, nothing scheduled.
+        # Survival with the ability places; Creative without it does not.
+        for creative, game_master, instabuild in ((False, True, None), (True, False, None),
+                                                  (False, True, True), (True, True, False)):
+            yield case(block, 'auto:1b', 'stone', False, creative, game_master, instabuild)
 
 
 def d_plain(item, count):

@@ -43,7 +43,7 @@ impl crate::game::ClientGame<'_> {
             .common
             .block_state_at(pos)
             .is_some_and(|state| Mode::of_block(&state.name).is_some());
-        if is_command_block && self.common.can_use_game_master_blocks() {
+        if is_command_block && self.can_use_game_master_blocks() {
             self.open_command_block(pos);
         }
     }
@@ -512,7 +512,7 @@ impl crate::game::ClientGame<'_> {
     /// The edit screen's Done: a server's client sends the packet, the
     /// window's own world applies it (`handleSetCommandBlock`).
     pub(in crate::game::client_side) fn set_command_block(&mut self, s: &CommandBlockScreen) {
-        if !self.common.can_use_game_master_blocks() {
+        if !self.can_use_game_master_blocks() {
             self.client_system_message(Text::translate("advMode.notAllowed", &[]));
             return;
         }
@@ -544,6 +544,8 @@ impl crate::game::ClientGame<'_> {
 }
 
 #[cfg(feature = "client")]
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;
+
 #[cfg(test)]
 pub(in crate::game) mod tests {
     use super::*;

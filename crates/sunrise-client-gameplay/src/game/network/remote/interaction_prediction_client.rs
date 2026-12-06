@@ -303,11 +303,8 @@ impl crate::game::ClientGame<'_> {
                             .iter()
                             .any(|m| m.extra.mount == Some(c.core.id));
                     (
-                        c.kind.interact_passes(
-                            sneaking,
-                            ridden,
-                            self.common.can_use_game_master_blocks(),
-                        ),
+                        c.kind
+                            .interact_passes(sneaking, ridden, self.can_use_game_master_blocks()),
                         c.kind == sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
                     )
                 })
@@ -1017,3 +1014,5 @@ use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::use_item_hand::UseItemHandGameExt1 as _;
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;

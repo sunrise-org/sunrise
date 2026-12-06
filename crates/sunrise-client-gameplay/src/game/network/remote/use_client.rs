@@ -113,7 +113,7 @@ impl crate::game::ClientGame<'_> {
                     .player
                     .as_ref()
                     .is_some_and(|p| p.health.food.food < 20),
-            game_master: self.common.can_use_game_master_blocks(),
+            game_master: self.can_use_game_master_blocks(),
             respawn_point: None,
         };
         self.with_block_use_level(|b, level, live| {
@@ -732,3 +732,5 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::placement_context::PlacementContextGameExt1 as _;
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;

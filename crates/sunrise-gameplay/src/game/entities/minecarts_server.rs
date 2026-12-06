@@ -842,7 +842,7 @@ impl crate::game::ServerGame<'_> {
             // MinecartCommandBlock.interact: a game master gets SUCCESS (the
             // client opens the editor, `open_cart_command_block`), anyone else
             // PASSes to the held item. SUCCESS swings on the client only.
-            CartKind::CommandBlock => return self.common.can_use_game_master_blocks(),
+            CartKind::CommandBlock => return self.can_use_game_master_blocks(),
             // MinecartSpawner has no interact of its own (`Entity.interact` passes).
             CartKind::Spawner => return false,
         }
@@ -2338,3 +2338,5 @@ use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
 use sunrise_gameplay_common::game::scoreboard_common::CommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;

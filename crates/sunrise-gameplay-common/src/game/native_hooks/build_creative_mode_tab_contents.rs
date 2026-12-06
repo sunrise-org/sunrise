@@ -467,3 +467,5 @@ use crate::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
 use crate::game::tables::GameItems as _;
 
 use crate::game::tables::WorldTablesExt as _;
+
+use crate::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;
