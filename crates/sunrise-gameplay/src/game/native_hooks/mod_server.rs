@@ -761,18 +761,20 @@ impl crate::game::ServerGame<'_> {
         }
         out
     }
-    /// The acting player's hit landed on mob `index`, holding `stack`.
-    pub(in crate::game) fn native_hurt_enemy_event(&mut self, stack: &ItemStack, index: usize) {
+    /// The acting player's hit landed on the living entity `entity` of type
+    /// `kind`, holding `stack`.
+    pub(in crate::game) fn native_hurt_enemy_event(
+        &mut self,
+        stack: &ItemStack,
+        entity: u32,
+        kind: &str,
+    ) {
         if !mod_api::__private::item_listens(mod_api::HookId::HurtEnemy, &stack.item) {
             return;
         }
-        let mob = &self.common.entities.mobs[index];
-        let entity = mob.core.id;
-        // MobTypes retains the canonical registry id for vanilla and content types alike.
-        let kind = mob.kind.clone();
         sunrise_gameplay_common::game::api_values::with_stack_view(Some(stack), |view| {
             if let Some(view) = view {
-                self.native_hurt_enemy(view, entity, &kind.id);
+                self.native_hurt_enemy(view, entity, kind);
             }
         });
     }
