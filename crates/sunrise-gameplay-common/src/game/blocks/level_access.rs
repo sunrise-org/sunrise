@@ -1138,13 +1138,29 @@ impl LevelAccess for GameLevel<'_> {
         if !(data.is(Class::Chest) || data.is(Class::EnderChest) || data.is(Class::Barrel)) {
             return None;
         }
-        Some(
-            sunrise_gameplay_common::container_openers::recheck_opener_count(
-                self.lid_openers,
-                self.open_containers,
-                (pos.x, pos.y, pos.z),
-            ),
-        )
+        let key = (pos.x, pos.y, pos.z);
+        let generation = self.world.block_entities.generation(&key);
+        // Drop any stale or unowned count when another block entity owns this position.
+        if let Some(generation) = generation
+            && self.lid_opener_entities.get(&key) != Some(&generation)
+        {
+            self.lid_openers.remove(&key);
+            self.lid_opener_entities.remove(&key);
+        }
+        // `open_containers` contains only menus whose recorded block-entity generation still matches.
+        let (previous, count) = sunrise_gameplay_common::container_openers::recheck_opener_count(
+            self.lid_openers,
+            self.open_containers,
+            key,
+        );
+        if let Some(generation) = generation {
+            if count == 0 {
+                self.lid_opener_entities.remove(&key);
+            } else {
+                self.lid_opener_entities.insert(key, generation);
+            }
+        }
+        Some((previous, count))
     }
 
     #[inline]
