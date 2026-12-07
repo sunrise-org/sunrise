@@ -888,37 +888,6 @@ pub(in crate::game) fn split_contact_hurts(
     (rest, hurts)
 }
 
-/// What one step of a vehicle's `Entity.checkInsideBlocks` walk met. `InsideBlockEffectApplier.StepBasedCollector` groups a pass's effects by the walk's `iteration` (`advanceStep`). At `applyAndClear` it applies the steps in order, each in `InsideBlockEffectType` order (FREEZE, CLEAR_FREEZE, FIRE_IGNITE, LAVA_IGNITE, EXTINGUISH, each block's `runBefore` and `runAfter` beside its type), and stops at a dead entity.
-#[derive(Debug, Default)]
-pub(in crate::game) struct InsideStep {
-    /// Powder snow (`PowderSnowBlock.entityInside`): FREEZE, and a melt run before EXTINGUISH, which it applies too.
-    pub(in crate::game) snow: Vec<BlockPos>,
-    /// Each fire block's `fireDamage` (`BaseFireBlock.entityInside`: CLEAR_FREEZE, FIRE_IGNITE, then its `inFire` hurt).
-    pub(in crate::game) fire: Vec<f32>,
-    /// Lava blocks (`LavaFluid.entityInside`, `LavaCauldronBlock.entityInside`: CLEAR_FREEZE, LAVA_IGNITE, then a `lavaHurt` each).
-    pub(in crate::game) lava: usize,
-    /// Water (`WaterFluid.entityInside`: EXTINGUISH).
-    pub(in crate::game) water: bool,
-}
-
-impl InsideStep {
-    /// CLEAR_FREEZE: lava or fire met in this step.
-    pub(in crate::game) fn thaws(&self) -> bool {
-        self.lava > 0 || !self.fire.is_empty()
-    }
-    /// EXTINGUISH: water or powder snow met in this step.
-    pub(in crate::game) fn extinguishes(&self) -> bool {
-        self.water || !self.snow.is_empty()
-    }
-    /// Empty it for another walk, keeping the room its lists have.
-    fn reset(&mut self) {
-        self.snow.clear();
-        self.fire.clear();
-        self.lava = 0;
-        self.water = false;
-    }
-}
-
 /// A typed contact hurt for a vehicle: queued by a boat's tick for the stored row, or landed on a minecart in the middle of its tick ([`crate::game::ServerGame::hurt_ticked_cart`]).
 #[derive(Clone, Copy, Debug)]
 pub(in crate::game) struct ContactHurt {
@@ -958,70 +927,7 @@ pub(in crate::game) fn trade_with_row(stored: &mut Minecart, ticked: &mut Mineca
     std::mem::swap(stored.attachment_lifetime(), ticked.attachment_lifetime());
 }
 
-/// One vehicle walk's [`InsideStep`]s in order; steps past them keep their lists' room for reuse.
-#[derive(Default)]
-pub(in crate::game) struct VehicleSteps {
-    steps: Vec<InsideStep>,
-    /// How many of `steps` this walk filled.
-    len: usize,
-    last: Option<i32>,
-    open: bool,
-}
-
-impl VehicleSteps {
-    /// A walk's steps over `kept`, the steps an earlier walk handed back.
-    fn reusing(kept: Vec<InsideStep>) -> Self {
-        Self {
-            steps: kept,
-            ..Self::default()
-        }
-    }
-    /// The step the walk is in.
-    fn current(&mut self) -> &mut InsideStep {
-        if !self.open || self.len == 0 {
-            match self.steps.get_mut(self.len) {
-                Some(kept) => kept.reset(),
-                None => self.steps.push(InsideStep::default()),
-            }
-            self.len += 1;
-            self.open = true;
-        }
-        &mut self.steps[self.len - 1]
-    }
-}
-
-impl std::ops::Deref for VehicleSteps {
-    type Target = [InsideStep];
-    fn deref(&self) -> &[InsideStep] {
-        &self.steps[..self.len]
-    }
-}
-
-impl<'a> IntoIterator for &'a VehicleSteps {
-    type Item = &'a InsideStep;
-    type IntoIter = std::slice::Iter<'a, InsideStep>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
-    }
-}
-
-impl std::fmt::Debug for VehicleSteps {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list().entries(self.iter()).finish()
-    }
-}
-
-impl sunrise_sim::block_contact::StepCollector for VehicleSteps {
-    /// `StepBasedCollector.advanceStep`: a step other than the last one flushes it.
-    fn advance_step(&mut self, step: i32) {
-        if self.last != Some(step) {
-            self.last = Some(step);
-            self.open = false;
-        }
-    }
-}
-
-/// The inside shapes [`VehicleInside`] gives that are one full-width box in block space.
+/// The inside shapes [`BlockEffectsInside`] gives that are one full-width box in block space.
 #[derive(Clone, Copy)]
 enum Column {
     /// `PowderSnowBlock.FALLING_COLLISION_SHAPE`.
@@ -1056,35 +962,34 @@ fn column_shape(column: Column) -> &'static sunrise_core::geometry::VoxelShape {
     &shapes[column as usize]
 }
 
-/// What [`crate::game::ServerGame::vehicle_inside_steps`] keeps from one pass to the next.
+/// What [`crate::game::ServerGame::block_effects_walk`] keeps from one pass to the next.
 #[derive(Debug, Default)]
 pub(in crate::game) struct VehicleWalkBuffers {
     movements: Vec<sunrise_world::entity_move::MovementRecord>,
     visited: sunrise_level::fast_hash::FxHashSet<i64>,
-    steps: Vec<InsideStep>,
     /// The boats `tick_boats_now` ticks, by join, in order.
     boat_order: Vec<sunrise_sim::join_seq::JoinSeq>,
 }
 
-/// A boat's or minecart's view of the shared inside walk (`Entity.checkInsideBlocks`, [`sunrise_sim::block_contact::sweep_movements`]): the walk decides which cells the vehicle is inside and where its steps fall, as for every kind (a cell whose inside or fluid shape the move touches is visited and advances the step, whether or not the vehicle acts on it); this view collects the effects vehicles act on so far: lava when `with_lava`, fire blocks when `with_fire`, water and powder snow.
-struct VehicleInside<'a, 'g, B> {
-    game: &'a crate::game::ServerGame<'g>,
+/// The view of the shared inside walk (`Entity.checkInsideBlocks`, [`sunrise_sim::block_contact::sweep_movements`]) for the kinds whose block effects wait for their own `applyAndClear`: boats, minecarts, experience orbs and falling blocks. Each cell the walk puts the entity inside tells the mods' `entity_inside` parts, then queues the built-in block's effects (fire, the filled cauldrons, powder snow, [`sunrise_sim::block_contact::queue_block_effects`]) and the fluid's (lava, water), all into one `InsideBlockEffectApplier.StepBasedCollector`, as items, projectiles, mobs and players do.
+struct BlockEffectsInside<'a, 'g, B> {
+    game: &'a mut crate::game::ServerGame<'g>,
+    /// The entity's id and type, as the mods' parts are told them.
+    entity: (u32, &'a str),
     bounds_at: B,
-    with_lava: bool,
-    with_fire: bool,
     /// `fallDistance`, which picks powder snow's inside shape.
     fall_distance: f64,
 }
 
-impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for VehicleInside<'_, '_, B> {
-    type Effects = VehicleSteps;
+impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for BlockEffectsInside<'_, '_, B> {
+    type Effects = mod_api::InsideEffects;
     type Error = std::convert::Infallible;
     /// `makeBoundingBox(to).deflate(1.0E-5F)`.
     const DEFLATE: f64 = 1.0e-5_f32 as f64;
     fn bounds_at(&self, at: Vec3) -> Aabb {
         (self.bounds_at)(at)
     }
-    /// A vehicle's hurts wait for `applyAndClear`, so it lives through the walk.
+    /// The hurts wait for `applyAndClear`, so the entity lives through the walk.
     fn is_alive(&self) -> bool {
         true
     }
@@ -1105,7 +1010,7 @@ impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for VehicleInsi
                 )
             })
     }
-    /// `getEntityInsideCollisionShape` for a vehicle: the whole block but for the filled cauldrons, powder snow while the vehicle falls faster than 2.5 (`PowderSnowBlock.FALLING_COLLISION_SHAPE`; otherwise its collision shape is empty for a vehicle, so the whole block), and the end portal's and tripwire's outline (`getShape`).
+    /// `getEntityInsideCollisionShape` for these kinds: the whole block but for the filled cauldrons, powder snow while the entity falls faster than 2.5 (`PowderSnowBlock.FALLING_COLLISION_SHAPE`; otherwise its collision shape is empty for them or a full block for a falling block, so the whole block either way), and the end portal's and tripwire's outline (`getShape`).
     fn inside_shape(
         &mut self,
         state: sunrise_world::registry::BlockStateId,
@@ -1144,29 +1049,20 @@ impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for VehicleInsi
             to.subtract(from),
         )
     }
-    /// `LavaCauldronBlock`, `PowderSnowBlock` and `BaseFireBlock.entityInside`.
+    /// `state.entityInside`: the mods' parts first, then the built-in block's (`BaseFireBlock`, `LavaCauldronBlock`, `LayeredCauldronBlock`, `PowderSnowBlock`).
     fn entity_inside(
         &mut self,
         at: BlockPos,
         state: sunrise_world::registry::BlockStateId,
         _step: i32,
-        _precise: bool,
-        effects: &mut VehicleSteps,
+        precise: bool,
+        effects: &mut mod_api::InsideEffects,
     ) -> Result<(), Self::Error> {
-        let Some(def) = self.game.common.pack.assets.registry.state(state) else {
-            return Ok(());
-        };
-        match def.name.as_str() {
-            "minecraft:lava_cauldron" if self.with_lava => effects.current().lava += 1,
-            "minecraft:powder_snow" => effects.current().snow.push(at),
-            _ => {
-                if self.with_fire
-                    && let Some(damage) = self.game.fire_damage_at([at.x, at.y, at.z])
-                {
-                    effects.current().fire.push(damage);
-                }
-            }
-        }
+        let (id, kind) = self.entity;
+        self.game
+            .fire_batch_inside(id as i32, kind, state, at, precise, effects);
+        let block = &*self.game.common.res.facts().get(state).name;
+        sunrise_sim::block_contact::queue_block_effects(effects, block, state, at);
         Ok(())
     }
     /// `LavaFluid` and `WaterFluid.entityInside`.
@@ -1174,31 +1070,24 @@ impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for VehicleInsi
         &mut self,
         at: BlockPos,
         _step: i32,
-        effects: &mut VehicleSteps,
+        effects: &mut mod_api::InsideEffects,
     ) -> Result<(), Self::Error> {
-        use sunrise_world::fluid::FluidKind;
         let state = self.game.common.world.block(at.x, at.y, at.z);
-        match self.game.common.res.motion().fluids.fluid(state).kind() {
-            FluidKind::Water | FluidKind::FlowingWater => effects.current().water = true,
-            FluidKind::Lava | FluidKind::FlowingLava if self.with_lava => {
-                effects.current().lava += 1;
-            }
-            _ => {}
-        }
+        let kind = self.game.common.res.motion().fluids.fluid(state).kind();
+        sunrise_sim::block_contact::queue_fluid_effects(effects, kind);
         Ok(())
     }
 }
 
 impl crate::game::ServerGame<'_> {
-    /// The steps of one `applyEffectsFromBlocks` of a vehicle over `moves` (`Entity.checkInsideBlocks` through the shared walk, [`VehicleInside`]): lava when `with_lava`, fire blocks when `with_fire`, water and powder snow. `fall_distance` is the vehicle's.
-    pub(in crate::game) fn vehicle_inside_steps(
-        &self,
+    /// `Entity.checkInsideBlocks` for one `applyEffectsFromBlocks` of a boat, minecart, experience orb or falling block over `moves`, through the shared walk ([`BlockEffectsInside`]): the effects it queued, for the kind's own `applyAndClear` ([`mod_api::InsideEffects::apply_and_clear`]). `entity` is the entity's id and type and `fall_distance` its `fallDistance`.
+    pub(in crate::game) fn block_effects_walk(
+        &mut self,
+        entity: (u32, &str),
         moves: &[sunrise_sim::entities::Movement],
         bounds_at: impl Fn(Vec3) -> Aabb,
         fall_distance: f64,
-        with_lava: bool,
-        with_fire: bool,
-    ) -> VehicleSteps {
+    ) -> mod_api::InsideEffects {
         // The buffers come back with their room, so a pass allocates only for what it meets.
         let mut buffers = self.server.vehicle_walk.take();
         buffers.movements.clear();
@@ -1210,24 +1099,191 @@ impl crate::game::ServerGame<'_> {
             }
         }));
         buffers.visited.clear();
-        let mut walk = VehicleInside {
+        let mut effects = mod_api::InsideEffects::default();
+        let mut walk = BlockEffectsInside {
             game: self,
+            entity,
             bounds_at,
-            with_lava,
-            with_fire,
             fall_distance,
         };
-        let mut steps = VehicleSteps::reusing(std::mem::take(&mut buffers.steps));
         let _ = sunrise_sim::block_contact::sweep_movements(
             &mut walk,
             &buffers.movements,
             &mut buffers.visited,
-            &mut steps,
+            &mut effects,
         );
         self.server.vehicle_walk.set(buffers);
-        steps
+        effects
     }
 
+    /// `InsideEntityView.block_state` for an entity this level ticks.
+    pub(in crate::game) fn inside_view_block_state(
+        &self,
+        pos: [i32; 3],
+    ) -> Option<mod_api::BlockState> {
+        use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
+        let level = self.level(self.common.dim.id())?;
+        self.level_block_state(level, pos)
+            .and_then(|id| id.try_into_api().ok())
+    }
+
+    /// `InsideEntityView.set_block` for an entity this level ticks: `Level.setBlockAndUpdate`.
+    pub(in crate::game) fn inside_view_set_block(
+        &mut self,
+        pos: [i32; 3],
+        state: mod_api::BlockState,
+    ) -> bool {
+        use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
+        let Some(level) = self.level(self.common.dim.id()) else {
+            return false;
+        };
+        let Ok(id) = state.try_into_engine(&*self) else {
+            return false;
+        };
+        let flags = mod_api::BlockUpdateFlags::NEIGHBORS | mod_api::BlockUpdateFlags::CLIENTS;
+        self.level_set_block(level, pos, id, flags).unwrap_or(false)
+    }
+
+    /// `InsideEntityView.destroy_block` for an entity this level ticks: `Level.destroyBlock`.
+    pub(in crate::game) fn inside_view_destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
+        let Some(level) = self.level(self.common.dim.id()) else {
+            return false;
+        };
+        self.level_destroy_block(level, pos, drop, None, None, false)
+            .is_some()
+    }
+
+    /// The sources of an `entity_inside` callback's hurt on `subject`, when it may go ahead: a finite, non-negative `amount` of a registered `damage_type`, and every source handle it named found in this level. None refuses it.
+    pub(in crate::game) fn inside_view_hurt_source(
+        &self,
+        subject: (u32, Target, [f64; 3]),
+        (damage_type, amount): (&str, f32),
+        direct: Option<mod_api::EntityRef>,
+        causing: Option<mod_api::EntityRef>,
+    ) -> Option<InsideHurtSource> {
+        let (id, target, at) = subject;
+        if !amount.is_finite()
+            || amount < 0.0
+            || self
+                .common
+                .health_resources
+                .damage
+                .id(damage_type)
+                .is_none()
+        {
+            return None;
+        }
+        let (direct, causing, position) =
+            self.resolve_inside_damage_sources(id, target, at, direct, causing, None)?;
+        Some(InsideHurtSource {
+            direct,
+            causing,
+            position,
+        })
+    }
+
+    /// `PowderSnowBlock.entityInside`'s `runBefore(EXTINGUISH)` for a burning entity `id` that is no player: the block goes (`destroyBlock`, no drops) when `mob_griefing` allows, as the mods' `EntityMobGriefingEvent` answers it for `id`. Such an entity's `mayInteract` is always true.
+    pub(in crate::game) fn inside_melt_powder_snow(&mut self, id: u32, pos: [i32; 3]) {
+        if self.can_entity_grief(Some(id)) {
+            let _ = self.inside_view_destroy_block(pos, false);
+        }
+    }
+
+    /// Whether `target` is logically out of the level (`persist.removals`) while its row may still be listed.
+    pub(in crate::game) fn inside_removed(&self, target: Target) -> bool {
+        self.common.persist.removals.contains(&target)
+    }
+
+    /// `isAlive` of a boat, cart, falling block or orb in the middle of its tick: its row (`join`) still listed, which `/kill` takes at once, and not queued out of the level ([`Self::inside_removed`]).
+    pub(in crate::game) fn inside_live(
+        &self,
+        target: Target,
+        join: sunrise_sim::join_seq::JoinSeq,
+    ) -> bool {
+        let entities = &self.common.entities;
+        let listed = match target {
+            Target::Boat(_) => entities.boats.locate(join).is_some(),
+            Target::Cart(_) => entities.carts.locate(join).is_some(),
+            Target::Falling(_) => entities.falling.locate(join).is_some(),
+            Target::Orb(_) => entities.orbs.locate(join).is_some(),
+            _ => unreachable!("only ticked boats, carts, falling blocks and orbs use this"),
+        };
+        listed && !self.inside_removed(target)
+    }
+
+    /// The `DamageSource` of a hurt from `source`: its entities' network ids and the direct entity's position.
+    pub(in crate::game) fn inside_hurt_source<'a>(
+        &self,
+        damage_type: &'a str,
+        source: InsideHurtSource,
+    ) -> sunrise_sim::health::HurtSource<'a> {
+        sunrise_sim::health::HurtSource {
+            damage_type,
+            causing: source
+                .causing
+                .and_then(|t| self.network_entity_id(t))
+                .unwrap_or(0),
+            direct: source
+                .direct
+                .and_then(|t| self.network_entity_id(t))
+                .unwrap_or(0),
+            position: source.position,
+            direct_type: None,
+        }
+    }
+}
+
+/// The entities behind a hurt an `entity_inside` callback asked for (`DamageSource.getDirectEntity`, `getEntity`, and where the direct one was); all None for a block's own hurt.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::game) struct InsideHurtSource {
+    pub(in crate::game) direct: Option<Target>,
+    pub(in crate::game) causing: Option<Target>,
+    pub(in crate::game) position: Option<[f64; 3]>,
+}
+
+/// One `InsideBlockEffectType` on the fire and frost of an entity that isn't fire immune: `remainingFireTicks` and `ticksFrozen` (None for a kind that keeps no frost).
+pub(in crate::game) fn apply_fire_effect(
+    effect: mod_api::InsideEffect,
+    fire: &mut i32,
+    frozen: Option<&mut i32>,
+) {
+    use mod_api::InsideEffect as Effect;
+    // `Entity.igniteForTicks`: keeps a longer fire, and clears the frost.
+    let ignite = |fire: &mut i32, frozen: Option<&mut i32>, ticks: i32| {
+        *fire = (*fire).max(ticks);
+        if let Some(frozen) = frozen {
+            *frozen = 0;
+        }
+    };
+    match effect {
+        Effect::Freeze => {
+            if let Some(frozen) = frozen {
+                *frozen =
+                    (*frozen + 1).min(sunrise_sim::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
+            }
+        }
+        Effect::ClearFreeze => {
+            if let Some(frozen) = frozen {
+                *frozen = 0;
+            }
+        }
+        // `BaseFireBlock.fireIgnite`: a cooldown counts up, then `igniteForSeconds(8)`.
+        Effect::FireIgnite => {
+            if *fire < 0 {
+                *fire += 1;
+            }
+            if *fire >= 0 {
+                ignite(fire, frozen, 160);
+            }
+        }
+        // `Entity.lavaIgnite`: `igniteForSeconds(15)`.
+        Effect::LavaIgnite => ignite(fire, frozen, 300),
+        // `Entity.clearFire`.
+        Effect::Extinguish => *fire = (*fire).min(0),
+    }
+}
+
+impl crate::game::ServerGame<'_> {
     /// `EntityTickList.forEach` for boats: their joins now, in [`Self::reuse_boat_order`]'s buffer.
     pub(in crate::game) fn boat_tick_order(&self) -> Vec<sunrise_sim::join_seq::JoinSeq> {
         let mut buffers = self.server.vehicle_walk.take();
@@ -1242,13 +1298,6 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn reuse_boat_order(&self, order: Vec<sunrise_sim::join_seq::JoinSeq>) {
         let mut buffers = self.server.vehicle_walk.take();
         buffers.boat_order = order;
-        self.server.vehicle_walk.set(buffers);
-    }
-
-    /// Hands [`Self::vehicle_inside_steps`]'s steps back, lists and all, for the next pass.
-    pub(in crate::game) fn reuse_inside_steps(&self, steps: VehicleSteps) {
-        let mut buffers = self.server.vehicle_walk.take();
-        buffers.steps = steps.steps;
         self.server.vehicle_walk.set(buffers);
     }
 
@@ -1307,6 +1356,35 @@ impl crate::game::ServerGame<'_> {
         if hurts.peek().is_none() {
             return true;
         }
+        self.on_ticked_cart_row(c, &mut |game, last| {
+            hurts.by_ref().any(|hurt| game.run_vehicle_hurt(hurt, last))
+        })
+    }
+
+    /// [`Self::hurt_ticked_cart`] for one hurt that an `entity_inside` callback asked for: `amount` of a registered `damage_type` from `source` ([`Self::vehicle_hurt_from`]). Returns whether the cart is still in the level, and whether the hit went through.
+    pub(in crate::game) fn hurt_ticked_cart_from(
+        &mut self,
+        c: &mut Minecart,
+        (damage_type, amount, source): (&str, f32, InsideHurtSource),
+    ) -> (bool, bool) {
+        let target = Target::Cart(c.core.id);
+        let mut went_through = false;
+        let alive = self.on_ticked_cart_row(c, &mut |game, last| {
+            *last = game.vehicle_sound_state(target);
+            let (gone, accepted) =
+                game.vehicle_hurt_from(target, (damage_type, amount, source), None);
+            went_through = accepted;
+            gone
+        });
+        (alive, went_through)
+    }
+
+    /// The trade [`Self::hurt_ticked_cart`] runs `hurt` in: `hurt` lands the hurts on the stored row, keeps where the cart was and its random before the last one in `last`, and returns true once one took the cart out of the level.
+    fn on_ticked_cart_row(
+        &mut self,
+        c: &mut Minecart,
+        hurt: &mut dyn FnMut(&mut Self, &mut Option<(Vec3, LegacyRandom)>) -> bool,
+    ) -> bool {
         let (id, join) = (c.core.id, c.core.join);
         let row = |game: &Self| {
             game.common
@@ -1335,13 +1413,7 @@ impl crate::game::ServerGame<'_> {
             self.server.held_out.pop();
         }
         let mut last = None;
-        let mut gone = false;
-        for hurt in hurts {
-            gone = self.run_vehicle_hurt(hurt, &mut last);
-            if gone {
-                break;
-            }
-        }
+        let gone = hurt(self, &mut last);
         if held {
             self.server.held_out.push(id);
         }
@@ -1413,7 +1485,7 @@ impl crate::game::ServerGame<'_> {
         self.vehicle_block_hurt(target, damage_type, amount, None)
     }
 
-    /// [`Self::vehicle_contact_hurt`], and for a `lava` hurt (`Entity.lavaHurt`, Some) the burn sound once the hit went through, unless the vehicle is silent. Its pitch comes from the vehicle's own random, or from `lava`'s copy of it (where the vehicle was and its random before the hit) once the hit took it out of the level.
+    /// [`Self::vehicle_block_hurt`] with no entity behind the hurt.
     fn vehicle_block_hurt(
         &mut self,
         target: Target,
@@ -1421,9 +1493,24 @@ impl crate::game::ServerGame<'_> {
         amount: f32,
         lava: Option<&mut Option<(Vec3, LegacyRandom)>>,
     ) -> bool {
+        let source = InsideHurtSource::default();
+        self.vehicle_hurt_from(target, (damage_type, amount, source), lava)
+            .0
+    }
+
+    /// `VehicleEntity.hurtServer` of `amount` of `damage_type` from `source`, and for a `lava` hurt (`Entity.lavaHurt`, Some) the burn sound once the hit went through, unless the vehicle is silent. Its pitch comes from the vehicle's own random, or from `lava`'s copy of it (where the vehicle was and its random before the hit) once the hit took it out of the level. A creative player behind it breaks the vehicle at once (`instabuild`). Returns whether the vehicle is no longer in the level, and whether the hit went through (`hurtServer` returned true).
+    pub(in crate::game) fn vehicle_hurt_from(
+        &mut self,
+        target: Target,
+        (damage_type, amount, source): (&str, f32, InsideHurtSource),
+        lava: Option<&mut Option<(Vec3, LegacyRandom)>>,
+    ) -> (bool, bool) {
         // A hurt-broken cart keeps its row until its tick ends, out of the level: no more hurts.
         let present = |game: &crate::game::ServerGame<'_>| match target {
-            Target::Boat(id) => game.common.entities.boats.iter().any(|b| b.core.id == id),
+            Target::Boat(id) => {
+                game.common.entities.boats.iter().any(|b| b.core.id == id)
+                    && !game.common.persist.removals.contains(&target)
+            }
             Target::Cart(id) => {
                 game.common.entities.carts.iter().any(|c| c.core.id == id)
                     && !game.common.persist.removals.contains(&target)
@@ -1432,14 +1519,14 @@ impl crate::game::ServerGame<'_> {
         };
         let id = match target {
             Target::Boat(id) | Target::Cart(id) => id,
-            _ => return false,
+            _ => return (false, false),
         };
         if !present(self) {
-            return true;
+            return (true, false);
         }
         let registry = &self.common.health_resources.damage;
         let Some(kind) = registry.id(damage_type) else {
-            return !present(self);
+            return (!present(self), false);
         };
         let ignites = registry.in_tag(kind, "minecraft:is_fire")
             || registry.in_tag(kind, "minecraft:is_explosion");
@@ -1461,23 +1548,19 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         let Some(entity_kind) = entity_kind else {
-            return !present(self);
+            return (!present(self), false);
         };
-        let vanilla = self.saved_refuses_damage(id, damage_type, false);
-        let source = sunrise_sim::health::HurtSource {
-            damage_type,
-            causing: 0,
-            direct: 0,
-            direct_type: None,
-            position: None,
-        };
+        let creative = self.creative_source_of(source.causing);
+        let vanilla = self.saved_refuses_damage(id, damage_type, creative);
+        let hit = super::minecarts_server::CartHit::command(source.direct, source.causing);
+        let source = self.inside_hurt_source(damage_type, source);
         if damage_level_of!(self, self.server.combat.0.attack(), no_push, None)
             .invulnerability_check(
                 sunrise_sim::health::Hurting::Entity(id as i32, &entity_kind, source),
                 vanilla,
             )
         {
-            return !present(self);
+            return (!present(self), false);
         }
         let sound = lava.is_some() && !self.entity_silent(id);
         // Whether `hurtServer` returned true; a hit a mod cancels counts as refused.
@@ -1488,22 +1571,14 @@ impl crate::game::ServerGame<'_> {
                 .boats
                 .iter()
                 .position(|b| b.core.id == id)
-                .is_some_and(|i| self.hurt_boat_result(i, amount, false).is_some()),
+                .is_some_and(|i| self.hurt_boat_result(i, amount, creative).is_some()),
             Target::Cart(_) => self
                 .common
                 .entities
                 .carts
                 .iter()
                 .position(|c| c.core.id == id)
-                .is_some_and(|i| {
-                    self.hurt_cart_result(
-                        i,
-                        amount,
-                        false,
-                        ignites,
-                        super::minecarts_server::CartHit::default(),
-                    )
-                }),
+                .is_some_and(|i| self.hurt_cart_result(i, amount, creative, ignites, hit)),
             _ => false,
         };
         // `lavaHurt` plays the sound where the vehicle was hurt, broken or not.
@@ -1541,7 +1616,7 @@ impl crate::game::ServerGame<'_> {
             };
             self.burn_sound([p.x, p.y, p.z], pitch);
         }
-        !present(self)
+        (!present(self), accepted)
     }
 }
 
@@ -1975,7 +2050,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fire_batch_inside(
         &mut self,
         entity: i32,
-        kind: &'static str,
+        kind: &str,
         state: sunrise_world::registry::BlockStateId,
         at: sunrise_core::position::BlockPos,
         precise: bool,

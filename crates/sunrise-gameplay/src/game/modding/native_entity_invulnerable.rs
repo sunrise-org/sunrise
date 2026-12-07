@@ -185,7 +185,15 @@ impl crate::game::ServerGame<'_> {
         damage_type: &str,
         creative_source: bool,
     ) -> bool {
-        let (flag, window) = self.saved_invulnerability(id);
+        self.refuses_damage_with(self.saved_invulnerability(id), damage_type, creative_source)
+    }
+    /// [`Self::saved_refuses_damage`] over a saved `Invulnerable` flag and `invulnerable_time` window read elsewhere, such as from a falling block's own loaded compound.
+    pub(in crate::game) fn refuses_damage_with(
+        &self,
+        (flag, window): (bool, i32),
+        damage_type: &str,
+        creative_source: bool,
+    ) -> bool {
         if !flag && window <= 0 {
             return false;
         }

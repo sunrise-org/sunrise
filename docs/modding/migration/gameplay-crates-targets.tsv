@@ -2981,7 +2981,7 @@ sunrise_client::game::server_side::boats::Game::boat_powder_snow_snowflakes	sunr
 sunrise_client::game::server_side::boats::Game::burn_boat	sunrise_gameplay::game::server_side::boats::crate::game::ServerGame::burn_boat	moved	body changed
 sunrise_client::game::server_side::boats::Game::dismount	sunrise_gameplay::game::server_side::boats::crate::game::ServerGame::dismount	moved	body changed
 sunrise_client::game::server_side::boats::Game::eject_boat_riders	sunrise_gameplay::game::server_side::boats::crate::game::ServerGame::eject_boat_riders	moved	body changed
-sunrise_client::game::server_side::boats::Game::fire_damage_at	sunrise_gameplay::game::server_side::boats::crate::game::ServerGame::fire_damage_at	moved	body changed
+sunrise_client::game::server_side::boats::Game::fire_damage_at	sunrise_gameplay::game::server_side::boats::crate::game::ServerGame::fire_damage_at	moved	body changed; removed in later builds that run vehicle block effects through the shared walk
 sunrise_client::game::server_side::boats::Game::hurt_boat	sunrise_gameplay::game::server_side::boats::crate::game::ServerGame::hurt_boat	moved	
 sunrise_client::game::server_side::boats::Game::hurt_boat_result	sunrise_gameplay::game::server_side::boats::crate::game::ServerGame::hurt_boat_result	moved	body changed
 sunrise_client::game::server_side::boats::Game::in_lava	sunrise_gameplay::game::server_side::boats::crate::game::ServerGame::in_lava	moved	body changed

@@ -203,6 +203,167 @@ impl CartIndex {
     }
 }
 
+/// Engine backing for [`mod_api::InsideEntityView`] while one `applyAndClear` of [`crate::game::ServerGame::cart_fire_pass`] runs: the ticked copy of the cart, whose hurts land on its stored row in the middle of its tick ([`crate::game::ServerGame::hurt_ticked_cart`]).
+struct CartInsideAccess<'a, 'g> {
+    game: &'a mut crate::game::ServerGame<'g>,
+    c: &'a mut Minecart,
+    /// False once a hurt took the cart out of the level: the collector stops there.
+    alive: bool,
+}
+
+impl mod_api::InsideEntityAccess for CartInsideAccess<'_, '_> {
+    fn id(&self) -> u32 {
+        self.c.core.id
+    }
+    fn kind(&self) -> &str {
+        self.c.kind.id()
+    }
+    /// Also false once a hook in one of its writes killed the cart (its row gone) or took it out of the level (`persist.removals`; its row may stay listed).
+    fn is_alive(&self) -> bool {
+        self.alive
+            && self
+                .game
+                .inside_live(Target::Cart(self.c.core.id), self.c.core.join)
+    }
+    fn position(&self) -> [f64; 3] {
+        self.c.core.position.components()
+    }
+    fn bounding_box(&self) -> [[f64; 3]; 2] {
+        let bounds = self.c.bounds();
+        [
+            bounds.min_position().components(),
+            bounds.max_position().components(),
+        ]
+    }
+    fn delta_movement(&self) -> [f64; 3] {
+        self.c.core.velocity.components()
+    }
+    fn fire_ticks(&self) -> i32 {
+        self.c.fire_ticks
+    }
+    fn is_on_fire(&self) -> bool {
+        self.c.fire_ticks > 0
+    }
+    fn fall_distance(&self) -> f64 {
+        self.c.fall_distance
+    }
+    fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
+        self.game.inside_view_block_state(pos)
+    }
+    fn push(&mut self, [x, y, z]: [f64; 3]) -> bool {
+        if ![x, y, z].iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        self.c.core.velocity = self.c.core.velocity.add_vector(Vec3::new(x, y, z));
+        true
+    }
+    fn set_delta_movement(&mut self, [x, y, z]: [f64; 3]) -> bool {
+        if ![x, y, z].iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        self.c.core.velocity = Vec3::new(x, y, z);
+        true
+    }
+    fn make_stuck_in_block(&mut self, [x, y, z]: [f64; 3]) -> bool {
+        if ![x, y, z].iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        self.c.stuck = Vec3::new(x, y, z);
+        self.c.fall_distance = 0.0;
+        true
+    }
+    fn reset_fall_distance(&mut self) {
+        self.c.fall_distance = 0.0;
+    }
+    fn set_remaining_fire_ticks(&mut self, ticks: i32) {
+        self.c.fire_ticks = ticks;
+    }
+    fn add_effect(&mut self, _: mod_api::EffectKey, _: i32, _: u8) -> bool {
+        false
+    }
+    /// `VehicleEntity.hurtServer` in the middle of the cart's tick, with the callback's source entities ([`crate::game::ServerGame::hurt_ticked_cart_from`]): true when the hit went through.
+    fn hurt_with_source(
+        &mut self,
+        damage_type: &str,
+        amount: f32,
+        direct: Option<mod_api::EntityRef>,
+        causing: Option<mod_api::EntityRef>,
+    ) -> bool {
+        let id = self.c.core.id;
+        if !self.is_alive() {
+            return false;
+        }
+        let Some(source) = self.game.inside_view_hurt_source(
+            (id, Target::Cart(id), self.position()),
+            (damage_type, amount),
+            direct,
+            causing,
+        ) else {
+            return false;
+        };
+        let (alive, went_through) = self
+            .game
+            .hurt_ticked_cart_from(self.c, (damage_type, amount, source));
+        self.alive = alive;
+        went_through
+    }
+    fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
+        self.game.inside_view_set_block(pos, state)
+    }
+    fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
+        self.game.inside_view_destroy_block(pos, drop)
+    }
+    fn apply_effect(&mut self, effect: mod_api::InsideEffect) {
+        crate::game::entity_server::apply_fire_effect(
+            effect,
+            &mut self.c.fire_ticks,
+            Some(&mut self.c.ticks_frozen),
+        );
+    }
+    fn apply_builtin(&mut self, action: mod_api::__private::BuiltinInsideAction) {
+        use crate::game::entity_server::ContactHurt;
+        use mod_api::__private::BuiltinInsideAction as Action;
+        let target = Target::Cart(self.c.core.id);
+        match action {
+            Action::FireHurt(amount) => {
+                let hurt = ContactHurt {
+                    target,
+                    damage_type: "minecraft:in_fire",
+                    amount,
+                    lava: false,
+                };
+                self.alive = self
+                    .game
+                    .hurt_ticked_cart(self.c, &mut std::iter::once(hurt));
+            }
+            Action::LavaHurt => {
+                let hurt = ContactHurt::lava(target);
+                self.alive = self
+                    .game
+                    .hurt_ticked_cart(self.c, &mut std::iter::once(hurt));
+            }
+            // `PowderSnowBlock.entityInside`'s `runBefore(EXTINGUISH)`.
+            Action::PowderSnowMelt([x, y, z]) => {
+                if self.c.fire_ticks > 0 && self.is_alive() {
+                    self.game.inside_melt_powder_snow(self.c.core.id, [x, y, z]);
+                }
+            }
+            // `LayeredCauldronBlock.entityInside`'s `runBefore(EXTINGUISH)`: a cart's `mayInteract` is always true.
+            Action::LayeredCauldronExtinguish {
+                pos: [x, y, z],
+                state,
+            } => {
+                if self.c.fire_ticks > 0 {
+                    self.game.cauldron_extinguish_at(
+                        BlockPos::new(x, y, z),
+                        sunrise_world::registry::BlockStateId(state),
+                    );
+                }
+            }
+        }
+    }
+}
+
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_cart_rail_direction(
         &self,
@@ -517,7 +678,7 @@ impl crate::game::ServerGame<'_> {
         index.forget_carts();
         listed
     }
-    /// The lava, fire blocks, water and powder snow of one `applyEffectsFromBlocks` of a cart. A `NewMinecartBehavior` pass goes to `Entity.applyEffectsFromBlocks`, which sweeps the moves `Entity.move` recorded since the last pass (and on to where the cart is), or with none from `old` (`oldPosition`) to where it is. An `OldMinecartBehavior` pass (`AbstractMinecart.applyEffectsFromBlocks`) looks at the box where the cart is and drops the recorded moves. The walk's steps ([`Self::vehicle_inside_steps`]) apply in order, each in `InsideBlockEffectType` order: powder snow freezes the cart (FREEZE), fire and lava thaw it (CLEAR_FREEZE), a fire block lights it (`BaseFireBlock.fireIgnite`) and hurts it (`inFire`), lava lights it (`LAVA_IGNITE`, `igniteForSeconds(15)`) and hurts it (`Entity.lavaHurt`), and a burning cart melts the powder snow (with `mob_griefing`, `PowderSnowBlock.entityInside`'s `runBefore`) before water and powder snow put it out (EXTINGUISH). The hurts land there and then ([`Self::hurt_ticked_cart`]); a hurt that breaks the cart ends the steps, as `applyAndClear` stops at a dead entity. Then rain puts it out. A pass that put the cart out or thawed it ends with the extinguish sound (`wasOnFire && !isOnFire() || wasFreezing && !isFreezing()`, no `Silent` check, its pitch from the cart's own random), after the burn sounds and whether or not a hurt broke the cart, and a cart neither burning nor lit this pass ends at 0 (`-getFireImmuneTicks()`, [`Minecart::settle_fire`]). Returns false when a hurt took the cart out of the level. The cart's own lava check at the end of its tick is [`Self::cart_in_lava`].
+    /// The `checkInsideBlocks` and `applyAndClear` of one `applyEffectsFromBlocks` of a cart. A `NewMinecartBehavior` pass goes to `Entity.applyEffectsFromBlocks`, which sweeps the moves `Entity.move` recorded since the last pass (and on to where the cart is), or with none from `old` (`oldPosition`) to where it is. An `OldMinecartBehavior` pass (`AbstractMinecart.applyEffectsFromBlocks`) looks at the box where the cart is and drops the recorded moves. The walk ([`Self::block_effects_walk`]) tells the mods' `entity_inside` parts, and what it queued applies in the collector's order ([`CartInsideAccess`]): each step in `InsideBlockEffectType` order, powder snow freezing the cart (FREEZE), fire and lava thawing it (CLEAR_FREEZE), a fire block lighting it (`BaseFireBlock.fireIgnite`) and hurting it (`inFire`), lava lighting it (`LAVA_IGNITE`, `igniteForSeconds(15)`) and hurting it (`Entity.lavaHurt`), and a burning cart melting the powder snow (with `mob_griefing`, `PowderSnowBlock.entityInside`'s `runBefore`) and lowering a water or powder snow cauldron (`LayeredCauldronBlock.entityInside`'s) before water, powder snow and those cauldrons put it out (EXTINGUISH), with the parts' callbacks beside their effects. The hurts land there and then ([`Self::hurt_ticked_cart`]); a hurt that breaks the cart ends the steps, as `applyAndClear` stops at a dead entity. Then rain puts it out. A pass that put the cart out or thawed it ends with the extinguish sound (`wasOnFire && !isOnFire() || wasFreezing && !isFreezing()`, no `Silent` check, its pitch from the cart's own random), after the burn sounds and whether or not a hurt broke the cart, and a cart neither burning nor lit this pass ends at 0 (`-getFireImmuneTicks()`, [`Minecart::settle_fire`]). Returns false when a hurt took the cart out of the level. The cart's own lava check at the end of its tick is [`Self::cart_in_lava`].
     pub(in crate::game::server_side) fn cart_fire_pass(
         &mut self,
         c: &mut Minecart,
@@ -553,66 +714,20 @@ impl crate::game::ServerGame<'_> {
         } else {
             &still
         };
-        let steps =
-            self.vehicle_inside_steps(moves, |p| c.bounds_at(p), c.fall_distance, true, true);
-        let griefing = self
-            .common
-            .ui
-            .rules
-            .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
         let (before, was_freezing) = (c.fire_ticks, c.ticks_frozen > 0);
-        let target = super::commands::Target::Cart(c.core.id);
-        let lava_hurt = crate::game::entity_server::ContactHurt::lava(target);
-        let mut alive = true;
-        for step in &steps {
-            if !step.snow.is_empty() {
-                c.ticks_frozen = (c.ticks_frozen + 1)
-                    .min(sunrise_sim::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
-            }
-            if step.thaws() {
-                c.ticks_frozen = 0;
-            }
-            if !step.fire.is_empty() {
-                // `BaseFireBlock.fireIgnite`: a cooldown counts up, then `igniteForSeconds(8)`.
-                if c.fire_ticks < 0 {
-                    c.fire_ticks += 1;
-                }
-                if c.fire_ticks >= 0 {
-                    c.fire_ticks = c.fire_ticks.max(160);
-                }
-                let mut hurts =
-                    step.fire
-                        .iter()
-                        .map(|&amount| crate::game::entity_server::ContactHurt {
-                            target,
-                            damage_type: "minecraft:in_fire",
-                            amount,
-                            lava: false,
-                        });
-                if !self.hurt_ticked_cart(c, &mut hurts) {
-                    alive = false;
-                    break;
-                }
-            }
-            if step.lava > 0 {
-                // `igniteForTicks` clears the frost too; then each block's `lavaHurt`.
-                c.fire_ticks = c.fire_ticks.max(300);
-                if !self.hurt_ticked_cart(c, &mut std::iter::repeat_n(lava_hurt, step.lava)) {
-                    alive = false;
-                    break;
-                }
-            }
-            if griefing && c.fire_ticks > 0 {
-                for &cell in &step.snow {
-                    self.powder_snow_melt(cell);
-                }
-            }
-            if step.extinguishes() {
-                // clearFire
-                c.fire_ticks = c.fire_ticks.min(0);
-            }
-        }
-        self.reuse_inside_steps(steps);
+        let mut effects = self.block_effects_walk(
+            (c.core.id, c.kind.id()),
+            moves,
+            |p| c.bounds_at(p),
+            c.fall_distance,
+        );
+        let mut access = CartInsideAccess {
+            game: self,
+            c: &mut *c,
+            alive: true,
+        };
+        effects.apply_and_clear(&mut access);
+        let alive = mod_api::InsideEntityAccess::is_alive(&access);
         self.cart_pass_finish(c, before, was_freezing);
         swept.clear();
         c.recorded_moves = swept;

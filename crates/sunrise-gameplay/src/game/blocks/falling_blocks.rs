@@ -2,6 +2,167 @@
 //! (`fall_step`) and the item entity it leaves as a drop (`drop_falling_block`, `Entity.spawnAtLocation`).
 use super::*;
 
+/// A falling block in the middle of its tick, as the shared walk's `applyAndClear` sees it ([`mod_api::InsideEffects::apply_and_clear`]).
+struct FallingInsideAccess<'a, 'g> {
+    game: &'a mut crate::game::ServerGame<'g>,
+    f: &'a mut FallingBlock,
+}
+
+impl FallingInsideAccess<'_, '_> {
+    /// `FallingBlockEntity.hurtServer`: marks it hurt (`markHurt`) unless `isInvulnerableToBase` refuses (a creative player behind the hurt gets past its `Invulnerable`), and answers false.
+    fn mark_hurt(
+        &mut self,
+        damage_type: &str,
+        source: crate::game::entity_server::InsideHurtSource,
+    ) {
+        let id = self.f.core.id;
+        let creative = self.game.creative_source_of(source.causing);
+        // A falling block keeps the compound it was loaded with on itself, not in `persist.raw`.
+        let flag = self
+            .f
+            .saved
+            .as_ref()
+            .is_some_and(|saved| sunrise_sim::entity_nbt::flag(&saved.1, "Invulnerable"));
+        let vanilla = self
+            .game
+            .refuses_damage_with((flag, 0), damage_type, creative);
+        let source = self.game.inside_hurt_source(damage_type, source);
+        if !self
+            .game
+            .native_nonliving_invulnerable(id, "minecraft:falling_block", source, vanilla)
+        {
+            self.f.sync_velocity = true;
+        }
+    }
+}
+
+impl mod_api::InsideEntityAccess for FallingInsideAccess<'_, '_> {
+    fn id(&self) -> u32 {
+        self.f.core.id
+    }
+    fn kind(&self) -> &str {
+        "minecraft:falling_block"
+    }
+    /// False once a hook in one of its writes killed it (its row gone) or took it out of the level.
+    fn is_alive(&self) -> bool {
+        let (id, join) = (self.f.core.id, self.f.core.join);
+        self.game
+            .inside_live(super::commands::Target::Falling(id), join)
+    }
+    fn position(&self) -> [f64; 3] {
+        self.f.core.position.components()
+    }
+    fn bounding_box(&self) -> [[f64; 3]; 2] {
+        let bounds = self.f.bounds();
+        [
+            bounds.min_position().components(),
+            bounds.max_position().components(),
+        ]
+    }
+    fn delta_movement(&self) -> [f64; 3] {
+        self.f.core.velocity.components()
+    }
+    fn fire_ticks(&self) -> i32 {
+        self.f.fire_ticks
+    }
+    fn is_on_fire(&self) -> bool {
+        self.f.fire_ticks > 0
+    }
+    fn fall_distance(&self) -> f64 {
+        self.f.fall_distance
+    }
+    fn block_state(&self, pos: [i32; 3]) -> Option<mod_api::BlockState> {
+        self.game.inside_view_block_state(pos)
+    }
+    fn push(&mut self, [x, y, z]: [f64; 3]) -> bool {
+        if ![x, y, z].iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        self.f.core.velocity = self.f.core.velocity.add_vector(Vec3::new(x, y, z));
+        true
+    }
+    fn set_delta_movement(&mut self, [x, y, z]: [f64; 3]) -> bool {
+        if ![x, y, z].iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        self.f.core.velocity = Vec3::new(x, y, z);
+        true
+    }
+    fn make_stuck_in_block(&mut self, [x, y, z]: [f64; 3]) -> bool {
+        if ![x, y, z].iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        self.f.stuck = Vec3::new(x, y, z);
+        self.f.fall_distance = 0.0;
+        true
+    }
+    fn reset_fall_distance(&mut self) {
+        self.f.fall_distance = 0.0;
+    }
+    fn set_remaining_fire_ticks(&mut self, ticks: i32) {
+        self.f.fire_ticks = ticks;
+    }
+    fn add_effect(&mut self, _: mod_api::EffectKey, _: i32, _: u8) -> bool {
+        false
+    }
+    /// `FallingBlockEntity.hurtServer`: a hurt the checks let through marks it hurt, and the answer is always false.
+    fn hurt_with_source(
+        &mut self,
+        damage_type: &str,
+        amount: f32,
+        direct: Option<mod_api::EntityRef>,
+        causing: Option<mod_api::EntityRef>,
+    ) -> bool {
+        let id = self.f.core.id;
+        if let Some(source) = self.game.inside_view_hurt_source(
+            (id, super::commands::Target::Falling(id), self.position()),
+            (damage_type, amount),
+            direct,
+            causing,
+        ) {
+            self.mark_hurt(damage_type, source);
+        }
+        false
+    }
+    fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
+        self.game.inside_view_set_block(pos, state)
+    }
+    fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
+        self.game.inside_view_destroy_block(pos, drop)
+    }
+    /// Sunrise keeps no `ticksFrozen` for a falling block, so powder snow's frost has nothing to count.
+    fn apply_effect(&mut self, effect: mod_api::InsideEffect) {
+        crate::game::entity_server::apply_fire_effect(effect, &mut self.f.fire_ticks, None);
+    }
+    fn apply_builtin(&mut self, action: mod_api::__private::BuiltinInsideAction) {
+        use mod_api::__private::BuiltinInsideAction as Action;
+        match action {
+            // `BaseFireBlock.entityInside`'s hurt: `hurtServer` marks it hurt.
+            Action::FireHurt(_) => self.mark_hurt("minecraft:in_fire", Default::default()),
+            // `Entity.lavaHurt`: `hurtServer` answers false, so no burn sound.
+            Action::LavaHurt => self.mark_hurt("minecraft:lava", Default::default()),
+            // `PowderSnowBlock.entityInside`'s `runBefore(EXTINGUISH)`.
+            Action::PowderSnowMelt([x, y, z]) => {
+                if self.f.fire_ticks > 0 && self.is_alive() {
+                    self.game.inside_melt_powder_snow(self.f.core.id, [x, y, z]);
+                }
+            }
+            // `LayeredCauldronBlock.entityInside`'s `runBefore(EXTINGUISH)`: a falling block's `mayInteract` is always true.
+            Action::LayeredCauldronExtinguish {
+                pos: [x, y, z],
+                state,
+            } => {
+                if self.f.fire_ticks > 0 {
+                    self.game.cauldron_extinguish_at(
+                        sunrise_core::position::BlockPos::new(x, y, z),
+                        sunrise_world::registry::BlockStateId(state),
+                    );
+                }
+            }
+        }
+    }
+}
+
 impl crate::game::ServerGame<'_> {
     /// The end of a piston's `Entity.move(MoverType.PISTON, …)` for falling
     /// block `i` after a step of `moved`: `checkFallDamage` adds the drop and,
@@ -339,46 +500,35 @@ impl crate::game::ServerGame<'_> {
         if let Some(multiplier) = stuck {
             f.stuck = multiplier;
         }
-        // Lava or a lava cauldron: LAVA_IGNITE, `lavaHurt` (`markHurt`); then EXTINGUISH.
-        let fluids = &self.common.res.motion().fluids;
-        let in_lava = sunrise_sim::entities::lava_contacts(
-            from,
-            f.core.position,
-            recorded.then_some(wanted),
-            sunrise_sim::falling_block::bounds,
-            |p| sunrise_sim::entities::LavaCell::at(world, registry, fluids, p),
-        ) > 0;
-        let in_water = || {
-            sunrise_sim::entities::fluid_contacts(
-                from,
-                f.core.position,
-                recorded.then_some(wanted),
-                sunrise_sim::falling_block::bounds,
-                |p| {
-                    let water = sunrise_world::fluid::FluidKind::Water;
-                    sunrise_sim::entities::fluid_height(world, fluids, p, water)
-                },
-            ) > 0
-        };
+        // checkInsideBlocks through the shared walk, then applyAndClear: lava and lava cauldrons ignite it and mark it hurt, water and water or powder snow cauldrons put it out, and the mods' entity_inside parts see it.
         let previous_fire = f.fire_ticks;
-        let mut fire = previous_fire;
-        if in_lava {
-            fire = fire.max(300);
+        let moves = [sunrise_sim::entities::Movement {
+            from,
+            to: f.core.position,
+            wanted: recorded.then_some(wanted),
+        }];
+        let mut effects = self.block_effects_walk(
+            (f.core.id, "minecraft:falling_block"),
+            &moves,
+            sunrise_sim::falling_block::bounds,
+            f.fall_distance,
+        );
+        let mut access = FallingInsideAccess {
+            game: self,
+            f: &mut *f,
+        };
+        effects.apply_and_clear(&mut access);
+        let alive = mod_api::InsideEntityAccess::is_alive(&access);
+        // isInRain clears the fire; then the extinguish sound, and an unlit block settles at 0.
+        let at = f.core.position;
+        if f.fire_ticks > 0 && self.in_rain(at, f.bounds().max_position().y) {
+            f.fire_ticks = 0;
         }
-        if fire > 0 && in_water() {
-            fire = 0;
+        if previous_fire > 0 && f.fire_ticks <= 0 {
+            self.extinguish_sound([at.x, at.y, at.z]);
         }
-        if fire <= 0 && fire <= previous_fire {
-            fire = 0;
-        }
-        f.fire_ticks = fire;
-        // lavaHurt runs on the server alone; `isInvulnerableToBase` reads the
-        // saved `Invulnerable`.
-        if in_lava {
-            let vanilla = self.saved_refuses_damage(f.core.id, "minecraft:lava", false);
-            if !self.refuses_lava_hurt(f.core.id, "minecraft:falling_block", vanilla) {
-                f.sync_velocity = true;
-            }
+        if f.fire_ticks <= 0 && f.fire_ticks <= previous_fire {
+            f.fire_ticks = 0;
         }
         for pos in tops {
             self.bubble_column_particles(pos);
@@ -390,6 +540,10 @@ impl crate::game::ServerGame<'_> {
             f.core.velocity,
             false,
         );
+        // A hook in its block effects killed it: `canUsePortal` and the landing's `isAlive()` let nothing more happen.
+        if !alive {
+            return Ok(FallStep::Falling);
+        }
         // FallingBlockEntity.tick handles its portal after the move's block
         // effects, before placing/dropping on the floor under an End portal.
         let teleported = self.falling_through_portal(f);
