@@ -214,6 +214,54 @@ mod saved_attribute_modifier_tests {
         }
     }
 
+    /// `AttributeMap.load`: a saved base loads, and saves, for each attribute the type has.
+    #[test]
+    fn every_saved_base_of_the_types_attributes_loads() {
+        let mut types = types();
+        let zombie = types.get_mut("minecraft:zombie").unwrap();
+        let mut kind = (**zombie).clone();
+        let mut defaults = (*kind.attributes).clone();
+        defaults.extend([
+            ("minecraft:follow_range".to_owned(), 35.0),
+            ("minecraft:knockback_resistance".to_owned(), 0.0),
+            ("minecraft:spawn_reinforcements".to_owned(), 0.0),
+            ("minecraft:jump_strength".to_owned(), 0.42),
+            ("minecraft:burning_time".to_owned(), 1.0),
+        ]);
+        kind.attributes = Arc::new(defaults);
+        *zombie = Arc::new(kind);
+        let saved = [
+            (Attr::FollowRange, 41.0),
+            (Attr::KnockbackResistance, 0.6),
+            (Attr::SpawnReinforcements, 0.07),
+            (Attr::JumpStrength, 0.55),
+            (Attr::BurningTime, 0.4),
+        ];
+        let list: Vec<String> = saved
+            .iter()
+            .map(|(a, v)| format!(r#"{{id:"{}",base:{v}d}}"#, a.id()))
+            .chain([r#"{id:"minecraft:flying_speed",base:0.8d}"#.to_owned()])
+            .collect();
+        let snbt = format!(
+            r#"{{id:"minecraft:zombie",Pos:[0.5d,64d,0.5d],attributes:[{}]}}"#,
+            list.join(",")
+        );
+        let tag = sunrise_core::nbt::parse_snbt(&snbt).unwrap().0;
+        let m = mob_from_nbt(&tag, &types, 1, None).unwrap();
+        for (a, v) in saved {
+            assert_eq!(finalize::base_value(&m, a), v, "{a:?}");
+        }
+        assert_eq!(m.attrs.follow_range, 41.0);
+        assert_eq!(m.attrs.spawn_reinforcements, 0.07);
+        // The zombie here has no flying speed: the registry's 0.4, not the saved 0.8.
+        assert_eq!(finalize::base_value(&m, Attr::FlyingSpeed), 0.4);
+        let out = mob_to_nbt(&m, [1, 0, 0, 1], None, None, |_| None, &Default::default());
+        let again = mob_from_nbt(&out, &types, 1, None).unwrap();
+        for (a, v) in saved {
+            assert_eq!(finalize::base_value(&again, a), v, "{a:?}");
+        }
+    }
+
     /// `readAdditionalSaveData` stores `AbsorptionAmount` through
     /// `internalSetAbsorptionAmount`, which does not clamp (only
     /// `setAbsorptionAmount` does), and `addAdditionalSaveData` writes it back
